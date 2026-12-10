@@ -56,7 +56,6 @@ import {
   QuestionCard,
   RoutineReportLine,
   SecretCard,
-  SubagentCard,
   ToolImage,
   useBotsByThread,
 } from "./Cards";
@@ -120,6 +119,7 @@ import { UiCard, UiDrawing, UiFailed } from "./kinbot/UiCard";
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./kinbot/MemoryChips";
+import { HelperTeam } from "./kinbot/HelperTeam";
 import { buildEntries, isActiveRun, modelSwitches, workingPhrases, type Entry } from "../lib/transcript";
 import { sameEntry } from "../lib/sameEntry";
 import { useStableCallback } from "../lib/useStableCallback";
@@ -1192,8 +1192,8 @@ function EntryViewRow({
       return <McpSignInCard notice={entry.notice} />;
     case "browser":
       return <BrowserCard bot={bot} threadId={threadId} runId={entry.runId} />;
-    case "subagent":
-      return <SubagentCard entry={entry} bot={bot} threadId={threadId} />;
+    case "team":
+      return <HelperTeam entry={entry} bot={bot} threadId={threadId} />;
     case "plan":
       return <PlanItemMessage item={entry.item} threadId={threadId} />;
     case "file":

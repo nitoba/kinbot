@@ -7,6 +7,7 @@ import { ChevronRightIcon, CircleCheckIcon } from "../../icons";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
+import { t } from "../../lib/i18n";
 import { usePhone } from "../../lib/kinbot/usePhone";
 import { usePresence } from "../../lib/kinbot/presence";
 import {
@@ -16,6 +17,7 @@ import {
   runIsActive,
   runIsWorking,
   stepPlaces,
+  stepRows,
   stepsByRun,
   stepsSummary,
   workedLine,
@@ -179,9 +181,9 @@ export function BotTurn({
   const first = runId ? log?.heads.get(runId) : undefined;
   // The run's first message wears the head (a message the items don't list does too, as it always did).
   const head = !first || first.id === entryId;
-  const before = head && first ? all.filter((step) => step.ordinal < first.ordinal) : head ? all : NO_STEPS;
+  const before = stepRows(head && first ? all.filter((step) => step.ordinal < first.ordinal) : head ? all : NO_STEPS);
   const phone = usePhone();
-  const fold = phone && !runIsActive(run) && all.length > 0;
+  const fold = phone && !runIsActive(run) && stepRows(all).length > 0;
   return (
     <div className={head ? "mt-4" : tight ? "mt-1" : "mt-3"}>
       {head && (
@@ -212,7 +214,7 @@ export function RunSteps({ entryId, color }: { entryId: string; color?: string }
   const placed = log?.places.get(entryId);
   if (!placed) return null;
   // On a phone a finished run's steps are in the fold under its head.
-  const shown = phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed;
+  const shown = stepRows(phone ? placed.filter((step) => runIsActive(log!.runs[step.runId])) : placed);
   if (shown.length === 0) return null;
   return (
     <div className={clsx("kin-turn", !phone && "pl-[46px]")} style={botTokens(color)}>
@@ -299,7 +301,7 @@ function RunHead({
               data-open={open ? "" : undefined}
               data-leaving={drawer.leaving ? "" : undefined}
             >
-              <StepTimeline steps={steps} />
+              <StepTimeline steps={stepRows(steps)} />
             </div>
           )}
         </div>
@@ -326,14 +328,14 @@ export function LiveWork({
   const run = runId ? log?.runs[runId] : undefined;
   const now = useNow(!!run);
   const ms = runElapsed(run, now);
-  const list = runId ? (log?.steps.get(runId) ?? []) : [];
+  const list = stepRows((runId && log?.steps.get(runId)) || NO_STEPS);
   const busy = list.some((step) => step.state === "running");
   return (
     // Not a live region: the counter ticks every second and the phrase turns every few, which a screen reader would
     // read out each time. One status line says the bot is working, once; the steps are there to read when wanted.
     <div className="kin-live-work fade-up mt-3">
       <span role="status" className="sr-only">
-        {(identity.name || bot.name) + " is working"}
+        {t("chat.working", { bot: identity.name || bot.name })}
       </span>
       <div className="flex items-center gap-3.5 px-0.5">
         <ActivityAvatar
@@ -349,7 +351,7 @@ export function LiveWork({
           {identity.name || bot.name}
         </span>
         <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
-          <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
+          <ShimmerText>{ms !== null ? t("chat.worked.live", { time: elapsed(ms) }) : t("chat.worked.now")}</ShimmerText>
         </span>
       </div>
       <div className="pt-1 pl-[46px]" style={botTokens(identity.color)}>

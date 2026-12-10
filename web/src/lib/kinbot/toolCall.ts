@@ -489,10 +489,10 @@ export function describeCall(item: TurnItem): CallDescription | null {
         ...none,
         kind: "agent",
         words: {
-          done: text(item.title) || "Started a subagent",
-          live: text(item.title) || "Started a subagent",
-          wants: "Wants to start a subagent",
-          stopped: "Stopped a subagent",
+          done: text(item.title) || t("log.helperStarted"),
+          live: text(item.title) || t("log.helperStarted"),
+          wants: t("log.helperWants"),
+          stopped: t("log.helperStopped"),
         },
         target: null,
       };

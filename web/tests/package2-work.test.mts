@@ -51,10 +51,10 @@ const bundle = await buildOnce({
       enforce: "pre",
       resolveId: (id) => (id.endsWith("virtual:package2-tests") ? "\0package2-tests" : undefined),
       transform: (code, id) => {
-        if (isModule(id, src + "components/ThreadFamily.tsx"))
+        if (isModule(id, src + "components/kinbot/HelperTeam.tsx"))
           return code.replace(
-            "  const update = useApp",
-            "  globalThis.package2ChildRenders = (globalThis.package2ChildRenders ?? 0) + 1;\n  const update = useApp",
+            "const { views } = useHelperViews",
+            "globalThis.package2ChildRenders = (globalThis.package2ChildRenders ?? 0) + 1;\n    const { views } = useHelperViews",
           );
         if (isModule(id, src + "components/PlanMessage.tsx"))
           return code.replace(
@@ -668,7 +668,7 @@ test("child task stop uses authoritative subagent ID and preserves remote target
   useApp.setState({ bots: { lab: bot } });
   await render(SubagentRow, { bot, parentThreadId: "work", item, card: true });
   assert.match(host.querySelector("a").href, /environmentId=remote-machine&threadId=remote-child/);
-  await click("Stop task");
+  await click("Stop helper");
   const command = commands()[0];
   assert.equal(command.type, "subagent.stop");
   assert.equal(command.subagentId, "task");
@@ -684,7 +684,7 @@ test("child task stop uses authoritative subagent ID and preserves remote target
     },
     card: true,
   });
-  assert.equal(button("Stop task"), undefined);
+  assert.equal(button("Stop helper"), undefined);
   assert.match(host.textContent, /Task finished/);
 });
 

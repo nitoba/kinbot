@@ -2,6 +2,7 @@
 // upstream file keeps one call. A conversation "wears the frame" when it is the bot's own chat (its main thread or a
 // chat tagged as the bot's) on its own page, not a side chat and not a subagent's thread.
 import { useEffect, useMemo } from "react";
+import { t } from "../../lib/i18n";
 import { isBotChat } from "../../lib/kinbot/chats";
 import { claimLoadError, hasMessages } from "../../lib/kinbot/loadError";
 import type { ThreadData } from "../../store/context";
@@ -47,11 +48,11 @@ export function useConversationFrame({
     /** The run in progress has written already: its message wears the timeline, not the live block. */
     runHasMessage,
     composerHint: !data?.loaded
-      ? "Loading chat…"
+      ? t("chat.hint.loading")
       : loadFailed
-        ? "Reply when the chat loads"
+        ? t("chat.hint.failed")
         : !loaded
-          ? `Message ${bot.name}…`
-          : `Reply to ${bot.name}…`,
+          ? t("chat.hint.message", { bot: bot.name })
+          : t("chat.hint.reply", { bot: bot.name }),
   };
 }

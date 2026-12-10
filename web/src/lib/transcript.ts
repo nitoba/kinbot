@@ -11,6 +11,7 @@ import type { McpSignInNotice } from "./mcp";
 import { isBrowserItem } from "./kinbot/browserActions";
 import { isCompactMessage, isIdleCompaction } from "./kinbot/contextUsage";
 import { parseContinued } from "./kinbot/continuation";
+import { joinsTeam } from "./kinbot/helpers";
 import { fromPerson } from "../../../shared/turn.mts";
 import { checkUiSpec, type UiSpec } from "../../../shared/ui-spec.mts";
 import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
@@ -77,7 +78,8 @@ export type Entry =
   | { kind: "secret"; id: string; item: TurnItem }
   | { kind: "mcp-sign-in"; id: string; notice: McpSignInNotice }
   | { kind: "browser"; id: string; runId: string | null } // One card per run that used T3's browser (#119)
-  | { kind: "subagent"; id: string; item: TurnItem }
+  /** The helpers a bot called together (lib/kinbot/helpers.ts: `joinsTeam`). Its id is its first helper's, which keeps the card in place. */
+  | { kind: "team"; id: string; members: TurnItem[]; runId: string | null; answered: boolean }
   | { kind: "plan"; id: string; item: TurnItem }
   | { kind: "file"; id: string; path: string; item: TurnItem }
   | { kind: "image"; id: string; item: TurnItem; index: number }
@@ -304,7 +306,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     }
   }
 
+  let sinceHelper: TurnItem[] = []; // What was recorded since the last helper, drawn or not
   for (const i of sorted) {
+    if (i.type !== "subagent") sinceHelper.push(i);
     switch (i.type) {
       case "compaction": {
         // T3's own compaction turn leaves this item; the divider replaces the `/compact` message, all history stays above it
@@ -475,9 +479,14 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           });
         }
         break;
-      case "subagent":
-        out.push({ kind: "subagent", id: i.id, item: i });
+      case "subagent": {
+        // Helpers called together are one card; a later batch, or anything written in between, starts another.
+        const open = out[out.length - 1];
+        if (open?.kind === "team" && joinsTeam(open.members, i, sinceHelper)) open.members.push(i);
+        else out.push({ kind: "team", id: i.id, members: [i], runId: i.runId, answered: false });
+        sinceHelper = [];
         break;
+      }
       case "todo_list":
       case "proposed_plan":
         out.push({ kind: "plan", id: i.id, item: i });
@@ -610,6 +619,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   for (const entry of out)
     if (entry.kind === "ui-card" && !entry.answer)
       entry.moved = laterWords.some((item) => item.ordinal > entry.ordinal);
+  // A team whose bot has written after it (in the same run) is "answered": once all its helpers are back, the card is a receipt.
+  const spoke = new Set<string | null>();
+  for (let at = out.length - 1; at >= 0; at--) {
+    const entry = out[at]!;
+    if (entry.kind === "bot" && entry.text) spoke.add(entry.runId);
+    else if (entry.kind === "team") entry.answered = spoke.has(entry.runId);
+  }
   // A run that showed a page inline doesn't also need a card for the copy it saved to the Library.
   const entries = out.filter(
     (e) => !(e.kind === "file" && e.path.endsWith(".html") && !!e.item.runId && pageRuns.has(e.item.runId)),
@@ -740,7 +756,7 @@ function phraseKeys(items: TurnItem[], runId: string | null): MessageKey[] {
     case "file_search":
       return ["live.doingSomeReading", "live.diggingAround"];
     case "subagent":
-      return ["live.checkingWithAnotherBot", ...GENERIC];
+      return ["log.helperPhrase", ...GENERIC];
     case "assistant_message":
       return THINKING;
     case "dynamic_tool": {

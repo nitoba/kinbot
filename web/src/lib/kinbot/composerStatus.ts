@@ -1,5 +1,7 @@
 // The line above the composer's input (frame 01 · Conversation): what the bot is doing about this conversation,
 // in words, with the number of messages waiting in line. Pure: the component reads the thread and the queue.
+import { t } from "../i18n.ts";
+
 export type ComposerStatusInput = {
   botName: string;
   /** The conversation has a request waiting on the user: "approval" or "question". */
@@ -15,7 +17,7 @@ export type ComposerStatusInput = {
 
 export type ComposerStatus = { text: string; tone: "waiting" | "working" | "offline"; stop: boolean };
 
-export const inLine = (count: number) => `${count} ${count === 1 ? "message" : "messages"} waiting in line`;
+export const inLine = (count: number) => t("chat.composer.inLine", { count });
 
 /** Null when the bot is not busy with this conversation: nothing to say, no line. */
 export function composerStatus({
@@ -28,16 +30,23 @@ export function composerStatus({
 }: ComposerStatusInput): ComposerStatus | null {
   if (offlineQueued !== null && offlineQueued > 0) {
     return {
-      text: `Offline · ${offlineQueued} ${offlineQueued === 1 ? "message" : "messages"} queued`,
+      text: t("chat.composer.offline", { count: offlineQueued }),
       tone: "offline",
       stop: false,
     };
   }
   if (asking) {
-    const what = asking === "approval" ? "your approval" : "your answer";
-    return { text: `${botName} is waiting for ${what} above`, tone: "waiting", stop: true };
+    const text = t(asking === "approval" ? "chat.composer.needsApproval" : "chat.composer.needsAnswer", {
+      bot: botName,
+    });
+    return { text, tone: "waiting", stop: true };
   }
   if (!working && queued === 0) return null;
-  if (browsing && queued === 0) return { text: `${botName} is using the browser`, tone: "working", stop: true };
-  return { text: `${botName} is working${queued > 0 ? ` · ${inLine(queued)}` : ""}`, tone: "working", stop: true };
+  if (browsing && queued === 0)
+    return { text: t("chat.composer.browsing", { bot: botName }), tone: "working", stop: true };
+  return {
+    text: [t("chat.working", { bot: botName }), queued > 0 ? inLine(queued) : ""].filter(Boolean).join(" · "),
+    tone: "working",
+    stop: true,
+  };
 }

@@ -221,6 +221,26 @@ export type ThreadShell = {
   updatedAt: string;
 };
 
+/** One agent of a T3 Workflow. Every field may be missing: the record comes from the gateway and T3, not from us. */
+export type SubagentWorkflowAgent = {
+  label?: string | null;
+  state?: string | null;
+  attempt?: number | null;
+  totalTokens?: number | null;
+  toolCalls?: number | null;
+  durationMs?: number | null;
+  phaseTitle?: string | null;
+  childThreadId?: string | null;
+};
+
+export type SubagentWorkflow = {
+  phases?: { index?: number; title?: string | null }[] | null;
+  agents?: SubagentWorkflowAgent[] | null;
+  totalTokens?: number | null;
+  toolCalls?: number | null;
+  durationMs?: number | null;
+};
+
 export type Subagent = {
   id: string;
   title: string | null;
@@ -231,6 +251,14 @@ export type Subagent = {
   driver?: string | null;
   providerInstanceId?: string | null;
   model?: string | null;
+  /** What the helper was asked, and the model it really ran on. Both may be missing; helper text is never trusted. */
+  prompt?: string | null;
+  executedModel?: string | null;
+  modelSelection?: { instanceId?: string; model?: string } | null;
+  /** `provider_native` (the provider's own subagent) or `app_owned` (T3's); an older server may not say. */
+  origin?: string | null;
+  runId?: string | null;
+  workflow?: SubagentWorkflow | null;
   progress?: string | null;
   completionDelivery?: { state: string; observedByRunId?: string | null } | null;
   result: string | null;

@@ -1,6 +1,7 @@
 // What a bot's chats say about themselves (frames 01 and 02 of the Conversation screen): the live line under a
 // chat's title, the line under the bot's name, the conversation's model chip. Everything here reads the thread shells
 // the app already holds (status, pending request, last activity); a line that has no source is not drawn.
+import { t } from "../i18n.ts";
 import { getTriggerDisplayModelName, REASONING_SELECT_DESCRIPTOR_IDS } from "../modelTraits.ts";
 import type { ModelSelection, Provider, ThreadShell } from "../types.ts";
 import { requestKindOf } from "./needsYou.ts";
@@ -63,8 +64,8 @@ export function chatLive(thread: LiveShell | undefined, phrase?: string | null, 
     return { kind, unread, line: requestLine(thread.pendingRuntimeRequest.kind) };
   }
   const status = thread.activityRunStatus ?? thread.status ?? "idle";
-  if (WORKING.has(status)) return { kind: "working", unread, line: phrase ? `${phrase}…` : "Working…" };
-  if (status === "failed") return { kind: "failed", unread, line: "Something went wrong" };
+  if (WORKING.has(status)) return { kind: "working", unread, line: phrase ? `${phrase}…` : t("chat.line.working") };
+  if (status === "failed") return { kind: "failed", unread, line: t("chat.line.failed") };
   return { kind: null, unread, line: null };
 }
 
@@ -76,17 +77,18 @@ export function botLine(lives: Readonly<Record<string, ChatLive>>, selected: str
   const entries = Object.entries(lives);
   const here = selected ? lives[selected] : undefined;
   const elsewhere = entries.filter(([id]) => id !== selected).map(([, live]) => live);
-  if (here?.kind === "working" && here.stuck) return { text: "May be stuck here", tone: "waiting" };
+  if (here?.kind === "working" && here.stuck) return { text: t("chat.line.stuckHere"), tone: "waiting" };
   if (elsewhere.some((live) => live.kind === "working" && live.stuck))
-    return { text: "Stuck in another chat", tone: "waiting" };
-  if (here?.kind === "working") return { text: "Working in this chat", tone: "working" };
-  if (elsewhere.some((live) => live.kind === "working")) return { text: "Busy in another chat", tone: "working" };
-  if (here?.kind === "approval" || here?.kind === "question") return { text: "Waiting for you here", tone: "waiting" };
+    return { text: t("chat.line.stuckElsewhere"), tone: "waiting" };
+  if (here?.kind === "working") return { text: t("chat.line.workingHere"), tone: "working" };
+  if (elsewhere.some((live) => live.kind === "working")) return { text: t("chat.line.busyElsewhere"), tone: "working" };
+  if (here?.kind === "approval" || here?.kind === "question")
+    return { text: t("chat.line.waitingHere"), tone: "waiting" };
   if (elsewhere.some((live) => live.kind === "approval" || live.kind === "question"))
-    return { text: "Waiting for you in another chat", tone: "waiting" };
+    return { text: t("chat.line.waitingElsewhere"), tone: "waiting" };
   if (here?.kind === "failed" || elsewhere.some((live) => live.kind === "failed"))
-    return { text: "Something went wrong", tone: "failed" };
-  return { text: "Ready when you are", tone: "idle" };
+    return { text: t("chat.line.failed"), tone: "failed" };
+  return { text: t("chat.line.ready"), tone: "idle" };
 }
 
 /** The bot's face status for the badge: the same facts, folded the way every face folds them. */
@@ -119,7 +121,12 @@ export function modelChip(selection: ModelSelection | null | undefined, provider
 
 /** The subagents of a conversation that are running now (child threads T3 tagged as subagents). */
 export function runningSubagents(
-  threads: Readonly<Record<string, Pick<ThreadShell, "lineage" | "status" | "activityRunStatus" | "archivedAt">>>,
+  threads: Readonly<
+    Record<
+      string,
+      Pick<ThreadShell, "lineage" | "status" | "activityRunStatus" | "archivedAt" | "pendingRuntimeRequest">
+    >
+  >,
   threadId: string | null | undefined,
 ): number {
   if (!threadId) return 0;
@@ -127,9 +134,11 @@ export function runningSubagents(
   for (const thread of Object.values(threads)) {
     if (thread.lineage?.parentThreadId !== threadId || thread.lineage.relationshipToParent !== "subagent") continue;
     if (thread.archivedAt) continue;
-    if (WORKING.has(thread.activityRunStatus ?? thread.status ?? "idle")) count += 1;
+    // One that waits on someone is not working: the team card counts it apart.
+    const status = thread.activityRunStatus ?? thread.status ?? "idle";
+    if (WORKING.has(status) && status !== "waiting" && !thread.pendingRuntimeRequest) count += 1;
   }
   return count;
 }
 
-export const subagentLabel = (count: number) => `${count} ${count === 1 ? "subagent" : "subagents"}`;
+export const subagentLabel = (count: number) => t("chip.helpersWorking", { count });

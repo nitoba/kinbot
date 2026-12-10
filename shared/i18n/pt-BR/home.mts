@@ -45,7 +45,7 @@ export const PT_HOME: Record<keyof typeof EN_HOME, string> = {
   "home.needs.kind.signin": "Logins esperando",
   "home.needs.kind.limit": "Um limite de gastos",
   "home.needs.kind.health": "Espaço ou memória passou do limite",
-  "home.needs.kind.helper": "Pediram um bot ajudante",
+  "home.needs.kind.helper": "Pediram um novo bot",
 
   "home.working.title": "Trabalhando agora",
   "home.working.clearTitle": "Todos descansando",

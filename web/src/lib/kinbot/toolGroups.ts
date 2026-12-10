@@ -1,5 +1,6 @@
 // Consecutive calls of one kind become one row (issue #117): "Read 6 files", "Ran 4 commands", "Searched the web 3 times".
 // A group is open while one of its calls runs or waits and when one failed; it closes itself when everything is done.
+import { t } from "../i18n.ts";
 import { callTime, wordsFor, type StepKind, type StepState } from "./toolCall.ts";
 import type { WorkStep } from "./workLog.ts";
 
@@ -30,7 +31,7 @@ const DONE: Record<StepKind, (n: number) => string> = {
   fetch: (n) => `Opened ${n} pages`,
   tool: (n) => `Used ${n} tools`,
   app: (n) => `Used ${n} app calls`,
-  agent: (n) => `${n} subagents`,
+  agent: (n) => t("log.helperGroup", { count: n }),
 };
 
 const LIVE: Record<StepKind, string> = {

@@ -621,7 +621,7 @@ test("explicit wheel input cancels pending restoration even during a layout chan
 });
 
 test("focusing the chat after changing time zone updates labels and their day groups together", async () => {
-  const previousZone = process.env.TZ;
+  const previousZone = process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   const early = { ...message("early", 1), updatedAt: "2026-01-01T05:00:00Z" };
   const late = { ...message("late", 2), updatedAt: "2026-01-01T09:00:00Z" };
   const dayDividers = () => [...host.querySelectorAll("div > time")].map((time) => time.dateTime);
@@ -644,8 +644,8 @@ test("focusing the chat after changing time zone updates labels and their day gr
     assert.deepEqual(dayDividers(), [early.updatedAt, late.updatedAt]);
     assert.equal(earlyTime().textContent, expected());
   } finally {
-    if (previousZone === undefined) delete process.env.TZ;
-    else process.env.TZ = previousZone;
+    // Back to the zone in force before, by name: on Windows, deleting TZ leaves Node on the last zone set.
+    process.env.TZ = previousZone;
   }
 });
 

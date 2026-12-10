@@ -1,6 +1,6 @@
 import { dataError } from "./dataError";
 import { environmentPrefix, threadClient, threadTarget, type T3Client } from "./t3";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type DeviceSession = { threadId: string; hostId: string; deviceId: string; platform: "ios" | "android" };
 export type DeviceState = {

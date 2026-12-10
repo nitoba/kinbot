@@ -84,6 +84,7 @@ import {
   threadMode,
 } from "../lib/routines";
 import { t as tr } from "../lib/i18n";
+import { roleName } from "./kinbot/SidebarBots";
 export { scheduleText } from "../lib/routines";
 
 /**
@@ -328,7 +329,9 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
               </button>
             )}
             {editing === "name" && <KinbotNameNote name={draft} />}
-            {role && <span className="mt-1 rounded-full bg-pill-soft px-2 py-0.5 text-[11px] text-muted">{role}</span>}
+            {role && (
+              <span className="mt-1 rounded-full bg-pill-soft px-2 py-0.5 text-[11px] text-muted">{roleName(bot)}</span>
+            )}
             {threadId && threads[threadId] && (
               <p className="mt-1 text-[12px] text-muted">
                 {subagentStatus(botThreadStatus(bot, threadId))}

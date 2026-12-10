@@ -3,7 +3,7 @@
 // being set in an effect: a result for another address is never shown.
 import { useEffect, useState } from "react";
 import { probeApi, probeTarget, type ProbeResult } from "../../lib/kinbot/connectorsAdd";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/i18n.ts";
 
 export type ProbeView = { kind: "idle" } | { kind: "checking" } | { kind: "result"; probe: ProbeResult };
 

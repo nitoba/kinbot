@@ -1,5 +1,5 @@
 // (#89) Dragging a bot from one sidebar section to another. This is the part that needs no page: which sections a bot can be
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 // dropped into, where the keyboard's next step goes, and what a drop saves. It saves what "Move to" saves, so the two
 // can't disagree; "Move to" stays the way that needs no drag (and the one on a phone).
 

@@ -17,7 +17,7 @@ import { fromPerson } from "../../../shared/turn.mts";
 import { checkUiSpec, type UiCheck, type UiSpec } from "../../../shared/ui-spec.mts";
 import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.

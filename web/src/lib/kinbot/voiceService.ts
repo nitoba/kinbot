@@ -3,7 +3,7 @@
 // sends a recording through it. A failure is `VoiceServiceFailure` with the plain words the gateway or this file chose.
 import type { DictationMode, ServiceTestResult, VoiceServiceView } from "../../../../shared/voice.mts";
 import { encodeWav } from "../cloudSpeech";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 export type { ServiceTestResult, VoiceServiceView };
 
@@ -61,8 +61,8 @@ export async function transcribeWithService(
   });
   let response: Response;
   try {
-    response = await fetch(`/api/voice/service/transcribe?${query}`, {
-      // i18n-ok
+    const url = `/api/voice/service/transcribe?${query}`; // i18n-ok
+    response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "audio/wav" },
       body: new Blob([encodeWav(pcm)], { type: "audio/wav" }),

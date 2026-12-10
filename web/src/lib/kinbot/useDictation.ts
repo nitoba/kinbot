@@ -47,7 +47,7 @@ import {
   transcribeWithService,
   voiceServiceApi,
 } from "./voiceService";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 type Handle = { stop: () => void; abort: () => void };
 type Setup = ReturnType<typeof dictationSetup>;

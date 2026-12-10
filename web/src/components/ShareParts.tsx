@@ -67,7 +67,7 @@ function Tile({
         <span
           className="share-tile-bar"
           role="progressbar"
-          aria-label={`Uploading ${state.meta.name}`}
+          aria-label={t("share.uploading", { name: state.meta.name })}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(progress * 100)}

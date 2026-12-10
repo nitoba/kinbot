@@ -3,7 +3,7 @@
 // only observes; nothing here stops a run. One poll serves every screen that shows it (the conversation's notice, a
 // Work card, the Needs you page), and it runs only while one of them is on screen.
 import { useSyncExternalStore } from "react";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 export type StuckSignal = {
   signal: "looping" | "failing" | "quiet" | "card";

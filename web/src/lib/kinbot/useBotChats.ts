@@ -10,7 +10,7 @@ import { chatLive, type ChatLive } from "./chatStatus";
 import { useQuietPass } from "./useQuietPass";
 import { useLiveStuck } from "./useStuck";
 import { isStuckSignal } from "./watchdog";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 /**
  * `query` narrows the list by title (the phone's sheet has a search box; the column passes none). The match is case and

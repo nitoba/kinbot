@@ -11,7 +11,7 @@
 // never kept; opening or downloading an original always signs it afresh.
 
 import { cacheStopped, forgetRecords, onRecordsDropped, readAsset, writeAsset } from "./threadCache";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 /** One stored picture. `bytes` duplicates the Blob's size so the index can budget without reading it. */
 export type StoredAsset = { v: 1; key: string; savedAt: number; bytes: number; mimeType: string; blob: Blob };

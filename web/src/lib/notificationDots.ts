@@ -1,5 +1,5 @@
 import type { Bot, ThreadShell } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 /**
  * One notification dot per Bot or thread, chosen from the three semantic states. The colour is a

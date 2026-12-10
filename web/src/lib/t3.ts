@@ -1,6 +1,6 @@
 // Browser client for T3 Code's WebSocket RPC (Effect RPC, JSON, protocol 2),
 // reached through the gateway at /t3/ws. See docs/t3-api.md.
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 type Pending = {
   resolve: (v: unknown) => void;

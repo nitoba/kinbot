@@ -1,5 +1,5 @@
 import { plainText } from "../../../shared/plain-text.mts";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type ExecutorBackend = "cloud" | "self-hosted";
 export type ExecutorAccount = {

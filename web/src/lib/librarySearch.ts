@@ -1,6 +1,6 @@
 import { workspaceClient } from "./workspaceTransport";
 import { isRecord } from "./providerData";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import { libraryDirOf, workspaceLibraryEntry, type LibraryEntry, type LibraryWorkspace } from "./library";
 
 export function parseFileSearch(

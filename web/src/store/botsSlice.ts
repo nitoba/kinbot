@@ -55,7 +55,7 @@ import { providerStates } from "../lib/kinbot/providers"; // Which providers can
 import { confirmedRuns, runs } from "../lib/kinbot/providersModel";
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
-import { t } from "../lib/i18n";
+import { t } from "../lib/i18n.ts";
 
 // ---------- routine alerts & runs ----------
 /** Per-routine records from the gateway. A failure leaves the cached copy and the legacy rules in place. */

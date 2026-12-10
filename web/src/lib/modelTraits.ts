@@ -3,7 +3,7 @@
 // packages/provider-core/src/modelShortName.ts and apps/web/src/components/chat/providerIconUtils.ts.
 // Model option descriptors, their current values and labels, and model display names.
 import type { ModelSelection, ProviderModel, ProviderOptionDescriptor, ProviderOptionSelection } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 export type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;

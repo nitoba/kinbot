@@ -1,5 +1,5 @@
 import { api } from "../lib/api";
-import { t } from "../lib/i18n";
+import { t } from "../lib/i18n.ts";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/kinbot/homeBox";

@@ -1,5 +1,5 @@
 // A voice call over the ordinary conversation: speech becomes a normal message
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 // and the Bot's finished reply is read aloud, then the microphone reopens.
 
 export type VoicePhase = "listening" | "sending" | "thinking" | "speaking" | "muted" | "ended" | "error";

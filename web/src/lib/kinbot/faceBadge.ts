@@ -3,7 +3,7 @@
 // waiting for you (amber hand), asleep (moon), failed (red ×). Sizes follow the guide's size row: nothing below 16 px,
 // a plain coloured chip at 16-23 px, the glyph from 24 px; the glow starts at 24 px too.
 import type { AvatarState } from "../character";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import { BUSY_STATES } from "../avatarActivity";
 
 export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused" | "stuck" | "offline"; // Paused by a spending cap; stuck by the watchdog (#57)

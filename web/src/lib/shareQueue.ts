@@ -6,7 +6,7 @@ import { rememberShareRecipient } from "./shareRecent";
 import { classifyShareFiles, describeShareCount, filesToSend } from "./shareFiles";
 import { sendShare, type ShareProgress } from "./shareSend";
 import { browserShareStorage, discardShare, readShare, shareBase } from "./shareTarget";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export const SHARE_QUEUE_KEY = "kinbot.share.queue.v1";
 

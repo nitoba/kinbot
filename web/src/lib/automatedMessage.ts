@@ -1,5 +1,5 @@
 // Automations post into a Bot's thread as the user, marked only by creationSource "server" and a
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 // "From <name>:" prefix. They are briefs for the agent, so they shouldn't read as something you said.
 
 export type AutomatedIssue = {

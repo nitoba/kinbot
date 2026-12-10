@@ -3,7 +3,7 @@
 // ⌘, opens Settings, ⌘K this palette); an action with no key has no chip.
 import { raisesDefaultToFull } from "../../../../shared/access-level.mts";
 import { openBotMap, openDialog, openProjects, openSettings, toast, useApp } from "../../store";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import { setDefaultAccess } from "./accessActions";
 import { accessLabel } from "./accessWords";

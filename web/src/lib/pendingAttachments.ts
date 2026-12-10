@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { toast, uploadAttachment, type Attachment } from "../store";
 import { uuid } from "./t3";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type PendingAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };
 export type ComposerAttachments = ReturnType<typeof usePendingAttachments>;

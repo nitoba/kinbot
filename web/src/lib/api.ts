@@ -2,7 +2,7 @@ import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech"
 import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPreview } from "./types";
 import type { AccessLevel } from "../../../shared/access-level.mts";
 import type { WhatsNewAnswer } from "../../../shared/whats-new.mts";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
 

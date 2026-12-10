@@ -55,6 +55,10 @@ export const EN_CHATS = {
   "allChats.reopenedOne": "“{title}” reopened",
   "allChats.openCount": "{count, plural, one {# open chat} other {# open chats}}",
   "tools.group.failedCount": "{count} failed",
+  "column.resize.sidebar": "Resize sidebar",
+  "column.resize.details": "Resize details",
+  "share.uploading": "Uploading {name}",
+  "provider.flow.codeLabel": "Code {code}",
   "allChats.results": "{count, plural, one {# result} other {# results}} in {chats}",
   "allChats.searched":
     "{results} · archived {archived, select, yes {included} other {not searched}}{capped, select, yes { · more may match} other {}}",

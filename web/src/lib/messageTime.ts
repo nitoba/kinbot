@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { getLocale, t } from "./i18n";
+import { getLocale, t } from "./i18n.ts";
 
 const isDate = (date: Date) => !Number.isNaN(date.getTime());
 const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();

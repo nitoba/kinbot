@@ -22,7 +22,7 @@ import { getTriggerDisplayModelName } from "../lib/modelTraits";
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
-import { t } from "../lib/i18n";
+import { t } from "../lib/i18n.ts";
 
 const NO_MACHINES: Machine[] = [];
 

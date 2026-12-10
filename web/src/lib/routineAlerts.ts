@@ -1,7 +1,7 @@
 // Per-routine alerts and ownership, mirrored from the gateway's store. The server owns the record;
 // this module only reads it, decides what the defaults mean, and writes one field at a time.
 import type { Bot, ScheduledTask } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type RoutineAlertKind = "finished" | "failed" | "waiting";
 export type RoutineAlerts = Record<RoutineAlertKind, boolean>;

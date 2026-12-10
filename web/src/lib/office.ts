@@ -1,6 +1,6 @@
 import { Inflate } from "fflate";
 
-import { fmt, t } from "./i18n";
+import { fmt, t } from "./i18n.ts";
 export const OFFICE_LIMITS = {
   entries: 2000,
   totalBytes: 100 * 1024 * 1024,

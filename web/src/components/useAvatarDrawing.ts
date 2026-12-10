@@ -17,7 +17,7 @@ import {
   startAvatarDrawing,
   useApp,
 } from "../store";
-import { t } from "../lib/i18n";
+import { t } from "../lib/i18n.ts";
 
 /** The Bot's background drawing as the avatar editor shows it, and what the editor can do with it. */
 export function useAvatarDrawing(bot: Bot) {

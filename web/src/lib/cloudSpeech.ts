@@ -2,7 +2,7 @@
 // The browser records (see t3Speech's startRecording), encodes 16 kHz mono WAV and posts it.
 import { api } from "./api";
 import { SPEECH_SAMPLE_RATE } from "./t3Speech";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type CloudProvider = "openai" | "gemini";
 export type CloudTranscription = {

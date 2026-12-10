@@ -7,7 +7,7 @@ import { linkChats } from "./chatLinks";
 import { continuedMessage, digestOf, digestTurns, nextChatTitle } from "./continuation";
 import { NEW_CHAT_TITLE } from "./chats";
 import type { Bot } from "../types";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 /**
  * What the meter's actions are doing per chat, shared by the popover and the strip: a second click while one runs does

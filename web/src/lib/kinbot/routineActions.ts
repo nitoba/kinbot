@@ -17,7 +17,7 @@ import {
   type RoutineTask,
 } from "../routines";
 import { draftErrors, sameModel, scheduleOf, type RoutineDraft } from "./routineDraft";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 /** What the "When it finishes" switch holds for a routine: its saved choice, else the default for where it runs. */
 export function finishedAlert(

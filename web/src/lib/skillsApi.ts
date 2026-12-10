@@ -1,7 +1,7 @@
 import { plainText } from "../../../shared/plain-text.mts";
 import { isRecord, providerRecords } from "./providerData";
 import { workspaceClient } from "./workspaceTransport";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 export type ProviderSkill = {
   key: string;
   provider: string;

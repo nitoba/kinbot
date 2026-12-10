@@ -1,5 +1,5 @@
 import type { Run, ThreadShell } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 // A side chat is T3's hidden fork of a thread: it shares the thread's context and
 // worktree, runs beside it, and stays out of every list. Kinbot opens one in a sheet.

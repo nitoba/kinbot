@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore
 import { automatedMessage } from "./automatedMessage";
 import { dataError } from "./dataError";
 import { t3, threadClient, threadTarget, uuid, type StreamHandle } from "./t3";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 // The v0.1.5 projection is returned directly by RPC, wrapped by the stream.
 // Decode only fields used here; do not opt into compact/deduplicated bodies.

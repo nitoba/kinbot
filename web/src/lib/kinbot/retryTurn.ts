@@ -11,7 +11,7 @@ import { interrupt, sendMessage, threadClient, threadTarget, toast, useApp } fro
 import type { Bot, Run, TurnItem } from "../types";
 import { markStuckHandled } from "./watchdog";
 import { planTryAgain, readProjection, retryMessageId, runGoing, type ResendableMessage } from "./silentTurn";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 export type TryResult = "sent" | "already" | "moved" | "finished" | "nothing";
 export type StopResult = "stopped" | "moved" | "finished";

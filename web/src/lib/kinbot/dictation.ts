@@ -18,7 +18,7 @@ import {
   type Segment,
 } from "../../../../shared/voice.mts";
 import { voiceLanguage } from "./languageNames.ts";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 type Alternatives = ArrayLike<{ transcript?: string }>;
 export type RecognitionResults = ArrayLike<Alternatives>;

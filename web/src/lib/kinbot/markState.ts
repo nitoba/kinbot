@@ -3,7 +3,7 @@
 import type { Bot } from "../types.ts";
 import { isBotChat, type ChatThread } from "./chats.ts";
 import { chatLive } from "./chatStatus.ts";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 /** ok: connected. working: connected and a bot is running. reconnecting: the T3 link is retrying. down: it is gone. */
 export type MarkState = "ok" | "working" | "reconnecting" | "down";

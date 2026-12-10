@@ -1,5 +1,5 @@
 import type { TurnItem } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import { workspaceFileKind, workspaceFilePath, workspaceLinkPath, type LibraryResource } from "./workspaceLinks";
 
 export type LibraryEntry =

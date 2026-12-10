@@ -3,7 +3,7 @@
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */

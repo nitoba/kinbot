@@ -12,7 +12,7 @@ import { runtimeMode } from "../../store/botsSlice";
 import { get } from "../../store/context";
 import { toast } from "../../store/uiSlice";
 import type { Bot } from "../types";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 /** How long a send waits for the gateway to put the thread at its bot's level before holding the message. */
 export const ENSURE_TIMEOUT_MS = 20_000;

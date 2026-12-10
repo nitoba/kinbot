@@ -15,7 +15,7 @@ import {
   type OnboardingState,
 } from "../../../../shared/onboarding.mts";
 import { apiRequest } from "../api";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 type Store = {
   /** Null until the gateway has answered, and for a gateway that has no guide (an older one). */

@@ -1,5 +1,5 @@
 import type { Settings } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type Palette = Settings["palette"];
 

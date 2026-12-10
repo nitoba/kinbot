@@ -1,5 +1,5 @@
 import config from "../../../shared/avatar-config.json";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 import type { Bot, ThreadShell, TurnItem } from "./types";
 
 export type ThreadTarget =

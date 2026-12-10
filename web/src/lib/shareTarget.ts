@@ -1,4 +1,4 @@
-import { t } from "./i18n"; // A share from another app, as web/src/sw.ts leaves it for this page. The worker cannot import
+import { t } from "./i18n.ts"; // A share from another app, as web/src/sw.ts leaves it for this page. The worker cannot import
 // this module (it is a classic script), so the cache keys and the payload shape below are the
 // contract between the two; tests drive the produced worker and read it back through these helpers.
 

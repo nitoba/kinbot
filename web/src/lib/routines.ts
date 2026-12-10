@@ -1,4 +1,4 @@
-import { fmt, getLocale, t } from "./i18n";
+import { fmt, getLocale, t } from "./i18n.ts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { environmentT3, uuid } from "./t3";
 import { tagTask } from "./remoteTasks";

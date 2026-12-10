@@ -1,6 +1,6 @@
 // Persistent offline send outbox so messages queued offline flush automatically on reconnect.
 import type { Attachment } from "../store/context";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type OutboxEntry = {
   id: string;

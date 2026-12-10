@@ -1,7 +1,7 @@
 // Browser side of Web Push. The service worker shows the notification when the app is closed;
 // when the app is open, the page's own notification logic remains in charge.
 import { clientId, deviceKind, isActive, watchInput } from "./kinbot/activity.ts"; // Quiet while a desktop is active
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;

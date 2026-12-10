@@ -16,7 +16,7 @@ import { useSignInNeeds } from "./useSignInNeeds";
 import { useAutomaticBots } from "../../lib/kinbot/approvalNotice";
 import { useLostBots } from "../../lib/kinbot/botHomes";
 import { useHelperRequestCount } from "../../lib/kinbot/helperBots";
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/i18n.ts";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
 export function useNow(everyMs = 30_000) {

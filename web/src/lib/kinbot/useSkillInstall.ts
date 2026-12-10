@@ -2,7 +2,7 @@
 // say what happened. Cancelling asks the gateway to stop; a job that ends cancelled, failed or done is the final word.
 import { useCallback, useEffect, useRef, useState } from "react";
 import { cancelJob, getJob, startInstall, StoreError, type Confirmation, type Job } from "./skillsStore";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 export const POLL_MS = 300;
 

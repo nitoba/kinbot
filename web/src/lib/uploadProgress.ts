@@ -1,6 +1,6 @@
 // Fetch can't report how much of a request body has gone out, XMLHttpRequest can. Only an upload
 // somebody is watching (a camera photo, a shared file) pays for it; every other upload stays a fetch.
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 /** POST `body` and report the fraction sent (0..1). Rejects with the status the way the fetch path does. */
 export function postWithProgress(

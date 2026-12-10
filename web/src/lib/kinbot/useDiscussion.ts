@@ -7,7 +7,7 @@ import { useApp, watchThread } from "../../store";
 import { fetchRoom, sendRoomMessage as sendRoomMessageApi, type RoomView } from "../rooms";
 import { roomCards } from "../roomCards";
 import { delegatedRows, roomLines } from "../roomDelegation";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 
 export type DiscussionLoad =
   | { status: "loading" }

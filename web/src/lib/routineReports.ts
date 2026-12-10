@@ -5,7 +5,7 @@ import { routineHistory, threadMode } from "./routines";
 import { routineOwner, routinePlace, type RoutineRecord } from "./routineAlerts";
 import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
 import type { Bot, ScheduledTask, ThreadShell, TurnItem } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type RoutineReportState = "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable";
 export type RoutineReport = {

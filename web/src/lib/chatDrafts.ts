@@ -5,7 +5,7 @@ import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type Ch
 import { nameNewChat } from "./kinbot/chatActions";
 import { typedFile } from "./pendingAttachments";
 import type { Bot } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 /** `progress`: the fraction of the file uploaded so far (0..1), while it is uploading. */
 type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };

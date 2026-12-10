@@ -9,7 +9,7 @@ import {
   type ShareFileMeta,
   type SharePayload,
 } from "./shareTarget.ts";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export type ShareFileProblem = "too-large" | "too-many" | "unreadable" | "unsupported";
 export type ShareFileState = {

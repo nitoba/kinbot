@@ -1,7 +1,7 @@
 // Settings › Permissions › Isolation › "Replace the keys a bot could have copied": what the gateway answers
 // (`GET` and `POST /api/isolation/rotation`, server/rotate-keys-routes.mts) and the words each state of the step uses.
 import { apiRequest } from "../api";
-import { fmt, t } from "../i18n";
+import { fmt, t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 
 export type RotationStepState = "pending" | "running" | "done" | "partial" | "skipped" | "failed" | "rolled-back";

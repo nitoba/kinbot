@@ -1,6 +1,6 @@
 import type { t3 } from "./t3";
 import { workspaceClient } from "./workspaceTransport";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 export const isRecord = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);

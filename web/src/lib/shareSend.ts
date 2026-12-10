@@ -2,7 +2,7 @@ import { botMainThreadKey, sendMessage, threadTarget, uploadAttachment, type Att
 import { shareMessage, type SharePayload } from "./shareTarget";
 import { isVisionImage } from "./vision";
 import type { Bot } from "./types";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 /**
  * Uploads done by an earlier attempt of the same share. A retry resumes here instead of sending

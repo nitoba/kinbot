@@ -57,6 +57,10 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "allChats.reopenedOne": "“{title}” reaberta",
   "allChats.openCount": "{count, plural, one {# conversa aberta} other {# conversas abertas}}",
   "tools.group.failedCount": "{count, plural, one {# falhou} other {# falharam}}",
+  "column.resize.sidebar": "Redimensionar a barra lateral",
+  "column.resize.details": "Redimensionar os detalhes",
+  "share.uploading": "Enviando {name}",
+  "provider.flow.codeLabel": "Código {code}",
   "allChats.results": "{count, plural, one {# resultado} other {# resultados}} em {chats}",
   "allChats.searched":
     "{results} · arquivadas {archived, select, yes {incluídas} other {de fora da busca}}{capped, select, yes { · pode haver mais} other {}}",

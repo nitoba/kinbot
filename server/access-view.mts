@@ -47,6 +47,7 @@ export function buildAccessView({
   platform,
   vault,
   executor,
+  containers = false,
 }: {
   plan: IsolationPlan;
   /** `uncovered`: the provider instance it runs on, when the wrapper isn't around it (#163). */
@@ -55,6 +56,8 @@ export function buildAccessView({
   platform: string;
   vault: { logins: number; tokens: number };
   executor: boolean;
+  /** (#168) The owner lets this bot use Podman and Docker. */
+  containers?: boolean;
 }): AccessView {
   const provider = isolationState(isolation) === "on" && bot.uncovered ? bot.uncovered : undefined;
   const state = provider ? "unavailable" : isolationState(isolation);
@@ -72,6 +75,7 @@ export function buildAccessView({
   const hidden = own
     ? plan.hiddenGroups
         .filter((group) => !(bot.adopted && group.botFolderOnly))
+        .filter((group) => !(containers && group.id === "containers"))
         .map((group) => ({
           id: group.id,
           label: HIDDEN_LABEL[group.id],
@@ -94,6 +98,7 @@ export function buildAccessView({
     folders,
     locked: own ? { count: locked.length, paths: locked.map(shown) } : { count: 0, paths: [] },
     hidden,
+    containers: own ? (containers ? "allowed" : "hidden") : null,
     // What the relay and the gateway enforce: not in a project's sessions, which are the owner's too, nor while T3 isn't known to
     // launch the sandbox (`t3-tools-rules.mts`).
     conversations: own && isolation.active === true && !bot.adopted ? "own" : "all",

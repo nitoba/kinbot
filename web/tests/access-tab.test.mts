@@ -201,7 +201,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
   assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 2);
-  assert.match(t, /Hidden: your keys, T3's data, other bots, and 6 more/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots, and 7 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
   assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
@@ -244,6 +244,70 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   await render(h(AccessTab, { bot }));
   await settle();
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
+});
+
+const sent = () =>
+  calls.filter(({ url }) => url === "/api/bots/atlas/containers").map(({ init }) => JSON.parse(String(init.body)));
+const toggle = () => host.querySelector('[data-containers] [role="switch"]')!;
+const inDialog = (label: string) =>
+  [...document.querySelectorAll('[role="dialog"] button')].find((el) => el.textContent.trim() === label);
+
+test("Podman and Docker: hidden, allowed after a question that says what it gives, and hidden again", async () => {
+  const base = globalThis.fetch;
+  let refuse = true;
+  globalThis.fetch = async (url, init: RequestInit = {}) => {
+    if (url !== "/api/bots/atlas/containers") return base(url, init);
+    calls.push({ url: String(url), init });
+    if (refuse) return Response.json({ error: "Not now" }, { status: 500 });
+    return Response.json({ allowed: JSON.parse(String(init.body)).allowed });
+  };
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Podman and DockerHidden from this bot\./);
+  assert.equal(toggle().getAttribute("aria-checked"), "false");
+  await click(toggle());
+  assert.match(document.querySelector('[role="dialog"]')!.textContent, /Atlas will be able to leave the sandbox/);
+  await click(inDialog("Cancel"));
+  assert.deepEqual(sent(), [], "nothing is sent until it is confirmed");
+  await click(toggle());
+  await click(inDialog("Let it leave the sandbox"));
+  await settle();
+  assert.equal(useApp.getState().toast !== null, true, "a failure says so");
+  assert.equal(toggle().getAttribute("aria-checked"), "false");
+  refuse = false;
+  await click(toggle());
+  await click(inDialog("Let it leave the sandbox"));
+  await settle();
+  assert.equal(document.querySelector('[role="dialog"]') === null, true);
+  assert.match(text(), /Allowed: Atlas can leave the sandbox from its next session/);
+  assert.equal(toggle().getAttribute("aria-checked"), "true");
+  await click(toggle());
+  await settle();
+  assert.equal(toggle().getAttribute("aria-checked"), "false", "hiding them again asks nothing");
+  assert.deepEqual(sent(), [
+    { allowed: true, confirmed: true },
+    { allowed: true, confirmed: true },
+    { allowed: false },
+  ]);
+});
+
+test("Podman and Docker: the tab follows the gateway, and has no switch for a bot that isn't isolated", async () => {
+  answers = [view({ containers: true })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.equal(host.querySelector('[data-containers="allowed"]') !== null, true);
+  assert.match(text(), /and 6 more/, "they leave the hidden list");
+  for (const over of [
+    { isolation: { supported: true, enabled: false, active: false, error: null } },
+    { bot: { ...bot, uncovered: "codex" } },
+  ]) {
+    await act(async () => root.unmount());
+    root = createRoot(host);
+    answers = [view(over)];
+    await render(h(AccessTab, { bot }));
+    await settle();
+    assert.equal(host.querySelector("[data-containers]") === null, true);
+  }
 });
 
 test("a bot on Codex isn't shown as sandboxed", async () => {

@@ -10,7 +10,8 @@ export type HiddenGroupId =
   | "credentials"
   | "history"
   | "owner-memory"
-  | "session";
+  | "session"
+  | "containers";
 
 /** The words the tab uses for each group of hidden paths. */
 export const HIDDEN_LABEL: Record<HiddenGroupId, string> = {
@@ -23,6 +24,7 @@ export const HIDDEN_LABEL: Record<HiddenGroupId, string> = {
   history: "Your own Claude and Codex history",
   "owner-memory": "Your ai-memory notes",
   session: "The desktop session's control sockets",
+  containers: "Podman and Docker",
 };
 
 /** `on`: bots run in the sandbox; `off`: they run as the person; `unavailable`: this computer can't (macOS, or no bubblewrap). */
@@ -57,6 +59,8 @@ export type AccessView = {
   /** Folders and files the sandbox holds read-only (settings, shell start-up, tools): a count and where. */
   locked: { count: number; paths: string[] };
   hidden: { id: HiddenGroupId; label: string; count: number; paths: string[] }[];
+  /** (#168) Podman's and Docker's sockets: hidden, or allowed for this bot by the owner. Null while it isn't isolated. */
+  containers: "hidden" | "allowed" | null;
   /** The T3 conversations it reads, writes in, renames and the rest with T3's tools (`own`: it can also message another bot). */
   conversations: "own" | "all";
   network: { mode: "open" };

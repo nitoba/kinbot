@@ -34,6 +34,7 @@ import {
   shortScope,
   type AccessAnswer,
   type AccessFolder,
+  type AccessView,
 } from "../../lib/kinbot/accessView";
 import { getAccessView } from "../../lib/kinbot/accessApi";
 import { loadApprovalRules, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
@@ -41,6 +42,7 @@ import { t } from "../../lib/i18n";
 import type { Bot } from "../../lib/types";
 import { openSettings, useApp } from "../../store";
 import { useMcpList } from "../McpServers";
+import { ContainerRow } from "./ContainerAccess";
 import { AccessRow, AccessSection, AccessShimmer, HiddenRows, LockedRows, RemoteCard, StateCard } from "./AccessRows";
 
 /** The gateway's answer for `slug`, asked again while the tab is open, with the folders that arrived since the last answer. */
@@ -86,7 +88,9 @@ export function useAccessView(slug: string, skip: boolean) {
       window.removeEventListener("focus", focus);
     };
   }, [slug, skip]);
-  return { answer, error, fresh };
+  /** What the person just changed here, shown at once; the next read says the rest. */
+  const changed = (patch: Partial<AccessView>) => setAnswer((now) => (now && !now.remote ? { ...now, ...patch } : now));
+  return { answer, error, fresh, changed };
 }
 
 /** One bot's tab. Another bot gets a new one (`key`), so nothing it read is shown under the next bot's name. */
@@ -99,7 +103,7 @@ function AccessBody({ bot }: { bot: Bot }) {
   const settings = useApp((state) => state.settings);
   const executorUrl = useApp((state) => state.executorUrl);
   const remote = remoteMachine(bot, machines);
-  const { answer, error, fresh } = useAccessView(bot.slug, remote !== null);
+  const { answer, error, fresh, changed } = useAccessView(bot.slug, remote !== null);
   const rules = useApprovalRules((state) => rulesOf(state, bot.slug));
   const { list } = useMcpList();
   useEffect(() => void loadApprovalRules(), []);
@@ -171,6 +175,15 @@ function AccessBody({ bot }: { bot: Bot }) {
         <AccessRow icon={<KeyRoundIcon size={15} />}>{t("access.sshKeys")}</AccessRow>
         <LockedRows view={view} pending={pending} />
         <HiddenRows view={view} pending={pending} />
+        {view.containers && (
+          <ContainerRow
+            slug={bot.slug}
+            name={bot.name}
+            allowed={view.containers === "allowed"}
+            project={view.folders.some((folder) => folder.kind === "project")}
+            onChanged={(allowed) => changed({ containers: allowed ? "allowed" : "hidden" })}
+          />
+        )}
         {/* (#166) The wrapper can't tell the owner's sessions in a project from its bot's. */}
         {view.isolation.state === "on" && !pending && view.folders.some((folder) => folder.kind === "project") && (
           <AccessRow icon={<BanIcon size={15} />}>{t("access.project.yours")}</AccessRow>

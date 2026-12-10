@@ -251,6 +251,7 @@ import { createProfileClear } from "./preview-clear.mts";
 import { proxyT3, upgradeT3 } from "./t3-proxy.mts";
 import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
+import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -345,6 +346,7 @@ import {
   canonicalPath,
   guardCommand,
   hardeningRecordFile,
+  containerSocketsOf,
   isolationPlan,
   linkedSecret,
   makeHiddenPaths,
@@ -352,6 +354,7 @@ import {
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
+  writeContainerBots,
 } from "./isolation.mts";
 import {
   codexServersToTurnOff,
@@ -716,6 +719,7 @@ const isolationPaths: IsolationPaths = {
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
+  containers: { sockets: containerSocketsOf(process.env) },
   t3ToolsInfo: path.join(keysDir, "t3-tools.json"),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
@@ -1785,6 +1789,14 @@ const approvalDecisions = createDecisionLog({
   file: path.join(keysDir, "approval-decisions.json"),
   beforeWrite: checkKeys,
 });
+// (#168) The bots that may use Podman and Docker: in the keys' folder too.
+const containerAccess = createContainerAccess({
+  file: path.join(keysDir, "container-access.json"),
+  beforeWrite: checkKeys,
+  bots: async () => (await mainBots.roster()).map(({ slug, workspaceRoot }) => ({ slug, workspaceRoot })),
+  publish: (folders) => writeContainerBots(isolationPlan(isolationPaths), folders),
+  log: (line) => console.warn(line),
+});
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
@@ -1908,6 +1920,7 @@ async function hardenClaude(
     guard: guardCommand(guardRuntime, dataRoot),
     recordFile: hardeningRecordFile(dataRoot, dir),
     autoAllowBash,
+    containers: !!slug && (await containerAccess.allowed(slug)),
   });
   if (result === "not an object")
     console.warn(
@@ -2861,6 +2874,7 @@ async function syncAdoptedProjects() {
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {
   void syncAdoptedProjects()
+    .then(() => containerAccess.sync())
     .then(() => isolation.exclusive(async () => isolation.refresh()))
     .then(() => (isolationEnabled(dataRoot) ? refreshAllAgentsMd() : undefined))
     .catch((error) =>
@@ -3364,17 +3378,20 @@ const approvalEnforcer = createApprovalEnforcer({
   record: (requestId, effect, scope) => approvalDecisions.record(requestId, effect, scope),
   log: (line) => console.log(line),
 });
+/** One bot's Claude settings written again, while bots are isolated. */
+async function hardenBot(slug: string) {
+  if (!isolationEnabled(dataRoot)) return;
+  const adoption = (await readAdopted(cfg.botsRoot)).find((entry) => entry.slug === slug);
+  if (!adoption || adoption.files.find((file) => file.path === CONFIG_FILES.claude)?.mode !== "skipped")
+    await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug, Boolean(adoption));
+}
 /**
  * A bot's rules changed: its threads go to (or back from) the mode where T3 asks, Claude's sandbox stops (or starts) letting a Bash command
  * through without asking, and what waits is judged again. Rejects when the first two didn't happen: the rule is then saved and not active.
  */
 async function applyApprovalRules(slug: string) {
   await accessReconciler.reapply(slug);
-  if (isolationEnabled(dataRoot)) {
-    const adoption = (await readAdopted(cfg.botsRoot)).find((entry) => entry.slug === slug);
-    if (!adoption || adoption.files.find((file) => file.path === CONFIG_FILES.claude)?.mode !== "skipped")
-      await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug, Boolean(adoption));
-  }
+  await hardenBot(slug);
   await rejudgeApprovals();
 }
 /** Every request waiting now is judged again: a bot's rules, or which bot a conversation is, changed. */
@@ -3766,6 +3783,11 @@ await syncAdoptedProjects().catch((error) =>
     error instanceof Error ? error.message : error,
   ),
 );
+await containerAccess
+  .sync()
+  .catch((error) =>
+    console.warn("[containers] Couldn't write the allowed bots:", error instanceof Error ? error.message : error),
+  );
 try {
   isolation.refresh();
 } catch (error) {
@@ -4011,8 +4033,22 @@ const accessViewRoutes = createAccessViewRoutes({
     };
   },
   executorFor: (slug) => connectorBots.executorFor(slug),
+  containersFor: (slug) => containerAccess.allowed(slug),
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
+});
+const containerAccessRoutes = createContainerAccessRoutes({
+  access: containerAccess,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
+  isRemote: async (bot) =>
+    isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
+  apply: hardenBot,
+  audit: (botSlug, allowed) =>
+    recordAudit({ botSlug, action: allowed ? "containers.allow" : "containers.hide", target: botSlug }),
 });
 const roomDiscussionRoutes = createRoomDiscussionRoutes({
   rooms,
@@ -4172,6 +4208,7 @@ function freshSessionCookies(req: IncomingMessage) {
 // waiting there finds the bot gone (404) instead of writing its entry back.
 async function removeBotWithLevel(slug: string) {
   const existing = await getBot(slug).catch(() => null);
+  await containerAccess.forget(slug); // first: a bot made later with this name must not have it
   const bots = withLevels(
     await accessReconciler.removeBot(slug, () => mainBots.remove(slug)),
     accessLevels,
@@ -4192,6 +4229,7 @@ async function removeBotWithLevel(slug: string) {
   return bots;
 }
 async function releaseAdoptedWithLevel(slug: string) {
+  await containerAccess.forget(slug);
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {});
   executorProxy.revoke(slug);
@@ -5074,6 +5112,7 @@ const server = http.createServer(async (req, res) => {
     if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return;
+    if (await containerAccessRoutes.handle(req, res, url)) return; // (#168) PUT /api/bots/:slug/containers
     if (await accessViewRoutes.handle(req, res, url)) return; // (#67) /api/bots/:slug/access, /api/isolation/criteria
     if (await secretRoutes.handle(req, res, url)) return; // (#67) POST /api/secrets/reveal
     if (p === "/api/thread-meta" && req.method === "GET")

@@ -6,6 +6,10 @@
 //
 // What the browser loads by itself (a picture, a download, a link to the app's API) can't send a header. For those, a
 // short-lived ticket in the address, minted for this session from a request that showed the key, and good only to read.
+//
+// T3's own files (`/t3/…/api/assets/<signed>/…`) need neither: T3 signs each address, for an hour, and refuses any other,
+// so a cookie alone reads none of them. They never carry a ticket either: one may be a page a bot wrote, which runs its
+// scripts (sandboxed) and can read its own address.
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import type { IncomingMessage } from "node:http";
 import { safeEqual } from "./safe-equal.mts";
@@ -38,6 +42,15 @@ export function presentedKey(req: Pick<IncomingMessage, "headers">): string | nu
   return null;
 }
 
+/** An address T3 signed for one file: `/api/assets/<claims>.<signature>/…`, read only, with nothing encoded to climb out of it. */
+function signedAsset(req: Pick<IncomingMessage, "headers" | "method" | "url">) {
+  if ((req.method !== "GET" && req.method !== "HEAD") || req.headers.upgrade) return false;
+  const { pathname } = new URL(req.url ?? "/", "http://x");
+  return (
+    /^\/t3\/(environments\/[^/]+\/)?api\/assets\/[^/.]+\.[^/.]+\/./.test(pathname) && !/%2f|%5c|%2e%2e/i.test(pathname)
+  );
+}
+
 /** A ticket counts only on a plain read: GET or HEAD, never a WebSocket (which writes). */
 export function presentedTicket(req: Pick<IncomingMessage, "headers" | "method" | "url">): string | null {
   if ((req.method !== "GET" && req.method !== "HEAD") || req.headers.upgrade) return null;
@@ -61,7 +74,7 @@ export function ticketValid(secret: string, binding: string, ticket: string | nu
   return safeEqual(ticket.slice(dot + 1), ticketSignature(secret, binding, exp));
 }
 
-/** Whether a request shows the second secret of its session: the key (anything), or a ticket (reads only). */
+/** Whether a request shows the second secret of its session: the key (anything), a ticket, or T3's signature (reads only). */
 export function showsSecondSecret(
   req: Pick<IncomingMessage, "headers" | "method" | "url">,
   { keyMatches, ticketSecret, binding, now = Date.now() }: {
@@ -73,5 +86,5 @@ export function showsSecondSecret(
 ) {
   const key = presentedKey(req);
   if (key && keyMatches(key)) return true;
-  return ticketValid(ticketSecret, binding, presentedTicket(req), now);
+  return signedAsset(req) || ticketValid(ticketSecret, binding, presentedTicket(req), now);
 }

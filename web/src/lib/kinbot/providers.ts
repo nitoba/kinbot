@@ -14,7 +14,7 @@ import {
   type ProviderInfo,
   type ProviderTask,
 } from "./providersModel";
-import { openEventSource } from "../pageKey";
+import { openEventSource } from "../pageKey.ts";
 
 type Store = {
   /** Null until the gateway has answered once: nothing is hidden from a picker before that. */

@@ -1,6 +1,6 @@
 import { apiRequest } from "./api";
 import { environmentPrefix, threadClient, threadTarget, type StreamHandle, type T3Client } from "./t3";
-import { withTicket } from "./pageKey";
+import { withTicket } from "./pageKey.ts";
 
 // The v0.1.5 preview UI contract is distinct from the agent-only automation API.
 export type BrowserTab = {

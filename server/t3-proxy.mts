@@ -26,6 +26,7 @@ import {
   type PreviewRequest,
   type StreamRegistry,
 } from "./preview-gate.mts";
+import { PAGE_KEY_HEADER } from "./page-key.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
 export type TextMask = { maskBody: (body: Buffer) => Buffer; maskJsonText: (raw: string) => string };
@@ -49,6 +50,7 @@ export async function proxyT3(
   const headers = { ...req.headers };
   delete headers.host;
   delete headers.cookie;
+  delete headers[PAGE_KEY_HEADER]; // (#245) this gateway's, never another machine's
   delete headers.connection;
   headers.authorization = `Bearer ${target.token}`;
   delete headers["cf-access-jwt-assertion"];

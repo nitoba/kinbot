@@ -383,6 +383,7 @@ export function openAccountStore(
       const token = newToken();
       const deviceToken = newToken();
       run(`UPDATE "session" SET token = ? WHERE id = ?`, token, live.sessionId);
+      run("DELETE FROM kinbot_page_key WHERE session_id = ?", live.sessionId);
       run("UPDATE kinbot_device SET token_hash = ? WHERE id = ?", hashOf(deviceToken), live.device.id);
       return { ended, token, deviceToken };
     });

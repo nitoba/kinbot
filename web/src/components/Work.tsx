@@ -1,3 +1,4 @@
+import { withTicket } from "../lib/pageKey";
 import { useEffect, useState } from "react";
 import clsx from "clsx";
 import { ArrowLeftIcon, ChevronRightIcon } from "../icons";
@@ -28,7 +29,9 @@ function WorkItem({ row, now }: { row: WorkRow; now: number }) {
   const target = threadTarget(id);
   const route = new URLSearchParams({ bot: botReferenceKey(bot), thread: target.threadId });
   if (target.environmentId) route.set("environment", target.environmentId);
-  const threadLink = `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}`;
+  const threadLink = withTicket(
+    `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}`,
+  );
   const href = row.inApp ? `?${route}` : threadLink;
   const detail = row.group === "working" && at ? elapsed(at, now) : row.group === "done" ? timeAgo(row.at, now) : null;
   return (

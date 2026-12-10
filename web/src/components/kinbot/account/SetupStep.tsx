@@ -3,6 +3,7 @@
 // crew above. On the left of the step a badge hangs from a lanyard and builds itself as you type (name, e-mail, your colour);
 // on the right are the four fields. Kinbot closes his eyes while you type a password, and winks if you peek. The password asks
 // twice, says how strong it is and which rules it meets, and the button wakes up only when all of it is right.
+import { reloadSignedIn } from "../../../lib/pageKey";
 import { clsx } from "clsx";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowRightIcon, CrownIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
@@ -130,7 +131,7 @@ type Problem = { field: "name" | "email" | "password" | null; text: string };
 export function SetupStep({
   token,
   onBadLink,
-  onDone = () => window.location.reload(),
+  onDone = reloadSignedIn,
 }: {
   token: string;
   /** The gateway says the link is no good (used, expired). */

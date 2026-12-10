@@ -8,6 +8,7 @@ export const PAGE_KEY_HEADER = "x-kinbot-key";
 const TICKET_HEADER = "x-kinbot-ticket";
 const TICKET_PARAM = "kinbot_ticket";
 const STORE = "kinbot.pageKey";
+const HOP = "#kinbot-key=";
 /** How often the page asks for a newer ticket; it takes one only past half its life, so addresses rarely change. */
 const RENEW_MS = 30 * 60_000;
 
@@ -23,13 +24,34 @@ export function pageKey(): string | null {
   }
 }
 
+/** Whether this browser kept the key: where storage is blocked, the page alone holds it. */
+let stored = true;
+
 function keep(key: string) {
+  if (key !== pageKey()) ticket = null; // another session's
   held = key;
   try {
     localStorage.setItem(STORE, key);
+    stored = localStorage.getItem(STORE) === key;
   } catch {
-    /* blocked: kept in memory only */
+    stored = false;
   }
+}
+
+/**
+ * Loads the app again after signing in. Where storage is blocked the key crosses the reload in the address's hash, which is
+ * never sent to a server and leaves the address before anything else runs: signing in always opens the app.
+ */
+export function reloadSignedIn() {
+  if (!stored && held) location.hash = HOP + held;
+  location.reload();
+}
+
+function landKey() {
+  if (typeof location === "undefined" || !location.hash.startsWith(HOP)) return;
+  const key = location.hash.slice(HOP.length);
+  history.replaceState(history.state, "", location.pathname + location.search);
+  if (held === null) held = key;
 }
 
 function takeTicket(value: string, now = Date.now()) {
@@ -61,6 +83,12 @@ export function withTicket(url: string | null | undefined) {
   return url.startsWith("/") ? parsed.pathname + parsed.search + parsed.hash : parsed.href;
 }
 
+/** The key, for a request `fetch` doesn't make (an upload that shows its progress). Only for this app's own addresses. */
+export function keyHeaders(url: string): Record<string, string> {
+  const key = pageKey();
+  return key && own(url) ? { [PAGE_KEY_HEADER]: key } : {};
+}
+
 /** The protocols a WebSocket to this app offers: the key rides in one, and the server answers `kinbot`. */
 export function socketProtocols(): string[] | undefined {
   const key = pageKey();
@@ -69,6 +97,7 @@ export function socketProtocols(): string[] | undefined {
 
 /** The page's fetch, with the key on requests to this app, keeping whatever key or ticket an answer brings. */
 export function installPageKey(target: typeof globalThis = globalThis) {
+  landKey();
   const native = target.fetch.bind(target);
   target.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" || input instanceof URL ? input : input.url;
@@ -89,9 +118,21 @@ export function installPageKey(target: typeof globalThis = globalThis) {
     return response;
   };
   // The ticket is renewed by asking who this is, as the app does when it starts.
-  setInterval(() => {
+  const renew = () => {
     if (pageKey()) void target.fetch("/api/session", { cache: "no-store" }).catch(() => {});
-  }, RENEW_MS);
+  };
+  setInterval(renew, RENEW_MS);
+  if (typeof window === "undefined") return;
+  // A computer that slept past the ticket's life, and another tab that signed in again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.visibilityState === "visible" && ticket && ticket.expires <= Date.now()) renew();
+  });
+  window.addEventListener("storage", (event) => {
+    if (event.key !== STORE || !event.newValue || event.newValue === held) return;
+    held = event.newValue;
+    ticket = null;
+    renew();
+  });
 }
 
 type Listener = (event: MessageEvent) => void;

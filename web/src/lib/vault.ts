@@ -1,5 +1,6 @@
 // The Vault as the app sees it. Passwords never come with the list; the item dialog
 // asks for one only when the user reveals or copies it.
+import { withTicket } from "./pageKey.ts";
 
 export type VaultLogin = {
   id: string;
@@ -81,7 +82,7 @@ export const vaultApi = {
 };
 
 export const exportUrl = (type: "login" | "contact") =>
-  `/api/vault/export.csv${type === "contact" ? "?type=contact" : ""}`;
+  withTicket(`/api/vault/export.csv${type === "contact" ? "?type=contact" : ""}`);
 
 /** Same rule as the gateway: the website's hostname without a leading "www.". */
 export function siteDomain(website: string | undefined | null): string {

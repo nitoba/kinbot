@@ -553,7 +553,7 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
     assert.equal((await http(workUrl + "/api/adoptable-projects", "GET", undefined, workHeaders)).status, 409);
     const wsStatus = await new Promise<number>((resolve, reject) => {
       const ws = new WebSocket(`ws://127.0.0.1:${work.port}/t3/ws`, {
-        headers: { ...workHeaders, host: new URL(workUrl).host },
+        headers: { ...workHeaders, "x-kinbot-key": pageKeys.get(workHeaders.cookie!)!, host: new URL(workUrl).host },
       });
       ws.once("error", reject);
       ws.once("unexpected-response", (_, response) => {

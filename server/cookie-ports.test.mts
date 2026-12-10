@@ -162,6 +162,18 @@ test("with an account: a stolen cookie replayed over HTTP, the stream, files and
   const ticketed = await fetch(base + withTicket("/api/session"), { headers: { cookie: page.cookie() } });
   assert.equal(ticketed.headers.get("x-kinbot-ticket"), null, "a ticket doesn't make another");
 
+  // A file T3 signed needs no ticket: T3's own signature is the second secret, so a page a bot wrote has none to read.
+  const signed = await fetch(`${base}/t3/api/assets/claims.signature/page.html`, { headers: { cookie: page.cookie() } });
+  await signed.body?.cancel();
+  assert.notEqual(signed.status, 401);
+  for (const path of [
+    "/t3/api/assets/unsigned/page.html",
+    "/t3/api/assets/a.b/..%2f..%2f..%2fapi/projects",
+    "/t3/api/assets/a.b/../../projects",
+    "/t3/api/projects",
+  ])
+    assert.equal((await fetch(base + path, { headers: { cookie: page.cookie() } })).status, 401, path);
+
   // A second tab shares the storage; the device signed in at another address keeps both.
   const tab = browser(base);
   for (const [name, value] of page.jar) tab.jar.set(name, value);

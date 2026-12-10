@@ -77,7 +77,7 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
-import { withTicket } from "./lib/pageKey";
+import { reloadSignedIn, withTicket } from "./lib/pageKey";
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -736,7 +736,7 @@ function Login() {
           e.preventDefault();
           try {
             await api.login(password);
-            location.reload();
+            reloadSignedIn();
           } catch {
             setError("Wrong password");
           }

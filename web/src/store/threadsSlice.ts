@@ -1266,7 +1266,7 @@ export async function assetUrl(resource: Record<string, unknown>, environmentId?
   const { relativeUrl } = await environmentT3(scope).call("assets.createUrl", {
     resource: target ? { ...resource, threadId: target.threadId } : resource,
   });
-  return withTicket(`${environmentPrefix(scope)}${relativeUrl}`);
+  return `${environmentPrefix(scope)}${relativeUrl}`; // T3 signed it: it opens with no ticket (#245)
 }
 
 export async function listFiles(

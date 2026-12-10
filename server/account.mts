@@ -212,7 +212,6 @@ export function createAccount({
     /** The pending second step's name, from the cookie better-auth keeps while it waits. */
     codePending: (req: IncomingMessage) =>
       store.codePending((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),
-    /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */
     /** (#245) A key for the page that just signed in to this session; it answers in the `x-kinbot-key` header. */
     issueKey(sessionId: string): string {
       const key = newPageKey();
@@ -225,12 +224,18 @@ export function createAccount({
       const secret = ticketSecret();
       return session && secret && keyOf(session, presentedKey(req)) ? mintTicket(secret, session.sessionId, now()) : null;
     },
-    renew(req: IncomingMessage): string[] {
+    /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */
+    renew(req: IncomingMessage): { cookies: string[]; key: string } | null {
       const session = live(req);
-      if (!session) return [];
+      if (!session) return null;
       const renewed = store.renew(session);
       ended(renewed.ended);
-      return [sessionCookie(req, renewed.token, session.device.remember), deviceCookie(req, renewed.deviceToken)];
+      const key = newPageKey();
+      store.addPageKey(session.sessionId, hashPageKey(key));
+      return {
+        cookies: [sessionCookie(req, renewed.token, session.device.remember), deviceCookie(req, renewed.deviceToken)],
+        key,
+      };
     },
     stop() {
       for (const timer of timers) clearInterval(timer);

@@ -1,5 +1,5 @@
 // Unified gateway SSE client (/api/events) with automatic reconnect.
-import { openEventSource } from "../lib/pageKey";
+import { openEventSource } from "../lib/pageKey.ts";
 let source: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let backoffMs = 1_000;

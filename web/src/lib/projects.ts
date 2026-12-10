@@ -2,7 +2,7 @@
 // the user (on any device) or by a Bot. Saves are sent to the gateway and confirmed by the stream.
 import { fmt, t } from "./i18n.ts";
 import { create } from "zustand";
-import { openEventSource } from "./pageKey";
+import { openEventSource } from "./pageKey.ts";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
 export type Kind = (typeof KINDS)[number];

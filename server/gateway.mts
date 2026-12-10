@@ -4338,11 +4338,14 @@ const accountRoutes =
     isHttps,
   });
 /**
- * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. A session
- * from before accounts gets its page's new key too (#245); an account's keeps its own, which stay with the session.
+ * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
+ * gets its page's new key with it (#245).
  */
 function freshSessionHeaders(req: IncomingMessage): Record<string, string | string[]> {
-  if (account?.status() === "ready") return { "set-cookie": account.renew(req) };
+  if (account?.status() === "ready") {
+    const renewed = account.renew(req);
+    return renewed ? { "set-cookie": renewed.cookies, [PAGE_KEY_HEADER]: renewed.key } : {};
+  }
   const value = makeSession();
   return {
     "set-cookie": [
@@ -4695,7 +4698,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
-      url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
+      if (url.searchParams.has(TICKET_PARAM)) url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
     }
     // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {

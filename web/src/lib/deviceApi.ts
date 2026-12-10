@@ -1,5 +1,5 @@
 import { environmentPrefix, threadClient, threadTarget, type T3Client } from "./t3";
-import { withTicket } from "./pageKey";
+import { withTicket } from "./pageKey.ts";
 
 export type DeviceSession = { threadId: string; hostId: string; deviceId: string; platform: "ios" | "android" };
 export type DeviceState = {

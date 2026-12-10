@@ -1,9 +1,9 @@
 // Live dictation: the microphone streams to the gateway, which relays it to OpenAI with the saved
-import { socketProtocols } from "./pageKey";
 // key, and the text comes back while you speak. Protocol: we send 24 kHz mono PCM16 frames and
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
 // {"type":"error", message}, then closes once the last phrase is written.
+import { socketProtocols } from "./pageKey.ts";
 
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */

@@ -148,8 +148,8 @@ test("a run that waits on you is not drawn as going on or still to come: it is i
 
 const next = (id: string, time: string) =>
   view(id, { type: "fixed_time", timeOfDay: time }, { nextRunAt: new Date(at(`2026-12-09T${time}`)).toISOString() });
-const every = (hours: number, next: string | null) =>
-  view("x", { type: "interval", everyMs: hours * HOUR }, { nextRunAt: next && new Date(at(next)).toISOString() });
+const every = (hours: number, nextRun: string | null) =>
+  view("x", { type: "interval", everyMs: hours * HOUR }, { nextRunAt: nextRun && new Date(at(nextRun)).toISOString() });
 const states = (v: RoutineView, dots = {}) =>
   buildWeek({ views: [v], dots, now: NOW, zone: ZONE }).days.map((day) => day.entries.map((e) => e.state).join());
 

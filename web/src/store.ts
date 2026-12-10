@@ -128,6 +128,7 @@ export {
   removeRoom,
   resetRoom,
   sendRoomMessage,
+  answerRoomCard,
   stopRoom,
 } from "./store/roomsSlice";
 

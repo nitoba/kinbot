@@ -119,7 +119,7 @@ export function seedUi({
         thread.latestVisibleMessage = { id, role: "assistant", text, updatedAt: ago(clock) } as never;
         return id;
       },
-      card: (spec: unknown, extra: { status?: string } & object = {}) => {
+      card: (spec: unknown, extra: { status?: string; output?: string } = {}) => {
         if (extra.status !== "failed") refused(spec); // the card of "the bot got it wrong" is the one that isn't valid
         return push(
           "dynamic_tool",

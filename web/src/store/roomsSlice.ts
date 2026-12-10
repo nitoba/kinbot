@@ -401,6 +401,21 @@ export async function sendRoomMessage(
   return turn;
 }
 
+/** (#204) The answer to a card a member drew in this room: a room message that names the card, so the first answer wins. */
+export async function answerRoomCard(
+  id: string,
+  text: string,
+  botSlug: string,
+  answersCard: { threadId: string; itemId: string },
+): Promise<RoomTurn> {
+  try {
+    return await sendRoomMessageApi(id, { text, mentions: [botSlug], answersCard });
+  } finally {
+    await loadRoom(id, true).catch(() => {});
+    void loadRooms().catch(() => {});
+  }
+}
+
 export async function stopRoom(id: string) {
   liveRoom(id);
   await stopRoomApi(id);

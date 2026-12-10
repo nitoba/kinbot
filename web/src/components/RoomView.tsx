@@ -34,6 +34,8 @@ import { activeMentionQuery, mentionCaret, mentionEdit, type MentionBot } from "
 import { replaceText } from "../lib/chatBehavior";
 import { botTextColor } from "../lib/character";
 import { roomCards, type RoomCard } from "../lib/roomCards";
+import { roomUiCards, type RoomUiCard } from "../lib/roomUiCards";
+import { UiCard } from "./kinbot/UiCard";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../lib/roomDrafts";
 import { useMobileChat } from "../lib/useMobileChat";
 import { delegatedRows, roomLines, type DelegatedRow, type RoomLine } from "../lib/roomDelegation";
@@ -76,6 +78,7 @@ type TimelineRow =
   | EventRow
   | { kind: "discussion"; id: string; at: string; discussion: DiscussionSummary }
   | { kind: "join"; id: string; at: string; join: JoinSummary }
+  | RoomUiCard
   | RoomCard;
 
 /**
@@ -153,6 +156,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
     [room?.turns, delegated],
   );
   const cards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  // (#204) What the members drew with ui_show: in the timeline in the order they were drawn, answered or not
+  const uiCards = useMemo(() => roomUiCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  const userName = useApp((s) => s.settings?.userName ?? "");
   // The channel's discussions hang under the reply they came from, and a bot an @ added gets its line
   const listed = useApp((s) => s.rooms[roomId]);
   const placed = useMemo(
@@ -223,6 +229,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       ),
       ...delegated.map((row) => ({ kind: "delegated" as const, id: row.id, at: row.at, row })),
       ...cards,
+      ...uiCards,
       ...placed.loose.map((discussion) => ({
         kind: "discussion" as const,
         id: `discussion:${discussion.id}`,
@@ -232,7 +239,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       ...joinRows.map((join) => ({ kind: "join" as const, id: `join:${join.id}`, at: join.at, join })),
     ];
     return rows.sort((a, b) => (Date.parse(a.at) || 0) - (Date.parse(b.at) || 0));
-  }, [room?.turns, events, replies, delegated, cards, placed.loose, joinRows]);
+  }, [room?.turns, events, replies, delegated, cards, uiCards, placed.loose, joinRows]);
 
   const dividerAt = useMemo(() => newSinceIndex(timeline, since), [timeline, since]);
   // (#75) The words of the room's last replies, for dictation in its composer to keep as the bots spelled them
@@ -429,6 +436,30 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 <DiscussionCards roomId={roomId} discussions={[row.discussion]} />
               ) : row.kind === "pass" ? (
                 <p className="fade-up mt-1.5 pl-[42px] text-[11.5px] text-faint">{row.reply.member.name} passed</p>
+              ) : row.kind === "ui" ? (
+                <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
+                  <Avatar
+                    shape={row.member.shape}
+                    color={row.member.color}
+                    picture={row.member.avatarImage}
+                    size={32}
+                  />
+                  <div className="min-w-0 w-full max-w-[85%]">
+                    <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
+                      <span className="text-[13px] font-medium" style={{ color: botTextColor(row.member.color) }}>
+                        {row.member.name}
+                      </span>
+                      <span className="text-[11px] text-faint">
+                        <MessageTime at={row.at} />
+                      </span>
+                    </div>
+                    <UiCard
+                      entry={row.entry}
+                      threadId={row.threadId}
+                      room={{ roomId, botSlug: row.member.slug, userName }}
+                    />
+                  </div>
+                </div>
               ) : row.kind === "card" ? (
                 <div id={`room-card:${row.id}`} className="fade-up mt-3 flex scroll-mt-24 items-start gap-2.5">
                   <Avatar

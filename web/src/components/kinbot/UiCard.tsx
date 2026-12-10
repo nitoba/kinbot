@@ -15,7 +15,7 @@ import { answerCommand, uiWords } from "../../lib/kinbot/uiCardModel";
 import { forgetAnswer, rememberAnswer, storedAnswer, type StoredAnswer } from "../../lib/kinbot/uiAnswers";
 import { useRuntimeWork, useWorkCommand } from "../../lib/runtimeApi";
 import type { Entry } from "../../lib/transcript";
-import { useApp } from "../../store";
+import { answerRoomCard, useApp } from "../../store";
 import { buttonVariants, footerKeys, type UiSpec } from "../../../../shared/ui-spec.mts";
 import {
   answerText,
@@ -69,7 +69,20 @@ const when = (at: string | number) => {
   return Number.isNaN(date.getTime()) ? "" : fmt.date(date, sameDay(date, new Date()) ? "time" : "dateTime");
 };
 
-export function UiCard({ entry, threadId, readOnly }: { entry: UiCardEntry; threadId: string; readOnly?: boolean }) {
+/** In a room the answer is a room message that names the card (the first answer wins), not a message to the member's own thread. */
+export type UiRoom = { roomId: string; botSlug: string; userName: string };
+
+export function UiCard({
+  entry,
+  threadId,
+  readOnly,
+  room,
+}: {
+  entry: UiCardEntry;
+  threadId: string;
+  readOnly?: boolean;
+  room?: UiRoom;
+}) {
   const { spec } = entry;
   const bot = useAskingBot(threadId);
   const variants = useMemo(() => buttonVariants(spec), [spec]);
@@ -111,10 +124,12 @@ export function UiCard({ entry, threadId, readOnly }: { entry: UiCardEntry; thre
     return Object.fromEntries(Object.entries(all).filter(([, problem]) => attempted || problem !== "required"));
   }, [spec, values, attempted]);
 
-  const sending = action.state === "sending";
-  const failed = action.state === "error";
+  const [roomState, setRoomState] = useState<"idle" | "sending" | "error" | "submitted">("idle");
+  const sending = room ? roomState === "sending" : action.state === "sending";
+  const failed = room ? roomState === "error" : action.state === "error";
+  const submitted = room ? roomState === "submitted" : action.state === "submitted";
   const closed = !answered && (entry.moved || !!readOnly);
-  const locked = sending || action.state === "submitted" || closed || failed;
+  const locked = sending || submitted || closed || failed;
   const context: UiCardContext = {
     spec,
     values,
@@ -138,10 +153,12 @@ export function UiCard({ entry, threadId, readOnly }: { entry: UiCardEntry; thre
             ? "archived"
             : "moved"
           : "idle",
-    retry: () => action.retry(),
+    retry: () => (room ? pressed && context.press(pressed, true) : action.retry()),
     attempted: attempted && Object.keys(fieldProblems(spec, values)).length > 0,
-    press: (key: string) => {
-      if (locked || !armed()) return;
+    press: (key: string, again = false) => {
+      // A retry (after "not sent") is the one press a failed card still takes.
+      if (again ? sending || submitted || closed : locked) return;
+      if (!armed()) return;
       const emphasised = variants[key] === "primary" || variants[key] === "danger";
       if (emphasised && Object.keys(fieldProblems(spec, values)).length > 0) {
         setAttempted(true);
@@ -153,11 +170,24 @@ export function UiCard({ entry, threadId, readOnly }: { entry: UiCardEntry; thre
       const text = answerText(spec, key, values, uiWords());
       if (!text) return;
       setPressed(key);
-      void action.send(answerCommand(threadId, messageId, text, active), () => {
+      const done = () => {
         const answer = { button: key, values, at: Date.now() };
         rememberAnswer(threadId, entry.id, answer);
         setSent(answer);
-      });
+      };
+      if (room) {
+        setRoomState("sending");
+        answerRoomCard(room.roomId, text, room.botSlug, { threadId, itemId: entry.id }).then(
+          () => {
+            done();
+            setRoomState("submitted");
+          },
+          // Someone else got there first: the room says so, and the card is theirs now.
+          (error: { status?: number }) => setRoomState(error?.status === 409 ? "idle" : "error"),
+        );
+        return;
+      }
+      void action.send(answerCommand(threadId, messageId, text, active), done);
     },
   };
 
@@ -175,7 +205,13 @@ export function UiCard({ entry, threadId, readOnly }: { entry: UiCardEntry; thre
     ? work.messages.find((message) => message.id === queuedRun.userMessageId)?.text
     : undefined;
   const title = receipt?.title || clip(entry.answer?.text ?? queuedText ?? "");
-  const detail = [receipt?.detail, when(entry.answer?.at ?? known?.at ?? Date.now())].filter(Boolean).join(" · ");
+  const detail = [
+    room ? t("ui.answeredBy", { name: room.userName }) : "",
+    receipt?.detail,
+    when(entry.answer?.at ?? known?.at ?? Date.now()),
+  ]
+    .filter(Boolean)
+    .join(" · ");
 
   if (answered && queuedRun) {
     return (

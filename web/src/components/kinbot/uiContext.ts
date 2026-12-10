@@ -19,7 +19,7 @@ export type UiCardContext = {
   variants: Record<string, ButtonVariant>;
   /** The button whose answer is on its way. */
   sending: string | null;
-  press: (buttonKey: string) => void;
+  press: (buttonKey: string, again?: boolean) => void;
   /** Whether a click is accepted now (see `useLayoutGuard`). */
   armed: () => boolean;
   /** What the footer says in place of the bot's hint, when something is going on. */

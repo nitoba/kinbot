@@ -9,6 +9,7 @@ import { unknownT3Method } from "./t3-methods.mts";
 import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot map's org chart
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
+import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
 import { seedNeverSilent } from "./fixture-silent.mts"; // a stuck run, a turn with no reply (#57)
@@ -1864,6 +1865,20 @@ export async function startFakeT3(
                     });
                     publish();
                     return;
+                  }
+                  // (#204) "card" in a room message makes the member draw one, as a bot's ui_show call recorded in its thread
+                  if (/The user.s message:\n[^\n]*\bcard\b/i.test(payload.text)) {
+                    entries.push(
+                      item(thread.id, entries.length + 1, "dynamic_tool", {
+                        toolName: "mcp__bot__ui_show",
+                        input: { spec: UI_EXAMPLES.plans },
+                        output: JSON.stringify({ shown: true }),
+                        runId: answered.id,
+                        startedAt: done,
+                        completedAt: done,
+                        updatedAt: done,
+                      }),
+                    );
                   }
                   entries.push(
                     item(thread.id, entries.length + 1, "assistant_message", {

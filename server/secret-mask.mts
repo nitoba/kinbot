@@ -89,15 +89,31 @@ const LINKED_READ_OWNER = ownerRules(["items"]);
  * such as `{ stdout }`) is held back while it could be the start of a secret (`holdTail`). A projection's message has no `type`.
  */
 const LIVE_STATUSES = new Set(["running", "inProgress", "in_progress", "streaming"]);
-const STREAMED_FIELDS = new Set(["text", "output", "aggregatedOutput"]);
+const STREAMED_FIELDS = new Set(["text", "markdown", "output", "aggregatedOutput"]);
 const isLiveItem = (item: Record<string, unknown>) =>
   item.streaming === true || (typeof item.type === "string" && LIVE_STATUSES.has(item.status as string));
-/** What a raw frame must hold before a live item or a search snippet can be in it. */
-const LIVE_PREFILTER = /"streaming":\s*true|"status":\s*"(?:running|inProgress|in_progress|streaming)"|"snippet":/u;
-/** A search snippet's tail is held only from this long: a cut word ("glas…") is no secret, and a snippet that lost its last letters reads badly. */
-const SNIPPET_MIN_TAIL = 4;
-/** A snippet that starts inside a token: a run this long of a token's characters, with a letter and a digit in it. */
-const SNIPPET_LEAD = /^(…?)([A-Za-z0-9_+/=.-]{16,})/u;
+/**
+ * A plan's own record (`plan.updated`, a projection's `plans`): T3 sends its text growing like a reply's, but says nothing of whether it
+ * is still being written, and it stays `active` after it is. So its tail can't be held until it ends: it is read as a cut text (`maskCut`).
+ */
+const isOpenPlan = (item: Record<string, unknown>) =>
+  (item.kind ?? item.type) === "proposed_plan" && typeof item.streaming !== "boolean" && item.status !== "completed";
+/** What a raw frame must hold before a live item, a plan or a search snippet can be in it. */
+const LIVE_PREFILTER =
+  /"streaming":\s*true|"status":\s*"(?:running|inProgress|in_progress|streaming)"|"snippet":|"proposed_plan"/u;
+/** A short string in a live tool's object (`type: "image"`) keeps its last letters: its tail is held from this long. */
+const OBJECT_MIN_TAIL = 4;
+/** How much of a cut text's end is hidden: an opener with this much of a token after it, or this much of a known value. */
+const CUT_MIN_BODY = 6;
+const CUT_MIN_KNOWN = 4;
+/** A cut text's first word, when the text says it starts in the middle of something ("…"). */
+const CUT_LEAD = /^…([A-Za-z0-9_+/=.-]{16,})/u;
+/**
+ * Whether a run of characters reads as the end of a token: one unbroken run of 16 or more letters and digits with both in it. A date in a
+ * file name, a branch or an address is short pieces joined by `-`, `_`, `.` and `/`, and is left alone.
+ */
+const tokenEnd = (run: string) =>
+  run.split(/[_+/=.-]/u).some((piece) => piece.length >= 16 && /\d/u.test(piece) && /[A-Za-z]/u.test(piece));
 /** How far back a match that holds the cut can start (the longest shape is a JWT; a key block is looked for on its own). */
 const MATCH_WINDOW = 10_000;
 
@@ -111,6 +127,9 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   /** id -> value, for every secret masked or known; what `reveal` reads. In memory only, bounded. */
   const remembered = new Map<string, string>();
   let known: string[] = [];
+  /** The known values by their first character, and the longest one's length: what a tail is compared with. */
+  let knownByFirst = new Map<number, string[]>();
+  let knownLongest = 0;
   let knownText: RegExp | null = null;
   let knownRaw: RegExp | null = null;
   /** The same two without the global flag, which `test` would carry from one call to the next. */
@@ -131,6 +150,8 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   /** The values the gateway keeps secret now: every call replaces the list. */
   function setKnown(values: Iterable<string>) {
     known = [...new Set([...values].filter(maskableValue))];
+    knownByFirst = Map.groupBy(known, (value) => value.charCodeAt(0));
+    knownLongest = known.reduce((longest, value) => Math.max(longest, value.length), 0);
     knownText = matcher(known, true);
     // A raw frame holds the value as JSON writes it, so that form is looked for too (a quote or a backslash in a password).
     knownRaw = matcher([...new Set(known.flatMap((value) => [value, jsonForm(value)]))], false);
@@ -149,30 +170,37 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
   /**
    * (#179) Where the tail of `text` that could still turn into a secret begins (`text.length` when none does): a beginning of a known
    * value or of a shape's opener, an opener and what may follow it, or a key block with no footer yet. A cut that falls inside a
-   * whole secret moves to that secret's start, so the text before the cut never holds a piece of one.
+   * whole secret moves to that secret's start, so the text before the cut never holds a piece of one. With `cut` (a text that won't go
+   * on) only what is worth hiding counts: an opener and `CUT_MIN_BODY` of its token, or `CUT_MIN_KNOWN` of a known value.
    */
-  function pendingStart(text: string): number {
+  function pendingStart(text: string, { cut = false }: { cut?: boolean } = {}): number {
     const n = text.length;
     let start = n;
     for (const { openers, rest, max } of STREAM_OPENERS)
       for (const opener of openers) {
-        for (let k = Math.min(opener.length - 1, n); k > 0 && n - k < start; k--)
+        for (let k = cut ? 0 : Math.min(opener.length - 1, n); k > 0 && n - k < start; k--)
           if (text.endsWith(opener.slice(0, k))) {
             start = n - k;
             break;
           }
         for (let at = text.indexOf(opener, Math.max(0, n - opener.length - max)); at !== -1 && at < start;)
-          if (rest.test(text.slice(at + opener.length))) start = at;
+          if (cut && n - at - opener.length < CUT_MIN_BODY) break;
+          else if (rest.test(text.slice(at + opener.length))) start = at;
           else at = text.indexOf(opener, at + 1);
       }
-    for (const value of known) {
-      const first = value.charCodeAt(0);
+    for (let at = Math.max(0, n - knownLongest); at < start; at++) {
+      const left = n - at;
+      if (cut && left < CUT_MIN_KNOWN) break;
       // A whole value at the end is held only when it is short: a letter after it would make it a word (`matcher`, bounded).
-      for (let at = Math.max(0, n - value.length + (value.length >= 8 ? 1 : 0)); at < start; at++)
-        if (text.charCodeAt(at) === first && value.startsWith(text.slice(at))) {
-          start = at;
-          break;
-        }
+      if (
+        knownByFirst
+          .get(text.charCodeAt(at))
+          ?.some(
+            (value) =>
+              (left < value.length || (left === value.length && left < 8)) && text.startsWith(value.slice(0, left), at),
+          )
+      )
+        start = at;
     }
     if (text.includes("-----BEGIN"))
       for (const found of text.matchAll(privateKeyBlockPattern()))
@@ -206,24 +234,38 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
     return mask(text.slice(0, pendingStart(text)));
   }
 
+  /** (#179) A string inside a live tool's output object: held like a reply's text, but only a tail worth holding. */
+  function holdShort(text: string): string {
+    const start = pendingStart(text);
+    return text.length - start >= OBJECT_MIN_TAIL ? mask(text.slice(0, start)) : mask(text);
+  }
+
+  /** A text that ends where it was cut, and may not go on: masked, with an end that is the start of a secret cut off ("…"). */
+  function maskCut(text: string): string {
+    const start = pendingStart(text, { cut: true });
+    return start < text.length ? `${mask(text.slice(0, start))}…` : mask(text);
+  }
+
   /**
-   * (#180) A search snippet, which T3 cuts out of a message (or a notification's text, cut to fit): masked, with a tail that is the
-   * start of a secret cut off ("…"), and a start that is the end of a token (a long run of a token's characters with a letter and a
-   * digit) taken as a secret.
+   * (#180) A search snippet, which T3 cuts out of a message: an end that is the start of a secret is cut off, and a start that the text
+   * says is cut ("…") and reads as the end of a token is taken as a secret.
    */
   function maskSnippet(snippet: string): string {
-    // A snippet that says it was cut ("…") is read without that mark, so a token just before it is still seen as cut.
-    const text = snippet.endsWith("…") ? snippet.slice(0, -1) : snippet;
-    const cut = pendingStart(text);
-    let out =
-      text.length - cut >= SNIPPET_MIN_TAIL
-        ? `${mask(text.slice(0, cut))}…`
-        : `${mask(text)}${text === snippet ? "" : "…"}`;
-    const lead = SNIPPET_LEAD.exec(out);
-    if (lead && /\d/u.test(lead[2]) && /[A-Za-z]/u.test(lead[2]))
-      out = `${lead[1]}${markOf(lead[2])}${out.slice(lead[0].length)}`;
-    return out;
+    // Read without its last "…", so a token just before it is still seen as cut.
+    const cut = snippet.endsWith("…");
+    const masked = maskCut(cut ? snippet.slice(0, -1) : snippet);
+    const out = cut && !masked.endsWith("…") ? `${masked}…` : masked;
+    const lead = CUT_LEAD.exec(out);
+    return lead && tokenEnd(lead[1]) ? `…${markOf(lead[1])}${out.slice(lead[0].length)}` : out;
   }
+  /** (#180) A notification's title or body: whole, unless it says its caller cut it to fit ("…"). */
+  function maskNotice(text: string): string {
+    return text.endsWith("…") || text.startsWith("…") ? maskSnippet(text) : mask(text);
+  }
+
+  /** How the end of a text that may go on is treated: a live item's own text, a string inside its output object, a plan's text. */
+  const TAILS = { whole: holdTail, inside: holdShort, cut: maskCut };
+  type Tail = keyof typeof TAILS | null;
 
   /** `text` with every secret in it swapped for its mark. */
   function mask(text: string): string {
@@ -241,14 +283,14 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
    * exact path of keys, so a bot's tool input that merely looks like one, at any depth, is masked): it is theirs, and "Try again" and
    * Copy send it from what the page holds, which a mark would replace. A message another bot or a routine wrote is masked.
    * `path` is the keys so far, or null once no position can match below it. `hold` (what T3 sends: a frame, a page, a linked
-   * thread) holds back the tail of an item T3 is still writing (#179); `tail` says this value is inside such a field.
+   * thread) holds back the tail of an item T3 is still writing (#179); `tail` says this value is such a field, or inside one.
    */
-  function walk<T>(value: T, path: string | null, rules: OwnerRules = T3_OWNER, hold = false, tail = false): T {
-    if (typeof value === "string") return (tail ? holdTail(value) : mask(value)) as T;
+  function walk<T>(value: T, path: string | null, rules: OwnerRules = T3_OWNER, hold = false, tail: Tail = null): T {
+    if (typeof value === "string") return (tail ? TAILS[tail](value) : mask(value)) as T;
     if (Array.isArray(value)) {
       let changed: unknown[] | null = null;
       value.forEach((item, index) => {
-        const next = walk(item, path, rules, hold, tail);
+        const next = walk(item, path, rules, hold, tail && "inside");
         if (next !== item) (changed ??= [...value])[index] = next;
       });
       return (changed ?? value) as T;
@@ -257,6 +299,7 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
       const item = value as Record<string, unknown>;
       if (path !== null && rules.positions.has(path) && isOwnerMessage(item)) return value;
       const live = hold && isLiveItem(item);
+      const plan = hold && isOpenPlan(item);
       let changed: Record<string, unknown> | null = null;
       for (const [name, field] of Object.entries(item)) {
         const here = path === null ? null : path === "" ? name : `${path}.${name}`;
@@ -268,7 +311,13 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
                 here !== null && rules.prefixes.has(here) ? here : null,
                 rules,
                 hold,
-                tail || (live && STREAMED_FIELDS.has(name)),
+                tail
+                  ? "inside"
+                  : live && STREAMED_FIELDS.has(name)
+                    ? "whole"
+                    : plan && name === "markdown"
+                      ? "cut"
+                      : null,
               );
         if (next !== field) (changed ??= { ...item })[name] = next;
       }
@@ -339,6 +388,7 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
     mask,
     restore,
     maskSnippet,
+    maskNotice,
     holdTail,
     pendingStart,
     maskValue,

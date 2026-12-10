@@ -22,6 +22,7 @@ export function createMemoryWire({
   sync: syncOptions = {},
   judge = null,
   mask,
+  maskSnippet,
 }: {
   home: string;
   keysDir: string;
@@ -41,6 +42,8 @@ export function createMemoryWire({
   judge?: SyncJudge | null;
   /** (#180) Masks a secret in a search hit or a page on its way to the Memory tab. */
   mask?: <T>(value: T) => T;
+  /** (#180) The same for a hit's snippet, which may be cut inside a secret. */
+  maskSnippet?: (text: string) => string;
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -79,7 +82,7 @@ export function createMemoryWire({
     /** The bot tools, or null while memory search isn't on this machine (off, or not installed). */
     tools: createMemoryMcpTools({ search, log }),
     enabled: () => store.enabled(),
-    routes: createMemoryRoutes({ search, botExists, send, mask }),
+    routes: createMemoryRoutes({ search, botExists, send, mask, maskSnippet }),
     status: () => store.status(),
   };
 }

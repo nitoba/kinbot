@@ -46,6 +46,7 @@ import {
   listMemoryNotes,
   memoryFilePath,
   memoryTextError,
+  newSecretLine,
   oneWriter,
   readIfExists,
   readMemoryNote,
@@ -88,8 +89,10 @@ export type RememberResult =
 
 export type LedgerFailure = {
   ok: false;
-  code: "not-found" | "changed" | "invalid" | "state";
+  /** `secret`: the text holds something shaped like a credential that wasn't in the memory already; `found` is its line, with a mark. */
+  code: "not-found" | "changed" | "invalid" | "secret" | "state";
   message: string;
+  found?: string;
   entry?: MemoryEntry;
 };
 export type LedgerOk = { ok: true; entry: MemoryEntry };
@@ -195,6 +198,13 @@ const fail = (code: LedgerFailure["code"], message: string, entry?: MemoryEntry)
   message,
   ...(entry ? { entry } : {}),
 });
+/** Why a text of the person's can't be saved, or null. `before` is what the memory says now: a secret already in it is no reason. */
+const refusedText = (text: string, before = ""): LedgerFailure | null => {
+  const error = memoryTextError(text, before);
+  if (!error) return null;
+  const found = newSecretLine(text, before);
+  return found === null ? fail("invalid", error) : { ...fail("secret", error), found };
+};
 /** Where an entry's line lives: the bot's own file, or the shared one. */
 const placed = (entry: MemoryEntry, change: (text: string) => string, fileText: string) =>
   entry.scope === "shared" ? { shared: change } : { file: change(fileText) };
@@ -719,8 +729,8 @@ export function createMemoryLedger({
         const text = cleanMemoryText(input.text);
         if (!text) return fail("invalid", "Write something to remember.");
         if (text.length > MEMORY_TEXT_MAX) return fail("invalid", `Keep it under ${MEMORY_TEXT_MAX} characters.`);
-        const error = memoryTextError(text);
-        if (error) return fail("invalid", error);
+        const refused = refusedText(text);
+        if (refused) return refused;
         const key = lineKey(text);
         const same = byFact(state.ledger, text, ["active", "pending"]);
         if (same?.status === "active") return fail("state", "That is already remembered.", same);
@@ -825,18 +835,24 @@ export function createMemoryLedger({
       }),
 
     /** Edit in place: what comes out is the person's, so it is locked. A change made elsewhere since the tab loaded is not overwritten. */
-    edit: (bot: LedgerBot, id: string, input: { text: unknown; expectedUpdatedAt?: unknown }): Promise<LedgerResult> =>
+    // (#180) `asStored` puts a secret the page was shown as a mark back as the value this memory holds, read in the same turn as the write.
+    edit: (
+      bot: LedgerBot,
+      id: string,
+      input: { text: unknown; expectedUpdatedAt?: unknown },
+      { asStored = (text) => text }: { asStored?: (text: unknown, stored: string) => unknown } = {},
+    ): Promise<LedgerResult> =>
       open(bot, async (state): Promise<LedgerResult> => {
         const entry = find(state.ledger, id);
         if (!entry || (entry.status !== "active" && entry.status !== "pending"))
           return fail("not-found", "That memory isn't here any more.");
         if (typeof input.expectedUpdatedAt === "string" && input.expectedUpdatedAt !== entry.updatedAt)
           return fail("changed", "This changed on another device.", entry);
-        const text = cleanMemoryText(input.text);
+        const text = cleanMemoryText(asStored(input.text, entry.text));
         if (!text) return fail("invalid", "Write something to remember.");
         if (text.length > MEMORY_TEXT_MAX) return fail("invalid", `Keep it under ${MEMORY_TEXT_MAX} characters.`);
-        const error = memoryTextError(text);
-        if (error) return fail("invalid", error);
+        const refused = refusedText(text, entry.text);
+        if (refused) return refused;
         const clash = byKey(state.ledger, lineKey(text), ["active"]);
         if (clash && clash.id !== entry.id) return fail("state", "That is already remembered.", clash);
         const oldKey = lineKey(entry.text);

@@ -821,7 +821,7 @@ const environmentPool = createEnvironmentPool({
 const pushStore = createPushStore({
   file: path.join(keysDir, "push.json"),
   beforeWrite: checkKeys,
-  mask: (text) => masker.maskSnippet(text),
+  mask: (text) => masker.maskNotice(text),
 }); // keysDir; (#180) a notification's title and body are masked, a token its caller cut included
 /**
  * a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
@@ -3231,6 +3231,7 @@ const memoryWire = createMemoryWire({
   botExists: async (slug) => Boolean(await getBot(slug).catch(() => null)),
   send,
   mask: masker.maskValue, // (#180) the Memory tab's search hits and pages
+  maskSnippet: masker.maskSnippet,
   beforeKeysWrite: checkKeys,
   judge: {
     // (#66) The search copy holds only what the review ledger judged
@@ -3296,6 +3297,8 @@ const memoryReview = createMemoryReview({
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
   }),
   emit: (event) => events.emit("memory", event),
+  mask: masker.maskValue, // (#180) the review, its answers and its live event; an edit puts the value back where its mark was
+  restore: masker.restore,
   send,
   readBody,
   requireJson,
@@ -4852,7 +4855,7 @@ const server = http.createServer(async (req, res) => {
         sandbox: sandbox.mode,
       });
     if (p === "/api/watchdog" && req.method === "GET")
-      return send(res, 200, Object.fromEntries(watchdogNotices), { "cache-control": "no-store" });
+      return send(res, 200, masker.maskValue(Object.fromEntries(watchdogNotices)), { "cache-control": "no-store" });
     if (p === "/api/audit" && req.method === "GET") {
       const botSlug = url.searchParams.get("bot") ?? undefined;
       const limit = Number(url.searchParams.get("limit") ?? 100);
@@ -5336,7 +5339,9 @@ const server = http.createServer(async (req, res) => {
         return name;
       };
       if (p.endsWith("/preview"))
-        return send(res, 200, { ...preview, name: await suggest(preview.name) }, { "cache-control": "no-store" });
+        return send(res, 200, masker.maskValue({ ...preview, name: await suggest(preview.name) }), {
+          "cache-control": "no-store",
+        }); // (#180) the archive's memory and instructions, to look at; the import itself reads the ZIP again
       const requested = (url.searchParams.get("name") ?? preview.name).trim();
       if (!requested || requested.length > 100)
         return send(res, 400, { error: "Enter a Bot name of at most 100 characters." });
@@ -5401,7 +5406,7 @@ const server = http.createServer(async (req, res) => {
     console.error(req.method, p, err);
     if (!res.headersSent)
       send(res, (err as HttpError).status ?? 500, {
-        error: String((err as HttpError).message ?? err),
+        error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command
         ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}),
       });
     else res.end();

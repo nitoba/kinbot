@@ -5,7 +5,7 @@
 // Read-only, and the bot is the one in the URL: a question goes out with that bot's key, so the answer is its own memory and
 // the shared one, as for the bot itself. Nothing here exposes the store's address, a key or another bot.
 import type { ServerResponse } from "node:http";
-import type { MemoryHitScope } from "../shared/memory.mts";
+import type { MemoryHitScope, MemorySearchResult } from "../shared/memory.mts";
 import { MemoryQueryError, type MemorySearch } from "./memory-search.mts";
 import { createRouter, type SendFn } from "./routes/router.mts";
 
@@ -14,13 +14,26 @@ export function createMemoryRoutes({
   botExists,
   send,
   mask = (value) => value,
+  maskSnippet = (text) => text,
 }: {
   search: MemorySearch;
   botExists: (slug: string) => Promise<boolean>;
   send: SendFn;
   /** (#180) What a hit or a page may show: a secret a bot wrote in its memory comes out as a mark. */
   mask?: <T>(value: T) => T;
+  /** The same for a hit's snippet, which may be cut inside a secret. */
+  maskSnippet?: (text: string) => string;
 }) {
+  /** A snippet comes in pieces around the words that were found, which can split a secret: it is masked whole, or left as it is. */
+  const maskHits = (result: MemorySearchResult): MemorySearchResult =>
+    mask({
+      ...result,
+      hits: result.hits.map((hit) => {
+        const text = hit.snippet.map((part) => part.text).join("");
+        const masked = maskSnippet(text);
+        return masked === text ? hit : { ...hit, snippet: [{ text: masked, hit: false }] };
+      }),
+    });
   const router = createRouter();
   const noStore = { "cache-control": "no-store" };
   const fail = (res: ServerResponse, error: unknown) => {
@@ -36,7 +49,7 @@ export function createMemoryRoutes({
     const scopeParam = url.searchParams.get("scope");
     const scope: "all" | MemoryHitScope = scopeParam === "bot" || scopeParam === "shared" ? scopeParam : "all";
     try {
-      return send(res, 200, mask(await search.search(slug, url.searchParams.get("q") ?? "", { scope })), noStore);
+      return send(res, 200, maskHits(await search.search(slug, url.searchParams.get("q") ?? "", { scope })), noStore);
     } catch (error) {
       return fail(res, error);
     }

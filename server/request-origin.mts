@@ -41,7 +41,9 @@ export function sameOriginRequest(
   // to every port of a host, and a page a bot serves on one may open a WebSocket here or post a form.
   if (allowLoopback && ["localhost", "127.0.0.1", "[::1]"].includes(parsed.hostname)) {
     const forwarded = loopbackPeer(req.socket?.remoteAddress)
-      ? String(req.headers["x-forwarded-host"] ?? "").split(",")[0].trim()
+      ? String(req.headers["x-forwarded-host"] ?? "")
+          .split(",")[0]
+          .trim()
       : "";
     if (parsed.host === forwarded || parsed.port === portOf(req.headers.host)) return true;
   }

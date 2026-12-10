@@ -222,7 +222,9 @@ export function createAccount({
     ticket(req: IncomingMessage): string | null {
       const session = store.session(jar(req)[SESSION]);
       const secret = ticketSecret();
-      return session && secret && keyOf(session, presentedKey(req)) ? mintTicket(secret, session.sessionId, now()) : null;
+      return session && secret && keyOf(session, presentedKey(req))
+        ? mintTicket(secret, session.sessionId, now())
+        : null;
     },
     /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */
     renew(req: IncomingMessage): { cookies: string[]; key: string } | null {

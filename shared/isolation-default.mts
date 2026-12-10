@@ -81,7 +81,7 @@ export const GAPS: readonly Gap[] = [
     title: "A page a bot serves on another port receives the owner's sign-in cookie",
     status: "closed",
     issues: [],
-    note: "Done in #245: the cookie opens nothing without a key that only the page of Kinbot's own address keeps."
+    note: "Done in #245: the cookie opens nothing without a key that only the page of Kinbot's own address keeps.",
   },
   {
     id: "credentials-off",

@@ -108,7 +108,13 @@ export function Avatar({
     >
       {/* Halo and shading */}
       {picture ? (
-        <img src={withTicket(picture)} width={size} height={size} alt="" className="size-full rounded-full object-cover" />
+        <img
+          src={withTicket(picture)}
+          width={size}
+          height={size}
+          alt=""
+          className="size-full rounded-full object-cover"
+        />
       ) : object ? (
         <ObjectAvatar
           key={object.id}

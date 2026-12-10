@@ -371,7 +371,8 @@ export function openAccountStore(
       // Ended meanwhile: the new session has no device, so it opens nothing.
       if (!made || !device) return;
       run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(device.remember === 1), made.id);
-      if (device.session_id) run("UPDATE kinbot_page_key SET session_id = ? WHERE session_id = ?", made.id, device.session_id);
+      if (device.session_id)
+        run("UPDATE kinbot_page_key SET session_id = ? WHERE session_id = ?", made.id, device.session_id);
       run("UPDATE kinbot_device SET session_id = ? WHERE id = ?", made.id, deviceId);
     });
   }

@@ -77,7 +77,12 @@ export function ticketValid(secret: string, binding: string, ticket: string | nu
 /** Whether a request shows the second secret of its session: the key (anything), a ticket, or T3's signature (reads only). */
 export function showsSecondSecret(
   req: Pick<IncomingMessage, "headers" | "method" | "url">,
-  { keyMatches, ticketSecret, binding, now = Date.now() }: {
+  {
+    keyMatches,
+    ticketSecret,
+    binding,
+    now = Date.now(),
+  }: {
     keyMatches: (key: string) => boolean;
     ticketSecret: string;
     binding: string;

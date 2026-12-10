@@ -116,99 +116,111 @@ async function replay(base: string, cookie: string) {
 }
 const REFUSED = { api: 401, vault: 401, write: 401, events: 401, file: 401, t3: 401, socket: "401" };
 
-test("with an account: a stolen cookie replayed over HTTP, the stream, files and WebSocket opens nothing", posix, async (t) => {
-  const { base, keys } = await gatewayOn(t);
-  const page = browser(base);
-  assert.equal((await page.post("/api/account", ANA)).status, 201);
-  const key = page.key();
-  assert.ok(key, "the sign-in gave the page its key");
-  assert.ok(!page.cookie().includes(key!), "never in a cookie");
+test(
+  "with an account: a stolen cookie replayed over HTTP, the stream, files and WebSocket opens nothing",
+  posix,
+  async (t) => {
+    const { base, keys } = await gatewayOn(t);
+    const page = browser(base);
+    assert.equal((await page.post("/api/account", ANA)).status, 201);
+    const key = page.key();
+    assert.ok(key, "the sign-in gave the page its key");
+    assert.ok(!page.cookie().includes(key!), "never in a cookie");
 
-  assert.deepEqual(await replay(base, page.cookie()), REFUSED);
-  // A key that isn't this session's, or one shaped like a ticket, is no better.
-  assert.equal((await page.get("/api/bots", { "x-kinbot-key": "A".repeat(43) })).status, 401);
+    assert.deepEqual(await replay(base, page.cookie()), REFUSED);
+    // A key that isn't this session's, or one shaped like a ticket, is no better.
+    assert.equal((await page.get("/api/bots", { "x-kinbot-key": "A".repeat(43) })).status, 401);
 
-  // The owner's page: the cookie and its key, for everything.
-  assert.equal((await page.get("/api/bots")).status, 200);
-  const events = await fetch(`${base}/api/events`, { headers: { cookie: page.cookie(), "x-kinbot-key": key! } });
-  assert.equal(events.status, 200);
-  await events.body?.cancel();
-  const socket = await handshake(base, { cookie: page.cookie(), key });
-  assert.deepEqual(socket, { status: "101", protocol: "kinbot" }, "the key never comes back in the answer");
-  // (#245, Origin) Even with the key, a socket opened from another port's page is refused.
-  const otherPort = `http://127.0.0.1:${Number(new URL(base).port) + 1}`;
-  assert.equal((await handshake(base, { cookie: page.cookie(), key, origin: otherPort })).status, "403");
-  assert.equal((await page.post("/api/account/sign-out", {}, { origin: otherPort })).status, 403);
+    // The owner's page: the cookie and its key, for everything.
+    assert.equal((await page.get("/api/bots")).status, 200);
+    const events = await fetch(`${base}/api/events`, { headers: { cookie: page.cookie(), "x-kinbot-key": key! } });
+    assert.equal(events.status, 200);
+    await events.body?.cancel();
+    const socket = await handshake(base, { cookie: page.cookie(), key });
+    assert.deepEqual(socket, { status: "101", protocol: "kinbot" }, "the key never comes back in the answer");
+    // (#245, Origin) Even with the key, a socket opened from another port's page is refused.
+    const otherPort = `http://127.0.0.1:${Number(new URL(base).port) + 1}`;
+    assert.equal((await handshake(base, { cookie: page.cookie(), key, origin: otherPort })).status, "403");
+    assert.equal((await page.post("/api/account/sign-out", {}, { origin: otherPort })).status, 403);
 
-  // What the browser loads by itself carries a read ticket: good for reading, with this session's cookie only.
-  const session = await page.get("/api/session");
-  const ticket = session.headers.get("x-kinbot-ticket");
-  assert.ok(ticket, "/api/session answers a read ticket to a page with its key");
-  const withTicket = (route: string) => `${route}${route.includes("?") ? "&" : "?"}kinbot_ticket=${ticket}`;
-  const read = (route: string, cookie: string, init: RequestInit = {}) =>
-    fetch(base + withTicket(route), { ...init, headers: { cookie, ...(init.headers ?? {}) } }).then(
-      async (res) => (await res.body?.cancel(), res.status),
+    // What the browser loads by itself carries a read ticket: good for reading, with this session's cookie only.
+    const session = await page.get("/api/session");
+    const ticket = session.headers.get("x-kinbot-ticket");
+    assert.ok(ticket, "/api/session answers a read ticket to a page with its key");
+    const withTicket = (route: string) => `${route}${route.includes("?") ? "&" : "?"}kinbot_ticket=${ticket}`;
+    const read = (route: string, cookie: string, init: RequestInit = {}) =>
+      fetch(base + withTicket(route), { ...init, headers: { cookie, ...(init.headers ?? {}) } }).then(
+        async (res) => (await res.body?.cancel(), res.status),
+      );
+    assert.equal(await read("/api/push/badge.png", page.cookie()), 200);
+    assert.equal(await read("/t3/.well-known/t3/environment", page.cookie()), 200);
+    assert.equal(await read("/api/push/badge.png", ""), 401, "a ticket without the cookie is nothing");
+    const write = await read("/api/settings", page.cookie(), {
+      method: "PUT",
+      body: JSON.stringify({ helperBots: "always" }),
+      headers: { "content-type": "application/json", origin: base },
+    });
+    assert.equal(write, 401, "a ticket never writes");
+    assert.equal(
+      (await fetch(`${base}/api/session`, { headers: { cookie: page.cookie() } })).headers.get("x-kinbot-ticket"),
+      null,
     );
-  assert.equal(await read("/api/push/badge.png", page.cookie()), 200);
-  assert.equal(await read("/t3/.well-known/t3/environment", page.cookie()), 200);
-  assert.equal(await read("/api/push/badge.png", ""), 401, "a ticket without the cookie is nothing");
-  const write = await read("/api/settings", page.cookie(), {
-    method: "PUT",
-    body: JSON.stringify({ helperBots: "always" }),
-    headers: { "content-type": "application/json", origin: base },
-  });
-  assert.equal(write, 401, "a ticket never writes");
-  assert.equal((await fetch(`${base}/api/session`, { headers: { cookie: page.cookie() } })).headers.get("x-kinbot-ticket"), null);
-  const ticketed = await fetch(base + withTicket("/api/session"), { headers: { cookie: page.cookie() } });
-  assert.equal(ticketed.headers.get("x-kinbot-ticket"), null, "a ticket doesn't make another");
+    const ticketed = await fetch(base + withTicket("/api/session"), { headers: { cookie: page.cookie() } });
+    assert.equal(ticketed.headers.get("x-kinbot-ticket"), null, "a ticket doesn't make another");
 
-  // A file T3 signed needs no ticket: T3's own signature is the second secret, so a page a bot wrote has none to read.
-  const signed = await fetch(`${base}/t3/api/assets/claims.signature/page.html`, { headers: { cookie: page.cookie() } });
-  await signed.body?.cancel();
-  assert.notEqual(signed.status, 401);
-  for (const path of [
-    "/t3/api/assets/unsigned/page.html",
-    "/t3/api/assets/a.b/..%2f..%2f..%2fapi/projects",
-    "/t3/api/assets/a.b/../../projects",
-    "/t3/api/projects",
-  ])
-    assert.equal((await fetch(base + path, { headers: { cookie: page.cookie() } })).status, 401, path);
+    // A file T3 signed needs no ticket: T3's own signature is the second secret, so a page a bot wrote has none to read.
+    const signed = await fetch(`${base}/t3/api/assets/claims.signature/page.html`, {
+      headers: { cookie: page.cookie() },
+    });
+    await signed.body?.cancel();
+    assert.notEqual(signed.status, 401);
+    for (const path of [
+      "/t3/api/assets/unsigned/page.html",
+      "/t3/api/assets/a.b/..%2f..%2f..%2fapi/projects",
+      "/t3/api/assets/a.b/../../projects",
+      "/t3/api/projects",
+    ])
+      assert.equal((await fetch(base + path, { headers: { cookie: page.cookie() } })).status, 401, path);
 
-  // A second tab shares the storage; the device signed in at another address keeps both.
-  const tab = browser(base);
-  for (const [name, value] of page.jar) tab.jar.set(name, value);
-  tab.setKey(key);
-  assert.equal((await tab.get("/api/bots")).status, 200);
-  const elsewhere = browser(base);
-  for (const [name, value] of page.jar) elsewhere.jar.set(name, value);
-  assert.equal((await elsewhere.get("/api/bots")).status, 401);
-  const asked = (await elsewhere.get("/api/account")).body;
-  assert.deepEqual([asked.signedIn, asked.needs], [false, "password"], "a known device: only the password");
-  assert.equal((await elsewhere.post("/api/account/sign-in", { password: ANA.password, remember: true })).status, 200);
-  assert.notEqual(elsewhere.key(), key);
-  assert.equal((await elsewhere.get("/api/bots")).status, 200);
-  for (const [name, value] of elsewhere.jar) page.jar.set(name, value);
-  assert.equal((await page.get("/api/bots")).status, 200, "the first address's key moved to the new session");
+    // A second tab shares the storage; the device signed in at another address keeps both.
+    const tab = browser(base);
+    for (const [name, value] of page.jar) tab.jar.set(name, value);
+    tab.setKey(key);
+    assert.equal((await tab.get("/api/bots")).status, 200);
+    const elsewhere = browser(base);
+    for (const [name, value] of page.jar) elsewhere.jar.set(name, value);
+    assert.equal((await elsewhere.get("/api/bots")).status, 401);
+    const asked = (await elsewhere.get("/api/account")).body;
+    assert.deepEqual([asked.signedIn, asked.needs], [false, "password"], "a known device: only the password");
+    assert.equal(
+      (await elsewhere.post("/api/account/sign-in", { password: ANA.password, remember: true })).status,
+      200,
+    );
+    assert.notEqual(elsewhere.key(), key);
+    assert.equal((await elsewhere.get("/api/bots")).status, 200);
+    for (const [name, value] of elsewhere.jar) page.jar.set(name, value);
+    assert.equal((await page.get("/api/bots")).status, 200, "the first address's key moved to the new session");
 
-  // Two steps on: better-auth replaces the session; the page's key follows it.
-  const begun = await page.post("/api/account/two-steps", { password: ANA.password });
-  assert.equal((await page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status, 200);
-  assert.equal((await page.get("/api/bots")).status, 200);
+    // Two steps on: better-auth replaces the session; the page's key follows it.
+    const begun = await page.post("/api/account/two-steps", { password: ANA.password });
+    assert.equal((await page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status, 200);
+    assert.equal((await page.get("/api/bots")).status, 200);
 
-  // Only the keys' hashes are kept, with their session.
-  const db = new DatabaseSync(path.join(keys, ACCOUNT_DB), { readOnly: true });
-  const rows = db.prepare("SELECT key_hash, session_id FROM kinbot_page_key").all() as { key_hash: string }[];
-  const live = db.prepare(`SELECT id FROM "session"`).all() as { id: string }[];
-  db.close();
-  assert.ok(rows.length >= 2 && rows.every((row) => /^[0-9a-f]{64}$/.test(row.key_hash) && row.key_hash !== key));
+    // Only the keys' hashes are kept, with their session.
+    const db = new DatabaseSync(path.join(keys, ACCOUNT_DB), { readOnly: true });
+    const rows = db.prepare("SELECT key_hash, session_id FROM kinbot_page_key").all() as { key_hash: string }[];
+    const live = db.prepare(`SELECT id FROM "session"`).all() as { id: string }[];
+    db.close();
+    assert.ok(rows.length >= 2 && rows.every((row) => /^[0-9a-f]{64}$/.test(row.key_hash) && row.key_hash !== key));
 
-  // Signing out ends the key with the session: the cookie and key a thief kept are both dead.
-  const stolen = { cookie: page.cookie(), key: page.key()! };
-  assert.equal((await page.post("/api/account/sign-out")).status, 200);
-  const after = await fetch(`${base}/api/bots`, { headers: { cookie: stolen.cookie, "x-kinbot-key": stolen.key } });
-  assert.equal(after.status, 401);
-  assert.equal(live.length, 1);
-});
+    // Signing out ends the key with the session: the cookie and key a thief kept are both dead.
+    const stolen = { cookie: page.cookie(), key: page.key()! };
+    assert.equal((await page.post("/api/account/sign-out")).status, 200);
+    const after = await fetch(`${base}/api/bots`, { headers: { cookie: stolen.cookie, "x-kinbot-key": stolen.key } });
+    assert.equal(after.status, 401);
+    assert.equal(live.length, 1);
+  },
+);
 
 test("an account's session from before the update signs in again once, and is never locked out", posix, async (t) => {
   const { base, keys } = await gatewayOn(t);
@@ -232,22 +244,26 @@ test("an account's session from before the update signs in again once, and is ne
   }
 });
 
-test("with the password from before accounts (BOT_PASSWORD): the cookie alone is refused, the page's key opens", posix, async (t) => {
-  const { base } = await gatewayOn(t, { BOT_PASSWORD: "fixture-password-1" });
-  const page = browser(base);
-  assert.equal((await page.get("/api/bots")).status, 401);
-  assert.equal((await page.post("/api/login", { password: "fixture-password-1" })).status, 200);
-  assert.ok(page.key());
-  assert.deepEqual(await replay(base, page.cookie()), REFUSED);
-  assert.equal((await page.get("/api/bots")).status, 200);
-  assert.equal((await page.get("/api/session")).body.authenticated, true);
-  assert.equal((await handshake(base, { cookie: page.cookie(), key: page.key() })).status, "101");
-  // A page whose storage is gone is asked for the password, and that works.
-  page.setKey(null);
-  assert.equal((await page.get("/api/session")).body.authenticated, false);
-  assert.equal((await page.post("/api/login", { password: "fixture-password-1" })).status, 200);
-  assert.equal((await page.get("/api/bots")).status, 200);
-});
+test(
+  "with the password from before accounts (BOT_PASSWORD): the cookie alone is refused, the page's key opens",
+  posix,
+  async (t) => {
+    const { base } = await gatewayOn(t, { BOT_PASSWORD: "fixture-password-1" });
+    const page = browser(base);
+    assert.equal((await page.get("/api/bots")).status, 401);
+    assert.equal((await page.post("/api/login", { password: "fixture-password-1" })).status, 200);
+    assert.ok(page.key());
+    assert.deepEqual(await replay(base, page.cookie()), REFUSED);
+    assert.equal((await page.get("/api/bots")).status, 200);
+    assert.equal((await page.get("/api/session")).body.authenticated, true);
+    assert.equal((await handshake(base, { cookie: page.cookie(), key: page.key() })).status, "101");
+    // A page whose storage is gone is asked for the password, and that works.
+    page.setKey(null);
+    assert.equal((await page.get("/api/session")).body.authenticated, false);
+    assert.equal((await page.post("/api/login", { password: "fixture-password-1" })).status, 200);
+    assert.equal((await page.get("/api/bots")).status, 200);
+  },
+);
 
 test("with no account and no password, the open local setup is as it was", posix, async (t) => {
   const { base } = await gatewayOn(t);

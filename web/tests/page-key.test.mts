@@ -11,7 +11,16 @@ let answer: (url: string) => Response;
 let blocked = false;
 let storage = new Map<string, string>();
 let loaded = 0;
-const place = { href: `${ORIGIN}/`, origin: ORIGIN, protocol: "http:", host: "127.0.0.1:3780", pathname: "/", search: "", hash: "", reload() {} };
+const place = {
+  href: `${ORIGIN}/`,
+  origin: ORIGIN,
+  protocol: "http:",
+  host: "127.0.0.1:3780",
+  pathname: "/",
+  search: "",
+  hash: "",
+  reload() {},
+};
 const clock = globalThis.setInterval;
 
 /** A fresh page: the module's own state starts over, the storage stays. */
@@ -30,8 +39,10 @@ async function page() {
   globalThis.fetch = target.fetch as typeof fetch;
   return lib;
 }
-const handsKey = (key = KEY, ticket?: string) => () =>
-  new Response("{}", { headers: { "x-kinbot-key": key, ...(ticket ? { "x-kinbot-ticket": ticket } : {}) } });
+const handsKey =
+  (key = KEY, ticket?: string) =>
+  () =>
+    new Response("{}", { headers: { "x-kinbot-key": key, ...(ticket ? { "x-kinbot-ticket": ticket } : {}) } });
 
 beforeEach(() => {
   seen = [];
@@ -72,7 +83,8 @@ test("a sign-in's key is kept and goes with requests to this app, never to anoth
   await fetch("/api/account/sign-in", { method: "POST" });
   answer = () => new Response("{}");
   await fetch("/api/bots", { headers: { accept: "application/json" } });
-  for (const other of ["http://127.0.0.1:5173/x", "https://127.0.0.1:3780/x", "https://example.com/x"]) await fetch(other);
+  for (const other of ["http://127.0.0.1:5173/x", "https://127.0.0.1:3780/x", "https://example.com/x"])
+    await fetch(other);
   assert.deepEqual(
     seen.map((one) => one.key),
     [null, null, KEY, null, null, null],
@@ -97,7 +109,12 @@ test("a ticket rides in this app's API addresses only, and a new key drops it", 
   answer = handsKey(KEY, ticket);
   await fetch("/api/account");
   assert.equal(lib.withTicket("/api/site-icon?domain=a.com"), `/api/site-icon?domain=a.com&kinbot_ticket=${ticket}`);
-  for (const other of ["http://127.0.0.1:5173/api/x", "https://example.com/api/x", "/icon-192.png", "data:image/png;base64,AA"])
+  for (const other of [
+    "http://127.0.0.1:5173/api/x",
+    "https://example.com/api/x",
+    "/icon-192.png",
+    "data:image/png;base64,AA",
+  ])
     assert.equal(lib.withTicket(other), other);
   answer = handsKey("n".repeat(43));
   await fetch("/api/account/sign-in", { method: "POST" });
@@ -127,7 +144,7 @@ test("with storage, a reload after signing in leaves nothing in the address", as
 test("the event stream sends the key, reads named events in pieces, and closes on a refusal", async () => {
   storage.set("kinbot.pageKey", KEY);
   const lib = await page();
-  const pieces = ["event: hel", "lo\ndata: {\"a\"", ":1}\n\n: ping\n\ndata: one\ndata: two\n\n"];
+  const pieces = ["event: hel", 'lo\ndata: {"a"', ":1}\n\n: ping\n\ndata: one\ndata: two\n\n"];
   answer = () =>
     new Response(
       new ReadableStream({

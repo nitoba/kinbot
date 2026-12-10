@@ -393,7 +393,7 @@ const dialog = () => $("[data-add-dialog]")!;
 const tabs = () => $$("[role=tab]", $$("[role=tablist]", dialog())[0]);
 const tab = (name: string) => tabs().find((el) => text(el) === name);
 /** The choice of bots: the switch for everyone, and one switch for each bot's row. */
-const allSwitch = (choice: ParentNode) => $<HTMLElement>("[aria-labelledby=bot-choice-all]", choice)!;
+const allSwitch = (choice: ParentNode) => $<HTMLElement>(".kin-cx-botall [role=switch]", choice)!;
 const botSwitch = (slug: string, choice: ParentNode) => $<HTMLElement>(`[data-bot=${slug}] [role=switch]`, choice)!;
 const openAdd = async (name = "Import") => {
   await click(button("Add"));
@@ -456,7 +456,7 @@ test("Import lists what other AI apps hold, grouped by where it was found, with 
   const same = $("[data-server='claude-code||context7']")!;
   assert.match(text(same), /Already added/);
   assert.ok($<HTMLInputElement>("input[type=checkbox]", same)!.disabled);
-  assert.equal(button("Import 5 servers")!.disabled, false, "everything new is ticked");
+  assert.equal(button("Import 5 tools")!.disabled, false, "everything new is ticked");
   assert.ok(!dialog().innerHTML.includes("s3cret"), "no secret value on the page");
 });
 
@@ -464,7 +464,7 @@ test("an import copies a key only for the server whose key was turned on, and sa
   await mount();
   await openAdd();
   await click(labeled("Import sentry"));
-  assert.ok(button("Import 4 servers"));
+  assert.ok(button("Import 4 tools"));
   assert.equal(
     $<HTMLButtonElement>("[data-server='codex|postgres'] button[aria-pressed]")!.getAttribute("aria-pressed"),
     "false",
@@ -473,7 +473,7 @@ test("an import copies a key only for the server whose key was turned on, and sa
   await click(labeled("Copy the key of postgres too"));
   assert.equal(labeled("Copy the key of postgres too")!.getAttribute("aria-pressed"), "true");
   assert.match(text(dialog()), /The keys you chose go to T3 Code's secret store/);
-  await click(button("Import 4 servers"));
+  await click(button("Import 4 tools"));
   const [run] = calls("POST", "/api/mcp/import");
   assert.deepEqual(run.body!.items, [
     { key: "claude-code||filesystem", fingerprint: "fp-claude-code||filesystem", copySecrets: false },
@@ -505,7 +505,7 @@ test("an import that fails for one server says why, and nothing else is lost", a
     );
   await mount();
   await openAdd();
-  await click(button("Import 5 servers"));
+  await click(button("Import 5 tools"));
   const rows = $$("[data-outcome]");
   assert.equal(rows[0]!.getAttribute("data-outcome"), "not-saved");
   assert.match(text(rows[0]!), /Names use lowercase letters/);
@@ -531,7 +531,7 @@ test("nothing found is said, and what a file that couldn't be read says shows to
     /No other AI apps found Kinbot looked in Claude Code, Claude Desktop, Cursor and Codex\. Try Popular or Paste JSON\./,
   );
   assert.match(text(dialog()), /Claude Code : It isn't valid JSON\./);
-  assert.ok(button("Import 0 servers")!.disabled);
+  assert.ok(button("Import 0 tools")!.disabled);
 });
 
 // ---------- Popular ----------
@@ -643,7 +643,7 @@ const README = `{
 test("a pasted README snippet is understood as it is typed, in plain words when it isn't", async () => {
   await mount();
   await openAdd("Paste JSON");
-  const area = labeled<HTMLTextAreaElement>("MCP servers JSON")!;
+  const area = labeled<HTMLTextAreaElement>("Tools JSON")!;
   assert.ok(button("Verify & add")!.disabled);
   await type(area, '{ "mcpServers": { "a": { "command": "x" }\n "b": {} } }');
   assert.match(
@@ -651,7 +651,7 @@ test("a pasted README snippet is understood as it is typed, in plain words when 
     /Kinbot couldn't read that That isn't valid JSON \(around line \d+\)\. Check for a missing comma, quote or bracket\./,
   );
   await type(area, README);
-  assert.match(text($("[data-understood]")!), /Kinbot understood 2 servers/);
+  assert.match(text($("[data-understood]")!), /Kinbot understood 2 tools/);
   const [github, brave] = $$("[data-pasted]");
   assert.match(text(github!), /URL · https:\/\/api\.githubcopilot\.com\/mcp\//);
   assert.match(
@@ -665,14 +665,14 @@ test("a pasted README snippet is understood as it is typed, in plain words when 
   );
   assert.equal(labeled<HTMLInputElement>("Name for github")!.value, "github-2", "a name that is taken gets a number");
   await type(area, '{ "mcpServers": { "w": { "type": "ws", "url": "ws://x" }, "ok": { "command": "x" } } }');
-  assert.match(text($("[role=status]", dialog())), /1 server/);
+  assert.match(text($("[role=status]", dialog())), /1 tool/);
   assert.match(text(dialog()), /1 entry left out w: A WebSocket server can't run from Kinbot\./);
 });
 
 test("Verify & add checks each pasted server, then adds them with the key it carried", async () => {
   await mount();
   await openAdd("Paste JSON");
-  await type(labeled("MCP servers JSON"), README);
+  await type(labeled("Tools JSON"), README);
   await type(labeled("Name for github"), "github-docs");
   await click(button("Verify & add 2"));
   assert.deepEqual(
@@ -694,12 +694,12 @@ test("a blank a README left (YOUR_API_KEY_HERE) is asked for, and what is typed 
   await mount();
   await openAdd("Paste JSON");
   await type(
-    labeled("MCP servers JSON"),
+    labeled("Tools JSON"),
     '{ "mcpServers": { "brave": { "command": "npx", "env": { "BRAVE_API_KEY": "YOUR_API_KEY_HERE" } } } }',
   );
   const field = labeled<HTMLInputElement>("Value for BRAVE_API_KEY in brave")!;
   assert.equal(field.placeholder, "needs a value");
-  assert.match(text(dialog()), /A blank is left out: the server is added without it/);
+  assert.match(text(dialog()), /A blank is left out: the tool is added without it/);
   await type(field, "BSA-typed-by-me");
   await click(button("Verify & add 1"));
   assert.deepEqual(calls("PUT", "/api/mcp/servers/brave")[0].body.env, {
@@ -758,6 +758,29 @@ test("a server's faces open the choice, and changing it writes the fewest switch
   assert.match(text($("[data-mcp=github]")!), /Only Atlas/);
 });
 
+test("opening the choice of bots and saving without a change writes nothing", async () => {
+  gw.gateway = false;
+  gw.servers.github = { ...SERVER, enabled: false };
+  await mount();
+  await click($("[data-choose-bots=github]"));
+  await click(botSwitch("atlas", $("[data-bot-choice]")!));
+  await click(botSwitch("dev", $("[data-bot-choice]")!));
+  await click(botSwitch("beta", $("[data-bot-choice]")!));
+  assert.equal(
+    allSwitch($("[data-bot-choice]")!).getAttribute("aria-checked"),
+    "false",
+    "every bot one by one is not all bots, new ones too",
+  );
+  await click(button("Save"));
+  assert.equal(calls("PUT", "/api/mcp/servers/github").length, 0, "the tool's own switch stays off");
+  await click($("[data-choose-bots=github]"));
+  assert.equal(allSwitch($("[data-bot-choice]")!).getAttribute("aria-checked"), "false");
+  const writes = calls("PUT", "/api/mcp/projects/p-atlas/servers/github").length;
+  await click(button("Save"));
+  assert.equal(calls("PUT", "/api/mcp/servers/github").length, 0);
+  assert.equal(calls("PUT", "/api/mcp/projects/p-atlas/servers/github").length, writes);
+});
+
 test("Executor's choice is for Executor as a whole, kept as the bots that don't get it, and every app row says the same", async () => {
   await mount();
   const row = $("[data-executor-row]")!;
@@ -767,7 +790,7 @@ test("Executor's choice is for Executor as a whole, kept as the bots that don't 
     /Executor connects all your apps at once: a bot gets every app or none\./,
   );
   const executorChoice = $("[data-bot-choice]")!;
-  await click(allSwitch(executorChoice));
+  assert.equal(text($(".kin-cx-botall", executorChoice)), "All bots", "no promise about new bots here");
   await click(botSwitch("dev", executorChoice));
   await click(botSwitch("beta", executorChoice));
   await click(button("Save"));
@@ -866,7 +889,7 @@ test("Import shows everything a server runs, in full, before anything is saved: 
   assert.match(text(variables.API_TOKEN!), /•{8} \(a key, not shown\)/);
   assert.match(text($("[data-risk]", row)), /NODE_OPTIONS changes how the program starts/);
   assert.match(text($("[data-arg-secrets]", row)), /Not copied: --token in the command/);
-  assert.equal(button("Import 1 server")!.disabled, false, "the button says how many");
+  assert.equal(button("Import 1 tool")!.disabled, false, "the button says how many");
 });
 
 test("Import is off for a profile of its own, with the reason in plain words and nothing to import", async () => {
@@ -876,7 +899,7 @@ test("Import is off for a profile of its own, with the reason in plain words and
   await openAdd();
   assert.match(text(dialog()), /Import isn't available here/);
   assert.match(text(dialog()), /separate from your other apps/);
-  assert.ok(button("Import 0 servers")!.disabled);
+  assert.ok(button("Import 0 tools")!.disabled);
   assert.ok(!$("[data-server]"));
   assert.equal(calls("POST", "/api/mcp/import").length, 0);
 });
@@ -937,7 +960,7 @@ test("a pasted URL is asked about once it is whole, shows a shimmer while it che
     "only the address that was typed",
   );
   assert.equal(box()!.getAttribute("data-oauth"), "needed");
-  assert.match(text(box()), /This server asks you to sign in/);
+  assert.match(text(box()), /This tool asks you to sign in/);
   assert.match(text(box()), /should open on auth\.elevenlabs\.example\.invalid's page/);
   assert.ok(button("Connect"));
   assert.ok(!$("[data-oauth-client]"), "no client fields when the platform registers apps itself");
@@ -1010,7 +1033,7 @@ test("without T3's gateway nothing can sign a server in before a chat uses it: t
   gw.gateway = false;
   gw.probes[ELEVEN] = OAUTH;
   await pasteUrl();
-  assert.match(text($("[data-oauth-limit]")), /can't start a sign-in before a chat uses the server/);
+  assert.match(text($("[data-oauth-limit]")), /can't start a sign-in before a chat uses the tool/);
   assert.ok(!button("Connect"), "no Connect that couldn't connect");
   await click(button("Add now"));
   assert.equal(calls("PUT", "/api/mcp/servers/elevenlabs").length, 1);
@@ -1144,6 +1167,6 @@ test("on a phone, away from the computer, the Import tab says Import works on th
   assert.match(text(dialog()), /Import isn't available here/);
   assert.match(text(dialog()), /Import works on the computer where Kinbot runs/);
   assert.ok(!$("[data-server]"));
-  assert.ok(button("Import 0 servers")!.disabled);
+  assert.ok(button("Import 0 tools")!.disabled);
   assert.equal(calls("POST", "/api/mcp/import").length, 0);
 });

@@ -9,15 +9,19 @@ import {
   GlobeIcon,
   HandIcon,
   PlusIcon,
+  SearchXIcon,
+  Settings2Icon,
   ShieldAlertIcon,
   ShieldIcon,
   TerminalIcon,
+  TriangleAlertIcon,
 } from "../../icons";
 import { useEffect, useState, type ReactNode } from "react";
 import { fmt, t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import {
   agoText,
+  compactInstalls,
   getDetail,
   getWhere,
   iconKey,
@@ -104,6 +108,14 @@ export function SkillDetail({
   const installs = detail?.installs ?? hit.installs;
   const description = detail?.description || hit.description || "";
   const runs = detail?.runs;
+  const verdict = detail?.audit?.verdict;
+  const risk = verdict === "medium" || verdict === "high" ? verdict : null;
+  const origin = [
+    hit.official ? "" : t("skills.community"),
+    installs ? t("skills.card.installs", { count: compactInstalls(installs) }) : "",
+  ]
+    .filter(Boolean)
+    .join(" · ");
   return (
     <div className="kin-skill-detail" style={botTokens(botColor)}>
       <button type="button" className="kin-skill-back" onClick={onBack}>
@@ -122,7 +134,7 @@ export function SkillDetail({
               </span>
             )}
           </h3>
-          <p dir="auto">{description}</p>
+          {origin && <p>{origin}</p>}
         </div>
         <Pill
           className="kin-skill-detail-add"
@@ -151,6 +163,17 @@ export function SkillDetail({
 
       <div className="kin-skill-detail-body">
         <section className="kin-skill-detail-main">
+          {risk && (
+            <div className="kin-skill-risk" data-risk={risk} role="alert">
+              <span className="kin-skill-can-icon" aria-hidden="true">
+                <TriangleAlertIcon size={20} />
+              </span>
+              <span className="kin-skill-can-copy">
+                <strong>{t("skills.detail.risk")}</strong>
+                <small>{risk === "high" ? t("skills.detail.risk.high") : t("skills.detail.risk.medium")}</small>
+              </span>
+            </div>
+          )}
           <h4 className="kin-skill-eyebrow">{t("skills.detail.does")}</h4>
           {detail ? (
             <>
@@ -184,7 +207,9 @@ export function SkillDetail({
               </ul>
               {runs.scripts.count > 0 && (
                 <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
-                  {t("skills.detail.scriptsNote", { name: botName })}
+                  {runs.hooks
+                    ? t("skills.detail.scriptsNoteHooks", { name: botName })
+                    : t("skills.detail.scriptsNote", { name: botName })}
                 </Note>
               )}
             </>
@@ -241,7 +266,7 @@ export function SkillDetail({
           <details className="kin-disclosure kin-skill-tech">
             <summary>
               <span className="kin-skill-tech-icon" aria-hidden="true">
-                <ShieldIcon size={16} />
+                <Settings2Icon size={20} />
               </span>
               <span className="kin-skill-tech-copy">
                 <strong>{t("skills.detail.tech")}</strong>
@@ -327,18 +352,30 @@ type Ability = { id: string; tone: "warn" | "calm"; icon: ReactNode; title: stri
 
 /**
  * What a skill can do on the computer, in plain words, from what Kinbot found by reading its files (never more): programs it
- * brings, hooks, tools it pre-approves, and whether its programs reach for the network. A finding that nothing is there is a
- * finding, not a promise: the words say what was found.
+ * brings, hooks, tools it pre-approves, and whether its programs reach for the network. What was found is amber; what wasn't is
+ * neutral, never green, because not finding something promises nothing. When Kinbot couldn't read all of it, it says so first.
  */
 function abilities(runs: Runs, botName: string): Ability[] {
   const programs = runs.scripts.count;
-  return [
+  const partial = runs.partial === true;
+  const network = (): Pick<Ability, "tone" | "title" | "text"> => {
+    if (runs.network) return { tone: "warn", title: t("skills.can.network"), text: t("skills.can.networkText") };
+    if (partial) return { tone: "warn", title: t("skills.can.maybeNetwork"), text: t("skills.can.maybeNetworkText") };
+    if (programs === 0)
+      return { tone: "calm", title: t("skills.can.noNetworkPlain"), text: t("skills.can.noNetworkPlainText") };
+    return { tone: "calm", title: t("skills.can.noNetwork"), text: t("skills.can.noNetworkText") };
+  };
+  const list: Ability[] = [
     {
       id: "scripts",
       tone: programs ? "warn" : "calm",
-      icon: <TerminalIcon size={18} />,
+      icon: <TerminalIcon size={20} />,
       title: programs ? t("skills.can.scripts", { count: programs }) : t("skills.can.noScripts"),
-      text: programs ? t("skills.can.scriptsText", { name: botName }) : t("skills.can.noScriptsText"),
+      text: programs
+        ? runs.hooks
+          ? t("skills.can.scriptsTextHooks", { name: botName })
+          : t("skills.can.scriptsText", { name: botName })
+        : t("skills.can.noScriptsText"),
       more: programs
         ? `${runs.scripts.language ? `${runs.scripts.language}: ` : ""}${runs.scripts.examples.join(", ")}${runs.scripts.count > runs.scripts.examples.length ? t("skills.can.andMore", { count: runs.scripts.count - runs.scripts.examples.length }) : ""}`
         : undefined,
@@ -346,25 +383,28 @@ function abilities(runs: Runs, botName: string): Ability[] {
     {
       id: "hooks",
       tone: runs.hooks ? "warn" : "calm",
-      icon: <HandIcon size={18} />,
+      icon: <HandIcon size={20} />,
       title: runs.hooks ? t("skills.can.hooks") : t("skills.can.noHooks"),
       text: runs.hooks ? t("skills.can.hooksText") : t("skills.can.noHooksText", { name: botName }),
     },
     {
       id: "tools",
       tone: runs.allowedTools ? "warn" : "calm",
-      icon: <ShieldAlertIcon size={18} />,
+      icon: <ShieldIcon size={20} />,
       title: runs.allowedTools ? t("skills.can.tools") : t("skills.can.noTools"),
       text: runs.allowedTools ? t("skills.can.toolsText", { tools: runs.allowedTools }) : t("skills.can.noToolsText"),
     },
-    {
-      id: "network",
-      tone: runs.network ? "warn" : "calm",
-      icon: <GlobeIcon size={18} />,
-      title: runs.network ? t("skills.can.network") : t("skills.can.noNetwork"),
-      text: runs.network ? t("skills.can.networkText") : t("skills.can.noNetworkText"),
-    },
+    { id: "network", icon: <GlobeIcon size={20} />, ...network() },
   ];
+  if (partial)
+    list.unshift({
+      id: "partial",
+      tone: "warn",
+      icon: <SearchXIcon size={20} />,
+      title: t("skills.can.partial"),
+      text: t("skills.can.partialText"),
+    });
+  return list;
 }
 
 const Lines = () => (

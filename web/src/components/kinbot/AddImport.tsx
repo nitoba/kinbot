@@ -5,6 +5,8 @@
 import { clsx } from "clsx";
 import { KeyRoundIcon } from "../../icons";
 import { useEffect, useMemo, useState } from "react";
+import { t } from "../../lib/i18n";
+import { importWords } from "../../lib/kinbot/importWords";
 import {
   importApi,
   importable,
@@ -56,35 +58,39 @@ function ServerRow({
           checked={picked && !already}
           disabled={already}
           onChange={onPick}
-          aria-label={`Import ${server.name}`}
+          aria-label={t("connect.importOne", { name: server.name })}
           className="mt-1"
         />
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-center gap-2 text-[13.5px] font-semibold">
             <span className="truncate">{server.name}</span>
             {server.scope && (
-              <span className="truncate text-[11.5px] font-normal text-text-subtle">in {server.scope}</span>
+              <span className="truncate text-[11.5px] font-normal text-text-subtle">
+                {t("tools.import.in", { where: server.scope })}
+              </span>
             )}
-            {server.disabled && <span className="shrink-0 text-[11.5px] font-normal text-text-subtle">off there</span>}
+            {server.disabled && (
+              <span className="shrink-0 text-[11.5px] font-normal text-text-subtle">{t("tools.import.offThere")}</span>
+            )}
           </span>
           <ServerDetails server={server} className="mt-1 text-text-subtle" />
           {server.existing === "name" && (
             <span className="mt-0.5 block text-[12px] text-warn-text">
-              A different server has this name: it is added as {server.name}-2.
+              {t("tools.import.sameName", { name: `${server.name}-2` })}
             </span>
           )}
         </span>
       </label>
       {already ? (
         <span className="mt-0.5 shrink-0 rounded-full border border-line px-2.5 py-0.5 text-[11.5px] text-text-subtle">
-          Already added
+          {t("tools.alreadyAdded")}
         </span>
       ) : (
         secrets.length > 0 && (
           <button
             type="button"
             aria-pressed={copying}
-            aria-label={`Copy the ${secrets.length === 1 ? "key" : "keys"} of ${server.name} too`}
+            aria-label={t("tools.import.copyKeysOf", { name: server.name, count: secrets.length })}
             disabled={!picked}
             onClick={onCopy}
             className={clsx(
@@ -93,7 +99,7 @@ function ServerRow({
             )}
           >
             <KeyRoundIcon size={12} aria-hidden="true" />
-            {copying ? `Copying ${keysLine(server)}` : `Copy ${keysLine(server)}`}
+            {t(copying ? "tools.import.copying" : "tools.import.copy", { keys: keysLine(server) ?? "" })}
           </button>
         )
       )}
@@ -122,7 +128,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
       },
       (failure) => {
         if (!request.signal.aborted)
-          setError(failure instanceof Error ? failure.message : "Couldn't look for servers.");
+          setError(failure instanceof Error ? failure.message : t("tools.import.lookFailed"));
       },
     );
     return () => request.abort();
@@ -146,9 +152,9 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
           ? []
           : [
               {
-                name: all.find((server) => server.key === items[index]!.key)?.name ?? "server",
+                name: all.find((server) => server.key === items[index]!.key)?.name ?? t("tools.one"),
                 status: "not-saved" as const,
-                detail: result.error,
+                detail: importWords(result.error),
               },
             ],
       );
@@ -164,7 +170,7 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
         failed,
       );
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : "Couldn't import.");
+      setError(failure instanceof Error ? failure.message : t("tools.import.failed"));
     } finally {
       setBusy(false);
     }
@@ -178,25 +184,25 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
   return (
     <div data-panel="import" className="flex min-h-0 flex-col gap-3">
       <p className="text-[13px] leading-5 text-text-subtle">
-        MCP servers already set up in your other AI apps. Kinbot copies them and remembers where each came from.{" "}
+        {t("tools.import.lead")}{" "}
         <strong data-runs-line className="font-semibold text-fg">
           {runsLine()}
         </strong>
       </p>
       {unavailable && (
-        <Notice tone="warn" title="Import isn't available here">
+        <Notice tone="warn" title={t("tools.import.unavailable")}>
           {unavailable}
         </Notice>
       )}
       {error && (
-        <Notice tone="bad" title="Couldn't look">
+        <Notice tone="bad" title={t("tools.import.couldntLook")}>
           {error}
         </Notice>
       )}
       {!sources && !error && (
         <div
           role="status"
-          aria-label="Looking for servers"
+          aria-label={t("connect.looking")}
           className="shimmer-container flex flex-col gap-3 rounded-xl border border-line p-4"
         >
           {[0, 1, 2].map((row) => (
@@ -212,14 +218,14 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
       )}
       {sources && !unavailable && present.length === 0 && (
         <div data-empty className="flex flex-col gap-2.5">
-          <Notice tone="warn" title="No other AI apps found">
-            Kinbot looked in Claude Code, Claude Desktop, Cursor and Codex. Try Popular or Paste JSON.
+          <Notice tone="warn" title={t("tools.import.none")}>
+            {t("tools.import.noneText")}
           </Notice>
           {sources
             .filter((source) => source.error)
             .map((source) => (
               <p key={source.id} className="text-[12.5px] text-warn-text">
-                {source.label}: {source.error}
+                {source.label}: {importWords(source.error ?? "")}
               </p>
             ))}
         </div>
@@ -233,7 +239,9 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
                   {source.label}
                   <span className="font-mono text-[11.5px] font-normal text-text-subtle">{source.shown}</span>
                 </h4>
-                {source.error && <p className="px-3.5 py-2.5 text-[12.5px] text-warn-text">{source.error}</p>}
+                {source.error && (
+                  <p className="px-3.5 py-2.5 text-[12.5px] text-warn-text">{importWords(source.error)}</p>
+                )}
                 <ul>
                   {source.servers.map((server) => (
                     <ServerRow
@@ -258,13 +266,13 @@ export function ImportPanel({ targets, environmentId, onClose, onAdded }: PanelP
         onClose={onClose}
         note={
           [...copying].some((key) => picked?.has(key))
-            ? "The keys you chose go to T3 Code's secret store. Kinbot never shows them again."
+            ? t("tools.import.keysCopied")
             : all.some((server) => picked?.has(server.key) && server.variables.some((variable) => variable.secret))
-              ? "Keys stay in the other app unless you copy them. A server without its key is added and says what it lacks."
+              ? t("tools.import.keysStay")
               : undefined
         }
         primary={{
-          label: busy ? "Importing…" : count === 1 ? "Import 1 server" : `Import ${count} servers`,
+          label: busy ? t("connect.importing") : t("tools.import.run", { count }),
           onClick: () => void run(),
           disabled: busy || count === 0 || Boolean(unavailable),
         }}

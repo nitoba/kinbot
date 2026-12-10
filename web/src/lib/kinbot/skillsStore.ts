@@ -1,5 +1,6 @@
 // (#120) The skills store as the app sees it: the gateway's routes (server/skills-routes.mts), their shapes,
 // and the few words the screens share ("48k installs", "4 days ago", the five steps of an add).
+import { plainText } from "../../../../shared/plain-text.mts";
 import { getLocale, t } from "../i18n.ts";
 
 export type Hit = {
@@ -25,6 +26,8 @@ export type Runs = {
   hooks: boolean;
   allowedTools: string | null;
   network: boolean;
+  /** Kinbot couldn't read all of it; a gateway from before this says nothing. */
+  partial?: boolean;
 };
 
 export type Detail = {
@@ -117,6 +120,15 @@ export class StoreError extends Error {
   }
 }
 
+/** An answer with no hidden or reordering characters in any of its words: a skill's are its author's. */
+function readable(value: unknown): unknown {
+  if (typeof value === "string") return plainText(value);
+  if (Array.isArray(value)) return value.map(readable);
+  if (value && typeof value === "object")
+    return Object.fromEntries(Object.entries(value).map(([key, entry]) => [key, readable(entry)]));
+  return value;
+}
+
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   let response: Response;
   try {
@@ -125,7 +137,11 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
     if ((error as { name?: string })?.name === "AbortError") throw error;
     throw new StoreError(t("skills.error.offline"), 0, "offline");
   }
-  const body = (await response.json().catch(() => ({}))) as { error?: string; code?: string; reasons?: Confirmation[] };
+  const body = readable(await response.json().catch(() => ({}))) as {
+    error?: string;
+    code?: string;
+    reasons?: Confirmation[];
+  };
   if (!response.ok)
     throw new StoreError(
       body.error ?? `HTTP ${response.status}`,

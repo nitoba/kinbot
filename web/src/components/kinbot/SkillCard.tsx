@@ -50,6 +50,13 @@ export function SkillCard({
             ) : (
               <span className="kin-skill-card-source">{t("skills.community")}</span>
             )}
+            {/* A phone's card has no foot for its words: that it runs programs stands here. */}
+            {hit.scripts !== null && hit.scripts > 0 && (
+              <span className="kin-skill-runs kin-skill-card-runs" aria-hidden="true">
+                <TerminalIcon size={13} />
+                {t("skills.card.runs")}
+              </span>
+            )}
           </span>
         </span>
         <span className="kin-skill-card-desc" dir="auto">

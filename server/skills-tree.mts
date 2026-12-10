@@ -176,14 +176,23 @@ export type Runs = {
   allowedTools: string | null;
   /** True when a script mentions the network; false when none does (it was looked for, not proven absent). */
   network: boolean;
+  /** True when some of it wasn't read (too many files, or a long program): a finding of "none" doesn't cover everything. */
+  partial: boolean;
 };
 
+const MAX_SCRIPTS = 40;
+const MAX_SCRIPT_BYTES = 60_000;
+
 /** What the skill can run: its scripts, hooks, pre-approved tools and whether a script reaches for the network. */
-export async function describeRuns(dir: string, files: readonly TreeFile[], meta: Frontmatter): Promise<Runs> {
-  const scripts = scriptFiles(files.map((file) => file.path));
+export async function describeRuns(dir: string, tree: SkillTree, meta: Frontmatter): Promise<Runs> {
+  const scripts = scriptFiles(tree.files.map((file) => file.path));
+  const sizes = new Map(tree.files.map((file) => [file.path, file.size]));
   let network = false;
-  for (const file of scripts.slice(0, 40)) {
-    const text = await readText(dir, file, 60_000);
+  let partial =
+    tree.truncated || scripts.length > MAX_SCRIPTS || scripts.some((file) => (sizes.get(file) ?? 0) > MAX_SCRIPT_BYTES);
+  for (const file of scripts.slice(0, MAX_SCRIPTS)) {
+    const text = await readText(dir, file, MAX_SCRIPT_BYTES);
+    if (text === null) partial = true;
     if (text !== null && usesNetwork(text)) {
       network = true;
       break;
@@ -199,6 +208,7 @@ export async function describeRuns(dir: string, files: readonly TreeFile[], meta
     hooks: meta.hooks,
     allowedTools: meta.allowedTools ?? null,
     network,
+    partial,
   };
 }
 

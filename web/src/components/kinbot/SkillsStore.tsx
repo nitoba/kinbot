@@ -3,7 +3,7 @@
 // internet it shows what the store saw last; with skills.sh down it offers "Add from a GitHub link". Results reflow with a
 // soft cross-fade, and a new answer never empties the grid first.
 import { clsx } from "clsx";
-import { CheckIcon, CloudOffIcon, InfoIcon, PenLineIcon, SearchXIcon, WifiOffIcon } from "../../icons";
+import { CheckIcon, CloudOffIcon, InfoIcon, Link2Icon, SearchXIcon, WifiOffIcon } from "../../icons";
 import { useState } from "react";
 import { t } from "../../lib/i18n";
 import { clockOf, type Hit } from "../../lib/kinbot/skillsStore";
@@ -111,7 +111,7 @@ export function SkillsStore({
       {search.status === "loading" && (
         <div className="kin-skill-grid shimmer-container" aria-busy="true" aria-label={t("skills.store.loading")}>
           {[0, 1, 2, 3, 4, 5].map((card) => (
-            <Skeleton key={card} width="100%" height={150} radius={12} />
+            <Skeleton key={card} width="100%" height={190} radius={20} />
           ))}
         </div>
       )}
@@ -149,8 +149,8 @@ export function SkillsStore({
           {t("skills.store.note")}
         </span>
         <button type="button" className="kin-skill-link" onClick={onLink}>
-          <PenLineIcon size={14} aria-hidden="true" />
-          {t("skills.store.addByLink")}
+          <Link2Icon size={16} aria-hidden="true" />
+          {t("skills.store.addByLinkShort")}
         </button>
       </div>
       <span className="kin-skill-sr" aria-live="polite">

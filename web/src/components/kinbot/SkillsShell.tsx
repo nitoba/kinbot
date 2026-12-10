@@ -109,13 +109,13 @@ export function SkillsShell({
     getDetail(repo, skill).then(
       (detail) =>
         setSheet((current) =>
-          current?.kind === "add" && current.target.skill === skill
+          current?.kind === "add" && current.target.repo === repo && current.target.skill === skill
             ? { kind: "add", target: { repo, skill, detail, detailError: null }, slug: current.slug }
             : current,
         ),
       (error: Error) =>
         setSheet((current) =>
-          current?.kind === "add" && current.target.skill === skill
+          current?.kind === "add" && current.target.repo === repo && current.target.skill === skill
             ? { kind: "add", target: { repo, skill, detail: null, detailError: error.message }, slug: current.slug }
             : current,
         ),

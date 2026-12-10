@@ -14,6 +14,7 @@ import {
   isSoftFailure,
   matchesServer,
   mcpStatus,
+  mcpShown,
   mcpSummary,
   SetupFailure,
   type ExecutorSettings,
@@ -161,6 +162,12 @@ test("a server's status comes from what the app knows, and never starts anything
     action: null,
   });
   assert.equal(mcpStatus(server({ enabled: false }), { ...facts, usedBy: 0 }).label, "Off");
+  assert.equal(
+    mcpStatus(server({ enabled: false, env: { KEY: { stored: false } } }), { ...facts, usedBy: 0, needsSignIn: true })
+      .action,
+    null,
+    "a tool off for everyone waits for nobody",
+  );
   assert.equal(mcpStatus(server({ enabled: false }), facts).label, "Ready", "off for the server but on for a bot");
   // A secret the server needs and nobody entered fails it, with the name of the key.
   const missing = mcpStatus(server({ env: { BRAVE_API_KEY: { stored: false }, FINE: "x" } }), facts);
@@ -190,6 +197,15 @@ test("a server's status comes from what the app knows, and never starts anything
     mcpStatus(server({ env: { K: { stored: false } } }), { ...facts, gateway: "signed-out" }).label,
     "Failed",
   );
+});
+
+test("a credential in a command or an address is masked, and a name loses the characters that reorder it", () => {
+  const key = ["abcDEF12", "34567890ab"].join("");
+  assert.ok(!mcpShown({ enabled: true, command: "npx", args: ["x", "--token", key] }).includes(key));
+  assert.ok(!mcpShown({ enabled: true, url: `https://x.test/mcp?key=${key}` }).includes(key));
+  assert.equal(mcpShown(server()), "npx -y pkg");
+  const [row] = appRows([{ id: "a", slug: "a", name: "Gm\u202eail", status: "connected", requirements: [] }]);
+  assert.equal(row!.name, "Gmail");
 });
 
 test("a server shows its command or address, and search reads both", () => {

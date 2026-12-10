@@ -12,7 +12,6 @@ export const EN_CONNECTORS = {
   "connectors.signIn": "Sign in",
 
   "connectors.needs.title": "Needs you",
-  "connectors.needs.count": "{count, plural, one {# thing needs you} other {# things need you}}",
   "connectors.needs.actionFor": "{action}: {name}",
 
   "connectors.add.label": "Add a connector",
@@ -50,14 +49,13 @@ export const EN_CONNECTORS = {
   "connectors.apps.loadExecutorFailed": "Couldn't load Executor",
   "connectors.apps.loadExecutorError": "Couldn't load Executor: {error}",
   "connectors.app.open": "{name}: {line}",
-  "connectors.app.noAccount": "Connected, with no account to show",
   "connectors.app.unavailable": "Status unavailable",
   "connectors.app.noSignIn": "No sign-in needed",
   "connectors.app.notSignedIn": "Not signed in yet",
   "connectors.app.signInExpired": "Sign-in expired",
 
   "connectors.tools.title": "Tools",
-  "connectors.tools.subtitle": "Programs that give bots new abilities. Each one says which bots get it.",
+  "connectors.tools.subtitle": "Programs that give bots new abilities.",
   "connectors.tools.helper":
     "Tools, also called MCP servers: programs that give bots new abilities. Each one says which bots get it.",
   "connectors.tools.subtitleRemote": "On every bot on {machine}.",
@@ -66,8 +64,8 @@ export const EN_CONNECTORS = {
   "connectors.tools.searchIn": "{count, plural, one {Search # tool} other {Search # tools}}",
   "connectors.tools.add": "Add",
   "connectors.tools.noMatch": "No tool matches “{query}”.",
-  "connectors.tools.restWaiting": "Nothing else here: the rest is waiting in “Needs you” above.",
-  "connectors.tools.note": "Bots get changes when their next session starts. Open a tool to choose which bots get it.",
+  "connectors.tools.note":
+    "Bots get changes when their next session starts. Tap the bots on a tool's row to choose who gets it.",
   "connectors.tools.noteRemote": "Bots on {machine} get changes when their next session starts.",
   "connectors.tool.onComputer": "On this computer",
   "connectors.tool.atAddress": "At {host}",
@@ -133,7 +131,7 @@ export const EN_CONNECTORS = {
   "connectors.choice.all": "All bots, including new ones",
   "connectors.choice.canUse": "Can use",
   "connectors.choice.cantUse": "Doesn't use",
-  "connectors.choice.pickOne": "Pick at least one bot, or it is on for none.",
+  "connectors.choice.pickOne": "Pick at least one bot.",
   "connectors.choice.failed.title": "Couldn't change it",
   "connectors.choice.failed.text": "Couldn't change it. Try again.",
 
@@ -203,4 +201,10 @@ export const EN_CONNECTORS = {
   "connectors.setup.hint.selfHosted":
     "Kinbot uses this token to reach your apps for your bots; bots never see it. Create one for a single organization, not Full account.",
   "connectors.probe.couldntAsk": "Kinbot couldn't ask.",
+  "connectors.needs.head": "{count, plural, one {# thing needs you} other {# things need you}}",
+  "connectors.tool.showSecrets": "Show the hidden part",
+  "connectors.tool.hideSecrets": "Hide it",
+  "connectors.choice.newToo": "Bots you make later get it too, for now: saving a change here stops that.",
+  "connectors.executor.name": "Executor",
+  "connectors.needs.count": "{count, plural, one {# thing needs you} other {# things need you}}",
 } as const;

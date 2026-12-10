@@ -25,8 +25,8 @@ export function SkillRow({ skill }: { skill: ProviderSkill }) {
       className={clsx("kin-skill-row", !skill.enabled && "is-off")}
       title={`${skill.scope} · ${skill.cwd ? t("skills.provider.thisBot") : t("skills.provider.global")}`}
     >
-      <span className="kin-skill-icon" aria-hidden="true">
-        <SparklesIcon size={15} />
+      <span className="kin-skill-mark" aria-hidden="true">
+        <SparklesIcon size={20} />
       </span>
       <div className="kin-skill-text">
         <div className="kin-skill-head">

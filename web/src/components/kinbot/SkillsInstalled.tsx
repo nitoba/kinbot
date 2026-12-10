@@ -3,7 +3,7 @@
 // folder to open) and from the AI provider (what T3 reports, with Copy). Remove slides the row out and leaves Undo in its
 // place for five seconds; only when they are up is the skill really taken out.
 import { clsx } from "clsx";
-import { HandIcon, InfoIcon, PenLineIcon, RefreshCwIcon, ShieldAlertIcon } from "../../icons";
+import { HandIcon, InfoIcon, Link2Icon, RefreshCwIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { t } from "../../lib/i18n";
 import { removeInstalled, type InstalledSkill, type SkillUpdate } from "../../lib/kinbot/skillsStore";
@@ -215,8 +215,8 @@ export function SkillsInstalled({
         </span>
         {!remote && (
           <button type="button" className="kin-skill-link" onClick={onLink}>
-            <PenLineIcon size={14} aria-hidden="true" />
-            {t("skills.store.addByLink")}
+            <Link2Icon size={16} aria-hidden="true" />
+            {t("skills.store.addByLinkShort")}
           </button>
         )}
       </div>
@@ -275,7 +275,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   return (
     <section className="kin-skill-group">
       <h4 className="kin-skill-eyebrow">{title}</h4>
-      {children}
+      <div className="kin-skill-group-card">{children}</div>
     </section>
   );
 }

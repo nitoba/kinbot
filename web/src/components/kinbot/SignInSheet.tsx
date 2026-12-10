@@ -28,6 +28,7 @@ import {
 } from "../../icons";
 import type { ReactNode } from "react";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { t } from "../../lib/i18n";
 import { botColor } from "../../lib/character";
 import {
   afterFlow,
@@ -208,7 +209,7 @@ export function SignInSheet({
     if (id) await oauthApi.cancel(id).catch(() => {});
   };
   const onComputer = () => {
-    toast(`Open Kinbot on your computer and sign in to ${app} from Settings › Connectors.`);
+    toast(t("sheet.onComputerToast", { app }));
     leave();
   };
 
@@ -222,7 +223,7 @@ export function SignInSheet({
   const who = nameList(names);
 
   return (
-    <Modal bare onClose={leave} label={`Sign in to ${app}`} className="w-[min(440px,100%)]">
+    <Modal bare onClose={leave} label={t("sheet.title", { app })} className="w-[min(440px,100%)]">
       <div className="flex flex-col gap-5 px-5 pt-4 pb-5" data-signin-state={state.kind}>
         {state.kind === "connected" ? (
           <>
@@ -230,12 +231,12 @@ export function SignInSheet({
               <span className="kin-si-done">
                 <DrawnCheck size={42} stroke={2.2} />
               </span>
-              <h2 className="font-display text-[22px] font-semibold">{app} is connected</h2>
+              <h2 className="font-display text-[22px] font-semibold">{t("sheet.connected", { app })}</h2>
               <p className="max-w-[320px] text-[14.5px] leading-6 text-muted">
-                {`${names.length ? who : "Your bots"} can use ${app} now.`} You can change this any time in Connectors.
+                {t("sheet.canUse", { who: names.length ? who : t("sheet.yourBots"), count: names.length || 2, app })}
               </p>
               {bots.length > 0 && (
-                <ul className="flex flex-wrap justify-center gap-2" aria-label="Bots that can use it">
+                <ul className="flex flex-wrap justify-center gap-2" aria-label={t("sheet.botsWhoCan")}>
                   {bots.map((bot, index) => (
                     <li key={bot.name} className="kin-si-chip" style={{ "--i": index } as never}>
                       <i
@@ -249,7 +250,7 @@ export function SignInSheet({
               )}
             </div>
             <Pill onClick={onClose} className="kin-si-primary h-12 w-full text-[15px] max-md:h-12">
-              <CheckIcon size={16} aria-hidden="true" /> Done
+              <CheckIcon size={16} aria-hidden="true" /> {t("tools.done")}
             </Pill>
           </>
         ) : (
@@ -259,10 +260,10 @@ export function SignInSheet({
                 <AppIcon server={server} size={24} />
               </span>
               <div className="min-w-0 flex-1">
-                <h2 className="font-display text-[22px] font-semibold leading-7">Sign in to {app}</h2>
-                <p className="text-[14.5px] text-muted">For {who}</p>
+                <h2 className="font-display text-[22px] font-semibold leading-7">{t("sheet.title", { app })}</h2>
+                <p className="text-[14.5px] text-muted">{t("sheet.for", { who })}</p>
               </div>
-              <IconButton onClick={leave} aria-label="Close" className="self-start">
+              <IconButton onClick={leave} aria-label={t("sheet.close")} className="self-start">
                 <XIcon size={16} />
               </IconButton>
             </div>
@@ -360,10 +361,10 @@ function Body({
                   openSettings("remote-access");
                 }}
               >
-                <ArrowRightIcon size={14} aria-hidden="true" /> Set up remote access
+                <ArrowRightIcon size={14} aria-hidden="true" /> {t("sheet.setUpRemote")}
               </Pill>
             ) : null}
-            {computer("Do it on my computer")}
+            {computer(t("sheet.doOnComputer"))}
           </>
         }
       >
@@ -380,8 +381,8 @@ function Body({
         title={words.title}
         actions={
           <>
-            {words.again && again("Try again")}
-            {computer("Open on my computer")}
+            {words.again && again(t("connectors.tryAgain"))}
+            {computer(t("sheet.openOnComputer"))}
           </>
         }
       >
@@ -394,10 +395,10 @@ function Body({
       <Card
         tone="warn"
         icon={<HourglassIcon size={17} />}
-        title="This sign-in link expired"
-        actions={again("Start again")}
+        title={t("sheet.expired")}
+        actions={again(t("sheet.startAgain"))}
       >
-        Sign-in links last 10 minutes. Start again and finish in one go.
+        {t("sheet.expiredText")}
       </Card>
     );
   if (state.kind === "elsewhere")
@@ -405,49 +406,45 @@ function Body({
       <Card
         tone="success"
         icon={<CheckIcon size={17} />}
-        title={`Connected on another device at ${timeOf(state.flow.connectedAt)}`}
+        title={t("sheet.elsewhere", { time: timeOf(state.flow.connectedAt) })}
         actions={
           <Pill variant="soft" onClick={onClose}>
-            <XIcon size={14} aria-hidden="true" /> Close
+            <XIcon size={14} aria-hidden="true" /> {t("sheet.close")}
           </Pill>
         }
       >
-        Nothing to do here. {app} is ready for {who}.
+        {t("sheet.elsewhereText", { app, who })}
       </Card>
     );
   if (state.kind === "cancelled")
     return (
       <Card
         icon={<XIcon size={17} />}
-        title="Sign-in cancelled"
+        title={t("signin.cancelled")}
         actions={
           <>
             <Pill variant="soft" onClick={begin}>
-              <LogInIcon size={14} aria-hidden="true" /> Sign in again
+              <LogInIcon size={14} aria-hidden="true" /> {t("signin.action.again")}
             </Pill>
             <Pill variant="ghost" onClick={onClose}>
-              Close
+              {t("sheet.close")}
             </Pill>
           </>
         }
       >
-        {app} stays not connected. {who.replace(/^./, (letter) => letter.toUpperCase())} will ask again the next time it
-        needs it.
+        {t("sheet.cancelledText", { app })}
       </Card>
     );
 
   // Starting, or waiting: the three steps, the return address and the two buttons.
   const waiting = state.kind === "waiting";
   const first: [string, string | undefined] = opened
-    ? [`Opened ${provider} in your browser`, "Finish signing in there, then come back here."]
-    : [
-        waiting ? `Open ${provider} to sign in` : "Getting the sign-in ready…",
-        waiting ? "It opens in your browser and sends you back here." : undefined,
-      ];
-  const second = opened ? `Waiting for ${provider} to send you back…` : `${provider} sends you back to Kinbot`;
+    ? [t("sheet.opened", { provider }), t("sheet.openedText")]
+    : [waiting ? t("sheet.open", { provider }) : t("sheet.preparing"), waiting ? t("sheet.openText") : undefined];
+  const second = opened ? t("sheet.waitingBack", { provider }) : t("sheet.sendsBack", { provider });
   return (
     <>
-      <ol className="flex flex-col gap-4" aria-label="Sign-in steps">
+      <ol className="flex flex-col gap-4" aria-label={t("sheet.steps")}>
         <Step
           state={steps[0]}
           icon={opened || !waiting ? <LoaderIcon size={17} className="kin-si-spin" /> : <ExternalLinkIcon size={16} />}
@@ -455,13 +452,13 @@ function Body({
           {...(first[1] ? { detail: first[1] } : {})}
         />
         <Step state={steps[1]} icon={<LoaderIcon size={17} className="kin-si-spin" />} title={second} />
-        <Step state={steps[2]} icon={<PlugIcon size={16} />} title="Connected" />
+        <Step state={steps[2]} icon={<PlugIcon size={16} />} title={t("connectors.status.connected")} />
       </ol>
       {flow && (
         <div className="kin-si-return" data-return={flow.returnAddress.host}>
           <ShieldCheckIcon size={19} className="shrink-0 text-success-text" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-[14.5px] font-semibold leading-5">Comes back to this phone</p>
+            <p className="text-[14.5px] font-semibold leading-5">{t("sheet.comesBack")}</p>
             <code>
               {flow.returnAddress.host} · {flow.returnAddress.label}
             </code>
@@ -481,7 +478,8 @@ function Body({
               opened ? "bg-pill-soft text-fg" : "kin-si-primary",
             )}
           >
-            <ExternalLinkIcon size={16} aria-hidden="true" /> {opened ? `Open ${provider} again` : `Open ${provider}`}
+            <ExternalLinkIcon size={16} aria-hidden="true" />{" "}
+            {t(opened ? "sheet.openAgain" : "sheet.openProvider", { provider })}
           </a>
         ) : (
           <span className="h-12 flex-1" aria-hidden="true" />
@@ -491,7 +489,7 @@ function Body({
           onClick={cancel}
           className="inline-flex h-12 items-center justify-center rounded-xl border border-line-strong px-5 text-[15px] font-medium hover:bg-hover"
         >
-          Cancel
+          {t("connectors.cancel")}
         </button>
       </div>
     </>

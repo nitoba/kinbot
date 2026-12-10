@@ -9,6 +9,7 @@
 // first chat that uses it. Nothing here can turn the Gateway on: T3 has no setting for it that Kinbot may write.
 import { clsx } from "clsx";
 import { CheckIcon, KeyRoundIcon, ShieldCheckIcon, TriangleAlertIcon } from "../../icons";
+import { t } from "../../lib/i18n";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyBots, signInHost, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
 import { gatewaySignIn, mcpApi, notifyMcpChange, type McpServerInput } from "../../lib/mcp";
@@ -30,14 +31,9 @@ const words = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /** What Connect does at each step, for the tests and the screen reader. */
-export const CONNECT_WORDS = {
-  checking: "Checking whether it needs a sign-in…",
-  open: "No sign-in needed.",
-  signing: "Signing in…",
-  connected: "Connected",
-  addedLater: "Added — sign in later",
-  later: "Added. This T3 Code can only sign a server in when a chat first uses it, so the sign-in page opens there.",
-} as const;
+const connectWords = (
+  step: "checking" | "open" | "signing" | "connected" | "addedLater" | "later" | "manualFirst" | "asks",
+): string => t(`tools.oauth.${step}`);
 
 export function OAuthConnect({
   address,
@@ -91,7 +87,7 @@ export function OAuthConnect({
     return (
       <div
         role="status"
-        aria-label={CONNECT_WORDS.checking}
+        aria-label={connectWords("checking")}
         data-oauth="checking"
         className="shimmer-container flex items-center gap-2.5 rounded-xl border border-line px-3.5 py-3"
       >
@@ -103,7 +99,7 @@ export function OAuthConnect({
   if (probe.status === "open")
     return (
       <p data-oauth="open" className="flex items-center gap-2 text-[12.5px] text-text-subtle">
-        <CheckIcon size={14} aria-hidden="true" /> {CONNECT_WORDS.open}
+        <CheckIcon size={14} aria-hidden="true" /> {connectWords("open")}
       </p>
     );
   if (probe.status === "credentials" || probe.status === "unreachable")
@@ -114,11 +110,11 @@ export function OAuthConnect({
       >
         <TriangleAlertIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
         <span className="min-w-0 flex-1">
-          {probe.status === "unreachable" ? `Couldn't reach this address. ${probe.reason}` : probe.reason}
+          {probe.status === "unreachable" ? t("tools.oauth.unreachable", { reason: probe.reason }) : probe.reason}
         </span>
         {probe.status === "unreachable" && (
           <button type="button" onClick={again} className="text-text-subtle underline-offset-2 hover:underline">
-            Check again
+            {t("tools.oauth.checkAgain")}
           </button>
         )}
       </div>
@@ -129,7 +125,7 @@ export function OAuthConnect({
   const canSignIn = gateway === true;
   const connect = async () => {
     if (manual && !clientId.trim()) {
-      setPhase({ kind: "failed", reason: "Enter the Client ID from their platform first.", saved: false });
+      setPhase({ kind: "failed", reason: connectWords("manualFirst"), saved: false });
       return;
     }
     setPhase({ kind: "saving" });
@@ -156,7 +152,7 @@ export function OAuthConnect({
       setPhase(canSignIn ? { kind: "signing" } : { kind: "later" });
       if (!canSignIn) onDone(done.saved);
     } catch (error) {
-      setPhase({ kind: "failed", reason: words(error, "Couldn't add it."), saved: done.saved !== null });
+      setPhase({ kind: "failed", reason: words(error, t("tools.oauth.addFailed")), saved: done.saved !== null });
     }
   };
   const afterSignIn = async () => {
@@ -165,12 +161,11 @@ export function OAuthConnect({
       if (gatewaySignIn({ gateway: gatewayNow }, saved ?? name) === "signed-in") {
         setPhase({ kind: "connected" });
         onDone(saved ?? name);
-      } else
-        setPhase({ kind: "failed", reason: "The sign-in wasn't finished. Nothing was lost: try again.", saved: true });
+      } else setPhase({ kind: "failed", reason: t("tools.oauth.unfinished"), saved: true });
     } catch {
       setPhase({
         kind: "failed",
-        reason: "Kinbot couldn't tell whether the sign-in finished. Try again.",
+        reason: t("tools.oauth.unknown"),
         saved: true,
       });
     }
@@ -193,20 +188,20 @@ export function OAuthConnect({
         <div className="min-w-0 flex-1">
           <p className="text-[13.5px] font-semibold">
             {phase.kind === "connected"
-              ? CONNECT_WORDS.connected
+              ? connectWords("connected")
               : phase.kind === "later"
-                ? CONNECT_WORDS.addedLater
-                : "This server asks you to sign in"}
+                ? connectWords("addedLater")
+                : connectWords("asks")}
           </p>
           <p
             {...(phase.kind === "later" ? { role: "status", "data-oauth-later": "" } : {})}
             className="text-[12.5px] leading-[18px] text-text-subtle"
           >
             {phase.kind === "connected"
-              ? `Signed in with ${host}. It is added, and bots can use it now.`
+              ? t("tools.oauth.signedIn", { host })
               : phase.kind === "later"
-                ? CONNECT_WORDS.later
-                : `The sign-in should open on ${host}'s page. Kinbot never sees your password.`}
+                ? connectWords("later")
+                : t("tools.oauth.opensAt", { host })}
           </p>
         </div>
         {phase.kind === "idle" || phase.kind === "failed" ? (
@@ -221,7 +216,13 @@ export function OAuthConnect({
             disabled={gateway === null && !listFailed}
             className="max-md:h-11"
           >
-            {phase.kind === "failed" ? "Try again" : listFailed ? "Check again" : canSignIn ? "Connect" : "Add now"}
+            {phase.kind === "failed"
+              ? t("connectors.tryAgain")
+              : listFailed
+                ? t("tools.oauth.checkAgain")
+                : canSignIn
+                  ? t("tools.oauth.connect")
+                  : t("tools.oauth.addNow")}
           </Pill>
         ) : null}
       </div>
@@ -229,11 +230,10 @@ export function OAuthConnect({
         <div data-oauth-client className="flex flex-col gap-2">
           <p className="flex items-start gap-1.5 text-[12.5px] leading-[18px] text-text-subtle">
             <KeyRoundIcon size={13} aria-hidden="true" className="mt-0.5 shrink-0" />
-            {host} doesn't let apps register themselves. Create an OAuth client on their platform and paste its Client
-            ID (and Client secret, if it has one).
+            {t("tools.oauth.manual", { host })}
           </p>
           <input
-            aria-label="Client ID"
+            aria-label="Client ID" // i18n-ok
             value={clientId}
             onChange={(event) => setClientId(event.target.value)}
             onKeyDown={(event) => {
@@ -244,11 +244,11 @@ export function OAuthConnect({
             }}
             autoComplete="off"
             spellCheck={false}
-            placeholder="Client ID"
+            placeholder="Client ID" // i18n-ok
             className="settings-input h-9 font-mono text-[12.5px]"
           />
           <input
-            aria-label="Client secret"
+            aria-label="Client secret" // i18n-ok
             value={clientSecret}
             onChange={(event) => setClientSecret(event.target.value)}
             onKeyDown={(event) => {
@@ -260,20 +260,19 @@ export function OAuthConnect({
             type="password"
             autoComplete="off"
             spellCheck={false}
-            placeholder="Client secret (optional)"
+            placeholder={t("tools.oauth.secretOptional")}
             className="settings-input h-9 font-mono text-[12.5px]"
           />
         </div>
       )}
       {listFailed && phase.kind === "idle" && (
         <p data-oauth-list-failed className="text-[12.5px] leading-[18px] text-warn-text">
-          Kinbot couldn't ask T3 Code whether it can sign this server in now. Check again, then Connect.
+          {t("tools.oauth.askFailed")}
         </p>
       )}
       {gateway === false && !listFailed && phase.kind === "idle" && (
         <p data-oauth-limit className="text-[12.5px] leading-[18px] text-warn-text">
-          This T3 Code can't start a sign-in before a chat uses the server. Kinbot adds it now; the sign-in page opens
-          in the first chat that needs it.
+          {t("tools.oauth.limit")}
         </p>
       )}
       {(phase.kind === "saving" || phase.kind === "signing") && (
@@ -283,7 +282,7 @@ export function OAuthConnect({
           className="shimmer-container flex items-center gap-2.5 text-[12.5px] text-text-subtle"
         >
           <Skeleton width={14} height={14} radius={5} />
-          {phase.kind === "saving" ? "Adding it…" : CONNECT_WORDS.signing}
+          {phase.kind === "saving" ? t("tools.oauth.adding") : connectWords("signing")}
         </p>
       )}
       {phase.kind === "failed" && (

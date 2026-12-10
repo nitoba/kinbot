@@ -3,8 +3,8 @@
 // it. An app that needs the person goes up to the "Needs you" box instead. Adding an app and signing in to one are
 // Executor's own flows (the Connect apps dialog); this page opens them where they belong.
 import { clsx } from "clsx";
-import { ChevronRightIcon, PlusIcon } from "../../icons";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { BrandGithubIcon, ChevronRightIcon, KeyRoundIcon, PlusIcon } from "../../icons";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { executorApi, type ExecutorStatus } from "../../lib/executor";
 import {
@@ -17,13 +17,21 @@ import {
   executorSetupApi,
   executorTitle,
   SetupFailure,
+  type AppRow,
   type ExecutorSettings,
 } from "../../lib/kinbot/connectors";
-import { useApp } from "../../store";
+import { toast, useApp } from "../../store";
 import { AppIcon } from "../AppIcon";
 import { ConnectApps } from "../ConnectApps";
 import { Pill } from "../ui";
-import { connectorBotsApi, executorBots, executorDeniedNote, type BotsChoice } from "../../lib/kinbot/connectorsAdd";
+import {
+  connectorBotsApi,
+  executorBots,
+  executorDeniedNote,
+  executorExcept,
+  type BotsChoice,
+  type ConnectorBots,
+} from "../../lib/kinbot/connectorsAdd";
 import { ChooseBotsDialog } from "./BotChoice";
 import { BotsOn, GroupHead, Notice, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
 import { Skeleton } from "./Shimmer";
@@ -130,7 +138,7 @@ function ManageExecutor({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
         <span className="text-text-subtle">{t("connectors.manage.token")}</span>
         {settings.source === "app" ? (
-          <span className="font-mono text-[12.5px]" aria-label={t("connectors.manage.tokenHint")}>
+          <span role="img" className="font-mono text-[12.5px]" aria-label={t("connectors.manage.tokenHint")}>
             {settings.tokenHint}
           </span>
         ) : (
@@ -203,26 +211,35 @@ export function ConnectorsApps({
   // The gateway can't read its own list (the file isn't a private file of yours): no bot gets Executor until a choice is saved.
   const [denied, setDenied] = useState(false);
   const [choosing, setChoosing] = useState(false);
+  // Until the gateway says which bots don't get it, the page doesn't guess, and nothing can be saved over it.
+  const [known, setKnown] = useState(false);
+  const showBots = useCallback((value: ConnectorBots) => {
+    setExcept(value.executor.except);
+    setDenied(value.denied);
+    setKnown(true);
+  }, []);
   useEffect(() => {
     if (!ready) return;
     const request = new AbortController();
-    connectorBotsApi.get(request.signal).then(
-      (value) => {
-        setExcept(value.executor.except);
-        setDenied(value.denied);
-      },
-      () => {},
-    );
+    connectorBotsApi.get(request.signal).then(showBots, () => {});
     return () => request.abort();
-  }, [ready]);
+  }, [ready, showBots]);
   const getting = useMemo(() => (denied ? [] : executorBots(visible, except)), [visible, except, denied]);
-  const gettingLabel = botsLabel(getting, visible.length);
+  const gettingLabel = known ? botsLabel(getting, visible.length) : "";
   const targets = useMemo(() => visible.map((bot) => ({ bot, projectId: bot.slug })), [visible]);
-  const saveBots = async (choice: BotsChoice) => {
-    const on = choice.mode === "all" ? visible.map((bot) => bot.slug) : choice.slugs;
-    const next = await connectorBotsApi.setExecutorExcept(
-      visible.map((bot) => bot.slug).filter((slug) => !on.includes(slug)),
+  /** Opens the choice on what the gateway holds now, never on what the page read a while ago. */
+  const chooseBots = () =>
+    void connectorBotsApi.get().then(
+      (value) => {
+        showBots(value);
+        setChoosing(true);
+      },
+      () => toast(t("connectors.choice.failed.text")),
     );
+  const saveBots = async (choice: BotsChoice) => {
+    const shown = visible.map((bot) => bot.slug);
+    const unshown = Object.values(bots).flatMap((bot) => (bot.hidden ? [bot.slug] : []));
+    const next = await connectorBotsApi.setExecutorExcept(executorExcept(choice, shown, { except, denied, unshown }));
     setExcept(next.executor.except);
     setDenied(false);
   };
@@ -252,8 +269,30 @@ export function ConnectorsApps({
   const rows = useMemo(() => appRows(apps.status?.connections ?? []), [apps.status]);
   const current = settings.value;
   // The apps waiting for the person go to the box at the top of the page; the tiles are the ones that work.
-  const waiting = useMemo(
-    () =>
+  const problem = ready ? executorProblem(apps.error || apps.status?.error) : null;
+  const rejected = problem?.kind === "token";
+  const waiting = useMemo(() => {
+    const replace: NeedItem[] =
+      ready && rejected
+        ? [
+            {
+              id: "executor:token",
+              name: t("connectors.executor.name"),
+              line: t("connectors.executor.tokenRejected"),
+              icon: <KeyRoundIcon size={18} />,
+              action: t("connectors.manage.replace"),
+              main: true,
+              run: () => {
+                setManaging(true);
+                setReplacing(true);
+                requestAnimationFrame(() =>
+                  document.querySelector("[data-executor-row]")?.scrollIntoView?.({ block: "start" }),
+                );
+              },
+            },
+          ]
+        : [];
+    const signIns =
       ready && current
         ? rows
             .filter((row) => row.action)
@@ -261,14 +300,14 @@ export function ConnectorsApps({
               id: `app:${row.id}`,
               name: row.name,
               line: row.line,
-              icon: <AppIcon name={row.name} src={row.app.icon} domain={row.app.domain} />,
+              icon: <AppGlyph row={row} />,
               action: t("connectors.signIn"),
               main: true,
               run: () => setDialog({ url: appLink(current, row.id) }),
             }))
-        : [],
-    [ready, current, rows],
-  );
+        : [];
+    return [...replace, ...signIns];
+  }, [ready, rejected, current, rows]);
   useEffect(() => onNeeds?.(waiting), [onNeeds, waiting]);
   useEffect(() => () => onNeeds?.([]), [onNeeds]);
   const tiles = rows.filter((row) => !row.action);
@@ -296,9 +335,8 @@ export function ConnectorsApps({
       </div>
     );
   } else {
-    const problem = executorProblem(apps.error || apps.status?.error);
     const connected = apps.status && !apps.status.error ? connectedCount(apps.status.connections) : null;
-    const checking = apps.loading && !apps.status;
+    const checking = !apps.status && !apps.error;
     body = (
       <>
         {denied && (
@@ -337,13 +375,13 @@ export function ConnectorsApps({
                     className="kin-cx-tile-open"
                   >
                     <span className="kin-cx-tile-top">
-                      <AppIcon name={row.name} src={row.app.icon} domain={row.app.domain} />
+                      <AppGlyph row={row} />
                       <span
                         className="kin-cx-dot"
                         data-tone={row.tone === "good" ? "good" : "quiet"}
                         role="img"
                         aria-label={
-                          row.tone === "good" ? t("connectors.status.connected") : t("connectors.app.noAccount")
+                          row.tone === "good" ? t("connectors.status.connected") : t("connectors.app.unavailable")
                         }
                       />
                     </span>
@@ -352,6 +390,7 @@ export function ConnectorsApps({
                       <span className="kin-cx-tile-line">{row.line}</span>
                     </span>
                     <BotsOn bots={getting} label={gettingLabel} className="kin-cx-tile-bots" />
+                    <ChevronRightIcon size={18} aria-hidden="true" className="kin-cx-tile-chevron" />
                   </button>
                 </li>
               ))}
@@ -394,10 +433,10 @@ export function ConnectorsApps({
               onClick={toggleManage}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
-              <Tile light>E</Tile>
+              <Tile>E</Tile>
               <span className="min-w-0 flex-1">
                 <span className="block text-[14px] font-semibold">{executorTitle(current)}</span>
-                <span className="block truncate text-[12.5px] text-text-subtle max-md:hidden">
+                <span className="block text-[12.5px] leading-[17px] text-text-subtle max-md:hidden">
                   {executorLine(current, connected)}
                 </span>
                 <span className="block truncate text-[12.5px] text-text-subtle md:hidden">
@@ -410,7 +449,7 @@ export function ConnectorsApps({
                 type="button"
                 data-choose-executor-bots
                 aria-label={t("connectors.executor.chooseBots", { label: gettingLabel })}
-                onClick={() => setChoosing(true)}
+                onClick={chooseBots}
                 className="-mx-1.5 rounded-lg px-1.5 py-1 transition-[background,transform] hover:bg-active active:scale-[0.97] max-md:hidden"
               >
                 <BotsOn bots={getting} label={gettingLabel} />
@@ -464,15 +503,44 @@ export function ConnectorsApps({
           title={t("connectors.executor.chooseTitle")}
           targets={targets}
           initial={
-            except.length === 0 && !denied ? { mode: "all" } : { mode: "some", slugs: getting.map((bot) => bot.slug) }
+            getting.length === visible.length
+              ? { mode: "all" }
+              : { mode: "some", slugs: getting.map((bot) => bot.slug) }
           }
           note={t("connectors.executor.chooseNote")}
+          newBots={false}
           onSave={saveBots}
           onClose={() => setChoosing(false)}
         />
       )}
       {dialog && <ConnectApps onClose={closeDialog} onBack={closeDialog} initialUrl={dialog.url} />}
     </SettingBlock>
+  );
+}
+
+/** The tint of an app's tile, for the ones whose colour a person knows; the rest wear the neutral one. */
+const TINTS: [RegExp, string][] = [
+  [/gmail|\bmail\b/i, "#ff4d4d"],
+  [/calendar|agenda/i, "#2e8cff"],
+  [/drive|sheets/i, "#1fb86a"],
+  [/docs|outlook|teams|linear|trello|jira/i, "#5b8cff"],
+  [/slack|figma/i, "#c25be0"],
+  [/discord/i, "#7c83fd"],
+];
+
+/** An app's logo on a tinted tile. GitHub's own mark is black, which a dark tile would hide: Kinbot's is drawn instead. */
+function AppGlyph({ row }: { row: Pick<AppRow, "name" | "app"> }): ReactNode {
+  const tint = TINTS.find(([pattern]) => pattern.test(row.name))?.[1];
+  return (
+    <span className="kin-cx-app-glyph" style={tint ? ({ "--tile": tint } as React.CSSProperties) : undefined}>
+      {/^github$/i.test(row.name) ? (
+        <span data-app-name={row.name}>
+          <BrandGithubIcon size={24} aria-hidden="true" />
+        </span>
+      ) : (
+        <AppIcon name={row.name} src={row.app.icon} domain={row.app.domain} />
+      )}
+    </span>
   );
 }
 

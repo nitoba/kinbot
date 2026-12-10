@@ -34,10 +34,11 @@ export function appLine(app: ExecutorApp, fallback: string): string {
 /** The card's button: Manage for a connected app, Reconnect when its sign-in ran out, else Connect. */
 export function appAction(app: ExecutorApp): "Manage" | "Reconnect" | "Connect" {
   const tone = appTone(app);
+  // i18n-ok (names of the actions; the dialog looks their words up)
   return tone === "connected" ? "Manage" : tone === "reconnect" ? "Reconnect" : "Connect";
 }
 
 /** Where sign-ins are kept, as the footer says it. */
 export function loginsNote(backend: "cloud" | "self-hosted"): string {
-  return backend === "self-hosted" ? "Sign-ins stay on this machine" : "Sign-ins are kept by Executor";
+  return t(backend === "self-hosted" ? "apps.loginsHere" : "apps.loginsExecutor");
 }

@@ -25,9 +25,10 @@ export function NeedsBox({ items }: { items: readonly NeedItem[] }) {
     <section data-connectors-needs aria-labelledby="connectors-needs-title" className="kin-cx-needs rich-tokens">
       <h3 id="connectors-needs-title" className="kin-cx-needs-title">
         {t("connectors.needs.title")}
-        <span className="kin-cx-count" aria-label={t("connectors.needs.count", { count: items.length })}>
+        <span className="kin-cx-count" aria-hidden="true">
           {items.length}
         </span>
+        <span className="sr-only">{t("connectors.needs.count", { count: items.length })}</span>
       </h3>
       <ul className="kin-cx-needs-list">
         {items.map((item) => (

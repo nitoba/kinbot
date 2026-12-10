@@ -116,8 +116,8 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 
 ## Conectores e Habilidades (issue #210)
 
-Conectores (aplicativos e ferramentas) e Habilidades (a loja, a página de uma habilidade e as folhas de adicionar e atualizar) estão em português. Ainda em inglês dentro deles: o editor de uma ferramenta, o diálogo do Executor para entrar em um aplicativo e as abas Importar, Populares e Colar JSON de "Adicionar uma ferramenta". O nome e a descrição de uma habilidade são do autor e aparecem como foram escritos.
+Conectores (aplicativos e ferramentas) e Habilidades (a loja, a página de uma habilidade e as folhas de adicionar e atualizar) estão em português. O editor de uma ferramenta, as abas de "Adicionar uma ferramenta", os logins e o diálogo de aplicativos também. As mensagens de erro que vêm prontas do servidor continuam em inglês. O nome de um bot entra sem artigo ("Adicionar a Atlas", "Habilidades de Atlas"), porque o gênero dele não é conhecido. O nome e a descrição de uma habilidade são do autor e aparecem como foram escritos.
 
 ## O que ainda falta traduzir
 
-As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Settings (menos a linha de idioma), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.
+As telas que não estão no escopo desta primeira etapa continuam em inglês (veja a lista no PR e na issue #68): Home, Work, Bot map, Routines, Memory, Settings (menos a linha de idioma, o menu e a busca), Health, Spending, Computer, chat e CLI. Quando uma tela entrar, os termos dela vão para este glossário.

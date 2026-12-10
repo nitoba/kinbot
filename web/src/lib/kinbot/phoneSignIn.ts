@@ -2,6 +2,8 @@
 // the sign-in comes back to the Tailscale or Cloudflare address the person is on, not to `localhost`. This is the client side of
 // server/oauth-routes.mts: the calls, and what each way a sign-in can end says. No React here, so the words and the steps are tested alone.
 
+import { getLocale, t } from "../i18n.ts";
+
 export type FlowFailure =
   | { reason: "wrong-address"; sentTo: string | null }
   | { reason: "redirect-rejected" }
@@ -110,7 +112,7 @@ const NAMES: Record<string, string> = {
 };
 
 /** Who the sign-in page belongs to, as a person says it ("Google"), from the page's address. */
-export function providerName(authorization: string | null | undefined, fallback = "The sign-in page"): string {
+export function providerName(authorization: string | null | undefined, fallback = t("sheet.page")): string {
   const text = authorization ? (authorization.includes("://") ? authorization : `https://${authorization}`) : "";
   const host = (URL.canParse(text) ? new URL(text).hostname : "").replace(/^\[|\]$/g, "").toLowerCase();
   if (!host) return fallback;
@@ -123,10 +125,11 @@ export function providerName(authorization: string | null | undefined, fallback 
 
 /** "Atlas", "Atlas and Dev", "Atlas, Dev and 2 more". */
 export function nameList(names: readonly string[], limit = 3): string {
-  if (!names.length) return "your bots";
+  if (!names.length) return t("sheet.someBots");
   if (names.length === 1) return names[0]!;
-  if (names.length <= limit) return `${names.slice(0, -1).join(", ")} and ${names.at(-1)}`;
-  return `${names.slice(0, limit - 1).join(", ")} and ${names.length - (limit - 1)} more`;
+  const shown = names.length <= limit ? names.slice(0, -1) : names.slice(0, limit - 1);
+  const last = names.length <= limit ? names.at(-1)! : t("sheet.more", { count: names.length - (limit - 1) });
+  return t("sheet.and", { names: shown.join(", "), last });
 }
 
 const cap = (text: string) => text.replace(/^./, (letter) => letter.toUpperCase());
@@ -136,14 +139,15 @@ export function failureWords(
   failure: FlowFailure | { reason: "network" },
   { app, provider, expected }: { app: string; provider: string; expected: string | null },
 ): { title: string; body: string; again: boolean } {
-  const title = `Couldn't finish signing in to ${app}`;
+  const title = t("sheet.fail.title", { app });
+  const who = cap(provider);
   switch (failure.reason) {
     case "wrong-address": {
-      const sentTo = failure.sentTo ?? "an address this phone can't open";
-      const back = expected ? `Kinbot asks ${provider} to return to ${expected}.` : "";
+      const sentTo = failure.sentTo ?? t("sheet.fail.unknownAddress");
+      const back = expected ? t("sheet.fail.asks", { provider, expected }) : "";
       return {
         title,
-        body: `${cap(provider)} sent you back to ${sentTo}, which only opens on your computer. ${back} Try again.`
+        body: `${t("sheet.fail.wrongAddress", { provider: who, sentTo })} ${back} ${t("sheet.fail.tryAgain")}`
           .replace(/\s+/g, " ")
           .trim(),
         again: true,
@@ -152,24 +156,16 @@ export function failureWords(
     case "redirect-rejected":
       return {
         title,
-        body: `${cap(provider)} didn't accept ${expected ?? "this address"} as the place to send you back. Sign in on your computer instead.`,
+        body: t("sheet.fail.rejected", { provider: who, expected: expected ?? t("sheet.fail.thisAddress") }),
         again: false,
       };
     case "delivery":
-      return {
-        title,
-        body: `${cap(provider)} accepted the sign-in, but T3 Code didn't take it. Check that T3 Code is running, then try again.`,
-        again: true,
-      };
+      return { title, body: t("sheet.fail.delivery", { provider: who }), again: true };
     case "unreachable":
     case "network":
-      return { title, body: `Kinbot couldn't reach ${provider}. Check the connection and try again.`, again: true };
+      return { title, body: t("sheet.fail.unreachable", { provider }), again: true };
     default:
-      return {
-        title,
-        body: `${cap(provider)} turned the sign-in down. Nothing was connected: try again.`,
-        again: true,
-      };
+      return { title, body: t("sheet.fail.refused", { provider: who }), again: true };
   }
 }
 
@@ -180,22 +176,14 @@ export function noRemoteWords(reason: "no-remote-access" | "unlisted-address"): 
   setup: boolean;
 } {
   return reason === "no-remote-access"
-    ? {
-        title: "Signing in from your phone needs remote access",
-        body: "The app has to send you back to Kinbot, and outside home only Tailscale or Cloudflare can reach it.",
-        setup: true,
-      }
-    : {
-        title: "Open Kinbot by its remote address",
-        body: "This page was opened by an address Kinbot isn't set up on, so the sign-in couldn't come back to it. Open Kinbot from its Tailscale or Cloudflare link.",
-        setup: false,
-      };
+    ? { title: t("sheet.noRemote.title"), body: t("sheet.noRemote.text"), setup: true }
+    : { title: t("sheet.unlisted.title"), body: t("sheet.unlisted.text"), setup: false };
 }
 
 /** The clock time of a connected flow, "9:12", in the viewer's own zone. */
 export function timeOf(iso: string | null | undefined): string {
   const at = iso ? new Date(iso) : null;
   return at && !Number.isNaN(at.getTime())
-    ? at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })
-    : "just now";
+    ? at.toLocaleTimeString(getLocale(), { hour: "numeric", minute: "2-digit" })
+    : t("time.justNow");
 }

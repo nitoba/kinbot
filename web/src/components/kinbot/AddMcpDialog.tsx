@@ -43,7 +43,7 @@ export function AddMcpDialog({
   const panel = { taken, targets, environmentId, onClose, onAdded };
   const pick = (next: AddTab) => (next === "hand" ? onByHand() : setTab(next));
   return (
-    <Modal onClose={onClose} title={t("connectors.add.title")} className="w-[min(640px,96vw)]">
+    <Modal onClose={onClose} title={t("connectors.add.title")} className="kin-cx-dialog w-[min(640px,96vw)]">
       <div data-add-dialog className="dialog-body flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
         <Segmented label={t("connectors.add.how")} items={tabs()} value={tab} onChange={pick} />
         <div key={tab} className="kin-swap min-h-0">

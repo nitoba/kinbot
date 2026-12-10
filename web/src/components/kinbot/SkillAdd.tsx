@@ -226,6 +226,11 @@ export function SkillAdd({
               {t("skills.add.scripts", { count: scripts })}
             </Note>
           )}
+          {detail?.runs.partial && (
+            <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
+              {t("skills.add.partial")}
+            </Note>
+          )}
           {extra.length > 0 && (
             <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
               {t("skills.add.confirm")}
@@ -241,6 +246,7 @@ export function SkillAdd({
               {t("skills.cancel")}
             </Pill>
             <Pill
+              variant={strong || extra.length > 0 ? "soft" : "primary"}
               disabled={!detail || chosen.length === 0 || running}
               loading={!detail && !target.detailError}
               onClick={go}
@@ -326,7 +332,6 @@ export function Outcome({
   return (
     <SkillAdded
       job={job}
-      detail={detail}
       skill={target.skill}
       onClose={onClose}
       onChanged={onChanged}

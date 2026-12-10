@@ -12,6 +12,14 @@ import { EN_ONBOARDING } from "./en/onboarding.mts";
 import { PT_ONBOARDING } from "./pt-BR/onboarding.mts";
 import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
+import { EN_SETTINGS } from "./en/settings.mts";
+import { PT_SETTINGS } from "./pt-BR/settings.mts";
+import { EN_TOOLS } from "./en/tools.mts";
+import { PT_TOOLS } from "./pt-BR/tools.mts";
+import { EN_SIGNIN } from "./en/signin.mts";
+import { PT_SIGNIN } from "./pt-BR/signin.mts";
+import { EN_APPS } from "./en/apps.mts";
+import { PT_APPS } from "./pt-BR/apps.mts";
 import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
 
@@ -23,6 +31,10 @@ export const EN = {
   ...EN_PUSH,
   ...EN_REQUESTS,
   ...EN_SKILLS,
+  ...EN_APPS,
+  ...EN_SIGNIN,
+  ...EN_TOOLS,
+  ...EN_SETTINGS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -33,6 +45,10 @@ const PT: Record<MessageKey, string> = {
   ...PT_PUSH,
   ...PT_REQUESTS,
   ...PT_SKILLS,
+  ...PT_APPS,
+  ...PT_SIGNIN,
+  ...PT_TOOLS,
+  ...PT_SETTINGS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

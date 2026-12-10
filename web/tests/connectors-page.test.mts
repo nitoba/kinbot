@@ -201,6 +201,8 @@ beforeEach(() => {
     }
     if (url === "/api/executor") return reply(200, gateway.status);
     if (url.startsWith("/api/mcp/servers/") && req.method === "PUT") return reply(200, { servers: {} });
+    if (url === "/api/connectors/bots")
+      return reply(200, { executor: { except: [] }, denied: false, codex: { unresolved: [] } });
     if (url === "/api/mcp/gateway/sign-out") return reply(200, { signedOut: true });
     if (url === "/api/mcp") return "error" in gateway.mcp ? reply(500, gateway.mcp) : reply(200, gateway.mcp);
     return reply(503, { error: "Not part of this test" });
@@ -464,6 +466,10 @@ test("an Executor that rejects the saved token says so and doesn't call the apps
     /Executor said no Executor stopped accepting this token\. Replace it to keep using your apps\./,
   );
   assert.ok(!/apps connected/.test(text($("[data-executor-row]"))), "no count it can't back up");
+  // It waits for the person, so it is in the box on top, with the button that fixes it.
+  const need = $("[data-need='executor:token']")!;
+  await click(button("Replace token", need));
+  assert.match(text($("[data-executor-setup]")), /Replace the Executor token/);
 });
 
 test("Manage shows the end of the token, never the token, and Replace token opens the form again", async () => {
@@ -520,10 +526,10 @@ test("loading shows rows in the shape of the real ones, and a failure to load of
 
 test("the tools: where they run, which bots use each and the state; what needs you is in the box on top", async () => {
   await mount();
-  // brave has no key and context7 wants a sign-in: both are in the box, not in the list.
+  // brave has no key and context7 wants a sign-in: both are in the box, and keep their rows to be edited or removed.
   assert.deepEqual(
     $$("[data-mcp]").map((row) => row.dataset.mcp),
-    ["filesystem", "parked"],
+    ["brave", "context7", "filesystem", "parked"],
   );
   assert.deepEqual(
     $$("[data-need]").map((need) => need.dataset.need),
@@ -536,10 +542,7 @@ test("the tools: where they run, which bots use each and the state; what needs y
   assert.equal(by("filesystem").dataset.status, "ready");
   assert.equal(by("parked").dataset.status, "off");
   assert.equal(by("filesystem").querySelector("[data-tone]")!.getAttribute("data-tone"), "good");
-  assert.match(
-    text($("[data-setting='connectors.mcp']")),
-    /Programs that give bots new abilities\. Each one says which bots get it\./,
-  );
+  assert.match(text($("[data-setting='connectors.mcp']")), /Programs that give bots new abilities\./);
   assert.ok(button("Add"));
   assert.ok(labeled("Search your tools"));
 });
@@ -584,6 +587,39 @@ test("Remove asks first and then takes the tool out through T3's route", async (
   await click(button("Remove", row()));
   await click(button("Remove", $("[role=group]", row())!));
   assert.equal(gone, 1);
+});
+
+test("a question left open on a row doesn't wait for it: closing and opening the row starts over", async () => {
+  await mount();
+  const row = () => $("[data-mcp=filesystem]")!;
+  await click($("button[aria-expanded]", row()));
+  await click(button("Remove", row()));
+  await click($("button[aria-expanded]", row()));
+  await click($("button[aria-expanded]", row()));
+  assert.ok(!$("[role=group]", row()), "no Remove? left over");
+});
+
+const items = () => $$("[role=menuitem]");
+const key = async (name: string) => {
+  await act(
+    async () =>
+      void document.activeElement!.dispatchEvent(new window.KeyboardEvent("keydown", { key: name, bubbles: true })),
+  );
+  await settle();
+};
+
+test("the phone's + menu: the arrows move, Escape closes it and gives the focus back", async () => {
+  await mount();
+  const plus = $("[data-add-connector] button")!;
+  await click(plus);
+  assert.ok(document.activeElement === items()[0], "the first thing has the focus");
+  await key("ArrowDown");
+  assert.ok(document.activeElement === items()[1]);
+  await key("ArrowDown");
+  assert.ok(document.activeElement === items()[0], "it goes round");
+  await key("Escape");
+  assert.equal(items().length, 0);
+  assert.ok(document.activeElement === plus);
 });
 
 test("searching the tools narrows the list by name and by command, and finds the ones in the box too", async () => {

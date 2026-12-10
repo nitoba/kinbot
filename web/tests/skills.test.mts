@@ -634,6 +634,58 @@ test("what a skill can do on the computer comes only from what Kinbot found, and
   );
 });
 
+test("a risky audit and a scan that couldn't read everything are said in the open, not behind Technical details", async () => {
+  answers = (path) =>
+    path.startsWith("/api/skills/detail")
+      ? {
+          body: detail({
+            audit: { verdict: "high", partners: [], analyzedAt: null },
+            runs: {
+              scripts: { count: 60, language: "Shell", examples: ["run.sh"], names: [] },
+              hooks: true,
+              allowedTools: null,
+              network: false,
+              partial: true,
+            },
+          }),
+        }
+      : undefined;
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const main = document.querySelector(".kin-skill-detail-main")!;
+  assert.match(main.querySelector('[role="alert"][data-risk="high"]')!.textContent!, /high risk/);
+  const tone = (id: string) => main.querySelector(`[data-ability="${id}"]`)!.getAttribute("data-tone");
+  assert.equal(tone("partial"), "warn");
+  assert.equal(tone("network"), "warn", "not found in part of it is not 'none'");
+  assert.ok(!/No internet use found|Only when Atlas uses/.test(main.textContent!));
+});
+
+test("a skill with no programs doesn't say Kinbot read them", async () => {
+  answers = (path) =>
+    path.startsWith("/api/skills/detail")
+      ? {
+          body: detail({
+            description: "Nice\u202e and calm",
+            runs: {
+              scripts: { count: 0, language: null, examples: [], names: [] },
+              hooks: false,
+              allowedTools: null,
+              network: false,
+            },
+          }),
+        }
+      : undefined;
+  await open();
+  await goStore();
+  await env.click(cards()[0].querySelector(".kin-skill-card-open"));
+  await settle(60);
+  const main = document.querySelector(".kin-skill-detail-main")!;
+  assert.ok(!/looked in its programs/.test(main.textContent!));
+  assert.match(main.textContent!, /Nice and calm/, "no character that reorders the text");
+});
+
 test("a skill's page: source, commit, license, what it can run, the audit and which bots have it", async () => {
   await open();
   await goStore();
@@ -700,9 +752,9 @@ test("adding: choose the bots (the one you came from ticked), see the scripts no
   await settle(400);
   const done = document.querySelector(".skills-add-sheet")!;
   assert.match(done.textContent!, /Atlas knows “pdf” now/);
-  assert.match(done.textContent!, /bots\/atlas\/\.claude\/skills\/pdf/);
+  assert.match(done.textContent!, /Try: “Atlas, use pdf on this\.”/);
   assert.ok(buttonNamed("Undo", done));
-  assert.ok(buttonNamed("Open a chat", done));
+  assert.ok(buttonNamed("Ask now", done));
   assert.ok(refreshed.length >= 1, "T3 is asked to read the bot's folder again");
 });
 
@@ -860,7 +912,7 @@ test("'Add from a GitHub link' looks at the link first, then opens the skill's p
         }
       : undefined;
   await open();
-  await env.click(buttonNamed("Add from a GitHub link"));
+  await env.click(buttonNamed("Add from a link"));
   await typeInto(document.querySelector('input[aria-label="GitHub link"]'), "https://github.com/obra/superpowers");
   await click(buttonNamed("Look"));
   await settle(40);
@@ -894,7 +946,7 @@ test("a link that isn't GitHub says so", async () => {
       ? { status: 400, body: { error: "Only GitHub links work for now." } }
       : undefined;
   await open();
-  await env.click(buttonNamed("Add from a GitHub link"));
+  await env.click(buttonNamed("Add from a link"));
   await typeInto(document.querySelector('input[aria-label="GitHub link"]'), "https://gitlab.com/a/b");
   await click(buttonNamed("Look"));
   await settle(40);

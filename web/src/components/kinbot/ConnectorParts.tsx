@@ -35,9 +35,9 @@ export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode
 /** A part's title, its one sentence, and what sits at its right (the search and the Add button). Bold, as the board draws it. */
 export function GroupHead({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
   return (
-    <div className="mb-2.5 flex flex-wrap items-end gap-x-4 gap-y-2 pl-1">
+    <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2">
       <div className="min-w-0 flex-1 basis-[260px]">
-        <h3 className="text-[14px] font-semibold">{title}</h3>
+        <h3 className="text-[16.5px] leading-6 font-semibold">{title}</h3>
         <p className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">{children}</p>
       </div>
       {aside}
@@ -46,14 +46,11 @@ export function GroupHead({ title, children, aside }: { title: string; children:
 }
 
 /** A square tile for a connector's logo or glyph. */
-export function Tile({ children, light = false }: { children: ReactNode; light?: boolean }) {
+export function Tile({ children }: { children: ReactNode }) {
   return (
     <span
       aria-hidden="true"
-      className={clsx(
-        "grid size-9 shrink-0 place-items-center overflow-hidden rounded-[10px] text-[14px] font-semibold",
-        light ? "bg-white text-[#111113]" : "bg-fill-2 text-text-subtle",
-      )}
+      className="kin-cx-icon-tile grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-fill-2 text-[15px] font-semibold text-fg"
     >
       {children}
     </span>
@@ -63,15 +60,15 @@ export function Tile({ children, light = false }: { children: ReactNode; light?:
 /** The faces of the bots a connector is on, overlapped, then the words ("All bots", "Only Dev"). Each face acts out its bot's work. */
 export function BotsOn({ bots, label, className }: { bots: readonly Bot[]; label: string; className?: string }) {
   if (!label) return null;
-  const shown = bots.slice(0, 4);
+  const shown = bots.slice(0, 3);
   return (
-    <span data-bots-on className={clsx("flex shrink-0 items-center gap-2 text-[12.5px] text-text-subtle", className)}>
+    <span data-bots-on className={clsx("flex min-w-0 items-center gap-2 text-[12.5px] text-text-subtle", className)}>
       {shown.length > 0 && (
-        <span aria-hidden="true" className="flex items-center">
+        <span aria-hidden="true" className="flex shrink-0 items-center">
           {shown.map((bot, index) => (
             <span
               key={bot.slug}
-              className="kin-bot-face -ml-1.5 rounded-full ring-2 ring-chat first:ml-0"
+              className="kin-bot-face -ml-1.5 grid place-items-center first:ml-0"
               style={{ zIndex: shown.length - index }}
             >
               <ActivityAvatar
@@ -81,7 +78,7 @@ export function BotsOn({ bots, label, className }: { bots: readonly Bot[]; label
                 color={bot.color}
                 material={bot.material}
                 picture={bot.avatarImage}
-                size={24}
+                size={26}
               />
             </span>
           ))}

@@ -168,7 +168,7 @@ export function ExecutorSetup({
   return (
     <div data-executor-setup className="flex flex-col gap-4 px-4 py-4 sm:px-5">
       <div className="flex items-center gap-3">
-        <Tile light>E</Tile>
+        <Tile>E</Tile>
         <div className="min-w-0">
           <div className="text-[15px] font-semibold">
             {current?.hasToken ? t("connectors.setup.replaceTitle") : t("connectors.setup.title")}

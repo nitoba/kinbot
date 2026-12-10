@@ -13,7 +13,6 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.signIn": "Entrar",
 
   "connectors.needs.title": "Precisa de você",
-  "connectors.needs.count": "{count, plural, one {# item precisa de você} other {# itens precisam de você}}",
   "connectors.needs.actionFor": "{action}: {name}",
 
   "connectors.add.label": "Adicionar um conector",
@@ -51,14 +50,13 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.apps.loadExecutorFailed": "Não deu para carregar o Executor",
   "connectors.apps.loadExecutorError": "Não deu para carregar o Executor: {error}",
   "connectors.app.open": "{name}: {line}",
-  "connectors.app.noAccount": "Conectado, sem conta para mostrar",
   "connectors.app.unavailable": "Situação indisponível",
   "connectors.app.noSignIn": "Não precisa entrar",
   "connectors.app.notSignedIn": "Ainda sem login",
   "connectors.app.signInExpired": "O login venceu",
 
   "connectors.tools.title": "Ferramentas",
-  "connectors.tools.subtitle": "Programas que dão novas capacidades aos bots. Cada uma diz quais bots a recebem.",
+  "connectors.tools.subtitle": "Programas que dão novas capacidades aos bots.",
   "connectors.tools.helper":
     "Ferramentas (servidores MCP): programas que dão novas capacidades aos bots. Cada uma diz quais bots a recebem.",
   "connectors.tools.subtitleRemote": "Em todos os bots de {machine}.",
@@ -67,9 +65,8 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.tools.searchIn": "Buscar em {count}",
   "connectors.tools.add": "Adicionar",
   "connectors.tools.noMatch": "Nenhuma ferramenta combina com “{query}”.",
-  "connectors.tools.restWaiting": "Nada mais por aqui: o resto está esperando em “Precisa de você”, acima.",
   "connectors.tools.note":
-    "Os bots recebem as mudanças quando a próxima sessão deles começa. Abra uma ferramenta para escolher quais bots a recebem.",
+    "Os bots recebem as mudanças quando a próxima sessão deles começa. Para escolher quem recebe uma ferramenta, toque nos bots da linha dela.",
   "connectors.tools.noteRemote": "Os bots de {machine} recebem as mudanças quando a próxima sessão deles começa.",
   "connectors.tool.onComputer": "Neste computador",
   "connectors.tool.atAddress": "Em {host}",
@@ -104,7 +101,7 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.exception.offForMany": "Desligada para {count} bots",
   "connectors.exception.onForMany": "Ligada para {count} bots",
   "connectors.compat.key": "Fora do Codex: tem uma chave no comando",
-  "connectors.compat.command": "Fora do Codex: comando não encontrado",
+  "connectors.compat.command": "Fora do Codex: sem o comando",
 
   "connectors.sync.button":
     "{count, plural, one {Sincronizar com # computador} other {Sincronizar com # computadores}}",
@@ -138,7 +135,7 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.choice.all": "Todos os bots, inclusive os novos",
   "connectors.choice.canUse": "Pode usar",
   "connectors.choice.cantUse": "Não usa",
-  "connectors.choice.pickOne": "Escolha pelo menos um bot, ou ela fica desligada para todos.",
+  "connectors.choice.pickOne": "Escolha pelo menos um bot.",
   "connectors.choice.failed.title": "Não deu para mudar",
   "connectors.choice.failed.text": "Não deu para mudar. Tente de novo.",
 
@@ -210,4 +207,11 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.setup.hint.selfHosted":
     "O Kinbot usa este token para alcançar seus aplicativos em nome dos bots; os bots nunca o veem. Crie um para uma única organização, não para a conta toda.",
   "connectors.probe.couldntAsk": "O Kinbot não conseguiu perguntar.",
+  "connectors.needs.head": "{count, plural, one {# precisa de você} other {# precisam de você}}",
+  "connectors.tool.showSecrets": "Mostrar a parte escondida",
+  "connectors.tool.hideSecrets": "Esconder",
+  "connectors.choice.newToo":
+    "Por enquanto, os bots criados depois também recebem. Salvar uma mudança aqui acaba com isso.",
+  "connectors.executor.name": "Executor",
+  "connectors.needs.count": "{count, plural, one {# item precisa de você} other {# itens precisam de você}}",
 };

@@ -5,6 +5,8 @@ import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import type { ExecutorApp } from "../executor";
 import type { McpList, McpServer } from "../mcp";
+import { plainText } from "../../../../shared/plain-text.mts";
+import { maskedSummary } from "../../../../shared/mcp-import.mts";
 import { appLine, appTone } from "./connectApps.ts";
 
 export type Backend = "cloud" | "self-hosted";
@@ -173,10 +175,12 @@ export function appRows(apps: readonly ExecutorApp[]): AppRow[] {
     const needs = tone === "reconnect" || app.status === "needs-connection";
     return {
       id: app.id,
-      name: app.name,
-      line: unknown
-        ? (app.error ?? t("connectors.app.unavailable"))
-        : appLine(app, app.status === "ready" ? t("connectors.app.noSignIn") : t("connectors.app.notSignedIn")),
+      name: plainText(app.name),
+      line: plainText(
+        unknown
+          ? (app.error ?? t("connectors.app.unavailable"))
+          : appLine(app, app.status === "ready" ? t("connectors.app.noSignIn") : t("connectors.app.notSignedIn")),
+      ),
       tone: needs ? "warn" : unknown ? "quiet" : "good",
       pill: needs ? t("connectors.status.needsSignIn") : null,
       action: needs ? "sign-in" : null,
@@ -251,6 +255,9 @@ export function mcpStatus(
   server: McpServer,
   facts: { gateway: "signed-in" | "signed-out" | null; needsSignIn: boolean; usedBy: number },
 ): McpStatus {
+  // Off for everyone: nothing waits for the person, whatever it lacks.
+  if (!server.enabled && facts.usedBy === 0)
+    return { tone: "quiet", kind: "off", label: t("connectors.status.off"), reason: null, action: null };
   const secret = missingSecret(server);
   if (secret)
     return {
@@ -268,8 +275,6 @@ export function mcpStatus(
       reason: null,
       action: "sign-in",
     };
-  if (!server.enabled && facts.usedBy === 0)
-    return { tone: "quiet", kind: "off", label: t("connectors.status.off"), reason: null, action: null };
   if (facts.gateway === "signed-in")
     return { tone: "good", kind: "signed-in", label: t("connectors.status.signedIn"), reason: null, action: null };
   return { tone: "good", kind: "ready", label: t("connectors.status.ready"), reason: null, action: null };
@@ -278,6 +283,18 @@ export function mcpStatus(
 /** The server's command line or address, shortened the way a row can hold it. */
 export function mcpSummary(server: McpServer): string {
   return server.command !== undefined ? [server.command, ...(server.args ?? [])].join(" ") : (server.url ?? "");
+}
+
+/** The same with every credential in it masked (a `?key=`, the value after `--token`): what a screen shows until it is asked for more. */
+export function mcpShown(server: McpServer): string {
+  return plainText(
+    maskedSummary({
+      transport: server.command !== undefined ? "stdio" : "http",
+      command: server.command,
+      args: server.args,
+      url: server.url,
+    }),
+  );
 }
 
 export function matchesServer(name: string, server: McpServer, query: string): boolean {

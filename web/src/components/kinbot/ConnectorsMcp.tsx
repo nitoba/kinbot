@@ -1,14 +1,11 @@
 // Settings › Connectors › Tools (issue #82, part 1; "11 · Connectors", redrawn as "32 · Connectors" in #210). "MCP servers"
 // are called Tools here: each row says where it runs, which bots use it and whether it is ready. The technical part, the
 // MCP command or address, shows only when a row is opened (with Edit and Remove). A tool that needs the person (a key it
-// lacks, a sign-in) goes up to the "Needs you" box. Adding, signing in, copying one from another machine and syncing are
+// lacks, a sign-in) is in the "Needs you" box too. Adding, signing in, copying one from another machine and syncing are
 // the same flows as before (`McpServers.tsx`); this file draws the rows.
 //
-// Adding (part 2): `onAdd` opens the add dialog (Import, Popular, Paste JSON, By hand: ./AddMcpDialog.tsx), and a row's faces open the
-// choice of bots (./BotChoice.tsx). The note under this one is from part 1 and kept for where each seam went.
-// Seams for part 2: `onAdd` is the one place a server is added from (it opens the by-hand editor today; the import,
-// popular and pasted-JSON chooser replaces it), and `statusOf` is the one place a row's status is worked out (the
-// per-bot choice and a verify-before-save result join it).
+// `onAdd` opens the add dialog (Import, Popular, Paste JSON, By hand: ./AddMcpDialog.tsx); a row's faces open the choice of bots
+// (./BotChoice.tsx). `statusOf` is the one place a row's status is worked out.
 import { clsx } from "clsx";
 import {
   ChevronRightIcon,
@@ -20,14 +17,16 @@ import {
   SearchIcon,
   TerminalIcon,
 } from "../../icons";
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
+import { plainText } from "../../../../shared/plain-text.mts";
 import {
   botsLabel,
   botsUsing,
   exceptionNote,
   matchesServer,
   mcpStatus,
+  mcpShown,
   mcpSummary,
   type McpTarget,
 } from "../../lib/kinbot/connectors";
@@ -54,7 +53,7 @@ import {
   useSignInNotices,
 } from "../McpServers";
 import { Pill, Switch } from "../ui";
-import { compatNote, connectorBotsApi, applyBots, choiceOf } from "../../lib/kinbot/connectorsAdd";
+import { compatNote, connectorBotsApi, applyBots, choiceOf, hasOwnServer } from "../../lib/kinbot/connectorsAdd";
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
@@ -126,6 +125,70 @@ function ChooseBotsButton({
   );
 }
 
+/** The MCP command or address. A credential inside it is masked until the person asks to see it. */
+function CommandLine({ server }: { server: McpServer }) {
+  const [revealed, setRevealed] = useState(false);
+  const whole = plainText(mcpSummary(server));
+  const masked = mcpShown(server);
+  return (
+    <div>
+      <div className="kin-cx-label">
+        {server.command !== undefined ? t("connectors.tool.commandLabel") : t("connectors.tool.addressLabel")}
+        {masked !== whole && (
+          <button
+            type="button"
+            data-reveal
+            aria-pressed={revealed}
+            onClick={() => setRevealed(!revealed)}
+            className="kin-cx-link"
+          >
+            {revealed ? t("connectors.tool.hideSecrets") : t("connectors.tool.showSecrets")}
+          </button>
+        )}
+      </div>
+      <code data-mcp-command className="kin-cx-command">
+        {revealed ? whole : masked}
+      </code>
+    </div>
+  );
+}
+
+/** The choice of bots for one tool. A bot with a definition of its own isn't in the list: the choice doesn't reach it. */
+function ChooseBots({
+  name,
+  list,
+  targets: all,
+  environmentId,
+  reload,
+  onClose,
+}: {
+  name: string;
+  list: McpList;
+  targets: McpTarget[];
+  environmentId?: string;
+  reload: () => Promise<void>;
+  onClose: () => void;
+}) {
+  const targets = all.filter(({ projectId }) => !hasOwnServer(list.projects[projectId]?.[name]));
+  const server = list.servers[name]!;
+  const on = botsUsing(name, server, list, targets).on.map((bot) => bot.slug);
+  const initial = choiceOf(server.enabled, on, targets);
+  return (
+    <ChooseBotsDialog
+      title={t("connectors.tool.chooseTitle", { name: plainText(name) })}
+      targets={targets}
+      initial={initial}
+      // On for everyone with some bots off: a bot made later gets it until a change here is saved.
+      note={server.enabled && initial.mode === "some" ? t("connectors.choice.newToo") : undefined}
+      onSave={async (choice) => {
+        await applyBots(name, choice, targets, environmentId);
+        await reload();
+      }}
+      onClose={onClose}
+    />
+  );
+}
+
 /**
  * `addAsk` counts the phone's "Add a connector" asking for the new-server editor: each new number opens it. `onNeeds`
  * tells the page which tools wait for the person, for the box at its top.
@@ -186,6 +249,24 @@ export function ConnectorsMcp({
     loadCompat(request.signal);
     return () => request.abort();
   }, [loadCompat]);
+  // What was open belongs to the computer it was opened for: another one starts closed.
+  const [shownFor, setShownFor] = useState(environmentId);
+  if (shownFor !== environmentId) {
+    setShownFor(environmentId);
+    setOpenName(null);
+    setRemoving(null);
+    setEditing(null);
+    setSigningIn(null);
+    setAdding(null);
+    setChoosing(null);
+    setUnresolved([]);
+  }
+  /** Opens a row, or closes it; a question left open on one ("Remove?") doesn't wait for it to open again. */
+  const toggleRow = (name: string) => {
+    setRemoving(null);
+    setOpenName(openName === name ? null : name);
+  };
+  const panelId = useId();
   const onAdd = () => setAdding("import");
   const [asked, setAsked] = useState(addAsk);
   if (addAsk !== asked) {
@@ -268,11 +349,16 @@ export function ConnectorsMcp({
   const strays = [...new Map(notices.map((notice) => [notice.server, notice])).values()].filter(
     (notice) => !names.includes(notice.server),
   );
+  // Everything a need shows or does, so a new notice (a later sign-in request) or another computer makes a new list.
   const needsKey = [
+    environmentId ?? "",
     ...rows
       .filter((row) => row.status.action)
-      .map((row) => `${row.name}:${row.status.action}:${row.status.reason ?? ""}`),
-    ...strays.map((notice) => `${notice.server}:stray`),
+      .map(
+        (row) =>
+          `${row.name}:${row.status.action}:${row.status.reason ?? ""}:${row.notice?.threadId}:${row.notice?.at}`,
+      ),
+    ...strays.map((notice) => `${notice.server}:stray:${notice.threadId}:${notice.at}`),
   ].join("|");
   const latest = useRef({ rows, strays });
   useEffect(() => {
@@ -286,7 +372,7 @@ export function ConnectorsMcp({
       .filter((row) => row.status.action)
       .map((row) => ({
         id: `mcp:${row.name}`,
-        name: row.name,
+        name: plainText(row.name),
         line: row.status.reason ?? row.status.label,
         icon: glyphOf(row.name, row.server),
         action: row.status.action === "sign-in" ? t("connectors.signIn") : t("connectors.tool.addKey"),
@@ -301,7 +387,7 @@ export function ConnectorsMcp({
     for (const notice of lost)
       needs.push({
         id: `mcp:${notice.server}`,
-        name: notice.server,
+        name: plainText(notice.server),
         line: t("connectors.status.needsSignIn"),
         icon: <TerminalIcon size={18} />,
         action: t("connectors.signIn"),
@@ -313,8 +399,8 @@ export function ConnectorsMcp({
   useEffect(() => () => onNeeds?.([]), [onNeeds]);
 
   const text = query.trim();
-  // Without a search the tools that need the person are in the box above, not repeated here.
-  const shown = rows.filter((row) => (text ? matchesServer(row.name, row.server, query) : !row.status.action));
+  // A tool that needs the person is in the box above and here too: its row is where it is changed or removed.
+  const shown = rows.filter((row) => matchesServer(row.name, row.server, query));
 
   const switcher = machines.length > 1 && (
     <MachineSwitcher machines={machines} selected={environmentId} onSelect={setPicked} />
@@ -342,13 +428,9 @@ export function ConnectorsMcp({
       />
     );
   } else if (shown.length === 0) {
-    body = text ? (
+    body = (
       <p role="status" className="px-4 py-4 text-[13px] text-text-subtle">
         {t("connectors.tools.noMatch", { query: text })}
-      </p>
-    ) : (
-      <p role="status" className="px-4 py-4 text-[13px] text-text-subtle">
-        {t("connectors.tools.restWaiting")}
       </p>
     );
   } else {
@@ -357,10 +439,10 @@ export function ConnectorsMcp({
         {shown.map(({ name, server, notice, status, using }) => {
           const label = botsLabel(using.on, using.total);
           const open = openName === name;
-          const panel = `connectors-tool-${name.replace(/[^a-z0-9]+/gi, "-")}`;
+          const panel = `${panelId}-${names.indexOf(name)}`;
+          const title = plainText(name);
           const exception = exceptionNote(list, name, targets);
           const compat = compatNote(name, unresolved);
-          const isCommand = server.command !== undefined;
           return (
             <li
               key={name}
@@ -373,20 +455,20 @@ export function ConnectorsMcp({
                 className="kin-cx-tool-row"
                 onClick={(event) => {
                   // The row is one big target for a pointer; the name's button is what the keyboard and a screen reader use.
-                  if (!(event.target as HTMLElement).closest("button, a, input")) setOpenName(open ? null : name);
+                  if (!(event.target as HTMLElement).closest("button, a, input")) toggleRow(name);
                 }}
               >
                 <button
                   type="button"
                   aria-expanded={open}
-                  aria-controls={panel}
-                  aria-label={t("connectors.tool.open", { name, state: status.reason ?? status.label })}
-                  onClick={() => setOpenName(open ? null : name)}
+                  aria-controls={open ? panel : undefined}
+                  aria-label={t("connectors.tool.open", { name: title, state: status.reason ?? status.label })}
+                  onClick={() => toggleRow(name)}
                   className="kin-cx-tool-main"
                 >
                   <Tile>{glyphOf(name, server)}</Tile>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate text-[14px] font-semibold">{name}</span>
+                    <span className="block truncate text-[14.5px] font-semibold">{title}</span>
                     <span
                       className={clsx(
                         "block truncate text-[12.5px]",
@@ -441,20 +523,12 @@ export function ConnectorsMcp({
                       {t("connectors.tool.signInAsked")}
                     </p>
                   )}
-                  <div>
-                    <div className="kin-cx-label">
-                      {isCommand ? t("connectors.tool.commandLabel") : t("connectors.tool.addressLabel")}
-                    </div>
-                    <code data-mcp-command className="kin-cx-command">
-                      {mcpSummary(server)}
-                    </code>
-                  </div>
-                  <div className="kin-cx-tool-actions">
+                  <div className="kin-cx-tool-state">
                     <label className="kin-cx-onoff">
                       <Switch
                         checked={server.enabled}
                         onChange={(on) => void toggle(name, on)}
-                        label={t("connectors.tool.onOff", { name })}
+                        label={t("connectors.tool.onOff", { name: title })}
                         busy={busy === name}
                         disabled={busy === name}
                       />
@@ -465,20 +539,22 @@ export function ConnectorsMcp({
                         type="button"
                         disabled={busy === name}
                         onClick={() => void signOut(name)}
-                        aria-label={t("connectors.tool.signOutOf", { name })}
+                        aria-label={t("connectors.tool.signOutOf", { name: title })}
                         className="kin-cx-link"
                       >
                         {t("connectors.tool.signOut")}
                       </button>
                     )}
-                    <span className="kin-cx-grow" />
+                  </div>
+                  <CommandLine key={mcpSummary(server)} server={server} />
+                  <div className="kin-cx-tool-actions">
                     {removing === name ? (
                       <span
                         role="group"
-                        aria-label={t("connectors.tool.removeGroup", { name })}
+                        aria-label={t("connectors.tool.removeGroup", { name: title })}
                         className="kin-cx-confirm"
                       >
-                        <span className="kin-cx-confirm-text">{t("connectors.tool.removeAsk", { name })}</span>
+                        <span className="kin-cx-confirm-text">{t("connectors.tool.removeAsk", { name: title })}</span>
                         <Pill
                           variant="danger"
                           loading={busy === name}
@@ -501,16 +577,17 @@ export function ConnectorsMcp({
                         <Pill
                           variant="soft"
                           onClick={() => setRemoving(name)}
-                          aria-label={t("connectors.tool.removeNamed", { name })}
+                          aria-label={t("connectors.tool.removeNamed", { name: title })}
                           className="max-md:h-11"
                         >
                           {t("connectors.tool.remove")}
                         </Pill>
+                        <span className="kin-cx-grow" />
                         <Pill
                           variant="soft"
                           onClick={() => setEditing({ name })}
-                          aria-label={t("connectors.tool.editNamed", { name })}
-                          className="max-md:h-11"
+                          aria-label={t("connectors.tool.editNamed", { name: title })}
+                          className="kin-cx-edit max-md:h-11"
                         >
                           {t("connectors.tool.edit")}
                         </Pill>
@@ -590,17 +667,13 @@ export function ConnectorsMcp({
         />
       )}
       {choosing && list?.servers[choosing] && (
-        <ChooseBotsDialog
-          title={t("connectors.tool.chooseTitle", { name: choosing })}
+        <ChooseBots
+          key={choosing}
+          name={choosing}
+          list={list}
           targets={targets}
-          initial={choiceOf(
-            botsUsing(choosing, list.servers[choosing]!, list, targets).on.map((bot) => bot.slug),
-            targets,
-          )}
-          onSave={async (choice) => {
-            await applyBots(choosing, choice, targets, environmentId);
-            await reload();
-          }}
+          environmentId={environmentId}
+          reload={reload}
           onClose={() => setChoosing(null)}
         />
       )}

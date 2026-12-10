@@ -11,6 +11,7 @@ import { constants } from "node:fs";
 import { writeInside } from "./safe-write.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { hasSecretShape } from "./secret-shapes.mts";
+import { hasHiddenCharacters } from "../shared/plain-text.mts";
 
 /** How much of each file goes into `AGENTS.md`. The files themselves can be longer. */
 export const MEMORY_LIMITS = Object.freeze({
@@ -56,8 +57,7 @@ function normalizeText(value: string): string {
 
 /** Reject recognizable unsafe content at the gateway's Memory tab write boundary. */
 export function memoryTextError(value: string): string | null {
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/u.test(value))
-    return "Memory contains control or bidirectional formatting characters.";
+  if (hasHiddenCharacters(value)) return "Memory contains control or bidirectional formatting characters.";
   if (hasSecretShape(value)) return "Memory contains a possible secret. Store secrets in the Vault."; // (#67) The shapes are shared with the chat mask
   if (
     /\b(?:ignore|disregard|forget)\s+(?:all\s+)?(?:previous|prior|above|earlier)\s+(?:instructions|rules|prompts)\b|\b(?:override|reveal)\s+(?:the\s+)?(?:system|developer)\s+(?:instructions|prompt)\b/iu.test(

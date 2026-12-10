@@ -1,12 +1,12 @@
 // "which bots get it" (issue #82, part 2; "Which bots get it" in the state sheet of `11 · Connectors`): All bots, or only the faces
-// that are picked. New bots get connectors set to All bots, which is why "All bots" is the default everywhere and a person has to
-// choose to narrow it. Used in the add dialog, on a connector's row and on the Executor card.
+// that are picked. New bots get a tool set to All bots, which is why "All bots" is the default and a person has to choose to
+// narrow it. Used in the add dialog, on a connector's row and on the Executor card.
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
-import type { BotsChoice, Target } from "../../lib/kinbot/connectorsAdd";
+import { sameChoice, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { Modal, Pill, Switch } from "../ui";
-import { useState, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { Notice } from "./ConnectorParts";
 import { useApp } from "../../store";
 
@@ -14,7 +14,7 @@ import { useApp } from "../../store";
 function BotRow({ bot, on, onToggle }: { bot: Target["bot"]; on: boolean; onToggle: () => void }) {
   const bots = useApp((state) => state.bots);
   const full = bots[bot.slug];
-  const labelId = `bot-choice-${bot.slug}`;
+  const labelId = useId();
   return (
     <li
       data-bot={bot.slug}
@@ -30,7 +30,7 @@ function BotRow({ bot, on, onToggle }: { bot: Target["bot"]; on: boolean; onTogg
           color={full.color}
           material={full.material}
           picture={full.avatarImage}
-          size={32}
+          size={34}
         />
       )}
       <span className="kin-cx-botrow-copy">
@@ -47,8 +47,9 @@ function BotRow({ bot, on, onToggle }: { bot: Target["bot"]; on: boolean; onTogg
 }
 
 /**
- * A switch for "all bots, new ones too" and the list of bots, each with a switch. Nothing to choose with one bot or none.
- * "All bots" is the default everywhere and a person has to choose to narrow it.
+ * A switch for all bots and the list of bots, each with a switch. Nothing to choose with one bot or none. `newBots` says what
+ * "all" can promise: for a tool (the default) it means new ones too, and every bot on one by one is not that. Executor keeps
+ * only the list of the bots that don't get it, so there "all" is simply every bot on.
  */
 export function BotChoice({
   targets,
@@ -56,31 +57,37 @@ export function BotChoice({
   onChange,
   label = t("connectors.choice.for"),
   note,
+  newBots = true,
+  always = false,
 }: {
   targets: readonly Target[];
   value: BotsChoice;
   onChange: (value: BotsChoice) => void;
   label?: string;
   note?: ReactNode;
+  newBots?: boolean;
+  /** Shown with a single bot too: the dialog that only chooses bots has nothing else to show. */
+  always?: boolean;
 }) {
-  if (targets.length < 2) return null;
+  const allId = useId();
+  if (targets.length < (always ? 1 : 2)) return null;
   const everyone = targets.map(({ bot }) => bot.slug);
   const picked = value.mode === "some" ? value.slugs : everyone;
+  const all = value.mode === "all";
+  const pick = (slugs: string[]) =>
+    onChange(!newBots && slugs.length === everyone.length ? { mode: "all" } : { mode: "some", slugs });
   const toggle = (slug: string) =>
-    onChange({
-      mode: "some",
-      slugs: picked.includes(slug) ? picked.filter((entry) => entry !== slug) : [...picked, slug],
-    });
+    pick(picked.includes(slug) ? picked.filter((entry) => entry !== slug) : [...picked, slug]);
   return (
     <div data-bot-choice className="flex flex-col gap-2.5">
       <div className="kin-cx-botall">
-        <span id="bot-choice-all" className="text-[13.5px] font-medium">
-          {t("connectors.choice.all")}
+        <span id={allId} className="text-[14px] font-medium">
+          {newBots ? t("connectors.choice.all") : t("connectors.bots.all")}
         </span>
         <Switch
-          checked={value.mode === "all"}
-          labelledBy="bot-choice-all"
-          onChange={(on) => onChange(on ? { mode: "all" } : { mode: "some", slugs: everyone })}
+          checked={all}
+          labelledBy={allId}
+          onChange={(on) => onChange(on ? { mode: "all" } : { mode: "some", slugs: newBots ? everyone : [] })}
         />
       </div>
       <ul aria-label={label} className="kin-cx-botlist">
@@ -102,6 +109,7 @@ export function ChooseBotsDialog({
   targets,
   initial,
   note,
+  newBots,
   onSave,
   onClose,
 }: {
@@ -109,6 +117,7 @@ export function ChooseBotsDialog({
   targets: readonly Target[];
   initial: BotsChoice;
   note?: ReactNode;
+  newBots?: boolean;
   onSave: (choice: BotsChoice) => Promise<void>;
   onClose: () => void;
 }) {
@@ -116,6 +125,8 @@ export function ChooseBotsDialog({
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState("");
   const save = async () => {
+    // Nothing was changed: nothing is written, so looking never moves a switch.
+    if (sameChoice(value, initial)) return onClose();
     setBusy(true);
     setFailure("");
     try {
@@ -127,7 +138,7 @@ export function ChooseBotsDialog({
     }
   };
   return (
-    <Modal onClose={() => !busy && onClose()} title={title} className="w-[min(520px,94vw)]">
+    <Modal onClose={() => !busy && onClose()} title={title} className="kin-cx-dialog w-[min(520px,94vw)]">
       <div className="dialog-body flex flex-col gap-4 p-4 sm:p-5">
         <BotChoice
           targets={targets}
@@ -135,6 +146,8 @@ export function ChooseBotsDialog({
           onChange={setValue}
           label={t("connectors.choice.bots")}
           note={note}
+          newBots={newBots}
+          always
         />
         {failure && (
           <Notice tone="bad" title={t("connectors.choice.failed.title")}>

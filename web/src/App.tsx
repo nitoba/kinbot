@@ -737,8 +737,10 @@ function Login() {
           try {
             await api.login(password);
             reloadSignedIn();
-          } catch {
-            setError("Wrong password");
+          } catch (cause) {
+            setError(
+              (cause as { code?: string }).code === "localhost-taken" ? (cause as Error).message : "Wrong password",
+            );
           }
         }}
         className="flex w-[300px] flex-col items-center"

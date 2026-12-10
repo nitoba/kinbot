@@ -357,6 +357,7 @@ import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
 import { runtimeNote } from "./migrate.mts";
 import { listenOnHeld } from "./listen.mts";
+import { holdTwin, localhostTakenMessage, viaLocalhost, type TwinState } from "./loopback-twin.mts";
 import { listenInherited, PORT_FD_ENV } from "./port-hold.mts";
 import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-bot-access.mts";
 import {
@@ -574,6 +575,7 @@ async function holdClosed(error: unknown): Promise<never> {
   });
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
+  void holdTwin(closed, { host: cfg.host, port: cfg.port });
   return new Promise<never>(() => {});
 }
 // The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
@@ -1202,6 +1204,7 @@ const checkUpdates = createUpdateChecker({
   jitterRatio: DEFAULT_UPDATE_JITTER_RATIO,
 });
 const selfUpdating = installedRuntime() && process.env.KINBOT_SERVICE === "1";
+let twinState: TwinState = "absent"; // (#245) the other address `localhost` means (loopback-twin.mts)
 let tailnetServer: http.Server | null = null;
 // Open WebSockets outlive the cookie or listener that let them in, so access changes close them.
 // Upgrade requests arrive on the server's TCP sockets, so these are net.Sockets (closeTailnet reads localPort).
@@ -3739,6 +3742,7 @@ const gatewayHealth = createGatewayHealth({
   },
   access: accessStatus,
   address: addressSource.report,
+  localhost: () => ({ state: twinState, port: cfg.port, host: cfg.host, profile: secondaryProfile ? profileId : null }),
   memorySearch: () => memoryWire.status(),
   send,
   readBody,
@@ -4683,6 +4687,7 @@ const server = http.createServer(async (req, res) => {
         version,
         runtime: currentRuntime(),
         ...(secondaryProfile ? { profile: profileId } : {}),
+        ...(twinState === "taken" ? { localhostTaken: true } : {}), // `kinbot doctor` says it
       }); // The runtime, so a move to Bun can tell who answered
     // The deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
@@ -4715,6 +4720,16 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could
+    // be handed. A profile has no other name, so there it is only said (the log, Health, `kinbot doctor`).
+    if (
+      twinState === "taken" &&
+      !secondaryProfile &&
+      req.method === "POST" &&
+      /^\/api\/(login|account|account\/(sign-in|code|password\/reset))$/.test(p) &&
+      viaLocalhost(req.headers.host, cfg.port)
+    )
+      return send(res, 409, accountRefusal("localhost-taken"));
     // (#245) The page's read ticket, for what the browser loads by itself, renewed each time it asks who it is.
     if (p === "/api/session" || (p === "/api/account" && req.method === "GET")) {
       const ticket = await pageTicket(req).catch(() => null);
@@ -5947,6 +5962,17 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
+  void holdTwin(server, {
+    host: cfg.host,
+    port: cfg.port,
+    onChange: (state, address) => {
+      const was = twinState;
+      twinState = state;
+      if (state === "taken")
+        console.error(`[localhost] ${localhostTakenMessage(cfg.port, cfg.host, secondaryProfile ? profileId : null)}`);
+      else if (was === "taken") console.log(`[localhost] port ${cfg.port} of ${address} is ${PRODUCT_NAME}'s again`);
+    },
+  });
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error));
   if (!secondaryProfile) gatewayHealth.data.start(); // Folds the WAL back on a schedule and writes it down

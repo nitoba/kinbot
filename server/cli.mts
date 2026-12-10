@@ -43,12 +43,14 @@ import {
   windowsRunnerPath,
 } from "./service.mts"; // serviceFile, windowsRunnerPath
 import { randomBytes } from "node:crypto";
+import { localhostTakenMessage } from "./loopback-twin.mts";
 import {
   addProfile,
   defaultT3SecretsDir,
   editProfile,
   profileConnections,
   profileDirectory,
+  profileHealth,
   readProfiles,
   removeProfile,
   renewProfileToken,
@@ -313,7 +315,7 @@ function rememberRuntime() {
 }
 
 /** The fields of the gateway's /api/health answer this file reads. */
-type Health = { ok?: boolean; product?: string; version?: string; runtime?: string };
+type Health = { ok?: boolean; product?: string; version?: string; runtime?: string; localhostTaken?: boolean };
 async function health(port = portOf(), timeoutMs = 2000): Promise<Health | null> {
   try {
     const res = await fetch(`http://127.0.0.1:${port}/api/health`, { signal: AbortSignal.timeout(timeoutMs) });
@@ -1182,6 +1184,12 @@ async function doctorCommand(flags: Flags) {
     problems.push(
       `${PRODUCT_NAME} doesn't answer at ${fallbackUrl(portOf())}. Start it with \`${CLI_NAME} service restart\`; the log is ${path.join(home, "logs", "gateway.log")}.`,
     );
+  // (#245) Each gateway says whether another program has the other address `localhost` means: this one, and the profiles'.
+  const host = String(settings().HOST || "127.0.0.1");
+  if (h?.localhostTaken) problems.push(localhostTakenMessage(portOf(), host));
+  const others = h ? readProfiles(home, portOf()).filter((profile) => !profile.archived) : [];
+  for (const [profile, answer] of await Promise.all(others.map(async (p) => [p, await profileHealth(p)] as const)))
+    if (answer?.localhostTaken) problems.push(localhostTakenMessage(profile.port, "127.0.0.1", profile.name));
   if (address.configured && !address.ready)
     problems.push(
       `The name ${address.url} isn't working${address.proxy !== "running" ? ": the proxy that serves it isn't running" : address.trusted === false ? ": this computer doesn't trust its certificate" : address.route !== "ok" ? ": it isn't registered for " + PRODUCT_NAME : ""}. ${PRODUCT_NAME} still opens at ${address.fallback}. \`${CLI_NAME} address setup\` sets it up again.`,

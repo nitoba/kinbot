@@ -57,6 +57,8 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "two-steps-on": "Two steps are already on.",
   "two-steps-off": "Two steps are off.",
   "account-unreadable": "Kinbot can't read its account.",
+  "localhost-taken":
+    "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
@@ -69,6 +71,7 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "no-account": 409,
   "two-steps-on": 409,
   "two-steps-off": 409,
+  "localhost-taken": 409,
   "needs-account": 409,
   "account-unreadable": 503,
 };

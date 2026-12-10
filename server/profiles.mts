@@ -348,8 +348,12 @@ export async function profileConnections({
   return Object.fromEntries(results);
 }
 
-function profileGatewayAvailable(profile: { id: string; port: number }) {
-  return new Promise<boolean>((resolve) => {
+const profileGatewayAvailable = async (profile: { id: string; port: number }) =>
+  (await profileHealth(profile)) !== null;
+
+/** What a profile's own gateway says at `/api/health`, or null when it doesn't answer. */
+export function profileHealth(profile: { id: string; port: number }) {
+  return new Promise<{ localhostTaken?: boolean } | null>((resolve) => {
     // Keep the probe on IPv4 loopback and preserve the profile's Host, even where *.localhost
     // only resolves in the browser. The worker's identity distinguishes it from a port collision.
     const req = get(
@@ -363,7 +367,7 @@ function profileGatewayAvailable(profile: { id: string; port: number }) {
       (res) => {
         if (res.statusCode !== 200) {
           res.resume();
-          resolve(false);
+          resolve(null);
           return;
         }
         let body = "";
@@ -371,22 +375,22 @@ function profileGatewayAvailable(profile: { id: string; port: number }) {
         res.on("data", (chunk) => {
           body += chunk;
           if (body.length > 4096) {
-            resolve(false);
+            resolve(null);
             res.destroy();
           }
         });
         res.once("end", () => {
           try {
             const health = JSON.parse(body);
-            resolve(health?.ok === true && health.profile === profile.id);
+            resolve(health?.ok === true && health.profile === profile.id ? health : null);
           } catch {
-            resolve(false);
+            resolve(null);
           }
         });
-        res.once("error", () => resolve(false));
+        res.once("error", () => resolve(null));
       },
     );
-    req.once("error", () => resolve(false));
+    req.once("error", () => resolve(null));
   });
 }
 

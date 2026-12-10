@@ -8,6 +8,7 @@ import { binary } from "./binaries.mts";
 import { createDataWatch } from "./data-watch.mts";
 import {
   addressChecks,
+  localhostChecks,
   createHealth,
   providerChecks,
   pushChecks,
@@ -76,6 +77,7 @@ export function createGatewayHealth({
   access,
   memorySearch,
   address,
+  localhost,
   send,
   readBody,
   requireJson,
@@ -104,6 +106,7 @@ export function createGatewayHealth({
   memorySearch?: () => Promise<MemorySearchStatus>;
   /** The name https://kinbot.localhost (issue #88). */
   address?: SourceDeps["address"];
+  localhost?: SourceDeps["localhost"];
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -168,6 +171,7 @@ export function createGatewayHealth({
     push,
     access,
     address,
+    localhost,
   };
 
   const sources: Source[] = [
@@ -180,6 +184,7 @@ export function createGatewayHealth({
       fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
     },
     fixed("address", "reach", "The address", () => addressChecks(deps)),
+    fixed("localhost", "reach", "localhost", () => localhostChecks(deps)),
     fixed("push", "reach", "Notifications", () => pushChecks(deps)),
     fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
     ...(memorySearch

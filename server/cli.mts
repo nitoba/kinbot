@@ -97,6 +97,7 @@ import { T3Client } from "./t3rpc.mts";
 import { runImportCommand } from "./import-cli.mts";
 import { portBusyMessage, strangerOnPort } from "./port-busy.mts";
 import { ownerEnvironment } from "./unit-env.mts";
+import { createSavedExecutorStore } from "./executor-saved.mts";
 import { finishSaves, replaceFile, writeUserFile } from "./safe-write.mts";
 import {
   applyService,
@@ -891,6 +892,13 @@ async function rollbackCommand(flags: Flags) {
   }
 }
 
+/** (#174) Executor's token as `.env` had it, when that is where the saved one came from. */
+function executorEnvToken(keysDir: string): Record<string, string> {
+  const saved = createSavedExecutorStore(path.join(keysDir, "executor.json")).read();
+  if (!saved?.fromEnv) return {};
+  return { [saved.backend === "cloud" ? "EXECUTOR_CLOUD_TOKEN" : "EXECUTOR_TOKEN"]: saved.token };
+}
+
 /**
  * (#170) Makes the old copies of the vault key and the tokens equal to the keys' folder's, for a version that reads them.
  * Returns the ones it couldn't.
@@ -906,7 +914,7 @@ async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
     isolated: isolationEnabled(home),
     warn: (line) => say(line),
   });
-  const env = envWithSecrets(places);
+  const env = envWithSecrets(places, executorEnvToken(keysDir));
   if (env !== null) await writeUserFile(envFile, env, { isolated: isolationEnabled(home), warn: say });
   return settled.stale;
 }

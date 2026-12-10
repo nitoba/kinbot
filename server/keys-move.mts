@@ -418,7 +418,7 @@ async function settleOne(
   return move.to;
 }
 
-const envLine = (key: string) => new RegExp(`^[ \\t]*${key}[ \\t]*=.*(?:\\r?\\n|$)`, "gm");
+export const envLine = (key: string) => new RegExp(`^[ \\t]*${key}[ \\t]*=.*(?:\\r?\\n|$)`, "gm");
 
 /**
  * (Once no older version can come back.) Moves the secrets set in `.env` into `secrets.env` in the keys' folder, and points
@@ -469,13 +469,13 @@ export async function moveEnvSecrets(
  * the secrets go back to `.env`, so the password it closes the app with is still set there. Returns `.env`'s new text, or
  * null when nothing is missing from it.
  */
-export function envWithSecrets(places: KeyPlaces): string | null {
+export function envWithSecrets(places: KeyPlaces, others: Record<string, string> = {}): string | null {
   let text = "";
   try {
     text = readFileSync(places.envFile, "utf8");
   } catch {}
   const set = parseEnv(text);
-  const missing = Object.entries(readSecretsEnv(places.secretsEnvFile)).filter(([key]) => set[key] === undefined);
+  const missing = Object.entries({ ...readSecretsEnv(places.secretsEnvFile), ...others }).filter(([key]) => set[key] === undefined);
   if (!missing.length) return null;
   return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${missing.map(([key, value]) => `${key}=${value}\n`).join("")}`;
 }

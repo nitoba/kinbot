@@ -3,7 +3,8 @@
 //   - the token never goes in settings.json, in a bot's folder or back to the browser (the app sees "••••last4");
 //   - it lives in the keys' folder (`~/.config/kinbot/keys/<install>/executor.json`, mode 600), which the isolation
 //     wrapper hides whole and which the gateway checks before every write (`beforeWrite`), like the password hash.
-// The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a `.env` setup keeps working. Nothing
+// The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a setup in the environment keeps working. A
+// token in KINBOT_HOME's `.env` moves here once no older version can come back (`executor-copies.mts`). Nothing
 // here talks to Executor: `executor-connect.mts` tests a token, and the gateway holds the resulting configuration.
 import { promises as fs, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
 import { executorConfiguration, type ExecutorConfiguration } from "./executor-config.mts";
@@ -17,6 +18,8 @@ export type SavedExecutor = {
   url: string | null;
   token: string;
   savedAt: string;
+  /** (#174) Moved here from `.env`, whose addresses (`EXECUTOR_MCP_URL`…) still go with it. */
+  fromEnv?: true;
 };
 
 /** The longest token the gateway keeps, and the same bound `executorCredential` puts on a token file. */
@@ -45,7 +48,7 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
   if (organization.length > 256 || hasControl(organization)) return null;
   if (backend === "cloud" && !organization) return null;
   if (backend === "self-hosted" && !url) return null;
-  return { backend, organization, url: backend === "self-hosted" ? url : null, token, savedAt: text(value.savedAt) };
+  return { backend, organization, url: backend === "self-hosted" ? url : null, token, savedAt: text(value.savedAt), ...(value.fromEnv === true ? { fromEnv: true as const } : {}) };
 }
 
 /**
@@ -124,18 +127,27 @@ export function executorConfigurationWith(
 ): ExecutorConfiguration {
   if (!saved) return executorConfiguration(env);
   const next: Record<string, string | undefined> = { ...env, EXECUTOR_BACKEND: saved.backend };
+  const set = (key: string) => env[key]?.trim() ?? "";
+  // A token moved out of `.env` keeps that setup's addresses, while `.env` still names the same Executor.
+  const same =
+    saved.fromEnv &&
+    (saved.backend === "cloud"
+      ? set("EXECUTOR_CLOUD_ORG") === saved.organization
+      : set("EXECUTOR_URL") === saved.url && set("EXECUTOR_ORG") === saved.organization);
   if (saved.backend === "cloud") {
     next.EXECUTOR_CLOUD_ORG = saved.organization;
     next.EXECUTOR_CLOUD_TOKEN = saved.token;
     delete next.EXECUTOR_CLOUD_TOKEN_FILE;
-    delete next.EXECUTOR_CLOUD_MCP_URL; // it names the .env organization
+    if (!same) delete next.EXECUTOR_CLOUD_MCP_URL; // it names the .env organization
   } else {
     next.EXECUTOR_URL = saved.url ?? undefined;
     next.EXECUTOR_ORG = saved.organization;
     next.EXECUTOR_TOKEN = saved.token;
     delete next.EXECUTOR_TOKEN_FILE;
-    delete next.EXECUTOR_PUBLIC_URL; // these belong to the .env address
-    delete next.EXECUTOR_MCP_URL;
+    if (!same) {
+      delete next.EXECUTOR_PUBLIC_URL; // these belong to the .env address
+      delete next.EXECUTOR_MCP_URL;
+    }
   }
   try {
     return executorConfiguration(next);

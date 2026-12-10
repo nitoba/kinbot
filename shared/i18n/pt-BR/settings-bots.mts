@@ -80,6 +80,17 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.sshKeys": "Este bot pode ler suas chaves SSH (~/.ssh)",
   "access.project.yours":
     "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
+  "access.containers": "Podman e Docker",
+  "access.containers.off": "Escondidos deste bot.",
+  "access.containers.on": "Liberados: {bot} pode sair do sandbox por um contêiner, a partir da próxima sessão.",
+  "access.containers.project": "Suas próprias sessões do T3 neste projeto também não usam nenhum dos dois.",
+  "access.containers.failed": "Não deu para mudar isso",
+  "access.containers.confirm": "Deixar {bot} usar o Podman e o Docker?",
+  "access.containers.confirm.out":
+    "{bot} vai poder sair do sandbox. Um contêiner é executado fora dele e pode ler e mudar qualquer coisa sua, inclusive as chaves do Kinbot e as suas senhas.",
+  "access.containers.confirm.when":
+    "Só para {bot}, e a partir da próxima sessão. Você pode desligar aqui quando quiser; uma sessão já aberta continua com isso até terminar.",
+  "access.containers.confirm.allow": "Deixar sair do sandbox",
   "access.uncovered": "Não está isolado",
   "access.uncovered.text": "Bots no {provider} ainda não são cobertos. {name} é executado como você aqui.",
   "access.reads": "Lê: o resto dos seus arquivos, menos o que está escondido",
@@ -98,6 +109,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.short.history": "histórico do Claude e do Codex",
   "access.hidden.short.owner-memory": "suas notas",
   "access.hidden.short.session": "sockets da sessão",
+  "access.hidden.short.containers": "Podman e Docker",
   "access.hidden.kinbot-keys": "Chaves e configurações do Kinbot",
   "access.hidden.kinbot-data": "Banco de dados, registros e bots apagados do Kinbot",
   "access.hidden.t3-data": "Dados e transcrições do T3 Code",
@@ -107,6 +119,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.history": "O seu histórico do Claude e do Codex",
   "access.hidden.owner-memory": "Suas notas do ai-memory",
   "access.hidden.session": "Sockets de controle da sessão do computador",
+  "access.hidden.containers": "Podman e Docker",
   "rules.yours": "Suas regras",
   "rules.yours.hint":
     "Para todos os bots, até com acesso total. São instruções que os bots seguem; o Kinbot não garante.",

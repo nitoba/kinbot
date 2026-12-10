@@ -19,6 +19,8 @@ export const APP_KEY_FILES = [
   // The approval rules (#62) and what the gateway answered with them: a bot must not be able to take its own "Never" away.
   "approval-rules.json",
   "approval-decisions.json",
+  // The bots the owner lets use Podman and Docker (#168): a bot must not be able to put itself there.
+  "container-access.json",
   // Each bot's model and app approval (#197): a bot must not be able to have its own apps approved.
   "bot-settings.json",
   "bot-approval-notice.json",

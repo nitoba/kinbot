@@ -71,6 +71,46 @@ export function ownerCredentials(home: string, env: NodeJS.ProcessEnv = process.
   };
 }
 
+/** (#168) The bots the owner lets use Podman and Docker, one folder a line: in the bin folder, which no bot writes. */
+export const CONTAINER_BOTS_NAME = "kinbot-container-bots";
+
+/**
+ * (#168) What Podman's and Docker's sockets are called in a runtime folder, as shell patterns: the sockets, the folders that hold
+ * them, and Podman's own state (`libpod`, which has a socket for each container's console).
+ */
+const CONTAINER_NAMES = ["podman*", "docker*", "containerd*", "crio*", "buildkit*", "libpod", "containers"];
+
+/** Folders of the user's own that hold a container engine's socket (Docker Desktop, Colima, Lima, Rancher Desktop). */
+const CONTAINER_HOME_DIRS = [
+  ".docker/run",
+  ".docker/desktop",
+  ".colima",
+  ".lima",
+  ".rd",
+  ".local/share/containers/podman/machine",
+];
+
+/** (#168) The Unix sockets `DOCKER_HOST` and `CONTAINER_HOST` name. */
+export function containerSocketsOf(env: NodeJS.ProcessEnv): string[] {
+  return ["DOCKER_HOST", "CONTAINER_HOST"].flatMap((name) => {
+    const file = /^unix:\/\/(\/.+)$/.exec(env[name] ?? "")?.[1];
+    return file && !/[\r\n]/.test(file) ? [path.resolve(file)] : [];
+  });
+}
+
+export type ContainerPaths = {
+  /** The user's runtime folder, where the rootless sockets are. The wrapper also looks at its own `$XDG_RUNTIME_DIR`. */
+  runtimeDirs: string[];
+  /** The system's runtime folder (`/run`), where the system sockets are. */
+  systemDir: string;
+  /** Folders hidden whole when they are there (`CONTAINER_HOME_DIRS`). */
+  dirs: string[];
+  /** Sockets somewhere else (`containerSocketsOf`). */
+  sockets: string[];
+  /** The list of the bots that keep all of it (`CONTAINER_BOTS_NAME`). */
+  allowed: string;
+};
+
 export type IsolationPaths = {
   /** The user's home folder. */
   home: string;
@@ -98,6 +138,8 @@ export type IsolationPaths = {
   ownerMemoryDirs?: string[];
   /** The owner's GPG and AWS credentials (`ownerCredentials`), hidden in a bot's session. Defaults to `~/.gnupg` and `~/.aws`. */
   credentials?: Credentials;
+  /** (#168) Where Podman's and Docker's sockets are, besides the usual places: `containerSocketsOf`, and `/run` by another name. */
+  containers?: { sockets?: string[]; systemDir?: string };
 };
 
 export type IsolationPlan = {
@@ -214,6 +256,11 @@ export type IsolationPlan = {
   botWorktreeRoots: string[];
   /** (#116) The user's home folder, which no listed worktree may hold. */
   home: string;
+  /**
+   * (#168) Podman's and Docker's sockets: a container asked for through one runs outside the sandbox and mounts anything of the
+   * owner's. Hidden in a bot's session and in one of a bot made from a project, unless the owner allowed that bot.
+   */
+  containers: ContainerPaths;
   /**
    * (#67) Everything a bot's session can't read, sorted into the groups the Access tab shows, by `hiddenGroups`. Derived from
    * the lists above, so a path added to one of them lands in a group by itself (a test checks that every one does).
@@ -366,6 +413,13 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
   const botDataFiles = ["", "-wal", "-shm", "-journal"].map((suffix) => path.join(appDir, `kinbot.db${suffix}`));
   const botDataDirs = [path.join(p.kinbotHome, "logs"), path.join(appDir, "trash")];
   const botTranscripts = path.join(claudeDir, "projects");
+  const containers: ContainerPaths = {
+    runtimeDirs: p.runtimeDir ? [p.runtimeDir] : [],
+    systemDir: p.containers?.systemDir ?? "/run",
+    dirs: CONTAINER_HOME_DIRS.map((name) => path.join(p.home, name)),
+    sockets: p.containers?.sockets ?? [],
+    allowed: path.join(p.kinbotHome, "bin", CONTAINER_BOTS_NAME),
+  };
   return {
     hideFiles,
     hideDirs,
@@ -401,6 +455,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
+    containers,
     hiddenGroups: hiddenGroups({
       home: p.home,
       userdata,
@@ -423,6 +478,15 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       credentials: [...credentials.dirs, ...credentials.files, ...botAgentDirs],
       data: [...botDataFiles, ...botDataDirs],
       transcripts: botTranscripts,
+      containers: [
+        ...new Set([
+          ...[...containers.runtimeDirs, containers.systemDir].flatMap((dir) =>
+            ["podman", "docker.sock"].map((name) => path.join(dir, name)),
+          ),
+          ...containers.dirs,
+          ...containers.sockets,
+        ]),
+      ],
     }),
   };
 }
@@ -446,6 +510,7 @@ function hiddenGroups({
   credentials,
   data,
   transcripts,
+  containers,
 }: {
   home: string;
   transcripts: string;
@@ -458,6 +523,7 @@ function hiddenGroups({
   ownerMemory: string[];
   credentials: string[];
   data: string[];
+  containers: string[];
 }): HiddenGroup[] {
   const codex = path.join(home, ".codex");
   const groupOf = (file: string): HiddenGroupId => {
@@ -478,6 +544,7 @@ function hiddenGroups({
   // a bot's session sees none of the other bots' folders (the wrapper makes `botsRoot` an empty folder and puts back its own
   // and `.botapp`), not just their tokens and Git history.
   groups.set("other-bots", [path.join(botsRoot, "*")]);
+  groups.set("containers", containers);
   const ORDER: HiddenGroupId[] = [
     "kinbot-keys",
     "t3-data",
@@ -488,6 +555,7 @@ function hiddenGroups({
     "history",
     "owner-memory",
     "session",
+    "containers",
   ];
   return ORDER.flatMap((id): HiddenGroup[] =>
     groups.has(id)
@@ -575,6 +643,22 @@ function browserProfiles(home: string, configDir: string): string[] {
   ];
 }
 
+/**
+ * (#168) Writes the folders of the bots the owner lets use Podman and Docker, for the wrapper to read when a session starts. A bot's
+ * own folder in the bots' one, or the folder of a project a bot was made from; anything else is left out.
+ */
+export async function writeContainerBots(plan: IsolationPlan, folders: readonly string[]): Promise<string[]> {
+  const projects = real(plan.adoptedProjects);
+  const bots = canonicalPath(plan.botsRoot);
+  const lines = real([...folders]).filter(
+    (dir) => listable(dir) && (path.dirname(dir) === bots || projects.includes(dir)),
+  );
+  const sorted = [...new Set(lines)].toSorted();
+  await fs.mkdir(path.dirname(plan.containers.allowed), { recursive: true });
+  await replaceFile(plan.containers.allowed, sorted.map((line) => line + "\n").join(""), 0o644);
+  return sorted;
+}
+
 // ---- the wrapper ----------------------------------------------------------------------------------------------
 
 /** What marks an app folder as a Chromium or Electron profile: its `Local State`, or its cookie store. */
@@ -648,6 +732,27 @@ const hideFile = (word: string) =>
   `f=${word}; case "$f" in "~/"*) f=$HOME/\${f#"~/"} ;; esac; [ -d "$f" ] || { ${hideCredential('"$f"')} };`;
 
 /**
+ * (#168) The shell that hides the container sockets in the runtime folders. `full` (`$S`): the folder is an empty one with everything
+ * put back but what `CONTAINER_NAMES` names, so a socket made, or made again, while the session runs isn't there either. `simple`: only
+ * what is there now is covered. `probe` (the wrapper's own function) runs it alone first, so one that can't be done here is dropped
+ * rather than stop a session. The user's folder only when it is the user's and holds nothing a session lives in; the system's only
+ * when the user could use a socket there (it is theirs to write, or a group says so).
+ */
+const CONTAINER_CASE = CONTAINER_NAMES.join("|");
+const hideInFolder = (perms: string) =>
+  `if [ "$S" = full ]; then for f in ${every("$r")}; do case "\${f##*/}" in ${CONTAINER_CASE}) continue ;; esac; ` +
+  `if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind-try "$f" "$f" "$@"; fi; done; ` +
+  `set -- --perms ${perms} --tmpfs "$r" "$@"; `;
+const hideRuntimeSockets = (c: ContainerPaths) =>
+  `D=$N; for r in ${c.runtimeDirs.map(quote).join(" ")} "\${XDG_RUNTIME_DIR:-}" ${quote(c.systemDir)}/user/"$(id -u)"; do r=$(readlink -f -- "$r") && [ -d "$r" ] && [ -O "$r" ] && [ "$r" != ${quote(canonicalPath(c.systemDir))} ] && ! holds "$r" || continue; case "$D" in *"$N$r$N"*) continue ;; esac; D=$D$r$N; ` +
+  hideInFolder("0700") +
+  `else [ -e "$r/podman" ] || mkdir -m 700 -- "$r/podman" 2>/dev/null; for f in "$r"/*; do case "\${f##*/}" in ${CONTAINER_CASE}) if [ -L "$f" ]; then :; elif [ -d "$f" ]; then set -- --tmpfs "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind /dev/null "$f" "$@"; fi ;; esac; done; fi; done`;
+const hideSystemSockets = (c: ContainerPaths) =>
+  `r=$(readlink -f -- ${quote(c.systemDir)}) && [ -d "$r" ] && { [ -w "$r/docker.sock" ] || [ -w "$r/podman/podman.sock" ] || case " $(id -nG) " in *" docker "* | *" podman "*) true ;; *) false ;; esac; } && { ` +
+  hideInFolder("0755") +
+  `else for f in "$r/docker.sock" "$r/podman/podman.sock"; do [ -w "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; fi; }`;
+
+/**
  * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
  * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
  * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
@@ -696,6 +801,7 @@ export function renderWrapper({
     botWorktrees: canonicalPath(plan.botWorktrees),
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
+    containers: plan.containers, // resolved when a session starts
     hiddenGroups: plan.hiddenGroups, // (#67) For the Access tab; the wrapper doesn't read it
   };
   const TARGET = "\0target";
@@ -853,13 +959,29 @@ export function renderWrapper({
     `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1; else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
     `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; t=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$t" ] && [ -e "$t/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
   ].join("; ");
+  // (#168) `A`: this session is a bot's, and no line of the gateway's list is its folder. A worktree of a project's is never on it: only
+  // its `.git`, which the bot writes, says whose it is. The variables go too, so a client looks nowhere else.
+  const containerHides = [
+    `A=; S=; [ -n "$k$q" ] && { A=1; if [ -f ${quote(c.containers.allowed)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) if [ -n "$k" ]; then [ "$o" = "$l" ] && A=; else case "$w/" in "$l"/*) A= ;; esac; fi ;; esac; done < ${quote(c.containers.allowed)}; fi; };`,
+    `[ -n "$A" ] && { for f in "\${DOCKER_HOST:-}" "\${CONTAINER_HOST:-}" ${c.containers.sockets.map((file) => quote(`unix://${file}`)).join(" ")}; do case "$f" in unix:///*) f=$(readlink -f -- "\${f#unix://}") && [ -S "$f" ] && set -- --dev-bind /dev/null "$f" "$@" ;; esac; done; set -- --unsetenv DOCKER_HOST --unsetenv CONTAINER_HOST "$@";`,
+    `[ -d "$HOME/.docker" ] && [ -O "$HOME/.docker" ] && mkdir -p -- "$HOME/.docker/run" "$HOME/.docker/desktop" 2>/dev/null;`,
+    ...c.containers.dirs.map(
+      (dir) =>
+        `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && [ -O "$p" ] && ! spare "$p" && { keep "$p"; set -- --tmpfs "$p" "$@"; };`,
+    ),
+    `probe full || probe simple || { S=; echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; }; };`,
+  ].join(" ");
   const botOnly = [
-    `k=; o=; v=; q=; t=; K=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$k$q" ] && { ${dataHides} ${credentialHides} }; [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; t=; K=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$k$q" ] && { ${dataHides} ${credentialHides} }; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
+    // The system's runtime folder holds whatever else is mounted under it, so it goes in before everything; the user's own after the
+    // folders held in place, which could cover it.
+    `[ -n "$S" ] && ${hideSystemSockets(c.containers)}`,
     ...pins,
     credentialPins,
+    `[ -n "$S" ] && { ${hideRuntimeSockets(c.containers)}; }`,
     ...botFiles,
     ...steps.slice(0, readOnly).map(step),
     ...linked,
@@ -910,6 +1032,13 @@ spare() {
 N='
 '
 keep() { case "$1" in *"$N"*) return ;; esac; a=\${1%/*}; while [ -n "$a" ]; do g=\${a%/*}; [ -w "\${g:-/}" ] && K=$K$a$N; a=$g; done; }
+# Whether hiding the container sockets the way $1 says ($S) works on this machine.
+probe() {
+  S=$1; set --
+  ${hideRuntimeSockets(c.containers)}
+  ${hideSystemSockets(c.containers)}
+  "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc "$@" -- true >/dev/null 2>&1
+}
 H=$(readlink -f -- "$HOME")
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
@@ -1125,6 +1254,11 @@ export type HardeningOptions = {
    */
   autoAllowBash?: boolean;
   /**
+   * (#168) The owner lets this bot use Podman and Docker. Claude's own sandbox on Linux lets a command open no Unix socket at all, or
+   * any, so the switch needs any.
+   */
+  containers?: boolean;
+  /**
    * Isolation is off: only what keeps the owner's ai-memory out of the bot (#111), none of the sandbox. With no wrapper to take
    * the owner's settings away, every file hook is off (`disableAllHooks`): Kinbot puts none in while isolation is off, and T3's
    * own hooks are SDK callbacks, which that setting leaves running.
@@ -1221,7 +1355,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ];
     return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
   }
-  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true } = options;
+  const { plan, botDir, allowWrite = [], guard, autoAllowBash = true, privacy = true, containers = false } = options;
   const memory = privacy
     ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
     : { deniedMcpServers: [], "permissions.deny": [] };
@@ -1259,6 +1393,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
       "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
       enableAllProjectMcpServers: false,
+      ...(containers ? { "sandbox.network.allowAllUnixSockets": true } : {}),
     },
     lists: {
       "sandbox.filesystem.denyRead": secrets,

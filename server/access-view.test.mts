@@ -66,6 +66,7 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
       "history",
       "owner-memory",
       "session",
+      "containers",
     ],
   );
   const byId = Object.fromEntries(p.hiddenGroups.map((group) => [group.id, group.paths]));
@@ -105,7 +106,7 @@ test("isolation on: the bot's own folder, .botapp and T3's attachments, what is 
   assert.ok(
     view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),
   );
-  assert.equal(view.hidden.length, 9);
+  assert.equal(view.hidden.length, 10);
   for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
   assert.deepEqual(view.network, { mode: "open" });
   assert.deepEqual(view.vault, { logins: 3, tokens: 1 });

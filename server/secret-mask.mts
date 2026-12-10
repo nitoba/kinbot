@@ -85,13 +85,13 @@ const LINKED_STREAM_OWNER = ownerRules(["snapshot.visibleTurnItems.item", "snaps
 const LINKED_READ_OWNER = ownerRules(["items"]);
 /**
  * (#179) A turn item T3 is still writing: an assistant reply that streams (`streaming: true`) or a tool whose output grows. T3 sends
- * such an item again whole, the text so far, at every chunk; the tail of these fields is held back while it could be the start of
- * a secret (`holdTail`).
+ * such an item again whole, the text so far, at every chunk; the tail of these fields (of each string in one, when it is an object
+ * such as `{ stdout }`) is held back while it could be the start of a secret (`holdTail`). A projection's message has no `type`.
  */
 const LIVE_STATUSES = new Set(["running", "inProgress", "in_progress", "streaming"]);
 const STREAMED_FIELDS = new Set(["text", "output", "aggregatedOutput"]);
 const isLiveItem = (item: Record<string, unknown>) =>
-  typeof item.type === "string" && (item.streaming === true || LIVE_STATUSES.has(item.status as string));
+  item.streaming === true || (typeof item.type === "string" && LIVE_STATUSES.has(item.status as string));
 /** What a raw frame must hold before a live item or a search snippet can be in it. */
 const LIVE_PREFILTER = /"streaming":\s*true|"status":\s*"(?:running|inProgress|in_progress|streaming)"|"snippet":/u;
 /** A search snippet's tail is held only from this long: a cut word ("glas…") is no secret, and a snippet that lost its last letters reads badly. */
@@ -241,14 +241,14 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
    * exact path of keys, so a bot's tool input that merely looks like one, at any depth, is masked): it is theirs, and "Try again" and
    * Copy send it from what the page holds, which a mark would replace. A message another bot or a routine wrote is masked.
    * `path` is the keys so far, or null once no position can match below it. `hold` (what T3 sends: a frame, a page, a linked
-   * thread) holds back the tail of an item T3 is still writing (#179).
+   * thread) holds back the tail of an item T3 is still writing (#179); `tail` says this value is inside such a field.
    */
-  function walk<T>(value: T, path: string | null, rules: OwnerRules = T3_OWNER, hold = false): T {
-    if (typeof value === "string") return mask(value) as T;
+  function walk<T>(value: T, path: string | null, rules: OwnerRules = T3_OWNER, hold = false, tail = false): T {
+    if (typeof value === "string") return (tail ? holdTail(value) : mask(value)) as T;
     if (Array.isArray(value)) {
       let changed: unknown[] | null = null;
       value.forEach((item, index) => {
-        const next = walk(item, path, rules, hold);
+        const next = walk(item, path, rules, hold, tail);
         if (next !== item) (changed ??= [...value])[index] = next;
       });
       return (changed ?? value) as T;
@@ -261,11 +261,15 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
       for (const [name, field] of Object.entries(item)) {
         const here = path === null ? null : path === "" ? name : `${path}.${name}`;
         const next =
-          typeof field === "string" && live && STREAMED_FIELDS.has(name)
-            ? holdTail(field)
-            : typeof field === "string" && name === "snippet"
-              ? maskSnippet(field)
-              : walk(field, here !== null && rules.prefixes.has(here) ? here : null, rules, hold);
+          typeof field === "string" && name === "snippet"
+            ? maskSnippet(field)
+            : walk(
+                field,
+                here !== null && rules.prefixes.has(here) ? here : null,
+                rules,
+                hold,
+                tail || (live && STREAMED_FIELDS.has(name)),
+              );
         if (next !== field) (changed ??= { ...item })[name] = next;
       }
       return (changed ?? value) as T;

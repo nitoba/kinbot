@@ -34,6 +34,8 @@ const clean = (text: string) =>
   Array.from({ length: TOKEN.length - 9 }, (_, at) => TOKEN.slice(4 + at, 10 + at)).every(
     (piece) => !text.includes(piece),
   );
+/** A request to a route's `handle`, its body read already. */
+const request = (method: string, body?: unknown) => ({ method, headers: {}, body, on() {} }) as never;
 const listen = (server: http.Server) =>
   new Promise<number>((resolve) =>
     server.listen(0, "127.0.0.1", () => resolve((server.address() as AddressInfo).port)),
@@ -134,7 +136,6 @@ test("the Projects board reaches the page masked, and a save of what the page sh
       mask: mask.maskValue,
       restore: mask.restore,
     });
-    const request = (method: string, body?: unknown) => ({ method, headers: {}, body, on() {} }) as never;
     await routes.handle(request("GET"), {} as never, new URL("http://x/api/projects"));
     const shown = sent.at(-1)!.body.items.find((item: { id: string }) => item.id === made!.id);
     assert.ok(clean(JSON.stringify(sent.at(-1)!.body)) && marked(shown.body));
@@ -251,7 +252,8 @@ test("a Memory tab save puts a secret back where the tab was shown its mark", as
     appDir: "/nowhere",
     getBot: async (slug: string) => (slug === "atlas" ? { slug, dataDir: "/nowhere/atlas", adopted: false } : null),
     readMemoryFiles: async () => ({ bot: { text: memory }, shared: { text: "" } }),
-    saveMemoryFile: async ({ text }: { text: string }) => (saved.push(text), { ok: true }),
+    saveMemoryFile: async ({ text }: { text: string }) =>
+      text === "stale" ? { ok: false, code: "conflict", text: memory } : (saved.push(text), { ok: true }),
     readBody: async (req: http.IncomingMessage) => JSON.parse(await new Response(req as never).text()),
     requireJson: () => {},
     send: (res: http.ServerResponse, status: number, body: unknown) => {
@@ -270,6 +272,13 @@ test("a Memory tab save puts a secret back where the tab was shown its mark", as
     });
     assert.equal(put.status, 200);
     assert.equal(saved[0], `${memory}- new line\n`);
+    const conflict = await fetch(`${base}/api/memory`, {
+      method: "PUT",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ slug: "atlas", scope: "bot", text: "stale" }),
+    });
+    assert.equal(conflict.status, 409);
+    assert.ok(clean(await conflict.text()), "a conflict's copy of the file is masked");
   } finally {
     server.close();
     server.closeAllConnections();

@@ -114,7 +114,8 @@ export async function proxyT3(
     const chunks: Uint8Array[] = [];
     let size = 0;
     let cut = false;
-    while (reader) {
+    for (;;) {
+      if (!reader) break;
       const { done, value } = await reader.read();
       if (done) break;
       chunks.push(value);

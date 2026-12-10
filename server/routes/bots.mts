@@ -249,7 +249,10 @@ export function createBotRoutes({
       expectedRevision: body?.expectedRevision,
       source: "user",
     });
-    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, result, { "cache-control": "no-store" });
+    // A conflict's answer carries the file as it is now.
+    return send(res, result.ok ? 200 : result.code === "conflict" ? 409 : 400, maskValue(result), {
+      "cache-control": "no-store",
+    });
   });
 
   router.get("/api/bot-identities", async ({ res }) => {

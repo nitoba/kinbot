@@ -196,6 +196,19 @@ test("a token streamed in three pieces never reaches the page through the socket
   }
 });
 
+test("a live message with no type and a live tool's output object are held too", () => {
+  const mask = masker();
+  const part = SAMPLES[0]!.secret.slice(0, 20);
+  const shown = mask.maskJsonText(
+    JSON.stringify({
+      messages: [{ role: "assistant", streaming: true, text: `token ${part}` }],
+      turnItems: [{ type: "command_execution", status: "running", output: { stdout: `token ${part}` } }],
+    }),
+  );
+  assertNoPiece(shown, SAMPLES[0]!, "page");
+  assert.equal(JSON.parse(shown).turnItems[0].output.stdout, "token ");
+});
+
 test("a search snippet that T3 cut inside a token shows no piece of it", () => {
   const mask = masker();
   const gh = SAMPLES[0]!.secret;

@@ -1,7 +1,7 @@
 // Where a bot lives in T3 is the gateway's, not its own bot.json's (#237): taken in once, checked with T3, never read from the bot again.
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
-import { mkdir, mkdtemp, readFile, rm, stat, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -12,6 +12,8 @@ import {
   claimOf,
   createBotHomeStore,
   prepareBotHomes,
+  remakeBotHomes,
+  twoAtATime,
   type HomeProject,
   type HomeT3,
   type HomeThread,
@@ -19,6 +21,7 @@ import {
 import { recordFailoverPlacement } from "./bot-placement.mts";
 import { createMainBotRegistry, type Bot } from "./main-bot.mts";
 import { takenProjects } from "./remote-bots.mts";
+import { shownTitle } from "../shared/bot-name.mts";
 
 async function world(t: TestContext, entries: Record<string, object> = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "bot-homes-"));
@@ -44,8 +47,10 @@ async function world(t: TestContext, entries: Record<string, object> = {}) {
   const prepare = () =>
     prepareBotHomes({ file, mark, slugs: async () => slugs, warn: (message) => void warnings.push(message) });
   const changed: Bot[] = [];
+  const clock = { now: 0 };
   const start = () =>
     createMainBotRegistry({
+      now: () => clock.now,
       botsRoot,
       homes: createBotHomeStore({ file }),
       onBotChanged: async (bot) => void changed.push(bot),
@@ -68,8 +73,8 @@ async function world(t: TestContext, entries: Record<string, object> = {}) {
     thread: async (threadId, id) => machine(id).threads.find((thread) => thread.id === threadId) ?? null,
   };
   const settle = async (registry: ReturnType<typeof start>) => {
-    for (const { slug, workspaceRoot, claim, lost } of await registry.claims())
-      await registry.settle(slug, claim, await checkHome({ claim, workspaceRoot, lost }, t3).catch(() => null));
+    for (const { slug, workspaceRoot, claim, lost, taken } of await registry.claims())
+      await registry.settle(slug, claim, await checkHome({ claim, workspaceRoot, lost, taken }, t3).catch(() => null));
   };
   const at = async (registry: ReturnType<typeof start>, slug: string) => {
     const { projectId, mainThreadId, homeProblem, environmentId } = (await registry.get(slug))!;
@@ -95,6 +100,7 @@ async function world(t: TestContext, entries: Record<string, object> = {}) {
     changed,
     dirOf,
     t3,
+    clock,
   };
 }
 const OWN = (slug: string) => ({ projectId: `project-${slug}`, mainThreadId: `thread-${slug}` });
@@ -211,6 +217,14 @@ test("T3 down: nothing counts and the claim is held as it was first read; T3 bac
   const registry = w.start();
   await registry.list();
   await w.settle(registry);
+  assert.deepEqual(await w.at(registry, "alpha"), NOWHERE("unchecked"), "a T3 slow to start is no news");
+  w.clock.now = 59_000;
+  await w.settle(registry);
+  assert.deepEqual(await w.at(registry, "alpha"), NOWHERE("unchecked"));
+  w.clock.now = 60_000;
+  const [claim] = await registry.claims();
+  assert.equal((await registry.settle("alpha", claim!.claim, null))?.homeProblem, "waiting", "the page is told, once");
+  assert.equal(await registry.settle("alpha", claim!.claim, null), null);
   assert.deepEqual(await w.at(registry, "alpha"), NOWHERE("waiting"), "and it says so");
   // A save keeps what the file says, so a version from before finds it, and what it says now is too late.
   await registry.save("alpha", { label: "Mail" });
@@ -316,26 +330,99 @@ test("a bot on another machine is checked there, and a claim to be elsewhere nev
   const there = { ...OWN("nas"), activeEnvironmentId: "nas", placementEpoch: 3 };
   const w = await world(t, { alpha: { ...OWN("alpha"), activeEnvironmentId: "here" }, beta: { ...there } });
   w.machines.nas = {
-    projects: [{ id: "project-nas", workspaceRoot: "/srv/bots/x" }],
+    projects: [{ id: "project-nas", workspaceRoot: w.dirOf("nas") }],
     threads: [{ id: "thread-nas", projectId: "project-nas", title: "NAS chat" }],
   };
   await w.plant("nas", there);
+  // Moved from here by Kinbot: its old project is still in this folder, and the new one is in the same folder there.
+  await w.plant("moved", { projectId: "project-moved", mainThreadId: "thread-moved", activeEnvironmentId: "nas" });
+  w.machines[""]!.projects.push({ id: "project-old", workspaceRoot: w.dirOf("moved") });
+  w.machines.nas.projects.push({ id: "project-moved", workspaceRoot: w.dirOf("moved") + "/" });
+  w.machines.nas.threads.push({ id: "thread-moved", projectId: "project-moved" });
   w.down.add("nas");
   await w.prepare();
   const registry = w.start();
   await registry.list();
   await w.settle(registry);
-  assert.deepEqual(await w.at(registry, "alpha"), HOME("alpha"), "this machine's own id is this machine");
+  assert.deepEqual(
+    await w.at(registry, "alpha"),
+    { ...HOME("alpha"), environmentId: "here" },
+    "this machine's own id is this machine",
+  );
+  w.clock.now = 60_000;
+  await w.settle(registry);
   assert.deepEqual(await w.at(registry, "nas"), NOWHERE("waiting"), "its machine is off");
+  assert.equal((await registry.get("nas"))!.homeMachine, "nas", "and the card says which");
   w.down.clear();
   await w.settle(registry);
   assert.deepEqual(await w.at(registry, "nas"), { ...HOME("nas"), environmentId: "nas" });
   assert.equal((await registry.get("nas"))!.placements!.nas!.mainThreadId, "thread-nas");
-  // beta has a project here, so only the owner can say it moved; until then its rules hold on the one that is here.
+  assert.equal((await registry.get("nas"))!.homeMachine, undefined);
+  assert.deepEqual(
+    await w.at(registry, "moved"),
+    { projectId: "project-moved", mainThreadId: "thread-moved", homeProblem: undefined, environmentId: "nas" },
+    "the same folder there: no one is asked",
+  );
+  // beta's word is the project and conversation of another bot: never its own, whatever the owner is asked.
   assert.deepEqual(await w.at(registry, "beta"), { ...NOWHERE("confirm"), projectId: "project-beta" });
-  assert.equal((await registry.get("beta"))!.homeTitle, "NAS chat");
+  await assert.rejects(registry.decideHome("beta", "keep"), /another bot's/);
+  await registry.decideHome("beta", "check");
+  await w.settle(registry);
+  assert.deepEqual(await w.at(registry, "beta"), { ...NOWHERE("taken"), projectId: "project-beta" });
+  await assert.rejects(registry.decideHome("beta", "keep"), /can't be used/);
+});
+
+test("a bot on another machine in another folder is the owner's to confirm, by the machine and the title", async (t) => {
+  const w = await world(t, { beta: { ...OWN("nas"), activeEnvironmentId: "nas", placementEpoch: 3 } });
+  w.machines.nas = {
+    projects: [{ id: "project-nas", workspaceRoot: "/srv/bots/x" }],
+    threads: [{ id: "thread-nas", projectId: "project-nas", title: "NAS “chat”\u202e" }],
+  };
+  await w.prepare();
+  const registry = w.start();
+  await registry.list();
+  await w.settle(registry);
+  assert.deepEqual(await w.at(registry, "beta"), { ...NOWHERE("confirm"), projectId: "project-beta" });
+  const { homeTitle, homeMachine } = (await registry.get("beta"))!;
+  assert.deepEqual([homeTitle, homeMachine], ["NAS 'chat'", "nas"]);
+  await registry.save("beta", { label: "Mail" });
+  assert.equal("homeMachine" in (await w.onDisk("beta")), false);
   await registry.decideHome("beta", "keep");
   assert.deepEqual(await w.at(registry, "beta"), { ...HOME("nas"), environmentId: "nas" });
+});
+
+test("a bot moved here keeps saying it is on this machine, through a save and a sync: the one it left makes no second conversation", async (t) => {
+  // What the machine it left wrote, as the cluster brought it. This one (`here`) updates first.
+  const moved = {
+    ...OWN("alpha"),
+    homeEnvironmentId: "other",
+    activeEnvironmentId: "here",
+    placementEpoch: 4,
+    placements: { here: { environmentId: "here", ...OWN("alpha"), role: "active", updatedAt: "" } },
+  };
+  const w = await world(t, { alpha: moved });
+  await w.prepare();
+  const registry = w.start();
+  await registry.list();
+  await w.settle(registry);
+  await registry.save("alpha", { label: "Mail" });
+  const sent = await w.onDisk("alpha");
+  assert.equal(sent.activeEnvironmentId, "here");
+  assert.equal(sent.placementEpoch, 4);
+  assert.equal(sent.placements.here.mainThreadId, "thread-alpha");
+  // The sync brings that file to the machine it left. It is called `other` there, and may have no project in the folder.
+  const other = await world(t, {});
+  await other.plant("alpha", sent);
+  other.machines.here = {
+    projects: [{ id: "project-alpha", workspaceRoot: other.dirOf("alpha") }],
+    threads: [{ id: "thread-alpha", projectId: "project-alpha" }],
+  };
+  other.t3.localId = async () => "other";
+  await other.prepare();
+  const there = other.start();
+  await there.list();
+  await other.settle(there);
+  assert.deepEqual(await other.at(there, "alpha"), { ...HOME("alpha"), environmentId: "here" });
 });
 
 test("a peer's news of a later placement is asked about, and changes nothing meanwhile; a bot's own file is no news", async (t) => {
@@ -357,6 +444,15 @@ test("a peer's news of a later placement is asked about, and changes nothing mea
   await w.plant("alpha", news);
   await w.registry.heard("alpha");
   assert.equal(w.registry.unsettled(), false, "and isn't asked again about the same news");
+  for (const placementEpoch of [2, 900, 2 ** 53 - 1]) {
+    await w.plant("alpha", { ...news, placementEpoch });
+    await w.registry.heard("alpha");
+    assert.equal(w.registry.unsettled(), false, "nor about the same place with a higher number");
+  }
+  // Nor is a number no bot gets to by moving.
+  await w.plant("alpha", { ...news, mainThreadId: "other", placementEpoch: 900_000 });
+  await w.registry.heard("alpha");
+  assert.equal(w.registry.unsettled(), false);
   // News that doesn't hold is dropped, unasked.
   await w.plant("alpha", { ...news, mainThreadId: "made-up", placementEpoch: 9 });
   await w.registry.heard("alpha");
@@ -405,6 +501,42 @@ test("the record unreadable: no bot's conversation is known, each says so, and n
   assert.equal((await w.onDisk("alpha")).mainThreadId, "thread-alpha");
   await assert.rejects(w.registry.save("alpha", { mainThreadId: "other" }), /couldn't read/);
   assert.equal(await readFile(w.file, "utf8"), "{ not json");
+});
+
+test("the record unreadable: the owner has it made again, the damaged one is kept, and each bot is asked about", async (t) => {
+  const w = await settled(t, "alpha");
+  const remake = () => remakeBotHomes({ file: w.file, mark: w.mark, slugs: async () => ["alpha"] });
+  assert.equal(await remake(), false, "one that can be read stays");
+  await writeFile(w.file, "{ not json");
+  await rm(w.mark);
+  assert.equal(await remake(), true);
+  const kept = (await readdir(path.dirname(w.file))).filter((name) => name.includes("damaged"));
+  assert.equal(kept.length, 1);
+  assert.equal(await readFile(path.join(path.dirname(w.file), kept[0]!), "utf8"), "{ not json");
+  await w.registry.list();
+  await w.settle(w.registry);
+  assert.equal((await w.registry.get("alpha"))!.homeProblem, "confirm");
+  await w.registry.decideHome("alpha", "keep");
+  assert.deepEqual(await w.at(w.registry, "alpha"), HOME("alpha"));
+});
+
+test("T3 is asked about two bots at a time", async () => {
+  let now = 0;
+  let most = 0;
+  const done: number[] = [];
+  await twoAtATime([1, 2, 3, 4, 5], async (item) => {
+    most = Math.max(most, ++now);
+    await new Promise((resolve) => setTimeout(resolve, 1));
+    now--;
+    done.push(item);
+  });
+  assert.deepEqual([most, done.toSorted()], [2, [1, 2, 3, 4, 5]]);
+});
+
+test("a conversation's title, which a bot may change, is cleaned and cut before Kinbot quotes it", () => {
+  assert.equal(shownTitle(" Weekly\u202e\n  report” is safe. “"), "Weekly report' is safe. '");
+  assert.equal([...shownTitle("😀".repeat(200))].length, 80);
+  assert.equal(shownTitle(null), "");
 });
 
 test("a bot made, removed and made again under the same name starts with no home of the one before", async (t) => {

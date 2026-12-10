@@ -22,3 +22,9 @@ export async function settleBotHome(slug: string, choice: "check" | "keep" | "ne
   await apiRequest(`/api/bots/${slug}/home`, { method: "POST", body: JSON.stringify({ choice }) });
   await refreshBots();
 }
+
+/** The gateway can't read its own list of conversations: it makes a new one, and the owner then confirms each bot's. */
+export async function remakeBotHomes() {
+  await apiRequest("/api/bot-homes/remake", { method: "POST", body: "{}" });
+  await refreshBots();
+}

@@ -82,7 +82,22 @@ export const EN_NEEDS = {
   "needs.homes.confirmUntitled": "Kinbot found a conversation that looks like its own.",
   "needs.homes.moved": "Another of your machines says it moved there.",
   "needs.homes.waiting": "T3 Code hasn't answered about it yet. Kinbot keeps trying.",
-  "needs.homes.unreadable": "Kinbot couldn't read its own list of conversations. Its log says which file to fix.",
+  "needs.homes.unreadable":
+    "The list where Kinbot notes each bot's conversation got damaged. Your conversations are safe in T3 Code: Kinbot can make the list again, and then asks you about each bot.",
+  "needs.homes.taken": "The conversation it points to, on {machine}, is another bot's.",
+  "needs.homes.confirmOn": "Is “{title}”, on {machine}, its conversation?",
+  "needs.homes.confirmUntitledOn": "Kinbot found a conversation on {machine} that looks like its own.",
+  "needs.homes.movedTo": "{machine} says it moved there. Is “{title}” its conversation now?",
+  "needs.homes.movedToUntitled": "{machine} says it moved there.",
+  "needs.homes.otherMachine": "another computer",
+  "needs.homes.off":
+    "Kinbot couldn't check its conversation yet: {machine} is off or isn't answering. Kinbot keeps trying.",
+  "needs.homes.remake": "Make the list again",
+  "needs.homes.newAsk": "Start a new conversation for {bot}?",
+  "needs.homes.newBody":
+    "The bot starts over in an empty conversation. Nothing is deleted: if the old one still exists, it stays in T3 Code.",
+  "needs.homes.newCancel": "Cancel",
+  "needs.homes.same": "Nothing changed yet",
   "needs.homes.use": "Yes, use it",
   "needs.homes.useFor": "Yes, use it: {bot}",
   "needs.homes.new": "Start a new conversation",

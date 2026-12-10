@@ -42,6 +42,11 @@ beforeEach(() => {
       bots = bots.map((entry) => (entry.slug === answered[1] ? bot(answered[1]!) : entry));
       return Response.json({});
     }
+    if (url === "/api/bot-homes/remake") {
+      calls.push({ url, body: JSON.parse(String(init.body)) });
+      bots = bots.map((entry) => bot(String(entry.slug), "confirm"));
+      return Response.json({ remade: true });
+    }
     if (url === "/api/bots") return Response.json({ bots });
     return Response.json({}, { status: 404 });
   }) as typeof fetch;
@@ -60,6 +65,10 @@ const rows = () =>
     [...row.querySelectorAll("button")].map((button) => button.textContent!.trim()),
   ]);
 
+const start = () => click(document.querySelector('[aria-label="Start a new conversation: Gone"]'));
+const inDialog = (label: string) =>
+  click([...document.querySelectorAll("[role=dialog] button")].find((button) => button.textContent!.trim() === label));
+
 test("each bot says what is wrong, and offers only what can be done about it", async () => {
   show([
     bot("ok"),
@@ -70,8 +79,13 @@ test("each bot says what is wrong, and offers only what can be done about it", a
     bot("mine", "confirm", { homeTitle: "Weekly report" }),
     bot("moved", "confirm", { mainThreadId: "t" }),
     bot("late", "waiting"),
-    bot("broken", "unreadable"),
+    bot("twin", "taken", { homeMachine: "nas" }),
+    bot("away", "confirm", { homeTitle: "Trips", homeMachine: "nas" }),
+    bot("asleep", "waiting", { homeMachine: "nas" }),
+    bot("lost", "waiting", { homeMachine: "unknown" }),
+    bot("news", "confirm", { mainThreadId: "t", homeMachine: "nas" }),
   ]);
+  mod.useApp.setState({ machines: [{ environmentId: "nas", label: "NAS", local: false, status: "unreachable" }] });
   await mount(h(mod.BotHomesCard));
   assert.deepEqual(rows(), [
     ["folder", ["Start a new conversation", "Check again"]],
@@ -79,26 +93,57 @@ test("each bot says what is wrong, and offers only what can be done about it", a
     ["mine", ["Yes, use it", "Start a new conversation", "Check again"]],
     ["moved", ["Yes, use it", "No, leave it as it is", "Check again"]],
     ["late", ["Check again"]],
-    ["broken", []],
+    ["twin", ["Start a new conversation", "Check again"]],
+    ["away", ["Yes, use it", "Start a new conversation", "Check again"]],
+    ["asleep", ["Check again"]],
+    ["lost", ["Check again"]],
+    ["news", ["Yes, use it", "No, leave it as it is", "Check again"]],
   ]);
   const text = document.body.textContent!;
-  assert.match(text, /Kinbot isn't sure which conversations are 6 bots'/);
+  assert.match(text, /Kinbot isn't sure which conversations are 10 bots'/);
   assert.match(text, /Is “Weekly report” its conversation\?/);
-  assert.match(text, /says it moved there/);
+  assert.match(text, /Another of your machines says it moved there/);
+  assert.match(text, /NAS says it moved there/);
+  assert.match(text, /Is “Trips”, on NAS, its conversation\?/);
+  assert.match(text, /on NAS, is another bot's/);
+  assert.match(text, /NAS is off or isn't answering/);
+  assert.match(text, /another computer is off or isn't answering/);
 });
 
 test("an answer goes to the gateway and the bot leaves the card; one that fails stays", async () => {
   show([bot("gone", "thread")]);
   await mount(h(mod.BotHomesCard));
-  fail = true;
-  await click(document.querySelector('[aria-label="Start a new conversation: Gone"]'));
+  // A second step says what becomes of the old conversation; leaving it changes nothing.
+  await start();
+  assert.match(document.querySelector("[role=dialog]")!.textContent!, /stays in T3 Code/);
+  await inDialog("Cancel");
   await settle();
+  assert.deepEqual(calls, []);
+  fail = true;
+  await start();
+  await inDialog("Start a new conversation");
+  await settle();
+  assert.equal(calls.length, 1);
   assert.equal(rows().length, 1);
   fail = false;
-  await click(document.querySelector('[aria-label="Start a new conversation: Gone"]'));
+  await start();
+  await inDialog("Start a new conversation");
   await settle();
   assert.deepEqual(calls.at(-1), { url: "/api/bots/gone/home", body: { choice: "new" } });
   assert.equal(document.querySelector("[data-kind=homes]") === null, true);
+});
+
+test("a list that can't be read is one thing to do for every bot, in plain words", async () => {
+  show([bot("alpha", "unreadable"), bot("beta", "unreadable")]);
+  await mount(h(mod.BotHomesCard));
+  assert.equal(rows().length, 0);
+  assert.match(document.body.textContent!, /conversations are safe in T3 Code/);
+  await click(
+    [...document.querySelectorAll("button")].find((button) => /Make the list again/.test(button.textContent!)),
+  );
+  await settle();
+  assert.deepEqual(calls, [{ url: "/api/bot-homes/remake", body: {} }]);
+  assert.equal(rows().length, 2);
 });
 
 test("Needs you lists them as one thing and counts it once, in Portuguese too", async () => {

@@ -35,7 +35,7 @@ export function passesForKinbot(name: string): boolean {
   return !/^\P{L}*kin\s+bots?\P{L}*$/u.test(folded) && /^kinbots?$/.test(folded.replace(/[^\p{L}]/gu, ""));
 }
 
-const clean = (value: unknown) =>
+const clean = (value: unknown, max = NAME_MAX) =>
   typeof value === "string"
     ? [
         ...stripInvisible(value)
@@ -43,7 +43,7 @@ const clean = (value: unknown) =>
           .replace(/\s+/g, " ")
           .trim(),
       ]
-        .slice(0, NAME_MAX)
+        .slice(0, max)
         .join("")
     : "";
 
@@ -58,3 +58,16 @@ export const shownBotName = (name: unknown, slug: string): string => marked(clea
 
 /** The line under its name, the bot's own words too: cleaned and marked the same way. */
 export const shownBotLabel = (label: unknown, slug: string): string => marked(clean(label), slug);
+
+/** Longest conversation title Kinbot puts inside a sentence of its own. */
+const TITLE_MAX = 80;
+/** A conversation's title, which a bot may change, as Kinbot quotes it: cleaned, cut, and with no quote mark that would end the quote. */
+export function shownTitle(title: unknown): string {
+  const whole = clean(title, TITLE_MAX + 1).replace(/["“”„‟«»＂]/gu, "'");
+  return [...whole].length > TITLE_MAX
+    ? [...whole]
+        .slice(0, TITLE_MAX - 1)
+        .join("")
+        .trimEnd() + "…"
+    : whole;
+}

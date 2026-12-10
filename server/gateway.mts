@@ -95,7 +95,15 @@ import {
   pickFailoverTarget,
   writeContextSnapshot,
 } from "./bot-placement.mts";
-import { checkHome, createBotHomeStore, prepareBotHomes, type HomeProject, type HomeT3 } from "./bot-homes.mts";
+import {
+  checkHome,
+  createBotHomeStore,
+  prepareBotHomes,
+  remakeBotHomes,
+  twoAtATime,
+  type HomeProject,
+  type HomeT3,
+} from "./bot-homes.mts";
 import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
 import {
@@ -1688,13 +1696,14 @@ await migrateBotSettings({
 );
 // And where each bot lives in T3, which says what its level, rules and connectors reach (#237, bot-homes.mts).
 const botHomesFile = path.join(keysDir, "bot-homes.json");
-await prepareBotHomes({
+const botHomesOptions = {
   file: botHomesFile,
   mark: path.join(appDir, ".bot-homes-moved"),
   slugs: async () => (await botFolders()).map(({ slug }) => slug),
   beforeWrite: checkKeys,
-  warn: (message) => console.warn(message),
-}).catch((error) =>
+  warn: (message: string) => console.warn(message),
+};
+await prepareBotHomes(botHomesOptions).catch((error) =>
   console.warn(
     "[bots] Couldn't make the list of which conversation is each bot's:",
     error instanceof Error ? error.message : error,
@@ -3228,17 +3237,18 @@ let settlingHomes: Promise<void> | null = null;
 function settleHomes(): Promise<void> {
   return (settlingHomes ??= (async () => {
     const t3 = homeT3();
-    await Promise.all(
-      (await mainBots.claims()).map(async ({ slug, workspaceRoot, claim, lost }) => {
-        const verdict = await checkHome({ claim, workspaceRoot, lost }, t3).catch(() => null);
-        const bot = await mainBots.settle(slug, claim, verdict);
-        if (!bot) return;
-        if (!verdict) console.warn(`[bots] T3 hasn't answered about ${slug}'s conversation yet.`);
-        events.emit("bots", { action: "updated", slug });
-        // Its level reaches the right conversation now. (A bot still in question stays pending, and says so.)
-        if (verdict) void reapplyLevel(slug);
-      }),
-    );
+    const reapplied: Promise<unknown>[] = [];
+    await twoAtATime(await mainBots.claims(), async ({ slug, workspaceRoot, claim, lost, taken }) => {
+      const verdict = await checkHome({ claim, workspaceRoot, lost, taken }, t3).catch(() => null);
+      const bot = await mainBots.settle(slug, claim, verdict);
+      if (!bot) return;
+      if (!verdict) console.warn(`[bots] T3 hasn't answered about ${slug}'s conversation yet.`);
+      events.emit("bots", { action: "updated", slug });
+      // Its level reaches the right conversation now. (A bot still in question stays pending, and says so.)
+      if (verdict) reapplied.push(reapplyLevel(slug));
+    });
+    // A request that came while nobody knew whose conversation it was in is judged by that bot's rules now.
+    if (reapplied.length) void Promise.all(reapplied).then(rejudgeApprovals);
   })()
     .catch((error) => console.error("[bots] checking the bots' conversations failed:", error))
     .finally(() => (settlingHomes = null)));
@@ -3323,6 +3333,10 @@ async function applyApprovalRules(slug: string) {
     if (!adoption || adoption.files.find((file) => file.path === CONFIG_FILES.claude)?.mode !== "skipped")
       await hardenClaude(adoption?.path ?? botDir(slug), undefined, false, slug, Boolean(adoption));
   }
+  await rejudgeApprovals();
+}
+/** Every request waiting now is judged again: a bot's rules, or which bot a conversation is, changed. */
+async function rejudgeApprovals() {
   approvalEnforcer.rulesChanged((await shellThreads(false).catch(() => [])) as ApprovalShellThread[]);
 }
 const approvalRuleRoutes = createApprovalRuleRoutes({
@@ -4814,6 +4828,16 @@ const server = http.createServer(async (req, res) => {
       await approvalNotice.keep();
       return send(res, 200, { bots: [] }, { "cache-control": "no-store" });
     }
+    // The list of which conversation is each bot's can't be read: the owner has it made again, and then confirms each bot's (#237).
+    if (p === "/api/bot-homes/remake" && req.method === "POST") {
+      requireJson(req);
+      if (!sameOriginRequest(req, originPolicy)) return send(res, 403, { error: "Not from this page." });
+      const remade = await remakeBotHomes(botHomesOptions);
+      await listBots(); // Each bot's bot.json is taken in again, as a claim
+      await settleHomes();
+      events.emit("bots", { action: "updated" });
+      return send(res, 200, { remade }, { "cache-control": "no-store" });
+    }
     // The owner's answer about a bot whose conversation Kinbot isn't sure of (#237).
     const homeAnswer = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/home$/u.exec(p);
     if (homeAnswer && req.method === "POST") {
@@ -4826,7 +4850,7 @@ const server = http.createServer(async (req, res) => {
       await mainBots.decideHome(slug, choice);
       events.emit("bots", { action: "updated", slug });
       if (choice === "check") await settleHomes();
-      else void reapplyLevel(slug);
+      else void reapplyLevel(slug).then(rejudgeApprovals);
       if (choice === "new") void provisioner?.runNow();
       return send(res, 200, { bot: await getBot(slug) }, { "cache-control": "no-store" });
     }
@@ -5263,8 +5287,10 @@ async function captureBotSnapshot(slug: string) {
   return { ok: true, bytes: content.length };
 }
 async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: string; userMessage?: string }) {
-  const bot = await getBot(slug);
-  if (!bot) throw Object.assign(new Error("Bot not found"), { status: 404 });
+  const found = await getBot(slug);
+  if (!found) throw Object.assign(new Error("Bot not found"), { status: 404 });
+  // Its machine may be off before Kinbot could check with it that the bot is there: that is the machine it is leaving.
+  const bot = found.homeMachine ? { ...found, activeEnvironmentId: found.homeMachine } : found;
   if (bot.adopted)
     throw Object.assign(new Error("Adopted project Bots are pinned to their host machine."), { status: 409 });
   const localId = await localEnvironmentId().catch(() => null);

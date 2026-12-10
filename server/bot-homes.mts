@@ -4,6 +4,7 @@
 // wrapper hides whole. A `bot.json` still carries a copy, for an older version put back and for another machine of the cluster; it is
 // only ever read for a bot this file doesn't know yet, once, and then held until T3 says it is right (`checkHome`).
 import { promises as fs } from "node:fs";
+import { shownTitle } from "../shared/bot-name.mts";
 import { samePath } from "./adopted-bots.mts";
 import type { BotPlacement } from "./bot-placement.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -41,11 +42,12 @@ export type HomeClaim = {
  * Why a bot's home isn't known for sure, as the app sees it:
  *  - `unchecked`: T3 hasn't been asked yet; `waiting`: it was, and didn't answer (it is asked again).
  *  - `project`: the T3 project it named is another folder's. `thread`: the conversation isn't in its project, or is gone.
+ *  - `taken`: on the other machine it names, that project or conversation is another bot's.
  *  - `confirm`: it may be right, and only the owner can say (`keep`).
  *  - `unreadable`: the file itself can't be read.
  */
 export type HomeProblem = "unchecked" | "waiting" | "unreadable" | OwnersProblem;
-type OwnersProblem = "project" | "thread" | "confirm";
+type OwnersProblem = "project" | "thread" | "taken" | "confirm";
 
 export type BotHome = HomeFields & {
   /** Waiting to be checked, or for the owner. The fields above stay what they were meanwhile. */
@@ -55,12 +57,19 @@ export type BotHome = HomeFields & {
   title?: string;
   /** This file was lost: a claim read after that is only the owner's to accept. */
   lost?: boolean;
+  /** The other machine's word the owner said no to: it isn't asked about again, whatever number it comes with. */
+  refused?: HomeClaim;
 };
 
 const isString = (value: unknown): value is string => typeof value === "string" && value !== "" && value.length <= 256;
 const isObject = (value: unknown): value is Record<string, unknown> =>
   !!value && typeof value === "object" && !Array.isArray(value);
-const isEpoch = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+/** A bot moves a handful of times in its life: a number past this was made up (a bot writes its own bot.json). */
+export const MAX_EPOCH = 1_000_000;
+/** And so was one this far past the last number known. */
+export const MAX_EPOCH_JUMP = 1_000;
+const isEpoch = (value: unknown): value is number =>
+  Number.isSafeInteger(value) && (value as number) >= 0 && (value as number) <= MAX_EPOCH;
 
 /** `value` without the fields that live here: what may come from a bot's file. */
 export function withoutHome<T extends object>(value: T): Omit<T, (typeof HOME_FIELDS)[number]> {
@@ -88,6 +97,10 @@ export function claimOf(meta: object): HomeClaim | null {
   };
 }
 
+/** Whether two claims name the same place, whatever their numbers. */
+export const samePlace = (a: HomeClaim, b: HomeClaim) =>
+  a.projectId === b.projectId && a.mainThreadId === b.mainThreadId && a.environmentId === b.environmentId;
+
 /** Where a claim that holds puts the bot. */
 export function homeOf(claim: HomeClaim, at = new Date().toISOString()): HomeFields {
   const { projectId, mainThreadId, environmentId, placementEpoch } = claim;
@@ -114,14 +127,18 @@ export function homeOf(claim: HomeClaim, at = new Date().toISOString()): HomeFie
 /** A bot with no conversation T3 made yet: the provisioner starts one. */
 export const NO_HOME: HomeFields = { projectId: null, mainThreadId: null };
 
+const parseClaim = (claim: unknown): HomeClaim | null =>
+  isObject(claim)
+    ? (claimOf({ ...claim, activeEnvironmentId: claim.environmentId }) ?? { projectId: null, mainThreadId: null })
+    : null;
+
 /** An entry of the gateway's own file. */
 function parseHome(value: unknown): BotHome {
   if (!isObject(value)) return { ...NO_HOME, lost: true };
-  const { problem, title, lost, claim } = value;
+  const { problem, title, lost, claim, refused } = value;
   // A claim with nothing in it is one too: the bot whose record was lost, and whose file names no conversation.
-  const held = isObject(claim)
-    ? (claimOf({ ...claim, activeEnvironmentId: claim.environmentId }) ?? { projectId: null, mainThreadId: null })
-    : null;
+  const held = parseClaim(claim);
+  const no = parseClaim(refused);
   return {
     ...NO_HOME,
     ...(isString(value.projectId) ? { projectId: value.projectId } : {}),
@@ -132,9 +149,12 @@ function parseHome(value: unknown): BotHome {
     ...(isObject(value.placements) ? { placements: value.placements as Record<string, BotPlacement> } : {}),
     ...(isObject(value.provisioningMain) ? { provisioningMain: value.provisioningMain } : {}),
     ...(held ? { claim: held } : {}),
-    ...(problem === "project" || problem === "thread" || problem === "confirm" ? { problem } : {}),
+    ...(problem === "project" || problem === "thread" || problem === "taken" || problem === "confirm"
+      ? { problem }
+      : {}),
     ...(typeof title === "string" ? { title } : {}),
     ...(lost === true ? { lost } : {}),
+    ...(no ? { refused: no } : {}),
   };
 }
 
@@ -227,7 +247,35 @@ export async function prepareBotHomes({
   if (!marked) await replaceFile(mark, "");
 }
 
+/**
+ * The file can't be read and the owner asked for a new one: the damaged one is kept beside it, and each bot's conversation is then the
+ * owner's to confirm. False: it can be read after all, and stays.
+ */
+export async function remakeBotHomes(options: Parameters<typeof prepareBotHomes>[0]): Promise<boolean> {
+  const readable = await createBotHomeStore({ file: options.file })
+    .all()
+    .then(
+      () => true,
+      () => false,
+    );
+  if (readable) return false;
+  options.beforeWrite?.();
+  await replaceFile(options.mark, ""); // First, so what a bot.json says can't be taken without the owner
+  if (await exists(options.file)) await fs.rename(options.file, `${options.file}.damaged-${Date.now()}`);
+  await prepareBotHomes(options);
+  return true;
+}
+
 // ---------- checking a claim against T3 ----------
+
+/** Runs `check` over the items two at a time: each may read a whole conversation from T3. */
+export async function twoAtATime<T>(items: readonly T[], check: (item: T) => Promise<unknown>): Promise<void> {
+  const left = [...items];
+  const worker = async () => {
+    for (let item = left.shift(); item !== undefined; item = left.shift()) await check(item);
+  };
+  await Promise.all([worker(), worker()]);
+}
 
 export type HomeProject = { id: string; workspaceRoot?: string | null };
 export type HomeThread = {
@@ -257,14 +305,21 @@ const real = (folder: string) => fs.realpath(folder).catch(() => folder);
  * workflow step is nobody's main conversation (an access level never reaches one). Rejects when T3 doesn't answer.
  *  - `lost`: the owner confirms a claim that holds, and chooses when there is none.
  *  - No project is the bot's and T3 doesn't know the one claimed: it was deleted, and the provisioner makes it again.
- *  - On another machine the folder may be another one, so the claim holds only when no project on this machine has the bot's folder.
+ *  - On another machine the claim holds by itself only when the project's folder is the bot's there too, and the owner confirms any
+ *    other. A project or conversation another bot is known to have (`taken`) is never this one's.
+ *  - A claim that names this machine by its id keeps the id: the bot was moved here, and the machines of the cluster must see that.
  */
 export async function checkHome(
-  { claim: said, workspaceRoot, lost = false }: { claim: HomeClaim; workspaceRoot: string; lost?: boolean },
+  {
+    claim,
+    workspaceRoot,
+    lost = false,
+    taken,
+  }: { claim: HomeClaim; workspaceRoot: string; lost?: boolean; taken?: ReadonlySet<string> },
   t3: HomeT3,
 ): Promise<HomeVerdict> {
-  const { environmentId: named, ...local } = said;
-  const claim: HomeClaim = named && named === (await t3.localId()) ? local : said;
+  const environmentId =
+    claim.environmentId && claim.environmentId !== (await t3.localId()) ? claim.environmentId : undefined;
   const here = await t3.projects();
   const folder = await real(workspaceRoot);
   const atFolder: HomeProject[] = [];
@@ -272,7 +327,6 @@ export async function checkHome(
     if (project.workspaceRoot && samePath(await real(project.workspaceRoot), folder)) atFolder.push(project);
   const mine = atFolder.find((project) => project.id === claim.projectId) ?? atFolder[0] ?? null;
   const unknown: HomeFields = { projectId: mine?.id ?? null, mainThreadId: null };
-  const { environmentId } = claim;
 
   const projects = environmentId ? await t3.projects(environmentId) : here;
   const project = environmentId ? projects.find((candidate) => candidate.id === claim.projectId) : mine;
@@ -280,6 +334,8 @@ export async function checkHome(
     const elsewhere = !!environmentId || projects.some((candidate) => candidate.id === claim.projectId);
     return elsewhere ? { home: unknown, problem: "project" } : { home: NO_HOME };
   }
+  if (environmentId && (taken?.has(project.id) || (claim.mainThreadId && taken?.has(claim.mainThreadId))))
+    return { home: unknown, problem: "taken" };
   const found: HomeClaim = { ...claim, projectId: project.id };
   let title: string | undefined;
   if (claim.mainThreadId) {
@@ -292,12 +348,15 @@ export async function checkHome(
       thread.lineage?.workflowStep === true
     )
       return { home: unknown, problem: "thread" };
-    title = thread.title ?? undefined;
+    title = shownTitle(thread.title);
   } else if (lost) {
     // The record was lost and there is no conversation to confirm: whether to start one is the owner's too.
     return { home: unknown, problem: "thread" };
   }
-  if (lost || (environmentId && mine))
+  const itsFolder =
+    !!project.workspaceRoot &&
+    (samePath(project.workspaceRoot, workspaceRoot) || samePath(await real(project.workspaceRoot), folder));
+  if (lost || (environmentId && !itsFolder))
     return { home: unknown, problem: "confirm", claim: found, ...(title ? { title } : {}) };
   return { home: homeOf(found) };
 }

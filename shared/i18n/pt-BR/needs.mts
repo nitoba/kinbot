@@ -86,7 +86,21 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "needs.homes.moved": "Outra máquina sua diz que ele mudou para lá.",
   "needs.homes.waiting": "O T3 Code ainda não respondeu sobre ele. O Kinbot continua tentando.",
   "needs.homes.unreadable":
-    "O Kinbot não conseguiu ler a própria lista de conversas. O registro dele diz qual arquivo corrigir.",
+    "A lista em que o Kinbot anota a conversa de cada bot estragou. Suas conversas estão a salvo no T3 Code: o Kinbot pode refazer a lista e depois pergunta a você sobre cada bot.",
+  "needs.homes.taken": "A conversa que ele aponta, em {machine}, é de outro bot.",
+  "needs.homes.confirmOn": "“{title}”, em {machine}, é a conversa dele?",
+  "needs.homes.confirmUntitledOn": "O Kinbot achou em {machine} uma conversa que parece ser a dele.",
+  "needs.homes.movedTo": "{machine} diz que ele mudou para lá. “{title}” é a conversa dele agora?",
+  "needs.homes.movedToUntitled": "{machine} diz que ele mudou para lá.",
+  "needs.homes.otherMachine": "outro computador",
+  "needs.homes.off":
+    "O Kinbot ainda não conferiu a conversa dele: {machine} está desligado ou não responde. O Kinbot continua tentando.",
+  "needs.homes.remake": "Refazer a lista",
+  "needs.homes.newAsk": "Começar uma nova conversa com {bot}?",
+  "needs.homes.newBody":
+    "O bot recomeça em uma conversa vazia. Nada é apagado: se a antiga ainda existir, ela continua no T3 Code.",
+  "needs.homes.newCancel": "Cancelar",
+  "needs.homes.same": "Nada mudou ainda",
   "needs.homes.use": "Sim, usar essa",
   "needs.homes.useFor": "Sim, usar essa: {bot}",
   "needs.homes.new": "Começar uma nova conversa",

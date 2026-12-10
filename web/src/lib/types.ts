@@ -27,9 +27,11 @@ export type Bot = {
   projectId: string | null;
   mainThreadId: string | null;
   /** Why the gateway isn't sure which project and conversation are the bot's (#237); absent when it is. */
-  homeProblem?: "unchecked" | "waiting" | "unreadable" | "project" | "thread" | "confirm";
+  homeProblem?: "unchecked" | "waiting" | "unreadable" | "project" | "thread" | "taken" | "confirm";
   /** The conversation the owner is asked to confirm. */
   homeTitle?: string;
+  /** The machine it may be on, by its environment id, while that isn't sure. */
+  homeMachine?: string;
   createdAt: string;
   updatedAt?: string;
   model?: ModelSelection | null;

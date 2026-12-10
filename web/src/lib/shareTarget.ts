@@ -1,4 +1,5 @@
-// A share from another app, as web/src/sw.ts leaves it for this page. The worker cannot import
+
+import { t } from "./i18n";// A share from another app, as web/src/sw.ts leaves it for this page. The worker cannot import
 // this module (it is a classic script), so the cache keys and the payload shape below are the
 // contract between the two; tests drive the produced worker and read it back through these helpers.
 
@@ -144,9 +145,9 @@ export function safeShareLink(url: string): string | null {
 /** Why a shared file stays behind, in the row's own words; null when it will be sent. */
 export function shareFileIssue(file: ShareFileMeta): string | null {
   if (file.stored) return null;
-  if (file.reason === "too-large") return `Larger than ${formatShareSize(MAX_SHARE_FILE_BYTES)}`;
-  if (file.reason === "too-many") return `Only ${MAX_SHARE_FILES} files at a time`;
-  return "Couldn't read this file";
+  if (file.reason === "too-large") return t("share.larger", { limit: formatShareSize(MAX_SHARE_FILE_BYTES) });
+  if (file.reason === "too-many") return t("share.onlyFiles", { max: MAX_SHARE_FILES });
+  return t("share.cantRead");
 }
 
 export function formatShareSize(bytes: number): string {

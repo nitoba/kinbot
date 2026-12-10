@@ -32,6 +32,7 @@ import { botModelSelection, useBotVision } from "../lib/useBotVision";
 import { botVision } from "../lib/vision";
 import type { Bot } from "../lib/types";
 import "./share-sheet.css";
+import { t } from "../lib/i18n";
 
 type ShareState =
   | { status: "loading" }
@@ -114,7 +115,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
   const others = flat
     ? [...recent, ...available.filter((bot) => !recent.includes(bot))]
     : matches.filter((bot) => !shortcuts.some((shortcut) => shortcut.slug === bot.slug));
-  const othersTitle = shortcuts.length > 0 ? "More Bots" : "All Bots";
+  const othersTitle = shortcuts.length > 0 ? t("share.moreBots") : t("share.allBots");
   const chosen = available.find((bot) => bot.slug === choice) ?? null;
   const noteId = useId();
   const vision = useBotVision(chosen);
@@ -196,7 +197,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
         setQueued(true);
         setError("");
       } catch (cause) {
-        setError(cause instanceof Error ? cause.message : "Couldn't queue this.");
+        setError(cause instanceof Error ? cause.message : t("share.queueFailed"));
       }
       return;
     }
@@ -216,10 +217,14 @@ export function ShareDialog({ shareId }: { shareId: string }) {
       await discardShare(browserShareStorage(), shareBase(location.href), share.payload.id).catch(() => {});
       const bot = chosen;
       toast(
-        queuedText ? `Queued for ${bot.name}` : `Sent${count ? ` ${count}` : ""} to ${bot.name}`,
+        queuedText
+          ? t("share.queuedFor", { name: bot.name })
+          : count
+            ? t("share.sentCountTo", { what: count, name: bot.name })
+            : t("share.sentTo", { name: bot.name }),
         queuedText || !bot.mainThreadId
           ? null
-          : { href: "#", label: "Open chat", open: () => selectThread(bot, bot.mainThreadId!) },
+          : { href: "#", label: t("share.openChat"), open: () => selectThread(bot, bot.mainThreadId!) },
       );
       leave();
     } catch (cause) {
@@ -229,7 +234,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
           ? ""
           : cause instanceof Error && cause.message
             ? cause.message
-            : "Couldn't send this. Try again.",
+            : t("share.sendFailed"),
       );
       if (cause instanceof ShareUploadError)
         setUploads((current) => {
@@ -258,7 +263,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     try {
       await vision.switchModel();
     } catch {
-      setError("Couldn't switch the model. Try again.");
+      setError(t("share.switchFailed"));
     } finally {
       setSwitching(false);
     }
@@ -269,10 +274,13 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     const parts: string[] = [];
     const sees = botVision(botModelSelection(state, bot), providers);
     if (pictures && !sees.sees)
-      return { text: `Can't see images${sees.modelName ? ` · ${sees.modelName}` : ""}`, warn: true };
-    if (bot.primary) parts.push("Main bot");
+      return {
+        text: sees.modelName ? t("share.cantSeeModel", { model: sees.modelName }) : t("share.cantSee"),
+        warn: true,
+      };
+    if (bot.primary) parts.push(t("share.mainBot"));
     else if (bot.label && bot.label !== bot.name) parts.push(bot.label);
-    if (pictures) parts.push(parts.length ? "sees images" : "Sees images");
+    if (pictures) parts.push(parts.length ? t("share.seesImagesLower") : t("share.seesImages"));
     return { text: parts.join(" · "), warn: false };
   };
 
@@ -302,11 +310,15 @@ export function ShareDialog({ shareId }: { shareId: string }) {
   };
 
   const ready = share.status === "ready" ? share : null;
-  const kind = !ready ? "" : count || (ready.payload.url ? "a link" : "text");
-  const sendLabel = !chosen ? "Send" : count ? `Send ${count} to ${chosen.name}` : `Send to ${chosen.name}`;
+  const kind = !ready ? "" : count || (ready.payload.url ? t("share.kindLink") : t("share.kindText"));
+  const sendLabel = !chosen
+    ? t("share.send")
+    : count
+      ? t("share.sendCountTo", { what: count, name: chosen.name })
+      : t("share.sendTo", { name: chosen.name });
   return (
     <Modal
-      title="Send to a bot"
+      title={t("share.title")}
       onClose={close}
       className={clsx("share-sheet", leaving && "is-leaving")}
       headerActions={kind ? <span className="share-kind">{kind}</span> : undefined}
@@ -319,16 +331,16 @@ export function ShareDialog({ shareId }: { shareId: string }) {
         )}
         {share.status === "unavailable" && (
           <p role="status" className="py-8 text-center text-[13.5px] text-muted">
-            This share is no longer available.
+            {t("share.unavailable")}
           </p>
         )}
         {share.status === "error" && (
           <div className="grid place-items-center gap-3 py-8 text-center">
             <p role="alert" className="text-[13.5px] text-muted">
-              Couldn't open this share.
+              {t("share.openFailed")}
             </p>
             <Pill variant="soft" onClick={() => setAttempt((value) => value + 1)}>
-              Try again
+              {t("share.tryAgain")}
             </Pill>
           </div>
         )}
@@ -351,10 +363,10 @@ export function ShareDialog({ shareId }: { shareId: string }) {
             {failedIndex !== null && states[failedIndex] && (
               <div role="alert" className="share-problem is-error">
                 <CircleXIcon size={16} aria-hidden="true" />
-                <span className="min-w-0 flex-1">Couldn't upload {states[failedIndex].meta.name}</span>
+                <span className="min-w-0 flex-1">{t("share.uploadFailed", { name: states[failedIndex].meta.name })}</span>
                 <Pill variant="soft" className="share-problem-action" onClick={send} disabled={sending}>
                   <RotateCwIcon size={14} aria-hidden="true" />
-                  Try again
+                  {t("share.tryAgain")}
                 </Pill>
               </div>
             )}
@@ -362,26 +374,27 @@ export function ShareDialog({ shareId }: { shareId: string }) {
               <div role="status" className="share-problem is-warn share-blind">
                 <EyeOffIcon size={16} aria-hidden="true" />
                 <span className="min-w-0 flex-1">
-                  {chosen.name}'s model{vision.modelName ? ` (${vision.modelName})` : ""} can't see images. It would
-                  only get the file names.
+                  {vision.modelName
+                    ? t("share.blindModel", { name: chosen.name, model: vision.modelName })
+                    : t("share.blind", { name: chosen.name })}
                 </span>
                 {vision.offer && (
                   <Pill variant="soft" className="share-problem-action" onClick={switchModel} disabled={switching}>
-                    {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}Use {vision.offer.name} for
-                    this chat
+                    {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
+                    {t("share.useModel", { model: vision.offer.name })}
                   </Pill>
                 )}
               </div>
             )}
             <section className="share-section">
-              <h2 className="share-section-title">Who gets it</h2>
+              <h2 className="share-section-title">{t("share.who")}</h2>
               {flat && available.length > 0 && (
-                <div role="group" aria-label="Bots" className="share-bots">
+                <div role="group" aria-label={t("share.bots")} className="share-bots">
                   {others.map((bot, index) => row(bot, index < recent.length))}
                 </div>
               )}
               {shortcuts.length > 0 && (
-                <div role="group" aria-label="Recent Bots" className="share-bots">
+                <div role="group" aria-label={t("share.recentBots")} className="share-bots">
                   {shortcuts.map((bot) => row(bot, true))}
                 </div>
               )}
@@ -393,8 +406,8 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                     <SearchIcon size={16} aria-hidden="true" />
                     <input
                       type="search"
-                      aria-label="Search Bots"
-                      placeholder="Search Bots"
+                      aria-label={t("share.searchBots")}
+                      placeholder={t("share.searchBots")}
                       value={query}
                       onChange={(event) => setQuery(event.target.value)}
                       disabled={sending || queued}
@@ -402,7 +415,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                   </div>
                   {others.length === 0 ? (
                     <p role="status" className="py-4 text-center text-[13px] text-muted">
-                      No Bots match
+                      {t("share.noMatch")}
                     </p>
                   ) : (
                     <div role="group" aria-label={othersTitle} className="share-bots">
@@ -413,9 +426,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
               )}
               {available.length === 0 && (
                 <div className="grid place-items-center gap-3 py-6 text-center">
-                  <p className="text-[13.5px] text-muted">No Bots yet. Make a Bot, then share to it.</p>
+                  <p className="text-[13.5px] text-muted">{t("share.noBots")}</p>
                   <Pill variant="soft" onClick={() => openDialog("new-bot")}>
-                    Create a Bot
+                    {t("share.createBot")}
                   </Pill>
                 </div>
               )}
@@ -434,18 +447,22 @@ export function ShareDialog({ shareId }: { shareId: string }) {
             <p role="status" className="share-offline">
               <WifiOffIcon size={16} aria-hidden="true" />
               {sendable.length > 0
-                ? `You're offline. The ${count} will send${chosen ? ` to ${chosen.name}` : ""} when you're back.`
-                : `You're offline. This will send${chosen ? ` to ${chosen.name}` : ""} when you're back.`}
+                ? chosen
+                  ? t("share.offlineFilesTo", { what: count, name: chosen.name })
+                  : t("share.offlineFiles", { what: count })
+                : chosen
+                  ? t("share.offlineTo", { name: chosen.name })
+                  : t("share.offline")}
             </p>
           )}
           <label htmlFor={noteId} className="sr-only">
-            Add a note
+            {t("share.note")}
           </label>
           <textarea
             id={noteId}
-            aria-label="Add a note"
+            aria-label={t("share.note")}
             className="share-note"
-            placeholder="Write a message"
+            placeholder={t("share.notePlaceholder")}
             rows={2}
             maxLength={NOTE_LIMIT}
             value={note}
@@ -461,9 +478,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
           {queued && chosen ? (
             <div className="share-queued" role="status">
               <HourglassIcon size={16} aria-hidden="true" />
-              <span className="min-w-0 flex-1">Queued for {chosen.name}</span>
+              <span className="min-w-0 flex-1">{t("share.queuedFor", { name: chosen.name })}</span>
               <Pill variant="soft" onClick={cancelQueue}>
-                Cancel
+                {t("share.cancel")}
               </Pill>
             </div>
           ) : (
@@ -474,7 +491,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
               aria-busy={sending || undefined}
             >
               {sending ? <Spinner /> : <SendIcon size={16} aria-hidden="true" />}
-              {blind ? `${sendLabel} anyway` : sendLabel}
+              {blind ? t("share.sendAnyway", { label: sendLabel }) : sendLabel}
             </Pill>
           )}
         </div>

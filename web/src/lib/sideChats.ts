@@ -1,4 +1,5 @@
 import type { Run, ThreadShell } from "./types";
+import { t } from "./i18n";
 
 // A side chat is T3's hidden fork of a thread: it shares the thread's context and
 // worktree, runs beside it, and stays out of every list. Kinbot opens one in a sheet.
@@ -10,7 +11,7 @@ const BLOCKS_BRING_BACK = ["preparing", "starting", "running"];
 
 export const isSideChat = (thread?: Pick<ThreadShell, "lineage"> | null) => thread?.lineage?.sideChat === true;
 /** A Bot drawing itself a new avatar. The avatar editor shows it; side chat lists don't. */
-export const AVATAR_DRAWING_TITLE = "Avatar drawing: ";
+export const AVATAR_DRAWING_TITLE = "Avatar drawing: "; // i18n-ok
 export const isAvatarDrawing = (thread?: Pick<ThreadShell, "lineage" | "title"> | null) =>
   isSideChat(thread) && !!thread?.title.startsWith(AVATAR_DRAWING_TITLE);
 
@@ -38,7 +39,7 @@ export function sideChatsOf(threads: Record<string, ThreadShell>, parentThreadId
 
 export function sideChatTitle(prompt: string) {
   const line = prompt.trim().split("\n")[0].trim();
-  if (!line) return "Side chat";
+  if (!line) return t("sideChat.label");
   return line.length > 48 ? `${line.slice(0, 47).trimEnd()}…` : line;
 }
 
@@ -54,8 +55,8 @@ export function bringBackRun(runs: Pick<Run, "id" | "ordinal" | "status">[]) {
 
 /** What the pill above the composer says about a closed side chat; null keeps it out of the way. */
 export function sideChatSignal(thread: ThreadShell) {
-  if (thread.pendingRuntimeRequest) return "Needs you";
-  if (threadBusy(thread)) return "Working";
+  if (thread.pendingRuntimeRequest) return t("sideChat.needsYou");
+  if (threadBusy(thread)) return t("sideChat.working");
   const finished = thread.latestRunCompletedAt;
-  return finished && (!thread.lastVisitedAt || finished > thread.lastVisitedAt) ? "Replied" : null;
+  return finished && (!thread.lastVisitedAt || finished > thread.lastVisitedAt) ? t("sideChat.replied") : null;
 }

@@ -127,7 +127,18 @@ export function Expandable({
 }
 
 /** The big card at the top: green when the bot is in its sandbox, amber when it runs as you (or can't be isolated here). */
-export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: string; onTurnOn: () => void }) {
+export function StateCard({
+  view,
+  name,
+  running,
+  onTurnOn,
+}: {
+  view: AccessView;
+  name: string;
+  /** (#160) What it has running now: all of it with the isolation in use, something without, or not known. */
+  running: "current" | "old" | "unknown";
+  onTurnOn: () => void;
+}) {
   const { isolation } = view;
   if (isolation.provider) {
     return (
@@ -173,6 +184,18 @@ export function StateCard({ view, name, onTurnOn }: { view: AccessView; name: st
       </Card>
     );
   }
+  if (running === "old")
+    return (
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title={t("access.sessions.title", { bot: name })}>
+        {t("access.sessions.text", { bot: name })}
+      </Card>
+    );
+  if (running === "unknown")
+    return (
+      <Card tone="warn" icon={<ShieldOffIcon size={16} />} title={t("access.sessions.unknown.title", { bot: name })}>
+        {t("access.sessions.unknown.text", { bot: name })}
+      </Card>
+    );
   return (
     <Card tone="ok" icon={<ShieldCheckIcon size={16} />} title={`${name} runs in its own sandbox`}>
       {`Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.${

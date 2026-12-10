@@ -4,6 +4,7 @@
 import { clsx } from "clsx";
 import type { CSSProperties } from "react";
 import type { RoleId, RoleValues } from "../../../../shared/theme-roles.mts";
+import { t } from "../../lib/i18n";
 
 /** The roles of a face as the variables the drawings read. */
 export function faceStyle(r: RoleValues): CSSProperties {
@@ -116,7 +117,7 @@ export function ThemePreview({
     "data-part": role,
     role: onPick && !holds ? ("button" as const) : undefined,
     tabIndex: onPick && !holds ? 0 : undefined,
-    "aria-label": onPick && !holds ? `Edit ${label}` : undefined,
+    "aria-label": onPick && !holds ? t("themePreview.editNamed", { label }) : undefined,
     onClick: onPick
       ? (event: React.MouseEvent) => {
           if (!holds || event.target === event.currentTarget) onPick(role);
@@ -136,49 +137,49 @@ export function ThemePreview({
     <div className="kin-preview" style={faceStyle(roles)}>
       <div className="kin-preview-note">
         <span>
-          <i className="kin-preview-live" aria-hidden="true" /> Live preview · {name} ·{" "}
-          {mode === "dark" ? "Dark" : "Light"}
+          <i className="kin-preview-live" aria-hidden="true" />{" "}
+          {t("themePreview.live", { name, mode: mode === "dark" ? t("words.dark") : t("words.light") })}
         </span>
-        {onPick && <span className="max-md:hidden">Click a part to jump to its colour</span>}
+        {onPick && <span className="max-md:hidden">{t("themePreview.click")}</span>}
       </div>
-      <div className="kin-preview-frame" {...part("app", "Frame", true)}>
-        <div className="kin-preview-side" {...part("sidebar", "Sidebar", true)}>
-          {["Home", "Needs you", "All chats", "Routines"].map((label) => (
+      <div className="kin-preview-frame" {...part("app", t("themeRole.app"), true)}>
+        <div className="kin-preview-side" {...part("sidebar", t("themeRole.sidebar"), true)}>
+          {[t("words.home"), t("words.needsYou"), t("words.allChats"), t("words.routines")].map((label) => (
             <span key={label} className="kin-preview-nav" data-on={label === "All chats" || undefined}>
               {label}
             </span>
           ))}
         </div>
-        <div className="kin-preview-chat" {...part("canvas", "Background", true)}>
-          <span className="kin-preview-user" {...part("messageSurface", "Your messages")}>
-            Can we roll back yesterday&rsquo;s deploy?
+        <div className="kin-preview-chat" {...part("canvas", t("themeRole.canvas"), true)}>
+          <span className="kin-preview-user" {...part("messageSurface", t("themeRole.messageSurface"))}>
+            {t("themePreview.question")}
           </span>
-          <span className="kin-preview-name" {...part("accent", "Accent")}>
-            Atlas · 10:43
-          </span>
-          <span className="kin-preview-tool">
-            <i /> Read 6 files <code>error.log</code>
+          <span className="kin-preview-name" {...part("accent", t("themeRole.accent"))}>
+            {t("themePreview.sender")}
           </span>
           <span className="kin-preview-tool">
-            <i /> Ran a command <code>git log -3</code>
+            <i /> {t("themePreview.readFiles")} <code>error.log</code>
           </span>
-          <span className="kin-preview-text" {...part("text", "Text")}>
-            Found it: the pool dropped from 20 to 5.
+          <span className="kin-preview-tool">
+            <i /> {t("themePreview.ranCommand")} <code>git log -3</code>
           </span>
-          <span className="kin-preview-muted" {...part("textMuted", "Muted text")}>
-            Times, hints and captions look like this.
+          <span className="kin-preview-text" {...part("text", t("themeRole.text"))}>
+            {t("themePreview.found")}
           </span>
-          <div className="kin-preview-card" {...part("warningSurface", "Needs-you tint", true)}>
-            <b>Atlas wants to run a command</b>
+          <span className="kin-preview-muted" {...part("textMuted", t("themeRole.textMuted"))}>
+            {t("themePreview.captions")}
+          </span>
+          <div className="kin-preview-card" {...part("warningSurface", t("themeRole.warningSurface"), true)}>
+            <b>{t("themePreview.wants")}</b>
             <span className="kin-preview-actions">
-              <span className="kin-preview-btn" {...part("messageAction", "Buttons")}>
-                Approve and run
+              <span className="kin-preview-btn" {...part("messageAction", t("themeRole.messageAction"))}>
+                {t("themePreview.approve")}
               </span>
-              <span className="kin-preview-decline">Decline</span>
+              <span className="kin-preview-decline">{t("themePreview.decline")}</span>
             </span>
           </div>
-          <span className="kin-preview-field" {...part("surface", "Cards")}>
-            Reply to Atlas…
+          <span className="kin-preview-field" {...part("surface", t("themeRole.surface"))}>
+            {t("themePreview.reply")}
           </span>
         </div>
       </div>

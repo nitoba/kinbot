@@ -10,11 +10,13 @@ import {
 } from "../../../../shared/theme-derive.mts";
 import { newTheme, resolveFace, themeIdFromName, type KinbotTheme, type ThemeFace } from "../../../../shared/theme.mts";
 import { presetFace, type FaceMode, type PresetId } from "../../../../shared/theme-presets.mts";
-import { ROLES, type RoleId, type RoleValues } from "../../../../shared/theme-roles.mts";
+import { type RoleId, type RoleValues } from "../../../../shared/theme-roles.mts";
+import { roleLabel } from "./themeWords.ts";
+import { t } from "../i18n.ts";
 
 export type EditorTab = "simple" | "advanced" | "shape";
 
-const labelOf = (id: RoleId) => ROLES.find((r) => r.id === id)?.label ?? id;
+const labelOf = (id: RoleId) => roleLabel(id);
 
 /** A face of the theme to edit: its own, or (for a face the theme lacks) one that starts as the base preset's. */
 export function faceOf(theme: KinbotTheme, mode: FaceMode): ThemeFace {
@@ -110,16 +112,16 @@ export function badgeFor(results: readonly ContrastResult[], role: RoleId): RowB
     level === "ok"
       ? ratio >= 4.5
         ? `${ratio >= 7 ? "AAA" : "AA"} ${ratio1(ratio)}`
-        : `${ratio1(ratio)} · fine`
-      : `${ratio1(ratio)} · ${level === "warn" ? "hard to read" : "can't save"}`;
+        : t("themeEditor.fine", { ratio: ratio1(ratio) })
+      : t("themeEditor.level", { ratio: ratio1(ratio), level });
   const fixes = [...new Set(failing.map((r) => r.subject))];
   const against = labelOf(shown.worst);
   const reason =
     level === "ok"
       ? ""
       : shown.subject === role
-        ? `On ${against} this reads at ${ratio1(ratio)}:1. ${shown.min}:1 is easy to read.`
-        : `${labelOf(shown.subject)} on this reads at ${ratio1(ratio)}:1. ${shown.min}:1 is easy to read.`;
+        ? t("themeLib.onThis", { against, ratio: ratio1(ratio), min: shown.min })
+        : t("themeLib.thisOn", { subject: labelOf(shown.subject), ratio: ratio1(ratio), min: shown.min });
   return { level, ratio, text, fixes, reason };
 }
 
@@ -169,7 +171,7 @@ export function startTheme(
   base: PresetId,
   mode: FaceMode,
   taken: (id: string) => boolean,
-  name = "My theme",
+  name = t("themeLib.myTheme"),
 ): KinbotTheme {
   let id = themeIdFromName(name);
   for (let n = 2; taken(id); n += 1) id = themeIdFromName(`${name} ${n}`);
@@ -179,7 +181,7 @@ export function startTheme(
 
 /** "<name> copy" of a theme, or of a preset (its base and the face it has). */
 export function duplicate(source: KinbotTheme, taken: (id: string) => boolean): KinbotTheme {
-  const base = `${source.name} copy`.slice(0, 48);
+  const base = t("words.copyOf", { name: source.name }).slice(0, 48);
   let id = themeIdFromName(base);
   let name = base;
   for (let n = 2; taken(id); n += 1) {

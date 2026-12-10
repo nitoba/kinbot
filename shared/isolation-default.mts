@@ -38,14 +38,18 @@ export const GAPS: readonly Gap[] = [
   },
   {
     id: "running-sessions",
-    sources: [
-      "Arquivos reescritos por",
-      "Sessões que já rodavam",
-      "`profiles.json` e `personal-profile.json` trocados",
-    ],
+    sources: ["Sessões que já rodavam"],
     title: "Running sessions keep the old mounts",
     status: "tracked",
     issues: [160],
+  },
+  {
+    id: "replaced-files",
+    sources: ["Arquivos salvos com a opção ligada"],
+    title: "A file Kinbot saves shows up in a session already running",
+    status: "closed",
+    issues: [],
+    note: "Done in #248: with bots isolated Kinbot writes over these files instead of replacing them.",
   },
   {
     id: "config-links",
@@ -112,8 +116,9 @@ export const GAPS: readonly Gap[] = [
     id: "executor-token",
     sources: ["O token do Executor não chega"],
     title: "The Executor token's old copies",
-    status: "tracked",
-    issues: [174],
+    status: "closed",
+    issues: [],
+    note: "Done in #174: the token leaves .env for the keys' folder, and Settings › Connectors says where old copies are and to revoke that token.",
   },
   {
     id: "locked-links",

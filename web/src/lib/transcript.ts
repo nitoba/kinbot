@@ -11,8 +11,11 @@ import type { McpSignInNotice } from "./mcp";
 import { isBrowserItem } from "./kinbot/browserActions";
 import { isCompactMessage, isIdleCompaction } from "./kinbot/contextUsage";
 import { parseContinued } from "./kinbot/continuation";
+import { splitTool } from "./kinbot/toolCall";
 import { joinsTeam } from "./kinbot/helpers";
 import { fromPerson } from "../../../shared/turn.mts";
+import { checkUiSpec, type UiCheck, type UiSpec } from "../../../shared/ui-spec.mts";
+import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { t } from "./i18n";
 
@@ -90,11 +93,28 @@ export type Entry =
       heights: [number, number][];
       height: number;
     }
+  | {
+      /** (#204) A card the bot drew with `ui_show`: the spec from the recorded call, and the person's answer when there is one. */
+      kind: "ui-card";
+      id: string;
+      at: string;
+      runId: string | null;
+      ordinal: number;
+      spec: UiSpec;
+      answer: UiAnswer | null;
+      /** The person wrote something else first: the card is only for reading now. */
+      moved: boolean;
+    }
+  | { kind: "ui-drawing"; id: string; at: string; runId: string | null }
+  | { kind: "ui-failed"; id: string; at: string; runId: string | null; errors: string[] }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "continuation"; id: string; at: string; threadId: string; title: string } // "Continued from Production server" (#65)
   | { kind: "compaction"; id: string; at: string; before: number | null; after: number | null; summary: string | null } // "Summarized here · 168k → 12k" (#65)
   | { kind: "automated"; id: string; at: string; fromBot: Bot | null; message: AutomatedMessage };
+
+/** The message a card's answer became (its id is `ui-answer:<card id>`), as the thread recorded it. */
+export type UiAnswer = { messageId: string; text: string; at: string };
 
 /** The thread a report came from: `environmentId` is set when it ran on another machine. */
 export type ReportSender = { threadId: string; environmentId: string | null };
@@ -252,6 +272,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       return id ? [id] : [];
     }),
   );
+  // (#204) A card's answer is the person's own message whose id is the card's: the card finds it again after a reload.
+  const uiAnswers = new Map<string, UiAnswer>();
+  for (const item of items) {
+    const cardId = item.type === "user_message" && fromPerson(item) ? uiAnswerCardId(item.messageId) : null;
+    if (cardId && !uiAnswers.has(cardId))
+      uiAnswers.set(cardId, { messageId: item.messageId, text: item.text ?? "", at: item.startedAt ?? item.updatedAt });
+  }
   const out: Entry[] = [];
   // Runs that showed a page inline, even when a later render of the same file replaced its card.
   const pageRuns = new Set<string>();
@@ -521,6 +548,10 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           browserRuns.add(i.runId ?? "");
           out.push({ kind: "browser", id: i.id, runId: i.runId ?? null });
         }
+        if (name === "ui_show" && fromBotServer(i)) {
+          out.push(uiEntry(i, input, uiAnswers.get(i.id) ?? null));
+          break;
+        }
         if (i.status === "failed") break;
         if (/vault_save_(login|contact)$/.test(name)) {
           const out_ = outputText(i);
@@ -584,6 +615,14 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
     }
   }
+  // (#204) A card the person didn't answer is closed once they wrote anything else after it.
+  // Answering another card isn't moving on: a turn can have drawn two.
+  const laterWords = sorted.filter(
+    (item) => item.type === "user_message" && fromPerson(item) && !uiAnswerCardId(item.messageId),
+  );
+  for (const entry of out)
+    if (entry.kind === "ui-card" && !entry.answer)
+      entry.moved = laterWords.some((item) => item.ordinal > entry.ordinal);
   // A team whose bot has written after it (in the same run) is "answered": once all its helpers are back, the card is a receipt.
   const spoke = new Set<string | null>();
   for (let at = out.length - 1; at >= 0; at--) {
@@ -627,6 +666,50 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   // A Bot can keep posting after it asks; an open question stays last so the user can find it.
   const open = (e: Entry) => e.kind === "question" && requestStatus(e.item, e.request) === "pending";
   return [...timeline.filter((e) => !open(e)), ...timeline.filter(open)];
+}
+
+/** The Bots' own tool server is called `bot`: a tool of the same name on another server isn't Kinbot's. Some agents record the name alone. */
+function fromBotServer(i: TurnItem): boolean {
+  const full = toolName(i);
+  const { server } = splitTool(full);
+  const named = server || (typeof i.server === "string" ? i.server : "");
+  return named === "" || named.toLowerCase() === "bot";
+}
+
+/** A spec is checked once for each recorded call: a streamed word rebuilds every entry, and a new spec would redraw the card. */
+const checkedSpecs = new WeakMap<object, UiCheck>();
+function checkedSpec(i: TurnItem, input: any): UiCheck {
+  const key = i.input && typeof i.input === "object" ? i.input : i;
+  let checked = checkedSpecs.get(key);
+  if (!checked) checkedSpecs.set(key, (checked = checkUiSpec(input?.spec)));
+  return checked;
+}
+
+/** What `ui_show` left in the history: the card, a line while it is drawn, or a line for a spec that was refused. Both ends check the spec, so a card that got in some other way is refused here too. */
+function uiEntry(i: TurnItem, input: any, answer: UiAnswer | null): Entry {
+  try {
+    return readUiCall(i, input, answer);
+  } catch {
+    return { kind: "ui-failed", id: i.id, at: i.startedAt ?? i.updatedAt, runId: i.runId ?? null, errors: [] };
+  }
+}
+
+function readUiCall(i: TurnItem, input: any, answer: UiAnswer | null): Entry {
+  const at = i.startedAt ?? i.updatedAt;
+  const runId = i.runId ?? null;
+  if (i.status === "running" || i.status === "inProgress" || i.status === "waiting")
+    return { kind: "ui-drawing", id: i.id, at, runId };
+  const refusal = outputText(i);
+  const errors = /^The card wasn't drawn/.test(refusal)
+    ? refusal
+        .split("\n")
+        .filter((line) => line.startsWith("- "))
+        .map((line) => line.slice(2))
+    : [];
+  if (i.status !== "completed" || errors.length) return { kind: "ui-failed", id: i.id, at, runId, errors };
+  const checked = checkedSpec(i, input);
+  if ("errors" in checked) return { kind: "ui-failed", id: i.id, at, runId, errors: checked.errors };
+  return { kind: "ui-card", id: i.id, at, runId, ordinal: i.ordinal, spec: checked.spec, answer, moved: false };
 }
 
 /** A tool's output as text, whatever shape the runtime stored it in (escaped JSON included). */

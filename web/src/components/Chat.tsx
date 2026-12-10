@@ -115,6 +115,7 @@ import { threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
+import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./kinbot/MemoryChips";
@@ -402,6 +403,7 @@ export function Chat({
     activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
   const summarizingNow = useChatContext(threadId).summarizing.state === "running";
   const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // The Conversation screen's header, states and queue
+  const putAway = archived || (!!shell?.archivedAt && threadId !== bot.mainThreadId);
   const status = isChild && threadId ? conversationStatus(threadId) : botStatus(bot);
   // A page that is not live says so where the Bot's status goes. "Offline" is only claimed when the
   // browser says so or a live socket went away; otherwise the rows are simply a saved copy.
@@ -735,6 +737,7 @@ export function Chat({
                         threadId={threadId!}
                         onOpenFile={setOpenFile}
                         onReply={archived ? undefined : reply}
+                        putAway={putAway}
                         onCite={archived ? undefined : cite}
                         onJump={jumpToQuote}
                         accent={settings?.accent ?? "bot"}
@@ -1037,6 +1040,7 @@ type EntryRowProps = {
   threadId: string;
   onOpenFile: (p: string) => void;
   onReply?: (text: string, itemId?: string, partial?: boolean) => void;
+  /** The chat is archived: a card in it takes no answer. */ putAway?: boolean;
   onCite?: (text: string) => void;
   onJump?: (quote: ReplyQuote) => void;
   accent: string;
@@ -1062,6 +1066,7 @@ function sameEntryRow(a: EntryRowProps, b: EntryRowProps) {
     a.threadId === b.threadId &&
     a.onOpenFile === b.onOpenFile &&
     a.onReply === b.onReply &&
+    a.putAway === b.putAway &&
     a.onCite === b.onCite &&
     a.onJump === b.onJump &&
     a.accent === b.accent &&
@@ -1078,6 +1083,7 @@ function EntryViewRow({
   threadId,
   onOpenFile,
   onReply,
+  putAway,
   onCite,
   onJump,
   accent,
@@ -1211,6 +1217,13 @@ function EntryViewRow({
           }
         />
       );
+    case "ui-card":
+      // An archived conversation (a session put away, or a chat) is only for reading: so is a card in it.
+      return <UiCardSlot entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
+    case "ui-drawing":
+      return <UiDrawing />;
+    case "ui-failed":
+      return <UiFailed entry={entry} threadId={threadId} />;
     case "error":
       return <ErrorLine message={entry.message} />;
   }

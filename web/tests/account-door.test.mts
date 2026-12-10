@@ -567,6 +567,23 @@ test("a gateway that can't read its account says so, and is not taken for a wron
   assert.ok(!q("input"));
 });
 
+test("a gateway closed because its secrets file is gone says that, in both languages (#170)", async () => {
+  routes["GET /api/account"] = () =>
+    json(503, { error: "x", code: "account-unreadable", status: "unreadable", reason: "secrets" });
+  await gate();
+  await act(() => flush());
+  assert.match(text(), /Kinbot is closed.*kinbot doctor/s);
+  assert.doesNotMatch(text(), /can't read its account/);
+  assert.ok(!q("input"));
+  await unmount();
+  m.setLocale("pt-BR");
+  await gate();
+  await act(() => flush());
+  assert.match(text(), /O Kinbot está fechado/);
+  await unmount();
+  m.setLocale("en");
+});
+
 test("no answer at all is a connection problem and nothing about signing in", async () => {
   await gate();
   assert.match(text(), /No connection/);

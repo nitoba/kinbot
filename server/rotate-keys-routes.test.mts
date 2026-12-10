@@ -52,7 +52,7 @@ test("the offer names each key, says what Kinbot can't replace, and says so for 
   assert.match(items[3].note, /t3 auth session issue/);
   assert.match(items[3].note, /\/home\/me\/\.kinbot\/t3-token/);
   assert.match(items[4].note, /change it yourself/);
-  assert.match(offerItems(facts({ passwordInEnv: true }))[4].note, /BOT_PASSWORD in the \.env file/);
+  assert.match(offerItems(facts({ passwordInEnv: true }))[4].note, /BOT_PASSWORD to a new one in the \.env file/);
   assert.match(offerItems(facts({ webhook: "none" }))[2].note, /nothing to replace/);
   assert.equal(offerItems(facts({ webhook: "outside" }))[2].replace, false);
   assert.equal(offerItems(facts({ botKey: "outside" }))[1].replace, false);

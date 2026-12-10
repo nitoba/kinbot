@@ -136,7 +136,7 @@ export function RemoteAccessPane() {
       title="Password"
       desc={
         state.password.fromEnv
-          ? "Set by BOT_PASSWORD in .env."
+          ? "Set by BOT_PASSWORD, in .env or secrets.env in the keys' folder."
           : state.password.set
             ? "Set. Changing it signs out every other device."
             : state.localOnly

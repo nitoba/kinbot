@@ -118,4 +118,13 @@ export const EN_SETTINGS_SYSTEM = {
   "router.model": "Decision model",
   "router.edit": "Edit the decision model",
   "router.limits": "Limits",
+  // ---------- the backup's row on the Health page (#170) ----------
+  "health.backup.title": "Backup",
+  "health.backup.ok": "A backup of Kinbot needs two folders: its data and its keys.",
+  "health.backup.soon":
+    "From {date} on, a backup of Kinbot needs two folders. Its keys now live in a folder of their own, so add it to your backup.",
+  "health.backup.show": "Which folders",
+  "health.backup.data": "Your data: {folder}",
+  "health.backup.keys": "The keys: {folder}",
+  "health.backup.why": "Without the keys, a restored backup can't open your saved passwords.",
 } as const;

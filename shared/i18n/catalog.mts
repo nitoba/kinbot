@@ -78,6 +78,8 @@ import { EN_THEMES } from "./en/themes.mts";
 import { PT_THEMES } from "./pt-BR/themes.mts";
 import { EN_VAULT } from "./en/vault.mts";
 import { PT_VAULT } from "./pt-BR/vault.mts";
+import { EN_SYSTEM } from "./en/system.mts";
+import { PT_SYSTEM } from "./pt-BR/system.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -119,6 +121,7 @@ export const EN = {
   ...EN_BROWSER,
   ...EN_THEMES,
   ...EN_VAULT,
+  ...EN_SYSTEM,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -161,6 +164,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_BROWSER,
   ...PT_THEMES,
   ...PT_VAULT,
+  ...PT_SYSTEM,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

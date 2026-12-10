@@ -1,17 +1,12 @@
 // Authentication routes: /api/login, /api/logout, /api/session.
 import type { IncomingMessage } from "node:http";
 import { randomBytes } from "node:crypto";
+import { createAttempts } from "../attempts.mts";
 import { safeEqual } from "../safe-equal.mts";
 import { createRouter, type SendFn } from "./router.mts";
 
-const ATTEMPT_WINDOW_MS = 15 * 60 * 1000;
-const MAX_ATTEMPTS = 10_000;
-// Failed sign-ins from every client without a device cookie, together, per window. A known device never counts
-// toward it or waits on it, so someone rotating addresses can't lock the user out of a browser they signed in from.
-const MAX_FAILURES_ALL = 30;
 const DEVICE_COOKIE = "bot_device";
 const DEVICE_MAX_AGE_S = 365 * 24 * 3600;
-const LOOPBACK = /^(127\.|::1$|::ffff:127\.)/;
 
 export function createAuthRoutes({
   cookieName,
@@ -41,36 +36,7 @@ export function createAuthRoutes({
   isolated?: () => boolean;
 }) {
   // Login attempts per client: 5 failures lock that client out for 15 minutes.
-  // Bounded and pruned so long-running gateways cannot leak memory.
-  const attempts = new Map<string, { count: number; last: number }>();
-  let failuresAll = { count: 0, since: 0 };
-
-  function pruneAttempts(now = Date.now()) {
-    for (const [key, entry] of attempts) {
-      if (now - entry.last >= ATTEMPT_WINDOW_MS) attempts.delete(key);
-    }
-    while (attempts.size >= MAX_ATTEMPTS) {
-      const oldest = attempts.keys().next().value;
-      if (oldest === undefined) break;
-      attempts.delete(oldest);
-    }
-  }
-
-  function clientIp(req: IncomingMessage) {
-    const peer = req.socket.remoteAddress ?? "?";
-    // Only a proxy on this machine (cloudflared, tailscale serve) is trusted to say who the client is.
-    // It appends the client it saw as the last hop; earlier entries come from the client and can be anything.
-    if (!LOOPBACK.test(peer)) return peer;
-    // While bots are isolated, a bot's process on the loopback could name any client it likes, so every loopback
-    // request shares one count (and every 127.x address is the same machine).
-    if (isolated()) return "loopback";
-    return (
-      String(req.headers["x-forwarded-for"] ?? "")
-        .split(",")
-        .pop()!
-        .trim() || peer
-    );
-  }
+  const attempts = createAttempts({ isolated });
 
   // A browser that has signed in before carries a signed device cookie, and its attempts are counted
   // on that device instead of the address. So someone sharing its address (behind the same proxy or
@@ -88,60 +54,19 @@ export function createAuthRoutes({
     return `${DEVICE_COOKIE}=${v}.${sign(`device.${v}`)}; HttpOnly; SameSite=Lax; Path=/api/login; Max-Age=${DEVICE_MAX_AGE_S}${secure}`;
   }
 
-  function loginBlocked(ip: string) {
-    const a = attempts.get(ip);
-    if (!a) return false;
-    if (Date.now() - a.last >= ATTEMPT_WINDOW_MS) {
-      attempts.delete(ip);
-      return false;
-    }
-    return a.count >= 5;
-  }
-
-  // The count across every client without a device cookie
-  function allBlocked(now = Date.now()) {
-    return now - failuresAll.since < ATTEMPT_WINDOW_MS && failuresAll.count >= MAX_FAILURES_ALL;
-  }
-
-  /** Counts one failure across clients; the answer takes it back (if its window is still the current one). */
-  function allFailed(now = Date.now()) {
-    if (now - failuresAll.since >= ATTEMPT_WINDOW_MS) failuresAll = { count: 0, since: now };
-    const counted = failuresAll;
-    counted.count++;
-    return () => {
-      if (failuresAll === counted) counted.count--;
-    };
-  }
-
-  function loginFailed(ip: string) {
-    const now = Date.now();
-    pruneAttempts(now);
-    const a = attempts.get(ip);
-    const fresh = !a || now - a.last > ATTEMPT_WINDOW_MS;
-    attempts.set(ip, { count: fresh ? 1 : a.count + 1, last: now });
-  }
-
   const router = createRouter();
 
   router.post("/api/login", async ({ req, res }) => {
-    const ip = clientIp(req);
     const device = deviceKey(req);
-    const key = device ?? ip;
-    if (loginBlocked(key) || (!device && allBlocked()))
-      // allBlocked
-      return send(res, 429, { error: "Too many attempts. Try again in 15 minutes." });
-    // Counted as a failure before the password is checked, and taken back when it was right, so requests sent
-    // together can't all pass the check before any of them counts.
-    loginFailed(key);
-    const refund = device ? () => {} : allFailed();
+    if (attempts.waitMs(req, device)) return send(res, 429, { error: "Too many attempts. Try again in 15 minutes." });
+    const attempt = attempts.begin(req, device);
     const { password } = await readBody(req, 4096);
     const ok = !(await passwordRequired()) || (await passwordMatches(password));
     if (!ok) {
-      console.warn(`failed login from ${ip}${device ? " (known device)" : ""}`);
+      console.warn(`failed login from ${attempts.clientIp(req)}${device ? " (known device)" : ""}`);
       return send(res, 401, { error: "wrong password" });
     }
-    attempts.delete(key);
-    refund();
+    attempt.worked();
     const secure = isHttps(req) ? "; Secure" : "";
     const session = `${cookieName}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${secure}`;
     return send(res, 200, { ok: true }, { "set-cookie": device ? session : [session, newDeviceCookie(secure)] });
@@ -162,9 +87,6 @@ export function createAuthRoutes({
     handle: router.handle,
     /** a new device cookie, for a route that hands out a session (the device then skips the shared cap). */
     deviceCookie: (req: IncomingMessage) => newDeviceCookie(isHttps(req) ? "; Secure" : ""),
-    clearAttempts: () => {
-      attempts.clear();
-      failuresAll = { count: 0, since: 0 };
-    },
+    clearAttempts: attempts.clear,
   };
 }

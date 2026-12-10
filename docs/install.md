@@ -31,7 +31,7 @@ The installer prints one short line per step, in Portuguese. A step that is alre
 3. **Kinbot.** The installer downloads the newest release, checks it against the release's checksums, and puts it in `~/.kinbot`.
 4. **Start.** The installer gets a key from T3 Code and starts Kinbot in the background.
 5. **A name instead of a number.** The installer asks if you want Kinbot at <https://kinbot.localhost>. On a yes it asks for your computer's password once. See [The address](#the-address) below. On a no, or if this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
-6. **Browser.** On a first install, your browser opens at Kinbot's address, with `?welcome=1`.
+6. **Browser.** On a first install, your browser opens at a link that works once and makes you the owner. For another one: `kinbot setup-link`.
 
 The last line says `Pronto!` and gives Kinbot's address.
 

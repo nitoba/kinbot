@@ -2,6 +2,18 @@ import { promises as fs } from "node:fs";
 import path from "node:path";
 import { ADOPTED_DATA, readAdopted, type AdoptedBot } from "./adopted-bots.mts";
 import { avatarMaterial, type AvatarMaterialName } from "../shared/avatar-material.mts";
+import { shownBotLabel, shownBotName } from "../shared/bot-name.mts";
+import {
+  isBotModel,
+  isExecutorApproval,
+  memoryBotSettings,
+  TRUSTED_FIELDS,
+  withoutTrusted,
+  type BotModel,
+  type BotSettings,
+  type BotSettingsStore,
+  type ExecutorApproval,
+} from "./bot-settings.mts";
 import { replaceFile, writeInside } from "./safe-write.mts";
 
 /** A Bot as the app sees it: its `.bot/bot.json`, with defaults filled in, plus where its folder is. */
@@ -39,9 +51,11 @@ export interface Bot {
   >;
   /** Where its memory/ and library/ are: the folder itself, or `<folder>/.bot` for an adopted Bot. */
   dataDir: string;
-  /** How Executor answers app approval prompts for this Bot; absent keeps the configured URL's default. */
-  executorApproval?: "ask" | "automatic";
-  // Whatever else the Bot or the app keeps in bot.json (model, brief, avatarImage, ...).
+  /** How Executor answers app approval prompts for this Bot; absent keeps the configured URL's default. The gateway's (bot-settings.mts). */
+  executorApproval?: ExecutorApproval;
+  /** The model it runs on; absent follows the default. The gateway's too, never bot.json's. */
+  model?: BotModel;
+  // Whatever else the Bot or the app keeps in bot.json (brief, avatarImage, ...).
   [key: string]: unknown;
 }
 /** Fields a caller asks to change. It comes from request bodies and provisioning, so nothing is assumed. */
@@ -90,8 +104,11 @@ export function createMainBotRegistry({
   botsRoot,
   onBotChanged = async () => {},
   archivedProjects = async () => new Set<string>(),
+  settings: trusted = memoryBotSettings(),
 }: {
   botsRoot: string;
+  /** The model and app approval of each bot: the gateway's file, which no bot can write (#197). */
+  settings?: BotSettingsStore;
   onBotChanged?: (bot: Bot) => Promise<unknown>;
   archivedProjects?: () => Promise<ReadonlySet<string>>;
 }) {
@@ -112,7 +129,31 @@ export function createMainBotRegistry({
   }
   const metadataFile = (slug: string) => path.join(directory(slug), ".bot", "bot.json");
 
+  let settingsProblem = "";
+  /** Every bot's trusted settings, or null when they can't be read: then every bot asks. */
+  async function trustedSettings(): Promise<ReadonlyMap<string, BotSettings> | null> {
+    try {
+      const all = await trusted.all();
+      settingsProblem = "";
+      return all;
+    } catch (error) {
+      const problem = String((error as Error)?.message ?? error);
+      if (problem !== settingsProblem) console.error(`[bots] ${problem}`);
+      settingsProblem = problem;
+      return null;
+    }
+  }
+
+  /** What a bot.json still says while the trusted settings can't be read: never used, only kept, so a move that failed finds it at the next start. */
+  const kept = new Map<string, Partial<Record<(typeof TRUSTED_FIELDS)[number], unknown>>>();
+
+  /** The bot's own name and label where they aren't shown as it wrote them: a save gives them back to its file as they were. */
+  const written = new Map<string, { key: "name" | "label"; shown: string; own: string }[]>();
+
   async function loadBots() {
+    const settings = await trustedSettings();
+    kept.clear();
+    written.clear();
     adopted = new Map((await readAdopted(botsRoot)).map((entry) => [entry.slug, entry]));
     unreadable = new Set();
     const entries = await fs.readdir(botsRoot, { withFileTypes: true }).catch((error: NodeJS.ErrnoException) => {
@@ -123,16 +164,35 @@ export function createMainBotRegistry({
     const add = async (slug: string, entry: AdoptedBot | null) => {
       try {
         const file = metadataFile(slug);
-        const meta = JSON.parse(await fs.readFile(file, "utf8"));
-        const problem = metadataProblem(meta);
+        const onDisk = JSON.parse(await fs.readFile(file, "utf8"));
+        const problem = metadataProblem(onDisk);
         if (problem) throw new Error(problem);
+        // The bot writes this file: what it says about its model or its app approval is never read (#197), but for "ask" below.
+        const meta: Record<string, any> = withoutTrusted(onDisk);
+        if (!settings)
+          kept.set(
+            slug,
+            Object.fromEntries(TRUSTED_FIELDS.flatMap((key) => (key in onDisk ? [[key, onDisk[key]]] : []))),
+          );
+        const name = shownBotName(meta.name, slug);
+        const label = shownBotLabel(meta.label, slug);
+        written.set(
+          slug,
+          (
+            [
+              ["name", name],
+              ["label", label],
+            ] as const
+          ).flatMap(([key, shown]) =>
+            typeof meta[key] === "string" && meta[key] !== shown ? [{ key, shown, own: meta[key] }] : [],
+          ),
+        );
         const workspaceRoot = directory(slug);
         const createdAt =
           typeof meta.createdAt === "string" && meta.createdAt
             ? meta.createdAt
             : (await fs.stat(file)).birthtime.toISOString();
         bots.push({
-          label: "",
           shape: "sphere",
           color: "teal",
           section: null,
@@ -143,7 +203,11 @@ export function createMainBotRegistry({
           projectId: null,
           mainThreadId: null,
           ...meta,
-          name: typeof meta.name === "string" && meta.name.trim() ? meta.name : slug,
+          name,
+          label,
+          ...settings?.get(slug),
+          // The file may tighten, never loosen: "ask" there is the owner's from an older version or another machine, or the bot's own.
+          ...(!settings || onDisk.executorApproval === "ask" ? { executorApproval: "ask" as const } : {}),
           ...(meta.material !== undefined ? { material: avatarMaterial(meta.material) } : {}),
           creator: meta.creator === true,
           createdAt,
@@ -187,7 +251,15 @@ export function createMainBotRegistry({
 
   async function persistMetadata(bot: { slug: string; [key: string]: unknown }) {
     // The Bot owns its folder; a link it planted there must not steer this write out of it.
-    await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(withoutDerived(bot), null, 2) + "\n");
+    const own = {
+      ...withoutTrusted(withoutDerived(bot)),
+      ...Object.fromEntries(
+        (written.get(bot.slug) ?? []).filter(({ key, shown }) => bot[key] === shown).map(({ key, own }) => [key, own]),
+      ),
+      // A version from before #197, put back, reads it, and so does another machine: a bot that asked still asks there.
+      ...(kept.get(bot.slug) ?? (bot.executorApproval === "ask" ? { executorApproval: "ask" } : {})),
+    };
+    await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(own, null, 2) + "\n");
   }
 
   async function reconcile(preferredCreator?: string) {
@@ -225,6 +297,10 @@ export function createMainBotRegistry({
     }
     return bots;
   }
+
+  /** The bot is gone: its trusted settings go with it. One that stays (an unreadable file) is replaced if the name is used again. */
+  const forget = (slug: string) =>
+    trusted.remove(slug).catch((error) => console.error(`[bots] ${slug}'s settings stayed:`, error));
 
   async function choose(slug: string): Promise<Bot[]> {
     directory(slug);
@@ -269,6 +345,11 @@ export function createMainBotRegistry({
           throw failure("Choose another main Bot first.");
         }
         const { primary: requestedMain, ...clean } = withoutDerived(patch);
+        const { executorApproval, model } = clean;
+        if (executorApproval != null && !isExecutorApproval(executorApproval))
+          throw failure("executorApproval must be ask or automatic", 400);
+        if (model != null && !isBotModel(model)) throw failure("model must name an instanceId and a model", 400);
+        const changesTrusted = "executorApproval" in clean || "model" in clean;
         if ("material" in clean) clean.material = avatarMaterial(clean.material);
         const next = {
           ...current,
@@ -281,6 +362,19 @@ export function createMainBotRegistry({
         // The loader skips a record with the wrong field types, so never write one.
         const problem = metadataProblem(withoutDerived(next));
         if (problem) throw failure(problem, 400);
+        // Before the bot's file. A bot made under a name that was used before never inherits what that one had.
+        if (changesTrusted || !current)
+          try {
+            await trusted.set(slug, {
+              executorApproval: (next.executorApproval as ExecutorApproval | null | undefined) ?? undefined,
+              model: (next.model as BotModel | null | undefined) ?? undefined,
+            });
+          } catch (error) {
+            if (current) throw error;
+            // A new bot is made all the same, asking (its file says so) and on the default model, like every bot meanwhile.
+            console.error(`[bots] ${slug} was made without its model:`, error);
+            Object.assign(next, { executorApproval: "ask", model: null });
+          }
         await persistMetadata(next);
         const updated =
           requestedMain === true ? await choose(slug) : await reconcile(patch.creator === true ? slug : undefined);
@@ -303,6 +397,7 @@ export function createMainBotRegistry({
         await fs.mkdir(trash, { recursive: true });
         if (current.creator) await persistMetadata({ ...current, creator: false });
         await fs.rename(directory(slug), path.join(trash, `${slug}-${Date.now()}`));
+        await forget(slug);
         return reconcile();
       }),
     /**
@@ -319,6 +414,7 @@ export function createMainBotRegistry({
         if (current.primary && bots.length > 1) throw failure("Choose another main Bot first.");
         if (current.creator) await persistMetadata({ ...current, creator: false });
         await undo(current);
+        await forget(slug);
         return reconcile();
       }),
   };

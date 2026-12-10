@@ -32,6 +32,7 @@ import {
   SECRET_FIELDS,
   fixtureReleases,
 } from "./fixture-scenarios.mts";
+import { appKeysDir } from "../server/app-keys.mts";
 import { T3Client } from "../server/t3rpc.mts";
 import { EXECUTOR_FIXTURE_IDS, EXECUTOR_FIXTURE_TOKEN } from "./fixture-executor.mts";
 
@@ -4728,6 +4729,49 @@ test(
         answer.messages.every((message) => message.threadId.startsWith("thread-bm-")),
         "each message names the thread that sent it",
       );
+    } finally {
+      await fixture.close();
+    }
+  },
+);
+
+test(
+  "the bots whose app approval came over as automatic are named once, until the owner chooses or keeps them (#197)",
+  { timeout: 60000 },
+  async () => {
+    const fixture = await createFixture();
+    try {
+      const keys = appKeysDir(path.join(fixture.root, "home"), path.join(fixture.root, "home", ".kinbot"));
+      const named = async () => (await fixture.request("/api/approval-notice")).body.bots;
+      assert.deepEqual(await named(), []);
+      // As an install from before: the old field in each bot's file, and nothing moved yet.
+      for (const slug of ["alpha", "beta"]) {
+        const file = path.join(fixture.root, "bots", slug, ".bot", "bot.json");
+        await writeFile(
+          file,
+          JSON.stringify({ ...JSON.parse(await readFile(file, "utf8")), executorApproval: "automatic" }),
+        );
+      }
+      await rm(path.join(keys, "bot-settings.json"));
+      await rm(path.join(fixture.root, "bots/.botapp/.bot-settings-moved"));
+      await fixture.restart();
+      assert.deepEqual((await named()).toSorted(), ["alpha", "beta"]);
+      assert.equal((await fixture.request("/api/bots/alpha")).body.executorApproval, "automatic");
+      // Something else saved isn't a choice; "ask" is, and leaves the list.
+      assert.equal((await fixture.request("/api/bots/alpha", "PUT", { label: "Mail" })).status, 200);
+      assert.deepEqual((await named()).toSorted(), ["alpha", "beta"]);
+      assert.equal((await fixture.request("/api/bots/alpha", "PUT", { executorApproval: "ask" })).status, 200);
+      assert.deepEqual(await named(), ["beta"]);
+      const elsewhere = await fetch(`${fixture.url}/api/approval-notice/keep`, {
+        method: "POST",
+        headers: { "content-type": "application/json", origin: "https://elsewhere.example" },
+        body: "{}",
+      });
+      assert.equal(elsewhere.status, 403);
+      assert.equal((await fixture.request("/api/approval-notice/keep", "POST", {})).status, 200);
+      await fixture.restart();
+      assert.deepEqual(await named(), [], "and never again");
+      assert.equal((await fixture.request("/api/bots/beta")).body.executorApproval, "automatic", "kept as it was");
     } finally {
       await fixture.close();
     }

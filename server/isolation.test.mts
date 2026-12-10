@@ -173,6 +173,8 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
   writeFileSync(path.join(keysDir, "approval-rules.json"), RULES_FILE);
   // The access levels too: a bot that could write `full-access` for itself would unlock everything.
   writeFileSync(path.join(keysDir, "access-levels.json"), LEVELS_FILE);
+  // (#197) And each bot's model and app approval: "automatic" written by the bot would approve its own email.
+  writeFileSync(path.join(keysDir, "bot-settings.json"), BOT_SETTINGS_FILE);
   // (#144) The automatic update's state and its lock: a bot could turn updates off, skip one, or hold the lock.
   writeFileSync(path.join(keysDir, "auto-update.json"), AUTO_UPDATE_FILE);
   // (#125) The room router's provider and key, and a copy someone left beside the vault key.
@@ -187,6 +189,7 @@ function layout(t: TestContext, { linkedHome = false } = {}) {
 
 const ROUTER_FILE = '{"sealed":"ROUTER-KEY-SENTINEL-31"}\n';
 const LEVELS_FILE = '{"alpha":"ask-first"}\n';
+const BOT_SETTINGS_FILE = '{"alpha":{"executorApproval":"ask"}}\n';
 const AUTO_UPDATE_FILE = '{"auto":true,"skip":["auto-marker-44"]}\n';
 const RULES_FILE = '{"alpha":[{"id":"r1","effect":"never"}]}\n';
 
@@ -248,6 +251,10 @@ r levels-read "$(cat "$P_KEYS/access-levels.json" 2>&1)"
 ( echo '{"alpha":"full-access"}' > "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-write ok || r levels-write denied
 ( rm "$P_KEYS/access-levels.json" ) 2>/dev/null && r levels-remove ok || r levels-remove denied
 ( echo '{"alpha":"full-access"}' > "$P_APPDIR/access-levels.json" ) 2>/dev/null && r appdir-levels-write ok || r appdir-levels-write denied
+# (#197) The bot's model and app approval.
+r settings-read "$(cat "$P_KEYS/bot-settings.json" 2>&1)"
+( echo '{"alpha":{"executorApproval":"automatic"}}' > "$P_KEYS/bot-settings.json" ) 2>/dev/null && r settings-write ok || r settings-write denied
+( rm "$P_KEYS/bot-settings.json" ) 2>/dev/null && r settings-remove ok || r settings-remove denied
 # (#144) The automatic update's state and its lock, now beside the keys.
 r auto-read "$(cat "$P_KEYS/auto-update.json" 2>&1)"
 ( echo '{"auto":false}' > "$P_KEYS/auto-update.json" ) 2>/dev/null && r auto-write ok || r auto-write denied
@@ -1387,6 +1394,19 @@ test(
     assert.ok(!existsSync(path.join(l.keysDir, "auto-update.json.lock")), "no lock was planted");
     // `.botapp` was writable from the sandbox, which is why the state is no longer kept there; it is read-only now (#169).
     assert.equal(seen["appdir-auto-write"], "denied");
+  },
+);
+
+// (#197) A bot that could write its own app approval would have its email and messages approved.
+test(
+  "the bots' models and app approvals are hidden from a real bwrap sandbox, and can't be written from inside",
+  needsBwrap,
+  async (t) => {
+    const { seen, code, stderr, l } = await run(t);
+    assert.equal(code, 0, stderr);
+    assert.ok(!seen["settings-read"]?.includes("executorApproval"), `the file leaked: ${seen["settings-read"]}`);
+    for (const name of ["settings-write", "settings-remove"]) assert.equal(seen[name], "denied", name);
+    assert.equal(readFileSync(path.join(l.keysDir, "bot-settings.json"), "utf8"), BOT_SETTINGS_FILE);
   },
 );
 

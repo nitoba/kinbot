@@ -63,6 +63,17 @@ export const PT_NEEDS: Record<keyof typeof EN_NEEDS, string> = {
   "needs.kindLabel.limit": "Limite",
   "needs.kindLabel.health": "Espaço",
   "needs.kindLabel.helper": "Novo bot",
+  "needs.kindLabel.approvals": "Apps",
+  "needs.automatic.title":
+    "{count, plural, one {# bot muda coisas nos seus apps sem perguntar} other {# bots mudam coisas nos seus apps sem perguntar}}",
+  "needs.automatic.why":
+    "Já era assim antes desta atualização, quando um bot podia ligar isso sozinho. De agora em diante, só você pode. É isso mesmo que você quer?",
+  "needs.automatic.ask": "Voltar a perguntar",
+  "needs.automatic.askFor": "Voltar a perguntar: {bot}",
+  "needs.automatic.asks": "{bot} pergunta antes de mudar coisas nos seus apps",
+  "needs.automatic.keep": "Manter",
+  "needs.automatic.hint": "Manter deixa como está. Mude quando quiser nos detalhes do bot.",
+  "needs.automatic.failed": "Não deu para salvar",
   "needs.signins.title": "{count, plural, one {# app pede login} other {# apps pedem login}}",
   "needs.signins.waiting": "{count, plural, one {# conversa esperando} other {# conversas esperando}}",
   "needs.signins.onMachine": "Em {machine}",

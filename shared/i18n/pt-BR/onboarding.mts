@@ -270,6 +270,8 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "newbot.looks": "Como ele fica",
   "newbot.name": "Nome",
   "newbot.nameHint": "Curto e simpático. É como você vai @mencioná-lo.",
+  "newbot.nameKinbot":
+    "Parece o nome do próprio Kinbot. Para ninguém confundir o bot com o app, ele aparece depois do nome da pasta, como em “bot atlas ({name})”.",
   "newbot.shape": "Forma",
   "newbot.shapeOf": "Forma {shape}",
   "newbot.fewer": "Menos formas",

@@ -33,14 +33,16 @@ jobs:
       # docs/self-hosting.md "Release notes"). Without a file the release keeps GitHub's generated notes, and a failure here
       # leaves them too: the app reads either.
       - name: Release notes from the What's new file
+        if: github.repository == 'nitoba/kinbot' # the notes it asks GitHub for are this repository's, not a fork's
         continue-on-error: true
+        timeout-minutes: 5 # release-windows waits for this job
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           file="shared/whats-new/${GITHUB_REF_NAME#v}.json"
           [ -f "$file" ] || { echo "No $file: keeping GitHub's generated notes"; exit 0; }
           git fetch --force --tags origin
-          previous="$(git tag --list 'v*' --sort=-v:refname | grep -v -x "$GITHUB_REF_NAME" | grep -v -- '-' | head -1)"
+          previous="$(git tag --list 'v*' | node scripts/release-notes.mts --previous-of "$GITHUB_REF_NAME")"
           [ -n "$previous" ] || { echo "No earlier tag: keeping GitHub's generated notes"; exit 0; }
           node scripts/release-notes.mts "$previous" "$GITHUB_REF_NAME" --whats-new "$file" --out notes.md
           gh release edit "$GITHUB_REF_NAME" --notes-file notes.md

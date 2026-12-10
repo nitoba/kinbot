@@ -575,6 +575,8 @@ export function createUpdateChecker({
           ]
         : [];
     });
+  /** Whether GitHub answered the last check (false before the first one too). */
+  check.reached = () => value.checkedAt !== null && value.error === null;
   return check;
 }
 

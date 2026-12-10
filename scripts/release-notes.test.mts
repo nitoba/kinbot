@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   buildReleaseNotes,
@@ -11,6 +13,7 @@ import {
   formatHeader,
   highlightsFromWhatsNew,
   main,
+  previousTag,
   readChanges,
   readHighlights,
 } from "./release-notes.mts";
@@ -245,9 +248,38 @@ test("a version of only fixes writes its fixes as plain bullets; markdown in a f
   })!;
   assert.deepEqual(
     highlightsFromWhatsNew(fixes).map((h) => h.text),
-    ["A long link no longer overflows."],
+    ["A long link no longer &#42;&#42;overflows&#42;&#42;."],
   );
   assert.equal(footerFromWhatsNew(fixes), null);
+});
+
+test("a file's words reach GitHub and the app as written: names keep their underscores and an @name notifies nobody", () => {
+  const file = parseWhatsNewFile({
+    important: true,
+    items: [
+      { title: { en: "Set KINBOT_WHATS_NEW_DIR" }, text: { en: "Thanks @nitoba, see [docs](x) for `code` & _more_." } },
+    ],
+  })!;
+  const highlights = highlightsFromWhatsNew(file);
+  assert.equal(
+    highlights[0].text,
+    "**Set KINBOT_WHATS_NEW_DIR.** Thanks @<!-- -->nitoba, see &#91;docs&#93;(x) for &#96;code&#96; &#38; &#95;more&#95;.",
+  );
+  const read = parseReleaseNotes(buildReleaseNotes({ version: "0.2.2", generated: GENERATED, highlights }));
+  assert.equal(read.highlights[0].label, "Set KINBOT_WHATS_NEW_DIR.");
+  assert.match(read.highlights[0].text, /^Thanks @nitoba, see \[docs\]\(x\) for code & more\.$/);
+});
+
+test("the tag a release compares with is the newest one before it, not the newest there is", () => {
+  const tags = ["v0.1.9", "v0.1.30", "v0.1.31", "v0.2.0", "v0.2.1", "v0.3.0-preview.1", "nightly", ""];
+  assert.equal(previousTag(tags, "v0.2.1"), "v0.2.0");
+  assert.equal(previousTag(tags, "v0.1.31"), "v0.1.30", "a fix to an old version");
+  assert.equal(previousTag(tags, "v0.3.0"), "v0.2.1", "previews are left out");
+  assert.equal(previousTag(["v0.2.0"], "v0.2.0"), null);
+  // As release.yml asks for it.
+  const script = fileURLToPath(new URL("./release-notes.mts", import.meta.url));
+  const asked = execFileSync(process.execPath, [script, "--previous-of", "v0.1.31"], { input: tags.join("\n") });
+  assert.equal(String(asked), "v0.1.30");
 });
 
 test("--whats-new takes the highlights from the file and refuses --highlights beside it or a file with nothing in it", async () => {

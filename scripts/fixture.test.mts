@@ -2632,6 +2632,18 @@ test(
   },
 );
 
+test("a settings.json that can't be read shows the notes instead of hiding them", { timeout: 30000 }, async () => {
+  const fixture = await createFixture({ scenario: "basic" });
+  try {
+    const file = path.join(fixture.root, "bots", ".botapp", "settings.json");
+    await writeFile(file, "{ broken");
+    assert.match((await fixture.request("/api/settings")).body.whatsNewSeen, /^\d+\.\d+\.\d+$/);
+    assert.equal(await readFile(file, "utf8"), "{ broken", "and the file is left alone");
+  } finally {
+    await fixture.close();
+  }
+});
+
 test(
   "a first start sets the What's new baseline and shows nothing: the running version is already seen",
   { timeout: 30000 },

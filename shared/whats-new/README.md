@@ -6,7 +6,9 @@ The gateway serves these files on demand (`GET /api/whats-new`), so they are not
 versions; older ones point to GitHub. A version with no file falls back to its GitHub release's body. Other files in this folder
 (this one) are ignored.
 
-The format and its reader are `shared/whats-new.mts`; anything the reader doesn't accept is dropped, never shown.
+The format and its reader are `shared/whats-new.mts`; anything the reader doesn't accept is dropped, never shown. So that a slip
+is noticed before the release, the gate (`server/whats-new.test.mts`, in `rest`) fails on a file that would lose anything, or that
+has a text without its `pt-BR`.
 
 ```json
 {
@@ -33,5 +35,6 @@ The format and its reader are `shared/whats-new.mts`; anything the reader doesn'
 - `icon`: one of `sparkles`, `languages`, `folder-lock`, `key-round`, `audio-lines`, `bot`, `shield-check`, `zap`, `bell`,
   `wand-sparkles`, `gift`, `mic`, `palette`, `smartphone`, `wrench`, `heart-pulse`, `globe`, `book-open`, `lightbulb`, `image`.
 - `try.go`: `home`, `work`, `needs`, `chats`, `map`, `routines` or `settings/<section>`. Anything else drops the link.
-- `image.url`: https, from github.com or githubusercontent.com (a release asset). It is shown 16:9.
+- `image.url`: an asset of one of Kinbot's releases (`https://github.com/nitoba/kinbot/releases/download/…`). It is shown 16:9.
+  The person's device asks GitHub for it.
 - `fixes`: up to 6 short lines, for a version that is only fixes. `moreFixes`: "And N more fixes and improvements".

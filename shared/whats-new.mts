@@ -6,7 +6,7 @@
 //
 // A file is untrusted text the way a release body is (it can come from a mirror or an older install), so reading it
 // keeps only what the dialog may show: plain strings with markup, control characters and direction overrides stripped,
-// icons from a closed list, deep links from a closed set of places in the app, and images only over https from GitHub.
+// icons from a closed list, deep links from a closed set of places in the app, and images only from Kinbot's own releases.
 //
 //   {
 //     "important": true,                      // opens the dialog by itself, once; false lights only the badge's dot
@@ -75,6 +75,7 @@ export const MAX_ITEMS = 7;
 export const MAX_FIXES = 6;
 const MAX_TITLE = 80;
 const MAX_TEXT = 280;
+const MAX_LABEL = 40;
 const MAX_URL = 600;
 const MAX_FILE_BYTES = 64 * 1024;
 
@@ -89,25 +90,29 @@ export function parseGo(value: unknown): Go | null {
   return section ? { kind: "settings", section: section[1] } : null;
 }
 
-/** Hosts a release's image may come from: GitHub's own, over https. */
-const IMAGE_HOSTS = [/^github\.com$/, /(^|\.)githubusercontent\.com$/];
+/** An image is an asset of one of Kinbot's own releases: any other address on GitHub is someone else's file. */
+const IMAGES = "https://github.com/nitoba/kinbot/releases/download/";
 export function safeImageUrl(value: unknown): string | null {
   if (typeof value !== "string" || value.length > MAX_URL) return null;
   try {
     const url = new URL(value);
-    if (url.protocol !== "https:" || url.username || url.password) return null;
-    return IMAGE_HOSTS.some((host) => host.test(url.hostname)) ? url.href : null;
+    return url.href.startsWith(IMAGES) ? url.href : null; // the parsed address: no "..", no user, no other host
   } catch {
     return null;
   }
 }
 
+// A tag is an HTML element's name between the brackets: "Faster when < 5 bots run" is words.
+const TAG =
+  /<\/?(?:a|abbr|b|big|blockquote|body|br|button|center|code|del|details|div|em|font|form|h[1-6]|head|hr|html|i|iframe|img|input|ins|kbd|li|link|mark|math|meta|object|ol|p|picture|pre|q|s|script|small|source|span|strike|strong|style|sub|summary|sup|svg|table|tbody|td|template|th|thead|tr|tt|u|ul|video)\b(?:\s[^<>]*)?\/?>/gi;
+
 /** Plain text: no tags, no control characters, no direction overrides, one line of words. */
 export function plainText(value: unknown, max: number): string {
   if (typeof value !== "string") return "";
   const flat = value
-    .replace(/<(script|style|template|iframe|object|svg|math)\b[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
-    .replace(/<[^>]*>?/g, "")
+    .replace(/<!--[\s\S]*?-->/g, "")
+    .replace(/<(script|style|template|iframe|object|svg|math)\b[^<>]*>[\s\S]*?(?:<\/\1\s*>|$)/gi, "")
+    .replace(TAG, "")
     // eslint-disable-next-line no-control-regex -- stripping control characters is the point
     .replace(/[\u0000-\u001f\u007f-\u009f‪-‮⁦-⁩​-‏]/g, " ")
     .replace(/\s+/g, " ")
@@ -137,7 +142,7 @@ function readItem(raw: unknown): WhatsNewItem | null {
   const out: WhatsNewItem = { icon, title, text };
   const tryIt = item.try as Record<string, unknown> | undefined;
   if (tryIt && typeof tryIt === "object" && parseGo(tryIt.go)) {
-    const label = localized(tryIt.label, 40);
+    const label = localized(tryIt.label, MAX_LABEL);
     out.try = { go: tryIt.go as string, ...(label ? { label } : null) };
   }
   const image = item.image as Record<string, unknown> | undefined;
@@ -149,7 +154,8 @@ function readItem(raw: unknown): WhatsNewItem | null {
   return out;
 }
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const isDate = (value: unknown): value is string =>
+  typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value));
 
 /** A file's content as the dialog may show it, or null when it holds nothing to show (or isn't a file at all). */
 export function parseWhatsNewFile(raw: unknown): WhatsNewFile | null {
@@ -165,11 +171,10 @@ export function parseWhatsNewFile(raw: unknown): WhatsNewFile | null {
     .filter((fix): fix is Localized => fix !== null);
   if (!items.length && !fixes.length) return null;
   const more = Number(file.moreFixes);
-  const date = typeof file.date === "string" && DATE.test(file.date) && !Number.isNaN(Date.parse(file.date));
   return {
     // A version that is only fixes is never important, whatever the file says.
     important: file.important === true && items.length > 0,
-    date: date ? (file.date as string) : null,
+    date: isDate(file.date) ? file.date : null,
     items,
     fixes,
     moreFixes: Number.isInteger(more) && more > 0 ? Math.min(more, 9999) : 0,
@@ -184,6 +189,72 @@ export function readWhatsNewText(text: string): WhatsNewFile | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * What is wrong with a file a person wrote, one line each; empty when the dialog shows all of it. The reader above is
+ * lenient on purpose (it drops what it can't show), so this is where a slip is noticed: the gate and the release run it.
+ */
+export function whatsNewProblems(text: string): string[] {
+  if (text.length > MAX_FILE_BYTES) return [`bigger than ${MAX_FILE_BYTES / 1024} KB`];
+  let raw: Record<string, unknown>;
+  try {
+    raw = JSON.parse(text);
+  } catch (error) {
+    return [`not JSON: ${error instanceof Error ? error.message : error}`];
+  }
+  if (!parseWhatsNewFile(raw)) return ["nothing to show: no item has a title and a text, and there are no fixes"];
+  const problems: string[] = [];
+  const known = (where: string, value: object, keys: string[]) => {
+    for (const key of Object.keys(value)) if (!keys.includes(key)) problems.push(`${where}: unknown field "${key}"`);
+  };
+  const words = (where: string, value: unknown, max: number) => {
+    const both = (value && typeof value === "object" ? value : {}) as Record<string, unknown>;
+    known(where, both, ["en", "pt-BR"]);
+    for (const locale of ["en", "pt-BR"]) {
+      const own = both[locale];
+      if (typeof own !== "string" || !own.trim()) problems.push(`${where}: no ${locale}`);
+      else if (plainText(own, max) !== own.trim())
+        problems.push(`${where}.${locale}: shown differently (markup, line breaks, or over ${max} characters)`);
+    }
+  };
+  const list = (where: string, value: unknown, max: number): unknown[] => {
+    if (value === undefined) return [];
+    if (!Array.isArray(value)) problems.push(`${where}: not a list`);
+    else if (value.length > max) problems.push(`${where}: ${value.length}, and ${max} are shown`);
+    return Array.isArray(value) ? value : [];
+  };
+  known("file", raw, ["important", "date", "items", "fixes", "moreFixes"]);
+  if (typeof raw.important !== "boolean") problems.push("important: must be true or false");
+  if (raw.date !== undefined && !isDate(raw.date)) problems.push("date: must be a day, YYYY-MM-DD");
+  if (raw.moreFixes !== undefined && !(Number.isInteger(raw.moreFixes) && Number(raw.moreFixes) >= 0))
+    problems.push("moreFixes: must be a count");
+  const items = list("items", raw.items, MAX_ITEMS);
+  if (raw.important === true && !items.length)
+    problems.push("important: a version of only fixes never opens by itself");
+  items.forEach((value, index) => {
+    const where = `items[${index}]`;
+    if (!value || typeof value !== "object") return void problems.push(`${where}: not an item`);
+    const item = value as Record<string, unknown>;
+    known(where, item, ["icon", "title", "text", "try", "image"]);
+    if (!WHATS_NEW_ICONS.some((name) => name === item.icon)) problems.push(`${where}.icon: not one of the list`);
+    words(`${where}.title`, item.title, MAX_TITLE);
+    words(`${where}.text`, item.text, MAX_TEXT);
+    if (item.try !== undefined) {
+      const link = (item.try ?? {}) as Record<string, unknown>;
+      known(`${where}.try`, link, ["go", "label"]);
+      if (!parseGo(link.go)) problems.push(`${where}.try.go: not a place in the app`);
+      if (link.label !== undefined) words(`${where}.try.label`, link.label, MAX_LABEL);
+    }
+    if (item.image !== undefined) {
+      const image = (item.image ?? {}) as Record<string, unknown>;
+      known(`${where}.image`, image, ["url", "alt"]);
+      if (!safeImageUrl(image.url)) problems.push(`${where}.image.url: not an asset of a Kinbot release`);
+      if (image.alt !== undefined) words(`${where}.image.alt`, image.alt, MAX_TEXT);
+    }
+  });
+  list("fixes", raw.fixes, MAX_FIXES).forEach((fix, index) => words(`fixes[${index}]`, fix, MAX_TEXT));
+  return problems;
 }
 
 /** The string in the person's language; English when there is no translation (`fallback` says so). */
@@ -225,6 +296,8 @@ export interface WhatsNewEntry {
   file: WhatsNewFile | null;
   /** The GitHub release's body when there is no file: the app parses it as it always has. Null when there is none either. */
   notes: string | null;
+  /** No file, and GitHub couldn't be asked: there may be notes, so the app says it couldn't load them, not that there are none. */
+  unreached?: true;
 }
 export interface WhatsNewAnswer {
   /** The version the gateway runs. */

@@ -63,12 +63,15 @@ export function createWhatsNew({
   dir = whatsNewDir(),
   version,
   releases = () => [],
+  reached = () => true,
 }: {
   dir?: string;
   /** The version this gateway runs. */
   version: string;
   /** GitHub's releases as the update checker last saw them; empty when it hasn't (or can't). */
   releases?: () => ListedRelease[];
+  /** False while GitHub hasn't answered the last check: a version missing from `releases` may still have notes there. */
+  reached?: () => boolean;
 }) {
   const preview = version.includes("-");
   return {
@@ -98,6 +101,7 @@ export function createWhatsNew({
           url: release?.url ?? null,
           file,
           notes: file ? null : release?.notes || null,
+          ...(!file && !release && !reached() ? { unreached: true as const } : null),
         });
       }
       return { current: version, versions, more: sorted.length > kept.length };
@@ -109,13 +113,34 @@ export function createWhatsNew({
 
 type Saved = { whatsNewSeen?: unknown; [key: string]: unknown };
 
+/** The last version without What's new: an install that comes from it (or from before) has read nothing since. */
+const LAST_WITHOUT = "0.2.1";
+
 /**
- * A first install (no `whatsNewSeen` yet) takes the running version as the baseline and shows nothing: the notes are for
- * what changes from here. Returns the settings to write, or null when there is nothing to do.
+ * Where an existing install with no saved "seen" version starts: every note since What's new exists is news to it. Also what an
+ * unreadable settings.json counts as: showing notes again costs a click, and staying silent hides them for good.
  */
-export function settleWhatsNewSeen<T extends Saved>(saved: T | null | undefined, version: string): (T & Saved) | null {
-  if (typeof saved?.whatsNewSeen === "string" && isVersion(saved.whatsNewSeen)) return null;
-  return { ...(saved ?? ({} as T)), whatsNewSeen: version };
+export const existingInstallSeen = (version: string) =>
+  compareVersions(LAST_WITHOUT, version) < 0 ? LAST_WITHOUT : version;
+
+/**
+ * True when Kinbot has started here before: its first start writes `paletteVersion` (palette.mts), in every release of it
+ * (0.2.0 on). Ask with the settings as they were read, before that start settles anything.
+ */
+export const startedBefore = (saved: { paletteVersion?: unknown } | null | undefined) =>
+  saved?.paletteVersion !== undefined;
+
+/**
+ * The first start with What's new sets the baseline. A fresh install takes the running version and shows nothing; one that was
+ * already here (an update, whichever way it came) starts from the last version without it. Returns the settings to write, or
+ * null when there is nothing to do.
+ */
+export function settleWhatsNewSeen<T extends Saved>(
+  saved: T | null | undefined,
+  { version, existing }: { version: string; existing: boolean },
+): (T & Saved) | null {
+  if (isVersion(saved?.whatsNewSeen)) return null;
+  return { ...(saved ?? ({} as T)), whatsNewSeen: existing ? existingInstallSeen(version) : version };
 }
 
 /**

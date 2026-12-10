@@ -327,6 +327,7 @@ async function seed(root: string, scenario = "basic") {
         theme: "dark",
         palette: "kinbot",
         paletteVersion: 1,
+        whatsNewSeen: packageVersion,
         timezone: "UTC",
         defaultModel: MODEL,
         sections: LANDING_SECTIONS,
@@ -340,7 +341,7 @@ async function seed(root: string, scenario = "basic") {
               ? "dark"
               : "light",
         ...(scenario === "share-photos" || scenario === "whats-new"
-          ? { palette: "kinbot", paletteVersion: 1 }
+          ? { palette: "kinbot", paletteVersion: 1, whatsNewSeen: packageVersion }
           : {}) /* (#73) The boards are dark */,
         ...(scenario === "whats-new" ? { whatsNewSeen: whatsNewVersions(packageVersion).seen } : {}), // (#200) Updated over several versions: the baseline is older than the one running
         timezone: "UTC",

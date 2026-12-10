@@ -27,7 +27,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { readWhatsNewText, type WhatsNewFile } from "../shared/whats-new.mts";
+import { compareVersions, isVersion, readWhatsNewText, type WhatsNewFile } from "../shared/whats-new.mts";
 
 export const DEFAULT_REPO = "nitoba/kinbot";
 export const MAX_HIGHLIGHTS = 7;
@@ -124,15 +124,24 @@ export function readHighlights(text: string): Highlight[] {
   return highlights;
 }
 
+/**
+ * Plain words as Markdown that shows them as they are: the characters Markdown reads become entities, an `_` inside a word is left
+ * (GitHub and the app's reader leave it too), and an `@name` is split by an empty comment, so it notifies nobody.
+ */
+export const escapeMarkdown = (text: string) =>
+  text
+    .replace(/[&<>*`~[\]\\|]|^[#+-]|(?<![\p{L}\p{N}])_|_(?![\p{L}\p{N}])/gu, (char) => `&#${char.charCodeAt(0)};`)
+    .replace(/@(?=\w)/g, "@<!-- -->");
+
 /** A What's new file as highlights: its items (or, for a version of only fixes, its fixes) in English, as the body prints them. */
 export function highlightsFromWhatsNew(file: WhatsNewFile): Highlight[] {
-  const bare = (text: string) => text.replace(/[*_`]/g, "").trim();
+  const bare = (text: string) => escapeMarkdown(text.trim());
   if (!file.items.length)
     return file.fixes
       .slice(0, MAX_HIGHLIGHTS)
       .map((fix) => ({ label: "", detail: bare(fix.en), text: bare(fix.en), prs: [] }));
   return file.items.slice(0, MAX_HIGHLIGHTS).map((item) => {
-    const label = bare(item.title.en).replace(/\.$/, ""),
+    const label = bare(item.title.en.trim().replace(/\.$/, "")),
       detail = bare(item.text.en);
     return { label, detail, text: `**${label}.** ${detail}`, prs: [] };
   });
@@ -256,6 +265,20 @@ export function pullRequestAuthors({
   return authors;
 }
 
+/**
+ * The release before `tag`: the newest of `tags` that is older than it. A fix to an old version (v0.1.31 after v0.2.0) compares
+ * with v0.1.30, not with the newest tag. Previews are left out, as GitHub's own notes do.
+ */
+export function previousTag(tags: string[], tag: string): string | null {
+  const version = (name: string) => name.replace(/^v/, "");
+  return (
+    tags
+      .filter((name) => /^v/.test(name) && isVersion(version(name)) && !name.includes("-"))
+      .filter((name) => compareVersions(version(name), version(tag)) < 0)
+      .toSorted((a, b) => compareVersions(version(b), version(a)))[0] ?? null
+  );
+}
+
 function usage(message?: string): never {
   if (message) console.error(message);
   console.error(
@@ -265,6 +288,12 @@ function usage(message?: string): never {
 }
 
 export function main(argv: string[], run: Gh = gh): string {
+  // `git tag --list | node scripts/release-notes.mts --previous-of v0.2.2` prints the tag to compare with, or nothing.
+  if (argv[0] === "--previous-of" && argv.length === 2) {
+    const previous = previousTag(readFileSync(0, "utf8").split(/\r?\n/), argv[1]) ?? "";
+    process.stdout.write(previous);
+    return previous;
+  }
   const positional: string[] = [];
   const flags: Record<string, string> = {};
   for (let i = 0; i < argv.length; i++) {
@@ -277,7 +306,7 @@ export function main(argv: string[], run: Gh = gh): string {
     } else positional.push(arg);
   }
   if (positional.length !== 2) usage();
-  const [previousTag, tag] = positional;
+  const [previous, tag] = positional;
   const repo = flags.repo ?? DEFAULT_REPO;
   if (flags.highlights && flags["whats-new"]) usage("Use --highlights or --whats-new, not both.");
   let highlights: Highlight[] = [],
@@ -289,7 +318,7 @@ export function main(argv: string[], run: Gh = gh): string {
     highlights = highlightsFromWhatsNew(file);
     footer = footerFromWhatsNew(file);
   }
-  const generated = generatedNotes({ repo, tag, previousTag, target: flags.target, run });
+  const generated = generatedNotes({ repo, tag, previousTag: previous, target: flags.target, run });
   const changes = readChanges(generated);
   const authors = pullRequestAuthors({ repo, numbers: changes.flatMap((c) => c.number ?? []), run });
   const body = buildReleaseNotes({ version: tag, generated, highlights, authors, footer });

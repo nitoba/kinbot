@@ -303,7 +303,14 @@ import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a 
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
 import { createDismissedRoutes, createDismissedStore } from "./needs-dismissed.mts"; // Failures dismissed from Needs you
-import { createWhatsNew, createWhatsNewRoutes, settleWhatsNewSeen, whatsNewSeenPatch } from "./whats-new.mts"; // What's new after an update (#200)
+import {
+  createWhatsNew,
+  createWhatsNewRoutes,
+  existingInstallSeen,
+  settleWhatsNewSeen,
+  startedBefore,
+  whatsNewSeenPatch,
+} from "./whats-new.mts"; // What's new after an update (#200)
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -1524,7 +1531,7 @@ const DEFAULT_SETTINGS = {
   desktop: null,
   // The web app's one-time "Star Kinbot on GitHub" reminder, once starred or closed.
   starReminderDismissed: false,
-  // The newest version whose "What's new" the owner has read, for every device; a first start takes the running version (whats-new.mts).
+  // The newest version whose "What's new" the owner has read, for every device; the first start sets the baseline (whats-new.mts).
   whatsNewSeen: null as string | null,
 };
 const settingsPath = path.join(appDir, "settings.json");
@@ -1557,8 +1564,10 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   // The palette moves from AMOLED to Kinbot's once (palette.mts)
   const moved = readable ? settlePalette(settled ?? saved) : null;
   if (moved) await writeJson(settingsPath, moved);
-  // A first install sets the "What's new" baseline and shows nothing (#200)
-  const baseline = readable ? settleWhatsNewSeen(moved ?? settled ?? saved, version) : null;
+  // The "What's new" baseline: a fresh install shows nothing, an update shows what came since (#200)
+  const baseline = readable
+    ? settleWhatsNewSeen(moved ?? settled ?? saved, { version, existing: startedBefore(saved) })
+    : null;
   if (baseline) await writeJson(settingsPath, baseline);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
@@ -1574,7 +1583,8 @@ async function settingsOrDefaults(): Promise<Awaited<ReturnType<typeof getSettin
   try {
     return await getSettings();
   } catch {
-    return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined) };
+    // The notes show rather than stay hidden: what was read is in the file that can't be read (#200)
+    return { ...DEFAULT_SETTINGS, beta: betaSettings(undefined), whatsNewSeen: existingInstallSeen(version) };
   }
 }
 /** Keep the "chats can give permissions" block in each provider's global instructions in step with the switch (only when explicitly opted in via KINBOT_ALLOW_GLOBAL_CONFIG=1). */
@@ -3382,7 +3392,7 @@ const needsDismissedRoutes = createDismissedRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 const whatsNewRoutes = createWhatsNewRoutes({
-  whatsNew: createWhatsNew({ version, releases: checkUpdates.releases }),
+  whatsNew: createWhatsNew({ version, releases: checkUpdates.releases, reached: checkUpdates.reached }),
   send,
 });
 const onboardingRoutes = createOnboardingRoutes({

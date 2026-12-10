@@ -1,7 +1,7 @@
 // What's new (issue #200): the file format and its reader (shared/whats-new.mts), the gateway's answer for the versions since
 // the one seen (server/whats-new.mts), and the "seen" version's rules.
 import assert from "node:assert/strict";
-import { mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
@@ -15,8 +15,19 @@ import {
   readWhatsNewText,
   safeImageUrl,
   WHATS_NEW_KEEP,
+  whatsNewProblems,
 } from "../shared/whats-new.mts";
-import { createWhatsNew, createWhatsNewRoutes, settleWhatsNewSeen, whatsNewSeenPatch } from "./whats-new.mts";
+import { settlePalette } from "./palette.mts";
+import { createUpdateChecker } from "./release.mts";
+import {
+  createWhatsNew,
+  createWhatsNewRoutes,
+  existingInstallSeen,
+  settleWhatsNewSeen,
+  startedBefore,
+  whatsNewDir,
+  whatsNewSeenPatch,
+} from "./whats-new.mts";
 
 const item = (title: string, extra: Record<string, unknown> = {}) => ({
   icon: "languages",
@@ -38,8 +49,14 @@ test("a file keeps plain text only: tags, control characters and direction overr
   );
   assert.equal(parsed?.items[0].title.en, "Safe title");
   assert.equal(parsed?.items[0].text.en, "Line one two");
-  assert.equal(plainText("a<b", 10), "a");
+  assert.equal(plainText("a<b", 10), "a<b");
   assert.equal(plainText("x".repeat(30), 10).length, 10);
+});
+
+test("words with a < are words, and only real tags go", () => {
+  for (const words of ["Faster when < 5 bots run", "Faster when <5 bots run > 3 hours", "Use Map<string> here"])
+    assert.equal(plainText(words, 80), words);
+  assert.equal(plainText('<b class="x">Bold</b> and <br/>a<!-- hidden -->b', 80), "Bold and ab");
 });
 
 test("an icon outside the list becomes sparkles; a file with nothing to show is null", () => {
@@ -83,14 +100,14 @@ test("a deep link is one of a closed set of places in the app", () => {
   assert.equal(dropped?.items[0].try, undefined);
 });
 
-test("an image is https from GitHub, never anything else", () => {
+test("an image is an asset of one of Kinbot's releases, never anything else", () => {
   const ok = "https://github.com/nitoba/kinbot/releases/download/v0.2.2/shot.png";
   assert.equal(safeImageUrl(ok), ok);
-  assert.equal(
-    safeImageUrl("https://objects.githubusercontent.com/x/shot.png"),
-    "https://objects.githubusercontent.com/x/shot.png",
-  );
   for (const bad of [
+    "https://objects.githubusercontent.com/x/shot.png",
+    "https://github.com/someone/else/releases/download/v1/shot.png",
+    "https://github.com/nitoba/kinbot/releases/download/../../../../someone/else/raw/a.png",
+    "https://github.com/nitoba/kinbot/releases/download/%2e%2e/%2e%2e/a.png",
     "http://github.com/a.png",
     "https://evil.test/a.png",
     "https://github.com.evil.test/a.png",
@@ -245,11 +262,94 @@ test("a missing folder answers with the running version alone", async () => {
   assert.equal((await whatsNew.answer("0.1.0")).versions.length, 1);
 });
 
-test("a first install takes the running version as the baseline", () => {
-  assert.deepEqual(settleWhatsNewSeen(undefined, "0.2.2"), { whatsNewSeen: "0.2.2" });
-  assert.deepEqual(settleWhatsNewSeen({ userName: "A" }, "0.2.2"), { userName: "A", whatsNewSeen: "0.2.2" });
-  assert.deepEqual(settleWhatsNewSeen({ whatsNewSeen: "junk" }, "0.2.2"), { whatsNewSeen: "0.2.2" });
-  assert.equal(settleWhatsNewSeen({ whatsNewSeen: "0.2.0" }, "0.2.2"), null);
+/** What the gateway does as it starts: what it read says whether it was here before, then the palette settles, then this. */
+const start = (saved: Record<string, unknown> | undefined, version: string) => {
+  const palette = settlePalette(saved);
+  return settleWhatsNewSeen(palette ?? saved, { version, existing: startedBefore(saved) });
+};
+
+test("a fresh install takes the running version as the baseline and shows nothing", () => {
+  assert.equal(start(undefined, "0.2.2")?.whatsNewSeen, "0.2.2");
+  assert.equal(start({ userName: "A" }, "0.2.2")?.userName, "A", "what was saved stays");
+  const again = start(undefined, "0.2.2")!;
+  assert.equal(start(again, "0.2.3"), null, "it is set once: the next update shows what came since");
+});
+
+test("an install that was here before What's new starts from 0.2.1, so the first version with it shows its notes", () => {
+  const fromV021 = { ...settlePalette(undefined)!, userName: "Sam" };
+  assert.equal(start(fromV021, "0.2.2")?.whatsNewSeen, "0.2.1");
+  assert.equal(start(fromV021, "0.3.0")?.whatsNewSeen, "0.2.1", "however many versions it skipped");
+  assert.equal(start({ ...fromV021, whatsNewSeen: "junk" }, "0.2.2")?.whatsNewSeen, "0.2.1");
+  // The update was undone (0.2.2 set the baseline, 0.2.1 runs again) and tried again: everything since is still news.
+  const undone = start(fromV021, "0.2.2")!;
+  assert.equal(start(undone, "0.2.1"), null);
+  assert.equal(start(undone, "0.2.3"), null);
+  assert.equal(undone.whatsNewSeen, "0.2.1");
+  // A Kinbot older than the first version with notes has none of them to show.
+  assert.equal(existingInstallSeen("0.2.0"), "0.2.0");
+});
+
+test("a version GitHub couldn't be asked about says so; one it has nothing on does not", async () => {
+  await withDir(async (dir) => {
+    const at = (reached: boolean, releases = [] as ReturnType<typeof release>[]) =>
+      createWhatsNew({ dir, version: "0.2.3", reached: () => reached, releases: () => releases }).answer(null);
+    assert.equal((await at(false)).versions[0].unreached, true);
+    assert.equal((await at(true)).versions[0].unreached, undefined);
+    assert.equal(
+      (await at(false, [release("0.2.3", "notes")])).versions[0].unreached,
+      undefined,
+      "a kept answer is one",
+    );
+    await put(dir, "0.2.3", file());
+    assert.equal((await at(false)).versions[0].unreached, undefined, "its file is here");
+  });
+  let ok = false;
+  const check = createUpdateChecker({
+    env: {},
+    version: "0.2.3",
+    ttlMs: 0,
+    fetchImpl: async () => (ok ? { ok: true, status: 200, json: async () => [] } : { ok: false, status: 503 }),
+  });
+  assert.equal(check.reached(), false, "not asked yet");
+  await check({ force: true });
+  assert.equal(check.reached(), false);
+  ok = true;
+  await check({ force: true });
+  assert.equal(check.reached(), true);
+});
+
+// ---------- the files people write ----------
+
+test("every file in shared/whats-new is shown whole: named for a version, nothing dropped, each text in both languages", async () => {
+  const dir = whatsNewDir({});
+  for (const name of await readdir(dir)) {
+    if (name === "README.md") continue;
+    assert.match(name, /^\d+\.\d+\.\d+\.json$/, `${name}: not a version's file`);
+    assert.deepEqual(whatsNewProblems(await readFile(path.join(dir, name), "utf8")), [], name);
+  }
+});
+
+test("the slips that check catches", () => {
+  const problems = (body: unknown) => whatsNewProblems(typeof body === "string" ? body : JSON.stringify(body));
+  const image = { url: "https://github.com/nitoba/kinbot/releases/download/v0.2.2/a.png" };
+  assert.deepEqual(problems(file({ items: [item("A", { try: { go: "home" }, image })], moreFixes: 3 })), []);
+  for (const [body, expected] of [
+    ['{"important": true,}', /not JSON/],
+    [{ important: true, items: [] }, /nothing to show/],
+    [file({ items: [item("A"), { icon: "bot", title: { en: "B" } }] }), /items\[1\]\.text: no en/],
+    [file({ items: [{ ...item("A"), text: { en: "Only English" } }] }), /items\[0\]\.text: no pt-BR/],
+    [file({ items: Array.from({ length: 8 }, (_, i) => item(`T${i}`)) }), /items: 8, and 7 are shown/],
+    [file({ items: [item("A", { icon: "rocket" })] }), /icon: not one of the list/],
+    [file({ items: [item("A", { try: { go: "nowhere" } })] }), /try\.go: not a place/],
+    [file({ items: [item("A", { image: { url: "https://github.com/a/b.png" } })] }), /image\.url: not an asset/],
+    [file({ items: [item("x".repeat(81))] }), /title\.en: shown differently/],
+    [file({ items: [item("<b>A</b>")] }), /title\.en: shown differently/],
+    [file({ important: "yes" }), /important: must be/],
+    [file({ date: "9/12/2026" }), /date: must be/],
+    [file({ moreFixs: 2 }), /unknown field "moreFixs"/],
+    [{ important: true, items: [], fixes: [{ en: "a", "pt-BR": "b" }] }, /never opens by itself/],
+  ] as const)
+    assert.match(problems(body).join("\n"), expected);
 });
 
 test("seen is a version no newer than the one running and never goes back", () => {

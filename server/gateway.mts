@@ -303,6 +303,7 @@ import { createEvidenceRoutes } from "./evidence.mts"; // "What I did" checks a 
 import { createAddressSource } from "./address-source.mts"; // https://kinbot.localhost (issue #88)
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
 import { createDismissedRoutes, createDismissedStore } from "./needs-dismissed.mts"; // Failures dismissed from Needs you
+import { createWhatsNew, createWhatsNewRoutes, settleWhatsNewSeen, whatsNewSeenPatch } from "./whats-new.mts"; // What's new after an update (#200)
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -1523,6 +1524,8 @@ const DEFAULT_SETTINGS = {
   desktop: null,
   // The web app's one-time "Star Kinbot on GitHub" reminder, once starred or closed.
   starReminderDismissed: false,
+  // The newest version whose "What's new" the owner has read, for every device; a first start takes the running version (whats-new.mts).
+  whatsNewSeen: null as string | null,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -1554,6 +1557,9 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   // The palette moves from AMOLED to Kinbot's once (palette.mts)
   const moved = readable ? settlePalette(settled ?? saved) : null;
   if (moved) await writeJson(settingsPath, moved);
+  // A first install sets the "What's new" baseline and shows nothing (#200)
+  const baseline = readable ? settleWhatsNewSeen(moved ?? settled ?? saved, version) : null;
+  if (baseline) await writeJson(settingsPath, baseline);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {
@@ -3375,6 +3381,10 @@ const needsDismissedRoutes = createDismissedRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
+const whatsNewRoutes = createWhatsNewRoutes({
+  whatsNew: createWhatsNew({ version, releases: checkUpdates.releases }),
+  send,
+});
 const onboardingRoutes = createOnboardingRoutes({
   store: onboarding,
   send,
@@ -4671,6 +4681,11 @@ const server = http.createServer(async (req, res) => {
           return send(res, 400, { error: `helperBots must be one of ${HELPER_BOTS_MODES.join(", ")}` });
         if ("starReminderDismissed" in patch && typeof patch.starReminderDismissed !== "boolean")
           return send(res, 400, { error: "starReminderDismissed must be true or false" });
+        if ("whatsNewSeen" in patch) {
+          const seen = whatsNewSeenPatch(patch.whatsNewSeen, { saved: current.whatsNewSeen, running: version });
+          if ("error" in seen) return send(res, 400, { error: seen.error });
+          next.whatsNewSeen = seen.value;
+        }
         if ("language" in patch && !isLanguage(patch.language))
           return send(res, 400, { error: "language must be auto, en or pt-BR" });
         if ("detectedLanguage" in patch && patch.detectedLanguage !== "" && !isLocale(patch.detectedLanguage))
@@ -4809,6 +4824,7 @@ const server = http.createServer(async (req, res) => {
     if (await memoryReview.handle(req, res, url)) return; // (#66) /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return;
     if (await needsDismissedRoutes.handle(req, res, url)) return;
+    if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;

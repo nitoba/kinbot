@@ -543,7 +543,7 @@ export function createUpdateChecker({
     }
     return value;
   };
-  return async function check({ force = false }: { force?: boolean } = {}): Promise<UpdateStatus> {
+  async function check({ force = false }: { force?: boolean } = {}): Promise<UpdateStatus> {
     if (!force && now() < nextAt) return value;
     if (inflight && (inflightForced || !force)) return inflight;
     // A forced check doesn't take a conditional check's (possibly 304) answer: it runs after it.
@@ -558,7 +558,24 @@ export function createUpdateChecker({
     inflight = run;
     inflightForced = force;
     return run;
-  };
+  }
+  /** The releases the last good check listed, for What's new (server/whats-new.mts): their notes, whether or not they are installable. */
+  check.releases = () =>
+    cachedReleases.flatMap((r) => {
+      const v = r.tag_name.replace(/^v/, "");
+      return SEMVER.test(v)
+        ? [
+            {
+              version: v,
+              url: releaseUrl(r),
+              notes: (r.body ?? "").slice(0, MAX_NOTES),
+              publishedAt: r.published_at ?? null,
+              prerelease: Boolean(r.prerelease),
+            },
+          ]
+        : [];
+    });
+  return check;
 }
 
 /**

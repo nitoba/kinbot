@@ -575,3 +575,38 @@ test("(#125) a room made on the router keeps its \"good at\" lines: the person's
   assert.equal((plain.res.body as any).room.routing, undefined, "a room that never used the router gets no lines");
   await done();
 });
+
+test("(#204) a room message can name the card it answers; a malformed reference is refused before the engine sees it", async () => {
+  const { routes, done } = await setup();
+  const created = await call(
+    routes,
+    request({ method: "POST", body: { name: "Cards", members: ["alpha", "beta"] } }),
+    "/api/rooms",
+  );
+  const id = (created.res.body as any).room.id;
+  sentToEngine.length = 0;
+  const answersCard = { threadId: "thread-alpha", itemId: "item-1" };
+  const sent = await call(
+    routes,
+    request({ method: "POST", body: { text: "Vou com o B", answersCard } }),
+    `/api/rooms/${id}/messages`,
+  );
+  assert.equal(sent.res.status, 202);
+  assert.deepEqual(sentToEngine.at(-1)?.answersCard, answersCard);
+  for (const bad of [
+    { threadId: "t" },
+    "card",
+    { threadId: 1, itemId: "x" },
+    { threadId: "t", itemId: "x".repeat(300) },
+  ]) {
+    sentToEngine.length = 0;
+    const refused = await call(
+      routes,
+      request({ method: "POST", body: { text: "x", answersCard: bad } }),
+      `/api/rooms/${id}/messages`,
+    );
+    assert.equal(refused.res.status, 400, JSON.stringify(bad));
+    assert.equal(sentToEngine.length, 0);
+  }
+  await done();
+});

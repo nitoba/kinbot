@@ -1048,6 +1048,7 @@ async function dispatchMessage(
   messageId: string,
   fresh: boolean,
   replay = false,
+  queue = false,
 ) {
   await ensureAccessBeforeSend(threadId, { replay }); // a thread whose mode drifted from its bot's level is repaired first (a replay always asks); if it can't be, nothing is sent
   const effort = get().threads[threadId]?.modelSelection?.options?.find((o) => o.id === "effort")?.value;
@@ -1062,13 +1063,28 @@ async function dispatchMessage(
       attachments: attachments.map(({ previewUrl: _p, environmentId: _environment, ...a }) => a),
       createdBy: "user",
       creationSource: "web",
-      ...(summarizing(threadId)
+      ...(queue || summarizing(threadId)
         ? { deliveryIntent: "auto", explicitQueue: true, dispatchMode: { type: "queue_after_active" } }
         : { deliveryIntent: "steer", dispatchMode: { type: "start_immediately" } }), // T3 refuses to steer a compaction, so a message sent while it runs waits its turn (#65)
       ...(fresh ? { freshContext: true } : {}),
     },
     { timeoutMs: 30_000 },
   );
+}
+
+/**
+ * (#204) The answer to a card a bot drew: an ordinary message (same access level, same machine) under the id the card gives
+ * it, waiting in the queue when the bot is busy. Offline it fails instead of going to the outbox: the card says it wasn't sent.
+ */
+export async function sendCardAnswer(threadId: string, text: string, messageId: string) {
+  const state = get();
+  if ((typeof navigator !== "undefined" && navigator.onLine === false) || state.offline) throw new Error("offline");
+  const shell = state.threads[threadId];
+  const busy =
+    !!shell?.activeRunId ||
+    ["preparing", "starting", "running", "waiting"].includes(shell?.activityRunStatus ?? shell?.status ?? "") ||
+    Object.values(state.threadData[threadId]?.runs ?? {}).some((run) => isActiveRun(run));
+  await dispatchMessage(threadId, text, [], messageId, false, false, busy);
 }
 
 /** T3 is writing this chat's summary (its `/compact` turn is still running). */

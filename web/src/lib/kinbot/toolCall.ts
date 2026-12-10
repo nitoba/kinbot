@@ -315,6 +315,9 @@ function hostOf(value: string): string {
 }
 
 function toolWords(name: string, server: string): CallWords {
+  // (#204) A card the bot draws is its own line, not "Used ui_show on Bot".
+  if (name === "ui_show")
+    return { done: t("ui.drew"), live: t("ui.drawing"), wants: t("ui.drawing"), stopped: t("ui.drew") };
   const on = server ? ` on ${server}` : "";
   return {
     done: `Used ${name}${on}`,

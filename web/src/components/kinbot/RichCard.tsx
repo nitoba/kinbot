@@ -7,6 +7,7 @@ import {
   type ElementType,
   type HTMLAttributes,
   type ReactNode,
+  type Ref,
   useEffect,
   useId,
   useLayoutEffect,
@@ -27,8 +28,10 @@ export function RichCard({
   className,
   style,
   children,
+  ref,
   ...rest
 }: HTMLAttributes<HTMLElement> & {
+  ref?: Ref<HTMLElement>;
   tone?: RichTone;
   /** The bot's colour name; the card's tint, its tile and its main button follow it. */
   color?: string;
@@ -39,6 +42,7 @@ export function RichCard({
   return (
     <section
       {...rest}
+      ref={ref}
       style={merged}
       data-tone={tone}
       data-waiting={waiting ? "" : undefined}

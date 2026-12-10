@@ -61,11 +61,14 @@ export function Receipt({
   details,
   note,
   color,
+  labels,
   style,
   className,
   ...rest
 }: {
   color?: string;
+  /** What the disclosure says when it is closed and when it is open; "Show" and "Hide" without it. */
+  labels?: { show: string; hide: string };
   /** A line under the row that stays visible (a request that can't be answered any more, with Dismiss). */
   note?: ReactNode;
   tone?: ReceiptTone;
@@ -81,7 +84,7 @@ export function Receipt({
 } & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
   const [open, setOpen] = useState(false);
   const panel = usePanelId();
-  const word = open ? t("request.hide") : t("request.show");
+  const word = open ? (labels?.hide ?? t("request.hide")) : (labels?.show ?? t("request.show"));
   return (
     <section
       {...rest}

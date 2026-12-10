@@ -16,17 +16,23 @@ const plan = (
   key: string,
   name: string,
   price: string,
+  summary: string,
   cpu: [string, number],
   memory: [string, number],
   disk: [string, number],
   badge?: string,
 ) => ({
-  [key]: el("Option", { value: name.slice(-1).toLowerCase(), label: name, ...(badge ? { badge } : {}) }, [
-    `${key}-price`,
-    `${key}-cpu`,
-    `${key}-mem`,
-    `${key}-disk`,
-  ]),
+  [key]: el(
+    "Option",
+    {
+      value: name.slice(-1).toLowerCase(),
+      label: name,
+      description: summary,
+      trailing: `R$ ${price}`,
+      ...(badge ? { badge } : {}),
+    },
+    [`${key}-price`, `${key}-cpu`, `${key}-mem`, `${key}-disk`],
+  ),
   [`${key}-price`]: el("Stat", { prefix: "R$", value: price, suffix: "por mês" }),
   [`${key}-cpu`]: el("Progress", { label: "Processador", valueLabel: cpu[0], value: cpu[1] }),
   [`${key}-mem`]: el("Progress", { label: "Memória", valueLabel: memory[0], value: memory[1] }),
@@ -49,9 +55,9 @@ export const PLANS: UiSpec = {
       ["go"],
     ),
     plans: el("Choice", { name: "plan", layout: "cards", default: ["b"] }, ["a", "b", "c"]),
-    ...plan("a", "Plano A", "29", ["1 vCPU", 25], ["2 GB", 25], ["40 GB", 25]),
-    ...plan("b", "Plano B", "42", ["2 vCPU", 50], ["4 GB", 50], ["80 GB", 50], "Indicado"),
-    ...plan("c", "Plano C", "89", ["4 vCPU", 100], ["8 GB", 100], ["160 GB", 100]),
+    ...plan("a", "Plano A", "29", "1 vCPU, 2 GB", ["1 vCPU", 25], ["2 GB", 25], ["40 GB", 25]),
+    ...plan("b", "Plano B", "42", "2 vCPU, 4 GB", ["2 vCPU", 50], ["4 GB", 50], ["80 GB", 50], "Indicado"),
+    ...plan("c", "Plano C", "89", "4 vCPU, 8 GB", ["4 vCPU", 100], ["8 GB", 100], ["160 GB", 100]),
     note: el("Note", {
       text: "Em dezembro você chega perto de 3 GB de memória. O B passa com folga, e o A ficaria no limite.",
     }),
@@ -380,6 +386,69 @@ export const FORM: UiSpec = {
   },
 };
 
+/** Every piece that isn't in the six cards: a long table (the rest on demand), an empty one, a bar chart, a picture, a link, badges, the buttons. */
+export const PIECES: UiSpec = {
+  root: "card",
+  elements: {
+    card: el(
+      "Card",
+      {
+        title: "Compras de novembro",
+        subtitle: "Cartão e conta · 12 compras",
+        icon: "receipt",
+        hint: "Mostrando as maiores",
+      },
+      ["badges", "table", "empty", "chart", "picture", "link"],
+      ["delete", "keep", "go"],
+    ),
+    badges: el("Stack", { direction: "row", gap: "sm" }, ["b1", "b2", "b3", "b4", "b5"]),
+    b1: el("Badge", { text: "Indicado", tone: "success" }),
+    b2: el("Badge", { text: "Pago", tone: "success", icon: "check" }),
+    b3: el("Badge", { text: "Lento", tone: "warning", icon: "warning" }),
+    b4: el("Badge", { text: "Falhou", tone: "danger" }),
+    b5: el("Badge", { text: "9 compras" }),
+    table: el("Table", {
+      caption: "Compras",
+      columns: [{ label: "Compra" }, { label: "Dia" }, { label: "Valor", align: "end" }],
+      rows: [
+        ["Mercado da esquina", "28 nov", "R$ 184"],
+        ["Farmácia", "26 nov", "R$ 62"],
+        ["Posto", "25 nov", "R$ 210"],
+        ["Padaria", "24 nov", "R$ 18"],
+        ["Livraria", "22 nov", "R$ 96"],
+        ["Cinema", "21 nov", "R$ 54"],
+        ["Mercado da esquina", "19 nov", "R$ 131"],
+        ["Posto", "18 nov", "R$ 198"],
+        ["Feira", "16 nov", "R$ 47"],
+        ["Farmácia", "15 nov", "R$ 33"],
+        ["Padaria", "14 nov", "R$ 21"],
+        ["Mercado da esquina", "12 nov", "R$ 152"],
+      ],
+    }),
+    empty: el("Table", {
+      columns: [{ label: "Compra" }, { label: "Valor", align: "end" }],
+      rows: [],
+      empty: "Nenhuma compra nesse dia",
+    }),
+    chart: el("Chart", {
+      kind: "bar",
+      label: "Gasto por semana em novembro",
+      series: [{ name: "Gasto", color: "teal", values: [820, 1240, 960, 1260] }],
+      ticks: ["sem 1", "sem 2", "sem 3", "sem 4"],
+      unit: "R$",
+    }),
+    picture: el("Image", {
+      src: "https://images.example.com/cupom.png",
+      alt: "Foto do cupom do mercado",
+      caption: "Cupom de 28 de novembro",
+    }),
+    link: el("Link", { label: "Abrir o extrato completo", href: "https://example.com/extrato" }),
+    delete: el("Button", { label: "Apagar", variant: "danger", answer: "Apague essas compras" }),
+    keep: el("Button", { label: "Manter", variant: "soft", answer: "Mantenha tudo como está" }),
+    go: el("Button", { label: "Ver mais", variant: "quiet", answer: "Mostre as próximas compras" }),
+  },
+};
+
 export const UI_EXAMPLES = {
   plans: PLANS,
   schedule: SCHEDULE,
@@ -388,4 +457,5 @@ export const UI_EXAMPLES = {
   migration: MIGRATION,
   spending: SPENDING,
   form: FORM,
+  pieces: PIECES,
 } as const;

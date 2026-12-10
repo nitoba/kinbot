@@ -277,6 +277,8 @@ test("an answer is a message the card id names, with the person's choices filled
   assert.deepEqual(receiptOf(spec, "go", { plan: "c" }, words), { title: "Plano C escolhido", detail: "" });
   assert.equal(uiAnswerMessageId("item-9"), "ui-answer:item-9");
   assert.equal(uiAnswerCardId("ui-answer:item-9"), "item-9");
+  assert.equal(uiAnswerMessageId("item-9", 2), "ui-answer:item-9~2");
+  assert.equal(uiAnswerCardId("ui-answer:item-9~2"), "item-9");
   assert.equal(uiAnswerCardId("ui-answer:"), null);
   assert.equal(uiAnswerCardId("m-1"), null);
   const schedule = specOf(UI_EXAMPLES.schedule);

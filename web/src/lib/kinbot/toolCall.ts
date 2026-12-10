@@ -3,6 +3,7 @@
 // "Running a command…" while it runs, "Wants to run a command" while it waits for you), a target for the chip, how it
 // ended, and the pieces the opened row shows. It reads what T3 sends and invents nothing: a field that is not there
 // leaves its piece out.
+import { t } from "../i18n.ts";
 import { shortToolName } from "../botMessages.ts";
 import type { TurnItem } from "../types.ts";
 
@@ -314,6 +315,9 @@ function hostOf(value: string): string {
 }
 
 function toolWords(name: string, server: string): CallWords {
+  // (#204) A card the bot draws is its own line, not "Used ui_show on Bot".
+  if (name === "ui_show")
+    return { done: t("ui.drew"), live: t("ui.drawing"), wants: t("ui.drawing"), stopped: t("ui.drew") };
   const on = server ? ` on ${server}` : "";
   return {
     done: `Used ${name}${on}`,

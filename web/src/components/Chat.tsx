@@ -116,6 +116,7 @@ import { threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
+import { UiCard, UiDrawing, UiFailed } from "./kinbot/UiCard";
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./kinbot/MemoryChips";
@@ -1211,6 +1212,13 @@ function EntryViewRow({
           }
         />
       );
+    case "ui-card":
+      // Archived conversations pass no reply handler: the card is only for reading there.
+      return <UiCard entry={entry} threadId={threadId} readOnly={!onReply} />;
+    case "ui-drawing":
+      return <UiDrawing />;
+    case "ui-failed":
+      return <UiFailed entry={entry} threadId={threadId} />;
     case "error":
       return <ErrorLine message={entry.message} />;
   }

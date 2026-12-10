@@ -10,13 +10,18 @@ export type UiValues = Record<string, UiValue>;
 export type UiWords = { yes: string; no: string };
 export type UiFieldProblem = "required" | "email" | "number" | "tooLong";
 
-/** A card's answer is a chat message with an id the card gives it, so a reload (or a second device) finds the card answered and a resend is the same message. */
+/**
+ * A card's answer is a chat message with an id the card gives it, so a reload (or a second device) finds the card answered and
+ * a resend is the same message. An answer that was cancelled in the queue and given again is `~2`, `~3`: a new message, same card.
+ */
 export const UI_ANSWER_PREFIX = "ui-answer:";
-export const uiAnswerMessageId = (cardId: string) => `${UI_ANSWER_PREFIX}${cardId}`;
-export const uiAnswerCardId = (messageId: unknown): string | null =>
-  typeof messageId === "string" && messageId.startsWith(UI_ANSWER_PREFIX) && messageId.length > UI_ANSWER_PREFIX.length
-    ? messageId.slice(UI_ANSWER_PREFIX.length)
-    : null;
+export const uiAnswerMessageId = (cardId: string, attempt = 1) =>
+  `${UI_ANSWER_PREFIX}${cardId}${attempt > 1 ? `~${attempt}` : ""}`;
+export const uiAnswerCardId = (messageId: unknown): string | null => {
+  if (typeof messageId !== "string" || !messageId.startsWith(UI_ANSWER_PREFIX)) return null;
+  const id = messageId.slice(UI_ANSWER_PREFIX.length).replace(/~\d{1,3}$/, "");
+  return id || null;
+};
 
 /** A message of a card's answer is at most this long; a text field is cut so a long paste can't make a message the bot can't take. */
 export const UI_ANSWER_MAX = 1_500;

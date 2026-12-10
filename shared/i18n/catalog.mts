@@ -30,6 +30,8 @@ import { EN_APPS } from "./en/apps.mts";
 import { PT_APPS } from "./pt-BR/apps.mts";
 import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
+import { EN_UI } from "./en/ui.mts";
+import { PT_UI } from "./pt-BR/ui.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -47,6 +49,7 @@ export const EN = {
   ...EN_SIGNIN,
   ...EN_TOOLS,
   ...EN_SETTINGS,
+  ...EN_UI,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -65,6 +68,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_SIGNIN,
   ...PT_TOOLS,
   ...PT_SETTINGS,
+  ...PT_UI,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

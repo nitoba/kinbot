@@ -59,4 +59,6 @@ export const PT_CHAT: Record<keyof typeof EN_CHAT, string> = {
   "call.gotRows": "Recebido · {count, plural, one {# linha} other {# linhas}}",
   "call.rows": "Linhas do resultado",
   "call.nothing": "Nada para mostrar",
+  "file.cut": "Aqui aparece só o começo deste arquivo. Baixe para ver o resto.",
+  "file.pageTooBig": "Esta página é grande demais para aparecer aqui. Baixe para ver.",
 };

@@ -138,8 +138,9 @@ export const GAPS: readonly Gap[] = [
     id: "bot-folders",
     sources: ["Pasta de cada bot separada", "Dados privados que não são credenciais"],
     title: "Claude's history and other threads' attachments stay readable",
-    status: "tracked",
-    issues: [178],
+    status: "closed",
+    issues: [],
+    note: "Done in #178: a bot reads only its own. By design a bot made from a project reads what your own sessions there do, and a Claude account you open with a script of your own keeps its .claude.json in reach of the bot's Claude (its tools are refused it).",
   },
   {
     id: "keys-one-folder",
@@ -221,8 +222,8 @@ export const GAPS: readonly Gap[] = [
 
 /** Limits of the secret mask (#67), tracked beside the gaps. */
 export const MASKING_LIMITS: readonly { id: string; title: string; issue: number }[] = [
-  { id: "mask-streams", title: "A secret split across streamed chat deltas", issue: 179 },
-  { id: "mask-doors", title: "Rooms, routine history, search and push aren't masked yet", issue: 180 },
+  // A secret split across streamed deltas (#179) and the other text doors (#180) are closed (docs/design/ISOLATION.md).
+  { id: "mask-binary", title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen", issue: 253 },
 ];
 
 export type CriterionId = "gaps" | "git-sandbox" | "masking" | "two-weeks" | "macos";

@@ -495,6 +495,7 @@ export function createRoutineHistoryRoutes({
   onChange,
   onTasks,
   watchMs = 15_000,
+  mask = (value) => value,
 }: {
   rpc: () => Promise<RoutineRpcClient>;
   file: string;
@@ -509,6 +510,8 @@ export function createRoutineHistoryRoutes({
   onTasks?: (tasks: RoutineTask[]) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
   watchMs?: number;
+  /** (#180) A run's result as the page may read it: a secret a bot printed comes out as a mark (`createMasker().maskValue`). */
+  mask?: <T>(value: T) => T;
 }) {
   const bounded = <T,>(promise: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -744,7 +747,7 @@ export function createRoutineHistoryRoutes({
         try {
           const tasks = await history.latest(ids);
           res.writeHead(200);
-          res.end(JSON.stringify({ tasks }));
+          res.end(JSON.stringify({ tasks: mask(tasks) }));
         } catch {
           res.writeHead(503);
           res.end(JSON.stringify({ error: "Routine history is temporarily unavailable" }));
@@ -774,8 +777,8 @@ export function createRoutineHistoryRoutes({
         res.writeHead(200);
         res.end(
           JSON.stringify({
-            ...result,
-            rows: result.rows.map((row) => ({ ...row, state: states.get(row.id) ?? null })),
+            ...mask(result),
+            rows: mask(result.rows).map((row) => ({ ...row, state: states.get(row.id) ?? null })),
             observing: healthy,
           }),
         );

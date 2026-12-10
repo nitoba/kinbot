@@ -1,20 +1,33 @@
-// Settings › Connectors › MCP servers with none yet (issue #82, part 2; `11 · Connectors · First time`): "We found 7 MCP servers you
-// already use" when the other AI apps hold some, and the three ways in that need no command: Popular, a README's JSON, by hand.
-import { ClipboardIcon, LayoutGridIcon, SparklesIcon, TerminalIcon } from "../../icons";
+// Settings › Connectors › Tools with none yet (issue #82, part 2; `11 · Connectors · First time`, "Add a tool" in the state sheet of
+// `32 · Connectors`): "We found 7 tools you already use" when the other AI apps hold some, and the four ways in, the easiest first:
+// bring them from another app, pick a popular one, paste a configuration, fill it in by hand.
+import { ChevronRightIcon, ClipboardIcon, DownloadIcon, LayoutGridIcon, PencilIcon, SparklesIcon } from "../../icons";
 import { useEffect, useState } from "react";
+import { fmt, t } from "../../lib/i18n";
 import { importApi, importable } from "../../lib/kinbot/connectorsAdd";
 import { Pill } from "../ui";
 import type { AddTab } from "./AddMcpDialog";
 
-const WAYS: { tab: AddTab; title: string; text: string; icon: typeof TerminalIcon }[] = [
+const ways = (): { tab: AddTab; title: string; text: string; icon: typeof PencilIcon }[] => [
+  {
+    tab: "import",
+    title: t("connectors.first.import.title"),
+    text: t("connectors.first.import.text"),
+    icon: DownloadIcon,
+  },
   {
     tab: "popular",
-    title: "Pick from popular tools",
-    text: "GitHub, Playwright, Filesystem, Context7…",
+    title: t("connectors.first.popular.title"),
+    text: t("connectors.first.popular.text"),
     icon: LayoutGridIcon,
   },
-  { tab: "paste", title: "Paste from a README", text: 'The "mcpServers" JSON most tools show', icon: ClipboardIcon },
-  { tab: "hand", title: "Set it up by hand", text: "A command or a URL, with its keys", icon: TerminalIcon },
+  {
+    tab: "paste",
+    title: t("connectors.first.paste.title"),
+    text: t("connectors.first.paste.text"),
+    icon: ClipboardIcon,
+  },
+  { tab: "hand", title: t("connectors.first.hand.title"), text: t("connectors.first.hand.text"), icon: PencilIcon },
 ];
 
 export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab: AddTab) => void }) {
@@ -33,10 +46,7 @@ export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab
           total > 0
             ? {
                 total,
-                where: withNew
-                  .map((entry) => `${entry.label} (${entry.count})`)
-                  .join(", ")
-                  .replace(/, ([^,]*)$/, " and $1"),
+                where: fmt.list(withNew.map((entry) => `${entry.label} (${entry.count})`)),
               }
             : null,
         );
@@ -48,7 +58,7 @@ export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab
   return (
     <div data-mcp-empty className="flex flex-col gap-3 p-3.5">
       {remote ? (
-        <p className="px-1 text-[13px] text-text-subtle">No MCP servers on {remote} yet.</p>
+        <p className="px-1 text-[13px] text-text-subtle">{t("connectors.first.remote", { machine: remote })}</p>
       ) : (
         found && (
           <div
@@ -59,34 +69,34 @@ export function McpFirstTime({ remote, onOpen }: { remote?: string; onOpen: (tab
               <SparklesIcon size={18} />
             </span>
             <div className="min-w-0 flex-1 basis-[220px]">
-              <div className="text-[13.5px] font-semibold">
-                We found {found.total === 1 ? "1 MCP server" : `${found.total} MCP servers`} you already use
-              </div>
+              <div className="text-[13.5px] font-semibold">{t("connectors.first.found", { count: found.total })}</div>
               <div className="text-[12.5px] text-text-subtle">
-                In {found.where}. Pick the ones your bots should get.
+                {t("connectors.first.foundWhere", { where: found.where })}
               </div>
             </div>
             <Pill onClick={() => onOpen("import")} className="max-md:h-11">
-              Review and import
+              {t("connectors.first.review")}
             </Pill>
           </div>
         )
       )}
-      <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-3">
-        {WAYS.map(({ tab, title, text, icon: Icon }) => (
-          <button
-            key={tab}
-            type="button"
-            data-way={tab}
-            onClick={() => onOpen(tab)}
-            className="flex flex-col items-start gap-1 rounded-xl border border-line bg-fill-1 p-3.5 text-left transition-[background,transform] hover:bg-hover active:scale-[0.98]"
-          >
-            <Icon size={17} aria-hidden="true" className="text-text-subtle" />
-            <span className="mt-1 text-[13.5px] font-semibold">{title}</span>
-            <span className="text-[12px] leading-[17px] text-text-subtle">{text}</span>
-          </button>
+      <p className="px-1 text-[12.5px] text-text-subtle">{t("connectors.first.ways")}</p>
+      <ul className="kin-cx-ways">
+        {ways().map(({ tab, title, text, icon: Icon }) => (
+          <li key={tab}>
+            <button type="button" data-way={tab} onClick={() => onOpen(tab)} className="kin-cx-way">
+              <span className="kin-cx-way-icon" aria-hidden="true">
+                <Icon size={17} />
+              </span>
+              <span className="kin-cx-way-copy">
+                <span className="kin-cx-way-title">{title}</span>
+                <span className="kin-cx-way-text">{text}</span>
+              </span>
+              <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
+            </button>
+          </li>
         ))}
-      </div>
+      </ul>
     </div>
   );
 }

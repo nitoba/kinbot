@@ -185,7 +185,7 @@ export function createSkillsStore({
         readme: body.trim().slice(0, 40_000),
         files: tree.files,
         filesTruncated: tree.truncated,
-        runs: await describeRuns(dir, tree.files, meta),
+        runs: await describeRuns(dir, tree, meta),
         audit,
       };
     },

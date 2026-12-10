@@ -3,6 +3,7 @@
 // Codex (it runs outside Kinbot's sandbox). Then the five steps, and where it landed. The same sheet updates a skill to a newer commit.
 import { CircleXIcon, ShieldAlertIcon, TerminalIcon, TriangleAlertIcon } from "../../icons";
 import { useEffect, useMemo, useState } from "react";
+import { fmt, t } from "../../lib/i18n";
 import {
   getWhere,
   reportUrl,
@@ -70,9 +71,9 @@ export function SkillAdd({
   const scripts = detail?.runs.scripts.count ?? 0;
   const power = detail
     ? [
-        detail.runs.hooks ? "hooks" : null,
-        detail.runs.allowedTools ? `pre-approved tools (${detail.runs.allowedTools})` : null,
-      ].filter(Boolean)
+        detail.runs.hooks ? t("skills.add.power.hooks") : null,
+        detail.runs.allowedTools ? t("skills.add.power.tools", { tools: detail.runs.allowedTools }) : null,
+      ].filter((word): word is string => word !== null)
     : [];
   const strong = codex.length > 0 || risk !== null || power.length > 0;
   const first = bots[chosen[0]?.slug ?? currentSlug];
@@ -94,7 +95,9 @@ export function SkillAdd({
     });
   };
 
-  const title = updateTo ? `Update “${target.skill}”` : `Add “${target.skill}” to…`;
+  const title = updateTo
+    ? t("skills.update.title", { skill: target.skill })
+    : t("skills.add.title", { skill: target.skill });
   const running = install.phase === "starting" || install.phase === "running";
 
   // The gateway wanted a yes that the sheet didn't ask for (it knows something the page doesn't): say it, once.
@@ -103,7 +106,12 @@ export function SkillAdd({
   // A check that fails (a link in the skill, a repository that isn't there) stops before anything is written, and says why.
   if (target.detailError && !install.job) {
     return (
-      <Modal onClose={onClose} bare label={`Add ${target.skill}`} className="skills-add-sheet w-full sm:w-[460px]">
+      <Modal
+        onClose={onClose}
+        bare
+        label={t("skills.add.label", { skill: target.skill })}
+        className="skills-add-sheet w-full sm:w-[460px]"
+      >
         <div className="kin-skill-sheet-body">
           <Failed
             skill={target.skill}
@@ -121,7 +129,7 @@ export function SkillAdd({
     <Modal
       onClose={onClose}
       title={install.job ? undefined : title}
-      label={`Add ${target.skill}`}
+      label={t("skills.add.label", { skill: target.skill })}
       className="skills-add-sheet w-full sm:w-[460px]"
       bare={Boolean(install.job)}
     >
@@ -130,8 +138,15 @@ export function SkillAdd({
           {running || install.job.status === "running" ? (
             <>
               <h3 className="kin-skill-sheet-title">
-                {updateTo ? "Updating" : "Adding"} “{target.skill}”{" "}
-                {chosen.length > 1 ? `to ${chosen.length} bots` : `to ${first?.name ?? ""}`}
+                {chosen.length > 1
+                  ? t(updateTo ? "skills.add.updatingMany" : "skills.add.addingMany", {
+                      skill: target.skill,
+                      count: chosen.length,
+                    })
+                  : t(updateTo ? "skills.add.updatingOne" : "skills.add.addingOne", {
+                      skill: target.skill,
+                      bot: first?.name ?? "",
+                    })}
               </h3>
               <SkillProgress
                 job={install.job}
@@ -141,7 +156,7 @@ export function SkillAdd({
               />
               <div className="kin-skill-sheet-actions">
                 <Pill variant="soft" onClick={install.cancel}>
-                  Cancel
+                  {t("skills.cancel")}
                 </Pill>
               </div>
             </>
@@ -151,7 +166,7 @@ export function SkillAdd({
         </div>
       ) : (
         <div className="kin-skill-sheet-body" data-kin-trusted="install-confirm">
-          <ul className="kin-skill-pick" aria-label="Bots">
+          <ul className="kin-skill-pick" aria-label={t("skills.add.bots")}>
             {where === null && (
               <li className="shimmer-container">
                 <Skeleton width="100%" height={40} radius={10} />
@@ -181,46 +196,44 @@ export function SkillAdd({
                       {row.driver === "codex" ? <small> · Codex</small> : null}
                     </span>
                     {row.remote ? (
-                      <small className="kin-skill-pick-state">remote: not yet</small>
+                      <small className="kin-skill-pick-state">{t("skills.add.remote")}</small>
                     ) : row.has && !updateTo ? (
-                      <small className="kin-skill-pick-state is-ok">already has it</small>
+                      <small className="kin-skill-pick-state is-ok">{t("skills.add.has")}</small>
                     ) : null}
                   </label>
                 </li>
               );
             })}
           </ul>
-          {rows.some((row) => row.remote) && (
-            <p className="kin-skill-quiet">
-              Skills for bots on another machine come later. You can add this one to a bot on this computer.
-            </p>
-          )}
+          {rows.some((row) => row.remote) && <p className="kin-skill-quiet">{t("skills.shell.remote.text")}</p>}
           {codex.map((row) => (
             <Note key={row.slug} tone="danger" icon={<TriangleAlertIcon size={14} />}>
-              {bots[row.slug].name} uses Codex, which isn't sandboxed by Kinbot. This skill's scripts would run with
-              your user's access.
+              {t("skills.add.codex", { name: bots[row.slug].name })}
             </Note>
           ))}
           {risk && (
             <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
-              The security checks on skills.sh call this skill {risk === "high" ? "high" : "medium"} risk. Read its page
-              before you add it.
+              {risk === "high" ? t("skills.add.risk.high") : t("skills.add.risk.medium")}
             </Note>
           )}
           {power.length > 0 && (
             <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
-              It declares {power.join(" and ")}, which go around the bot's own rules about what it asks first. Read its
-              page before you add it.
+              {t("skills.add.power", { what: fmt.list(power) })}
             </Note>
           )}
           {scripts > 0 && !strong && (
             <Note tone="warn" icon={<TerminalIcon size={14} />}>
-              It brings {scripts} script{scripts === 1 ? "" : "s"}. They run only when the bot uses the skill.
+              {t("skills.add.scripts", { count: scripts })}
+            </Note>
+          )}
+          {detail?.runs.partial && (
+            <Note tone="warn" icon={<ShieldAlertIcon size={14} />}>
+              {t("skills.add.partial")}
             </Note>
           )}
           {extra.length > 0 && (
             <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
-              Kinbot wants a yes first: press “Add anyway”.
+              {t("skills.add.confirm")}
             </Note>
           )}
           {install.problem && (
@@ -230,18 +243,19 @@ export function SkillAdd({
           )}
           <div className="kin-skill-sheet-actions">
             <Pill variant="soft" onClick={onClose}>
-              Cancel
+              {t("skills.cancel")}
             </Pill>
             <Pill
+              variant={strong || extra.length > 0 ? "soft" : "primary"}
               disabled={!detail || chosen.length === 0 || running}
               loading={!detail && !target.detailError}
               onClick={go}
             >
               {strong || extra.length > 0
-                ? "Add anyway"
+                ? t("skills.add.anyway")
                 : updateTo
-                  ? "Update"
-                  : `Add to ${chosen.length || 1} bot${chosen.length > 1 ? "s" : ""}`}
+                  ? t("skills.update")
+                  : t("skills.add.toBots", { count: chosen.length || 1 })}
             </Pill>
           </div>
         </div>
@@ -269,17 +283,17 @@ function Failed({
   return (
     <>
       <h3 className="kin-skill-sheet-title">
-        Couldn't add “{skill}”{bot ? ` to ${bot}` : ""}
+        {bot ? t("skills.add.failedTo", { skill, bot }) : t("skills.add.failed", { skill })}
       </h3>
       <Note tone="danger" icon={<CircleXIcon size={14} />}>
         {reason}
       </Note>
       <div className="kin-skill-sheet-actions">
         <Pill variant="soft" onClick={onClose}>
-          Close
+          {t("skills.close")}
         </Pill>
         <a className="kin-skill-report" href={reportUrl(skill, repo, sha, reason)} target="_blank" rel="noreferrer">
-          Report it
+          {t("skills.add.report")}
         </a>
       </div>
     </>
@@ -303,7 +317,7 @@ export function Outcome({
   const bots = useApp((s) => s.bots);
   const added = job.bots.filter((bot) => bot.state === "added");
   if (added.length === 0) {
-    const reason = job.error ?? job.bots.find((bot) => bot.message)?.message ?? "It couldn't be added.";
+    const reason = job.error ?? job.bots.find((bot) => bot.message)?.message ?? t("skills.add.couldnt");
     return (
       <Failed
         skill={target.skill}
@@ -318,7 +332,6 @@ export function Outcome({
   return (
     <SkillAdded
       job={job}
-      detail={detail}
       skill={target.skill}
       onClose={onClose}
       onChanged={onChanged}

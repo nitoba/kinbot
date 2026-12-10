@@ -3,10 +3,11 @@
 // the audits say now. "Update" adds the new commit the way an add does; "Not now" leaves things as they are.
 import { ArrowRightIcon, ShieldAlertIcon } from "../../icons";
 import { useEffect, useState } from "react";
+import { t } from "../../lib/i18n";
 import {
   getDetail,
   getDiff,
-  VERDICT_WORDS,
+  verdictWords,
   type Detail,
   type Diff,
   type InstalledSkill,
@@ -58,12 +59,17 @@ export function SkillUpdate({
 
   if (install.job && detail && bot) {
     return (
-      <Modal onClose={onClose} bare label={`Update ${skill.name}`} className="skills-add-sheet w-full sm:w-[460px]">
+      <Modal
+        onClose={onClose}
+        bare
+        label={t("skills.update.label", { name: skill.name })}
+        className="skills-add-sheet w-full sm:w-[460px]"
+      >
         <div className="kin-skill-sheet-body">
           {install.job.status === "running" ? (
             <>
               <h3 className="kin-skill-sheet-title">
-                Updating “{skill.name}” on {bot.name}
+                {t("skills.update.running", { skill: skill.name, bot: bot.name })}
               </h3>
               <SkillProgress
                 job={install.job}
@@ -73,7 +79,7 @@ export function SkillUpdate({
               />
               <div className="kin-skill-sheet-actions">
                 <Pill variant="soft" onClick={install.cancel}>
-                  Cancel
+                  {t("skills.cancel")}
                 </Pill>
               </div>
             </>
@@ -96,8 +102,10 @@ export function SkillUpdate({
   return (
     <Modal
       onClose={onClose}
-      title={to ? `Update “${skill.name}”` : `What changed in “${skill.name}”`}
-      label={`Update ${skill.name}`}
+      title={
+        to ? t("skills.update.title", { skill: skill.name }) : t("skills.update.changedTitle", { skill: skill.name })
+      }
+      label={t("skills.update.label", { name: skill.name })}
       className="skills-add-sheet w-full sm:w-[460px]"
     >
       <div className="kin-skill-sheet-body" data-kin-trusted="update-diff">
@@ -110,20 +118,17 @@ export function SkillUpdate({
                 <code>{diff.shortTo}</code>
               </>
             ) : (
-              " → what's in this bot's folder"
+              t("skills.update.toFolder")
             )}
-            <span>
-              {" "}
-              · {files.length} file{files.length === 1 ? "" : "s"} changed
-            </span>
+            <span> · {t("skills.update.filesChanged", { count: files.length })}</span>
           </p>
         ) : (
           !problem && <Skeleton width={200} height={14} />
         )}
         {diff && (
-          <pre className="kin-skill-diff" aria-label="Files that changed">
+          <pre className="kin-skill-diff" aria-label={t("skills.update.filesLabel")}>
             {files.length === 0
-              ? "Nothing differs."
+              ? t("skills.update.nothing")
               : files.map((file, index) => (
                   <span
                     key={file.path}
@@ -134,9 +139,9 @@ export function SkillUpdate({
                     {MARK[file.change]} {file.path}
                     {"  "}
                     {file.change === "added"
-                      ? "new"
+                      ? t("skills.update.new")
                       : file.change === "removed"
-                        ? "removed"
+                        ? t("skills.update.removed")
                         : `+${file.added} -${file.removed}`}
                   </span>
                 ))}
@@ -147,7 +152,9 @@ export function SkillUpdate({
             {note}
           </Note>
         ))}
-        {audit && <p className="kin-skill-quiet">Audit now: {VERDICT_WORDS[audit.verdict]}.</p>}
+        {audit && (
+          <p className="kin-skill-quiet">{t("skills.update.audit", { verdict: verdictWords(audit.verdict) })}</p>
+        )}
         {problem && (
           <Note tone="danger" icon={<ShieldAlertIcon size={14} />}>
             {problem}
@@ -160,7 +167,7 @@ export function SkillUpdate({
         )}
         <div className="kin-skill-sheet-actions">
           <Pill variant="soft" onClick={onClose}>
-            {to ? "Not now" : "Close"}
+            {to ? t("skills.update.notNow") : t("skills.close")}
           </Pill>
           {to && (
             <Pill
@@ -180,7 +187,7 @@ export function SkillUpdate({
                 })
               }
             >
-              Update
+              {t("skills.update")}
             </Pill>
           )}
         </div>

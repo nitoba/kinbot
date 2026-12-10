@@ -226,7 +226,7 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
     "scripts/d.py": "print()",
   });
   const tree = await readTree(dir);
-  const runs = await describeRuns(dir, tree.files, { hooks: true, allowedTools: "Bash", invalid: false });
+  const runs = await describeRuns(dir, tree, { hooks: true, allowedTools: "Bash", invalid: false });
   assert.equal(runs.scripts.count, 4);
   assert.equal(runs.scripts.language, "Python");
   assert.deepEqual(runs.scripts.examples, ["a.py", "b.py", "c.py"]);
@@ -234,15 +234,24 @@ test("what it can run: scripts with their language, hooks, pre-approved tools an
   assert.equal(runs.allowedTools, "Bash");
   assert.equal(runs.network, true);
   const quiet = folder(t, { "SKILL.md": "x", "scripts/a.py": "print()" });
-  assert.equal(
-    (await describeRuns(quiet, (await readTree(quiet)).files, { hooks: false, invalid: false })).network,
-    false,
-  );
+  assert.equal((await describeRuns(quiet, await readTree(quiet), { hooks: false, invalid: false })).network, false);
   const none = folder(t, { "SKILL.md": "x" });
-  assert.equal(
-    (await describeRuns(none, (await readTree(none)).files, { hooks: false, invalid: false })).scripts.count,
-    0,
-  );
+  assert.equal((await describeRuns(none, await readTree(none), { hooks: false, invalid: false })).scripts.count, 0);
+});
+
+const numbered = (count: number, name: (i: number) => string) =>
+  Object.fromEntries(Array.from({ length: count }, (_, i) => [name(i), "x"]));
+
+test("a scan that couldn't read everything says so: too many programs, a long one, too many files", async (t) => {
+  const run = async (files: Record<string, string>) => {
+    const dir = folder(t, { "SKILL.md": "x", ...files });
+    return (await describeRuns(dir, await readTree(dir), { hooks: false, invalid: false })).partial;
+  };
+  assert.equal(await run({ "scripts/a.py": "print()" }), false);
+  assert.equal(await run({}), false);
+  assert.equal(await run({ "scripts/long.py": "#".repeat(60_001) }), true);
+  assert.equal(await run(numbered(41, (i) => `scripts/s${i}.py`)), true);
+  assert.equal(await run(numbered(401, (i) => `f${i}.txt`)), true);
 });
 
 test("line counts: lines added and removed between two texts", () => {

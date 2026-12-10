@@ -186,7 +186,7 @@ test("saving verifies first, shows a busy status, then saves and refreshes", asy
     button("Verify & save", dialog()!)!.dispatchEvent(new window.MouseEvent("click", { bubbles: true }));
   });
   await settle();
-  assert.match(dialog()!.querySelector('[role="status"]')?.textContent ?? "", /Verifying/u);
+  assert.match(dialog()!.querySelector('[role="status"]')?.textContent ?? "", /Checking/u);
   assert.deepEqual(puts, [], "nothing is saved while the check runs");
   deferred.resolve();
   await settle();

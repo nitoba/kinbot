@@ -39,11 +39,18 @@ export type SettingsSection = {
   rows: readonly SettingRow[];
 };
 
+// Words looked up when read, not when this file loads: the language can change while the app runs.
+const group = (id: GroupId) => ({
+  id,
+  get label() {
+    return t(`settings.group.${id}`);
+  },
+});
 export const GROUPS: readonly { id: GroupId; label: string }[] = [
-  { id: "you", label: "You" },
-  { id: "bots", label: "Bots" },
-  { id: "access", label: "Access" },
-  { id: "system", label: "System" },
+  group("you"),
+  group("bots"),
+  group("access"),
+  group("system"),
 ];
 
 const row = (id: string, label: string, helper: string, need?: Need): SettingRow => ({ id, label, helper, need });
@@ -52,7 +59,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "general",
     group: "you",
-    label: "General",
+    get label() {
+      return t("settings.nav.general");
+    },
     subtitle: "Who you are and how the app talks to you.",
     rows: [
       row("general.name", "Your name", "Your Bots use it when they talk to you."),
@@ -110,7 +119,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "appearance",
     group: "you",
-    label: "Appearance",
+    get label() {
+      return t("settings.nav.appearance");
+    },
     subtitle: "Changes show right away. Theme and colours sync across your devices.",
     rows: [
       row("appearance.theme", "Theme", "Follow your system, or pick light or dark."),
@@ -139,7 +150,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "notifications",
     group: "you",
-    label: "Notifications",
+    get label() {
+      return t("settings.nav.notifications");
+    },
     subtitle: "Push to your devices when a bot needs you or finishes something you asked.",
     rows: [
       row(
@@ -152,7 +165,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "voice",
     group: "you",
-    label: "Voice",
+    get label() {
+      return t("settings.nav.voice");
+    },
     subtitle: "Talk to your bots and hear them answer.",
     rows: [
       row("voice.language", "Language", "How the microphone listens."),
@@ -172,7 +187,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "bots",
     group: "bots",
-    label: "Bots",
+    get label() {
+      return t("settings.nav.bots");
+    },
     subtitle: "Sections group bots in the sidebar and the bot map. Drag to reorder.",
     rows: [
       row("bots.new", "New bot", "Start a bot with its own face, name and model."),
@@ -203,7 +220,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "permissions",
     group: "bots",
-    label: "Permissions",
+    get label() {
+      return t("settings.nav.permissions");
+    },
     subtitle:
       "How much each bot can do before it asks you. Never allow rules are enforced by Kinbot; your Always ask list goes to every bot as an instruction that T3 doesn't enforce.",
     rows: [
@@ -245,7 +264,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "models",
     group: "bots",
-    label: "Models",
+    get label() {
+      return t("settings.nav.models");
+    },
     subtitle: "Defaults for new bots and chats. Each bot and routine can pick its own.",
     rows: [
       row("models.default", "Default model", "Used for new Bots. Each Bot can switch in its details."),
@@ -266,7 +287,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "room-router",
     group: "bots",
-    label: "Room router",
+    get label() {
+      return t("settings.nav.room-router");
+    },
     subtitle:
       "Optional. In a room, when nobody is @mentioned, a small decision model picks which bot answers. Without it, the room's lead answers, as today.",
     rows: [
@@ -281,25 +304,41 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "connectors",
     group: "access",
-    label: "Connectors",
-    subtitle: "Apps and tools bots can use. Connect once, then choose which bots get each one.",
+    // Words looked up when read, not when this file loads: the language can change while the app runs.
+    get label() {
+      return t("connectors.section.label");
+    },
+    get subtitle() {
+      return t("connectors.section.subtitle");
+    },
     rows: [
-      row(
-        "connectors.apps",
-        "Apps",
-        "Your accounts, through Executor. It keeps the logins; bots never see your passwords.",
-      ),
-      row(
-        "connectors.mcp",
-        "MCP servers",
-        "Tools that run on this computer or at a web address. Each one says which bots get it.",
-      ),
+      {
+        id: "connectors.apps",
+        get label() {
+          return t("connectors.apps.title");
+        },
+        get helper() {
+          return t("connectors.apps.subtitle");
+        },
+      },
+      {
+        id: "connectors.mcp",
+        get label() {
+          return t("connectors.tools.title");
+        },
+        // Where the old name still finds it: a search for "MCP servers" lands on the tools.
+        get helper() {
+          return t("connectors.tools.helper");
+        },
+      },
     ],
   },
   {
     id: "vault",
     group: "access",
-    label: "Vault",
+    get label() {
+      return t("settings.nav.vault");
+    },
     subtitle:
       "Logins and contact info your bots can use. Encrypted on this machine; bots never see a password, only use it.",
     rows: [
@@ -313,7 +352,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "machines",
     group: "access",
-    label: "Machines",
+    get label() {
+      return t("settings.nav.machines");
+    },
     subtitle: "Computers linked to this Kinbot. Coding work runs where you choose.",
     rows: [
       row(
@@ -331,7 +372,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "remote-access",
     group: "access",
-    label: "Remote access",
+    get label() {
+      return t("settings.nav.remote-access");
+    },
     subtitle: "Open Kinbot on your phone and other computers. Pick one way in; you can turn on more.",
     rows: [
       row(
@@ -344,7 +387,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "computer",
     group: "access",
-    label: "Computer",
+    get label() {
+      return t("settings.nav.computer");
+    },
     subtitle: "A remote desktop bots can see and control, for apps that have no API.",
     rows: [
       row(
@@ -373,7 +418,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "updates",
     group: "system",
-    label: "Updates",
+    get label() {
+      return t("settings.nav.updates");
+    },
     subtitle:
       "Kinbot checks for new versions every day. Installing restarts the service and rolls back if it doesn't start.",
     rows: [
@@ -389,7 +436,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "usage-stats",
     group: "system",
-    label: "Usage stats",
+    get label() {
+      return t("settings.nav.usage-stats");
+    },
     subtitle: "Anonymous stats help the Kinbot project. Off unless you turn them on.",
     rows: [
       row("usage-stats.share", "Share anonymous usage stats", "Once a day. No messages, names, files or logins, ever."),
@@ -398,7 +447,9 @@ export const SECTIONS: readonly SettingsSection[] = [
   {
     id: "beta",
     group: "system",
-    label: "Beta",
+    get label() {
+      return t("settings.nav.beta");
+    },
     subtitle: "Experimental features. They may change or go away.",
     rows: [
       row(

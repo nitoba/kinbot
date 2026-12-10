@@ -2,6 +2,7 @@
 // dialog. Import finds what other AI apps already hold, Popular is a short gallery, Paste JSON reads a README's snippet, and By hand
 // is the editor that was always there. Each of the first three ends in the same check, in plain words, and the same choice of bots.
 import { useState } from "react";
+import { t } from "../../lib/i18n";
 import type { BotsChoice, Target } from "../../lib/kinbot/connectorsAdd";
 import { Modal } from "../ui";
 import { ImportPanel } from "./AddImport";
@@ -10,12 +11,13 @@ import { PopularPanel } from "./AddPopular";
 import { Segmented } from "./Segmented";
 
 export type AddTab = "import" | "popular" | "paste" | "hand";
-const TABS = [
-  { id: "import", label: "Import" },
-  { id: "popular", label: "Popular" },
-  { id: "paste", label: "Paste JSON" },
-  { id: "hand", label: "By hand" },
-] as const;
+const tabs = () =>
+  [
+    { id: "import", label: t("connectors.add.tab.import") },
+    { id: "popular", label: t("connectors.add.tab.popular") },
+    { id: "paste", label: t("connectors.add.tab.paste") },
+    { id: "hand", label: t("connectors.add.tab.hand") },
+  ] as const;
 
 export function AddMcpDialog({
   names,
@@ -41,9 +43,9 @@ export function AddMcpDialog({
   const panel = { taken, targets, environmentId, onClose, onAdded };
   const pick = (next: AddTab) => (next === "hand" ? onByHand() : setTab(next));
   return (
-    <Modal onClose={onClose} title="Add an MCP server" className="w-[min(640px,96vw)]">
+    <Modal onClose={onClose} title={t("connectors.add.title")} className="kin-cx-dialog w-[min(640px,96vw)]">
       <div data-add-dialog className="dialog-body flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
-        <Segmented label="How to add it" items={TABS} value={tab} onChange={pick} />
+        <Segmented label={t("connectors.add.how")} items={tabs()} value={tab} onChange={pick} />
         <div key={tab} className="kin-swap min-h-0">
           {tab === "import" && <ImportPanel {...panel} />}
           {tab === "popular" && <PopularPanel {...panel} />}

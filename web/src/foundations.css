@@ -34,6 +34,7 @@
 @import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */
 @import "./helpers.css"; /* the helpers' team card in the chat: its tree, light, receipt (issue #220) */
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
+@import "./whats-new.css"; /* What's new after an update: the dialog, the sidebar corner and its dot (issue #200) */
 @import "./routines-work.css"; /* the Routines and Work pages: the week, the rows, the editor, the board (issue #209) */
 @import "./ui-card.css"; /* the cards a bot draws: pieces, choices, charts, steps and their states (issue #204) */
 

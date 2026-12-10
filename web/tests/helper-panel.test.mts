@@ -258,6 +258,40 @@ const key = async (element: Element, name: string) =>
   );
 const settle = (ms = 0) => act(async () => void (await sleep(ms)));
 
+/**
+ * The window's timers run when the test says: `advance(ms)` fires, in order, what is due by then. The component's waits are then
+ * measured in the page's time, not in how long a loaded machine took to get there.
+ */
+function pageClock() {
+  const real = { set: window.setTimeout, clear: window.clearTimeout };
+  let now = 0;
+  let next = 1;
+  const due = new Map<number, { at: number; run: () => void }>();
+  (window as any).setTimeout = (run: () => void, ms = 0) => {
+    due.set(next, { at: now + ms, run });
+    return next++;
+  };
+  (window as any).clearTimeout = (id: number) => void due.delete(id);
+  return {
+    async advance(ms: number) {
+      const until = now + ms;
+      for (;;) {
+        const [id, timer] =
+          [...due].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
+        if (!timer) break;
+        due.delete(id!);
+        now = timer.at;
+        await act(async () => timer.run());
+      }
+      now = until;
+      await settle();
+    },
+    restore() {
+      Object.assign(window, { setTimeout: real.set, clearTimeout: real.clear });
+    },
+  };
+}
+
 beforeEach(() => {
   panel.resetHelperPanel();
   reduce = false;
@@ -611,27 +645,33 @@ test("the approval waits a moment before it answers, and so do the steps when so
       requests: { rq: { id: "rq", kind: "command", status: "pending", responseCapability: { type: "live" } } },
     },
   });
-  await mount(openFor(members));
-  assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), true, "a request that just appeared is deaf");
-  assert.equal(
-    q(".kin-hp-foot .kin-ht-btn")!.hasAttribute("inert"),
-    true,
-    "and the footer's buttons while Stop comes or goes",
-  );
-  const row = button(/Ran a command/)!;
-  await click(row);
-  assert.equal(
-    row.getAttribute("aria-expanded"),
-    "false",
-    "a click that lands on a row as the list moves opens nothing",
-  );
-  await settle(420);
-  assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), true, "approving waits as long as stopping");
-  await settle(120);
-  assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), false);
-  assert.equal(q(".kin-hp-foot .kin-ht-btn")!.hasAttribute("inert"), false);
-  await click(button(/Ran a command/));
-  assert.equal(button(/Ran a command/)!.getAttribute("aria-expanded"), "true");
+  // The page's clock is the test's: on a loaded machine, mounting and clicking can take longer than the wait itself.
+  const clock = pageClock();
+  try {
+    await mount(openFor(members));
+    assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), true, "a request that just appeared is deaf");
+    assert.equal(
+      q(".kin-hp-foot .kin-ht-btn")!.hasAttribute("inert"),
+      true,
+      "and the footer's buttons while Stop comes or goes",
+    );
+    const row = button(/Ran a command/)!;
+    await click(row);
+    assert.equal(
+      row.getAttribute("aria-expanded"),
+      "false",
+      "a click that lands on a row as the list moves opens nothing",
+    );
+    await clock.advance(420);
+    assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), true, "approving waits as long as stopping");
+    await clock.advance(120);
+    assert.equal(q(".kin-hp-wait")!.hasAttribute("inert"), false);
+    assert.equal(q(".kin-hp-foot .kin-ht-btn")!.hasAttribute("inert"), false);
+    await click(button(/Ran a command/));
+    assert.equal(button(/Ran a command/)!.getAttribute("aria-expanded"), "true");
+  } finally {
+    clock.restore();
+  }
 });
 
 test("a helper that asks the person a question shows it as its own words; one that asks its bot is not the person's", async () => {

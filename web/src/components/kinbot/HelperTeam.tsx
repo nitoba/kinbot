@@ -424,7 +424,6 @@ export const HelperTeam = memo(
               </span>
             </header>
             <Segments views={views} empty={opening} />
-            {stopNote}
             {tier === "summary" ? (
               <>
                 <FaceGrid views={views} bot={bot} onOpen={open} />
@@ -440,6 +439,8 @@ export const HelperTeam = memo(
                 </ul>
               </div>
             )}
+            {/* Below the cards, so none of them moves under the pointer when it comes or goes. */}
+            {stopNote}
             {tier !== "summary" && !opening && phase !== "receipt" && (stats.done > 0 || stats.active > 0) ? (
               <TeamFooter bot={bot} views={views} joining={phase !== "live"} short={phone} />
             ) : null}

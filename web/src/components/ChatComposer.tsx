@@ -151,8 +151,10 @@ export function ChatComposer({
   const submit = (anyway = false) => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline) return;
+    const asksFirst = blind && !blindAsked && !anyway && !atts.some((item) => item.state === "uploading");
+    if (asksFirst && !isMessage && dock.filesGo && !dock.held) return setBlindAsked(true);
     if (!isMessage && dock.submit()) return; // (#227) with a question up the text is its answer, never a message
-    if (blind && !blindAsked && !anyway && !atts.some((item) => item.state === "uploading")) return setBlindAsked(true);
+    if (asksFirst) return setBlindAsked(true);
     return !atts.length && isClearCommand(text)
       ? clearCommand()
       : side

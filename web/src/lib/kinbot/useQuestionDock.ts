@@ -116,6 +116,8 @@ export type QuestionDockApi = {
   typed: () => void;
   /** Enter in the composer: true when the question took it (it answered, or held it), false when it is a message. */
   submit: () => boolean;
+  /** The files in the composer go with the answer. */
+  filesGo: boolean;
   /** Send can't do anything now: a question is up, and there is no answer to send yet. */
   held: boolean;
   /** Esc in the composer: true when the question took it (it folds the question, and never stops the run). */
@@ -601,6 +603,7 @@ export function useQuestionDock({
     },
     typed,
     submit,
+    filesGo: mode === "open" && answering && takesFiles,
     held: mode === "open" && answering && (busy || uploading || !hasText),
     escape: (event) => {
       if (event.key !== "Escape" || mode !== "open" || !current) return false;

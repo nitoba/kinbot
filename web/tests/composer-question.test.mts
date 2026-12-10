@@ -438,11 +438,11 @@ test("two waiting: the oldest first, and the other says it is after", async () =
   assert.match(card()?.textContent ?? "", /1 more after/);
 });
 
-async function attach() {
+async function attach(chosen = new window.File(["notes"], "notes.txt", { type: "text/plain" })) {
   const picker = host.querySelector<HTMLInputElement>('input[aria-label="Files"]');
   assert.ok(picker);
   const transfer = new window.DataTransfer();
-  transfer.items.add(new window.File(["notes"], "notes.txt", { type: "text/plain" }));
+  transfer.items.add(chosen);
   picker.files = transfer.files;
   await act(async () => picker.dispatchEvent(new window.Event("change", { bubbles: true })));
 }
@@ -731,6 +731,59 @@ test("P2: a file, a quote, a chip or 'start fresh' is a message on its way: the 
   await attach();
   await render(ask("pending", [question]));
   assert.ok(host.querySelector(".kin-qd-see"));
+});
+
+test("P2: a dictation is a message on its way: a question that arrives in the middle of it waits", async () => {
+  Object.defineProperty(window.navigator, "mediaDevices", {
+    configurable: true,
+    value: { getUserMedia: async () => ({ getTracks: () => [] }) },
+  });
+  const speaking = window as typeof window & { SpeechRecognition?: new () => unknown };
+  speaking.SpeechRecognition = class {
+    start() {}
+    stop() {}
+    abort() {}
+    addEventListener() {}
+  };
+  try {
+    await render();
+    await click(host.querySelector(".composer-dictate"));
+    await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 20))));
+    assert.equal(host.querySelector(".composer-dictate")?.getAttribute("aria-pressed"), "true");
+    await render(ask("pending", [question]));
+    assert.ok(host.querySelector(".kin-qd-see"));
+  } finally {
+    Reflect.deleteProperty(window.navigator, "mediaDevices");
+    delete speaking.SpeechRecognition;
+  }
+});
+
+test("P2: 'Send anyway' on a picture the model can't see sends the answer, not a message", async () => {
+  withFiles();
+  const modelSelection = { instanceId: "claude", model: "haiku" };
+  useApp.setState({
+    threads: { main: { id: "main", projectId: null, modelSelection } },
+    providers: [
+      {
+        instanceId: "claude",
+        driver: "claude",
+        models: [{ slug: "haiku", name: "Haiku 3", capabilities: { inputModalities: ["text"] } }],
+      },
+    ],
+  });
+  await render(ask("pending", [question]));
+  passTime(600);
+  await write(answer);
+  const makeUrl = URL.createObjectURL;
+  URL.createObjectURL = () => "blob:photo"; // happy-dom's File is not a Node Blob
+  await attach(new window.File(["x"], "photo.png", { type: "image/png" }));
+  URL.createObjectURL = makeUrl;
+  await press("Enter");
+  assert.equal(sent.length, 0, "the first Enter says the model can't see it");
+  await click(button("Send anyway"));
+  assert.equal(messages().length, 0);
+  assert.equal(answers().length, 1);
+  useApp.setState({ providers: [] });
 });
 
 test("P2: a command is a command and a quoted text is a message, with a question open", async () => {

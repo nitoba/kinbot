@@ -1422,19 +1422,23 @@ test("a member taken out (Undo) while its message is on its way is stopped once 
     defaults: async () => ({}),
     pollMs: 1,
   });
-  await engine.send(room.id, { text: "@Alpha hola" });
-  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs.length === 1, "Alpha answering");
-  engine.leave(room.id, "alpha");
-  land();
-  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
-  assert.deepEqual(
-    runtime.dispatched.map((command: any) => command.type),
-    ["message.dispatch", "thread.stop"],
-    "the run that started after the Undo is stopped",
-  );
-  const stored = (await rooms.get(room.id))!.turns[0];
-  assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
-  await done();
+  try {
+    await engine.send(room.id, { text: "@Alpha hola" });
+    await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs.length === 1, "Alpha answering");
+    engine.leave(room.id, "alpha");
+    land();
+    await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
+    assert.deepEqual(
+      runtime.dispatched.map((command: any) => command.type),
+      ["message.dispatch", "thread.stop"],
+      "the run that started after the Undo is stopped",
+    );
+    const stored = (await rooms.get(room.id))!.turns[0];
+    assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
+  } finally {
+    await engine.stop(room.id); // a failure leaves no turn polling after the test
+    await done();
+  }
 });
 
 // Bots talking to each other are not news (shared/room-attention.mts).

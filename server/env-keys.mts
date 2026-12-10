@@ -22,6 +22,7 @@ export const ENV_FILE_KEYS = new Set([
   "VAULT_FILE",
   "VAULT_KEY_FILE",
   "BOT_PASSWORD",
+  "KINBOT_SECRETS_MOVED", // Kinbot's own note of what moved to the keys' folder (keys-move.mts)
   "BOT_MCP_TOKEN",
   "BOT_MCP_URL",
   "KINBOT_WEBHOOK_TOKEN",

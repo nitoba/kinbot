@@ -16,7 +16,7 @@ export type RotationFacts = {
   botKey: "set" | "outside";
   webhook: "set" | "outside" | "none";
   t3TokenFile: string;
-  /** The Kinbot password is set by `BOT_PASSWORD` in `.env`, not in the app. */
+  /** The Kinbot password is set by `BOT_PASSWORD` (`.env`, or `secrets.env` in the keys' folder), not in the app. */
   passwordInEnv: boolean;
   /** How many other computers this one syncs its vault with (a cluster). */
   peers: number;
@@ -125,7 +125,7 @@ export function offerItems(facts: RotationFacts): OfferItem[] {
       id: "password",
       label: "Your Kinbot password",
       note: facts.passwordInEnv
-        ? "Kinbot can't tell whether a bot copied it. Change BOT_PASSWORD in the .env file, then restart Kinbot."
+        ? "Kinbot can't tell whether a bot copied it. Set BOT_PASSWORD to a new one in the .env file (add the line if it isn't there), then restart Kinbot."
         : "Kinbot can't tell whether a bot copied it, so change it yourself. Changing it signs out your other devices.",
       replace: false,
     },

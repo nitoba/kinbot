@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { linkSecret, secretNames, sweepThreadViews } from "./bot-sessions.mts";
+import { linkSecret, secretNames, sweepThreadViews } from "./own-files.mts";
 import {
   bwrapStatus,
   installRelay,

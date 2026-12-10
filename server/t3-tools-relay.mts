@@ -2,7 +2,7 @@
 // T3 hands a session its "t3-code" tools in one message on the session's stdin (`mcp_set_servers`): the address and a bearer that
 // reaches every thread. The wrapper puts this program on that pipe. It gives the bearer to the gateway, and the session gets the
 // gateway's address (`/mcp/t3`) and a bearer of its own instead. Every other byte passes as it came.
-// It also links the thread's attachments into the folder the session sees in place of T3's (#178, `bot-sessions.mts`).
+// It also links the thread's attachments into the folder the session sees in place of T3's (#178, `own-files.mts`).
 //   t3-tools-relay.mts <info file> <session's folder> <thread id> <T3's attachments> <the thread's view, or nothing>
 //   t3-tools-relay.mts --folder <folder>                     Claude's name for it
 //   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
@@ -35,7 +35,7 @@ export type RelaySession = {
   authorization: string;
   /** The person's MCP servers T3 serves itself, at `<endpoint>/up/<name>`, with that same bearer. */
   up: string[];
-  /** The thread's part of `bot-sessions/threads` (`bot-sessions.mts`), or nothing. */
+  /** The thread's part of `bot-sessions/threads` (`own-files.mts`), or nothing. */
   view?: string;
 };
 

@@ -31,7 +31,7 @@ import {
   roomsStep,
   threadViewStep,
   type ThreadView,
-} from "./bot-sessions.mts";
+} from "./own-files.mts";
 import { GUARDED_T3_TOOLS } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
@@ -251,7 +251,7 @@ export type IsolationPlan = {
   /**
    * (#178) What a bot's session sees, read-only, inside `botEmptyDirs`: T3's attachments and the files `request_secret` leaves, only its
    * own thread's. T3 keeps each kind in one folder, so the session gets `<botSessions>/threads/<thread>/<view>` in its place, where
-   * the relay and the gateway link that thread's files (`bot-sessions.mts`).
+   * the relay and the gateway link that thread's files (`own-files.mts`).
    */
   botKeepDirs: { dir: string; view: ThreadView }[];
   /** (#178) Kinbot's folder of what it keeps for each bot's session (`BOT_SESSIONS_DIR`): hidden itself, its parts mounted where they go. */
@@ -1049,7 +1049,7 @@ export function renderWrapper({
     `probe full || probe simple || { S=; echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; }; };`,
   ].join(" ");
   const botOnly = [
-    `k=; o=; v=; q=; t=; K=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} [ -n "$k$q" ] && { ${dataHides} ${credentialHides} }; ${containerHides} [ -n "$k" ] && { a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; t=; K=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} }; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [

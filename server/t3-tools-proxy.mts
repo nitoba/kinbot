@@ -11,7 +11,7 @@ import { mkdirSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { Transform } from "node:stream";
-import { linkSecret, secretNames } from "./bot-sessions.mts";
+import { linkSecret, secretNames } from "./own-files.mts";
 import { bearerToken, tokenMatches } from "./bot-token.mts";
 import { localRequest } from "./executor-proxy.mts";
 import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
@@ -126,7 +126,7 @@ export function createT3ToolsProxy({
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
-  /** Kinbot's folder of what it keeps for sessions (`bot-sessions.mts`), and where T3 leaves `request_secret`'s files. */
+  /** Kinbot's folder of what it keeps for sessions (`own-files.mts`), and where T3 leaves `request_secret`'s files. */
   files?: { botSessions: string; secrets: string };
   log?: (line: string) => void;
   now?: () => number;

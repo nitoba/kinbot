@@ -8,6 +8,8 @@ import { createHash } from "node:crypto";
 import { constants, existsSync, lstatSync, realpathSync } from "node:fs";
 import fs from "node:fs/promises";
 import path from "node:path";
+import { copyKeys, findOwnKeys, recordStartedEmpty } from "./keys-kept.mts";
+import { linkFix, withFix, type FixableError } from "./link-fix.mts";
 import { swappableLink } from "./safe-write.mts";
 
 /** What the gateway keeps in the folder: the session and device-cookie keys, the password hash, the push keys. */
@@ -72,13 +74,21 @@ export function appKeysDir(home: string, kinbotHome: string) {
  * keys' folder of the bot's choosing.
  */
 export function isolationTrustProblem(home: string, kinbotHome: string): string | null {
+  return isolationTrustError(home, kinbotHome)?.message ?? null;
+}
+
+/** `isolationTrustProblem` as an error, with the command that fixes it (`fix`, #161) when there is one. */
+export function isolationTrustError(home: string, kinbotHome: string): FixableError | null {
   for (const [what, file, fix] of [
     ["KINBOT_HOME", kinbotHome, "point KINBOT_HOME at the real folder"],
     ["the keys' folder", keysRootOf(home), "~/.config and kinbot/ inside it must be real folders"],
   ] as const) {
     const link = swappableLink(file);
     if (link)
-      return `${link} is a link (or not a folder) on the way to ${what}, and a bot could swap it for its own. While bots are isolated, ${fix}.`;
+      return withFix(
+        `${link} is a link (or not a folder) on the way to ${what}, and a bot could swap it for its own. While bots are isolated, ${fix}.`,
+        linkFix(link, { kinbotHome }),
+      );
   }
   return null;
 }
@@ -123,45 +133,115 @@ export function assertAppKeys(dir: string, { isolated = false } = {}) {
 /**
  * Makes the keys' folder, each part of it below `~/.config` a real folder, the user's, closed to others. With bots
  * `isolated`, a link a bot could swap on the way (`isolationTrustProblem`) fails it. Without, a link or a file in
- * `kinbot`, `kinbot/keys` or the install's place is removed, never followed, and a warning says the keys start over.
+ * `kinbot`, `kinbot/keys` or the install's place is removed, never followed; what the link led to is copied in first, and
+ * what couldn't be is written down for Health (#162, keys-kept.mts). A new install's folder for data that isn't new (the
+ * data folder moved) takes the old install's keys, the folder whose vault key opens this vault (`ownVault`).
  * Then, once per folder and only while bots aren't isolated (they could write anything then anyway), takes in the
  * password and push keys a version from before kept loose in `.botapp`; everything an older version left there is
  * deleted, never read while bots are isolated. Runs before T3 can start a wrapped session: the wrapper refuses to
  * start while the folder is missing.
  */
 export async function prepareAppKeys(
-  { home, kinbotHome, appDir, isolated }: { home: string; kinbotHome: string; appDir: string; isolated: boolean },
+  {
+    home,
+    kinbotHome,
+    appDir,
+    isolated,
+    ownVault,
+  }: {
+    home: string;
+    kinbotHome: string;
+    appDir: string;
+    isolated: boolean;
+    /** Whether the vault key in another install's folder opens this data's vault. Without it, a moved folder starts empty. */
+    ownVault?: (otherDir: string) => boolean;
+  },
   warn: (message: string) => void = console.warn,
 ) {
-  const problem = isolated ? isolationTrustProblem(home, kinbotHome) : null;
-  if (problem) throw new Error(problem);
+  const problem = isolated ? isolationTrustError(home, kinbotHome) : null;
+  if (problem) throw problem;
   const dir = appKeysDir(home, kinbotHome);
   await fs.mkdir(path.join(home, ".config"), { recursive: true });
-  let repaired = false;
+  // Other installs had a keys' folder before this one: a new folder here is a data folder that moved, not a first start.
+  const othersBefore = (await fs.readdir(keysRootOf(home)).catch(() => [] as string[])).some(
+    (name) => name !== path.basename(dir),
+  );
+  let repaired: { from: string | null; copied: string[]; skipped: string[] } | null = null;
+  let fresh = false;
   for (const part of [path.dirname(path.dirname(dir)), path.dirname(dir), dir]) {
     const stats = await fs.lstat(part).catch(() => null);
+    let from: string | null = null;
     if (stats && !stats.isDirectory()) {
+      // Only while bots aren't isolated is a link here the person's own: then what it leads to is theirs, and kept.
+      if (!isolated && stats.isSymbolicLink()) from = await fs.realpath(part).catch(() => null);
+      if (from && !(await fs.stat(from).catch(() => null))?.isDirectory()) from = null;
       await fs.rm(part);
-      repaired = true;
+      repaired ??= { from, copied: [], skipped: [] };
     }
-    if (!stats?.isDirectory()) await fs.mkdir(part, { mode: 0o700 });
+    if (!stats?.isDirectory()) {
+      await fs.mkdir(part, { mode: 0o700 });
+      if (part === dir) fresh = true;
+      if (from) {
+        const { copied, skipped } = await copyKeys(from, part);
+        repaired!.copied.push(...copied);
+        repaired!.skipped.push(...skipped);
+        if (part === dir) fresh = false;
+      }
+    }
     const owner = (await fs.lstat(part)).uid;
     if (uid() !== undefined && owner !== uid())
       throw new Error(`Kinbot's keys' folder can't be used: ${chownHint(part)}`);
     await fs.chmod(part, 0o700);
   }
   assertAppKeys(dir, { isolated });
+  if (!repaired && fresh && othersBefore && existsSync(path.join(appDir, "kinbot.db")))
+    await keepMovedKeys(dir, ownVault, warn);
+  if (repaired && fresh) repaired.from = null; // the install's own folder wasn't among what the link held
   const mark = path.join(dir, MOVED_MARK);
   const moving = !existsSync(mark);
   // A repaired folder takes nothing in: whoever put the link there may have put keys in `.botapp` too.
   const taken = moving && !repaired && !isolated ? await takeLegacyKeys(appDir, dir, warn) : [];
   if (moving) await fs.writeFile(mark, "", { mode: 0o600 });
   await removeOldKeys(appDir, taken, isolated, warn);
-  if (repaired)
-    warn(
-      `[keys] A link or a file stood where ${dir} goes; it is now an empty folder. The password set in the app, Tailscale and tunnel routes and push subscriptions are gone.`,
-    );
+  if (repaired) await keptFromLink(dir, repaired, warn);
   return dir;
+}
+
+/** After a link was replaced: says what was kept, and writes down what wasn't. */
+async function keptFromLink(
+  dir: string,
+  { from, copied, skipped }: { from: string | null; copied: string[]; skipped: string[] },
+  warn: (message: string) => void,
+) {
+  if (from && copied.length)
+    warn(`[keys] A link stood on the way to ${dir}; it is a real folder now, with a copy of what ${from} held.`);
+  if (from && !skipped.length) return;
+  const lost = from ? skipped : ["*"];
+  await recordStartedEmpty(dir, { why: "repaired", lost, ...(from ? { from } : {}) });
+  warn(
+    from
+      ? `[keys] A link stood on the way to ${dir}; it is a real folder now. These couldn't be copied from ${from}: ${skipped.join(", ")}.`
+      : `[keys] A link or a file stood where ${dir} goes; it is now an empty folder. The password set in the app, Tailscale and tunnel routes and push subscriptions are gone. Health says so.`,
+  );
+}
+
+/** A data folder that moved: its old install's keys, proved by the vault, are copied in; else Health says they are gone. */
+async function keepMovedKeys(
+  dir: string,
+  ownVault: ((otherDir: string) => boolean) | undefined,
+  warn: (message: string) => void,
+) {
+  const own = ownVault ? await findOwnKeys(dir, ownVault) : null;
+  if (own) {
+    const { skipped } = await copyKeys(own, dir);
+    warn(`[keys] This data folder moved; its keys were in ${own} and are copied to ${dir}. The old folder is kept.`);
+    if (skipped.length) await recordStartedEmpty(dir, { why: "moved", lost: skipped, from: own });
+    return;
+  }
+  await recordStartedEmpty(dir, { why: "moved", lost: ["*"] });
+  warn(
+    `[keys] This data folder isn't new, but its keys' folder ${dir} is: the data folder moved, and no other keys' folder opens its vault. Health says what that means.`,
+  );
 }
 
 // Opens the file itself, never a link at its name.

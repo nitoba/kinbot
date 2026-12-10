@@ -65,6 +65,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.notApplied": "Não aplicado: {reason}",
   "isolation.needsPassword":
     "Antes, é preciso ter uma senha do Kinbot. Crie em Configurações → Acesso remoto → Senha: com os bots isolados, o Kinbot pede a senha neste computador também.",
+  "isolation.fix": "Esta mudança resolve. Rode num terminal do computador onde o Kinbot roda e ligue a opção de novo.",
   "isolation.off": "Desligado. Os bots executam o Claude Code como você, com acesso aos arquivos do Kinbot.",
   "isolation.noAnswer":
     "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",

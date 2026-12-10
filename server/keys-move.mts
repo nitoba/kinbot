@@ -240,7 +240,7 @@ function provesVault(key: Buffer, vaultFile: string): boolean {
 }
 
 /** Whether the key in `keyFile`, read now, opens the vault. */
-function keyOpensVault(keyFile: string, vaultFile: string): boolean {
+export function keyOpensVault(keyFile: string, vaultFile: string): boolean {
   try {
     return provesVault(readFileSync(keyFile), vaultFile);
   } catch {

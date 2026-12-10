@@ -22,6 +22,7 @@ import {
   WRAPPER_NAME,
   wrapperName,
 } from "./isolation.mts";
+import { fixOf } from "./link-fix.mts";
 import { claudeAccounts } from "./own-files.mts";
 import { replaceFileSync } from "./safe-write.mts";
 
@@ -36,6 +37,8 @@ type State = {
   /** Each instance's wrapper, and the Claude it runs (the instance's own, so two instances can run two Claudes). */
   wrappers: Record<string, { wrapper: string; claude: string }>;
   error: string | null;
+  /** (#161) The command that fixes `error`, when there is one: the page shows it with a Copy button. */
+  fix?: string | null;
   /** (#178) The folders of the Claude accounts T3's instances run on, where T3 says so (`claudeFoldersOf`). */
   claudeFolders?: string[];
   /** (#67) When it went on, kept while it stays on: Settings › Isolation counts the days it has run (`since`). */
@@ -50,6 +53,7 @@ export type IsolationStatus = {
   active: boolean | null;
   wrappers: string[];
   error: string | null;
+  fix: string | null;
 };
 
 const CLAUDE_DRIVER = "claudeAgent";
@@ -275,6 +279,7 @@ export function createIsolation({
       active,
       wrappers: Object.values(state.wrappers).map(({ wrapper }) => wrapper),
       error: state.error,
+      fix: state.error ? (state.fix ?? null) : null,
     };
   }
 
@@ -294,7 +299,7 @@ export function createIsolation({
     try {
       await check?.();
     } catch (error) {
-      return fail(state, error instanceof Error ? error.message : String(error));
+      return fail(state, error instanceof Error ? error.message : String(error), fixOf(error));
     }
     const done: string[] = [];
     const previous: Record<string, string | null> = {};
@@ -412,11 +417,11 @@ export function createIsolation({
     return status();
   }
 
-  async function fail(state: State, message: string): Promise<IsolationStatus> {
+  async function fail(state: State, message: string, fix: string | null = null): Promise<IsolationStatus> {
     try {
-      writeState({ ...state, error: message });
+      writeState({ ...state, error: message, fix });
     } catch {}
-    return { ...(await status()), error: message };
+    return { ...(await status()), error: message, fix };
   }
 
   return {

@@ -177,6 +177,16 @@ export const EN_ACCOUNT = {
     "The file with Kinbot's password and keys (secrets.env, in the keys' folder) is missing or can't be read. Nothing opens until it is back, so nobody gets in without the password. Your bots and conversations weren't touched.",
   "account.secrets.how":
     "On the computer where Kinbot runs, open a terminal and type kinbot doctor: it says where the file goes and what to do without a backup. Then restart Kinbot.",
+  // ---------- a folder a bot could have swapped, with bots isolated (#162) ----------
+  "closed.untrusted.title": "Kinbot is closed",
+  "closed.untrusted.text":
+    "Bots are isolated, and one of Kinbot's folders is now a link that a bot could point at files of its own. Kinbot can't tell its own password and keys from a bot's, so nothing opens, a sign-in included. Your bots and conversations weren't touched.",
+  "closed.untrusted.how":
+    "On the computer where Kinbot runs, open a terminal and do one of these, then restart Kinbot.",
+  "closed.untrusted.fix": "Put the real folder where Kinbot looks, and leave a link at the old place:",
+  "closed.untrusted.off":
+    "Or turn bot isolation off. Only from the terminal: the switch in Settings would need a sign-in, which can't be trusted now.",
+  "closed.found": "What Kinbot found",
   // ---------- the app can't reach the gateway ----------
   "account.offline.title": "No connection",
   "account.offline.text": "Kinbot can't be reached right now. This isn't a sign-in problem. It tries again by itself.",

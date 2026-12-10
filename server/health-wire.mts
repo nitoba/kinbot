@@ -10,6 +10,7 @@ import {
   addressChecks,
   backupChecks,
   createHealth,
+  foldersChecks,
   providerChecks,
   pushChecks,
   remoteChecks,
@@ -18,6 +19,7 @@ import {
   unanswered,
   type AccessReport,
   type BackupReport,
+  type FoldersReport,
   type ServiceReport,
   type Source,
   type SourceDeps,
@@ -79,6 +81,7 @@ export function createGatewayHealth({
   memorySearch,
   address,
   backup,
+  folders,
   send,
   readBody,
   requireJson,
@@ -109,6 +112,8 @@ export function createGatewayHealth({
   address?: SourceDeps["address"];
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
+  /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
+  folders?: () => FoldersReport | null;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -191,6 +196,16 @@ export function createGatewayHealth({
       ? [fixed(MEMORY_SEARCH_CHECK, "data", "Memory search", async () => [memorySearchCheck(await memorySearch())])]
       : []),
     ...(backup ? [fixed("backup", "data", "Backup", async () => backupChecks(backup()))] : []),
+    ...(folders
+      ? [
+          {
+            owns: (id: string) => id === "keys-lost" || id === "hidden-copies",
+            title: "Kinbot's folders",
+            run: async () => foldersChecks(folders()),
+            fallback: () => [],
+          } satisfies Source,
+        ]
+      : []),
     {
       owns: (id) => DATA_IDS.has(id),
       title: "Space and memory",

@@ -95,6 +95,15 @@ function httpError(status: number, message: string) {
 }
 
 // ---------- key ----------
+/**
+ * (#162) Says why no new key may be made at `keyFile` (a vault that is already there, sealed with the key that went
+ * missing), or null. Set once by the gateway: a new key would lock that vault for good and look like nothing happened.
+ */
+let newKeyRefused: (keyFile: string) => string | null = () => null;
+export function refuseNewKeys(why: (keyFile: string) => string | null) {
+  newKeyRefused = why;
+}
+
 export async function loadOrCreateKey(keyFile: string, { create = true }: { create?: boolean } = {}): Promise<Buffer> {
   try {
     const key = await fs.readFile(keyFile);
@@ -105,6 +114,8 @@ export async function loadOrCreateKey(keyFile: string, { create = true }: { crea
   }
   if (!create)
     throw httpError(500, "The vault key file is missing, so the vault can't be opened. Restore it (VAULT_KEY_FILE).");
+  const refused = newKeyRefused(keyFile);
+  if (refused) throw httpError(503, refused);
   await fs.mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   const key = randomBytes(32);
   try {

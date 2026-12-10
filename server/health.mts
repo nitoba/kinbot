@@ -12,6 +12,9 @@ import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from ".
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { formatDate } from "../shared/i18n/index.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
+import { STARTED_EMPTY, type StartedEmpty } from "./keys-kept.mts";
+import type { MessageKey } from "../shared/i18n/index.mts";
+import path from "node:path";
 
 /** How long one source may take before its rows say it didn't answer. */
 export const DEADLINE_MS = 5000;
@@ -440,6 +443,78 @@ export function backupChecks(report: BackupReport | null): HealthCheck[] {
       needsYou: true,
     },
   ];
+}
+
+export type FoldersReport = {
+  keysDir: string;
+  /** (#162) What the keys' folder lost when it had to start again (keys-kept.mts), or null. */
+  lost: StartedEmpty | null;
+  /** (#175) Copies of hidden folders and files a bot can read (leftovers.mts); only while bots are isolated. */
+  leftovers: string[];
+};
+
+/** The words for each file of the keys' folder that Health can name; any other is named by its file. */
+const KEY_WORDS: Record<string, MessageKey> = {
+  "access.json": "health.keys.what.access",
+  "push.json": "health.keys.what.push",
+  "account.db": "health.keys.what.account",
+  "session-secret": "health.keys.what.sessions",
+  "device-secret": "health.keys.what.sessions",
+  "approval-rules.json": "health.keys.what.rules",
+  "approval-decisions.json": "health.keys.what.rules",
+  "bot-settings.json": "health.keys.what.bots",
+  "container-access.json": "health.keys.what.containers",
+  "router.json": "health.keys.what.router",
+  "voice-service.json": "health.keys.what.voice",
+  "vault-key": "health.keys.what.vault",
+  "secrets.env": "health.keys.what.secrets",
+};
+
+/** (#162, #175) The keys' folder that started again without what it had, and the copies of hidden folders a bot can read. */
+export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
+  if (!report) return [];
+  const rows: HealthCheck[] = [];
+  const { lost, keysDir } = report;
+  if (lost) {
+    const all = lost.lost.includes("*");
+    const name = (file: string) => {
+      const key = KEY_WORDS[path.basename(file)];
+      return key ? tr(key) : file;
+    };
+    const what = [...new Set(all ? Object.values(KEY_WORDS).map((key) => tr(key)) : lost.lost.map(name))];
+    rows.push({
+      id: "keys-lost",
+      group: "data",
+      title: tr("health.keys.title"),
+      state: "warn",
+      message: tr(lost.why === "moved" ? "health.keys.moved" : "health.keys.repaired", {
+        date: formatDate(ownerLocale(), Date.parse(lost.at)),
+      }),
+      detail: keysDir,
+      action: { id: "guide", label: tr("health.keys.show") },
+      guide: [
+        tr(all ? "health.keys.allGone" : "health.keys.someGone"),
+        ...what,
+        ...(lost.from
+          ? [tr("health.keys.from", { folder: lost.from, keys: keysDir })]
+          : [tr("health.keys.back", { keys: keysDir })]),
+        tr("health.keys.done", { file: path.join(keysDir, STARTED_EMPTY) }),
+      ],
+      needsYou: true,
+    });
+  }
+  if (report.leftovers.length)
+    rows.push({
+      id: "hidden-copies",
+      group: "data",
+      title: tr("health.copies.title"),
+      state: "warn",
+      message: tr("health.copies.message", { count: report.leftovers.length }),
+      action: { id: "guide", label: tr("health.copies.show") },
+      guide: [...report.leftovers, tr("health.copies.how")],
+      needsYou: true,
+    });
+  return rows;
 }
 
 export type Source = {

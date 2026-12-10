@@ -277,10 +277,10 @@ test("only a bot's folder goes on the wrapper's list", async (t) => {
   );
 });
 
+const network = (settings: any) => settings.sandbox.network;
 test("Claude's own sandbox lets the allowed bot open a socket, and takes it back exactly", (t) => {
   const l = install(t, { bin: "/usr/bin/bwrap" });
   const options = { plan: l.plan, botDir: l.alpha };
-  const network = (settings: any) => settings.sandbox.network;
   assert.equal(network(applyClaudeHardening({}, options).settings), undefined);
   const { settings, record } = applyClaudeHardening({}, { ...options, containers: true });
   assert.deepEqual(network(settings), { allowAllUnixSockets: true });

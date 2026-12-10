@@ -177,6 +177,22 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.manage.disconnectFailed.title": "Não deu para desconectar",
   "connectors.manage.disconnectFailed.text": "Não deu para desconectar. Tente de novo.",
 
+  "connectors.copies.title": "Seu token do Executor tem cópias antigas",
+  "connectors.copies.where":
+    "Uma versão antiga do Kinbot deixou o token em: {where}. Quem ler o token ali consegue usar seus aplicativos.",
+  "connectors.copies.history": "histórico salvo de {bots}",
+  "connectors.copies.worktrees":
+    "{count, plural, one {# cópia antiga de projeto} other {# cópias antigas de projetos}}",
+  "connectors.copies.env": "seu arquivo .env",
+  "connectors.copies.old":
+    "Revogue o token antigo no Executor ({page}), se ainda não revogou. O que você usa agora continua funcionando.",
+  "connectors.copies.inUse":
+    "É o token que você usa agora. Crie um novo no Executor ({page}), troque aqui e depois revogue o antigo.",
+  "connectors.copies.elsewhere": "O Kinbot não enxerga cópias em outros computadores nem as que um bot fez.",
+  "connectors.copies.open": "Abrir os tokens do Executor",
+  "connectors.copies.done": "Já revoguei",
+  "connectors.copies.failed": "Não deu para salvar. Tente de novo.",
+
   "connectors.setup.offline.title": "O Kinbot não está respondendo",
   "connectors.setup.offline.text": "Veja a conexão deste aparelho e tente de novo.",
   "connectors.setup.failed.title": "Não deu para fazer isso",

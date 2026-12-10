@@ -475,7 +475,9 @@ export function envWithSecrets(places: KeyPlaces, others: Record<string, string>
     text = readFileSync(places.envFile, "utf8");
   } catch {}
   const set = parseEnv(text);
-  const missing = Object.entries({ ...readSecretsEnv(places.secretsEnvFile), ...others }).filter(([key]) => set[key] === undefined);
+  const missing = Object.entries({ ...readSecretsEnv(places.secretsEnvFile), ...others }).filter(
+    ([key]) => set[key] === undefined,
+  );
   if (!missing.length) return null;
   return `${text}${text && !text.endsWith("\n") ? "\n" : ""}${missing.map(([key, value]) => `${key}=${value}\n`).join("")}`;
 }

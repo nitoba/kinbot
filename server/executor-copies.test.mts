@@ -1,7 +1,16 @@
 // (#174) Executor's token leaves `.env` for `executor.json`, and the old copies are found.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -125,14 +134,20 @@ test("a token in the real environment is left to it", async (t) => {
 });
 
 const git = (cwd: string, ...args: string[]) =>
-  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "gc.auto=0", ...args], { cwd, stdio: "pipe" });
+  execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "gc.auto=0", ...args], {
+    cwd,
+    stdio: "pipe",
+  });
 const headers = (token: string) => ({ Authorization: `Bearer ${token}` });
 const jsonFile = (url: string, token: string) =>
   JSON.stringify({ mcpServers: { executor: { type: "http", url, headers: headers(token) } } });
 const EXECUTOR_URL = "https://mcp.executor.sh/org/acme/mcp";
 const GATEWAY_URL = "http://127.0.0.1:3780/mcp/executor";
 
-function copies(l: ReturnType<typeof folder>, options: { slugs: string[]; worktrees?: string[]; inUse?: () => string }) {
+function copies(
+  l: ReturnType<typeof folder>,
+  options: { slugs: string[]; worktrees?: string[]; inUse?: () => string },
+) {
   return createExecutorCopies({
     file: path.join(l.keysDir, "executor-copies.json"),
     beforeWrite: () => {},

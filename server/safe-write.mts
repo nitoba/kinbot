@@ -175,8 +175,7 @@ async function overwrite(file: string, content: string, mode: number) {
     if (!stats.isFile() || stats.nlink > 1) throw refuse(file, "it is not a plain file, or it has another name");
     const bytes = Buffer.from(content);
     const filled = Buffer.concat([bytes, Buffer.alloc(Math.max(0, stats.size - bytes.length), "\n")]);
-    for (let at = 0; at < filled.length;)
-      at += (await handle.write(filled, at, filled.length - at, at)).bytesWritten;
+    for (let at = 0; at < filled.length;) at += (await handle.write(filled, at, filled.length - at, at)).bytesWritten;
     await handle.truncate(bytes.length);
     if ((stats.mode & 0o777) !== mode) await handle.chmod(mode);
     await handle.sync();
@@ -197,7 +196,11 @@ const plainFile = async (file: string) => {
  * running. So with bots isolated the file is written over, never replaced. What a cut write would damage is first kept
  * whole in `profiles/`, which is hidden whole, and `finishSaves` ends it at the next start.
  */
-export async function saveHidden(file: string, content: string, { mode = 0o600, isolated }: { mode?: number; isolated: boolean }) {
+export async function saveHidden(
+  file: string,
+  content: string,
+  { mode = 0o600, isolated }: { mode?: number; isolated: boolean },
+) {
   const saving = savingFile(file);
   if (isolated && (await plainFile(file))) {
     await fs.mkdir(path.dirname(saving), { recursive: true, mode: 0o700 });

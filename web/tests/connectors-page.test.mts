@@ -107,6 +107,7 @@ let gateway: {
   settings: Record<string, unknown>;
   status: Record<string, unknown>;
   mcp: Record<string, unknown> | { error: string };
+  copies: Record<string, unknown>;
   /** What PUT /api/executor/settings does: the settings it ends up with, or a refusal. */
   save: (body: Record<string, any>) => { status: number; body: Record<string, unknown> };
   /** What POST /api/executor/settings/detect finds. */
@@ -175,6 +176,7 @@ const bot = (slug: string) => ({
   section: null,
 });
 
+const NO_COPIES = { found: false, inUse: false, bots: [], worktrees: 0, env: false };
 beforeEach(() => {
   requests = [];
   opened = [];
@@ -182,6 +184,7 @@ beforeEach(() => {
     settings: NONE,
     status: STATUS,
     mcp: MCP,
+    copies: NO_COPIES,
     save: (body) => ({ status: 200, body: { ...CONNECTED, backend: body.backend, apps: 12 } }),
     detect: () => ({ status: 200, body: { organization: "acme-home" } }),
   };
@@ -199,6 +202,8 @@ beforeEach(() => {
       const answer = gateway.detect();
       return reply(answer.status, answer.body);
     }
+    if (url === "/api/executor/copies") return reply(200, gateway.copies);
+    if (url === "/api/executor/copies/revoked") return reply(200, (gateway.copies = NO_COPIES));
     if (url === "/api/executor") return reply(200, gateway.status);
     if (url.startsWith("/api/mcp/servers/") && req.method === "PUT") return reply(200, { servers: {} });
     if (url === "/api/connectors/bots")
@@ -852,4 +857,38 @@ test("the page's CSS moves with the motion tokens and has the phone's 44 px targ
   assert.match(phone, /min-height: 44px/);
   assert.match(phone, /min-height: 60px/);
   assert.ok(!/animation:[^;]*infinite/.test(css), "nothing loops");
+});
+
+// ---------- old copies of the token (#174) ----------
+
+const notice = () => text($("[data-executor-copies]"));
+
+test("old copies of the token are said, with where they are, until the person says it was revoked", async () => {
+  gateway.settings = CONNECTED;
+  gateway.copies = { found: true, inUse: false, bots: ["atlas", "dev"], worktrees: 2, env: true };
+  await mount();
+  assert.match(notice(), /the saved history of .+ and .+, 2 old copies of projects, and your \.env file/);
+  assert.match(notice(), /Revoke the old token in Executor \(app\.executor\.sh\/account\/tokens\)/);
+  await click(button("Open Executor's tokens"));
+  assert.deepEqual(opened, ["https://app.executor.sh/account/tokens"]);
+  await click(button("I revoked it"));
+  assert.equal(calls("POST", "/api/executor/copies/revoked").length, 1);
+  assert.equal(notice(), "");
+});
+
+test("when a copy is the token in use, it is replaced first", async () => {
+  gateway.settings = CONNECTED;
+  gateway.copies = { found: true, inUse: true, bots: ["atlas"], worktrees: 0, env: false };
+  await mount();
+  assert.match(text($("[data-executor-copies]")), /It's the token you use now\./);
+  assert.equal(button("I revoked it"), undefined);
+  await click(button("Replace token", $("[data-executor-copies]")!));
+  assert.match(text($("[data-executor-setup]")), /Replace the Executor token/);
+});
+
+test("with no copies nothing is said", async () => {
+  gateway.settings = CONNECTED;
+  await mount();
+  assert.equal(calls("GET", "/api/executor/copies").length, 1);
+  assert.equal(text($("[data-executor-copies]")), "");
 });

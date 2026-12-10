@@ -48,7 +48,14 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
   if (organization.length > 256 || hasControl(organization)) return null;
   if (backend === "cloud" && !organization) return null;
   if (backend === "self-hosted" && !url) return null;
-  return { backend, organization, url: backend === "self-hosted" ? url : null, token, savedAt: text(value.savedAt), ...(value.fromEnv === true ? { fromEnv: true as const } : {}) };
+  return {
+    backend,
+    organization,
+    url: backend === "self-hosted" ? url : null,
+    token,
+    savedAt: text(value.savedAt),
+    ...(value.fromEnv === true ? { fromEnv: true as const } : {}),
+  };
 }
 
 /**

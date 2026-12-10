@@ -528,7 +528,7 @@ export function useQuestionDock({
             ? selected.length
               ? t("question.chosen", { count: selected.length })
               : t("qd.chooseSome")
-            : options
+            : options && expanded
               ? t("qd.hintPick", { count: Math.min(options, 9) })
               : null;
 

@@ -264,6 +264,7 @@
   /* Chosen or not, the entrance stays the same animation: replaced by the pick's (rich.css) it ran again when a box was cleared,
      and the row blinked. */
   .kin-qd-options .kin-qd-option[data-selected] {
+    border-color: var(--tint); /* also under the pointer */
     animation:
       kin-qd-up 340ms var(--qd-out) both,
       rich-pick 160ms ease-out;

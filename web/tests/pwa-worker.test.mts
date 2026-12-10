@@ -210,6 +210,9 @@ function worker(build, caches = cacheStorage()) {
           url,
           visibilityState: build.visible ? "visible" : "hidden",
           async focus() {},
+          postMessage(_question: string, [port]: { postMessage(answer: unknown): void }[]) {
+            if (build.knowsKeys) port!.postMessage(true);
+          },
           async navigate(target) {
             if (build.navigateFails) throw new Error("not controlled");
             navigated.push(target);
@@ -222,6 +225,7 @@ function worker(build, caches = cacheStorage()) {
       },
     },
     registration: {
+      active: build.replaces ? {} : null,
       async showNotification(title: string, options: NotificationOptions) {
         // A notice waits for its icon before it shows; a test can slow that down.
         if (build.showDelay) await new Promise((resolve) => setTimeout(resolve, build.showDelay));
@@ -263,10 +267,14 @@ function worker(build, caches = cacheStorage()) {
       Uint8Array,
       crypto: webcrypto,
       setTimeout,
+      clearTimeout,
+      MessageChannel,
       AbortSignal,
       btoa,
       fetch: async (request, init?: RequestInit) => {
         if (offline) throw new TypeError("Network offline");
+        if (build.session && String(request.url ?? request).endsWith("/api/session"))
+          return Response.json(build.session);
         fetched.push({ url: String(request.url ?? request), key: new Headers(init?.headers).get("x-kinbot-key") });
         return fetch(request, init);
       },
@@ -895,6 +903,27 @@ test("the worker fetches a Bot's icon with the key the page left it, never from 
       ["?v=keyed", key],
     ],
   );
+});
+
+test("a window from before the page's key is reloaded by the worker that replaces its own, and no other ever is", async () => {
+  serve(app);
+  const window = new URL("/?thread=one", origin).href;
+  const old = { ...app, replaces: true, openWindows: [window], session: { authenticated: false } };
+  const taking = async (build, { key = "" } = {}) => {
+    const runtime = worker(build);
+    if (key)
+      await (
+        await runtime.caches.open("bot-page-key")
+      ).put(new URL("/__kinbot-page-key__", origin).href, new Response(key));
+    await runtime.lifecycle("install");
+    await runtime.lifecycle("activate");
+    return runtime.navigated;
+  };
+  assert.deepEqual(await taking(old), [window]);
+  assert.deepEqual(await taking({ ...old, knowsKeys: true }), [], "a page of this version");
+  assert.deepEqual(await taking(old, { key: "k".repeat(43) }), [], "somebody is signed in");
+  assert.deepEqual(await taking({ ...old, session: { authenticated: true } }), [], "an install with no password");
+  assert.deepEqual(await taking({ ...old, replaces: false }), [], "a first visit");
 });
 
 test("once fetched, a Bot's icon shows offline at full size, and a new look replaces the old one", async () => {

@@ -40,9 +40,9 @@ async function page() {
   return lib;
 }
 const handsKey =
-  (key = KEY, ticket?: string) =>
+  (key = KEY) =>
   () =>
-    new Response("{}", { headers: { "x-kinbot-key": key, ...(ticket ? { "x-kinbot-ticket": ticket } : {}) } });
+    new Response("{}", { headers: { "x-kinbot-key": key } });
 
 beforeEach(() => {
   seen = [];
@@ -62,6 +62,7 @@ beforeEach(() => {
         if (blocked) throw new Error("blocked");
         storage.set(name, value);
       },
+      removeItem: (name: string) => void storage.delete(name),
     },
   };
   for (const [name, value] of Object.entries(globals))
@@ -86,7 +87,7 @@ test("a sign-in's key is kept and goes with requests to this app, never to anoth
   for (const other of ["http://127.0.0.1:5173/x", "https://127.0.0.1:3780/x", "https://example.com/x"])
     await fetch(other);
   assert.deepEqual(
-    seen.map((one) => one.key),
+    seen.filter((one) => one.url !== "/api/session").map((one) => one.key),
     [null, null, KEY, null, null, null],
   );
   assert.deepEqual(lib.socketProtocols(), ["kinbot", `kinbot-key.${KEY}`]);
@@ -103,22 +104,98 @@ test("another port's answer can't give the page a key", async () => {
   assert.equal(lib.pageKey(), null);
 });
 
-test("a ticket rides in this app's API addresses only, and a new key drops it", async () => {
+const HOUR = 3600_000;
+/** An answer with a ticket, good for `life`, for the key the request showed. */
+const handsTicket = (ticket: string, life = 12 * HOUR) =>
+  new Response("{}", { headers: { "x-kinbot-ticket": ticket, "x-kinbot-ticket-life": String(life) } });
+const settled = () => new Promise((resolve) => setTimeout(resolve, 5));
+const ICON = "/api/site-icon?domain=a.com";
+
+test("a ticket rides only in the few addresses the browser loads by itself, and a new key drops it", async () => {
+  storage.set("kinbot.pageKey", KEY);
   const lib = await page();
-  const ticket = `${Date.now() + 3_600_000}.sig`;
-  answer = handsKey(KEY, ticket);
+  answer = () => handsTicket("1.sig");
   await fetch("/api/account");
-  assert.equal(lib.withTicket("/api/site-icon?domain=a.com"), `/api/site-icon?domain=a.com&kinbot_ticket=${ticket}`);
+  assert.equal(lib.withTicket(ICON), `${ICON}&kinbot_ticket=1.sig`);
+  assert.equal(lib.withTicket(`${ICON}&kinbot_ticket=0.old`), `${ICON}&kinbot_ticket=1.sig`, "never two");
   for (const other of [
-    "http://127.0.0.1:5173/api/x",
-    "https://example.com/api/x",
+    `http://127.0.0.1:5173${ICON}`,
+    `https://example.com${ICON}`,
     "/icon-192.png",
     "data:image/png;base64,AA",
+    "/api/vault/export.csv",
+    "/api/profiles/lab/open",
+    "/t3/api/assets/claims.signature/page.html",
   ])
     assert.equal(lib.withTicket(other), other);
   answer = handsKey("n".repeat(43));
   await fetch("/api/account/sign-in", { method: "POST" });
-  assert.equal(lib.withTicket("/api/x"), "/api/x");
+  assert.equal(lib.withTicket(ICON), ICON);
+});
+
+test("a ticket from the last load is there before the gateway answers, and the next one replaces it at once", async () => {
+  storage.set("kinbot.pageKey", KEY);
+  await page();
+  answer = () => handsTicket("1.sig");
+  await fetch("/api/session");
+  const lib = await page();
+  assert.equal(lib.withTicket(ICON), `${ICON}&kinbot_ticket=1.sig`);
+  let told = 0;
+  lib.onTicket(() => told++);
+  await fetch("/api/session");
+  assert.equal(told, 0, "the same one changes nothing");
+  answer = () => handsTicket("2.sig");
+  await fetch("/api/session");
+  assert.deepEqual([told, lib.withTicket(ICON)], [1, `${ICON}&kinbot_ticket=2.sig`]);
+});
+
+test("a new key (a new password, isolation turned on) asks for its ticket right away", async () => {
+  storage.set("kinbot.pageKey", KEY);
+  const lib = await page();
+  answer = (url) => (url === "/api/session" ? handsTicket("2.sig") : handsKey("n".repeat(43))());
+  await fetch("/api/account/password", { method: "POST" });
+  await settled();
+  assert.deepEqual(
+    seen.map((one) => [one.url, one.key?.[0] ?? null]),
+    [
+      ["/api/account/password", "k"],
+      ["/api/session", "n"],
+    ],
+  );
+  assert.equal(lib.withTicket(ICON), `${ICON}&kinbot_ticket=2.sig`);
+});
+
+test("this device's clock may be wrong: a ticket is as good as the gateway said", async () => {
+  storage.set("kinbot.pageKey", KEY);
+  const lib = await page();
+  const real = Date.now;
+  try {
+    for (const off of [20 * HOUR, -400 * 24 * HOUR]) {
+      Date.now = () => real() + off;
+      answer = () => handsTicket(`${real() + 12 * HOUR}.sig${off}`);
+      await fetch("/api/session");
+      assert.match(lib.withTicket(ICON), new RegExp(`sig${off}$`));
+    }
+  } finally {
+    Date.now = real;
+  }
+});
+
+test("a page full of pictures that failed asks for a ticket once", async () => {
+  storage.set("kinbot.pageKey", KEY);
+  const lib = await page();
+  answer = () => handsTicket("1.sig");
+  await Promise.all(Array.from({ length: 20 }, () => lib.freshTicket()));
+  await lib.freshTicket();
+  assert.equal(seen.length, 1);
+  assert.equal(lib.withTicket(ICON), `${ICON}&kinbot_ticket=1.sig`);
+});
+
+test("with no key (an install with no password), nothing is asked and no address changes", async () => {
+  const lib = await page();
+  await lib.freshTicket();
+  assert.equal(seen.length, 0);
+  assert.equal(lib.withTicket(ICON), ICON);
 });
 
 test("with storage blocked, signing in still opens the app: the key crosses the reload in the hash and leaves it", async () => {

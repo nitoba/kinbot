@@ -418,8 +418,9 @@ export function openAccountStore(
       );
     });
   }
-  const pageKeyLive = (sessionId: string, keyHash: string) =>
-    Boolean(get("SELECT 1 FROM kinbot_page_key WHERE key_hash = ? AND session_id = ?", keyHash, sessionId));
+  /** The hashes of the keys a session's pages have. */
+  const pageKeys = (sessionId: string) =>
+    all<Row>("SELECT key_hash FROM kinbot_page_key WHERE session_id = ?", sessionId).map((row) => String(row.key_hash));
 
   function dropDevices(where: string, ...values: string[]): Ended {
     const rows = all<Row>(`SELECT * FROM kinbot_device WHERE ${where}`, ...values);
@@ -499,7 +500,7 @@ export function openAccountStore(
     renew,
     touch,
     addPageKey,
-    pageKeyLive,
+    pageKeys,
     signOut,
     devices,
     endDevice: (id: string) => change(() => dropDevices("id = ?", id)),

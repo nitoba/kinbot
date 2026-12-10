@@ -8,7 +8,7 @@ import type { Person } from "../shared/account.mts";
 import { createAccountAuth, type AccountAuth } from "./account-auth.mts";
 import { appKeysDir, assertAppKeys } from "./app-keys.mts";
 import { isolationEnabled } from "./isolation-control.mts";
-import { hashPageKey, mintTicket, newPageKey, presentedKey, showsSecondSecret } from "./page-key.mts";
+import { hashPageKey, mintTicket, newPageKey, presentedKey, showsSecondSecret, type PageTicket } from "./page-key.mts";
 import {
   ACCOUNT_DB,
   openAccountStore,
@@ -135,17 +135,13 @@ export function createAccount({
 
   /** (#245) Signs the read tickets of this account's sessions; the session's own secret, kept with them. */
   const ticketSecret = () => store.meta(SECRET_KEY) ?? "";
-  const keyOf = (session: LiveSession, key: string | null) =>
-    key !== null && store.pageKeyLive(session.sessionId, hashPageKey(key));
   /** The session this request is in: its cookie, and the second secret that only its pages have (#245). */
   function live(req: IncomingMessage): LiveSession | null {
     const session = store.session(jar(req)[SESSION]);
     if (!session) return null;
-    const secret = ticketSecret();
     const shown = showsSecondSecret(req, {
-      keyMatches: (key) => keyOf(session, key),
-      ticketSecret: secret,
-      binding: session.sessionId,
+      keyHashes: () => store.pageKeys(session.sessionId),
+      ticketSecret: ticketSecret(),
       now: now(),
     });
     return shown ? session : null;
@@ -219,11 +215,13 @@ export function createAccount({
       return key;
     },
     /** A read ticket for this request's session, only when it showed the key itself (a ticket never makes another). */
-    ticket(req: IncomingMessage): string | null {
+    ticket(req: IncomingMessage): PageTicket | null {
       const session = store.session(jar(req)[SESSION]);
+      const key = presentedKey(req);
+      const hash = key && hashPageKey(key);
       const secret = ticketSecret();
-      return session && secret && keyOf(session, presentedKey(req))
-        ? mintTicket(secret, session.sessionId, now())
+      return session && hash && secret && store.pageKeys(session.sessionId).includes(hash)
+        ? mintTicket(secret, hash, now())
         : null;
     },
     /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */

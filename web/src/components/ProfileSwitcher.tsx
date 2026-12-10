@@ -3,7 +3,7 @@ import { CheckIcon, PlusIcon, Settings2Icon, UserRoundIcon } from "../icons";
 import { api, type ProfileConnection, type ProfileDirectory } from "../lib/api";
 import { useApp } from "../store";
 import { Menu, RoundButton } from "./ui";
-import { ProfileIcon, ProfileManager, profileDestination, type ProfilePane } from "./ProfileManager";
+import { ProfileIcon, ProfileManager, openProfile, type ProfilePane } from "./ProfileManager";
 
 const STARTUP_KEY = "kinbot.profile-picker-on-startup";
 function readStartup() {
@@ -141,7 +141,7 @@ export function ProfileSwitcher() {
                     </span>
                   ),
                   disabled: profile.id === current.id,
-                  onSelect: () => location.assign(profileDestination(profile, current.id)),
+                  onSelect: () => void openProfile(profile, current.id),
                 };
               }),
             "divider",

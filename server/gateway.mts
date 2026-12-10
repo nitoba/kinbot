@@ -175,13 +175,16 @@ import {
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
+  hashPageKey,
   mintTicket,
   PAGE_KEY_HEADER,
   PAGE_TICKET_HEADER,
+  PAGE_TICKET_LIFE_HEADER,
   presentedKey,
   showsSecondSecret,
-  TICKET_PARAM,
+  type PageTicket,
 } from "./page-key.mts";
+import { TICKET_PARAM } from "../shared/page-ticket.mts";
 import {
   createAccessStore,
   createRemoteAccess,
@@ -1144,18 +1147,17 @@ function keyedSession(req: IncomingMessage, raw: string | undefined) {
   return (
     validSession(raw) &&
     showsSecondSecret(req, {
-      keyMatches: (key) => safeEqual(key, pageKeyOf(raw!)),
+      keyHashes: () => [hashPageKey(pageKeyOf(raw!))],
       ticketSecret: sessionSecret,
-      binding: raw!,
     })
   );
 }
 /** A read ticket for this request's session, only when it showed the key (a ticket never makes another). */
-async function pageTicket(req: IncomingMessage): Promise<string | null> {
+async function pageTicket(req: IncomingMessage): Promise<PageTicket | null> {
   if (account?.status() === "ready") return account.ticket(req);
   const raw = cookies(req)[COOKIE];
   if (!validSession(raw) || !safeEqual(presentedKey(req), pageKeyOf(raw!))) return null;
-  return mintTicket(sessionSecret, raw!);
+  return mintTicket(sessionSecret, hashPageKey(pageKeyOf(raw!)));
 }
 /** The password the app asked for before there was an account: whether this browser's session cookie is one of its. */
 function validSession(raw: string | undefined) {
@@ -4733,7 +4735,10 @@ const server = http.createServer(async (req, res) => {
     // (#245) The page's read ticket, for what the browser loads by itself, renewed each time it asks who it is.
     if (p === "/api/session" || (p === "/api/account" && req.method === "GET")) {
       const ticket = await pageTicket(req).catch(() => null);
-      if (ticket) res.setHeader(PAGE_TICKET_HEADER, ticket);
+      if (ticket) {
+        res.setHeader(PAGE_TICKET_HEADER, ticket.ticket);
+        res.setHeader(PAGE_TICKET_LIFE_HEADER, String(ticket.lifeMs));
+      }
     }
     if (p === "/api/account" || p.startsWith("/api/account/")) {
       if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
@@ -4857,6 +4862,9 @@ const server = http.createServer(async (req, res) => {
         const target = new URL(entry.url);
         const setup = id === profileId ? null : profileSetupToken(homedir(), profileHome(profileRoot, id));
         if (setup) target.hash = `setup=${setup}`;
+        // The app asks with its key and goes there itself: a redirect to another address would take the key along (#245).
+        if (String(req.headers.accept ?? "").includes("application/json"))
+          return send(res, 200, { url: target.href }, { "cache-control": "no-store" });
         res.writeHead(302, { location: target.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
         return res.end();
       }

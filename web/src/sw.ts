@@ -84,7 +84,11 @@ async function reused(entry: PrecacheEntry, url: URL, previous: readonly Cache[]
   return null;
 }
 
+/** This worker replaces another one: the windows open now may be running the app from before it. */
+let replaces = false;
+
 self.addEventListener("install", (event) => {
+  replaces = Boolean(self.registration?.active);
   event.waitUntil(
     (async () => {
       const cache = await caches.open(SHELL);
@@ -119,6 +123,30 @@ self.addEventListener("install", (event) => {
   );
 });
 
+/**
+ * (#245) A window from before the page's key drops the key a sign-in gives it, so it would ask for the password again and
+ * again until it reloads. With nobody signed in there is nothing to lose there: such a window is reloaded. One of this
+ * version answers, and is left alone.
+ */
+async function reloadKeyless() {
+  if ((await keyHeaders())["x-kinbot-key"]) return;
+  const session = await fetch(new URL("/api/session", self.location.origin), { cache: "no-store" });
+  if (!session.ok || (await session.json()).authenticated !== false) return;
+  const knowsKeys = (client: Client) =>
+    new Promise<boolean>((resolve) => {
+      const { port1, port2 } = new MessageChannel();
+      const late = setTimeout(() => resolve(false), 2_000);
+      port1.addEventListener("message", () => (clearTimeout(late), resolve(true)));
+      port1.start();
+      client.postMessage("kinbot-key?", [port2]);
+    });
+  await Promise.all(
+    (await self.clients.matchAll({ type: "window" })).map(async (client) => {
+      if (!(await knowsKeys(client))) await client.navigate(client.url).catch(() => null);
+    }),
+  );
+}
+
 self.addEventListener("activate", (event) => {
   event.waitUntil(
     (async () => {
@@ -137,6 +165,7 @@ self.addEventListener("activate", (event) => {
       await self.clients.claim();
       // No longer navigates the open windows. Taking over fires `controllerchange` in the page, which shows
       // "New version · Reload" (lib/kinbot/appUpdate.ts) and lets the person pick the moment.
+      if (replaces) await reloadKeyless().catch(() => {}); // but for one that can't be signed in to
     })(),
   );
 });

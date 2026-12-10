@@ -41,7 +41,7 @@ test("who got here by a name the other address answers to", () => {
 for (const [host, other] of [
   ["127.0.0.1", "[::1]"],
   ["::1", "127.0.0.1"],
-] as const)
+] as [string, string][])
   test(`on ${host}, ${other} serves the same app, WebSockets too, and nobody else can take it`, both, async (t) => {
     const { server, port } = await listening(host);
     const twin = await holdTwin(server, { host, port });

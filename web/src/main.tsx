@@ -51,6 +51,11 @@ if ("serviceWorker" in navigator && window.isSecureContext && !import.meta.env.D
       });
     },
   });
+  // A worker that takes over asks which windows know the page's key (sw.ts, #245).
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data === "kinbot-key?") event.ports[0]?.postMessage(true);
+  });
+  navigator.serviceWorker.startMessages();
   window.addEventListener("load", () => {
     void navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: "none" })

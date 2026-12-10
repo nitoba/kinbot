@@ -4,20 +4,29 @@
 // What the browser loads by itself (a picture, a download, an API link) carries a read ticket in its address instead, and
 // a WebSocket offers the key as one of its protocols. None of them ever goes to another origin.
 
+import { TICKET_PARAM, takesTicket } from "../../../shared/page-ticket.mts";
+
 export const PAGE_KEY_HEADER = "x-kinbot-key";
 const TICKET_HEADER = "x-kinbot-ticket";
-const TICKET_PARAM = "kinbot_ticket";
+const TICKET_LIFE_HEADER = "x-kinbot-ticket-life";
 const STORE = "kinbot.pageKey";
+const TICKET_STORE = "kinbot.pageTicket";
 const HOP = "#kinbot-key=";
 /** Where the service worker finds the key: it has no localStorage. Also this origin's own. Keep the two equal to sw.ts. */
 export const KEY_CACHE = "bot-page-key";
 const KEY_ENTRY = "/__kinbot-page-key__";
-/** How often the page asks for a newer ticket; it takes one only past half its life, so addresses rarely change. */
+/** How often the page asks for the ticket again; the gateway answers the same one for hours, so addresses rarely change. */
 const RENEW_MS = 30 * 60_000;
+/** A picture that failed asks too, but a page full of them asks once. */
+const RETRY_MS = 30_000;
 
 // Storage can be blocked (a private window, a policy): the key then lives as long as the page, and a reload asks to sign in.
 let held: string | null = null;
-let ticket: { value: string; expires: number; issued: number } | null = null;
+// The ticket is kept too, so pictures have the same address at the next load, before the gateway has answered anything.
+let ticket: string | null = null;
+/** When the ticket ends, by this device's own clock. */
+let ticketEnds = 0;
+const ticketListeners = new Set<() => void>();
 
 export function pageKey(): string | null {
   try {
@@ -31,7 +40,7 @@ export function pageKey(): string | null {
 let stored = true;
 
 function keep(key: string) {
-  if (key !== pageKey()) ticket = null; // another session's
+  if (key !== pageKey()) dropTicket(); // another session's
   held = key;
   try {
     localStorage.setItem(STORE, key);
@@ -67,12 +76,62 @@ function landKey() {
   if (held === null) held = key;
 }
 
-function takeTicket(value: string, now = Date.now()) {
-  const expires = Number(value.split(".")[0]);
-  if (!Number.isFinite(expires) || expires <= now) return;
-  // The current one stays until half its life is gone: a new one would change every picture's address.
-  if (ticket && ticket.expires > now && now - ticket.issued < (ticket.expires - ticket.issued) / 2) return;
-  ticket = { value, expires, issued: now };
+function setTicket(value: string | null, ends: number) {
+  ticketEnds = ends;
+  if (value === ticket) return;
+  ticket = value;
+  for (const listener of ticketListeners) listener();
+}
+
+function takeTicket(value: string, lifeMs: number) {
+  const ends = Date.now() + (lifeMs > 0 ? lifeMs : RENEW_MS);
+  setTicket(value, ends);
+  try {
+    localStorage.setItem(TICKET_STORE, JSON.stringify({ value, ends }));
+  } catch {
+    /* asked again at the next load */
+  }
+}
+
+function dropTicket() {
+  setTicket(null, 0);
+  try {
+    localStorage.removeItem(TICKET_STORE);
+  } catch {
+    /* nothing was kept */
+  }
+}
+
+/** What the last load, or another tab, left. One that died is replaced as soon as the gateway answers. */
+function readTicket() {
+  try {
+    const kept = JSON.parse(localStorage.getItem(TICKET_STORE) ?? "null") as { value?: unknown; ends?: unknown } | null;
+    if (typeof kept?.value === "string") setTicket(kept.value, Number(kept.ends) || 0);
+  } catch {
+    /* none */
+  }
+}
+
+let asking: Promise<void> | null = null;
+let asked = 0;
+/** Asks the gateway who this is, as the app does when it starts: its answer brings the ticket. */
+let ask: () => Promise<unknown> = async () => {};
+function renewTicket(): Promise<void> {
+  if (!pageKey()) return Promise.resolve();
+  asked = Date.now();
+  return (asking ??= ask()
+    .then(() => {})
+    .catch(() => {})
+    .finally(() => (asking = null)));
+}
+
+/** For a picture that didn't load: a ticket asked for now, unless one was a moment ago. */
+export const freshTicket = () => (asking || Date.now() - asked > RETRY_MS ? renewTicket() : Promise.resolve());
+
+/** Told when the ticket changes. */
+export function onTicket(listener: () => void) {
+  ticketListeners.add(listener);
+  return () => void ticketListeners.delete(listener);
 }
 
 /** Whether an address is this app's own: only those get the key or a ticket. */
@@ -85,14 +144,14 @@ function own(url: string | URL): URL | null {
   }
 }
 
-/** The address with this session's read ticket, for something the browser loads by itself. Others' addresses as they are. */
+/** The address with this session's read ticket, where it may carry one (shared/page-ticket.mts); any other as it is. */
 export function withTicket(url: string): string;
 export function withTicket(url: string | null | undefined): string | null | undefined;
 export function withTicket(url: string | null | undefined) {
   if (!url || !ticket || typeof location === "undefined") return url;
   const parsed = own(url);
-  if (!parsed || !/^\/(api|t3)\//.test(parsed.pathname)) return url;
-  parsed.searchParams.set(TICKET_PARAM, ticket.value);
+  if (!parsed || !takesTicket(parsed.pathname)) return url;
+  parsed.searchParams.set(TICKET_PARAM, ticket);
   return url.startsWith("/") ? parsed.pathname + parsed.search + parsed.hash : parsed.href;
 }
 
@@ -113,6 +172,7 @@ export function installPageKey(target: typeof globalThis = globalThis) {
   landKey();
   const kept = pageKey();
   if (kept) tellWorker(kept);
+  if (kept) readTicket();
   const native = target.fetch.bind(target);
   target.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" || input instanceof URL ? input : input.url;
@@ -126,28 +186,41 @@ export function installPageKey(target: typeof globalThis = globalThis) {
     const response = await native(input, request);
     if (own(response.url || url)) {
       const given = response.headers.get(PAGE_KEY_HEADER);
+      const changed = given !== null && given !== pageKey();
       if (given) keep(given);
       const read = response.headers.get(TICKET_HEADER);
-      if (read) takeTicket(read);
+      if (read) takeTicket(read, Number(response.headers.get(TICKET_LIFE_HEADER)));
+      else if (changed) void renewTicket(); // a new password, isolation turned on: the old ticket died with the old key
     }
     return response;
   };
-  // The ticket is renewed by asking who this is, as the app does when it starts.
-  const renew = () => {
-    if (pageKey()) void target.fetch("/api/session", { cache: "no-store" }).catch(() => {});
-  };
-  setInterval(renew, RENEW_MS);
+  ask = () => target.fetch("/api/session", { cache: "no-store" });
+  setInterval(renewTicket, RENEW_MS);
   if (typeof window === "undefined") return;
-  // A computer that slept past the ticket's life, and another tab that signed in again.
+  // A computer that slept past the ticket's life, and one that was offline.
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && ticket && ticket.expires <= Date.now()) renew();
+    if (document.visibilityState === "visible" && (ticketEnds <= Date.now() || Date.now() - asked > RENEW_MS))
+      void renewTicket();
   });
+  window.addEventListener("online", () => void renewTicket());
+  // Another tab signed in again.
   window.addEventListener("storage", (event) => {
     if (event.key !== STORE || !event.newValue || event.newValue === held) return;
     held = event.newValue;
-    ticket = null;
-    renew();
+    setTicket(null, 0);
+    void renewTicket();
   });
+  // A link drawn days ago carries that day's ticket: it gets today's as it is opened, or copied.
+  for (const kind of ["click", "auxclick", "contextmenu"])
+    document.addEventListener(
+      kind,
+      (event) => {
+        const link = event.target instanceof Element ? event.target.closest("a") : null;
+        const href = link?.getAttribute("href");
+        if (href?.includes(`${TICKET_PARAM}=`)) link!.setAttribute("href", withTicket(href));
+      },
+      true,
+    );
 }
 
 type Listener = (event: MessageEvent) => void;

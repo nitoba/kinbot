@@ -3,9 +3,9 @@
 // answered in place. J and K move, R replies; ↵ approves and Esc declines the approval on screen (else ↵ opens the
 // thread and Esc goes back) once the card has been on screen a moment. The pieces that only draw are in NeedsParts.tsx.
 import { t } from "../../lib/i18n";
-import { type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { type ReactNode, type RefObject, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { clsx } from "clsx";
-import { ArrowUpRightIcon, CalendarXIcon, CircleAlertIcon, HourglassIcon } from "../../icons";
+import { ArrowUpRightIcon, CalendarXIcon, CircleCheckIcon } from "../../icons";
 import { openRoutines, refreshRoutineAlerts, selectThread, useApp } from "../../store";
 import {
   APPROVAL_ARM_MS,
@@ -17,6 +17,7 @@ import {
   needsKey,
   needsOrder,
   requestInfo,
+  requestKey,
   stepSelection,
   stuckKey,
   waitingOnBots,
@@ -32,21 +33,16 @@ import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
 import { lastBotMessage } from "../../lib/kinbot/needsDetail";
 import { durationText, factsOf } from "../../lib/kinbot/workBoard";
-import {
-  noteResolved,
-  type Resolved,
-  resolvedOutcome,
-  resolvedSnapshot,
-  resolvedToday,
-  subscribeResolved,
-} from "../../lib/kinbot/resolvedToday";
+import { type Resolved, resolvedSnapshot, resolvedToday, subscribeResolved } from "../../lib/kinbot/resolvedToday";
+import { useClickGuard } from "./useClickGuard";
+import { useTrackResolved } from "./useResolved";
 import { roomThreadsOf } from "../../lib/kinbot/chatSearch";
 import { ApprovalKeys, ApprovalSlot, type ApprovalHandle } from "./approvalKeys";
 import {
   ContextBar,
-  DEFAULT_TITLE,
   DetailBar,
   domId,
+  ExtraRow,
   KeyHints,
   LastMessage,
   NeedsRow,
@@ -54,17 +50,12 @@ import {
   ReplyBox,
 } from "./NeedsParts";
 import { DismissFailure, RetryRoutine } from "./RetryRoutine";
+import { IconTile, RichCard, RichFooter, RichHeader } from "./RichCard";
+import { richButton } from "./richButton";
 import { StopRunButton, TryAgainButton } from "./SilentTurn";
 import { Segmented } from "./Segmented";
 import { StuckChip } from "./StuckNotice";
-import { BudgetNeeds } from "./BudgetNeeds"; // What the budget stopped
-import { HealthNeeds } from "./HealthNeeds"; // What the Health page found past a limit (issue #70)
-import { SignInNeeds } from "./SignInNeeds"; // One item for every sign-in (issue #72)
-import { HelperBotNeeds } from "./HelperBotNeeds"; // a bot asked for a helper bot
-import { useHelperRequestCount } from "../../lib/kinbot/helperBots";
-import { useSignInNeeds } from "./useSignInNeeds";
-import { useHealthNeeds } from "../../lib/kinbot/health";
-import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
+import { useNeedsExtras, type NeedsExtra } from "./NeedsExtras"; // sign-ins, budget, health, helper bots: rows with their cards
 import { useNeedsItems, useNow } from "./useNeedsYou";
 
 function threadLink(id: string, handoff = false) {
@@ -84,13 +75,17 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const items = useNeedsItems();
   // A missed run is found by its routine's owner: the links that settle a shared project are read here too.
   useEffect(() => void refreshRoutineAlerts(), []);
-  const signIns = useSignInNeeds().length > 0 ? 1 : 0; // (#72) Every app waiting on a sign-in is ONE item
-  const budget = useBudgetNeeds().length + useHealthNeeds().length + signIns + useHelperRequestCount(); // Paused bots and routines, and a size past its limit, count here too
+  // What is no chat's (a sign-in, a limit, a size past its limit, a helper bot) is a row of its own, and counts here too.
+  const extras = useNeedsExtras();
+  const budget = extras.length;
   const data = useApp((state) => state.threadData);
   const [filter, setFilter] = useState<NeedsFilter>("all");
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  // Home's rows open the page on the request they name; taken once, like the Routines page's focus.
+  const [selectedId, setSelectedId] = useState<string | null>(() => useApp.getState().needsFocus);
+  useEffect(() => useApp.setState({ needsFocus: null }), []);
   // Narrow screens show the list or one item, never both.
-  const [showItem, setShowItem] = useState(false);
+  // A row of Home opens its own request, so on a phone it opens the item, not the list.
+  const [showItem, setShowItem] = useState(() => selectedId !== null);
   const now = useNow();
   const list = useRef<HTMLDivElement>(null);
   // The approval card on screen hands over its two answers while it waits (↵ and Esc); the reply box is R's.
@@ -114,47 +109,54 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   }, [narrow, showItem]);
 
   // What leaves the list while the page is open is remembered, so "Resolved today" can say how it ended.
-  const seen = useRef(new Map<string, NeedsItem>());
-  useEffect(() => {
-    const at = new Date().getTime();
-    const left = [...seen.current.values()].filter(
-      (item) => item.requestId && !items.some((entry) => entry.id === item.id),
-    );
-    for (const item of left) {
-      const thread = useApp.getState().threadData[item.id];
-      const outcome = resolvedOutcome(thread, item.requestId!);
-      if (!outcome) continue;
-      noteResolved({
-        id: item.id,
-        botSlug: item.bot.slug,
-        title: requestInfo(thread?.items, item.requestId)?.title ?? DEFAULT_TITLE[item.kind],
-        at,
-        ...outcome,
-      });
-    }
-    seen.current = new Map(items.map((item) => [item.id, item]));
-  }, [items]);
+  useTrackResolved(items);
   const resolved = resolvedToday(useSyncExternalStore(subscribeResolved, resolvedSnapshot), now);
   const counts = useMemo(() => needsCounts(items), [items]);
-  const groups = useMemo(() => groupNeeds(filterNeeds(items, filter), now), [items, filter, now]);
+  const entries = useMemo<Entry[]>(
+    () => [
+      ...filterNeeds(items, filter).map((item): Entry => ({ type: "item", id: item.id, at: item.at, item })),
+      // The rows that are no chat's belong to "All"; a filter names a kind of chat's request.
+      ...(filter === "all"
+        ? extras.map((extra): Entry => ({
+            type: "extra",
+            id: extra.id,
+            at: extra.at ?? "", // no time of its own: last in the list
+            extra,
+          }))
+        : []),
+    ],
+    [items, filter, extras],
+  );
+  const groups = useMemo(
+    () =>
+      groupNeeds(
+        entries.toSorted((a, b) => b.at.localeCompare(a.at) || a.id.localeCompare(b.id)),
+        now,
+      ),
+    [entries, now],
+  );
   const order = useMemo(() => needsOrder(groups), [groups]);
-  const selected = order.find((item) => item.id === selectedId) ?? null;
+  const selectedEntry = order.find((entry) => entry.id === selectedId) ?? null;
+  const selected = selectedEntry?.type === "item" ? selectedEntry.item : null;
 
   // When the selected item leaves (answered, or answered elsewhere) the next one takes its place.
   const previous = useRef(order);
+  const opened = useRef(false);
   useEffect(() => {
     const next = keepSelection(order, previous.current, selectedId);
     previous.current = order;
     if (next !== selectedId) setSelectedId(next);
-    if (!next) setShowItem(false);
-  }, [order, selectedId]);
+    // What Home named was answered before the page opened: the phone shows the list, not some other request.
+    if (!next || (narrow && !opened.current && next !== selectedId)) setShowItem(false);
+    opened.current = true;
+  }, [order, selectedId, narrow]);
 
   useEffect(() => {
     if (selectedId) document.getElementById(domId(selectedId))?.scrollIntoView?.({ block: "nearest" });
   }, [selectedId]);
 
-  const pick = (item: NeedsItem) => {
-    setSelectedId(item.id);
+  const pick = (id: string) => {
+    setSelectedId(id);
     setShowItem(true);
   };
 
@@ -196,19 +198,21 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     return () => window.removeEventListener("keydown", onKey);
   }, [order, selectedId, selected, narrow, showItem, onBack, approving, approval, decline, armed]);
 
-  const position = selected ? order.indexOf(selected) + 1 : 0;
+  const position = selectedEntry ? order.indexOf(selectedEntry) + 1 : 0;
   const listPane = (
     <section
       aria-label={t("needs.title")}
       className={clsx(
-        "flex min-h-0 flex-col bg-sidebar",
-        narrow ? "min-w-0 flex-1" : "w-[340px] shrink-0 border-r border-line",
+        "needs-page flex min-h-0 flex-col bg-sidebar",
+        narrow ? "min-w-0 flex-1" : "w-[360px] min-w-0 shrink-0 overflow-hidden border-r border-line",
       )}
     >
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
       <div className="shrink-0 px-3 pb-2">
         <Segmented
           label={t("needs.filter")}
+          // Five tabs (Stuck, Missed) are wider than the list: the row scrolls instead of cutting a label.
+          className="overflow-x-auto [scrollbar-width:none]"
           value={filter}
           onChange={setFilter}
           // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.
@@ -220,20 +224,16 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         />
       </div>
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {filter === "all" && <BudgetNeeds />}
-        {filter === "all" && <HealthNeeds />}
-        {filter === "all" && <SignInNeeds />}
-        {filter === "all" && <HelperBotNeeds />}
-        {!order.length && !(budget && filter === "all") && (
+        {!order.length && (
           <FilterEmpty
             filter={filter}
-            counts={counts}
+            total={counts.all + budget}
             onShowAll={() => setFilter("all")}
             // The board's all-clear list says what was resolved instead of "Nothing needs you".
             quiet={resolved.length > 0}
           />
         )}
-        {!order.length && !budget && filter === "all" && <ResolvedToday list={resolved} />}
+        {!order.length && filter === "all" && <ResolvedToday list={resolved} />}
         <div
           ref={list}
           role="listbox"
@@ -244,31 +244,50 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         >
           {groups.map((group) => (
             <div key={group.id} role="group" aria-label={group.label}>
-              <h2 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">{group.label}</h2>
-              <ul className="flex flex-col gap-0.5">
-                {group.items.map((item) => (
-                  <NeedsRow
-                    key={item.id}
-                    item={item}
-                    now={now}
-                    selected={item.id === selectedId && (!narrow || showItem)}
-                    info={requestInfo(data[item.id]?.items, item.requestId)}
-                    onPick={() => pick(item)}
-                  />
-                ))}
+              <h2 className="px-2 pt-3 pb-1 text-[13.5px] font-medium text-muted">{group.label}</h2>
+              <ul className="flex flex-col gap-1">
+                {group.items.map((entry) =>
+                  entry.type === "item" ? (
+                    <NeedsRow
+                      key={entry.id}
+                      item={entry.item}
+                      now={now}
+                      selected={entry.id === selectedId && (!narrow || showItem)}
+                      title={requestInfo(data[entry.id]?.items, entry.item.requestId)?.title}
+                      onPick={() => pick(entry.id)}
+                    />
+                  ) : (
+                    <ExtraRow
+                      key={entry.id}
+                      extra={entry.extra}
+                      now={now}
+                      selected={entry.id === selectedId && (!narrow || showItem)}
+                      onPick={() => pick(entry.id)}
+                    />
+                  ),
+                )}
               </ul>
             </div>
           ))}
         </div>
         {filter === "all" && <WaitingOnBots />}
       </div>
-      {!narrow && order.length > 0 && <KeyHints decline={decline?.label ?? null} />}
+      {!narrow && order.length > 0 && <KeyHints decline={decline?.label ?? null} opens={selected !== null} />}
     </section>
   );
 
   const detailPane = (
-    <section aria-label={t("needs.selected")} className="flex min-w-0 flex-1 flex-col bg-app">
-      {selected ? (
+    <section aria-label={t("needs.selected")} className="needs-page flex min-w-0 flex-1 flex-col bg-app">
+      {selectedEntry?.type === "extra" ? (
+        <ExtraDetail
+          extra={selectedEntry.extra}
+          narrow={narrow}
+          position={position}
+          total={order.length}
+          onBack={() => setShowItem(false)}
+          onStep={(key) => setSelectedId(stepSelection(order, selectedId, key))}
+        />
+      ) : selected ? (
         <ApprovalKeys.Provider value={narrow ? null : setApproval}>
           <ItemDetail
             item={selected}
@@ -293,7 +312,7 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   if (narrow) {
     return (
       <div className="flex min-w-0 flex-1 flex-col">
-        {showItem && selected ? (
+        {showItem && selectedEntry ? (
           detailPane
         ) : counts.all + budget === 0 ? (
           <>
@@ -314,29 +333,63 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   );
 }
 
+type Entry =
+  | { type: "item"; id: string; at: string; item: NeedsItem }
+  | { type: "extra"; id: string; at: string; extra: NeedsExtra };
+
+/** The card of what is no chat's, under the same bar of arrows as a request. */
+function ExtraDetail({
+  extra,
+  narrow,
+  position,
+  total,
+  onBack,
+  onStep,
+}: {
+  extra: NeedsExtra;
+  narrow: boolean;
+  position: number;
+  total: number;
+  onBack: () => void;
+  onStep: (key: "next" | "previous") => void;
+}) {
+  const guard = useClickGuard(extra.id);
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <DetailBar narrow={narrow} position={position} total={total} onBack={onBack} onStep={onStep} onOpen={null} />
+      <div {...guard} key={extra.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5">
+        <div data-extra-detail={extra.kind} className="needs-detail mx-auto flex max-w-[720px] flex-col gap-4">
+          {extra.card}
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function FilterEmpty({
   filter,
-  counts,
+  total,
   onShowAll,
   quiet,
 }: {
   filter: NeedsFilter;
-  counts: ReturnType<typeof needsCounts>;
+  /** Everything that waits, the rows that are no chat's included. */
+  total: number;
   onShowAll: () => void;
   quiet: boolean;
 }) {
   if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">{t("needs.nothing")}</p>;
   return (
-    <div className="px-3 pt-6 text-[13px]">
-      <p className="font-medium">{t(`needs.empty.${filter}`)}</p>
-      {counts.all > 0 && (
-        <button
-          type="button"
-          onClick={onShowAll}
-          className="mt-1 min-h-8 text-muted underline underline-offset-2 hover:text-fg"
-        >
-          {t("needs.stillNeed", { count: counts.all })}
-        </button>
+    <div className="kin-swap flex flex-col items-center gap-1 px-4 pt-16 text-center text-[13px] text-muted">
+      <CircleCheckIcon size={26} aria-hidden="true" className="mb-2" />
+      <p className="font-display text-[16px] font-semibold text-fg">{t(`needs.empty.${filter}`)}</p>
+      {total > 0 && (
+        <>
+          <p>{t("needs.stillNeed", { count: total })}</p>
+          <button type="button" onClick={onShowAll} className={richButton("outline", "mt-3")}>
+            {t("needs.showAll")}
+          </button>
+        </>
       )}
     </div>
   );
@@ -368,6 +421,8 @@ function ItemDetail({
   const message = lastBotMessage(data?.items, { room, moreHistory: !!data?.hasMoreHistory });
   // A question is answered in its card; a thread on another machine can't take a message from here.
   const replyable = item.inApp && item.kind !== "question" && item.kind !== "stuck" && item.kind !== "missed";
+  // The press that answered the last request, or opened this one, must not answer a card the person hasn't read.
+  const guard = useClickGuard(`${requestKey(item)}:${!!data?.loaded}`);
   // On a phone an approval's decisions sit in a bar at the bottom (frame PVCls), under the thumb.
   const [bar, setBar] = useState<HTMLElement | null>(null);
   return (
@@ -379,16 +434,19 @@ function ItemDetail({
         onBack={onBack}
         onStep={onStep}
         onOpen={() => openThread(item)}
+        item={item}
+        now={now}
         openLabel={item.kind === "missed" ? t("needs.openRoutine") : t("needs.openChat")}
       />
-      <div key={item.id} className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-3 py-4 sm:px-5">
-        <div className="mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
-          <ContextBar
-            item={item}
-            now={now}
-            earlierHidden={!!message?.earlierHidden}
-            onOpen={narrow ? () => openThread(item) : undefined}
-          />
+      {/* React's tree, not the page's: the phone's decision bar below is drawn by the card, so the guard holds it too. */}
+      <div
+        {...guard}
+        key={requestKey(item)}
+        className="kin-swap scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-5"
+      >
+        <div className="needs-detail mx-auto flex max-w-[720px] flex-col gap-4 [&_.kin-approval]:max-w-none">
+          {/* On a phone the bar at the top says all this. */}
+          {!narrow && <ContextBar item={item} now={now} earlierHidden={!!message?.earlierHidden} />}
           {message && <LastMessage item={item} text={message.text} narrow={narrow} />}
           <ApprovalSlot.Provider value={narrow ? bar : null}>
             <ItemBody item={item} />
@@ -402,108 +460,111 @@ function ItemDetail({
           className="shrink-0 border-t border-line px-4 pt-3 pb-[max(16px,env(safe-area-inset-bottom))] empty:hidden"
         />
       )}
-      {replyable && !narrow && <ReplyBox key={`reply:${item.id}`} item={item} inputRef={replyRef} decline={decline} />}
+      {replyable && !narrow && (
+        <ReplyBox key={`reply:${requestKey(item)}`} item={item} inputRef={replyRef} decline={decline} />
+      )}
     </div>
   );
 }
 
+/** The card of a run that went wrong (a failure, a run that may be stuck, a routine that never ran): the request cards' shell. */
+function ProblemCard({
+  item,
+  kind,
+  tile,
+  title,
+  subtitle,
+  children,
+}: {
+  item: NeedsItem;
+  kind: "failed" | "stuck" | "missed";
+  tile: ReactNode;
+  title: ReactNode;
+  subtitle: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <RichCard
+      tone={kind === "stuck" ? "warn" : "danger"}
+      color={item.bot.color}
+      data-need-card={kind}
+      aria-label={typeof title === "string" ? title : undefined}
+      className="max-w-none"
+    >
+      <RichHeader tile={tile} title={title} subtitle={subtitle} />
+      <RichFooter>{children}</RichFooter>
+    </RichCard>
+  );
+}
+
+const OpenButton = ({ item, primary }: { item: NeedsItem; primary?: boolean }) => (
+  <button type="button" onClick={() => openThread(item)} className={richButton(primary ? "go" : "outline")}>
+    {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
+  </button>
+);
+
 function ItemBody({ item }: { item: NeedsItem }) {
+  const face = (status: "failed" | "stuck") => (
+    <IconTile bare>
+      <StatusFace bot={item.bot} status={status} size={38} badge={false} />
+    </IconTile>
+  );
   if (item.kind === "stuck") {
     // The watchdog's amber, as in the conversation: nothing has failed yet, so Stop and Try again are the way out.
     return (
-      <div className="rounded-2xl border border-warn bg-warn-bg px-4 py-3.5">
-        <div className="flex items-start gap-3">
-          <HourglassIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
-          <div className="min-w-0 text-[13.5px] leading-5">
-            <p className="font-medium">{t("needs.stuck.title", { bot: item.bot.name })}</p>
-            <p className="text-muted">
-              {item.detail ? `${item.detail}. ` : ""}
-              {t("needs.stuck.text")}
-            </p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
-          {item.inApp && (
-            <TryAgainButton
-              bot={item.bot}
-              threadId={item.id}
-              runId={item.runId ?? undefined}
-              stop
-              className="h-8 px-3 text-[13px]"
-            />
-          )}
-          {item.inApp && (
-            <StopRunButton threadId={item.id} runId={item.runId ?? undefined} className="h-8 px-3 text-[13px]" />
-          )}
-          <button
-            type="button"
-            onClick={() => openThread(item)}
-            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
-          >
-            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
-          </button>
-          {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
-          <DismissFailure id={stuckKey(item.id)} at={item.at} className="h-8 px-3 text-[13px]" />
-        </div>
-      </div>
+      <ProblemCard
+        item={item}
+        kind="stuck"
+        tile={face("stuck")}
+        title={t("needs.stuck.title", { bot: item.bot.name })}
+        subtitle={`${item.detail ? `${item.detail}. ` : ""}${t("needs.stuck.text")}`}
+      >
+        {item.inApp && (
+          <TryAgainButton bot={item.bot} threadId={item.id} runId={item.runId ?? undefined} stop rich="go" />
+        )}
+        {item.inApp && <StopRunButton threadId={item.id} runId={item.runId ?? undefined} rich="outline" />}
+        <OpenButton item={item} />
+        {/* Dismissed on the gateway like a failure, for this stuck run only: a new stuck run of the chat comes back. */}
+        <DismissFailure id={stuckKey(item.id)} at={item.at} rich="soft" />
+      </ProblemCard>
     );
   }
   if (item.kind === "missed") {
     return (
-      <div className="rounded-2xl border border-dashed border-warn bg-warn-bg px-4 py-3.5">
-        <div className="flex items-start gap-3">
-          <CalendarXIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-warn-text" />
-          <div className="min-w-0 text-[13.5px] leading-5">
-            <p className="font-medium">
-              {t("needs.missed.title", { bot: item.bot.name, thread: item.thread })}
-              {item.count && item.count > 1 ? t("needs.missed.runs", { count: item.count }) : ""}
-            </p>
-            <p className="text-muted">{t("needs.missed.text")}</p>
-          </div>
-        </div>
-        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
-          {item.taskId && (
-            <RetryRoutine missed taskId={item.taskId} botName={item.bot.name} className="h-8 px-3 text-[13px]" />
-          )}
-          <button
-            type="button"
-            onClick={() => openThread(item)}
-            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
-          >
-            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
-          </button>
-          <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
-        </div>
-      </div>
+      <ProblemCard
+        item={item}
+        kind="missed"
+        tile={
+          <IconTile tint="danger">
+            <CalendarXIcon size={20} aria-hidden="true" />
+          </IconTile>
+        }
+        title={
+          t("needs.missed.title", { bot: item.bot.name, thread: item.thread }) +
+          (item.count && item.count > 1 ? t("needs.missed.runs", { count: item.count }) : "")
+        }
+        subtitle={t("needs.missed.text")}
+      >
+        {item.taskId && <RetryRoutine missed taskId={item.taskId} botName={item.bot.name} rich="go" />}
+        <OpenButton item={item} primary={!item.taskId} />
+        <DismissFailure id={item.id} at={item.at} rich="soft" />
+      </ProblemCard>
     );
   }
   if (item.kind === "failed") {
     return (
-      <div className="rounded-2xl border border-danger bg-danger-bg px-4 py-3.5">
-        <div className="flex items-start gap-3">
-          <CircleAlertIcon size={18} aria-hidden="true" className="mt-0.5 shrink-0 text-danger-text" />
-          <div className="min-w-0 text-[13.5px] leading-5">
-            <p className="font-medium">{t("needs.failed.title", { bot: item.bot.name })}</p>
-            <p className="text-muted">
-              {item.taskId ? t("needs.failed.routine") : t("needs.failed.chat", { bot: item.bot.name })}
-            </p>
-          </div>
-        </div>
+      <ProblemCard
+        item={item}
+        kind="failed"
+        tile={face("failed")}
+        title={t("needs.failed.title", { bot: item.bot.name })}
+        subtitle={item.taskId ? t("needs.failed.routine") : t("needs.failed.chat", { bot: item.bot.name })}
+      >
         {/* A failure waits until the person has seen it: Dismiss is how the list empties (it stays in the chat). */}
-        <div className="mt-3 flex flex-wrap items-center gap-2 pl-[30px]">
-          {item.taskId && (
-            <RetryRoutine taskId={item.taskId} botName={item.bot.name} className="h-8 px-3 text-[13px]" />
-          )}
-          <button
-            type="button"
-            onClick={() => openThread(item)}
-            className="kin-state-btn inline-flex h-8 items-center gap-1.5 rounded-lg border border-line-strong bg-fill-1 px-3 text-[13px] font-medium hover:bg-hover"
-          >
-            {t("needs.open")} <ArrowUpRightIcon size={13} aria-hidden="true" />
-          </button>
-          <DismissFailure id={item.id} at={item.at} className="h-8 px-3 text-[13px]" />
-        </div>
-      </div>
+        {item.taskId && <RetryRoutine taskId={item.taskId} botName={item.bot.name} rich="go" />}
+        <OpenButton item={item} primary={!item.taskId} />
+        <DismissFailure id={item.id} at={item.at} rich="soft" />
+      </ProblemCard>
     );
   }
   if (item.requestId) return <PendingThreadCards bot={item.bot} threadId={item.id} requestId={item.requestId} />;

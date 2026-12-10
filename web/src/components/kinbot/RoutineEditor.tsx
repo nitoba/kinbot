@@ -555,7 +555,7 @@ function StateBanner({
           title={view.ask === "question" ? "Waits for your answer" : "Waits for your approval"}
           detail="The run is on hold until you answer."
         >
-          <ActionButton onClick={openNeeds}>Review in Needs you</ActionButton>
+          <ActionButton onClick={() => openNeeds()}>Review in Needs you</ActionButton>
         </Banner>
       );
     case "running":

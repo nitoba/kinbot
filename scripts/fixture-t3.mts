@@ -49,6 +49,7 @@ import {
   validateScenario,
   FIXTURE_SPEECH_MAX_BODY,
 } from "./fixture-scenarios.mts";
+import { seedQuestions } from "./fixture-questions.mts"; // (#227)
 import type {
   FixtureInteractions,
   FixtureItem,
@@ -777,22 +778,24 @@ export async function startFakeT3(
       ? new Date().toISOString()
       : undefined,
   });
-  const interactions: FixtureInteractions | null =
-    scenario === "interactions"
-      ? seedInteractions({ threads, items, stamp: STAMP })
-      : landing
-        ? landingInteractions!
-        : (latest ??
-          avatars ??
-          work ??
-          needsYou ??
-          home ??
-          routines ??
-          conversation ??
-          helpersFx ??
-          did ??
-          neverSilent ??
-          mcp);
+  const interactions: (FixtureInteractions & { show?: (body: unknown) => boolean }) | null =
+    scenario === "questions"
+      ? seedQuestions({ threads, items, stamp: STAMP })
+      : scenario === "interactions"
+        ? seedInteractions({ threads, items, stamp: STAMP })
+        : landing
+          ? landingInteractions!
+          : (latest ??
+            avatars ??
+            work ??
+            needsYou ??
+            home ??
+            routines ??
+            conversation ??
+            helpersFx ??
+            did ??
+            neverSilent ??
+            mcp);
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // An approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<
@@ -865,6 +868,9 @@ export async function startFakeT3(
     shellOlderSettled: true,
     threadFind: true,
     threadResumeCompletionMarker: true,
+    ...(scenario === "questions" && interactions?.capabilities
+      ? { environment: { capabilities: interactions.capabilities } }
+      : {}),
     ...(!latest && !avatars && links?.some((link) => link.threads.some((thread) => thread.runtimeRequests))
       ? { environment: { capabilities: { linkThreadStream: true } } }
       : {}),
@@ -1177,6 +1183,19 @@ export async function startFakeT3(
         return json(res, 200, { ok: true });
       }
       if (url.pathname === "/fixture/commands" && req.method === "GET") return json(res, 200, { commands }); // Every command the gateway or the app sent, in order
+      if (interactions?.show && url.pathname === "/fixture/questions/show" && req.method === "POST") {
+        const chunks: Buffer[] = [];
+        for await (const buffer of req) chunks.push(buffer);
+        let body: unknown;
+        try {
+          body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+        } catch {
+          return json(res, 400, { error: "Invalid fixture control body." });
+        }
+        if (!interactions.show(body)) return json(res, 400, { error: "Unknown question state or thread." });
+        publish();
+        return json(res, 200, { fixtureOnly: true, shown: true });
+      }
       if (interactions && url.pathname === "/fixture/interactions" && req.method === "GET")
         return json(res, 200, interactions.inspect());
       // Connectors. T3's MCP settings changed from outside the gateway (T3's own screen, another tool), and T3 not answering about them.

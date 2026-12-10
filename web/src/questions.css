@@ -1,0 +1,397 @@
+/* The bot's question that rises from behind the composer (issue #227, board 38, docs/design/motion/questions.html).
+ * The wrapper (.kin-qd) is as tall as the card and animates its height from nothing, with a clip, so the card comes up from behind
+ * the composer: opening about 460 ms, closing about 260 ms. The composer keeps its size and place; its shadow falls over the card. */
+@layer components {
+  .kin-qd {
+    --qd-out: cubic-bezier(0.2, 0.9, 0.25, 1);
+    --qd-in: cubic-bezier(0.5, 0, 0.75, 0.4);
+    position: relative;
+    z-index: 1;
+    height: 0;
+    margin: 0 18px;
+    /* the card's shadow may spread up and to the sides; only the bottom edge, where the composer is, cuts it */
+    clip-path: inset(-60px -60px 0 -60px);
+    transition: height 460ms var(--qd-out);
+  }
+  .kin-qd[data-leaving] {
+    transition-duration: 260ms;
+    transition-timing-function: var(--qd-in);
+  }
+  /* the composer above the card: its own shadow over the card, and a small nudge when the question arrives */
+  .kin-qd ~ .composer-shell {
+    position: relative;
+    z-index: 2;
+    box-shadow:
+      0 -6px 18px rgb(0 0 0 / 0.22),
+      0 8px 24px rgb(0 0 0 / 0.16);
+    animation: kin-qd-nudge 300ms var(--qd-out);
+  }
+  @keyframes kin-qd-nudge {
+    35% {
+      transform: translateY(2px);
+    }
+  }
+
+  .kin-qd-card {
+    position: absolute;
+    inset: 0 0 auto 0;
+    display: flex;
+    flex-direction: column;
+    max-height: clamp(180px, calc(100dvh - 340px), 560px);
+    border: 1px solid color-mix(in srgb, var(--bot) 38%, transparent);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    background: var(--surface-raised);
+    box-shadow: 0 -6px 34px color-mix(in srgb, var(--bot) 12%, transparent);
+    color: var(--fg);
+    transition: opacity 200ms ease-out;
+  }
+  .kin-qd[data-leaving] .kin-qd-card {
+    opacity: 0;
+  }
+  /* a soft breathing border, no dot */
+  .kin-qd-card::after {
+    content: "";
+    position: absolute;
+    inset: -1px;
+    border: 1px solid var(--bot);
+    border-bottom: 0;
+    border-radius: 18px 18px 0 0;
+    opacity: 0;
+    pointer-events: none;
+    animation: kin-qd-breathe 4.4s ease-in-out infinite;
+  }
+  @keyframes kin-qd-breathe {
+    50% {
+      opacity: 0.45;
+    }
+  }
+
+  .kin-qd-head {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 10px 12px 16px;
+    border-radius: 18px 18px 0 0;
+    background: radial-gradient(70% 180% at 4% 0, var(--bot-bg), transparent);
+  }
+  .kin-qd-card[data-folded] .kin-qd-head,
+  .kin-qd-offer .kin-qd-head {
+    padding: 9px 10px 9px 14px;
+  }
+  .kin-qd-face {
+    display: grid;
+    flex: none;
+    place-items: center;
+    filter: drop-shadow(0 0 8px color-mix(in srgb, var(--bot) 40%, transparent));
+  }
+  .kin-qd-face svg,
+  .kin-qd-face > * {
+    animation: kin-qd-look 3.2s ease-in-out infinite;
+  }
+  @keyframes kin-qd-look {
+    0%,
+    55%,
+    100% {
+      transform: none;
+    }
+    65%,
+    80% {
+      transform: translateY(-2px) rotate(-7deg);
+    }
+  }
+  .kin-qd-headtext {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-qd-caption {
+    font-size: 11.5px;
+    line-height: 1.3;
+    font-weight: 500;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-qd-title {
+    font-size: 15.5px;
+    line-height: 1.3;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .kin-qd-card[data-folded] .kin-qd-title,
+  .kin-qd-offer .kin-qd-title {
+    font-size: 13px;
+    font-weight: 500;
+  }
+  .kin-qd-sub {
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 1.35;
+  }
+  .kin-qd-card[data-folded] .kin-qd-sub,
+  .kin-qd-offer .kin-qd-sub {
+    font-size: 11.5px;
+  }
+  .kin-qd-more {
+    flex: none;
+    padding: 2px 8px;
+    border-radius: 999px;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    font-size: 11px;
+    font-weight: 500;
+    animation: kin-qd-pop 260ms var(--qd-out);
+  }
+  @keyframes kin-qd-pop {
+    from {
+      opacity: 0;
+      transform: scale(0.85);
+    }
+  }
+  .kin-qd-progress {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    color: var(--fg-muted);
+    font-size: 12px;
+  }
+  .kin-qd-bars {
+    display: flex;
+    gap: 4px;
+  }
+  .kin-qd-bars i {
+    width: 20px;
+    height: 5px;
+    border-radius: 3px;
+    background: var(--fill-2);
+    transition: background-color 300ms ease-out;
+  }
+  .kin-qd-bars i[data-on] {
+    background: var(--bot);
+  }
+  .kin-qd-stop {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    height: 28px;
+    padding: 0 10px;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 12px;
+    font-weight: 500;
+    transition:
+      background-color 150ms ease-out,
+      scale 150ms ease-out;
+  }
+  .kin-qd-stop:hover:not(:disabled) {
+    background: var(--fill-1);
+  }
+  .kin-qd-stop:active:not(:disabled) {
+    scale: 0.96;
+  }
+  .kin-qd-icon {
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 30px;
+    height: 30px;
+    border: 0;
+    border-radius: 9px;
+    background: none;
+    color: var(--fg-muted);
+    transition:
+      background-color 150ms ease-out,
+      color 150ms ease-out,
+      scale 150ms ease-out;
+  }
+  .kin-qd-icon:hover:not(:disabled) {
+    background: var(--fill-1);
+    color: var(--fg);
+  }
+  .kin-qd-icon:active:not(:disabled) {
+    scale: 0.92;
+  }
+  .kin-qd-chev svg {
+    transition: transform 250ms var(--qd-out);
+  }
+
+  .kin-qd-body {
+    display: flex;
+    min-height: 0;
+    flex: 1 1 auto;
+    flex-direction: column;
+    gap: 6px;
+    overflow-y: auto;
+    padding: 0 12px 16px;
+    overscroll-behavior: contain;
+  }
+  .kin-qd-options {
+    display: grid;
+    gap: 6px;
+    outline: none;
+  }
+  .kin-qd-option {
+    min-height: 46px;
+    padding: 7px 14px 7px 9px;
+    border-radius: 13px;
+    animation: kin-qd-up 340ms var(--qd-out) both;
+    animation-delay: calc(100ms + min(var(--i, 0), 8) * 50ms);
+    transition:
+      border-color 150ms ease-out,
+      background-color 150ms ease-out,
+      opacity 200ms ease-out,
+      scale 150ms ease-out;
+  }
+  @keyframes kin-qd-up {
+    from {
+      opacity: 0;
+      transform: translateY(14px);
+    }
+  }
+  .kin-qd-option .rich-option-trail {
+    opacity: 0;
+    transform: translateX(-4px);
+    transition:
+      opacity 150ms ease-out,
+      transform 150ms ease-out;
+  }
+  .kin-qd-option:hover .rich-option-trail,
+  .kin-qd-option:focus-visible .rich-option-trail {
+    opacity: 1;
+    transform: none;
+  }
+  .kin-qd-card[data-sending] .kin-qd-option[data-selected] .rich-option-trail {
+    opacity: 1;
+    transform: none;
+  }
+
+  /* the composer's own pieces while a question is up */
+  .kin-qd-bar {
+    display: flex;
+    min-width: 0;
+    flex: none;
+    align-items: center;
+    gap: 8px;
+    align-self: center;
+  }
+  .kin-qd-hint {
+    color: var(--text-subtle);
+    font-size: 12px;
+    white-space: nowrap;
+    animation: kin-qd-hint-in 200ms ease-out;
+  }
+  @keyframes kin-qd-hint-in {
+    from {
+      opacity: 0;
+    }
+  }
+  .kin-qd-pill {
+    height: 34px;
+    flex: none;
+    padding: 0 14px;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+    transition:
+      background-color 180ms ease-out,
+      opacity 180ms ease-out,
+      scale 150ms ease-out;
+  }
+  .kin-qd-pill:hover:not(:disabled) {
+    background: var(--fill-1);
+  }
+  .kin-qd-pill:active:not(:disabled) {
+    scale: 0.96;
+  }
+  .kin-qd-pill:disabled {
+    opacity: 0.4;
+  }
+  .kin-qd-pill-main {
+    border-color: transparent;
+    background: var(--bot, var(--accent));
+    color: var(--on-bot, #0b0d10);
+    font-weight: 600;
+  }
+  .kin-qd-pill-main:hover:not(:disabled) {
+    background: var(--bot, var(--accent));
+    opacity: 0.9;
+  }
+  .kin-qd-notes {
+    padding: 8px 14px 0;
+    color: var(--fg-muted);
+    font-size: 11.5px;
+    line-height: 1.4;
+  }
+  .kin-qd-notes p {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* the sticky "more options" under a list that scrolls */
+  .kin-qd-scrollmore {
+    position: sticky;
+    bottom: -16px;
+    flex: none;
+    align-self: center;
+    margin-top: -2px;
+    padding: 3px 10px;
+    border-radius: 999px;
+    background: var(--surface-raised);
+    color: var(--fg-muted);
+    font-size: 11.5px;
+    box-shadow: 0 0 0 6px var(--surface-raised);
+    animation: kin-qd-hint-in 200ms ease-out;
+  }
+
+  @media (max-width: 760px) {
+    .kin-qd {
+      margin: 0 10px;
+    }
+    .kin-qd-card {
+      max-height: clamp(160px, calc(100dvh - 300px), 520px);
+    }
+    .kin-qd-stop,
+    .kin-qd-hint {
+      display: none;
+    }
+    .kin-qd-icon {
+      width: 44px;
+      height: 44px;
+    }
+    .kin-qd-head {
+      padding-right: 4px;
+    }
+    .kin-qd-option {
+      min-height: 52px;
+    }
+    .kin-qd-pill {
+      height: 44px;
+    }
+    .kin-qd-bars i {
+      width: 14px;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .kin-qd,
+    .kin-qd *,
+    .kin-qd-card::after,
+    .kin-qd ~ .composer-shell,
+    .kin-qd-hint,
+    .kin-qd-pill {
+      animation: none !important;
+      transition: none !important;
+    }
+  }
+}

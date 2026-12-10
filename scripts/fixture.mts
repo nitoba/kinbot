@@ -329,7 +329,12 @@ async function seed(root: string, scenario = "basic") {
       }
     : {
         userName: "Sample User",
-        theme: scenario === "activity" ? "system" : scenario === "share-photos" ? "dark" : "light",
+        theme:
+          scenario === "activity" || scenario === "questions"
+            ? "system"
+            : scenario === "share-photos"
+              ? "dark"
+              : "light",
         ...(scenario === "share-photos"
           ? { palette: "kinbot", paletteVersion: 1 }
           : {}) /* (#73) The boards are dark */,
@@ -1055,7 +1060,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
@@ -1119,6 +1124,10 @@ async function main() {
   if (scenario === "never-silent")
     console.log(
       'Scenario: never-silent. Alpha has three chats: "Inbox summary" ended its turn with nothing written, "Quarterly report" has been quiet for three hours (the watchdog flags it: Needs you, stuck face, Try again and Stop) and "Weekly plan" is an ordinary finished chat. KINBOT_STUCK_MINUTES sets how long a run may be silent.',
+    );
+  if (scenario === "questions")
+    console.log(
+      'Scenario: questions (#227). Alpha asks one question at a time from behind the composer. POST /fixture/questions/show {"state": "single|multi|steps|text|long|queue|takeover|dismissable|helper|elsewhere|arrive|none", "failNext": true, "attachments": false} puts a state of the board\'s state sheet in front of the app. Synthetic data only.',
     );
   if (scenario === "interactions")
     console.log(

@@ -1,0 +1,352 @@
+// The question that rises from behind the composer (issue #227, board 38, motion/questions.html). A card a little narrower than
+// the composer; its wrapper animates its height from nothing (opening about 460 ms, closing about 260 ms) with a clip, so the
+// card comes up from behind the composer, which keeps its size and place. What it says and does is useQuestionDock.ts;
+// this file draws it and keeps the card in view while it comes and goes. A bot's question is the bot's text: plain, never
+// under the Kinbot seal (so no data-kin-trusted: a theme's CSS may reach it, as it reaches the bot's other words).
+import { clsx } from "clsx";
+import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
+import {
+  ChevronUpIcon,
+  ChevronDownIcon,
+  CornerDownLeftIcon,
+  MonitorIcon,
+  SquareIcon,
+  WifiOffIcon,
+  XIcon,
+} from "../../icons";
+import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { reducedMotion } from "../../lib/kinbot/faceMotion";
+import type { DockCard, QuestionDockApi } from "../../lib/kinbot/useQuestionDock";
+import { botTextColor } from "../../lib/character";
+import { useWorkCommand } from "../../lib/runtimeApi";
+import { openDialog } from "../../store";
+import { StatusFace } from "./StatusFace";
+import { OptionRow } from "./OptionRow";
+import { Strip } from "./Strip";
+import { Pill } from "../ui";
+import "../../questions.css";
+
+/** Closing is faster than opening (board 38): the question goes back behind the composer in about 260 ms. */
+const OUT_MS = 270;
+
+type Shown = { key: string; kind: "card" | "offer" };
+
+function Face({ bot, size }: { bot: DockCard["bot"]; size: number }) {
+  if (!bot) return <span className="kin-qd-face" style={{ width: size, height: size }} aria-hidden="true" />;
+  return (
+    <span className="kin-qd-face" aria-hidden="true">
+      <StatusFace bot={bot} status="waiting" size={size} badge={false} />
+    </span>
+  );
+}
+
+function StopButton({ threadId, requestId }: { threadId: string; requestId: string }) {
+  const stop = useWorkCommand(`${threadId}:${requestId}:stop`);
+  return (
+    <button
+      type="button"
+      className="kin-qd-stop"
+      disabled={stop.disabled}
+      onClick={() => void stop.send({ type: "thread.stop", threadId, stopDelegatedTasks: true })}
+      aria-label={t("chat.stop")}
+    >
+      <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" />
+      <span>{t("chat.stop")}</span>
+    </button>
+  );
+}
+
+function CardView({ dock, card, folded }: { dock: QuestionDockApi; card: DockCard; folded: boolean }) {
+  const { question } = card;
+  const sending = card.response === "submitting" || card.response === "submitted";
+  const locked = sending || card.offline;
+  const dim = card.hasText;
+  const sentValue = !card.multi && sending ? card.chosen[0] : undefined;
+  const bot = card.bot;
+  const title = card.caption ? (
+    <span className="kin-qd-caption" style={bot ? { color: botTextColor(bot.color) } : undefined}>
+      {card.caption}
+    </span>
+  ) : null;
+  const subtitle = folded
+    ? question.options.length
+      ? t("qd.collapsedSubOptions", { name: bot?.name ?? "", count: question.options.length })
+      : t("qd.collapsedSub", { name: bot?.name ?? "" })
+    : question.multiSelect
+      ? t("card.q.multi")
+      : (question.header ?? null);
+  const progress =
+    card.total > 1 ? (
+      <span
+        className="kin-qd-progress"
+        role="status"
+        aria-label={t("card.q.progressLabel", { at: card.step + 1, total: card.total })}
+      >
+        <span className="kin-qd-step">{t("qd.progress", { at: card.step + 1, total: card.total })}</span>
+        <span aria-hidden="true" className="kin-qd-bars">
+          {Array.from({ length: card.total }, (_, index) => (
+            <i key={index} data-on={index <= card.step ? "" : undefined} />
+          ))}
+        </span>
+      </span>
+    ) : null;
+  return (
+    <div
+      className="kin-qd-card rich-tokens"
+      data-folded={folded ? "" : undefined}
+      data-sending={sending ? "" : undefined}
+      role="group"
+      aria-label={t("qd.label", { name: bot?.name ?? "" })}
+      style={bot ? botTokens(bot.color) : undefined}
+      onKeyDown={(event) => {
+        if (event.key === "Escape" && !event.defaultPrevented) dock.escape(event);
+      }}
+    >
+      <header className="kin-qd-head">
+        <Face bot={bot} size={folded ? 28 : 36} />
+        <div className="kin-qd-headtext">
+          {title}
+          <strong className="kin-qd-title">{question.question}</strong>
+          {subtitle && <small className="kin-qd-sub">{subtitle}</small>}
+        </div>
+        {card.more > 0 && !folded && <span className="kin-qd-more">{t("qd.more", { count: card.more })}</span>}
+        {progress}
+        {!folded && <StopButton threadId={card.threadId} requestId={card.requestId} />}
+        {card.dismissable && !folded && (
+          <button
+            type="button"
+            className="kin-qd-icon"
+            aria-label={t("qd.dismiss")}
+            title={t("qd.dismiss")}
+            disabled={locked}
+            onClick={dock.actions.dismiss}
+          >
+            <XIcon size={16} aria-hidden="true" />
+          </button>
+        )}
+        <button
+          type="button"
+          className="kin-qd-icon kin-qd-chev"
+          aria-expanded={!folded}
+          aria-label={folded ? t("qd.expand") : t("qd.collapse")}
+          title={folded ? t("qd.expand") : t("qd.collapse")}
+          onClick={folded ? dock.actions.expand : dock.actions.collapse}
+        >
+          {folded ? <ChevronUpIcon size={16} aria-hidden="true" /> : <ChevronDownIcon size={16} aria-hidden="true" />}
+        </button>
+      </header>
+      {!folded && (
+        <div className="kin-qd-body">
+          {card.takeOver && bot && (
+            <Strip
+              tone="info"
+              icon={<MonitorIcon size={15} />}
+              action={
+                <Pill onClick={() => openDialog({ kind: "computer", slug: bot.slug })} className="rich-primary">
+                  {t("card.q.takeOver")}
+                </Pill>
+              }
+            >
+              {t("question.takeOver", { bot: bot.name })}
+            </Strip>
+          )}
+          {question.options.length > 0 && (
+            <div
+              className="kin-qd-options scroll-thin"
+              role="group"
+              aria-label={question.question}
+              data-dim={dim ? "" : undefined}
+              data-checklist={card.multi ? "" : undefined}
+              tabIndex={-1}
+            >
+              {question.options.map((option, index) => {
+                const value = option.value ?? option.label;
+                const mine = card.chosen.includes(value);
+                return (
+                  <OptionRow
+                    key={value}
+                    style={{ "--i": index } as CSSProperties}
+                    className="kin-qd-option"
+                    lead={index < 9 ? index + 1 : undefined}
+                    checkbox={card.multi}
+                    title={option.label}
+                    description={option.description}
+                    selected={mine || sentValue === value}
+                    busy={sentValue === value && card.response === "submitting"}
+                    disabled={locked || dim}
+                    trailing={!card.multi && !sending ? <CornerDownLeftIcon size={15} aria-hidden="true" /> : undefined}
+                    {...(card.multi ? { role: "checkbox", "aria-checked": mine } : null)}
+                    onClick={() => dock.actions.choose(value)}
+                  />
+                );
+              })}
+            </div>
+          )}
+          {card.response === "error" && (
+            <Strip tone="danger" role="alert" action={<Pill onClick={dock.actions.retry}>{t("needs.retry")}</Pill>}>
+              {t("qd.failed", { name: bot?.name ?? "" })}
+            </Strip>
+          )}
+          {card.offline && (
+            <Strip tone="warn" role="status" icon={<WifiOffIcon size={15} aria-hidden="true" />}>
+              {t("qd.offline")}
+            </Strip>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function OfferView({ dock }: { dock: NonNullable<QuestionDockApi["offer"]> & { see: () => void } }) {
+  return (
+    <div
+      className="kin-qd-card kin-qd-offer rich-tokens"
+      role="group"
+      aria-label={t("qd.label", { name: dock.name })}
+      style={dock.bot ? botTokens(dock.bot.color) : undefined}
+    >
+      <header className="kin-qd-head">
+        <Face bot={dock.bot} size={28} />
+        <div className="kin-qd-headtext">
+          <strong className="kin-qd-title">{t("qd.offerTitle", { name: dock.name })}</strong>
+          <small className="kin-qd-sub">{t("qd.offerSub")}</small>
+        </div>
+        <Pill className="rich-primary kin-qd-see" onClick={dock.see}>
+          {t("qd.see")}
+        </Pill>
+      </header>
+    </div>
+  );
+}
+
+export function QuestionDock({ dock }: { dock: QuestionDockApi }) {
+  const target: ({ shown: Shown } & ({ card: DockCard } | { offer: NonNullable<QuestionDockApi["offer"]> })) | null =
+    dock.mode === "open" && dock.card
+      ? { shown: { key: dock.card.key, kind: "card" }, card: dock.card }
+      : dock.offer
+        ? { shown: { key: dock.offer.key, kind: "offer" }, offer: dock.offer }
+        : null;
+  const key = target ? `${target.shown.key}` : null;
+  // `held` is what is drawn now: it stays while it leaves, and the next one rises only after it is gone.
+  const [held, setHeld] = useState<typeof target>(null);
+  const [leaving, setLeaving] = useState(false);
+  const latest = useRef(target);
+  latest.current = target;
+  useEffect(() => {
+    const now = latest.current;
+    const instant = reducedMotion();
+    if (!now) {
+      if (!held) return;
+      if (instant) return setHeld(null);
+      setLeaving(true);
+      const timer = window.setTimeout(() => {
+        setHeld(null);
+        setLeaving(false);
+      }, OUT_MS);
+      return () => window.clearTimeout(timer);
+    }
+    if (!held || held.shown.key === now.shown.key) {
+      setHeld(now);
+      setLeaving(false);
+      return;
+    }
+    if (instant) return setHeld(now);
+    setLeaving(true);
+    const timer = window.setTimeout(() => {
+      setHeld(latest.current);
+      setLeaving(false);
+    }, OUT_MS);
+    return () => window.clearTimeout(timer);
+    // oxlint-disable-next-line react-hooks/exhaustive-deps -- a change of what is shown, by key
+  }, [key]);
+  const drawn = held && target && held.shown.key === target.shown.key ? target : held;
+
+  const wrap = useRef<HTMLDivElement>(null);
+  const [height, setHeight] = useState(0);
+  const folded = !!drawn && "card" in drawn && !dock.expanded && drawn.card.key === dock.card?.key;
+  // The wrapper is as tall as the card (or its first line, folded) and follows it when it grows: a failed send, a tall list.
+  useLayoutEffect(() => {
+    const card = wrap.current?.firstElementChild as HTMLElement | null;
+    if (!card || leaving) return;
+    const measure = () => setHeight(card.offsetHeight);
+    measure();
+    if (typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(card);
+    return () => watch.disconnect();
+  }, [drawn?.shown.key, folded, leaving]);
+
+  if (!drawn) return null;
+  const shown = leaving ? 0 : height;
+  return (
+    <>
+      {"card" in drawn && drawn.card.key === dock.card?.key && (
+        <span className="sr-only" role="status" key={drawn.card.key}>
+          {t("qd.arrived", { name: drawn.card.bot?.name ?? "", question: drawn.card.question.question })}
+        </span>
+      )}
+      <div
+        ref={wrap}
+        data-question-dock=""
+        data-leaving={leaving ? "" : undefined}
+        data-folded={folded ? "" : undefined}
+        className={clsx("kin-qd")}
+        style={{ height: shown }}
+      >
+        {"card" in drawn ? (
+          <CardView key={drawn.shown.key} dock={dock} card={drawn.card} folded={folded} />
+        ) : (
+          <OfferView key={drawn.shown.key} dock={{ ...drawn.offer, see: dock.actions.see }} />
+        )}
+      </div>
+    </>
+  );
+}
+
+/** What the composer shows in its own row while a question is up: the draft set aside, and the files that wait. */
+export function ComposerQuestionNotes({ dock }: { dock: QuestionDockApi }) {
+  if (!dock.notes.draft && !dock.notes.filesKept) return null;
+  return (
+    <div className="kin-qd-notes">
+      {dock.notes.draft && <p>{dock.notes.draft}</p>}
+      {dock.notes.filesKept && <p role="status">{t("qd.filesKept")}</p>}
+    </div>
+  );
+}
+
+/** The hint and the buttons the composer's toolbar carries while a question is up (board 38: "1 a 3 para escolher", Responder). */
+export function ComposerQuestionBar({ dock }: { dock: QuestionDockApi }) {
+  if (dock.mode !== "open") return null;
+  // One wrapper, so the composer's own rules for the buttons of its row (round, 34 px) don't reach these pills.
+  return (
+    <span className="kin-qd-bar">
+      {dock.hint && (
+        <span className="kin-qd-hint" aria-live="polite" key={dock.hint}>
+          {dock.hint}
+        </span>
+      )}
+      {dock.backButton && (
+        <button
+          type="button"
+          className="kin-qd-pill"
+          disabled={dock.backButton.disabled}
+          onClick={dock.backButton.onClick}
+        >
+          {dock.backButton.label}
+        </button>
+      )}
+      {dock.primary && (
+        <button
+          type="button"
+          className="kin-qd-pill kin-qd-pill-main"
+          disabled={dock.primary.disabled}
+          onClick={dock.primary.onClick}
+        >
+          {dock.primary.label}
+        </button>
+      )}
+    </span>
+  );
+}

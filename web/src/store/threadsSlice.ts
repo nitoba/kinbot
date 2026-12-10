@@ -1190,13 +1190,25 @@ export async function respondRequest(
   });
 }
 
-export async function answerQuestion(threadId: string, requestId: string, answers: Record<string, unknown>) {
+/** `files`: the files that go with the answer, by question id. Only for a T3 that takes them (`runtimeFeatures.questionAttachments`). */
+export async function answerQuestion(
+  threadId: string,
+  requestId: string,
+  answers: Record<string, unknown>,
+  files?: Record<string, Attachment[]>,
+) {
   liveOnly(threadId);
+  const attachmentsByQuestionId = Object.fromEntries(
+    Object.entries(files ?? {})
+      .filter(([, list]) => list.length > 0)
+      .map(([id, list]) => [id, list.map(({ previewUrl: _preview, environmentId: _environment, ...file }) => file)]),
+  );
   await threadClient(threadId).dispatch({
     type: "runtime-request.respond",
     threadId: threadTarget(threadId).threadId,
     requestId,
     answers,
+    ...(Object.keys(attachmentsByQuestionId).length ? { attachmentsByQuestionId } : {}),
   });
 }
 

@@ -36,6 +36,8 @@ import { JoinLine } from "./kinbot/JoinLine";
 import { RoomActivity } from "./kinbot/RoomActivity";
 import { RoomMentionMenu } from "./kinbot/RoomMentionMenu";
 import { ComposerTools } from "./kinbot/ComposerTools"; // The @ and / buttons
+import { ComposerQuestionBar, ComposerQuestionNotes, QuestionDock } from "./kinbot/QuestionDock"; // (#227)
+import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
 import { useDictation } from "../lib/kinbot/useDictation"; // The mic
 import { rememberReplies } from "../lib/kinbot/replyContext";
 import { DictationPanel } from "./kinbot/DictationPanel";
@@ -143,7 +145,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
       ]),
     [room?.turns, delegated],
   );
-  const cards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  const allCards = useMemo(() => roomCards(room, threadData, bots, knownRuns), [room, threadData, bots, knownRuns]);
+  // (#227) A bot's question rises from behind the composer; approvals and secrets stay in the room's line
+  const cards = useMemo(() => allCards.filter((card) => card.entry.kind !== "question"), [allCards]);
   // The channel's discussions hang under the reply they came from, and a bot an @ added gets its line
   const listed = useApp((s) => s.rooms[roomId]);
   const placed = useMemo(
@@ -235,7 +239,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
   }, [roomId, timeline]);
 
   /** A member with a pending card is not "answering": it stopped and needs the user. */
-  const waiting = useMemo(() => new Set(cards.map((card) => card.member.slug)), [cards]);
+  const waiting = useMemo(() => new Set(allCards.map((card) => card.member.slug)), [allCards]);
 
   const latestTurn = room?.turns.at(-1);
   const running = (room?.turns ?? []).some((turn) => turn.status === "running");
@@ -440,7 +444,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                     {row.entry.kind === "approval" ? (
                       <ApprovalCard entry={row.entry} threadId={row.threadId} />
                     ) : row.entry.kind === "question" ? (
-                      <QuestionCard entry={row.entry} threadId={row.threadId} />
+                      <QuestionCard entry={row.entry} threadId={row.threadId} transcript />
                     ) : (
                       <SecretCard entry={row.entry} threadId={row.threadId} />
                     )}
@@ -729,6 +733,16 @@ function RoomComposer({
     textNow.current = text;
   });
   const dictation = useDictation({ getText: () => textNow.current, setText, threadId: roomId });
+  // (#227) A member's question rises from behind this composer, naming the bot; what is written here is then the answer.
+  const threadKey = members.flatMap((member) => (member.threadId ? [member.threadId] : []));
+  const dock = useQuestionDock({
+    scope: `room:${roomId}`,
+    threadIds: threadKey,
+    composer: { text, setText, files: attachments.ready, clearFiles: attachments.clear, field: ta },
+    offline: offline || savedCopy,
+    dictating: dictation.listening || dictation.transcribing,
+    roomName,
+  });
   const insertAt = () => {
     const element = ta.current;
     if (!element) return;
@@ -814,6 +828,7 @@ function RoomComposer({
   const submit = async () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
     if (offline || savedCopy) return;
+    if (dock.submit()) return; // (#227) with a question up the text is its answer, never a message
     const trimmed = text.trim();
     if ((!trimmed && attachments.ready.length === 0) || sending || resetting || attachments.busy) return;
     const names = [...members.map((member) => member.name), ...pickedOutside.map((bot) => bot.name)]; // a picked outside bot's @ is sent as a slug too
@@ -893,7 +908,12 @@ function RoomComposer({
           onDone={() => void dictation.toggle()}
           onDismiss={dictation.dismissNotice}
         />
-        <div className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong">
+        <QuestionDock dock={dock} />
+        <div
+          data-question={dock.mode === "open" ? "" : undefined}
+          className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
+        >
+          <ComposerQuestionNotes dock={dock} />
           {mention && sections && suggestions.length > 0 && (
             <RoomMentionMenu
               id={listId}
@@ -991,7 +1011,7 @@ function RoomComposer({
               ref={ta}
               value={text}
               rows={1}
-              placeholder={`Message #${roomName} · @ to call a bot`}
+              placeholder={dock.placeholder ?? `Message #${roomName} · @ to call a bot`}
               aria-label="Message the room"
               aria-autocomplete="list"
               aria-controls={mention ? listId : undefined}
@@ -1005,6 +1025,7 @@ function RoomComposer({
                 setMention(null);
               }}
               onChange={(event) => {
+                if (dock.sending) return; // the answer is on its way: the words in the field are the ones sent
                 dismissed.current = null;
                 const target = event.currentTarget;
                 const value = target.value;
@@ -1061,6 +1082,7 @@ function RoomComposer({
                     return;
                   }
                 }
+                if (dock.escape(event)) return; // (#227) Esc folds the question
                 // On a phone Enter is the newline key; the send button is the only way to send.
                 if (!mobile && event.key === "Enter" && !event.shiftKey) {
                   event.preventDefault();
@@ -1081,6 +1103,7 @@ function RoomComposer({
                 {dictation.transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
             )}
+            <ComposerQuestionBar dock={dock} />
             {running && (
               <IconButton
                 onClick={onStop}
@@ -1092,7 +1115,7 @@ function RoomComposer({
                 {stopping ? <Spinner /> : <SquareIcon size={13} className="kin-icon-solid" />}
               </IconButton>
             )}
-            {(wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
+            {!dock.primary && (wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
               <IconButton
                 onClick={() => void submit()}
                 disabled={

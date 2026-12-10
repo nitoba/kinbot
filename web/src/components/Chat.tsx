@@ -1184,7 +1184,7 @@ function EntryViewRow({
       return <ApprovalCard entry={entry} threadId={threadId} />;
     case "question":
       // Archived conversations pass no reply handler: they are read-only.
-      return <QuestionCard entry={entry} threadId={threadId} readOnly={!onReply} />;
+      return <QuestionCard entry={entry} threadId={threadId} readOnly={!onReply} transcript />;
     case "secret":
       return <SecretCard entry={entry} threadId={threadId} />;
     case "mcp-sign-in":

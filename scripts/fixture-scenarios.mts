@@ -223,6 +223,7 @@ export function validateScenario(scenario: string) {
       "context",
       "memory-review",
       "share-photos",
+      "questions",
     ].includes(scenario)
   )
     throw new Error(

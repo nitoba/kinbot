@@ -76,7 +76,8 @@ import { useFavicon, useMarkState } from "./lib/kinbot/useMarkState";
 import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide takes the place of the whole shell while it is active
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
-import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { AccountOverApp } from "./components/kinbot/account/AccountOverApp";
+import { t, t as tr } from "./lib/i18n"; // (#240) The session ended while the app was open
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -168,7 +169,7 @@ export default function App() {
       <div className="grid h-full place-items-center bg-app">
         <div role="status" className="flex items-center gap-2 text-[14px] text-muted">
           <Spinner size={16} />
-          Loading Bot…
+          {tr("app.loading")}
         </div>
       </div>
     );
@@ -176,9 +177,9 @@ export default function App() {
     return (
       <div className="grid h-full place-items-center bg-app">
         <div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center">
-          <h1 className="text-[22px] font-medium">Couldn't load Bot</h1>
+          <h1 className="text-[22px] font-medium">{tr("app.loadFailed")}</h1>
           <p role="alert" className="mt-2 text-[13.5px] text-muted">
-            Check your connection and try again.
+            {tr("app.checkConnection")}
           </p>
           <Pill
             className="mt-5 h-10 w-full text-[14px]"
@@ -186,10 +187,10 @@ export default function App() {
               void boot();
             }}
           >
-            Try again
+            {tr("words.tryAgain")}
           </Pill>
           <a href={`${location.pathname}${location.search}`} className="mt-3 text-[13.5px] text-muted underline">
-            Reload page
+            {tr("app.reload")}
           </a>
         </div>
       </div>
@@ -228,12 +229,12 @@ function BrowserWindow({ slug, threadId }: { slug: string; threadId: string }) {
   const bot = useApp((s) => s.bots[slug]);
   useEffect(() => watchThread(threadId), [threadId]); // the window has no chat to keep the thread's items
   useEffect(() => {
-    if (bot) document.title = `${bot.name}’s browser`;
+    if (bot) document.title = tr("app.botBrowser", { name: bot.name });
   }, [bot]);
   if (!bot)
     return (
       <div className="grid h-full place-items-center bg-app text-muted" role="status">
-        Opening the browser…
+        {tr("app.openingBrowser")}
       </div>
     );
   return <BrowserFull bot={bot} threadId={threadId} windowed />;
@@ -256,10 +257,10 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     return (
       <div className="grid flex-1 place-items-center bg-chat p-8 text-center">
         <div>
-          <div className="text-[15px] font-medium">Something went wrong</div>
+          <div className="text-[15px] font-medium">{tr("words.somethingWrong")}</div>
           <div className="mt-2 max-w-[420px] font-mono text-[12px] text-muted">{this.state.error.message}</div>
           <Pill className="mt-4" onClick={() => this.setState({ error: null })}>
-            Try again
+            {tr("words.tryAgain")}
           </Pill>
         </div>
       </div>
@@ -632,31 +633,33 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
       if (intent.kind === "hide") await updateBot(intent.slug, { hidden: true, pinned: false });
       openDialog(intent.kind === "delete" ? { kind: "delete-bot", slug: intent.slug } : null);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't change the main Bot");
+      setError(cause instanceof Error ? cause.message : tr("app.mainFailed"));
       setBusy(false);
     }
   };
   return (
-    <Modal title="Choose a primary Bot" onClose={close} className="w-[440px] max-w-full">
+    <Modal title={tr("app.choosePrimary")} onClose={close} className="w-[440px] max-w-full">
       <div className="min-h-0 overflow-y-auto p-4">
         <p className="mb-3 text-[13.5px] text-muted">
           {intent.kind === "replace"
-            ? `Choose a Bot to replace ${main?.name ?? "your main Bot"}.`
-            : `Choose another main Bot before ${intent.kind === "hide" ? "hiding" : "deleting"} ${bots[intent.slug]?.name ?? "this Bot"}.`}{" "}
-          Your main Bot appears first with a star.
+            ? t("mainBot.replace", { name: main?.name ?? t("mainBot.yourMain") })
+            : t(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
+                name: bots[intent.slug]?.name ?? t("mainBot.thisBot"),
+              })}{" "}
+          {t("mainBot.star")}
         </p>
         <input
           autoFocus={!narrow}
           type="search"
-          aria-label="Search Bots"
-          placeholder="Search Bots"
+          aria-label={tr("words.searchBots")}
+          placeholder={tr("words.searchBots")}
           disabled={busy}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           className="mb-3 h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[16px] outline-none focus:border-line-strong"
         />
         {candidates.length ? (
-          <div role="radiogroup" aria-label="Main Bot" className="space-y-1">
+          <div role="radiogroup" aria-label={tr("words.mainBot")} className="space-y-1">
             {matches.map((bot) => (
               <label
                 key={bot.slug}
@@ -665,7 +668,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
                 <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[14px]">{bot.name}</span>
-                  {bot.hidden && <span className="text-[12px] text-muted">Hidden · will be shown in sidebar</span>}
+                  {bot.hidden && <span className="text-[12px] text-muted">{tr("app.hiddenShown")}</span>}
                 </span>
                 <Radio
                   name="primary-bot"
@@ -678,12 +681,12 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
             ))}
             {!matches.length && (
               <p role="status" className="py-3 text-[13.5px] text-muted">
-                No Bots match your search.
+                {tr("app.noMatch")}
               </p>
             )}
           </div>
         ) : (
-          <p className="text-[13.5px] text-muted">Create another Bot to choose a different main Bot.</p>
+          <p className="text-[13.5px] text-muted">{tr("app.createAnother")}</p>
         )}
         {error && (
           <p role="alert" className="mt-3 text-[13px] text-danger">
@@ -693,15 +696,15 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
       </div>
       <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
         <Pill variant="soft" disabled={busy} onClick={close}>
-          Cancel
+          {tr("words.cancel")}
         </Pill>
         {!candidates.length && (
           <Pill variant="soft" onClick={() => openDialog("new-bot")}>
-            Create Bot
+            {tr("words.createBot")}
           </Pill>
         )}
         <Pill disabled={busy || !choice || !bots[choice] || bots[choice].primary} onClick={replace}>
-          {busy && <Spinner />} Confirm
+          {busy && <Spinner />} {tr("words.confirm")}
         </Pill>
       </div>
     </Modal>
@@ -716,9 +719,9 @@ function Welcome() {
         <KinbotMark size={72} state={state} />
         {/* The logo, with the gateway's state */}
         <h1 className="mt-6 text-[26px] font-medium tracking-tight">{PRODUCT_NAME}</h1>
-        <p className="mt-2 max-w-[360px] text-[14px] text-muted">Your personal agents.</p>
+        <p className="mt-2 max-w-[360px] text-[14px] text-muted">{tr("app.tagline")}</p>
         <Pill className="mt-6 h-10 px-5 text-[14px]" onClick={() => openDialog("new-bot")}>
-          Meet your first Bot
+          {tr("app.meetFirst")}
         </Pill>
       </div>
     </div>
@@ -737,7 +740,7 @@ function Login() {
             await api.login(password);
             location.reload();
           } catch {
-            setError("Wrong password");
+            setError(tr("app.wrongPassword"));
           }
         }}
         className="flex w-[300px] flex-col items-center"
@@ -745,17 +748,17 @@ function Login() {
         <KinbotMark size={64} />
         {/* The logo */}
         <h1 className="mt-5 text-[22px] font-medium">{PRODUCT_NAME}</h1>
-        <p className="mt-1 text-[13.5px] text-muted">Your personal agents.</p>
+        <p className="mt-1 text-[13.5px] text-muted">{tr("app.tagline")}</p>
         <input
           type="password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
-          placeholder="Password"
+          placeholder={tr("words.password")}
           className="mt-6 h-10 w-full rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-line-strong"
         />
         {error && <div className="mt-2 text-[12.5px] text-danger">{error}</div>}
         <Pill type="submit" className="mt-3 h-10 w-full text-[14px]">
-          Sign in →
+          {tr("app.signIn")}
         </Pill>
       </form>
     </div>
@@ -770,12 +773,12 @@ function AccessLogin() {
         <KinbotMark size={64} />
         {/* The logo */}
         <h1 className="mt-5 text-[22px] font-medium">{PRODUCT_NAME}</h1>
-        <p className="mt-2 text-[13.5px] text-muted">Your session ended. Sign in again with your account.</p>
+        <p className="mt-2 text-[13.5px] text-muted">{tr("app.sessionEnded")}</p>
         <a
           href={`login?next=${encodeURIComponent(location.pathname + location.search)}`}
           className="mt-5 flex h-10 w-full items-center justify-center rounded-full bg-pill px-4 text-[14px] font-medium text-pill-fg"
         >
-          Sign in with Cloudflare
+          {tr("app.cloudflare")}
         </a>
       </div>
     </div>

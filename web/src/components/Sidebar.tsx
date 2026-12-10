@@ -119,7 +119,12 @@ function preview(bot: Bot, status: BotStatus) {
   const s = useApp.getState();
   const latest = bot.mainThreadId ? s.previews[bot.mainThreadId] : undefined;
   if (status === "done")
-    return { text: latest?.text ?? "Finished", tone: "muted" as const, icon: <CheckIcon size={15} />, at: latest?.at };
+    return {
+      text: latest?.text ?? t("sidebarMain.finished"),
+      tone: "muted" as const,
+      icon: <CheckIcon size={15} />,
+      at: latest?.at,
+    };
   if (status === "waiting")
     return {
       text: `${t("sidebar.waitingSaid")}${latest ? `: ${latest.text}` : ""}`,
@@ -127,7 +132,7 @@ function preview(bot: Bot, status: BotStatus) {
       icon: null,
       at: latest?.at,
     };
-  if (!latest) return { text: bot.label || "New Bot", tone: "muted" as const, icon: null, at: null };
+  if (!latest) return { text: bot.label || t("words.newBot"), tone: "muted" as const, icon: null, at: null };
   const icon =
     latest.kind === "attachment" ? (
       <PaperclipIcon size={15} />
@@ -232,7 +237,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     for (const b of rest) if (b.section && !order.includes(b.section)) order.push(b.section);
     const groups = order.map((name) => ({ name, bots: rest.filter((b) => b.section === name) }));
     const unassigned = rest.filter((b) => !b.section || !order.includes(b.section));
-    if (unassigned.length) groups.push({ name: groups.length ? "Unassigned" : "", bots: unassigned });
+    if (unassigned.length) groups.push({ name: groups.length ? t("words.unassigned") : "", bots: unassigned });
     return { pinned, groups, hidden: all.filter(off) };
     // threads and previews affect ordering
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -268,20 +273,25 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       y: event.clientY,
       items: [
         // The audit did not establish the Android Rename form or desktop save behavior.
-        { label: "Rename", icon: <PencilIcon size={14} />, disabled: true },
+        { label: t("words.rename"), icon: <PencilIcon size={14} />, disabled: true },
         {
-          label: wide ? "Move Up" : "Move up",
+          label: wide ? t("sidebarMain.moveUpWide") : t("words.moveUp"),
           icon: <ArrowUpIcon size={14} />,
           disabled: index <= 0,
           onSelect: () => move(-1),
         },
         {
-          label: wide ? "Move Down" : "Move down",
+          label: wide ? t("sidebarMain.moveDownWide") : t("words.moveDown"),
           icon: <ArrowDownIcon size={14} />,
           disabled: index < 0 || index === sections.length - 1,
           onSelect: () => move(1),
         },
-        { label: "Delete", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setDeletingSection(name) },
+        {
+          label: t("words.delete"),
+          icon: <TrashIcon size={14} />,
+          danger: true,
+          onSelect: () => setDeletingSection(name),
+        },
       ],
     });
   };
@@ -296,7 +306,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       ); // The saved order is read inside the settings queue
       setDeletingSection(null);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't update the Bot");
+      toast(error instanceof Error ? error.message : t("words.updateBotFailed"));
     } finally {
       setSectionBusy(false);
     }
@@ -310,15 +320,15 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       y: rect.bottom + 6,
       items: [
         {
-          label: "New Bot",
+          label: t("words.newBot"),
           icon: <BotIcon size={14} />,
-          detail: "Answers on its own",
+          detail: t("sidebarMain.answersOwn"),
           onSelect: () => openDialog("new-bot"),
         },
         {
-          label: "New Room",
+          label: t("sidebarMain.newRoom"),
           icon: <UsersIcon size={14} />,
-          detail: "Bots in one conversation",
+          detail: t("sidebarMain.botsTogether"),
           onSelect: () => openDialog({ kind: "room" }),
         },
       ],
@@ -330,14 +340,14 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const sections = availableSections(settings?.sections, bots, useApp.getState().rooms);
     const thread = mainThread(bot);
     const report = (operation: Promise<unknown>) =>
-      operation.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the Bot"));
+      operation.catch((error: unknown) => toast(error instanceof Error ? error.message : t("words.updateBotFailed")));
     const pinItem: MenuItem = {
-      label: bot.pinned ? "Unpin" : "Pin",
+      label: bot.pinned ? t("words.unpin") : t("words.pin"),
       icon: bot.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
       onSelect: () => report(updateBot(bot.slug, { pinned: !bot.pinned })),
     };
     const moveItem: MenuItem = {
-      label: "Move to",
+      label: t("sidebarMain.moveTo"),
       icon: <FolderIcon size={14} />,
       items: [
         ...sections.map((s) => ({
@@ -348,17 +358,17 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         ...(bot.section
           ? [
               {
-                label: "Unassigned",
+                label: t("words.unassigned"),
                 icon: <FolderInputIcon size={14} />,
                 onSelect: () => report(updateBot(bot.slug, { section: null })),
               },
             ]
           : []),
         {
-          label: "New section…",
+          label: t("sidebarMain.newSection"),
           icon: <FolderPlusIcon size={14} />,
           onSelect: () => {
-            const name = prompt("Section name")?.trim();
+            const name = prompt(t("sidebarMain.sectionName"))?.trim();
             if (!name) return;
             report(
               (async () => {
@@ -372,12 +382,12 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     };
     const mainBotItem: MenuItem = bot.primary
       ? {
-          label: wide ? "Replace Primary Bot…" : "Replace with different Bot",
+          label: wide ? t("sidebarMain.replacePrimary") : t("sidebarMain.replaceWith"),
           icon: <ArrowLeftRightIcon size={14} />,
           onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" } }),
         }
       : {
-          label: "Replace with different Bot",
+          label: t("sidebarMain.replaceWith"),
           icon: <StarIcon size={14} />,
           onSelect: () => openDialog({ kind: "main-bot", intent: { kind: "replace" }, initialSlug: bot.slug }),
         };
@@ -386,32 +396,36 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const unread = !!shell && !quietRoutinePass(shell) && threadNeedsRead(shell);
     const mainKey = botMainThreadKey(bot);
     const unreadItem: MenuItem = {
-      label: unread ? (wide ? "Mark Read" : "Mark as Read") : "Mark as Unread",
+      label: unread
+        ? wide
+          ? t("sidebarMain.markReadWide")
+          : t("sidebarMain.markReadTitle")
+        : t("sidebarMain.markUnreadTitle"),
       icon: unread && wide ? <CircleCheckIcon size={14} /> : <MailOpenIcon size={14} />,
       onSelect: () => mainKey && report(unread ? markThreadRead(mainKey) : markThreadUnread(mainKey)),
     };
     const renameItem: MenuItem = {
-      label: "Rename Bot",
+      label: t("sidebarMain.renameBot"),
       icon: <PencilIcon size={14} />,
       onSelect: () => openDialog({ kind: "rename-bot", slug: bot.slug }),
     };
     const copyIdItem: MenuItem = {
-      label: "Copy conversation ID",
+      label: t("sidebarMain.copyId"),
       icon: <CopyIcon size={14} />,
       onSelect: () => {
         if (!bot.mainThreadId) {
-          toast("Conversation ID unavailable");
+          toast(t("sidebarMain.idUnavailable"));
           return;
         }
         copyText(bot.mainThreadId).then(
-          () => toast("Copied conversation ID"),
-          () => toast("Couldn't copy conversation ID"),
+          () => toast(t("sidebarMain.idCopied")),
+          () => toast(t("sidebarMain.idFailed")),
         );
       },
     };
     const t3Archived = archivedInT3(bot, projects);
     const creatorItem: MenuItem = {
-      label: bot.creator ? "Remove Bot Creator" : "Make Bot Creator",
+      label: bot.creator ? t("sidebarMain.removeCreator") : t("sidebarMain.makeCreator"),
       icon: <WandSparklesIcon size={14} />,
       disabled: bot.primary || bot.hidden || t3Archived,
       onSelect: () => report(updateBot(bot.slug, { creator: !bot.creator })),
@@ -419,7 +433,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const hideItem: MenuItem =
       bot.hidden || t3Archived
         ? {
-            label: wide ? "Unhide" : "Show in sidebar",
+            label: wide ? t("sidebarMain.unhide") : t("sidebarMain.showSidebar"),
             icon: <EyeIcon size={14} />,
             onSelect: () =>
               report(
@@ -430,7 +444,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
               ),
           }
         : {
-            label: wide ? "Hide" : "Hide from sidebar",
+            label: wide ? t("words.hide") : t("sidebarMain.hideSidebar"),
             danger: wide,
             icon: <EyeOffIcon size={14} />,
             onSelect: () =>
@@ -439,7 +453,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                 : report(updateBot(bot.slug, { hidden: true, pinned: false })),
           };
     const deleteItem: MenuItem = {
-      label: bot.adopted ? "Turn back into a plain project" : "Delete",
+      label: bot.adopted ? t("sidebarMain.plainProject") : t("words.delete"),
       icon: bot.adopted ? <FolderInputIcon size={14} /> : <TrashIcon size={14} />,
       danger: true,
       onSelect: () =>
@@ -455,7 +469,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         ...(bot.primary ? [mainBotItem] : [pinItem, moveItem]),
         hideItem,
         {
-          label: "More",
+          label: t("words.more"),
           icon: <EllipsisIcon size={14} />,
           items: [
             ...(pinned ? lifecycleItems(thread) : []),
@@ -476,7 +490,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       ...(bot.primary ? [] : [pinItem, moveItem]),
       renameItem,
       {
-        label: "More",
+        label: t("words.more"),
         icon: <EllipsisIcon size={14} />,
         items: [...archiveItems, mainBotItem, creatorItem, copyIdItem, hideItem],
       },
@@ -492,8 +506,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         className={clsx("compact-sidebar flex h-full shrink-0 flex-col bg-sidebar", motion.className)}
         style={{ ...motion.style, width: RAIL_WIDTH }}
         onAnimationEnd={motion.onAnimationEnd}
-        aria-label="Bots"
-        aria-description="Toggle compact sidebar"
+        aria-label={t("words.bots")}
+        aria-description={t("sidebarMain.toggleCompact")}
         aria-keyshortcuts="Meta+B"
       >
         <RailBrand onExpand={() => setSidebarCompact(false)} buttonRef={sidebarToggleRef} />
@@ -527,7 +541,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
 
   return (
     <aside
-      aria-description="Toggle compact sidebar"
+      aria-description={t("sidebarMain.toggleCompact")}
       aria-keyshortcuts="Meta+B"
       className={clsx(
         "bot-sidebar flex h-full shrink-0 flex-col bg-sidebar",
@@ -541,18 +555,22 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       {wide ? (
         <div className="sidebar-header flex h-[52px] shrink-0 items-center justify-end gap-2 px-3">
           <ProfileSwitcher />
-          <RoundButton onClick={() => openDialog("search")} title="Search (⌘K)" aria-label="Search">
+          <RoundButton
+            onClick={() => openDialog("search")}
+            title={t("sidebarMain.searchShortcut")}
+            aria-label={t("words.search")}
+          >
             <SearchIcon size={19} />
           </RoundButton>
           <button
             className="mobile-account grid size-11 place-items-center rounded-full border border-line bg-elevated text-[18px] font-semibold"
-            aria-label="Settings"
+            aria-label={t("words.settings")}
             onClick={() => {
               useApp.setState({ settingsPane: "overview" });
               openDialog("settings");
             }}
           >
-            {(settings?.userName || "You")[0].toUpperCase()}
+            {(settings?.userName || t("words.you"))[0].toUpperCase()}
           </button>
         </div>
       ) : (
@@ -561,8 +579,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           <RoundButton
             className="rounded-[8px]! border-0 bg-transparent"
             onClick={() => openDialog("search")}
-            title="Search (⌘K)"
-            aria-label="Search"
+            title={t("sidebarMain.searchShortcut")}
+            aria-label={t("words.search")}
           >
             <SearchIcon size={16} />
           </RoundButton>
@@ -570,8 +588,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             ref={sidebarToggleRef}
             className="rounded-[8px]! border-0 bg-transparent focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
             onClick={() => setSidebarCompact(true)}
-            title="Collapse sidebar (⌘B)"
-            aria-label="Collapse sidebar"
+            title={t("sidebarMain.collapseShortcut")}
+            aria-label={t("sidebarMain.collapse")}
             aria-keyshortcuts="Meta+B"
           >
             <PanelLeftCloseIcon size={16} />
@@ -582,10 +600,10 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       {wide && attention && (
         <button
           className="mobile-attention pop-in"
-          aria-label={`Jump to the chat needing attention ${attention}`}
+          aria-label={t("sidebarMain.jumpAttention", { count: attention })}
           onClick={jumpToAttention}
         >
-          Needs attention
+          {t("sidebarMain.needsAttention")}
           {attention === "above" ? (
             <ChevronUpIcon size={18} aria-hidden="true" />
           ) : (
@@ -659,8 +677,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                       </span>
                     </RosterButton>
                     <button
-                      aria-label={`Options for ${b.name}`}
-                      title={`Options for ${b.name}`}
+                      aria-label={t("words.optionsFor", { name: b.name })}
+                      title={t("words.optionsFor", { name: b.name })}
                       onClick={(event) => openMenu(event, b)}
                       className="absolute -top-1 right-0 grid size-7 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"
                     >
@@ -693,7 +711,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                   }}
                   onClick={() => setCollapsed((c) => ({ ...c, [g.name]: !c[g.name] }))}
                   aria-expanded={!collapsed[g.name]}
-                  aria-label={`${g.name}, ${g.bots.length} chat${g.bots.length === 1 ? "" : "s"}`}
+                  aria-label={t("sidebarMain.section", { name: g.name, count: g.bots.length })}
                   className="bot-section-title group flex h-7 w-full items-center gap-1 px-2.5 text-[12.5px] text-muted hover:text-fg"
                 >
                   {g.name}
@@ -708,7 +726,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
                 </RosterButton>
               )}
               {!collapsed[g.name] && !g.bots.length && (
-                <p className="section-empty px-2.5 py-2 text-[13px] text-muted">No chats</p>
+                <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("words.noChatsShort")}</p>
               )}
               {!collapsed[g.name] &&
                 g.bots.map((b) => (
@@ -730,12 +748,12 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
 
         {Object.keys(bots).length === 0 && (
           <div className="px-3 pt-6 text-center text-[13px] text-muted">
-            No Bots yet.
+            {t("sidebarMain.noBots")}
             <button
               onClick={() => openDialog("new-bot")}
               className="mt-3 block w-full rounded-xl bg-hover py-2 text-fg hover:bg-active"
             >
-              Create your first Bot
+              {t("sidebarMain.createFirst")}
             </button>
           </div>
         )}
@@ -746,7 +764,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
               onClick={() => setShowHidden((v) => !v)}
               className="flex h-7 w-full items-center gap-1 px-2.5 text-[12.5px] text-muted hover:text-fg"
             >
-              Hidden Bots {hidden.length}
+              {t("sidebarMain.hiddenBots", { count: hidden.length })}
               <ChevronRightIcon size={12} className={clsx("transition", showHidden && "rotate-90")} />
             </button>
             {showHidden &&
@@ -792,13 +810,13 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           }}
           className="section-delete w-[340px]"
         >
-          <div className="p-5 text-[18px]">Delete “{deletingSection}”</div>
+          <div className="p-5 text-[18px]">{t("sidebarMain.deleteSection", { name: deletingSection })}</div>
           <div className="flex justify-end gap-3 p-4">
             <Pill variant="ghost" disabled={sectionBusy} onClick={() => setDeletingSection(null)}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <Pill variant="danger" disabled={sectionBusy} onClick={() => void deleteSection()}>
-              Delete
+              {t("words.delete")}
             </Pill>
           </div>
         </Modal>
@@ -831,15 +849,15 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
         <FolderKanbanIcon size={large ? 20 : 17} />
       </span>
       <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] leading-5">Projects</span>
+        <span className="block truncate text-[13.5px] leading-5">{t("words.projects")}</span>
         <span className="block truncate text-[12.5px] leading-[18px] text-muted">
           {open === null
             ? short
-              ? "To-dos"
-              : "To-dos, machines, what's running"
+              ? t("sidebarMain.todosShort")
+              : t("sidebarMain.todosLong")
             : open
-              ? `${open}${short ? "" : " open"} to-do${open === 1 ? "" : "s"}`
-              : "Nothing open"}
+              ? t(short ? "sidebarMain.todosCount" : "sidebarMain.todosOpen", { count: open })
+              : t("sidebarMain.nothingOpen")}
         </span>
       </span>
     </button>
@@ -949,7 +967,7 @@ function BotRow({
     <div ref={enterOnce} className="roster-row relative" data-status={st}>
       {/* Arrives once */}
       <RosterButton
-        aria-label={`Chat with ${bot.name}${notificationStateSuffix(dot, working)}`}
+        aria-label={t("sidebarMain.chatWith", { name: bot.name, state: notificationStateSuffix(dot, working) })}
         onClick={() => select(bot.slug)}
         onMenu={(e) => onMenu(e, bot)}
         className={clsx(
@@ -993,8 +1011,8 @@ function BotRow({
         {/* Unread only */}
       </RosterButton>
       <button
-        aria-label={`Options for ${bot.name}`}
-        title={`Options for ${bot.name}`}
+        aria-label={t("words.optionsFor", { name: bot.name })}
+        title={t("words.optionsFor", { name: bot.name })}
         onClick={(event) => onMenu(event, bot)}
         className="row-options absolute top-1/2 right-1 grid size-7 -translate-y-1/2 place-items-center rounded-full text-muted hover:bg-hover"
       >
@@ -1019,7 +1037,7 @@ export function messageDate(iso?: string, now = new Date()) {
     return date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
-  if (date.toDateString() === yesterday.toDateString()) return "Yesterday";
+  if (date.toDateString() === yesterday.toDateString()) return t("words.yesterday");
   if (now.getTime() - date.getTime() < 6 * 86_400_000) return date.toLocaleDateString([], { weekday: "long" });
   return date.toLocaleDateString([], { month: "short", day: "numeric" });
 }
@@ -1028,7 +1046,7 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
   const settings = useApp((s) => s.settings);
   const connection = useApp((s) => s.connection);
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const name = settings?.userName || "You";
+  const name = settings?.userName || t("words.you");
   return (
     <div className={clsx("flex h-[60px] shrink-0 items-center gap-2 px-3", compact && "justify-center")}>
       <button
@@ -1036,7 +1054,7 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
           const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
           setMenu({ x: r.left, y: r.top - 150 });
         }}
-        aria-label="Open account menu"
+        aria-label={t("sidebarMain.accountMenu")}
         className={clsx(
           "flex min-w-0 items-center gap-2.5 rounded-xl px-1.5 py-1.5 hover:bg-hover",
           !compact && "flex-1",
@@ -1055,7 +1073,11 @@ function AccountRow({ compact = false }: { compact?: boolean }) {
         {!compact && <span className="truncate text-[13.5px]">{name}</span>}
       </button>
       {!compact && (
-        <RoundButton onClick={() => openDialog("connect-apps")} title="Connect apps" aria-label="Connect apps">
+        <RoundButton
+          onClick={() => openDialog("connect-apps")}
+          title={t("words.connectApps")}
+          aria-label={t("words.connectApps")}
+        >
           <LayoutGridIcon size={15} />
         </RoundButton>
       )}
@@ -1174,15 +1196,17 @@ function RosterButton({
 function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
   if (!thread) return [];
   const report = (promise: Promise<unknown>) =>
-    promise.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update conversation"));
+    promise.catch((error: unknown) =>
+      toast(error instanceof Error ? error.message : t("sidebarMain.conversationFailed")),
+    );
   return [
     {
-      label: isSettled(thread) ? "Reopen" : "Mark as finished",
+      label: isSettled(thread) ? t("words.reopen") : t("sidebarMain.markFinished"),
       icon: isSettled(thread) ? <RotateCcwIcon size={14} /> : <CheckIcon size={14} />,
       onSelect: () => report(setThreadDone(thread.id, !isSettled(thread))),
     },
     {
-      label: thread.archivedAt ? "Unarchive conversation" : "Archive",
+      label: thread.archivedAt ? t("sidebarMain.unarchive") : t("words.archive"),
       icon: <ArchiveIcon size={14} />,
       onSelect: () => report(setThreadArchived(thread.id, !thread.archivedAt)),
     }, // a reopened thread takes its bot's current access

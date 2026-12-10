@@ -4,6 +4,7 @@ import { api, type ProfileConnection, type ProfileDirectory } from "../lib/api";
 import { useApp } from "../store";
 import { Menu, RoundButton } from "./ui";
 import { ProfileIcon, ProfileManager, profileDestination, type ProfilePane } from "./ProfileManager";
+import { t } from "../lib/i18n";
 
 const STARTUP_KEY = "kinbot.profile-picker-on-startup";
 function readStartup() {
@@ -19,7 +20,7 @@ function statusDot(connection?: ProfileConnection) {
   const offline = connection.gateway === "unavailable" || connection.status === "offline";
   const online = connection.status === "connected" && connection.gateway !== "unavailable";
   const color = online ? "bg-success" : offline ? "bg-danger" : "bg-attention";
-  const label = online ? "Online" : offline ? "Offline" : "Attention needed";
+  const label = online ? t("words.online") : offline ? t("words.offline") : t("profiles.attention");
   return (
     <span
       aria-label={label}
@@ -93,8 +94,8 @@ export function ProfileSwitcher() {
   return (
     <>
       <RoundButton
-        title={`Profiles · ${current.name}`}
-        aria-label={`Switch profile, current profile ${current.name}`}
+        title={t("profiles.title", { name: current.name })}
+        aria-label={t("profiles.switch", { name: current.name })}
         aria-haspopup="menu"
         aria-expanded={Boolean(menu)}
         className="shrink-0 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
@@ -133,7 +134,7 @@ export function ProfileSwitcher() {
                 const offline = connection && (connection.gateway === "unavailable" || connection.status === "offline");
                 return {
                   label: profile.name,
-                  detail: profile.id === current.id ? "Current" : offline ? "Offline" : undefined,
+                  detail: profile.id === current.id ? t("profiles.current") : offline ? t("words.offline") : undefined,
                   icon: (
                     <span className="relative inline-flex items-center justify-center">
                       {profile.id === current.id ? <CheckIcon size={14} /> : <UserRoundIcon size={14} />}
@@ -145,8 +146,8 @@ export function ProfileSwitcher() {
                 };
               }),
             "divider",
-            { label: "Add profile", icon: <PlusIcon size={14} />, onSelect: () => openManager("add") },
-            { label: "Manage profiles", icon: <Settings2Icon size={14} />, onSelect: () => openManager("manage") },
+            { label: t("profiles.add"), icon: <PlusIcon size={14} />, onSelect: () => openManager("add") },
+            { label: t("profiles.manage"), icon: <Settings2Icon size={14} />, onSelect: () => openManager("manage") },
           ]}
         />
       )}

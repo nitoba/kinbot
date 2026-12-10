@@ -14,6 +14,7 @@ import {
   type HealthState,
 } from "../../../../shared/health.mts";
 import { apiRequest } from "../api";
+import { t } from "../i18n.ts";
 
 type Note = { kind: "done" | "error"; text: string };
 
@@ -61,10 +62,10 @@ export function loadHealth({ fresh = false }: { fresh?: boolean } = {}): Promise
       (report) =>
         readable(report)
           ? useHealth.setState({ report, error: null, checking: false })
-          : useHealth.setState({ error: "Couldn't read the health report.", checking: false }),
+          : useHealth.setState({ error: t("healthLib.readFailed"), checking: false }),
       (cause) =>
         useHealth.setState({
-          error: cause instanceof Error ? cause.message : "Couldn't read the health report.",
+          error: cause instanceof Error ? cause.message : t("healthLib.readFailed"),
           checking: false,
         }),
     );
@@ -115,18 +116,18 @@ export async function runHealthAction(check: HealthCheck, action: HealthAction):
     if (result.restarting) {
       const row = useHealth.getState().report?.checks.find((candidate) => candidate.id === id);
       const text = !back
-        ? "Kinbot didn't come back within a minute. Check that its service is running, then check again."
+        ? t("healthLib.notBack")
         : row?.state === "ok"
           ? action.id === "fix-path"
-            ? "Kinbot restarted and now sees the command."
-            : "Kinbot restarted."
-          : "Kinbot restarted, but this still isn't fine. Open Details to see why.";
+            ? t("healthLib.restartedSees")
+            : t("healthLib.restarted")
+          : t("healthLib.stillBad");
       useHealth.setState((s) => ({
         notes: { ...s.notes, [id]: { kind: back && row?.state === "ok" ? "done" : "error", text } },
       }));
     }
   } catch (cause) {
-    const text = cause instanceof Error ? cause.message : "That didn't work.";
+    const text = cause instanceof Error ? cause.message : t("words.didntWork");
     useHealth.setState((s) => ({ notes: { ...s.notes, [id]: { kind: "error", text } } }));
   } finally {
     useHealth.setState((s) => ({ busy: without(s.busy, id), restarting: false }));

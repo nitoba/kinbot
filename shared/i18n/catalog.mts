@@ -68,6 +68,8 @@ import { EN_ROOMS } from "./en/rooms.mts";
 import { PT_ROOMS } from "./pt-BR/rooms.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
+import { EN_APP } from "./en/app.mts";
+import { PT_APP } from "./pt-BR/app.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -104,6 +106,7 @@ export const EN = {
   ...EN_CONVERSATION,
   ...EN_ROOMS,
   ...EN_MEMORY,
+  ...EN_APP,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -141,6 +144,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_CONVERSATION,
   ...PT_ROOMS,
   ...PT_MEMORY,
+  ...PT_APP,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

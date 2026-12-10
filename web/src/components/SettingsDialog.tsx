@@ -61,21 +61,100 @@ import {
   type CloudTranscriptionPatch,
 } from "../lib/cloudSpeech";
 import { useVoiceSettings, voiceLanguageOptions } from "./VoiceDock";
+import { t } from "../lib/i18n";
 
 const PANES = [
-  { id: "general", label: "General", icon: <Gear size={16} /> },
-  { id: "bots", label: "Bots", icon: <BotIcon size={16} /> },
-  { id: "appearance", label: "Appearance", icon: <PaletteIcon size={16} /> },
-  { id: "computer", label: "Computer", icon: <MonitorIcon size={16} /> },
-  { id: "machines", label: "Machines", icon: <NetworkIcon size={16} /> },
-  { id: "mcp", label: "MCP servers", icon: <BlocksIcon size={16} /> },
-  { id: "permissions", label: "Permissions", icon: <ShieldIcon size={16} /> },
-  { id: "notifications", label: "Notifications", icon: <BellIcon size={16} /> },
-  { id: "vault", label: "Vault", icon: <VaultIcon size={16} /> },
-  { id: "access", label: "Remote access", icon: <GlobeIcon size={16} /> },
-  { id: "updates", label: "Updates", icon: <DownloadIcon size={16} /> },
-  { id: "beta", label: "Beta", icon: <FlaskConicalIcon size={16} /> },
-  { id: "usage-stats", label: "Usage stats", icon: <ActivityIcon size={16} /> },
+  {
+    id: "general",
+    get label() {
+      return t("words.general");
+    },
+    icon: <Gear size={16} />,
+  },
+  {
+    id: "bots",
+    get label() {
+      return t("words.bots");
+    },
+    icon: <BotIcon size={16} />,
+  },
+  {
+    id: "appearance",
+    get label() {
+      return t("words.appearance");
+    },
+    icon: <PaletteIcon size={16} />,
+  },
+  {
+    id: "computer",
+    get label() {
+      return t("words.computer");
+    },
+    icon: <MonitorIcon size={16} />,
+  },
+  {
+    id: "machines",
+    get label() {
+      return t("words.machines");
+    },
+    icon: <NetworkIcon size={16} />,
+  },
+  {
+    id: "mcp",
+    get label() {
+      return t("oldSettings.mcp");
+    },
+    icon: <BlocksIcon size={16} />,
+  },
+  {
+    id: "permissions",
+    get label() {
+      return t("words.permissions");
+    },
+    icon: <ShieldIcon size={16} />,
+  },
+  {
+    id: "notifications",
+    get label() {
+      return t("words.notifications");
+    },
+    icon: <BellIcon size={16} />,
+  },
+  {
+    id: "vault",
+    get label() {
+      return t("words.vault");
+    },
+    icon: <VaultIcon size={16} />,
+  },
+  {
+    id: "access",
+    get label() {
+      return t("words.remoteAccess");
+    },
+    icon: <GlobeIcon size={16} />,
+  },
+  {
+    id: "updates",
+    get label() {
+      return t("words.updates");
+    },
+    icon: <DownloadIcon size={16} />,
+  },
+  {
+    id: "beta",
+    get label() {
+      return t("words.beta");
+    },
+    icon: <FlaskConicalIcon size={16} />,
+  },
+  {
+    id: "usage-stats",
+    get label() {
+      return t("oldSettings.usageStats");
+    },
+    icon: <ActivityIcon size={16} />,
+  },
 ];
 
 type SaveSettings = (patch: Partial<Settings>) => Promise<boolean>;
@@ -107,7 +186,7 @@ export function SettingsDialog() {
       await saveSettings(patch);
       return true;
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Couldn't save settings";
+      const message = error instanceof Error ? error.message : t("oldSettings.saveSettingsFailed");
       setError(message);
       toast(message);
       return false;
@@ -121,21 +200,21 @@ export function SettingsDialog() {
         onClose={() => openDialog(null)}
         title={
           pane === "overview" ? (
-            <span className="sr-only">Settings</span>
+            <span className="sr-only">{t("words.settings")}</span>
           ) : pane === "vault" ? (
-            "Vault"
+            t("words.vault")
           ) : pane === "usage" ? (
-            "Usage"
+            t("words.usage")
           ) : pane === "appearance" ? (
-            "Appearance"
+            t("words.appearance")
           ) : pane === "account" ? (
-            "Account"
+            t("words.account")
           ) : pane === "timezone" ? (
-            "Time Zone"
+            t("oldSettings.timeZone")
           ) : pane === "models" ? (
-            "Models"
+            t("words.models")
           ) : (
-            (PANES.find((p) => p.id === pane)?.label ?? "Settings")
+            (PANES.find((p) => p.id === pane)?.label ?? t("words.settings"))
           )
         }
         onBack={pane !== "overview" ? () => navigatePane("overview") : undefined}
@@ -143,7 +222,7 @@ export function SettingsDialog() {
       >
         <div className="relative flex h-full min-h-0 flex-col sm:flex-row">
           <nav
-            aria-label="Settings categories"
+            aria-label={t("oldSettings.categories")}
             className="settings-nav scroll-thin flex shrink-0 gap-1 overflow-x-auto border-b border-line p-2 pr-12 sm:block sm:w-[200px] sm:overflow-visible sm:border-r sm:border-b-0 sm:p-3"
           >
             {PANES.map((p) => (
@@ -165,18 +244,18 @@ export function SettingsDialog() {
               className="flex h-9 items-center gap-2.5 rounded-[10px] px-2.5 text-[14px] hover:bg-hover sm:w-full"
             >
               <PlugIcon size={16} className="text-muted" />
-              Connect apps
+              {t("words.connectApps")}
             </button>
           </nav>
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
             {pending && (
               <div role="status" className="shrink-0 px-4 py-2 text-[13px] text-muted">
-                Saving…
+                {t("words.saving")}
               </div>
             )}
             {error && (
               <div role="alert" className="shrink-0 px-4 py-2 text-[13px] text-danger">
-                Couldn't save: {error}
+                {t("oldSettings.couldntSave", { error })}
               </div>
             )}
             <div
@@ -256,7 +335,7 @@ function SettingsHome({
       await signOutOfKinbot();
     } catch {
       setSigningOut(false);
-      toast("Couldn't sign out. Try again.");
+      toast(t("oldSettings.signOutFailed"));
     }
   };
   return (
@@ -267,68 +346,76 @@ function SettingsHome({
           className="settings-home-row flex w-full items-center gap-3 px-5 py-4 text-left"
         >
           <span className="grid size-10 shrink-0 place-items-center rounded-full border border-line-strong bg-app text-[18px] font-semibold">
-            {(s.userName || "You")[0].toUpperCase()}
+            {(s.userName || t("words.you"))[0].toUpperCase()}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[14.5px]">{s.userName || "You"}</span>
-            <span className="mt-0.5 block text-[13px] text-muted">Account</span>
+            <span className="block text-[14.5px]">{s.userName || t("words.you")}</span>
+            <span className="mt-0.5 block text-[13px] text-muted">{t("words.account")}</span>
           </span>
           <ChevronRightIcon size={20} className="shrink-0 text-muted" />
         </button>
         <SettingsHomeLink
-          title="Usage"
+          title={t("words.usage")}
           detail={usagePeak === null ? undefined : `${usagePeak}%`}
           onClick={() => pane("usage")}
         />
         <SettingsHomeLink
-          title="Vault"
-          description="Logins and contact info your Bots can use"
+          title={t("words.vault")}
+          description={t("oldSettings.vaultSub")}
           onClick={() => pane("vault")}
         />
       </Group>
       <Group>
-        <SettingsHomeLink title="Connect apps" description="Search plugins" onClick={onApps} />
-      </Group>
-      <Group title="Bot">
         <SettingsHomeLink
-          title="Permissions"
-          description={`${s.autoReview !== false ? "Auto-review" : "Full access"} · ${rules} rules`}
+          title={t("words.connectApps")}
+          description={t("oldSettings.searchPlugins")}
+          onClick={onApps}
+        />
+      </Group>
+      <Group title={t("words.bot")}>
+        <SettingsHomeLink
+          title={t("words.permissions")}
+          description={t("oldSettings.rulesSummary", {
+            mode: s.autoReview !== false ? "Auto-review" : t("words.fullAccess"),
+            rules,
+          })}
           onClick={() => pane("permissions")}
         />
-        <Row title="Set Time Zone Automatically" desc="Use this device’s time zone in Bot settings.">
+        <Row title={t("oldSettings.autoTimeZone")} desc={t("oldSettings.autoTimeZoneHint")}>
           <Switch
             checked={!s.timezone}
             onChange={(auto) => save({ timezone: auto ? "" : timezone })}
-            label="Set Time Zone Automatically"
+            label={t("oldSettings.autoTimeZone")}
           />
         </Row>
-        <SettingsHomeLink title="Time Zone" detail={timezone} disabled={!s.timezone} onClick={() => pane("timezone")} />
         <SettingsHomeLink
-          title="Models"
-          description="Default, backup and avatar drawing models"
+          title={t("oldSettings.timeZone")}
+          detail={timezone}
+          disabled={!s.timezone}
+          onClick={() => pane("timezone")}
+        />
+        <SettingsHomeLink
+          title={t("words.models")}
+          description={t("oldSettings.modelsSub")}
           onClick={() => pane("models")}
         />
+        <SettingsHomeLink title={t("words.bots")} description={t("oldSettings.botsSub")} onClick={() => pane("bots")} />
+        <SettingsHomeLink title={t("oldSettings.botComputer")} onClick={() => pane("computer")} />
         <SettingsHomeLink
-          title="Bots"
-          description="Make a Bot from one of your projects"
-          onClick={() => pane("bots")}
-        />
-        <SettingsHomeLink title="Bot Computer" onClick={() => pane("computer")} />
-        <SettingsHomeLink
-          title="Machines"
-          description="Your linked computers and where coding work runs"
+          title={t("words.machines")}
+          description={t("oldSettings.machinesSub")}
           onClick={() => pane("machines")}
         />
         <SettingsHomeLink
-          title="MCP servers"
-          description="Tools your Bots use, and their sign-ins"
+          title={t("oldSettings.mcp")}
+          description={t("oldSettings.mcpSub")}
           onClick={() => pane("mcp")}
         />
       </Group>
-      <Group title="Voice">
-        <Row title="Voice language" desc="Used for dictation and voice calls.">
+      <Group title={t("words.voice")}>
+        <Row title={t("oldSettings.voiceLanguage")} desc={t("oldSettings.voiceLanguageHint")}>
           <Select
-            label="Voice language"
+            label={t("oldSettings.voiceLanguage")}
             value={voiceSettings.lang}
             onChange={(lang) => saveVoiceSettings({ lang, voice: null })}
             options={voiceLanguageOptions()}
@@ -338,42 +425,42 @@ function SettingsHome({
       </Group>
       <Group>
         <SettingsHomeLink
-          title="Appearance"
-          detail={`${s.theme === "system" ? "System" : s.theme === "dark" ? "Dark" : "Light"} · ${paletteLabel(s.palette)}`}
+          title={t("words.appearance")}
+          detail={`${s.theme === "system" ? t("words.system") : s.theme === "dark" ? t("words.dark") : t("words.light")} · ${paletteLabel(s.palette)}`}
           onClick={() => pane("appearance")}
         />
       </Group>
       <Group>
         <SettingsHomeLink
-          title="Notifications"
-          description="Push on this device, devices and a test notification"
+          title={t("words.notifications")}
+          description={t("oldSettings.notificationsSub")}
           onClick={() => pane("notifications")}
         />
       </Group>
       <Group>
         <SettingsHomeLink
-          title="Remote access"
-          description="Open Kinbot on your phone and other computers"
+          title={t("words.remoteAccess")}
+          description={t("oldSettings.remoteSub")}
           onClick={() => pane("access")}
         />
       </Group>
       <Group>
-        <SettingsHomeLink title="Skills" onClick={onSkills} />
+        <SettingsHomeLink title={t("words.skills")} onClick={onSkills} />
         <SettingsHomeLink
-          title="Updates"
-          detail={update ? `${update.version} available` : undefined}
+          title={t("words.updates")}
+          detail={update ? t("oldSettings.available", { version: update.version }) : undefined}
           onClick={() => pane("updates")}
         />
-        <SettingsHomeLink title="Beta" description="Try experimental features" onClick={() => pane("beta")} />
+        <SettingsHomeLink title={t("words.beta")} description={t("oldSettings.betaSub")} onClick={() => pane("beta")} />
         <SettingsHomeLink
-          title="Usage stats"
-          description="Anonymous, off unless you turn them on"
+          title={t("oldSettings.usageStats")}
+          description={t("oldSettings.usageStatsSub")}
           onClick={() => pane("usage-stats")}
         />
       </Group>
       <Group>
         <SettingsHomeLink
-          title={signingOut ? "Signing out…" : "Sign Out"}
+          title={signingOut ? t("words.signingOut") : t("words.signOut")}
           disabled={signingOut}
           onClick={() => void signOut()}
         />
@@ -426,10 +513,10 @@ function General({ s, accountOnly = false }: { s: Settings; accountOnly?: boolea
   };
   return (
     <>
-      <Group title="Account">
-        <Row title="Your name" desc="Your Bots use it when they talk to you.">
+      <Group title={t("words.account")}>
+        <Row title={t("oldSettings.yourName")} desc={t("oldSettings.yourNameHint")}>
           <input
-            aria-label="Your name"
+            aria-label={t("oldSettings.yourName")}
             value={name}
             onChange={(e) => setName(e.target.value)}
             onBlur={saveName}
@@ -440,29 +527,29 @@ function General({ s, accountOnly = false }: { s: Settings; accountOnly?: boolea
                 setName(s.userName);
               }
             }}
-            placeholder="Enter your name"
+            placeholder={t("oldSettings.enterName")}
             className="settings-input w-48"
           />
         </Row>
       </Group>
       {!accountOnly && (
-        <Group title="Bot">
-          <Row title="Timezone" desc="Display preference. T3 routines use the server’s time zone.">
+        <Group title={t("words.bot")}>
+          <Row title={t("oldSettings.timezone")} desc={t("oldSettings.timezoneHint")}>
             <Select
-              label="Timezone"
+              label={t("oldSettings.timezone")}
               value={s.timezone || ""}
               onChange={(v) => save({ timezone: v })}
-              options={[["", "Computer default"], ...tzs.map((z): [string, string] => [z, z])]}
+              options={[["", t("oldSettings.computerDefault")], ...tzs.map((z): [string, string] => [z, z])]}
             />
           </Row>
           <ModelRows s={s} />
         </Group>
       )}
       {!accountOnly && (
-        <Group title="Voice">
-          <Row title="Voice language" desc="Used for dictation and voice calls.">
+        <Group title={t("words.voice")}>
+          <Row title={t("oldSettings.voiceLanguage")} desc={t("oldSettings.voiceLanguageHint")}>
             <Select
-              label="Voice language"
+              label={t("oldSettings.voiceLanguage")}
               value={voiceSettings.lang}
               onChange={(lang) => saveVoiceSettings({ lang, voice: null })}
               options={voiceLanguageOptions()}
@@ -480,7 +567,7 @@ function ModelRows({ s }: { s: Settings }) {
   const save = useContext(SettingsSave);
   return (
     <>
-      <Row title="Default model" desc="Used for new Bots. Each Bot can switch in its details.">
+      <Row title={t("oldSettings.defaultModel")} desc={t("oldSettings.defaultModelHint")}>
         <ModelPicker value={s.defaultModel ?? defaultModel()} onChange={(m) => save({ defaultModel: m })} />
       </Row>
       <BackupModelRow />
@@ -513,13 +600,13 @@ function CloudDictationRows() {
       setState(await saveCloudTranscription(patch));
       return true;
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't save");
+      toast(error instanceof Error ? error.message : t("words.couldntSave"));
       return false;
     } finally {
       setBusy(false);
     }
   };
-  if (failed) return <Row title="Cloud transcription" desc="Couldn't load this setting from the gateway." />;
+  if (failed) return <Row title={t("oldSettings.cloud")} desc={t("oldSettings.cloudFailed")} />;
   if (!state) return null;
   const provider = picked === undefined ? state.provider : picked;
   return (
@@ -527,14 +614,16 @@ function CloudDictationRows() {
       <Row
         title={
           <span className="inline-flex items-center gap-2">
-            Transcribe with OpenAI or Gemini
-            <span className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">Beta</span>
+            {t("oldSettings.cloudRow")}
+            <span className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">
+              {t("words.beta")}
+            </span>
           </span>
         }
-        desc="Dictation records here and the gateway sends the audio to the provider you pick. Better with mixed languages (it expects your voice language and English). Off keeps the browser or T3 Code."
+        desc={t("oldSettings.cloudText")}
       >
         <Select<"" | CloudProvider>
-          label="Cloud transcription"
+          label={t("oldSettings.cloud")}
           value={provider ?? ""}
           onChange={(value) => {
             const next = value || null;
@@ -542,7 +631,7 @@ function CloudDictationRows() {
             if (next === null || state.hasKey[next]) void apply({ provider: next });
           }}
           options={[
-            ["", "Off"],
+            ["", t("words.off")],
             ["openai", "OpenAI"],
             ["gemini", "Gemini"],
           ]}
@@ -550,11 +639,13 @@ function CloudDictationRows() {
       </Row>
       {provider && (
         <Row
-          title={`${PROVIDER_LABELS[provider]} API key`}
+          title={t("oldSettings.apiKey", { provider: PROVIDER_LABELS[provider] })}
           desc={
             state.hasKey[provider]
-              ? "Saved and encrypted on the gateway. Paste a new one to replace it."
-              : `Paste a key from ${provider === "openai" ? "platform.openai.com" : "aistudio.google.com"} to turn this on.`
+              ? t("oldSettings.keySaved")
+              : t("oldSettings.pasteKey", {
+                  site: provider === "openai" ? "platform.openai.com" : "aistudio.google.com",
+                })
           }
         >
           <form
@@ -570,18 +661,18 @@ function CloudDictationRows() {
             <input
               type="password"
               autoComplete="off"
-              aria-label={`${PROVIDER_LABELS[provider]} API key`}
+              aria-label={t("oldSettings.apiKey", { provider: PROVIDER_LABELS[provider] })}
               value={key}
               onChange={(event) => setKey(event.target.value)}
-              placeholder={state.hasKey[provider] ? "••••••••" : "API key"}
+              placeholder={state.hasKey[provider] ? "••••••••" : t("words.apiKey")}
               className="settings-input w-44"
             />
             <Pill type="submit" variant="soft" disabled={busy || !key.trim()}>
-              Save
+              {t("words.save")}
             </Pill>
             {state.hasKey[provider] && state.provider !== provider && (
               <Pill variant="ghost" disabled={busy} onClick={() => void apply({ apiKey: { provider, value: "" } })}>
-                Remove
+                {t("words.remove")}
               </Pill>
             )}
           </form>
@@ -589,15 +680,11 @@ function CloudDictationRows() {
       )}
       {provider && state.provider === provider && (
         <Row
-          title="Transcription model"
-          desc={
-            provider === "openai"
-              ? "Text appears while you speak: gpt-live-transcribe writes word by word and handles mixed languages best; the others write each phrase when you pause. gpt-4o-transcribe and gpt-4o-mini-transcribe stop working on 26 February 2027."
-              : "Gemini writes the text when you stop recording."
-          }
+          title={t("oldSettings.transcriptionModel")}
+          desc={provider === "openai" ? t("oldSettings.openaiModelText") : t("oldSettings.geminiModelText")}
         >
           <Select
-            label="Transcription model"
+            label={t("oldSettings.transcriptionModel")}
             value={state.models[provider]}
             onChange={(model) => void apply({ model })}
             options={state.options[provider].map((model) => [model, MODEL_LABELS[model] ?? model] as const)}
@@ -614,11 +701,12 @@ function T3DictationRow() {
   const voiceSettings = useVoiceSettings();
   if (!available) return null;
   return (
-    <Row
-      title="Transcribe on T3 Code"
-      desc="Dictation records here and your T3 Code server transcribes it, then discards the audio. Used automatically when this browser has no voice input."
-    >
-      <Switch checked={voiceSettings.t3} onChange={(t3) => saveVoiceSettings({ t3 })} label="Transcribe on T3 Code" />
+    <Row title={t("oldSettings.t3Transcribe")} desc={t("oldSettings.t3TranscribeText")}>
+      <Switch
+        checked={voiceSettings.t3}
+        onChange={(t3) => saveVoiceSettings({ t3 })}
+        label={t("oldSettings.t3Transcribe")}
+      />
     </Row>
   );
 }
@@ -627,18 +715,15 @@ function BackupModelRow() {
   const fallback = useApp((state) => state.fallbackModel);
   const change = (selection: ModelSelection | null) =>
     saveFallbackModel(selection).catch((error) =>
-      toast(error instanceof Error ? error.message : "Couldn't save the backup model"),
+      toast(error instanceof Error ? error.message : t("oldSettings.backupFailed")),
     );
   return (
-    <Row
-      title="Backup model"
-      desc="T3 uses it for new threads when the default model is out of usage. Routines in their own conversation keep their model."
-    >
+    <Row title={t("oldSettings.backupModel")} desc={t("oldSettings.backupText")}>
       <div className="backup-model-actions flex items-center gap-2">
         <ModelPicker value={fallback} onChange={(selection) => void change(selection)} />
         {fallback && (
           <Pill variant="ghost" onClick={() => void change(null)}>
-            Turn off
+            {t("words.turnOff")}
           </Pill>
         )}
       </div>
@@ -652,23 +737,23 @@ function AvatarDrawingModelRow({ s }: { s: Settings }) {
   const providers = useApp((state) => state.providers);
   const chosen = s.avatarDrawingModel ?? null;
   const automatic = fastDrawingModel(providers);
-  const what = "Draws the avatars you describe in a Bot's avatar editor, under Drawn by your Bots.";
+  const what = t("oldSettings.avatarWhat");
   return (
     <Row
-      title="Avatar drawing model"
+      title={t("oldSettings.avatarModel")}
       desc={
         chosen
-          ? `${what} Automatic picks a fast model instead.`
+          ? t("oldSettings.avatarChosen", { what })
           : automatic
-            ? `${what} Automatic picks a fast model: GPT-6 Luna (Fast), else Claude Haiku.`
-            : `${what} No fast model is available, so each Bot draws with its own model.`
+            ? t("oldSettings.avatarAuto", { what })
+            : t("oldSettings.avatarNone", { what })
       }
     >
       <div className="backup-model-actions flex items-center gap-2">
         <ModelPicker value={chosen ?? automatic} onChange={(selection) => save({ avatarDrawingModel: selection })} />
         {chosen && (
           <Pill variant="ghost" onClick={() => save({ avatarDrawingModel: null })}>
-            Automatic
+            {t("words.automatic")}
           </Pill>
         )}
       </div>
@@ -684,9 +769,9 @@ function TimeZoneSettings({ s }: { s: Settings }) {
     .map((zone): [string, string] => [zone, zone]);
   return (
     <Group>
-      <Row title="Time Zone" desc="Display preference. T3 routines use the server’s time zone.">
+      <Row title={t("oldSettings.timeZoneTitle")} desc={t("oldSettings.timezoneHint")}>
         <Select
-          label="Time Zone"
+          label={t("oldSettings.timeZone")}
           value={s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone}
           onChange={(timezone) => save({ timezone })}
           options={options}
@@ -701,24 +786,24 @@ function Appearance({ s }: { s: Settings }) {
   const themes = [
     [
       "system",
-      "Follow System",
+      t("oldSettings.followSystem"),
       <svg width="28" height="28" viewBox="0 0 24 24" aria-hidden="true">
         <circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" strokeWidth="2" />
         <path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor" />
       </svg>,
     ],
-    ["light", "Light", <SunIcon size={28} />],
-    ["dark", "Dark", <MoonIcon size={28} className="kin-icon-solid" />],
+    ["light", t("words.light"), <SunIcon size={28} />],
+    ["dark", t("words.dark"), <MoonIcon size={28} className="kin-icon-solid" />],
   ] satisfies [Settings["theme"], string, React.ReactNode][];
   const accents = [
-    ["black", "Black"],
-    ["bot", "Bot color"],
+    ["black", t("words.black")],
+    ["bot", t("oldSettings.botColor")],
   ] satisfies [Settings["accent"], string][];
   const palette = s.palette ?? DEFAULT_PALETTE;
   return (
     <>
       <div className="appearance-panel">
-        <div className="appearance-themes" role="radiogroup" aria-label="Theme">
+        <div className="appearance-themes" role="radiogroup" aria-label={t("words.theme")}>
           {themes.map(([theme, label, icon]) => (
             <button key={theme} role="radio" aria-checked={s.theme === theme} onClick={() => save({ theme })}>
               <span className="appearance-tile">{icon}</span>
@@ -726,7 +811,7 @@ function Appearance({ s }: { s: Settings }) {
             </button>
           ))}
         </div>
-        <div className="appearance-palettes" role="radiogroup" aria-label="Colors">
+        <div className="appearance-palettes" role="radiogroup" aria-label={t("words.colors")}>
           {PALETTES.map((item) => {
             const dark = document.documentElement.classList.contains("dark");
             const [bg, accent] = (dark ? item.dark : item.light) ?? item.dark;
@@ -739,14 +824,14 @@ function Appearance({ s }: { s: Settings }) {
               >
                 <span className="appearance-tile appearance-swatch" style={{ background: bg }}>
                   <span style={{ background: accent }} />
-                  {!item.light && <small>Dark only</small>}
+                  {!item.light && <small>{t("oldSettings.darkOnly")}</small>}
                 </span>
                 <span>{item.label}</span>
               </button>
             );
           })}
         </div>
-        <div className="appearance-accents" role="radiogroup" aria-label="Accent">
+        <div className="appearance-accents" role="radiogroup" aria-label={t("words.accent")}>
           {accents.map(([accent, label]) => (
             <button key={accent} role="radio" aria-checked={s.accent === accent} onClick={() => save({ accent })}>
               <span className="appearance-tile">
@@ -766,26 +851,26 @@ function DeviceGroup() {
   const [square, setSquare] = useState(squareCorners);
   const [full, setFull] = useState(fullscreenWanted);
   return (
-    <Group title="This device">
-      <Row title="Square corners" desc="Make every rounded corner square.">
+    <Group title={t("words.thisDevice")}>
+      <Row title={t("oldSettings.squareCorners")} desc={t("oldSettings.squareHint")}>
         <Switch
           checked={square}
           onChange={(next) => {
             setSquareCorners(next);
             setSquare(next);
           }}
-          label="Square corners"
+          label={t("oldSettings.squareCorners")}
         />
       </Row>
       {fullscreenSupported() && (
-        <Row title="Full screen" desc="Hide the status bar. Comes back after a tap if you leave the app.">
+        <Row title={t("oldSettings.fullScreen")} desc={t("oldSettings.fullScreenHint")}>
           <Switch
             checked={full}
             onChange={(next) => {
               setFullscreen(next);
               setFull(next);
             }}
-            label="Full screen"
+            label={t("oldSettings.fullScreen")}
           />
         </Row>
       )}
@@ -807,7 +892,8 @@ export function RuleList({
   const [editor, setEditor] = useState<"add" | number | null>(null);
   const [draft, setDraft] = useState("");
   const opener = useRef<HTMLButtonElement | null>(null);
-  const placeholder = title === "Always Ask" ? "Purchases over $50" : "Emails to my team at acme.com";
+  const placeholder =
+    title === t("oldSettings.alwaysAsk") ? t("oldSettings.examplePurchases") : t("oldSettings.exampleEmails");
   const open = (button: HTMLButtonElement, index: "add" | number) => {
     opener.current = button;
     setDraft(index === "add" ? "" : rules[index]);
@@ -847,11 +933,13 @@ export function RuleList({
           onClick={(event) => open(event.currentTarget, "add")}
           disabled={editor !== null || rules.length >= 20}
         >
-          Add Rule
+          {t("oldSettings.addRuleTitle")}
         </Pill>
       </div>
       <div className="settings-card overflow-hidden rounded-[18px]">
-        {rules.length === 0 && editor !== "add" && <p className="px-5 py-3.5 text-[14.5px] text-muted">No rules yet</p>}
+        {rules.length === 0 && editor !== "add" && (
+          <p className="px-5 py-3.5 text-[14.5px] text-muted">{t("oldSettings.noRules")}</p>
+        )}
         {rules.map((rule, index) => (
           <div key={index}>
             <div hidden={editor === index} className="group flex items-center gap-2 px-5 py-3.5 text-[14.5px]">
@@ -860,7 +948,7 @@ export function RuleList({
                 className="settings-rule-actions"
                 disabled={editor !== null}
                 onClick={(event) => open(event.currentTarget, index)}
-                aria-label="Edit rule"
+                aria-label={t("oldSettings.editRule")}
               >
                 <PencilIcon size={14} />
               </IconButton>
@@ -868,15 +956,15 @@ export function RuleList({
                 className="settings-rule-actions"
                 disabled={editor !== null}
                 onClick={() => onChange(rules.filter((_, i) => i !== index))}
-                aria-label="Delete rule"
+                aria-label={t("oldSettings.deleteRule")}
               >
                 <TrashIcon size={14} />
               </IconButton>
             </div>
-            {editor === index && ruleEditor("Save")}
+            {editor === index && ruleEditor(t("words.save"))}
           </div>
         ))}
-        {editor === "add" && ruleEditor("Add rule")}
+        {editor === "add" && ruleEditor(t("words.addRule"))}
       </div>
     </div>
   );
@@ -912,7 +1000,7 @@ function RuleEditor({
       }}
     >
       <label htmlFor={id} className="text-[14.5px]">
-        Applies to
+        {t("oldSettings.appliesTo")}
       </label>
       <textarea
         id={id}
@@ -926,11 +1014,11 @@ function RuleEditor({
         className="settings-input w-full resize-y py-2"
       />
       <p id={`${id}-hint`} className="text-[13px] text-muted">
-        Name the action and who or what it affects, like “Emails to team@example.com”.
+        {t("oldSettings.ruleHint")}
       </p>
       <div className="flex flex-wrap justify-end gap-2">
         <Pill variant="soft" onClick={cancel}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill type="submit" disabled={!draft.trim()}>
           {saveLabel}
@@ -942,17 +1030,14 @@ function RuleEditor({
 
 /** Why this device cannot enable push, in the order the browser hits the walls. */
 function pushBlocker(status: PushDeviceStatus): string {
-  if (!status.secure) return "Push needs HTTPS. Open Kinbot through its HTTPS address (Tailscale or Cloudflare).";
+  if (!status.secure) return t("oldSettings.pushHttps");
   if (!status.supported) {
     const ios =
       /iPhone|iPad|iPod/.test(navigator.userAgent) ||
       (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
-    return ios
-      ? "On iPhone and iPad, add Kinbot to the Home Screen first, then open it from there."
-      : "This browser cannot receive push notifications; it still shows page notifications while open.";
+    return ios ? t("oldSettings.pushIos") : t("oldSettings.pushUnsupported");
   }
-  if (status.permission === "denied")
-    return "Notifications are blocked for this site. Allow them in the browser's settings, then come back.";
+  if (status.permission === "denied") return t("oldSettings.pushBlocked");
   return "";
 }
 
@@ -989,7 +1074,7 @@ export function NotificationsPane() {
     setProblem("");
     const result = await enablePushNotifications();
     setBusy(false);
-    if (!result.ok) setProblem(result.reason ?? "Couldn't enable push notifications.");
+    if (!result.ok) setProblem(result.reason ?? t("oldSettings.pushEnableFailed"));
     await refresh();
   };
   const disable = async () => {
@@ -997,7 +1082,7 @@ export function NotificationsPane() {
     setProblem("");
     const result = await disablePushNotifications();
     setBusy(false);
-    if (!result.ok) setProblem(result.reason ?? "Couldn't disable push notifications.");
+    if (!result.ok) setProblem(result.reason ?? t("oldSettings.pushDisableFailed"));
     await refresh();
   };
   const test = async () => {
@@ -1009,13 +1094,9 @@ export function NotificationsPane() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ endpoint: status?.endpoint }),
       });
-      if (!response.ok) throw new Error(`The gateway answered ${response.status}.`);
+      if (!response.ok) throw new Error(t("oldSettings.gatewayAnswered", { status: response.status }));
       const body = (await response.json()) as { sent?: unknown };
-      toast(
-        typeof body.sent === "number" && body.sent > 0
-          ? "Test notification sent to this device"
-          : "This device did not accept the test",
-      );
+      toast(typeof body.sent === "number" && body.sent > 0 ? t("oldSettings.testSent") : t("oldSettings.testRefused"));
     } catch (error) {
       setProblem(error instanceof Error ? error.message : String(error));
     } finally {
@@ -1030,33 +1111,30 @@ export function NotificationsPane() {
     );
   const permission =
     status.permission === "granted"
-      ? "Allowed"
+      ? t("words.allowed")
       : status.permission === "denied"
-        ? "Blocked"
+        ? t("words.blocked")
         : status.permission === "default"
-          ? "Not asked yet"
-          : "Not available";
+          ? t("oldSettings.notAsked")
+          : t("words.notAvailable");
   const blocker = pushBlocker(status);
   return (
     <>
-      <p className="mb-5 text-[13px] leading-6 text-muted">
-        Push reaches this browser or installed app when Kinbot is closed. Each Bot has its own Notifications switch in
-        Details.
-      </p>
+      <p className="mb-5 text-[13px] leading-6 text-muted">{t("oldSettings.pushIntro")}</p>
       {blocker && (
         <div role="status" className="mb-5 rounded-xl bg-active p-3.5 text-[13px] leading-5 text-muted">
           {blocker}
         </div>
       )}
-      <Group title="This device">
+      <Group title={t("words.thisDevice")}>
         <Row
-          title="Push notifications"
+          title={t("oldSettings.pushRow")}
           desc={
             !status.secure || !status.supported
-              ? "Unavailable on this device."
+              ? t("oldSettings.pushNo")
               : status.subscribed
-                ? "On for this device."
-                : "Off for this device."
+                ? t("oldSettings.pushOn")
+                : t("oldSettings.pushOff")
           }
         >
           <Switch
@@ -1064,31 +1142,27 @@ export function NotificationsPane() {
             disabled={busy || !status.supported || !status.secure || status.permission === "denied"}
             describedBy={problem ? "push-problem" : undefined}
             onChange={(on) => void (on ? enable() : disable())}
-            label="Push notifications on this device"
+            label={t("oldSettings.pushToggle")}
           />
         </Row>
         <Row
-          title="Permission"
-          desc={
-            status.permission === "denied"
-              ? "Allow notifications for this site in the browser's settings, then come back."
-              : "The browser's permission for this site."
-          }
+          title={t("words.permission")}
+          desc={status.permission === "denied" ? t("oldSettings.allowBrowser") : t("oldSettings.browserPermission")}
         >
           <span className="text-[13px] text-muted">{permission}</span>
         </Row>
-        <Row title="Devices" desc="Browsers and installed apps that receive this server's pushes.">
+        <Row title={t("words.devices")} desc={t("oldSettings.devicesHint")}>
           <span className="text-[13px] text-muted">{devices ?? "—"}</span>
         </Row>
         {status.subscribed && (
-          <Row title="Test notification" desc="Check that notifications pop up on this device.">
+          <Row title={t("oldSettings.testNotification")} desc={t("oldSettings.testHint")}>
             <Pill
               variant="soft"
               disabled={busy || status.permission !== "granted"}
               aria-describedby={problem ? "push-problem" : undefined}
               onClick={() => void test()}
             >
-              Send test
+              {t("oldSettings.sendTest")}
             </Pill>
           </Row>
         )}
@@ -1102,10 +1176,7 @@ export function NotificationsPane() {
         {problem}
       </div>
       {status.supported && status.secure && !status.subscribed && (
-        <p className="text-[12.5px] leading-5 text-muted">
-          If this browser refuses to register, its push service is the problem. Some Chromium browsers (for example
-          Brave) need their push-service setting on; otherwise use Chrome or your phone.
-        </p>
+        <p className="text-[12.5px] leading-5 text-muted">{t("oldSettings.pushRefused")}</p>
       )}
     </>
   );
@@ -1117,45 +1188,40 @@ function Permissions({ s }: { s: Settings }) {
   return (
     <>
       <Group>
-        <Row title="Approvals" desc="Use provider approval checks before actions run.">
+        <Row title={t("oldSettings.approvals")} desc={t("oldSettings.approvalsHint")}>
           <Select
-            label="Approvals"
+            label={t("oldSettings.approvals")}
             value={s.autoReview !== false ? "auto" : "full"}
             onChange={(v) => save({ autoReview: v === "auto" })}
             options={[
               ["auto", "Auto-review"],
-              ["full", "Full access"],
+              ["full", t("words.fullAccess")],
             ]}
           />
         </Row>
-        <Row
-          title="Chats can give permissions"
-          desc="Threads your Bots and other chats start or message act on those requests as if you'd typed them, without asking you to confirm again."
-        >
+        <Row title={t("oldSettings.chatsPermissions")} desc={t("oldSettings.chatsPermissionsHint")}>
           <Switch
             checked={s.chatPermissions !== false}
             onChange={(v) => save({ chatPermissions: v })}
-            label="Chats can give permissions"
+            label={t("oldSettings.chatsPermissions")}
           />
         </Row>
       </Group>
       <AccessPerBot />
       {/* Each bot's own level */}
       <RuleList
-        title="Always Ask"
-        desc="Stop and ask when an action matches these rules"
+        title={t("oldSettings.alwaysAsk")}
+        desc={t("oldSettings.alwaysAskHint")}
         rules={rules.alwaysAsk}
         onChange={(r) => save({ rules: { ...rules, alwaysAsk: r } })}
       />
       <RuleList
-        title="Allow without Asking"
-        desc="Continue automatically when an action matches these rules"
+        title={t("oldSettings.allowWithout")}
+        desc={t("oldSettings.allowWithoutHint")}
         rules={rules.allowWithoutAsking}
         onChange={(r) => save({ rules: { ...rules, allowWithoutAsking: r } })}
       />
-      <p className="permissions-boundary">
-        Rules are instructions for your Bots. Provider approval policies determine which actions require confirmation.
-      </p>
+      <p className="permissions-boundary">{t("oldSettings.rulesNote")}</p>
     </>
   );
 }
@@ -1164,18 +1230,30 @@ function Permissions({ s }: { s: Settings }) {
 export const BETA_FEATURES = [
   {
     key: "projects",
-    title: "Projects board",
-    desc: "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots.",
+    get title() {
+      return t("oldSettings.projectsBoard");
+    },
+    get desc() {
+      return t("oldSettings.projectsBoardText");
+    },
   },
   {
     key: "settleBotThreads",
-    title: "Settle Bot threads in T3 Code",
-    desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their helpers and their routines are settled once they go quiet; a new message wakes one as usual. Kinbot still shows every Bot.",
+    get title() {
+      return t("oldSettings.settle");
+    },
+    get desc() {
+      return t("oldSettings.settleText");
+    },
   },
   {
     key: "profiles",
-    title: "User profiles",
-    desc: "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault and its own T3 Code environment. Adds a profile switcher to the sidebar. Profiles open only on this device.",
+    get title() {
+      return t("oldSettings.userProfiles");
+    },
+    get desc() {
+      return t("oldSettings.userProfilesText");
+    },
   },
 ] as const;
 /** The other profiles answer at <id>.kinbot.localhost; only the default profile turns profiles on or off. */
@@ -1186,9 +1264,7 @@ function Beta({ s }: { s: Settings }) {
   const beta: Settings["beta"] = s.beta ?? { projects: false };
   return (
     <>
-      <p className="mb-4 text-[13px] text-muted">
-        Features that are still taking shape. Switching one off hides it from you and your Bots; nothing is deleted.
-      </p>
+      <p className="mb-4 text-[13px] text-muted">{t("oldSettings.betaIntro")}</p>
       <Group>
         {BETA_FEATURES.filter((f) => f.key !== "profiles" || !onOtherProfile()).map((f) => (
           <Row
@@ -1197,7 +1273,7 @@ function Beta({ s }: { s: Settings }) {
               <span className="inline-flex items-center gap-2">
                 {f.title}
                 <span className="rounded-full border border-line px-1.5 text-[11px] leading-[18px] text-muted">
-                  Beta
+                  {t("words.beta")}
                 </span>
               </span>
             }
@@ -1211,7 +1287,7 @@ function Beta({ s }: { s: Settings }) {
           </Row>
         ))}
       </Group>
-      <Group title="Cloud transcription">
+      <Group title={t("oldSettings.cloud")}>
         <CloudDictationRows />
       </Group>
     </>
@@ -1229,16 +1305,18 @@ export function useEnvironment() {
     setState({ kind: "loading" });
     t3http<unknown>("/.well-known/t3/environment", { signal: controller.signal })
       .then((value) => {
-        if (!value || typeof value !== "object") throw new Error("Missing computer information");
-        const label = "label" in value && typeof value.label === "string" ? value.label : "Server";
+        if (!value || typeof value !== "object") throw new Error(t("oldSettings.missingComputer"));
+        const label = "label" in value && typeof value.label === "string" ? value.label : t("words.server");
         const serverVersion =
-          "serverVersion" in value && typeof value.serverVersion === "string" ? value.serverVersion : "Not reported";
+          "serverVersion" in value && typeof value.serverVersion === "string"
+            ? value.serverVersion
+            : t("words.notReported");
         const protocol =
           "orchestrationProtocolVersion" in value &&
           (typeof value.orchestrationProtocolVersion === "string" ||
             typeof value.orchestrationProtocolVersion === "number")
             ? String(value.orchestrationProtocolVersion)
-            : "Not reported";
+            : t("words.notReported");
         if (!controller.signal.aborted) setState({ kind: "ready", value: { label, serverVersion, protocol } });
       })
       .catch(() => {
@@ -1255,9 +1333,9 @@ export function EnvironmentError({ retry }: { retry: () => void }) {
       role="alert"
       className="mb-4 flex flex-wrap items-center gap-3 rounded-xl bg-danger/10 p-3.5 text-[13px] text-danger"
     >
-      <span className="flex-1">Couldn't load computer information.</span>
+      <span className="flex-1">{t("oldSettings.computerFailed")}</span>
       <Pill variant="soft" onClick={retry}>
-        Retry
+        {t("words.retry")}
       </Pill>
     </div>
   );
@@ -1270,10 +1348,10 @@ function Computer({ s }: { s: Settings }) {
   return (
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
-      <Group title="Bot's computer">
+      <Group title={t("oldSettings.botsComputer")}>
         <Row
-          title={state.kind === "ready" ? state.value.label : "Server"}
-          desc="All your Bots share this computer: its files, browser and sign-ins."
+          title={state.kind === "ready" ? state.value.label : t("words.server")}
+          desc={t("oldSettings.sharedComputer")}
         >
           <span
             className={clsx(
@@ -1281,18 +1359,22 @@ function Computer({ s }: { s: Settings }) {
               connection === "open" ? "bg-success/15 text-success" : "bg-attention/15 text-attention",
             )}
           >
-            {connection === "open" ? "Connected" : connection === "connecting" ? "Connecting" : "Disconnected"}
+            {connection === "open"
+              ? t("words.connected")
+              : connection === "connecting"
+                ? t("words.connecting")
+                : t("words.disconnected")}
           </span>
         </Row>
-        <Row title="Bots folder" desc={botsRoot || "Not reported"} />
+        <Row title={t("oldSettings.botsFolder")} desc={botsRoot || t("words.notReported")} />
         <Row
-          title="Agent runtime"
+          title={t("oldSettings.runtime")}
           desc={
             state.kind === "loading"
-              ? "Loading…"
+              ? t("words.loading")
               : state.kind === "ready"
                 ? `T3 Code ${state.value.serverVersion}`
-                : "Unavailable"
+                : t("words.unavailable")
           }
         />
       </Group>
@@ -1312,14 +1394,11 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
   }, [desktop?.url, desktop?.howTo]);
   const changed = url.trim() !== (desktop?.url ?? "") || howTo.trim() !== (desktop?.howTo ?? "");
   return (
-    <Group title="Remote desktop">
+    <Group title={t("oldSettings.remoteDesktop")}>
       <div className="space-y-3 px-4 py-3.5 text-[13px]">
-        <p className="text-muted">
-          Show a desktop your Bots share, such as noVNC on a virtual screen, in the Computer view instead of T3's
-          browser. The note goes into every Bot's instructions.
-        </p>
+        <p className="text-muted">{t("oldSettings.remoteDesktopText")}</p>
         <input
-          aria-label="Remote desktop address"
+          aria-label={t("oldSettings.remoteAddress")}
           type="url"
           inputMode="url"
           autoComplete="off"
@@ -1329,11 +1408,11 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
           className="h-9 w-full rounded-lg border border-line bg-elevated px-2.5 outline-none"
         />
         <textarea
-          aria-label="How Bots drive the remote desktop"
+          aria-label={t("oldSettings.remoteHow")}
           value={howTo}
           onChange={(e) => setHowTo(e.target.value)}
           rows={4}
-          placeholder="How Bots drive it, e.g. Chrome over CDP at http://127.0.0.1:9333; other apps with DISPLAY=:20 xdotool and scrot."
+          placeholder={t("oldSettings.remoteHowExample")}
           className="w-full rounded-lg border border-line bg-elevated px-2.5 py-2 outline-none"
         />
         <div className="flex gap-2">
@@ -1342,11 +1421,11 @@ function RemoteDesktop({ desktop }: { desktop: Settings["desktop"] }) {
             disabled={!url.trim() || !changed}
             onClick={() => void save({ desktop: { url: url.trim(), howTo: howTo.trim() } })}
           >
-            Save
+            {t("words.save")}
           </Pill>
           {desktop && (
             <Pill variant="soft" onClick={() => void save({ desktop: null })}>
-              Use T3's browser
+              {t("oldSettings.useT3Browser")}
             </Pill>
           )}
         </div>
@@ -1380,10 +1459,8 @@ function BotsPane() {
             <FolderGit2Icon size={17} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[14.5px]">Make a Bot from a project</span>
-            <span className="mt-0.5 block text-[13px] text-muted">
-              Pick one of this computer's T3 projects. The Bot works in its folder, and git never sees its files.
-            </span>
+            <span className="block text-[14.5px]">{t("oldSettings.fromProject")}</span>
+            <span className="mt-0.5 block text-[13px] text-muted">{t("oldSettings.fromProjectText")}</span>
           </span>
           <ChevronRightIcon size={18} className="shrink-0 text-muted" />
         </button>
@@ -1391,7 +1468,7 @@ function BotsPane() {
         <button
           ref={importTrigger}
           type="button"
-          aria-label="Import Bot from ZIP file"
+          aria-label={t("oldSettings.importZip")}
           aria-describedby={importDescription}
           onClick={() => {
             returnFocus.current = true;
@@ -1403,18 +1480,17 @@ function BotsPane() {
             <UploadIcon size={17} />
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block text-[14.5px]">Import Bot…</span>
+            <span className="block text-[14.5px]">{t("oldSettings.importBot")}</span>
             <span id={importDescription} className="mt-0.5 block text-[13px] leading-5 text-muted">
-              Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory and skills
-              before anything is written.
+              {t("oldSettings.importText")}
             </span>
           </span>
           <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-muted" />
         </button>
       </Group>
-      <Group title="Your Bots">
+      <Group title={t("oldSettings.yourBots")}>
         {list.length === 0 ? (
-          <Row title="No Bots yet" />
+          <Row title={t("words.noBotsYet")} />
         ) : (
           list.map((bot) => (
             <div key={bot.slug} className="settings-bot-row flex items-center gap-3 px-5 py-3">
@@ -1426,7 +1502,7 @@ function BotsPane() {
                   <span className="truncate">{bot.name}</span>
                   {bot.adopted && (
                     <span className="shrink-0 rounded-full bg-active px-2 py-0.5 text-[11.5px] text-muted">
-                      From a project
+                      {t("oldSettings.fromAProject")}
                     </span>
                   )}
                 </div>
@@ -1436,7 +1512,7 @@ function BotsPane() {
               </div>
               {bot.adopted && (
                 <Pill variant="soft" onClick={() => openDialog({ kind: "delete-bot", slug: bot.slug })}>
-                  Turn back into a plain project
+                  {t("oldSettings.plainProject")}
                 </Pill>
               )}
             </div>
@@ -1457,10 +1533,10 @@ export function T3Version() {
         title="T3 Code"
         desc={
           state.kind === "loading"
-            ? "Loading…"
+            ? t("words.loading")
             : state.kind === "ready"
-              ? `Server ${state.value.serverVersion} · protocol ${state.value.protocol}`
-              : "Unavailable"
+              ? t("oldSettings.serverProtocol", { version: state.value.serverVersion, protocol: state.value.protocol })
+              : t("words.unavailable")
         }
       >
         <BotIcon size={15} className="shrink-0 text-muted" />

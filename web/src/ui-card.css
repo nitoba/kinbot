@@ -720,7 +720,8 @@
     rotate: 180deg;
   }
   @media (pointer: coarse), (max-width: 639px) {
-    .uic-more {
+    .uic-more,
+    .uic-image-ask .uic-more {
       min-height: 44px;
     }
   }
@@ -770,7 +771,7 @@
   }
   .uic-image-ask .uic-more {
     width: auto;
-    min-height: 36px;
+    min-height: 44px;
     padding-inline: 14px;
     border: 1px solid var(--border-strong);
     border-radius: 10px;
@@ -849,10 +850,10 @@
   /* The real input covers the whole option: the whole row is the target, and the keyboard and the screen reader get a radio or a checkbox. */
   .uic-option > input {
     position: absolute;
-    inset: 0;
+    inset: -1.5px;
     z-index: 1;
-    width: 100%;
-    height: 100%;
+    width: calc(100% + 3px);
+    height: calc(100% + 3px);
     margin: 0;
     opacity: 0;
     cursor: inherit;
@@ -1198,6 +1199,10 @@
   .uic-field .rich-field {
     min-height: 48px;
   }
+  .uic-field .rich-field > input {
+    align-self: stretch;
+    min-height: 44px;
+  }
   .uic-select {
     width: 100%;
     min-height: 48px;
@@ -1325,14 +1330,28 @@
     .uic-bar-text {
       flex-basis: 8rem;
     }
-    .uic-bar-track {
-      display: none;
-    }
-    .uic-bar-row:not(.uic-bar-row[data-fill]) {
+    /* A part of a total is its label and value, with the bar under them across the row. */
+    .uic-bar-row:not([data-fill]) {
       flex-wrap: wrap;
+      row-gap: 6px;
+    }
+    .uic-bar-row:not([data-fill]) .uic-bar-text {
+      flex: 1 1 0;
+    }
+    .uic-bar-row:not([data-fill]) .uic-bar-track {
+      order: 3;
+      flex: 1 0 100%;
+    }
+    .uic-bar-row:not([data-fill]):has(.uic-bar-tile) .uic-bar-track {
+      margin-left: 48px;
+      flex-basis: calc(100% - 48px);
     }
     .uic-bar-row[data-fill] .uic-bar-track {
       display: none;
+    }
+    /* Two buttons share the footer's row, the main one at the right (the others are drawn first); one button is the whole row. */
+    .uic-card .rich-actions {
+      flex-direction: row-reverse;
     }
     .uic-chip-group {
       margin-top: 4px;

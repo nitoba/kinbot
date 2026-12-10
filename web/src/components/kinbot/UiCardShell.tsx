@@ -76,7 +76,6 @@ export function UiCardShell({ props, children }: { props: Record<string, any>; c
       ) : (
         (keys.length > 0 || hint) && (
           <RichFooter
-            primaryFirst
             hint={
               card.footer === "sending" ? (
                 <span role="status">{t("ui.sending")}</span>

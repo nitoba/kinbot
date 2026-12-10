@@ -17,6 +17,7 @@ import {
   type RoutineTask,
 } from "../routines";
 import { draftErrors, sameModel, scheduleOf, type RoutineDraft } from "./routineDraft";
+import { t } from "../i18n";
 
 /** What the "When it finishes" switch holds for a routine: its saved choice, else the default for where it runs. */
 export function finishedAlert(
@@ -52,7 +53,7 @@ export async function saveDraft({
   const problem = Object.values(draftErrors(draft, now))[0];
   if (problem) throw new Error(problem);
   const schedule = scheduleOf(draft, now);
-  if (!schedule) throw new Error("Check the schedule");
+  if (!schedule) throw new Error(t("ra.checkSchedule"));
   const input = routineInput({
     ...(task ? { task } : {}),
     bot,

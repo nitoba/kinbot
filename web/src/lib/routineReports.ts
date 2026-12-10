@@ -5,6 +5,7 @@ import { routineHistory, threadMode } from "./routines";
 import { routineOwner, routinePlace, type RoutineRecord } from "./routineAlerts";
 import { isSilentRoutinePass } from "../../../shared/routine-pass.mts";
 import type { Bot, ScheduledTask, ThreadShell, TurnItem } from "./types";
+import { t } from "./i18n";
 
 export type RoutineReportState = "finished" | "passed" | "failed" | "stopped" | "waiting" | "running" | "unavailable";
 export type RoutineReport = {
@@ -166,8 +167,8 @@ export async function readRoutineReport(
         threadId: null,
         state: "failed",
         summary: reason
-          ? `The run failed: ${firstParagraph(reason)}`
-          : "The run failed before it reached a conversation.",
+          ? t("rr.failedWith", { reason: firstParagraph(reason) })
+          : t("rr.failedEarly"),
       });
     }
     if (task.lastRunStatus === "running")
@@ -176,7 +177,7 @@ export async function readRoutineReport(
         at,
         threadId: null,
         state: "running",
-        summary: "Running in a new conversation.",
+        summary: t("rr.runningNew"),
       });
     // A new-thread run whose conversation the bounded history could not find still leaves an
     // honest line: silence would claim nothing ran, and a guessed thread would open the wrong one.
@@ -186,7 +187,7 @@ export async function readRoutineReport(
         at,
         threadId: null,
         state: "unavailable",
-        summary: "A run was dispatched, but its conversation could not be found.",
+        summary: t("rr.noConversation"),
       });
     return null;
   }
@@ -201,7 +202,7 @@ export async function readRoutineReport(
       at,
       threadId: target,
       state: "unavailable",
-      summary: "Result unavailable. Open the conversation for details.",
+      summary: t("rr.unavailable"),
     };
   }
   const runRows = projection?.runs ?? [];
@@ -227,7 +228,7 @@ export async function readRoutineReport(
       at: currentAt,
       threadId: target,
       state: "waiting",
-      summary: "Waiting for you in its conversation.",
+      summary: t("rr.waiting"),
     });
   }
   if (ACTIVE.has(thread?.activityRunStatus ?? thread?.status ?? "")) {
@@ -237,7 +238,7 @@ export async function readRoutineReport(
       at: currentAt,
       threadId: target,
       state: "running",
-      summary: "Running now, in its conversation.",
+      summary: t("rr.runningNow"),
     });
   }
   // A terminal manual run does not erase the routine's last own result; without run rows there is
@@ -260,7 +261,7 @@ export async function readRoutineReport(
         at,
         threadId: target,
         state: "unavailable",
-        summary: "Result unavailable. Open the conversation for details.",
+        summary: t("rr.unavailable"),
       });
     return null;
   }
@@ -279,7 +280,7 @@ export async function readRoutineReport(
       at: runAt,
       threadId: target,
       state: "failed",
-      summary: "The run failed. Open the conversation for details.",
+      summary: t("rr.failed"),
     });
   }
   if (status === "cancelled" || status === "interrupted" || status === "rolled_back") {
@@ -288,7 +289,7 @@ export async function readRoutineReport(
       at: runAt,
       threadId: target,
       state: "stopped",
-      summary: "The run was stopped before it could report.",
+      summary: t("rr.stopped"),
     });
   }
   if (ACTIVE.has(status))
@@ -297,12 +298,12 @@ export async function readRoutineReport(
       at: runAt,
       threadId: target,
       state: "running",
-      summary: "Running now, in its conversation.",
+      summary: t("rr.runningNow"),
     });
   // History can already carry the pass when this projection cannot show the reply; the line is
   // still an honest quiet pass, not a missing result.
   if (status === "passed")
-    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
+    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: t("rr.nothing") });
   const reply = [...(projection?.turnItems ?? [])]
     .reverse()
     .find(
@@ -316,16 +317,16 @@ export async function readRoutineReport(
       at: runAt,
       threadId: target,
       state: "finished",
-      summary: "The run finished without a written report.",
+      summary: t("rr.noReport"),
     });
   if (isSilentRoutinePass(text))
-    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: "Nothing to report." });
+    return remember(key, { ...base, at: runAt, threadId: target, state: "passed", summary: t("rr.nothing") });
   return remember(key, {
     ...base,
     at: runAt,
     threadId: target,
     state: status === "completed" || !status ? "finished" : "unavailable",
-    summary: text ? firstParagraph(text) : "Result unavailable. Open the conversation for details.",
+    summary: text ? firstParagraph(text) : t("rr.unavailable"),
   });
 }
 

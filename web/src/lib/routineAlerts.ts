@@ -1,6 +1,7 @@
 // Per-routine alerts and ownership, mirrored from the gateway's store. The server owns the record;
 // this module only reads it, decides what the defaults mean, and writes one field at a time.
 import type { Bot, ScheduledTask } from "./types";
+import { t } from "./i18n";
 
 export type RoutineAlertKind = "finished" | "failed" | "waiting";
 export type RoutineAlerts = Record<RoutineAlertKind, boolean>;
@@ -105,10 +106,10 @@ export async function loadRoutineRuns(taskIds: string[]): Promise<Record<string,
   const response = await fetch(`/api/routine-history/latest?tasks=${encodeURIComponent(ids.join(","))}`, {
     cache: "no-store",
   });
-  if (!response.ok) throw new Error(`Couldn't read routine runs (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(t("ra.runsHttp", { status: response.status }));
   const body = (await response.json()) as { tasks?: unknown };
   if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks))
-    throw new Error("Invalid routine runs");
+    throw new Error(t("ra.runsInvalid"));
   return body.tasks as Record<string, RoutineRunRef>;
 }
 
@@ -117,10 +118,10 @@ const TASK_ID = /^[\w:%.-]{1,600}$/;
 /** Every record the gateway holds. Failure is not fatal: ownership falls back to the project rules. */
 export async function loadRoutineAlerts(): Promise<Record<string, RoutineRecord>> {
   const response = await fetch("/api/routine-alerts", { cache: "no-store" });
-  if (!response.ok) throw new Error(`Couldn't read routine alerts (HTTP ${response.status})`);
+  if (!response.ok) throw new Error(t("ra.alertsHttp", { status: response.status }));
   const body = (await response.json()) as { tasks?: unknown };
   if (!body || typeof body !== "object" || !body.tasks || typeof body.tasks !== "object" || Array.isArray(body.tasks))
-    throw new Error("Invalid routine alerts");
+    throw new Error(t("ra.alertsInvalid"));
   return body.tasks as Record<string, RoutineRecord>;
 }
 
@@ -128,7 +129,7 @@ export async function saveRoutineAlerts(
   taskId: string,
   patch: { bot?: string | null; alerts?: Partial<RoutineAlerts> },
 ): Promise<RoutineRecord> {
-  if (!TASK_ID.test(taskId)) throw new Error("Invalid routine");
+  if (!TASK_ID.test(taskId)) throw new Error(t("ra.invalid"));
   const response = await fetch(`/api/routine-alerts/${encodeURIComponent(taskId)}`, {
     method: "PUT",
     headers: { "content-type": "application/json" },
@@ -136,6 +137,6 @@ export async function saveRoutineAlerts(
   });
   const body = (await response.json().catch(() => ({}))) as { task?: RoutineRecord; error?: string };
   if (!response.ok || !body.task)
-    throw new Error(body.error ?? `Couldn't save routine alerts (HTTP ${response.status})`);
+    throw new Error(body.error ?? t("ra.saveHttp", { status: response.status }));
   return body.task;
 }

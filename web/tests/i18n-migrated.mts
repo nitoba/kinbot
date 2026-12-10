@@ -216,4 +216,9 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/shareQueue.ts",
   "web/src/lib/shareSend.ts",
   "web/src/lib/sideChats.ts",
+  // Routine data, reports and alerts (#68)
+  "web/src/lib/routines.ts",
+  "web/src/lib/routineReports.ts",
+  "web/src/lib/routineAlerts.ts",
+  "web/src/lib/kinbot/routineActions.ts",
 ];

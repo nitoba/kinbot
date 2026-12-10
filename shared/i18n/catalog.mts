@@ -88,6 +88,8 @@ import { EN_WORK_DONE } from "./en/work-done.mts";
 import { PT_WORK_DONE } from "./pt-BR/work-done.mts";
 import { EN_VIEWERS } from "./en/viewers.mts";
 import { PT_VIEWERS } from "./pt-BR/viewers.mts";
+import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
+import { PT_REST_ROUTINES } from "./pt-BR/rest-routines.mts";
 import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
 
@@ -137,6 +139,7 @@ export const EN = {
   ...EN_WORK_DONE,
   ...EN_VIEWERS,
   ...EN_CHAT_PARTS,
+  ...EN_REST_ROUTINES,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -185,6 +188,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_WORK_DONE,
   ...PT_VIEWERS,
   ...PT_CHAT_PARTS,
+  ...PT_REST_ROUTINES,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

@@ -1,6 +1,7 @@
 import { memo, useEffect } from "react";
 import { ChevronRightIcon } from "../icons";
 import { MachineBadge } from "./MachineBadge";
+import { t } from "../lib/i18n";
 import { threadKey } from "../lib/t3";
 import clsx from "clsx";
 import { ActivityAvatar } from "./ActivityAvatar";
@@ -72,7 +73,7 @@ export const SubagentRow = memo(
           target={target}
           shape={identity.shape}
           color={identity.color}
-          title={agent.title || childTitle || "Subagent"}
+          title={agent.title || childTitle || t("helper.title.fallback")}
           status={status}
           description={description}
         />
@@ -84,14 +85,14 @@ export const SubagentRow = memo(
               onClick={() => void action.send({ type: "subagent.stop", threadId: parentThreadId, ...stopTarget })}
               className="-mx-1.5 rounded-md px-1.5 py-0.5 font-medium text-fg hover:bg-hover"
             >
-              Stop task
+              {t("family.stop")}
             </button>
             {/* a quiet button, not bare text */}
           </div>
         )}
         {!target && result && (
           <details className="kin-disclosure px-3 pb-1.5 text-[12px] text-muted">
-            <summary>Task result</summary>
+            <summary>{t("family.result")}</summary>
             <p className="mt-2 max-h-60 overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{result}</p>
           </details>
         )}
@@ -277,7 +278,7 @@ export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) 
           );
         })}
         {(items.length > 0 || descendants.length > 0) && (
-          <div className="px-3 pt-3 pb-1 text-[12px] text-muted">Subagents</div>
+          <div className="px-3 pt-3 pb-1 text-[12px] text-muted">{t("family.helpers")}</div>
         )}
         {items.map((item) => (
           <SubagentRow key={item.id} bot={bot} parentThreadId={threadId} item={item} />

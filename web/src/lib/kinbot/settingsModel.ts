@@ -460,7 +460,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row(
         "beta.settleBotThreads",
         "Settle Bot threads in T3 Code",
-        "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual.",
+        "Keeps T3 Code's sidebar for your own threads. Bot threads, their helpers and their routines are settled once they go quiet; a new message wakes one as usual.",
       ),
       row(
         "beta.profiles",

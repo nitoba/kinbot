@@ -149,8 +149,10 @@ test("the model chip is the model and its effort; the subagent count is the runn
   const all = { x: child("x", "running"), y: child("y", "completed"), z: child("z", "running") };
   assert.equal(runningSubagents(all as never, "a"), 2);
   assert.equal(runningSubagents(all as never, "other"), 0);
-  assert.equal(subagentLabel(1), "1 subagent");
-  assert.equal(subagentLabel(2), "2 subagents");
+  const held = { ...all, w: { ...child("w", "waiting"), pendingRuntimeRequest: { id: "rq", kind: "command" } } };
+  assert.equal(runningSubagents(held as never, "a"), 2, "one that waits on the person is not working");
+  assert.equal(subagentLabel(1), "1 working");
+  assert.equal(subagentLabel(2), "2 working");
 });
 
 // ---- the chat column ----
@@ -262,7 +264,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
   );
   await env.mount(headerFor("prod"));
   assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("GPT-5 · medium"));
-  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 subagent"));
+  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
   await env.act(async () => {
     mod.useApp.setState({
       threads: {
@@ -274,14 +276,14 @@ test("the model chip names the model and its effort; the subagent chip appears o
   });
   // It leaves with a short animation, so for a moment it is still there, marked as leaving.
   const chip = [...document.querySelectorAll<HTMLElement>(".kin-chip")].find((el) =>
-    el.textContent!.includes("subagent"),
+    el.textContent!.includes("1 working"),
   );
   assert.ok(chip, "it is still on screen while it leaves");
   assert.ok(chip.hasAttribute("data-leaving"));
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("subagent")));
+  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("1 working")));
 });
 
 test("under reduced motion a chip leaves at once", async () => {
@@ -300,11 +302,11 @@ test("under reduced motion a chip leaves at once", async () => {
     const base = { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") };
     seed({ ...base, sub: child("running") }, "prod");
     await env.mount(headerFor("prod"));
-    assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 subagent"));
+    assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
     await env.act(async () => {
       mod.useApp.setState({ threads: { ...base, sub: child("completed") } });
     });
-    assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("subagent"));
+    assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
   } finally {
     env.window.matchMedia = media as never;
   }
@@ -572,7 +574,14 @@ test("durations and the run's line are written the way the frames write them", (
   assert.equal(workedLine(timedRun("running", 38, null) as never, now), "working for 38 s");
   assert.equal(workedLine(undefined, now), null);
   const steps = mod.workLog.stepsByRun(stepItems as never).get("run1")!;
-  assert.equal(stepsSummary(steps, 63_000), "5 steps · 1 subagent · 1 min 3 s");
+  assert.equal(
+    stepsSummary(steps, 63_000),
+    "4 steps · 1 helper · 1 min 3 s",
+    "the helper is counted apart: its card shows it",
+  );
+  assert.equal(stepsSummary(steps.slice(-1), 63_000), "1 helper · 1 min 3 s", "only helpers: no '0 steps'");
+  const held = { ...steps.at(-1)!, state: "waiting" as const, approvalId: "ap" };
+  assert.equal(stepsSummary([held], 63_000), "1 helper · 1 min 3 s", "a helper stuck on an approval counts once");
   assert.equal(stepsSummary([], 5000), null);
 });
 
@@ -601,7 +610,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   assert.ok(top.textContent!.includes("Atlas"));
   assert.ok(top.textContent!.includes("worked for 1 min 3 s"));
   const list = [...document.querySelectorAll("ol[aria-label='Work steps'] > li")];
-  assert.equal(list.length, 5);
+  assert.equal(list.length, 4, "the run's helper is on its team card, not a row too");
   assert.ok(list[0]!.textContent!.includes("Compared yesterday's 3 commits"));
   assert.equal(list[0]!.querySelector(".kin-step-chip")?.textContent, "git log -3");
   assert.ok(list[0]!.textContent!.includes("4 s"));
@@ -616,7 +625,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   // Each step carries its place in the sequence, so they arrive one after the other.
   assert.deepEqual(
     list.map((li) => (li as HTMLElement).style.getPropertyValue("--kin-step-i")),
-    ["0", "1", "2", "3", "4"],
+    ["0", "1", "2", "3"],
   );
 });
 
@@ -761,7 +770,7 @@ test("on a phone a finished work log folds into one row that opens and closes", 
     await env.mount(head("completed"));
     const fold = document.querySelector<HTMLButtonElement>(".kin-steps-fold")!;
     assert.ok(fold, "the folded row");
-    assert.ok(fold.textContent!.includes("5 steps · 1 subagent · 1 min 3 s"));
+    assert.ok(fold.textContent!.includes("4 steps · 1 helper · 1 min 3 s"));
     assert.equal(fold.getAttribute("aria-expanded"), "false");
     assert.ok(!document.querySelector(".kin-fold[data-open]"));
     assert.ok(
@@ -781,7 +790,7 @@ test("on a phone a run in progress keeps its timeline open", async () => {
     seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
     await env.mount(head("running", 38, null));
     assert.ok(!document.querySelector(".kin-steps-fold"), "no fold while it works");
-    assert.equal(document.querySelectorAll(".kin-step").length, 5);
+    assert.equal(document.querySelectorAll(".kin-step").length, 4, "the helper is on its team card, not a row too");
   });
 });
 

@@ -32,6 +32,8 @@ Escolhi o primeiro de cada linha. Diga se prefere outro e eu troco em todas as t
 | Tools (MCP servers) | **Ferramentas** | Servidores MCP, Integrações | Programas que dão novas capacidades aos bots (issue #210). **MCP** só aparece quando a linha é aberta ("Comando MCP", "Endereço MCP"), para quem procura esse nome. Feminino: "pronta", "desligada". |
 | Apps (Executor) | **Aplicativos** | Apps | As contas conectadas pelo Executor (Gmail, Agenda, GitHub). "Aplicativo" por inteiro nos títulos; "app" não aparece. |
 | Skills store | **Loja** | Catálogo | A aba da loja de habilidades (skills.sh). |
+| Helper (subagent) | **ajudante** | subagente, assistente | É quem um bot chama para uma parte do trabalho (o que o T3 Code chama de subagent). "Ajudante" é a palavra do código e de quem não é técnico; "subagente" some das telas. Cartão: "Atlas chamou 4 ajudantes"; recibo: "4 ajudantes trabalharam nisso"; botão: "Parar todos". |
+| Helper bots | **Pedidos de novos bots** (en: New bot requests) | Bots ajudantes, Bots novos | O recurso em que um bot pede para criar outro bot permanente. Mudou de nome para não se confundir com o ajudante acima: o ajudante trabalha e some, o bot novo fica. |
 
 ## Nomes de marca (não traduzir)
 
@@ -41,6 +43,8 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 
 | Inglês | Português |
 | --- | --- |
+| Helpers (team card) | Ajudantes (cartão da equipe) |
+| New bot requests | Pedidos de novos bots |
 | Needs you | Precisa de você |
 | Home | Início |
 | Settings | Configurações |

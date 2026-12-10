@@ -4,6 +4,7 @@
 import { clsx } from "clsx";
 import { SquareIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
+import { t } from "../../lib/i18n";
 import { composerStatus } from "../../lib/kinbot/composerStatus";
 import { usePresence } from "../../lib/kinbot/presence";
 import { requestKindOf } from "../../lib/kinbot/needsYou";
@@ -99,14 +100,14 @@ export function ComposerStatus({ bot, threadId, working }: { bot: Bot; threadId:
           type="button"
           onClick={send}
           disabled={stop.disabled}
-          aria-label="Stop"
-          title="Stop"
+          aria-label={t("chat.stop")}
+          title={t("chat.stop")}
           aria-keyshortcuts="Escape"
           className={clsx(
             "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",
           )}
         >
-          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> Stop
+          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
           <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
         </button>
       )}

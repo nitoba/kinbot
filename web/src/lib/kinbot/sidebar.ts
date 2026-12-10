@@ -1,6 +1,7 @@
 // What the sidebar says about each bot (Guide · Sidebar): the live line under its name, the count bubble, how
 // many chats it has. Everything is read from the thread shells the app already holds, with the same rules the face's
 // badge and the conversation screen use (`chatLive`, `deriveActivity`): a line with no source is never drawn.
+import { t } from "../i18n.ts";
 import { deriveActivity } from "../avatarActivity.ts";
 import type { Bot, ThreadShell } from "../types.ts";
 import { botChats, type ChatThread } from "./chats.ts";
@@ -126,21 +127,22 @@ export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLin
   if (state === "waiting") {
     // A question is "Waits on your answer" here (the guide's words); an approval says what it wants to do.
     const text =
-      requestKindOf(roster.waitingKind) === "question" ? "Waits on your answer" : requestLine(roster.waitingKind);
+      requestKindOf(roster.waitingKind) === "question" ? t("chat.line.waitsAnswer") : requestLine(roster.waitingKind);
     return { text, tone: "waiting" };
   }
-  if (state === "failed") return { text: "Something went wrong", tone: "failed" };
+  if (state === "failed") return { text: t("chat.line.failed"), tone: "failed" };
   if (state === "working") {
-    if (roster.stuck) return { text: "May be stuck", tone: "waiting" };
-    if (roster.only?.open) return { text: "Working in this chat", tone: "working" };
+    if (roster.stuck) return { text: t("chat.line.stuck"), tone: "waiting" };
+    if (roster.only?.open) return { text: t("chat.line.workingHere"), tone: "working" };
     if (roster.only && phrase) return { text: `${phrase}…`, tone: "working" };
-    if (roster.only && !roster.only.main) return { text: `Working on ${roster.only.title}`, tone: "working" };
-    if (roster.working > 1) return { text: `Working in ${roster.working} chats`, tone: "working" };
-    return { text: "Working…", tone: "working" };
+    if (roster.only && !roster.only.main)
+      return { text: t("chat.line.workingOn", { title: roster.only.title }), tone: "working" };
+    if (roster.working > 1) return { text: t("chat.line.workingIn", { count: roster.working }), tone: "working" };
+    return { text: t("chat.line.working"), tone: "working" };
   }
-  if (roster.fresh) return { text: "No chats yet", tone: "idle" };
-  if (state === "sleeping") return { text: "Asleep", tone: "sleeping" };
-  return { text: `Ready · ${roster.chats} ${roster.chats === 1 ? "chat" : "chats"}`, tone: "idle" };
+  if (roster.fresh) return { text: t("chat.line.none"), tone: "idle" };
+  if (state === "sleeping") return { text: t("chat.line.asleep"), tone: "sleeping" };
+  return { text: t("chat.line.readyChats", { count: roster.chats }), tone: "idle" };
 }
 
 /**

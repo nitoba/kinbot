@@ -7,6 +7,7 @@ import path from "node:path";
 import { crc32, deflateRawSync } from "node:zlib";
 import { unknownT3Method } from "./t3-methods.mts";
 import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot map's org chart
+import { seedHelpers } from "./fixture-helpers.mts"; // (#220) the helpers' team card, every state
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
@@ -755,6 +756,7 @@ export async function startFakeT3(
       ? seedConversation({ threads, items, runs, model: MODEL, memoryCalls: scenario === "memory-review" })
       : null; // The Conversation screen
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
+  const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)
@@ -777,7 +779,17 @@ export async function startFakeT3(
       ? seedInteractions({ threads, items, stamp: STAMP })
       : landing
         ? landingInteractions!
-        : (latest ?? avatars ?? work ?? needsYou ?? home ?? routines ?? conversation ?? did ?? neverSilent ?? mcp);
+        : (latest ??
+          avatars ??
+          work ??
+          needsYou ??
+          home ??
+          routines ??
+          conversation ??
+          helpersFx ??
+          did ??
+          neverSilent ??
+          mcp);
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // An approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<

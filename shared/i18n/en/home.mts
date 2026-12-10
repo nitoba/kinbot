@@ -42,7 +42,7 @@ export const EN_HOME = {
   "home.needs.kind.signin": "Sign-ins waiting",
   "home.needs.kind.limit": "A spending limit",
   "home.needs.kind.health": "Space or memory is past a limit",
-  "home.needs.kind.helper": "A helper bot was asked for",
+  "home.needs.kind.helper": "A new bot was asked for",
 
   // Working now panel
   "home.working.title": "Working now",

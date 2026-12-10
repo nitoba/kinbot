@@ -2,6 +2,7 @@
 // the run; Kinbot showed none of them. This turns a run's items into steps (an icon kind, a label, a code chip, how
 // long it took) and the run's own times into "worked for 1 min 3 s". It reads items and runs as they are: nothing is
 // invented, so a call the data cannot describe is a step with only its tool's name.
+import { t } from "../i18n.ts";
 import type { Run, TurnItem } from "../types.ts";
 import { domainOf, isBrowserItem, safePath, toolOf } from "./browserActions.ts";
 import {
@@ -135,6 +136,13 @@ export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> 
   return out;
 }
 
+/**
+ * The steps drawn as rows. A helper is not one: the team card in the chat is where it shows (lib/kinbot/helpers.ts). A call
+ * held on an approval stays, whatever it is, because its row carries the request.
+ */
+export const stepRows = (steps: readonly WorkStep[]): WorkStep[] =>
+  steps.filter((step) => step.kind !== "agent" || step.approvalId !== null);
+
 /** A run's first bot message: it wears the run's head, and the steps recorded before it go under that head. */
 export type RunHead = { id: string; ordinal: number };
 
@@ -220,22 +228,22 @@ export const runIsWorking = (run: Pick<Run, "status"> | undefined) => runIsActiv
 /** The line beside the bot's name: "worked for 1 min 3 s", or "working for 38 s" while it goes. */
 export function workedLine(run: Parameters<typeof runElapsed>[0], now: number): string | null {
   // A run held on the person (an approval, a question) is not working: its clock stops reading until it goes on.
-  if (run?.status === "waiting") return "waiting for you";
+  if (run?.status === "waiting") return t("chat.worked.waiting");
   const ms = runElapsed(run, now);
   if (ms === null) return null;
-  if (runIsActive(run)) return `working for ${elapsed(ms)}`;
-  return ms >= 1000 ? `worked for ${elapsed(ms)}` : null;
+  if (runIsActive(run)) return t("chat.worked.live", { time: elapsed(ms) });
+  return ms >= 1000 ? t("chat.worked.done", { time: elapsed(ms) }) : null;
 }
 
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
-
-/** The phone's collapsed row: "4 steps · 1 subagent · 1 min 3 s". Null when there is nothing to fold. */
+/** The phone's collapsed row: "4 steps · 1 helper · 1 min 3 s". Null when there is nothing to fold. */
 export function stepsSummary(steps: readonly WorkStep[], ms: number | null): string | null {
   if (steps.length === 0) return null;
   const agents = steps.filter((step) => step.kind === "agent").length;
+  // Each step counts once: a helper's is a helper even while it waits on an approval, when it is also a row (`stepRows`).
+  const rows = steps.length - agents;
   return [
-    plural(steps.length, "step"),
-    agents ? plural(agents, "subagent") : null,
+    rows ? t("log.stepsFold", { count: rows }) : null,
+    agents ? t("log.helperFold", { count: agents }) : null,
     ms !== null && ms >= 1000 ? elapsed(ms) : null,
   ]
     .filter(Boolean)

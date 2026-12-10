@@ -1173,7 +1173,7 @@ export const BETA_FEATURES = [
   {
     key: "settleBotThreads",
     title: "Settle Bot threads in T3 Code",
-    desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual. Kinbot still shows every Bot.",
+    desc: "Keeps T3 Code's sidebar for your own threads. Bot threads, their helpers and their routines are settled once they go quiet; a new message wakes one as usual. Kinbot still shows every Bot.",
   },
   {
     key: "profiles",

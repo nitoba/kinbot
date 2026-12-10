@@ -1,4 +1,5 @@
 import config from "../../../shared/avatar-config.json";
+import { t } from "./i18n";
 import type { Bot, ThreadShell, TurnItem } from "./types";
 
 export type ThreadTarget =
@@ -245,7 +246,7 @@ export function threadIdentity(
   let shape = bot.shape;
   for (const id of ancestors) shape = variantShape(shape, id);
   return {
-    name: threadId === bot.mainThreadId ? bot.name : threads[threadId]?.title || "Subagent",
+    name: threadId === bot.mainThreadId ? bot.name : threads[threadId]?.title || t("helper.title.fallback"),
     shape,
     color: bot.color,
     material: bot.material,

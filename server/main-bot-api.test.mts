@@ -66,6 +66,7 @@ async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalCo
             T3_TOKEN: "fixture-only",
             BOT_MCP_TOKEN: "fixture-only",
             BOT_PASSWORD: "",
+            KINBOT_ACCOUNT_SETUP: "off",
             KINBOT_TELEMETRY: "0",
             VAULT_FILE: path.join(root, "vault.enc"),
             VAULT_KEY_FILE: path.join(root, "vault-key"),

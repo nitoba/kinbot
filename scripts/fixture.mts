@@ -205,6 +205,8 @@ export function gatewayInvocation(
       T3_TOKEN: "fixture-only",
       BOT_MCP_TOKEN: "fixture-only",
       BOT_PASSWORD: "",
+      // Opens with no account (issue #240). FIXTURE_ACCOUNT=setup starts as a new install does: a setup link first.
+      ...(process.env.FIXTURE_ACCOUNT === "setup" ? {} : { KINBOT_ACCOUNT_SETUP: "off" }),
       ...(process.env.FIXTURE_WEBHOOK_TOKEN ? { KINBOT_WEBHOOK_TOKEN: process.env.FIXTURE_WEBHOOK_TOKEN } : {}), // the key-replacement screens show a webhook key to replace
       ...(existsSync(path.join(root, "environments.json"))
         ? { T3_ENVIRONMENTS_FILE: path.join(root, "environments.json") }

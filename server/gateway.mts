@@ -163,7 +163,13 @@ import {
   writeInside,
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
-import { createAccessStore, createRemoteAccess, createTailscale, remoteAppOrigin } from "./remote-access.mts";
+import {
+  createAccessStore,
+  createRemoteAccess,
+  createTailscale,
+  hashPassword,
+  remoteAppOrigin,
+} from "./remote-access.mts";
 import {
   DEFAULT_UPDATE_INTERVAL_MS,
   DEFAULT_UPDATE_JITTER_RATIO,
@@ -243,6 +249,9 @@ import { createSecretRoutes } from "./secret-routes.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
+import { createAccount } from "./account.mts"; // the owner's account (#240)
+import { accountRefusal, createAccountRoutes } from "./routes/account.mts";
+import type { Person } from "../shared/account.mts";
 import { createBotRoutes } from "./routes/bots.mts";
 import { createBotOnce } from "./bot-create.mts";
 import { createClusterPeerRoutes, createMachineRoutes } from "./routes/machines.mts";
@@ -782,6 +791,7 @@ async function loadSecret(file: string) {
   return newSecretFile(file);
 }
 const secretPath = path.join(keysDir, "session-secret"); // keysDir
+const neverRan = firstStart && !existsSync(secretPath); // before its first key is made
 let sessionSecret = await loadSecret(secretPath);
 // The device cookie's own key (routes/auth.mts). A new password or turning isolation on replaces it, and the
 // browser that did it gets a new cookie: a cookie minted with the old password, or forged while a bot could read the
@@ -796,6 +806,31 @@ async function rotateSecrets() {
   sessionSecret = await newSecretFile(secretPath); // Memory changes only once the disk has it
   deviceSecret = await newSecretFile(deviceSecretPath);
 }
+// (#240) The owner's account. One that can't be read (made by a newer version, a broken file) opens nothing: every request
+// of the app is refused until it can, so going back to an older Kinbot never opens an install that has an account.
+// The data folder says it has an account, so data that loses its keys' folder (moved, restored from a backup) asks for a
+// setup link instead of opening.
+const hadAccountFile = path.join(dataRoot, ".has-account");
+const account = (() => {
+  try {
+    return createAccount({
+      keysDir,
+      beforeWrite: checkKeys,
+      // A profile is made by its owner, signed in on this machine; BOT_PASSWORD already closes the install it is set on.
+      firstStart: (neverRan && !secondaryProfile && !cfg.password) || existsSync(hadAccountFile),
+      required: process.env.KINBOT_ACCOUNT_SETUP !== "off",
+      onEnded: (ended) => {
+        for (const { pushEndpoint } of ended)
+          if (pushEndpoint) void pushStore.unsubscribe(pushEndpoint).catch(() => {});
+      },
+    });
+  } catch (error) {
+    console.error(
+      `[account] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME} stays closed until this is fixed and it restarts.`,
+    );
+    return null;
+  }
+})();
 // Bearer for the Bots' tool server: BOT_MCP_TOKEN, or a random one kept next to the vault key.
 let botMcpToken = (process.env.BOT_MCP_TOKEN ?? readIfExists(botMcpTokenPath) ?? "").trim();
 if (!botMcpToken) {
@@ -1066,6 +1101,7 @@ function makeSession() {
   const v = `v1.${exp}`;
   return `${v}.${sign(v)}`;
 }
+/** The password the app asked for before there was an account: whether this browser's session cookie is one of its. */
 function validSession(raw: string | undefined) {
   if (!raw) return false;
   const i = raw.lastIndexOf(".");
@@ -1086,6 +1122,10 @@ function cookies(req: IncomingMessage) {
 function isHttps(req: IncomingMessage) {
   return req.headers["x-forwarded-proto"] === "https";
 }
+
+/** A browser that signed in, with the account or with the password from before it. */
+const hasSession = (req: IncomingMessage) =>
+  account?.status() === "none" ? validSession(cookies(req)[COOKIE]) : Boolean(account?.who(req));
 
 // Requests that came through Cloudflare Access with a valid token for an allowed email skip the password.
 const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "")
@@ -1145,8 +1185,10 @@ async function closeTailnet() {
   });
 }
 const tailscale = createTailscale();
+const accessStore = createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }); // keysDir
 const remoteAccess = createRemoteAccess({
-  store: createAccessStore(path.join(keysDir, "access.json"), { beforeWrite: checkKeys }), // keysDir
+  store: accessStore,
+  closed: () => account?.status() !== "none", // an account (or waiting for one) closes the app better than a password
   home: dataRoot,
   localPort: cfg.port,
   urlFile: path.join(appDir, "tunnel-url"),
@@ -1394,15 +1436,17 @@ const usagePass = createUsagePass({
 });
 setTimeout(() => void usagePass.refresh(), 30_000).unref();
 setInterval(() => void usagePass.refresh(), 15 * 60_000).unref();
-const passwordRequired = async () => Boolean(cfg.password) || (await remoteAccess.hasPassword());
+const passwordRequired = async () =>
+  account?.status() !== "none" || Boolean(cfg.password) || (await remoteAccess.hasPassword());
 async function passwordMatches(password: string) {
+  if (account?.status() !== "none") return false; // the account's password is checked by its own routes
   if (cfg.password) return safeEqual(password, cfg.password);
   return remoteAccess.verify(password);
 }
 const publicPortClosed = (req: IncomingMessage) => exposure.landingOnly && !onTailnet(req, exposure);
 // Kinbot's rule, moved into `requestAuthed` (server/isolation-control.mts), which closes the open setup and
 // the bare Tailscale header while bots are isolated.
-async function authed(req: IncomingMessage) {
+async function signedInBefore(req: IncomingMessage) {
   const jar = cookies(req);
   return requestAuthed({
     isolated: isolationEnabled(dataRoot),
@@ -1417,6 +1461,44 @@ async function authed(req: IncomingMessage) {
     session: () => validSession(jar[COOKIE]),
   });
 }
+/** Whoever is in on an install with no account: the owner, whose name nobody asked yet. */
+const OPEN_OWNER: Person = { id: "owner", name: "", email: "", color: null, role: "owner" };
+/**
+ * (#240) Who a request is, or null. With an account, only its session says so, on this computer too (bots run here);
+ * Tailscale and Cloudflare stay outside doors. Without one, the rules from before.
+ */
+async function who(req: IncomingMessage): Promise<Person | null> {
+  const status = account?.status();
+  if (status === "ready")
+    return onTailnet(req, exposure) && !tailnetUserAllowed(req, exposure) ? null : account!.who(req);
+  return status === "none" && (await signedInBefore(req)) ? OPEN_OWNER : null;
+}
+const authed = async (req: IncomingMessage) => (await who(req)) !== null;
+/** What a request that isn't in is told. */
+const refusedEntry = () =>
+  account?.status() === "ready"
+    ? accountRefusal("signed-out")
+    : account?.status() === "setup"
+      ? accountRefusal("not-set-up")
+      : account
+        ? { error: "login required" }
+        : accountRefusal("account-unreadable");
+/**
+ * With an account, the app password from before becomes one nobody knows. An older Kinbot doesn't know accounts, and with
+ * this it asks for a password instead of opening. `kinbot password` of that older version sets a new one.
+ */
+async function lockAppPassword() {
+  await accessStore.update({ password: await hashPassword(randomBytes(32).toString("hex")) });
+  account!.store.setMeta("app-password", "locked");
+  await replaceFile(hadAccountFile, "This Kinbot's account is in ~/.config/kinbot/keys.\n");
+}
+if (
+  account?.status() === "ready" &&
+  (account.store.meta("app-password") !== "locked" ||
+    !existsSync(hadAccountFile) ||
+    !(await accessStore.read()).password)
+)
+  await lockAppPassword(); // a stop between making the account and this, or an older version that took it off
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
@@ -2886,7 +2968,7 @@ const PREVIEW_DOWNLOAD_MAX_BYTES = 256 * 1024 * 1024;
 function sessionKeyOf(req: IncomingMessage): string {
   const jar = cookies(req);
   return createHash("sha256")
-    .update(jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none")
+    .update(account?.live(req)?.device.id ?? jar[COOKIE] ?? accessTokenFrom(req, jar) ?? "none")
     .digest("hex")
     .slice(0, 32);
 }
@@ -4038,8 +4120,33 @@ const authRoutes = createAuthRoutes({
   isHttps,
   isolated: () => isolationEnabled(dataRoot), // a loopback request can't name its client while bots are isolated
 });
+const accountRoutes =
+  account &&
+  createAccountRoutes({
+    account,
+    signedInBefore,
+    appPasswordSet: passwordRequired,
+    appPasswordMatches: passwordMatches,
+    onCreated: async () => {
+      await lockAppPassword();
+      await rotateSecrets(); // every session from before the account ends
+      dropUpgraded();
+    },
+    onName: (name) =>
+      void withFileLock(settingsPath, async () => {
+        await writeJson(settingsPath, { ...(await getSettings()), userName: name });
+      })
+        .then(refreshAllAgentsMd)
+        .catch((error) => console.error("[account] couldn't save the name", (error as Error).message)),
+    isolated: () => isolationEnabled(dataRoot),
+    readBody,
+    requireJson,
+    send,
+    isHttps,
+  });
 /** This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
 function freshSessionCookies(req: IncomingMessage) {
+  if (account?.status() === "ready") return account.renew(req);
   return [
     `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
     authRoutes.deviceCookie(req),
@@ -4347,6 +4454,18 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    if (p === "/api/account" || p.startsWith("/api/account/")) {
+      if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
+      if (await accountRoutes.handle(req, res, url)) return;
+      return send(res, 404, { error: "not found" });
+    }
+    // With an account, the app's old sign-in asks the new one: it has no field for an e-mail, so only a known device gets in by it.
+    if (account?.status() !== "none" && /^\/api\/(login|logout|session)$/.test(p)) {
+      if (p === "/api/session")
+        return send(res, 200, { authenticated: await authed(req), passwordRequired: true, accessLogin: false });
+      if (await accountRoutes?.handle(req, res, url)) return;
+      return send(res, account ? 404 : 503, refusedEntry());
+    }
     if (await authRoutes.handle(req, res, url)) return;
     if (p === "/oauth/callback" && (await oauthRoutes().handle(req, res, url))) return; // (#72) The sign-in's return page; its one-use state is the credential
     if (await webhookRoutes().handle(req, res, url)) return;
@@ -4361,7 +4480,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/mcp/executor") return await executorProxy.handle(req, res); // (#101) Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
-      if (!(await authed(req))) return send(res, 401, { error: "login required" });
+      if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
+      account?.hold(req, res); // a stream ends with the device it is for
     }
     // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
@@ -4622,6 +4742,8 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/system/update" && req.method === "POST") return send(res, 202, await startSelfUpdate());
     if (p === "/api/access" && req.method === "GET") return send(res, 200, await accessStatus());
     if (p === "/api/access/password" && req.method === "PUT") {
+      if (account?.status() === "ready")
+        return send(res, 409, { error: "Your account's password is the one Kinbot asks for now.", code: "exists" });
       const { password } = await readBody(req, 4096);
       // The password keeps bots out of the API; checked in the switch's queue, so it can't go on meanwhile
       const kept = await isolation.exclusive(async () => {
@@ -4637,12 +4759,14 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
+      if (on && account?.status() !== "ready") return send(res, 409, accountRefusal("needs-account"));
       if (on) await remoteAccess.tailscaleOn();
       else await remoteAccess.tailscaleOff();
       return send(res, 200, await accessStatus());
     }
     if (p === "/api/access/tunnel" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
+      if (on && account?.status() !== "ready") return send(res, 409, accountRefusal("needs-account"));
       if (on) await remoteAccess.tunnelOn();
       else await remoteAccess.tunnelOff();
       return send(res, 200, await accessStatus());
@@ -4838,11 +4962,15 @@ const server = http.createServer(async (req, res) => {
         body?.device,
       ); // Phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
+      // Ending this device ends its notifications too.
+      const here = account?.live(req);
+      if (here && typeof body?.subscription?.endpoint === "string")
+        account!.store.notePush(here.device.id, body.subscription.endpoint);
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/presence" && req.method === "POST") {
       // a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
-      if (!presenceAllowed(req, validSession(cookies(req)[COOKIE])))
+      if (!presenceAllowed(req, hasSession(req)))
         return send(res, 403, { error: "presence comes from the app's own pages" });
       requireJson(req);
       const body = await readBody(req);
@@ -5079,6 +5207,7 @@ server.on("upgrade", async (req, socket, head) => {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
+  account?.hold(req, socket);
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
   return upgradeT3(req, socket, head, url, {
@@ -5452,6 +5581,7 @@ function stopGateway() {
   try {
     db.close();
   } catch {}
+  account?.stop();
   // Only our own PID: a newer gateway may already have written its own.
   if (!secondaryProfile) {
     try {

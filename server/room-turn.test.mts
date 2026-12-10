@@ -1643,3 +1643,46 @@ test("a room's request that ends without an answer (the run is stopped) still cl
   await waitFor(() => pushed.some((payload) => payload.kind === "resolved"), "the notice to close");
   await done();
 });
+
+test("(#204) a message can answer a card a member drew: the turn keeps which card, the first answer wins, and only a member's card counts", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+  });
+  const card = { threadId: "thread-alpha", itemId: "item-7" };
+  const { turn } = await engine.send(room.id, { text: "Vou com o Plano B", mentions: ["alpha"], answersCard: card });
+  assert.deepEqual(turn.answersCard, card);
+  await waitFor(() => runtime.dispatched.length === 1, "the dispatch");
+  runtime.complete("thread-alpha", "Combinado.");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status === "done", "the turn to finish");
+  assert.deepEqual((await rooms.get(room.id))!.turns[0].answersCard, card, "it survives the turn closing");
+  // The same card answered again is refused with a conflict, and nothing is dispatched for it.
+  await assert.rejects(
+    engine.send(room.id, { text: "Vou com o Plano C", mentions: ["alpha"], answersCard: card }),
+    (error: { status?: number }) => error.status === 409,
+  );
+  assert.equal((await rooms.get(room.id))!.turns.length, 1);
+  // A card of a thread that isn't a member's of this room can't be named.
+  await assert.rejects(
+    engine.send(room.id, {
+      text: "x",
+      mentions: ["alpha"],
+      answersCard: { threadId: "thread-elsewhere", itemId: "item-1" },
+    }),
+    (error: { status?: number }) => error.status === 400,
+  );
+  // Another card of the same member is another answer.
+  const next = await engine.send(room.id, {
+    text: "Sim",
+    mentions: ["alpha"],
+    answersCard: { threadId: "thread-alpha", itemId: "item-8" },
+  });
+  assert.equal(next.turn.answersCard?.itemId, "item-8");
+  await done();
+});

@@ -12,6 +12,7 @@ import {
   MAX_MESSAGE,
   RoomsError,
   validateAttachments,
+  validateCardRef,
   validateMembers,
   type BotIdentity,
   type Room,
@@ -338,6 +339,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             mentions: Array.isArray(body.mentions) ? body.mentions : undefined,
             replyTo: body.replyTo ?? null,
             attachments,
+            answersCard: validateCardRef((body as { answersCard?: unknown }).answersCard),
           };
           const result = await (discussionFlow
             ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))

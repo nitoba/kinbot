@@ -107,6 +107,18 @@ export type RoomRun = {
   /** a reply brought in by a bot is still for the person when it @mentions them, or when it closes a turn they asked for. */
   toUser?: boolean;
 };
+/** A card a member drew with `ui_show`: the member's thread and the tool call's item id. */
+export type RoomCardRef = { threadId: string; itemId: string };
+
+export function validateCardRef(value: unknown): RoomCardRef | undefined {
+  if (value === undefined || value === null) return undefined;
+  const ref = value as { threadId?: unknown; itemId?: unknown };
+  const text = (entry: unknown) => typeof entry === "string" && entry.length > 0 && entry.length <= 200;
+  if (typeof value !== "object" || !text(ref.threadId) || !text(ref.itemId))
+    throw new RoomsError("answersCard must name a thread and a card");
+  return { threadId: ref.threadId as string, itemId: ref.itemId as string };
+}
+
 export type RoomTurn = {
   id: string;
   at: string;
@@ -117,6 +129,8 @@ export type RoomTurn = {
   runs: RoomRun[];
   /** The files sent with this message; `id` is the pending upload until a member claims its copy. */
   attachments?: RoomAttachment[];
+  /** (#204) This message is the answer to a card a member drew (`ui_show`): which thread and which tool call. The first answer to a card wins. */
+  answersCard?: RoomCardRef;
 };
 
 export type Room = {

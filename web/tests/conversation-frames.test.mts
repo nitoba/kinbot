@@ -4,6 +4,7 @@
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, afterEach, beforeEach, test } from "node:test";
+import { UI_EXAMPLES } from "../../shared/ui-examples.mts";
 import { moduleEnv } from "./harness.mts";
 
 type Mod = {
@@ -960,6 +961,32 @@ test("an archived chat shows its bar in place of the composer: reopen it or star
   }) as typeof fetch;
   await env.click(env.buttonNamed("Reopen", bar));
   assert.ok(asked.includes("POST /api/bots/atlas/chats/prod/reopen"), `the gateway reopens it: ${asked.join(", ")}`);
+});
+
+test("a card a bot drew takes an answer in an open chat and none in an archived one (#204)", async () => {
+  const shown = {
+    ...withMessage.items.a1,
+    id: "c1",
+    ordinal: 3,
+    type: "dynamic_tool",
+    toolName: "mcp__bot__ui_show",
+    input: { spec: UI_EXAMPLES.plans },
+    output: '{"shown":true}',
+  };
+  const data = { ...withMessage, items: { ...withMessage.items, c1: shown } };
+  for (const [archivedAt, phase] of [
+    [null, "ready"],
+    [ago(60), "closed"],
+  ] as const) {
+    stubChat();
+    seed({ ...base(), prod: thread("prod", "Production server", { archivedAt }) }, "prod");
+    mod.useApp.setState({ threadData: { prod: data } });
+    await env.mount(chat());
+    for (let tries = 0; tries < 40 && !document.querySelector("[data-ui-card]"); tries++)
+      await env.act(async () => new Promise((resolve) => setTimeout(resolve, 25)));
+    assert.equal(document.querySelector("[data-ui-card]")?.getAttribute("data-ui-phase"), phase);
+    await env.unmount();
+  }
 });
 
 test("offline: a strip says T3 can't be reached, Retry now asks again, and queued messages wait under the conversation", async () => {

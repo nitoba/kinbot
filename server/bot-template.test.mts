@@ -209,3 +209,13 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
   assert.match(on, /never another Bot's folder/);
   assert.match(off, /each folder in `\/bots` with a `\.bot\/bot\.json`/);
 });
+
+test("(#204) the Visuals section teaches ui_show: when it helps, that errors come back, and that html_render stays for big pages", () => {
+  const text = render();
+  const visuals = text.slice(text.indexOf("## Visuals"), text.indexOf("## Library"));
+  assert.match(visuals, /ui_show/);
+  assert.match(visuals, /fix the spec and call it again/);
+  assert.match(visuals, /html_render/);
+  assert.match(visuals, /request_secret/);
+  assert.match(visuals, /only when it helps/);
+});

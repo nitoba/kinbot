@@ -10,6 +10,8 @@ import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot 
 import { seedHelpers } from "./fixture-helpers.mts"; // (#220) the helpers' team card, every state
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
+import { UI_EXAMPLES } from "../shared/ui-examples.mts";
+import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
 import { seedNeverSilent } from "./fixture-silent.mts"; // a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from "./fixture-shells.mts"; // Shells as the real T3 sends them
@@ -229,25 +231,27 @@ export const SAMPLE_DOCX = sampleZip([
 export const samplesFor = (scenario: string): FixtureSample[] =>
   scenario === "landing"
     ? LANDING_SAMPLES
-    : scenario === "avatars"
-      ? AVATAR_SAMPLES
-      : scenario === "activity"
-        ? ACTIVITY_SAMPLES
-        : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
-          ? ACCESS_SAMPLES
-          : scenario === "home-first-time" || scenario === "fresh-install"
-            ? []
-            : scenario === "bot-map"
-              ? BOT_MAP_SAMPLES
-              : scenario === "routines" || scenario === "spend"
-                ? ROUTINES_SAMPLES
-                : scenario === "skills"
-                  ? SKILLS_SAMPLES
-                  : scenario === "context"
-                    ? CONTEXT_SAMPLES
-                    : scenario === SHARE_SCENARIO
-                      ? SHARE_SAMPLES
-                      : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+    : scenario === "generative-ui"
+      ? UI_SAMPLES
+      : scenario === "avatars"
+        ? AVATAR_SAMPLES
+        : scenario === "activity"
+          ? ACTIVITY_SAMPLES
+          : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
+            ? ACCESS_SAMPLES
+            : scenario === "home-first-time" || scenario === "fresh-install"
+              ? []
+              : scenario === "bot-map"
+                ? BOT_MAP_SAMPLES
+                : scenario === "routines" || scenario === "spend"
+                  ? ROUTINES_SAMPLES
+                  : scenario === "skills"
+                    ? SKILLS_SAMPLES
+                    : scenario === "context"
+                      ? CONTEXT_SAMPLES
+                      : scenario === SHARE_SCENARIO
+                        ? SHARE_SAMPLES
+                        : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -761,6 +765,7 @@ export async function startFakeT3(
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
+  const ui = scenario === "generative-ui" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)
   const mcp =
@@ -771,9 +776,16 @@ export async function startFakeT3(
   mirrorRealShells({
     threads,
     items,
-    touchedAt: ["chats", "all-chats", "home", "conversation", "access", "what-i-did", "memory-review"].includes(
-      scenario,
-    )
+    touchedAt: [
+      "chats",
+      "all-chats",
+      "home",
+      "conversation",
+      "access",
+      "what-i-did",
+      "memory-review",
+      "generative-ui",
+    ].includes(scenario)
       ? new Date().toISOString()
       : undefined,
   });
@@ -791,6 +803,7 @@ export async function startFakeT3(
           conversation ??
           helpersFx ??
           did ??
+          ui ??
           neverSilent ??
           mcp);
   const receipts = new Map<string, { sequence: number }>();
@@ -918,6 +931,7 @@ export async function startFakeT3(
         })),
       ...(conversation?.messages.get(threadId) ??
         did?.messages.get(threadId) ??
+        ui?.messages.get(threadId) ??
         []) /* a queued message has no turn item */,
     ],
     runs: runs.get(threadId) ?? [],
@@ -1650,6 +1664,8 @@ export async function startFakeT3(
           const now = new Date().toISOString();
           const threadRuns = runs.get(thread.id)!;
           if (payload.type === "message.dispatch") {
+            if (ui?.failsAnswer(payload.threadId, payload.messageId))
+              return fail(ws, id, "Offline: the fixture drops this answer");
             if (typeof payload.text !== "string" || typeof payload.messageId !== "string")
               return fail(
                 ws,
@@ -1855,6 +1871,20 @@ export async function startFakeT3(
                     });
                     publish();
                     return;
+                  }
+                  // (#204) "card" in a room message makes the member draw one, as a bot's ui_show call recorded in its thread
+                  if (/The user.s message:\n[^\n]*\bcard\b/i.test(payload.text)) {
+                    entries.push(
+                      item(thread.id, entries.length + 1, "dynamic_tool", {
+                        toolName: "mcp__bot__ui_show",
+                        input: { spec: UI_EXAMPLES.plans },
+                        output: JSON.stringify({ shown: true }),
+                        runId: answered.id,
+                        startedAt: done,
+                        completedAt: done,
+                        updatedAt: done,
+                      }),
+                    );
                   }
                   entries.push(
                     item(thread.id, entries.length + 1, "assistant_message", {

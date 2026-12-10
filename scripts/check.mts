@@ -76,6 +76,7 @@ if (runs("fixture"))
     "scripts/fixture-browser.test.mts",
     "scripts/fixture-needs-resolve.test.mts",
     "scripts/fixture-access.test.mts",
+    "scripts/fixture-bot-homes.test.mts",
     "scripts/helper-bot-fixture.test.mts",
     "scripts/fixture-memory.test.mts",
     "scripts/fixture-did.test.mts",
@@ -119,6 +120,7 @@ if (runs("bun")) {
     "./scripts/fixture-browser.test.mts",
     "./scripts/fixture-needs-resolve.test.mts",
     "./scripts/fixture-access.test.mts",
+    "./scripts/fixture-bot-homes.test.mts",
     "./scripts/helper-bot-fixture.test.mts",
     "./scripts/fixture-ui.test.mts",
   ]); // and the named run's the connectors' and the Health page's

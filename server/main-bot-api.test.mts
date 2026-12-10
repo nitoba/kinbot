@@ -12,6 +12,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
+import { appKeysDir } from "./app-keys.mts";
 import type { Bot } from "./main-bot.mts";
 import { tokenForBot } from "./bot-token.mts";
 
@@ -31,7 +32,23 @@ async function seedBots(root: string, withProjects = false) {
       }),
     );
   }
+  if (withProjects)
+    await seedHomes(root, { alpha: ["project-alpha", "thread-alpha"], beta: ["project-beta", "thread-beta"] });
   return botsRoot;
+}
+/** Where the bots live in T3, as a gateway that already checked it keeps it (bot-homes.mts). */
+async function seedHomes(root: string, homes: Record<string, [string, string]>) {
+  const keys = appKeysDir(root, path.join(root, ".kinbot"));
+  await mkdir(keys, { recursive: true, mode: 0o700 });
+  await writeFile(
+    path.join(keys, "bot-homes.json"),
+    JSON.stringify(
+      Object.fromEntries(
+        Object.entries(homes).map(([slug, [projectId, mainThreadId]]) => [slug, { projectId, mainThreadId }]),
+      ),
+    ),
+    { mode: 0o600 },
+  );
 }
 
 async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalConfig = false) {
@@ -528,7 +545,7 @@ test("an unreadable settings file stops Bot writes before they change anything",
 
 test("gateway shares one archived-project fetch between roster reads and retries a failure", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "main-bot-cache-"));
-  const botsRoot = await seedBots(root);
+  const botsRoot = await seedBots(root, true);
   let projectReads = 0;
   const t3 = http.createServer((req, res) => {
     if (req.url !== "/api/projects") {
@@ -560,10 +577,7 @@ test("gateway shares one archived-project fetch between roster reads and retries
   await app.start();
   assert.equal((await app.request("/api/bots")).status, 200);
   const profile = path.join(botsRoot, "beta/.bot/bot.json");
-  await writeFile(
-    profile,
-    JSON.stringify({ ...JSON.parse(await readFile(profile, "utf8")), projectId: "project-beta", creator: true }),
-  );
+  await writeFile(profile, JSON.stringify({ ...JSON.parse(await readFile(profile, "utf8")), creator: true }));
 
   const readRoster = async () => {
     const response = await app.request("/api/bots");

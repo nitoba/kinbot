@@ -4,6 +4,7 @@ import { once } from "node:events";
 import { mkdir, mkdtemp, readFile, realpath, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { appKeysDir } from "./app-keys.mts";
 import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { gatewayInvocation } from "../scripts/fixture.mts";
@@ -108,6 +109,15 @@ test("a gateway without a local token reads and maintains Bots on their paired T
       path.join(root, "bots/.botapp/machines/environments.json"),
       JSON.stringify({ paired: { baseUrl, tokenFile }, offline: { baseUrl: "http://127.0.0.1:1", tokenFile } }),
       { mode: 0o600 },
+    );
+    const keys = appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"));
+    await mkdir(keys, { recursive: true });
+    await writeFile(
+      path.join(keys, "bot-homes.json"),
+      JSON.stringify({
+        alpha: { projectId: "project-alpha", mainThreadId: "thread-alpha", activeEnvironmentId: "paired" },
+        beta: { projectId: "project-beta", mainThreadId: "thread-beta", activeEnvironmentId: "offline" },
+      }),
     );
     for (const [slug, env] of [
       ["alpha", "paired"],

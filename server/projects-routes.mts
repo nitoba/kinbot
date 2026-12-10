@@ -52,6 +52,8 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
   log = () => {},
   checkOrigin = sameOrigin,
   enabled = async () => true,
+  mask = (value) => value,
+  restore = (value) => value,
 }: {
   projects: ProjectStore;
   send: (res: Res, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -61,12 +63,18 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
   log?: (line: string) => void;
   checkOrigin?: (req: Req) => boolean;
   enabled?: () => Promise<boolean>;
+  /**
+   * (#180) A Bot writes items through its tools, so the board reaches the page masked (the snapshot, the live stream, a save's
+   * answer). The page saves whole items: `restore` puts each mark it sends back as the value the board already holds there.
+   */
+  mask?: <T>(value: T) => T;
+  restore?: <T>(incoming: T, original: unknown) => T;
 }) {
   const streams = new Set<Res>();
   const closers = new Map<Res, () => void>();
 
   projects.subscribe((event) => {
-    const data = `event: change\ndata: ${JSON.stringify(event)}\n\n`;
+    const data = `event: change\ndata: ${JSON.stringify(mask(event))}\n\n`;
     for (const res of streams) res.write(data);
   });
 
@@ -109,7 +117,7 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
       return true;
     }
     if (p === "/api/projects" && req.method === "GET") {
-      send(res, 200, await projects.snapshot(), { "cache-control": "no-store" });
+      send(res, 200, mask(await projects.snapshot()), { "cache-control": "no-store" });
       return true;
     }
     if (p === "/api/projects/events" && req.method === "GET") {
@@ -126,8 +134,9 @@ export function createProjectRoutes<Req extends ProjectsRequest, Res extends Pro
       const body = (await readBody(req, 4 << 20)) as { items?: unknown; ids?: unknown } | null | undefined;
       try {
         if (p === "/api/projects/items") {
-          const result = await projects.save(body?.items, { type: "user" });
-          send(res, 200, result, { "cache-control": "no-store" });
+          const items = body?.items === undefined ? undefined : restore(body.items, (await projects.snapshot()).items);
+          const result = await projects.save(items, { type: "user" });
+          send(res, 200, mask(result), { "cache-control": "no-store" });
         } else {
           const result = await projects.remove(body?.ids, { type: "user" });
           log(`projects: deleted ${result.removed.length} item(s) in the app`);

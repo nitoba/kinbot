@@ -129,6 +129,8 @@ export function createMemoryReview({
   checkOrigin,
   now,
   log = () => {},
+  mask = (value) => value,
+  restore = (value) => value,
 }: {
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
@@ -145,6 +147,10 @@ export function createMemoryReview({
   checkOrigin: (req: IncomingMessage) => boolean;
   now?: () => Date;
   log?: (line: string) => void;
+  /** (#180) A secret a bot remembered reaches the page as a mark: in the review, a turn's chips, every answer and the live event. */
+  mask?: <T>(value: T) => T;
+  /** (#180) An edit sends back what the page was shown: each mark in it is put back as the value the memory holds there. */
+  restore?: <T>(incoming: T, original: unknown) => T;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
@@ -152,7 +158,8 @@ export function createMemoryReview({
     sharedFile,
     beforeWrite,
     ...(now ? { now } : {}),
-    onChange: ({ slug, action, entry }) => emit({ slug, action, id: entry?.id ?? null, text: entry?.text ?? null }),
+    onChange: ({ slug, action, entry }) =>
+      emit({ slug, action, id: entry?.id ?? null, text: mask(entry?.text ?? null) }),
   });
   const noStore = { "cache-control": "no-store" };
   /** A line the bot wrote straight into its file: judged on the threads that wrote it. */
@@ -197,12 +204,17 @@ export function createMemoryReview({
     /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u;
 
   const answer = (res: ServerResponse, result: LedgerResult, status = 200) => {
-    if (result.ok) return send(res, status, { entry: result.entry }, noStore);
-    const http = result.code === "not-found" ? 404 : result.code === "invalid" ? 400 : 409;
+    if (result.ok) return send(res, status, { entry: mask(result.entry) }, noStore);
+    const http = result.code === "not-found" ? 404 : result.code === "invalid" || result.code === "secret" ? 400 : 409;
     return send(
       res,
       http,
-      { error: result.message, code: result.code, ...(result.entry ? { entry: result.entry } : {}) },
+      mask({
+        error: result.message,
+        code: result.code,
+        ...(result.found ? { found: result.found } : {}),
+        ...(result.entry ? { entry: result.entry } : {}),
+      }),
       noStore,
     );
   };
@@ -296,14 +308,14 @@ export function createMemoryReview({
       try {
         if (reads && part === "review") {
           const current = await settings.get(slug);
-          return (send(res, 200, await ledger.review(bot, current, fileEvidence(slug)), noStore), true);
+          return (send(res, 200, mask(await ledger.review(bot, current, fileEvidence(slug))), noStore), true);
         }
         if (reads)
           return (
             send(
               res,
               200,
-              await turn(bot, url.searchParams.get("thread") ?? "", url.searchParams.get("run") || null),
+              mask(await turn(bot, url.searchParams.get("thread") ?? "", url.searchParams.get("run") || null)),
               noStore,
             ),
             true
@@ -328,7 +340,7 @@ export function createMemoryReview({
             answer(res, await ledger[action as "keep" | "decline" | "forget" | "restore"](bot, decodeURIComponent(id))),
             true
           );
-        return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body)), true);
+        return (answer(res, await ledger.edit(bot, decodeURIComponent(id), body, { asStored: restore })), true);
       } catch (error) {
         const failed = error as { status?: number; message?: string };
         if (failed.status) return (send(res, failed.status, { error: failed.message }, noStore), true);

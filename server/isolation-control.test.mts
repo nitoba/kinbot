@@ -240,6 +240,29 @@ test("refresh rewrites the wrapper for the Claude that is there now, only while 
   assert.match(readFileSync(wrapper, "utf8"), /^#!\/bin\/sh/);
 });
 
+test("the folders T3 gives its Claude accounts are hidden from a bot, also one it gives later", async (t) => {
+  const { make, wrapper, paths } = setup(t);
+  for (const name of ["one", "two"]) {
+    mkdirSync(path.join(paths.home, name));
+    writeFileSync(path.join(paths.home, name, ".credentials.json"), "x");
+  }
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", config: { homePath: "~/one" } } });
+  const isolation = make(t3);
+  await isolation.learnFolders();
+  assert.ok(!existsSync(wrapper), "it is off");
+  await isolation.enable();
+  const named = (name: string) => readFileSync(wrapper, "utf8").includes(`'${path.join(paths.home, name)}'`);
+  assert.deepEqual([named("one"), named("two")], [true, false]);
+  t3.providerInstances.other = {
+    driver: "claudeAgent",
+    environment: [{ name: "CLAUDE_CONFIG_DIR", value: path.join(paths.home, "two") }],
+  };
+  await isolation.learnFolders();
+  assert.deepEqual([named("one"), named("two")], [true, true]);
+  assert.equal(isolation.refresh(), undefined);
+  assert.deepEqual([named("one"), named("two")], [true, true]);
+});
+
 test("the bots' Claude settings follow the switch: the gateway's hook runs after each change, with the new state saved", async (t) => {
   const { make, paths } = setup(t);
   const seen: boolean[] = [];

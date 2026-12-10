@@ -248,8 +248,11 @@ export function createPushStore({
   generateKeys = generateVAPIDKeys,
   now = () => new Date(),
   beforeWrite,
+  mask = (text) => text,
 }: {
   file: string;
+  /** (#180) A notification's title and body leave the gateway masked (`createMasker().mask`), before they are cut to fit. */
+  mask?: (text: string) => string;
   /** Runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
   beforeWrite?: () => void;
   /** VAPID_SUBJECT. Used as given when set; otherwise the app's own address signs the push. */
@@ -458,7 +461,7 @@ export function createPushStore({
       message: PushPayload,
       options?: { endpoint?: string },
     ): Promise<{ sent: number; removed: number; watching: number; quiet?: number; failures?: PushFailure[] }> {
-      const payload = fitPayload(message);
+      const payload = fitPayload({ ...message, title: mask(message.title), body: mask(message.body) });
       const current = await load();
       if (!current.subscriptions.length) return { sent: 0, removed: 0, watching: 0 };
       // a request that was answered no longer needs the push that was held for it.

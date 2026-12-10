@@ -2,7 +2,7 @@
 // owner; the page holds it for REVEAL_MS and then forgets it. Nothing here keeps a value anywhere but in the one component showing it.
 import { apiRequest } from "../api";
 
-export { REVEAL_MS, splitSecretMarks, secretMarkPattern } from "../../../../shared/secret-mark.mts";
+export { hidesSecret, REVEAL_MS, splitSecretMarks, secretMarkPattern } from "../../../../shared/secret-mark.mts";
 
 export type Revealed = { value: string; ttlMs: number };
 

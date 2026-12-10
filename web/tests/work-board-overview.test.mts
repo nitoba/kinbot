@@ -274,26 +274,27 @@ test("the overview's rows say what each thread is, and the board puts them in th
 test("a subagent's own progress, a worktree's branch and a delegate's machine reach their cards; a failure waits on you", async () => {
   await render();
   const measure = card("measure");
-  assert.match(measure.textContent, /Subagent · Fixture idle model/);
+  assert.match(measure.textContent, /Atlas· helper/);
+  assert.doesNotMatch(measure.textContent, /Fixture idle model/, "the model is not what the work is for");
   assert.match(measure.textContent, /6 of ~10 routes/);
   assert.equal(measure.querySelector('[role="progressbar"]').getAttribute("aria-valuenow"), "60");
 
   const tree = card("tree");
-  assert.match(tree.textContent, /Worktree · feat\/iron-session/);
-  assert.equal(
-    tree.querySelector('[role="progressbar"]'),
-    null,
-    "a worktree thread reports no progress, so no bar is invented",
+  assert.match(tree.textContent, /project copy · feat\/iron-session/);
+  const band = tree.querySelector('[role="progressbar"]');
+  assert.ok(
+    band.hasAttribute("data-indeterminate") && band.getAttribute("aria-valuenow") === null,
+    "a worktree thread reports no progress, so its bar is a band with no percentage",
   );
 
   const papers = card(PAPERS);
-  assert.match(papers.textContent, /Delegated/);
+  assert.match(papers.textContent, /another bot's request/);
   assert.match(papers.textContent, /Reading paper 7 of 12/);
   assert.match(papers.textContent, /mac-studio/);
 
-  assert.match(card("broken").textContent, /Run failed/);
+  assert.match(card("broken").textContent, /Failed\..*disk full/);
   assert.match(card("broken").textContent, /Check backups/);
-  assert.match(card("ci").textContent, /Subagent · 10 min/);
+  assert.match(card("ci").textContent, /helper · 10 min/);
 });
 
 test("7 and 30 days load the parents of older subagent work: one finished 3 days ago is Done for 7 days, not for Today", async () => {

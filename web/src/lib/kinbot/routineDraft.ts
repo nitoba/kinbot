@@ -3,18 +3,20 @@
 // T3 stores (`scheduleOf`) and previewed (`previewText`). Every field maps to something a routine really has: its
 // title, prompt, trigger, model and the "finished" alert. Nothing here reads the store or the clock. Every time in the
 // form is written on one wall clock, the draft's `zone`: the T3 server's, the one a fixed-time routine runs on.
+import { t } from "../i18n.ts";
 import type { ModelSelection, ScheduledTask } from "../types.ts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import {
   clockText,
   dayText,
   daysOf,
   everyText,
+  listText,
   instantIn,
   instantsOf,
   stampDateText,
   stampIn,
   wall,
-  WEEKDAYS,
   WEEK_ORDER,
   zoneAbbreviation,
 } from "./routines.ts";
@@ -22,16 +24,19 @@ import {
 type Schedule = ScheduledTask["schedule"];
 
 export type Frequency = "once" | "daily" | "weekly" | "interval" | "webhook";
-export const FREQUENCIES: { id: Frequency; label: string }[] = [
-  { id: "once", label: "Once" },
-  { id: "daily", label: "Daily" },
-  { id: "weekly", label: "Weekly" },
-  { id: "interval", label: "Every" },
-  { id: "webhook", label: "Webhook" },
-];
+/** The choices of the "When" control. There is no monthly one: T3 has no month-day schedule, so "Every" (any number of days) stands where the board's Month was. */
+export const FREQUENCIES: { id: Frequency; readonly label: string }[] = (
+  ["once", "daily", "weekly", "interval", "webhook"] as const
+).map((id) => ({
+  id,
+  get label() {
+    return t(`routines.freq.${id}` as MessageKey);
+  },
+}));
 
 export type EveryUnit = "minutes" | "hours" | "days";
 export const EVERY_UNITS: EveryUnit[] = ["minutes", "hours", "days"];
+export const unitLabel = (unit: EveryUnit) => t(`routines.unit.${unit}` as MessageKey);
 const UNIT_MS: Record<EveryUnit, number> = { minutes: 60_000, hours: 3_600_000, days: 86_400_000 };
 
 export type RoutineDraft = {
@@ -138,56 +143,33 @@ export type RoutineIdea = {
   draft: Pick<RoutineDraft, "title" | "prompt" | "frequency" | "time" | "days">;
 };
 
+/** An idea's words are looked up when they are read (`labels.ts` says why): the keys are `routines.idea.<id>.<part>`. */
+const idea = (id: RoutineIdeaId, plan: Pick<RoutineDraft, "frequency" | "time" | "days">): RoutineIdea => ({
+  id,
+  get label() {
+    return t(`routines.idea.${id}.label` as MessageKey);
+  },
+  get when() {
+    return t(`routines.idea.${id}.when` as MessageKey);
+  },
+  draft: {
+    get title() {
+      return t(`routines.idea.${id}.title` as MessageKey);
+    },
+    get prompt() {
+      return t(`routines.idea.${id}.prompt` as MessageKey);
+    },
+    ...plan,
+  },
+});
+
+type RoutineIdeaId = "brief" | "spending" | "backups" | "papers";
+
 export const ROUTINE_IDEAS: RoutineIdea[] = [
-  {
-    id: "brief",
-    label: "Brief me on calendar and email",
-    when: "Every weekday at 8",
-    draft: {
-      title: "Daily brief",
-      prompt: "Read my calendar and unread email. Send a short brief with what needs action today, most urgent first.",
-      frequency: "weekly",
-      time: "08:00",
-      days: DEFAULT_DAYS,
-    },
-  },
-  {
-    id: "spending",
-    label: "Sum up the week's spending",
-    when: "Every Sunday at 6 PM",
-    draft: {
-      title: "Weekly spending",
-      prompt: "Sum up what went out this week, by category, and flag anything unusual. Tell me the total.",
-      frequency: "weekly",
-      time: "18:00",
-      days: [0],
-    },
-  },
-  {
-    id: "backups",
-    label: "Check backups and disk space",
-    when: "Every night at 3 AM",
-    draft: {
-      title: "Check backups",
-      prompt: "Check that last night's backups finished and how full the disks are. Say so only if something needs me.",
-      frequency: "daily",
-      time: "03:00",
-      days: DEFAULT_DAYS,
-    },
-  },
-  {
-    id: "papers",
-    label: "Summarize new papers on RAG",
-    when: "When an RSS item arrives",
-    draft: {
-      title: "Summarize new papers",
-      prompt:
-        "Summarize the paper this request is about in five lines: what it claims, how it tested it, and whether it matters to me.",
-      frequency: "webhook",
-      time: "08:00",
-      days: DEFAULT_DAYS,
-    },
-  },
+  idea("brief", { frequency: "weekly", time: "08:00", days: DEFAULT_DAYS }),
+  idea("spending", { frequency: "weekly", time: "18:00", days: [0] }),
+  idea("backups", { frequency: "daily", time: "03:00", days: DEFAULT_DAYS }),
+  idea("papers", { frequency: "webhook", time: "08:00", days: DEFAULT_DAYS }),
 ];
 
 export function toggleDay(days: readonly number[], day: number) {
@@ -204,24 +186,28 @@ const TIME = /^([01]\d|2[0-3]):[0-5]\d$/;
 /** What is wrong with the form, by field. Empty means it can be saved. */
 export function draftErrors(draft: RoutineDraft, now: number): DraftErrors {
   const errors: DraftErrors = {};
-  if (!draft.title.trim()) errors.title = "Give it a name";
-  if (!draft.prompt.trim()) errors.prompt = "Say what it should do";
-  if (!draft.botSlug) errors.bot = "Pick a bot";
+  if (!draft.title.trim()) errors.title = t("routines.error.title");
+  if (!draft.prompt.trim()) errors.prompt = t("routines.error.prompt");
+  if (!draft.botSlug) errors.bot = t("routines.error.bot");
   if (draft.frequency === "daily" || draft.frequency === "weekly") {
-    if (!TIME.test(draft.time)) errors.time = "Choose a time";
-    if (draft.frequency === "weekly" && !draft.days.length) errors.days = "Pick at least one day";
+    if (!TIME.test(draft.time)) errors.time = t("routines.error.time");
+    if (draft.frequency === "weekly" && !draft.days.length) errors.days = t("routines.error.days");
   }
   if (draft.frequency === "once") {
     const at = instantIn(draft.onceAt, draft.zone);
-    if (Number.isNaN(at)) errors.onceAt = "Choose a date and time";
+    if (Number.isNaN(at)) errors.onceAt = t("routines.error.onceAt");
     else if (!instantsOf(draft.onceAt, draft.zone).length)
-      errors.onceAt = `${clockText(draft.onceAt.slice(11))} doesn't exist on ${stampDateText(draft.onceAt)} in ${draft.zone} (clocks move forward)`;
+      errors.onceAt = t("routines.error.skipped", {
+        time: clockText(draft.onceAt.slice(11)),
+        date: stampDateText(draft.onceAt),
+        zone: draft.zone,
+      });
     // A run time that hasn't changed stays as it was, even when it has passed: the routine already ran or is overdue.
-    else if (at <= now && !keptOnce(draft)) errors.onceAt = "Choose a time in the future";
+    else if (at <= now && !keptOnce(draft)) errors.onceAt = t("routines.error.past");
   }
   if (draft.frequency === "interval" && !(draft.kept?.type === "interval" && !everyEditable(draft.kept))) {
     if (!/^\d+$/.test(draft.every.trim()) || Number(draft.every) < 1 || Number(draft.every) > 100_000)
-      errors.every = "Enter a whole number, 1 or more";
+      errors.every = t("routines.error.every");
   }
   return errors;
 }
@@ -231,7 +217,10 @@ export function onceNote(draft: Pick<RoutineDraft, "frequency" | "onceAt" | "zon
   if (draft.frequency !== "once") return null;
   const [first, second] = instantsOf(draft.onceAt, draft.zone);
   if (first === undefined || second === undefined) return null;
-  return `${clockText(draft.onceAt.slice(11))} happens twice that night; this is the first, ${zoneAbbreviation(first, draft.zone)}`;
+  return t("routines.onceTwice", {
+    time: clockText(draft.onceAt.slice(11)),
+    zone: zoneAbbreviation(first, draft.zone),
+  });
 }
 
 /** Whether the form still says the one-time run it was opened with. */
@@ -289,24 +278,28 @@ export function nextRuns(draft: Pick<RoutineDraft, "frequency" | "days" | "time"
   return out;
 }
 
-/** The line under the trigger: "Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9". Null when the form has nothing to preview yet. */
+/** The line under the trigger: "Next: Mon Dec 7 · Tue Dec 8 · Wed Dec 9", "Próximas: seg 7, ter 8 e qua 9". Null when the form has nothing to preview yet. */
 export function previewText(draft: RoutineDraft, now: number): string | null {
   switch (draft.frequency) {
     case "daily":
     case "weekly": {
       const runs = nextRuns(draft, now);
-      return runs.length ? `Next: ${runs.map((at) => dayText(at, draft.zone)).join(" · ")}` : null;
+      return runs.length
+        ? t("routines.preview.next", { list: listText(runs.map((at) => dayText(at, draft.zone))) })
+        : null;
     }
     case "once": {
       const at = instantIn(draft.onceAt, draft.zone);
-      return Number.isNaN(at) ? null : `Runs ${dayText(at, draft.zone)} at ${clockText(draft.onceAt.slice(11, 16))}`;
+      return Number.isNaN(at)
+        ? null
+        : t("routines.preview.once", { day: dayText(at, draft.zone), time: clockText(draft.onceAt.slice(11, 16)) });
     }
     case "interval": {
       const schedule = scheduleOf(draft, now);
       return schedule?.type === "interval" ? everyText(schedule.everyMs) : null;
     }
     case "webhook":
-      return "Runs each time its sender calls the private URL";
+      return t("routines.preview.webhook");
   }
 }
 
@@ -359,4 +352,12 @@ export function rebase(draft: RoutineDraft, base: RoutineDraft, latest: RoutineD
 }
 
 /** The weekday toggles in the order the design draws them: M T W T F S S. */
-export const DAY_TOGGLES = WEEK_ORDER.map((day) => ({ day, letter: WEEKDAYS[day][0], name: WEEKDAYS[day] }));
+export const DAY_TOGGLES = WEEK_ORDER.map((day) => ({
+  day,
+  get letter() {
+    return t(`routines.dayLetter.${day}` as MessageKey);
+  },
+  get name() {
+    return t(`routines.dayName.${day}` as MessageKey);
+  },
+}));

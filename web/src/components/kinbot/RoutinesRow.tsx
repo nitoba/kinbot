@@ -1,5 +1,6 @@
 // The sidebar's way to the Routines page ("Routines Nav" in docs/design), beside All chats.
 import { CalendarClockIcon } from "../../icons";
+import { t } from "../../lib/i18n";
 import { openRoutines } from "../../store";
 import { NavRow } from "./NavRow";
 import { useRoutineCount } from "./useSidebarCounts";
@@ -9,13 +10,13 @@ export function RoutinesRow({ large, compact, current }: { large?: boolean; comp
   return (
     <NavRow
       icon={CalendarClockIcon}
-      label="Routines"
+      label={t("routines.title")}
       large={large}
       compact={compact}
       current={current}
       onClick={() => openRoutines()}
       count={{ value: count, tone: "neutral" }}
-      description={count ? `${count} ${count === 1 ? "routine" : "routines"}` : undefined}
+      description={count ? t("routines.summary.count", { count }) : undefined}
     />
   );
 }

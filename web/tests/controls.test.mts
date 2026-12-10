@@ -454,7 +454,7 @@ test("TimeField: typing a whole time reports HH:mm, a partial one reports '', bl
     timeInput().dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
     await flush();
   });
-  assert.ok(timeInput().value === "07:30");
+  assert.ok(timeInput().value === "7:30", "read as 7:30");
   await typeInto(timeInput(), "25:00");
   assert.ok(seen.at(-1) === "", "there is no 25 o'clock");
 });

@@ -1,20 +1,27 @@
-// The Routines page (delivery 7; "06 · Routines" in docs/design). Every scheduled routine of every bot in one
-// place, grouped by how often it runs, with its state at a glance, and the editor of the selected one beside it. On a
+// The Routines page (delivery 7; "30 · Routines" in docs/design). The week on top (each routine at its time, in its bot's
+// colour), then every scheduled routine of every bot grouped by how often it runs, with its state at a glance, and the
+// editor of the selected one beside it. On a
 // phone the list and the editor take turns; where the list and the editor don't both fit, the editor slides over the list
 // (`lib/kinbot/routinesLayout.ts`, #148). `lib/kinbot/routines.ts` is the data shape; this file draws it.
-import { ArrowLeftIcon, ClockIcon, PlusIcon } from "../../icons";
+import { ArrowLeftIcon, CalendarClockIcon, PencilIcon, PlusIcon, WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { clsx } from "clsx";
 import type { RoutineIdea } from "../../lib/kinbot/routineDraft";
 import { setPaused } from "../../lib/kinbot/routineActions";
 import { groupRoutines, summaryText, type RoutineView } from "../../lib/kinbot/routines";
 import { EDITOR_PX, routinesLayout, rowsFor } from "../../lib/kinbot/routinesLayout";
+import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import type { Bot } from "../../lib/types";
 import { NEW_ROUTINE, toast, useApp } from "../../store";
 import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
+import { RoutineWeek, WeekSkeleton } from "./RoutineWeek";
 import { RoutinesFirstTime } from "./RoutinesFirstTime";
+import { RowCard } from "./Receipt";
 import { Skeleton } from "./Shimmer";
+import { Strip } from "./Strip";
+import { Pill } from "../ui";
 import { ZoneHint } from "./ZoneHint";
 import { useRoutines } from "./useRoutines";
 
@@ -33,6 +40,8 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     () => Object.values(allBots).filter((bot): bot is Bot => !!bot.projectId && !bot.hidden),
     [allBots],
   );
+  // The phone's round "+" wears the main bot's colour (the accent follows the active bot, and none is active here).
+  const mainBot = bots.find((bot) => bot.primary) ?? bots[0];
   // Another page (Home's next-routine card) may have sent the person to one routine.
   const [selection, setSelection] = useState<Selection>(() => {
     const id = useApp.getState().routineFocus;
@@ -90,7 +99,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       await setPaused(target.task, !enabled);
     } catch (cause) {
       toast(
-        `Couldn't ${enabled ? "resume" : "pause"} ${target.title}${cause instanceof Error ? ` · ${cause.message}` : ""}`,
+        `${t(enabled ? "routines.toast.resumeFailed" : "routines.toast.pauseFailed", { title: target.title })}${cause instanceof Error ? ` · ${cause.message}` : ""}`,
       );
     } finally {
       setPending((current) => {
@@ -120,33 +129,35 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       style={narrow || empty ? undefined : { width: EDITOR_PX }}
     >
       {leaving && (
-        <div
-          role="alertdialog"
-          aria-label="Discard changes?"
-          className="flex shrink-0 flex-wrap items-center gap-2 border-b border-warn bg-warn-bg px-4 py-2.5"
-        >
-          <p className="min-w-0 flex-1 text-[13px] text-warn-text">
-            Discard your changes to {view?.title ?? "the new routine"}?
-          </p>
-          <button
-            type="button"
-            autoFocus
-            onClick={() => setLeaving(null)}
-            className="h-[30px] rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active"
-          >
-            Keep editing
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              setLeaving(null);
-              setDirty(false);
-              leaving();
-            }}
-            className="h-[30px] rounded-lg border border-line px-3.5 text-[13px] text-danger-text hover:bg-hover"
-          >
-            Discard
-          </button>
+        <div role="alertdialog" aria-label={t("routines.discard.title")} className="shrink-0 px-4 pt-3">
+          <RowCard
+            tone="warn"
+            tile={
+              <span aria-hidden="true" className="rich-tile" style={{ width: 38, height: 38 }}>
+                <PencilIcon size={17} />
+              </span>
+            }
+            title={t("routines.discard.title")}
+            subtitle={t("routines.discard.body", { title: view?.title ?? t("routines.newRoutine") })}
+            aside={
+              <>
+                <Pill
+                  variant="ghost"
+                  onClick={() => {
+                    setLeaving(null);
+                    setDirty(false);
+                    leaving();
+                  }}
+                  className="rich-outline h-9"
+                >
+                  {t("routines.discard.discard")}
+                </Pill>
+                <Pill autoFocus onClick={() => setLeaving(null)} className="rich-primary h-9">
+                  {t("routines.discard.keep")}
+                </Pill>
+              </>
+            }
+          />
         </div>
       )}
       <RoutineEditor
@@ -174,13 +185,18 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <div
       ref={page}
       data-routines-layout={narrow ? "phone" : overlay ? "overlay" : "docked"}
-      className="flex min-h-0 min-w-0 flex-1 flex-col"
+      className="routines-page flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
+      <header
+        className={clsx(
+          "shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5",
+          narrow && editing ? "hidden" : "flex",
+        )}
+      >
         {narrow ? (
           <button
             className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label="Back"
+            aria-label={t("routines.back")}
             onClick={editing ? () => leave(() => setSelection(null)) : onBack}
           >
             <ArrowLeftIcon size={20} aria-hidden="true" />
@@ -190,14 +206,14 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             aria-hidden="true"
             className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
           >
-            <ClockIcon size={18} />
+            <CalendarClockIcon size={18} />
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">Routines</h1>
+          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("routines.title")}</h1>
           <p className="flex items-center gap-1 text-[12.5px] text-muted">
             <span className="truncate">{summaryText(views, now)}</span>
-            {zoneNote && <ZoneHint note={`Times are in ${zoneNote}, the T3 server's time zone.`} />}
+            {zoneNote && <ZoneHint note={t("routines.zoneHint", { zone: zoneNote })} />}
           </p>
         </div>
         {!empty && !(narrow && editing) && (
@@ -205,22 +221,31 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             type="button"
             onClick={() => start()}
             disabled={!bots.length}
-            className="flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-3.5 text-[13px] hover:bg-active disabled:opacity-50"
+            aria-label={narrow ? t("routines.newRoutine") : undefined}
+            style={narrow && mainBot ? botTokens(mainBot.color) : undefined}
+            className="routines-new"
           >
-            <PlusIcon size={14} aria-hidden="true" />
-            New routine
+            <PlusIcon size={narrow ? 20 : 14} aria-hidden="true" />
+            <span className="max-md:hidden">{t("routines.newRoutine")}</span>
           </button>
         )}
       </header>
 
+      {offline && (
+        <Strip tone="warn" role="status" icon={<WifiOffIcon size={15} />} className="routines-offline">
+          {t("routines.offline")}
+        </Strip>
+      )}
+
       {loading ? (
         <div
-          className="shimmer-container flex flex-1 flex-col gap-2 p-5"
+          className="shimmer-container flex flex-1 flex-col gap-3 p-5"
           aria-busy="true"
-          aria-label="Loading routines"
+          aria-label={t("routines.loading")}
         >
+          <WeekSkeleton />
           {[0, 1, 2].map((n) => (
-            <Skeleton key={n} width="100%" height={64} radius={12} />
+            <Skeleton key={n} width="100%" height={68} radius={16} />
           ))}
         </div>
       ) : empty && !editing ? (
@@ -231,31 +256,35 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       ) : (
         <div className="relative flex min-h-0 flex-1">
           {(!narrow || !editing) && !empty && (
-            <div className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto px-4 py-3 sm:px-5">
+            <div className="scroll-thin flex min-h-0 min-w-0 flex-1 flex-col gap-1 overflow-y-auto px-4 py-4 sm:px-5">
+              <RoutineWeek
+                views={views}
+                now={now}
+                zone={zone}
+                selectedId={view?.id ?? null}
+                onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
+              />
               <RoutineList
                 groups={groups}
                 now={now}
                 zone={zone}
                 selectedId={view?.id ?? null}
                 rows={rows}
+                phone={narrow}
                 offline={offline}
                 pending={pending}
                 onSelect={(id) => id !== view?.id && leave(() => setSelection({ kind: "routine", id }))}
                 onToggle={(target, enabled) => void toggle(target, enabled)}
               />
               {unlinked > 0 && (
-                <p className="px-1.5 pt-4 text-[12px] text-muted">
-                  {unlinked} routine{unlinked === 1 ? "" : "s"} in a shared project{" "}
-                  {unlinked === 1 ? "isn't" : "aren't"} linked to a bot. Link {unlinked === 1 ? "it" : "them"} from the
-                  bot's details.
-                </p>
+                <p className="px-1.5 pt-4 text-[12px] text-muted">{t("routines.unlinked", { count: unlinked })}</p>
               )}
             </div>
           )}
           {sheet && editing && (
             <button
               type="button"
-              aria-label="Close the routine"
+              aria-label={t("routines.closeSheet")}
               tabIndex={-1}
               onClick={close}
               className="kin-routine-scrim absolute inset-0 z-10 bg-[var(--overlay)]"
@@ -271,12 +300,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 /** Routines no bot owns: counted here, linked to a bot from that bot's details. */
 function Unlinked({ count }: { count: number }) {
   if (!count) return null;
-  return (
-    <p className="px-5 pt-4 pb-3 text-[12px] text-muted">
-      {count} routine{count === 1 ? "" : "s"} in a shared project {count === 1 ? "isn't" : "aren't"} linked to a bot.
-      Link {count === 1 ? "it" : "them"} from the bot's details.
-    </p>
-  );
+  return <p className="px-5 pt-4 pb-3 text-[12px] text-muted">{t("routines.unlinked", { count })}</p>;
 }
 
 /** An element's width, once measured. */

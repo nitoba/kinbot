@@ -5,11 +5,10 @@ import { t } from "../../lib/i18n";
 import { GaugeIcon, PauseIcon } from "../../icons";
 import { useState } from "react";
 import { useApp } from "../../store";
-import { capStanding } from "../../lib/kinbot/spend";
+import { pauseText, capStanding } from "../../lib/kinbot/spend";
 import type { BudgetNeed } from "../../lib/kinbot/spend";
 import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { continueAnyway, markWarningSeen } from "../../lib/kinbot/spendStore";
-import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { Pill } from "../ui";
 import { CapEditor } from "./SpendParts";
 import { IconTile, RichBody, RichCard, RichFooter, RichHeader } from "./RichCard";
@@ -53,7 +52,7 @@ export function BudgetNeedCard({ need, name }: { need: BudgetNeed; name: string 
   const paused = need.kind === "paused" && state.phase === "paused";
   const Icon = paused ? PauseIcon : GaugeIcon;
   const title = paused
-    ? `${name} · ${pauseReason(state.cause)}`
+    ? `${name} · ${pauseText(state.cause)}`
     : t("needs.percentOfLimit", { name, percent: standing.percent });
   const canRaise = need.kind === "warning" || (paused && state.cause.kind === "budget");
   const raise = (variant: "primary" | "outline") => (

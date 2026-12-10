@@ -26,7 +26,7 @@ export function RowCard({
   title: ReactNode;
   subtitle?: ReactNode;
   aside?: ReactNode;
-  tone?: "bot" | "warn";
+  tone?: "bot" | "warn" | "danger";
   className?: string;
   children?: ReactNode;
 } & Omit<React.HTMLAttributes<HTMLElement>, "title">) {

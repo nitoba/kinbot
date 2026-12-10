@@ -5,7 +5,7 @@
 import type { AvatarState } from "../character";
 import { BUSY_STATES } from "../avatarActivity";
 
-export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused" | "stuck"; // Paused by a spending cap; stuck by the watchdog (#57)
+export type FaceBadgeKind = "working" | "waiting" | "sleeping" | "failed" | "paused" | "stuck" | "offline"; // Paused by a spending cap; stuck by the watchdog (#57)
 
 export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
   working: "Working",
@@ -14,6 +14,7 @@ export const FACE_BADGE_LABEL: Record<FaceBadgeKind, string> = {
   failed: "Failed",
   paused: "Paused by budget",
   stuck: "May be stuck",
+  offline: "Its machine is off",
 };
 
 /** A face this small has no room for a badge. */

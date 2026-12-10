@@ -1,6 +1,6 @@
 // The status badge on a bot's face (Guide · Characters). It draws whatever kind it is given; which kind a face
 // wears comes from lib/kinbot/faceBadge.ts, from the same state that picks the character's pose.
-import { HandIcon, HourglassIcon, MoonIcon, PauseIcon, XIcon } from "../../icons";
+import { HandIcon, HourglassIcon, MonitorOffIcon, MoonIcon, PauseIcon, XIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { BADGE_GLYPH_MIN, badgeDiameter, FACE_BADGE_LABEL, type FaceBadgeKind } from "../../lib/kinbot/faceBadge";
 import { reducedMotion } from "../../lib/kinbot/faceMotion";
@@ -30,7 +30,9 @@ function Glyph({ kind, size }: { kind: FaceBadgeKind; size: number }) {
           ? PauseIcon
           : kind === "stuck"
             ? HourglassIcon
-            : XIcon;
+            : kind === "offline"
+              ? MonitorOffIcon
+              : XIcon;
   return <Icon size={size} aria-hidden="true" />;
 }
 

@@ -24,7 +24,7 @@ const define = (key: string, value: unknown) =>
 const { deviceKindOf, IDLE_MS, isActive, watchInput } = await import("../src/lib/kinbot/activity.ts");
 const { startPushPresence } = await import("../src/lib/push.ts");
 const { roomUnread } = await import("../src/lib/kinbot/roomUnread.ts");
-const { routineNotifyCopy, ROUTINE_NOTIFY_LABEL } = await import("../src/lib/kinbot/routineNotify.ts");
+const { routineNotifyCopy } = await import("../src/lib/kinbot/routineNotify.ts");
 const { explainTest, sendTestNotification, testCauseCopy } = await import("../src/lib/kinbot/notifySetup.ts");
 
 test("active means visible, focused and touched recently; a tab left open behind another window is not", () => {
@@ -229,7 +229,7 @@ test("a room's dot follows what is for the person: a conversation between bots l
 });
 
 test("the routine's switch is 'Notify me with the result' and says a quiet pass stays silent", () => {
-  assert.equal(ROUTINE_NOTIFY_LABEL, "Notify me with the result");
+  assert.equal(routineNotifyCopy(true, "Atlas").label, "Notify me with the result");
   assert.deepEqual(routineNotifyCopy(true, "Atlas"), {
     label: "Notify me with the result",
     hint: "Push to your phone · skip runs with nothing to act on",

@@ -34,6 +34,7 @@
 @import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */
 @import "./helpers.css"; /* the helpers' team card in the chat: its tree, light, receipt (issue #220) */
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
+@import "./routines-work.css"; /* the Routines and Work pages: the week, the rows, the editor, the board (issue #209) */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Kinbot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

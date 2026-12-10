@@ -12,8 +12,9 @@ import { isBrowserItem } from "./kinbot/browserActions";
 import { isCompactMessage, isIdleCompaction } from "./kinbot/contextUsage";
 import { parseContinued } from "./kinbot/continuation";
 import { joinsTeam } from "./kinbot/helpers";
-import { t } from "./i18n";
 import { fromPerson } from "../../../shared/turn.mts";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
+import { t } from "./i18n";
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.
@@ -658,22 +659,25 @@ function hasImage(i: TurnItem) {
 }
 
 // ---------- working status ----------
-const THINKING = ["Thinking it through", "Mulling it over", "Putting it together"];
-const GENERIC = ["Working on it", "Making progress", "Chipping away", "Getting it done"];
-const PHRASES: [RegExp, string[]][] = [
-  [/^preview_|browser|computer/, ["Working on your computer", "Clicking around", "Clicking through pages"]],
-  [/web_search|web_fetch|search/, ["Searching the web", "Digging around"]],
-  [/schedule_task|scheduled_task/, ["Setting up a routine"]],
-  [/delegate_task|t3_thread_launch|t3_thread_send|task_status/, ["Checking with another Bot"]],
-  [/request_secret/, ["Needs your input"]],
-  [/vault_save/, ["Saving to your Vault"]],
-  [/vault_fill/, ["Signing in"]],
-  [/^executor|mcp/, ["Working in a connected app"]],
-  [/read|file/, ["Reading the file", "Doing some reading"]],
+const THINKING: MessageKey[] = ["live.thinkingItThrough", "live.mullingItOver", "live.puttingItTogether"];
+const GENERIC: MessageKey[] = ["live.workingOnIt", "live.makingProgress", "live.chippingAway", "live.gettingItDone"];
+const PHRASES: [RegExp, MessageKey[]][] = [
+  [/^preview_|browser|computer/, ["live.workingOnYourComputer", "live.clickingAround", "live.clickingThroughPages"]],
+  [/web_search|web_fetch|search/, ["live.searchingTheWeb", "live.diggingAround"]],
+  [/schedule_task|scheduled_task/, ["live.settingUpARoutine"]],
+  [/delegate_task|t3_thread_launch|t3_thread_send|task_status/, ["live.checkingWithAnotherBot"]],
+  [/request_secret/, ["live.needsYourInput"]],
+  [/vault_save/, ["live.savingToYourVault"]],
+  [/vault_fill/, ["live.signingIn"]],
+  [/^executor|mcp/, ["live.workingInAConnectedApp"]],
+  [/read|file/, ["live.readingTheFile", "live.doingSomeReading"]],
 ];
 
 /** Candidate phrases for the live activity line; the chat rotates through them. */
-export function workingPhrases(items: TurnItem[], runId: string | null): string[] {
+export const workingPhrases = (items: TurnItem[], runId: string | null): string[] =>
+  phraseKeys(items, runId).map((key) => t(key));
+
+function phraseKeys(items: TurnItem[], runId: string | null): MessageKey[] {
   if (!runId) return THINKING;
   const active = items.filter((i) => i.runId === runId).sort((a, b) => b.ordinal - a.ordinal);
   const latest =
@@ -683,22 +687,24 @@ export function workingPhrases(items: TurnItem[], runId: string | null): string[
     case "reasoning":
       return THINKING;
     case "command_execution":
-      return latest.title === "Workspace ready" ? ["Getting ready"] : ["Running a few commands", "Waiting on results"];
+      return latest.title === "Workspace ready"
+        ? ["live.gettingReady"]
+        : ["live.runningAFewCommands", "live.waitingOnResults"];
     case "file_change":
       return /\.(ts|tsx|js|py|go|rs|sh|mjs)$/.test(String(latest.fileName ?? ""))
-        ? ["Writing some code"]
-        : ["Jotting it down"];
+        ? ["live.writingSomeCode"]
+        : ["live.jottingItDown"];
     case "web_search":
-      return ["Searching the web", "Digging around"];
+      return ["live.searchingTheWeb", "live.diggingAround"];
     case "file_search":
-      return ["Doing some reading", "Digging around"];
+      return ["live.doingSomeReading", "live.diggingAround"];
     case "subagent":
-      return [t("log.helperPhrase"), ...GENERIC];
+      return ["log.helperPhrase", ...GENERIC];
     case "assistant_message":
       return THINKING;
     case "dynamic_tool": {
       const fullName = toolName(latest);
-      if (/(?:^|[._-])executor(?:$|[._-])/.test(fullName)) return ["Working in a connected app"];
+      if (/(?:^|[._-])executor(?:$|[._-])/.test(fullName)) return ["live.workingInAConnectedApp"];
       const n = shortTool(fullName);
       return PHRASES.find(([re]) => re.test(n))?.[1] ?? GENERIC;
     }

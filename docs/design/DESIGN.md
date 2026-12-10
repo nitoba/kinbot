@@ -162,6 +162,9 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 
 - 2026-12-09 — Pergunta do bot no composer (Pencil seção 38, `motion/questions.html`): a pergunta que para o bot sobe de trás do composer num cartão um pouco mais estreito (18 px de cada lado, 10 no celular) e volta para trás dele ao ser respondida; o composer não muda de lugar e o que se escreve nele é a resposta. Se a pessoa já digitava, só uma linha aparece e o Enter continua mandando a mensagem. O que o bot só quer mostrar (UI generativa) e as aprovações seguem na conversa.
 
+- 2026-12-10 — Conta e login (Pencil seção 39, `motion/account.html`): criar o acesso (nome, e-mail, senha e confirmação) é o passo 1 do guia, o único obrigatório; um crachá se monta enquanto a pessoa digita e o Kinbot fecha os olhos na senha. Entrar é uma cena noturna em que a turma dorme, acorda a cada letra e amanhece ao entrar; num aparelho conhecido pede só a senha. As duas etapas ficam em Configurações › Sua conta, fora do guia. Nome e Sair saem de Geral e vão para Sua conta. Os erros não dizem se foi o e-mail ou a senha; sem e-mail enviado, um comando no computador resolve a senha esquecida.
+- 2026-12-10 — Nada que um bot escreve fica dentro de um cartão com o selo do Kinbot, nem o motivo do próprio bot: aparece acima, como "Atlas diz: …".
+
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.

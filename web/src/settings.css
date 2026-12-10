@@ -198,3 +198,124 @@ button[aria-checked="true"] > .kin-theme-pick > i::after {
     padding: 7px 5px;
   }
 }
+
+/* ---- 34 · Settings (issue #211): the page in the Home and request cards' language ----
+   Raised cards with a quiet edge, rows that start with an icon tile, a nav whose open section is a soft pill. */
+.kin-settings .settings-card {
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  background: var(--surface-raised);
+}
+.kin-settings .kin-set-row {
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .kin-set-row:hover:not([data-match]) {
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+}
+.kin-settings .kin-icon-tile {
+  border-radius: 12px;
+  transition:
+    background-color var(--motion-fast, 140ms) ease,
+    color var(--motion-fast, 140ms) ease;
+}
+.kin-settings .kin-set-row:hover .kin-icon-tile {
+  color: var(--fg);
+}
+/* The nav: the open section is a soft pill, with no edge bar. */
+.kin-settings-nav .kin-nav-item {
+  transition: background-color var(--motion-fast, 140ms) ease;
+}
+.kin-settings-nav .kin-nav-item[aria-current="page"] {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  box-shadow: none;
+}
+.kin-settings-nav .kin-nav-item::before {
+  display: none;
+}
+/* "Advanced": the group opens and closes its height (and the chevron turns) in 160 ms. */
+.kin-advanced {
+  display: grid;
+  grid-template-rows: 0fr;
+}
+.kin-advanced[data-open] {
+  grid-template-rows: 1fr;
+}
+.kin-advanced > .kin-advanced-inner {
+  min-height: 0;
+  overflow: hidden;
+}
+.kin-advanced-chevron[data-open] {
+  transform: rotate(90deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-advanced {
+    transition: grid-template-rows 160ms ease;
+  }
+  .kin-advanced-chevron {
+    transition: transform 160ms ease;
+  }
+}
+
+/* The profile card: your colour is a glow in its corner, the way the Home cards wear a bot's. */
+.kin-profile-card {
+  background:
+    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--bot) 16%, transparent) 0%, transparent 62%),
+    var(--surface-raised);
+}
+button.kin-profile-card {
+  transition:
+    transform var(--motion-fast, 140ms) ease,
+    border-color var(--motion-fast, 140ms) ease;
+}
+button.kin-profile-card:active {
+  transform: scale(0.985);
+}
+.kin-profile-initial {
+  box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--bot) 70%, transparent);
+}
+
+/* Appearance: the light/dark/system choice as three cards with a radio, and the preview window above them. */
+.kin-mode-card {
+  transition:
+    border-color var(--motion-fast, 140ms) ease,
+    background-color var(--motion-fast, 140ms) ease,
+    transform var(--motion-fast, 140ms) ease;
+}
+.kin-mode-card:hover {
+  border-color: var(--border-strong);
+}
+.kin-mode-card[data-picked="true"] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) 9%, var(--surface-raised));
+}
+.kin-mode-radio {
+  display: grid;
+  flex: none;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 999px;
+  transition:
+    background-color var(--motion-fast, 140ms) ease,
+    border-color var(--motion-fast, 140ms) ease;
+}
+.kin-mode-card[data-picked="true"] .kin-mode-radio {
+  border-color: transparent;
+  background: var(--bot);
+  color: var(--on-bot);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-mode-card[data-picked="true"] .kin-mode-radio > svg {
+    animation: kin-mode-pop 180ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+}
+@keyframes kin-mode-pop {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+}
+.kin-look {
+  transition: background-color 200ms ease;
+}

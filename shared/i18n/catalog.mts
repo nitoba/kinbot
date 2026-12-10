@@ -16,6 +16,10 @@ import { EN_REQUESTS } from "./en/requests.mts";
 import { PT_REQUESTS } from "./pt-BR/requests.mts";
 import { EN_SETTINGS } from "./en/settings.mts";
 import { PT_SETTINGS } from "./pt-BR/settings.mts";
+import { EN_SETTINGS_ROWS } from "./en/settings-rows.mts";
+import { PT_SETTINGS_ROWS } from "./pt-BR/settings-rows.mts";
+import { EN_SETTINGS_PAGES } from "./en/settings-pages.mts";
+import { PT_SETTINGS_PAGES } from "./pt-BR/settings-pages.mts";
 import { EN_TOOLS } from "./en/tools.mts";
 import { PT_TOOLS } from "./pt-BR/tools.mts";
 import { EN_SIGNIN } from "./en/signin.mts";
@@ -38,6 +42,8 @@ export const EN = {
   ...EN_SIGNIN,
   ...EN_TOOLS,
   ...EN_SETTINGS,
+  ...EN_SETTINGS_ROWS,
+  ...EN_SETTINGS_PAGES,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -53,6 +59,8 @@ const PT: Record<MessageKey, string> = {
   ...PT_SIGNIN,
   ...PT_TOOLS,
   ...PT_SETTINGS,
+  ...PT_SETTINGS_ROWS,
+  ...PT_SETTINGS_PAGES,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

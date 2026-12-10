@@ -11,7 +11,13 @@ import { useThemeUi } from "../../lib/kinbot/themeUi";
 import { useNarrow } from "../../lib/kinbot/useNarrow";
 import type { Settings } from "../../lib/types";
 import { saveSettings, setSidebarCompact, useApp } from "../../store";
-import { FieldStatus, SegmentedSetting, SettingsCard, SwitchSetting } from "./SettingRows";
+import { CheckIcon, MonitorIcon, MoonIcon, SunIcon, type IconComponent } from "../../icons";
+import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { Avatar } from "../Avatar";
+import { entryOf, FieldStatus, SegmentedSetting, SettingsCard, SwitchSetting } from "./SettingRows";
+import { IconTile } from "./SettingsKit";
+import { KinbotMark } from "./KinbotMark";
 import { ThemeEditor } from "./ThemeEditor";
 import { ThemeExport } from "./ThemeExport";
 import { ThemeGallery } from "./ThemeGallery";
@@ -19,39 +25,72 @@ import { ThemeImport } from "./ThemeImport";
 import { ShapeRows } from "./ThemeShape";
 import { useFieldSave } from "./useFieldSave";
 
-const THEMES: readonly [Settings["theme"], string, "split" | "dark" | "light"][] = [
-  ["system", "System", "split"],
-  ["dark", "Dark", "dark"],
-  ["light", "Light", "light"],
+const themes = (): readonly [Settings["theme"], string, IconComponent][] => [
+  ["system", t("settings.appearance.theme.system"), MonitorIcon],
+  ["dark", t("settings.appearance.theme.dark"), MoonIcon],
+  ["light", t("settings.appearance.theme.light"), SunIcon],
 ];
-const ACCENTS: readonly (readonly [Settings["accent"], string])[] = [
-  ["bot", "Bot colour"],
-  ["black", "Neutral"],
+const accents = (): readonly (readonly [Settings["accent"], string])[] => [
+  ["bot", t("settings.appearance.accent.bot")],
+  ["black", t("settings.appearance.accent.neutral")],
 ];
 
-const previewWindow = (kind: "dark" | "light") => (
-  <span className="kin-theme-win" data-mode={kind}>
-    <span className="kin-theme-rail" />
-    <span className="kin-theme-card">
-      <i />
-      <i />
-    </span>
-  </span>
-);
-
-/** A little window in the theme's colours: a rail with the bot dot, and a card with two lines. */
-function ThemePreview({ mode }: { mode: "split" | "dark" | "light" }) {
+/**
+ * A small window in the colours the page wears right now ("34 · Settings · Appearance"): your bots' faces down the side, a
+ * message, and a card with the page's two buttons. It reads the same tokens as the app, so a change shows in it at once.
+ * Decoration only: its words are a sample, and the bots are yours.
+ */
+function AppearancePreview() {
+  const bots = useApp((state) => state.bots);
+  const shown = Object.values(bots)
+    .filter((bot) => !bot.hidden)
+    .slice(0, 3);
+  const lead = shown[0];
   return (
-    <span className="kin-theme-tile" aria-hidden="true">
-      {mode === "split" ? (
-        <>
-          {previewWindow("dark")}
-          {previewWindow("light")}
-        </>
-      ) : (
-        previewWindow(mode)
-      )}
-    </span>
+    <div
+      role="img"
+      aria-label={t("settings.appearance.preview")}
+      data-appearance-preview
+      className="kin-look mb-5 flex overflow-hidden rounded-[20px] border border-line bg-surface-raised"
+    >
+      <div className="kin-look-rail flex w-[148px] shrink-0 flex-col gap-3 border-r border-line p-4 max-sm:hidden">
+        {shown.length === 0 && <KinbotMark size={28} />}
+        {shown.map((bot) => (
+          <div key={bot.slug} className="flex items-center gap-2.5 text-[13px] font-medium">
+            <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={22} state="idle" />
+            <span className="truncate">{bot.name}</span>
+          </div>
+        ))}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3.5 p-4">
+        <span className="kin-look-bubble self-end rounded-2xl bg-fill-2 px-4 py-2.5 text-[13px]">
+          {t("settings.appearance.preview.question")}
+        </span>
+        <div className="flex items-start gap-3">
+          {lead && <Avatar shape={lead.shape} color={lead.color} picture={lead.avatarImage} size={28} state="idle" />}
+          <div className="min-w-0 flex-1">
+            <p className="text-[13px]">{t("settings.appearance.preview.answer")}</p>
+            <div className="mt-2 flex h-1.5 max-w-[240px] gap-1 overflow-hidden rounded-full">
+              {(shown.length ? shown : [null, null, null]).map((bot, index) => (
+                <span
+                  key={bot?.slug ?? index}
+                  className="h-full flex-1 rounded-full"
+                  style={{ background: bot ? botTokens(bot.color)["--bot-fill"] : "var(--bot)" }}
+                />
+              ))}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <span className="kin-look-primary inline-flex h-8 items-center rounded-lg bg-bot px-3 text-[12.5px] font-semibold text-on-bot">
+                {t("settings.appearance.preview.primary")}
+              </span>
+              <span className="inline-flex h-8 items-center rounded-lg border border-line-strong px-3 text-[12.5px]">
+                {t("settings.appearance.preview.quiet")}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
   );
 }
 
@@ -90,6 +129,18 @@ function Tiles<T extends string>({
 }
 
 type Editing = { initial: KinbotTheme; saved: KinbotTheme | null };
+
+function AccentSetting({ settings }: { settings: Settings }) {
+  return (
+    <SegmentedSetting
+      id="appearance.accent"
+      label={entryOf("appearance.accent").label}
+      value={settings.accent}
+      options={accents()}
+      save={(accent) => saveSettings({ accent })}
+    />
+  );
+}
 
 export function AppearanceSection({ settings }: { settings: Settings }) {
   const compact = useApp((state) => state.sidebarCompact);
@@ -135,36 +186,37 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
 
   return (
     <>
-      <SettingsCard id="appearance.theme" title="Theme">
-        <div className="p-3.5">
-          <Tiles
-            label="Theme"
-            className="grid grid-cols-3 gap-3 max-sm:gap-2"
-            value={settings.theme}
-            save={(theme) => saveSettings({ theme })}
-          >
-            {(pick, shown) =>
-              THEMES.map(([theme, label, mode]) => (
-                <button
-                  key={theme}
-                  type="button"
-                  role="radio"
-                  aria-checked={shown === theme}
-                  data-picked={shown === theme}
-                  onClick={() => pick(theme)}
-                  className="kin-theme text-left"
-                >
-                  <ThemePreview mode={mode} />
-                  <span className="kin-theme-pick">
-                    <i />
-                    {label}
-                  </span>
-                </button>
-              ))
-            }
-          </Tiles>
-        </div>
-      </SettingsCard>
+      <AppearancePreview />
+      <section data-setting="appearance.theme" aria-label={entryOf("appearance.theme").label} className="mb-7">
+        <Tiles
+          label={entryOf("appearance.theme").label}
+          className="grid grid-cols-3 gap-3 max-sm:grid-cols-1"
+          value={settings.theme}
+          save={(theme) => saveSettings({ theme })}
+        >
+          {(pick, shown) =>
+            themes().map(([theme, label, Icon]) => (
+              <button
+                key={theme}
+                type="button"
+                role="radio"
+                aria-checked={shown === theme}
+                data-picked={shown === theme}
+                onClick={() => pick(theme)}
+                className="kin-mode-card flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-surface-raised px-3.5 text-left"
+              >
+                <IconTile>
+                  <Icon size={18} />
+                </IconTile>
+                <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{label}</span>
+                <span className="kin-mode-radio" aria-hidden="true">
+                  {shown === theme && <CheckIcon size={13} />}
+                </span>
+              </button>
+            ))
+          }
+        </Tiles>
+      </section>
       <ThemeGallery
         settings={settings}
         actions={{
@@ -176,43 +228,40 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         }}
       />
       {narrow ? (
-        <section aria-label="Shape and type" className="mb-7">
-          <details className="kin-disclosure kin-shape-details">
-            <summary>Interface size, corners and font</summary>
-            <div className="settings-card mt-2 overflow-hidden rounded-[16px]">
-              <ShapeRows settings={settings} />
-            </div>
-          </details>
-        </section>
+        <>
+          <section aria-label={t("settings.appearance.details")} className="mb-7">
+            <details className="kin-disclosure kin-shape-details">
+              <summary>{t("settings.appearance.details.phone")}</summary>
+              <div className="settings-card mt-2 overflow-hidden rounded-[16px]">
+                <ShapeRows settings={settings} />
+              </div>
+            </details>
+          </section>
+          <SettingsCard title={t("settings.appearance.buttons")}>
+            <AccentSetting settings={settings} />
+          </SettingsCard>
+        </>
       ) : (
-        <SettingsCard title="Shape and type" hint="Kept on this Kinbot for every device.">
+        <SettingsCard title={t("settings.appearance.details")} hint={t("settings.appearance.details.hint")}>
           <ShapeRows settings={settings} />
+          <AccentSetting settings={settings} />
         </SettingsCard>
       )}
-      <SettingsCard title="Buttons and links">
-        <SegmentedSetting
-          id="appearance.accent"
-          label="Accent"
-          value={settings.accent}
-          options={ACCENTS}
-          save={(accent) => saveSettings({ accent })}
-        />
-      </SettingsCard>
-      <SettingsCard title="This device" hint="Only on this browser.">
+      <SettingsCard title={t("settings.appearance.device")} hint={t("settings.appearance.device.hint")}>
         <SegmentedSetting
           id="appearance.sidebar"
-          label="Sidebar"
+          label={entryOf("appearance.sidebar").label}
           value={compact ? "collapsed" : "expanded"}
           options={[
-            ["collapsed", "Collapsed"],
-            ["expanded", "Expanded"],
+            ["collapsed", t("settings.appearance.sidebar.collapsed")],
+            ["expanded", t("settings.appearance.sidebar.expanded")],
           ]}
           save={async (next) => setSidebarCompact(next === "collapsed")}
         />
         {fullscreenSupported() && (
           <SwitchSetting
             id="appearance.fullscreen"
-            label="Full screen"
+            label={entryOf("appearance.fullscreen").label}
             checked={full}
             save={async (next) => {
               setFullscreen(next);

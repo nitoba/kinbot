@@ -9,7 +9,9 @@ import type { FieldState } from "../../lib/kinbot/fieldSave";
 import { Switch } from "../ui";
 import { Select } from "../SettingsParts";
 import { Highlight } from "./Highlight";
-import { Segmented } from "./SettingsKit";
+import { IconTile, Segmented } from "./SettingsKit";
+import { ROW_ICON } from "./settingIcons";
+import { t } from "../../lib/i18n";
 import { useFieldSave, useFieldStatus, type FieldSave } from "./useFieldSave";
 
 /** What the page is searching for, and the rows of the open section that match it. */
@@ -50,7 +52,7 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
         data-leaving={leaving || undefined}
         className="kin-swap kin-field-status text-[11.5px] whitespace-nowrap text-text-subtle"
       >
-        Saving…
+        {t("field.saving")}
       </span>
     );
   if (state.kind === "saved")
@@ -64,7 +66,7 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
         <span aria-hidden="true" className="kin-count">
           ✓
         </span>{" "}
-        Saved
+        {t("field.saved")}
       </span>
     );
   return (
@@ -74,9 +76,9 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
       data-leaving={leaving || undefined}
       className="kin-swap kin-field-status inline-flex flex-wrap items-center gap-x-2 text-[12px] text-danger-text"
     >
-      Couldn't save · {state.message}{" "}
+      {t("field.failed", { message: state.message })}{" "}
       <button type="button" onClick={() => void retry()} className="font-medium underline underline-offset-2">
-        Try again
+        {t("field.tryAgain")}
       </button>
     </span>
   );
@@ -152,6 +154,7 @@ export function Setting({
 }) {
   const { entry, query, hit } = useRow(id);
   const failed = field?.state.kind === "error";
+  const Icon = ROW_ICON[id];
   return (
     <div
       data-setting={id}
@@ -162,31 +165,38 @@ export function Setting({
         hit && "bg-bot-bg",
       )}
     >
-      <div className="min-w-0 flex-1 basis-[200px]">
-        <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px] font-medium">
-          <Highlight text={entry.label} query={hit ? query : null} />
-          {entry.tag && (
-            <span
-              data-setting-tag
-              className="kin-tag inline-flex shrink-0 items-center rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text"
-            >
-              <Highlight text={entry.tag} query={hit ? query : null} />
-            </span>
+      <div className="flex min-w-0 flex-1 basis-[200px] items-center gap-3.5">
+        {Icon && (
+          <IconTile>
+            <Icon size={18} />
+          </IconTile>
+        )}
+        <div className="min-w-0 flex-1">
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-5 font-medium">
+            <Highlight text={entry.label} query={hit ? query : null} />
+            {entry.tag && (
+              <span
+                data-setting-tag
+                className="kin-tag inline-flex shrink-0 items-center rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text"
+              >
+                <Highlight text={entry.tag} query={hit ? query : null} />
+              </span>
+            )}
+          </div>
+          {entry.caution && (
+            <div className="mt-0.5 text-[12.5px] leading-[18px] text-warn-text">
+              <Highlight text={entry.caution} query={hit ? query : null} />
+            </div>
+          )}
+          <div className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
+            <Highlight text={entry.helper} query={hit ? query : null} />
+          </div>
+          {failed && field && (
+            <div className="mt-1.5">
+              <FieldStatus field={field} />
+            </div>
           )}
         </div>
-        {entry.caution && (
-          <div className="mt-0.5 text-[12.5px] leading-[18px] text-warn-text">
-            <Highlight text={entry.caution} query={hit ? query : null} />
-          </div>
-        )}
-        <div className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
-          <Highlight text={entry.helper} query={hit ? query : null} />
-        </div>
-        {failed && field && (
-          <div className="mt-1.5">
-            <FieldStatus field={field} />
-          </div>
-        )}
       </div>
       {children !== undefined && (
         <div className={clsx("flex min-w-0 max-w-full items-center gap-3", stack ? "w-full" : "shrink-0")}>
@@ -470,7 +480,7 @@ export function TextSetting({
         )}
         {invalid && (
           <span role="alert" className="text-[12px] text-danger-text">
-            {invalid} Not saved.
+            {t("field.invalid", { problem: invalid })}
           </span>
         )}
         {extra}

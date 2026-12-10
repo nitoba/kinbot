@@ -13,7 +13,7 @@ import {
   UploadIcon,
 } from "../../icons";
 import { useEffect, useRef, useState } from "react";
-import { PRESET_IDS, PRESET_LABELS, presetFace, type PresetId } from "../../../../shared/theme-presets.mts";
+import { PRESET_IDS, presetFace, type PresetId } from "../../../../shared/theme-presets.mts";
 import { resolveFace, type KinbotTheme } from "../../../../shared/theme.mts";
 import { duplicate } from "../../lib/kinbot/themeEditor";
 import { presetAsTheme, presetCopy } from "../../lib/kinbot/themeFiles";
@@ -21,15 +21,21 @@ import { lookOf } from "../../lib/kinbot/themeLook";
 import { removeTheme, restoreTheme, useThemes, type StoredTheme } from "../../lib/kinbot/themeStore";
 import type { Settings } from "../../lib/types";
 import { saveSettings, toast } from "../../store";
+import { t } from "../../lib/i18n";
 import { MoreMenu } from "./SettingsKit";
 import { ThemeThumb } from "./ThemeParts";
 
-const PRESET_NOTE: Partial<Record<PresetId, string>> = {
-  kinbot: "Preset · default",
-  amoled: "Preset · dark only",
-  graphite: "Preset · dark only",
-  midnight: "Preset · light pairs",
-};
+const presetNote = (id: PresetId): string =>
+  id === "kinbot"
+    ? t("theme.note.default")
+    : id === "amoled" || id === "graphite"
+      ? t("theme.note.darkOnly")
+      : id === "midnight"
+        ? t("theme.note.lightPairs")
+        : t("theme.note.preset");
+
+/** A preset's name in the current language (the name kept in a theme file stays what PRESET_LABELS says). */
+const presetName = (id: PresetId): string => t(`theme.preset.${id}`);
 
 export type GalleryActions = {
   onNew: () => void;
@@ -42,11 +48,11 @@ export type GalleryActions = {
 
 function ago(at: number): string {
   const minutes = Math.max(0, Math.round((Date.now() - at) / 60_000));
-  if (minutes < 1) return "just now";
-  if (minutes < 60) return `${minutes} min ago`;
+  if (minutes < 1) return t("theme.ago.now");
+  if (minutes < 60) return t("theme.ago.minutes", { count: minutes });
   const hours = Math.round(minutes / 60);
-  if (hours < 24) return `${hours} h ago`;
-  return `${Math.round(hours / 24)} d ago`;
+  if (hours < 24) return t("theme.ago.hours", { count: hours });
+  return t("theme.ago.days", { count: Math.round(hours / 24) });
 }
 
 function useIsDark(settings: Settings): boolean {
@@ -108,7 +114,7 @@ function Card({
 
 /** Wears a preset or one of your own themes: both are kept on the gateway, so every device wears it. */
 const wear = (palette: PresetId, themeId: string) =>
-  saveSettings({ palette, themeId }).catch(() => toast("Couldn't change the theme. Try again."));
+  saveSettings({ palette, themeId }).catch(() => toast(t("theme.wearFailed")));
 
 export function ThemeGallery({ settings, actions }: { settings: Settings; actions: GalleryActions }) {
   const items = useThemes((s) => s.items);
@@ -123,31 +129,31 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
 
   const presetMenu = (id: PresetId) => (
     <MoreMenu
-      label={`${PRESET_LABELS[id]} actions`}
+      label={t("theme.menu.actions", { name: presetName(id) })}
       items={[
         {
-          label: "Edit a copy",
+          label: t("theme.menu.editCopy"),
           icon: <PencilIcon size={14} />,
-          onSelect: () => actions.onEdit(duplicate(presetCopy(id, PRESET_LABELS[id]), taken), true),
+          onSelect: () => actions.onEdit(duplicate(presetCopy(id), taken), true),
         },
-        { label: "Export", icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(presetAsTheme(id)) },
+        { label: t("theme.menu.export"), icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(presetAsTheme(id)) },
       ]}
     />
   );
 
   const ownMenu = (entry: StoredTheme) => (
     <MoreMenu
-      label={`${entry.theme.name} actions`}
+      label={t("theme.menu.actions", { name: entry.theme.name })}
       items={[
-        { label: "Edit", icon: <PencilIcon size={14} />, onSelect: () => actions.onEdit(entry.theme, false) },
+        { label: t("theme.menu.edit"), icon: <PencilIcon size={14} />, onSelect: () => actions.onEdit(entry.theme, false) },
         {
-          label: "Duplicate",
+          label: t("theme.menu.duplicate"),
           icon: <CopyIcon size={14} />,
           onSelect: () => actions.onEdit(duplicate(entry.theme, taken), true),
         },
-        { label: "Export", icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(entry.theme) },
+        { label: t("theme.menu.export"), icon: <DownloadIcon size={14} />, onSelect: () => actions.onExport(entry.theme) },
         {
-          label: "Remove",
+          label: t("theme.menu.remove"),
           icon: <TrashIcon size={14} />,
           danger: true,
           separated: true,
@@ -161,7 +167,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
     try {
       await removeTheme(entry.theme.id);
     } catch {
-      toast("Couldn't remove the theme. Try again.");
+      toast(t("theme.removeFailed"));
       return;
     }
     setRemoved(entry);
@@ -170,11 +176,14 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
   }
 
   return (
-    <section aria-label="Themes" data-setting="appearance.themes" className="mb-7">
+    <section aria-label={t("theme.colours")} data-setting="appearance.themes" className="mb-7">
       <div className="mb-2 flex flex-wrap items-center gap-2 pl-1">
-        <h3 className="min-w-0 flex-1 text-[14px] leading-5 font-medium">Themes</h3>
-        <button type="button" className="kin-gbtn" onClick={actions.onImport} aria-label="Import a theme">
-          <UploadIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">Import</span>
+        <div className="min-w-0 flex-1">
+          <h3 className="text-[15.5px] leading-6 font-semibold">{t("theme.colours")}</h3>
+          <p className="text-[12.5px] text-text-subtle max-md:hidden">{t("theme.colours.hint")}</p>
+        </div>
+        <button type="button" className="kin-gbtn" onClick={actions.onImport} aria-label={t("theme.import.aria")}>
+          <UploadIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.import")}</span>
         </button>
         <button
           type="button"
@@ -187,24 +196,21 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
             )
           }
         >
-          <DownloadIcon size={14} aria-hidden="true" /> Export
+          <DownloadIcon size={14} aria-hidden="true" /> {t("theme.menu.export")}
         </button>
-        <button type="button" className="kin-gbtn" data-primary onClick={actions.onNew} aria-label="New theme">
-          <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">New theme</span>
+        <button type="button" className="kin-gbtn" data-primary onClick={actions.onNew} aria-label={t("theme.new")}>
+          <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.new")}</span>
         </button>
       </div>
-      <p className="mb-2 pl-1 text-[12.5px] text-text-subtle max-md:hidden">
-        Pick a preset, make your own, or bring one in from T3 Code. Bots keep their own colour.
-      </p>
       <div className="settings-card rounded-[16px] p-3.5">
-        <div role="radiogroup" aria-label="Themes">
-          <h4 className="kin-gallery-head">Presets</h4>
+        <div role="radiogroup" aria-label={t("theme.themes")}>
+          <h4 className="kin-gallery-head">{t("theme.presets")}</h4>
           <div className="kin-gallery-grid">
             {PRESET_IDS.map((id) => (
               <Card
                 key={id}
-                label={PRESET_LABELS[id]}
-                note={PRESET_NOTE[id] ?? "Preset"}
+                label={presetName(id)}
+                note={presetNote(id)}
                 thumb={<ThemeThumb roles={presetFace(id, mode).roles} />}
                 selected={!active && settings.palette === id}
                 onPick={() => void wear(id, "")}
@@ -212,14 +218,22 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
               />
             ))}
           </div>
-          <h4 className="kin-gallery-head">Yours</h4>
+          <h4 className="kin-gallery-head">{t("theme.yours")}</h4>
           <div className="kin-gallery-grid kin-gallery-yours">
             {!loaded && <span className="kin-thumb-skel shimmer shimmer-bg" aria-hidden="true" />}
             {items.map((entry) => (
               <Card
                 key={entry.theme.id}
                 label={entry.theme.name}
-                note={`Yours${entry.theme.faces.light && entry.theme.faces.dark ? " · dark and light" : entry.theme.faces.light ? " · light" : " · dark"} · edited ${ago(entry.updatedAt)}`}
+                note={t("theme.note.yours", {
+                  kind:
+                    entry.theme.faces.light && entry.theme.faces.dark
+                      ? t("theme.kind.both")
+                      : entry.theme.faces.light
+                        ? t("theme.kind.light")
+                        : t("theme.kind.dark"),
+                  when: ago(entry.updatedAt),
+                })}
                 thumb={<ThemeThumb roles={resolveFace(entry.theme, mode)} />}
                 selected={active === entry.theme.id}
                 arrived={actions.arrived === entry.theme.id}
@@ -229,28 +243,27 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
             ))}
             <button type="button" className="kin-gnew" onClick={actions.onNew}>
               <PlusIcon size={18} aria-hidden="true" />
-              New theme
+              {t("theme.new")}
             </button>
           </div>
         </div>
         {removed && (
           <div role="status" className="kin-swap kin-undo">
-            <span className="min-w-0 flex-1 truncate">Removed “{removed.theme.name}”.</span>
+            <span className="min-w-0 flex-1 truncate">{t("theme.removed", { name: removed.theme.name })}</span>
             <button
               type="button"
               onClick={() => {
                 const back = removed;
                 setRemoved(null);
-                void restoreTheme(back).catch(() => toast("Couldn't bring it back."));
+                void restoreTheme(back).catch(() => toast(t("theme.restoreFailed")));
               }}
             >
-              Undo
+              {t("theme.undo")}
             </button>
           </div>
         )}
         <p className="kin-gallery-sync">
-          <RefreshCwIcon size={12} aria-hidden="true" /> Your themes are kept on this Kinbot and show up on every
-          device.
+          <RefreshCwIcon size={12} aria-hidden="true" /> {t("theme.synced")}
         </p>
       </div>
     </section>

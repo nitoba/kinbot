@@ -214,6 +214,7 @@ export function createMasker({ key = randomBytes(32) }: { key?: Buffer } = {}) {
     // A whole secret the cut falls inside: the cut moves to its start (and again, should that land inside another).
     const from = Math.max(0, start - MATCH_WINDOW);
     const window = text.slice(from);
+    if (!text.includes("-----BEGIN") && !hasSecret(window)) return start; // none to fall inside, the common case
     const ranges = [secretShapePattern(), ...(knownText ? [new RegExp(knownText.source, "gu")] : [])].flatMap(
       (pattern) =>
         [...window.matchAll(pattern)].map(

@@ -11,6 +11,7 @@ import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import { FaceBadge, type FaceSurface } from "./kinbot/FaceBadge"; // Status badge
 import { badgeDiameter, badgeForState, GLOW_MIN_SIZE, type FaceBadgeKind } from "../lib/kinbot/faceBadge";
 import { engineState, useFaceReady, useShake } from "../lib/kinbot/faceMotion"; // State motion
+import { withTicket } from "../lib/pageKey";
 
 export { SHAPE_NAMES, COLORS, COLOR_NAMES, botColor } from "../lib/character";
 export type { AppAvatarState, AvatarState } from "../lib/character";
@@ -107,7 +108,7 @@ export function Avatar({
     >
       {/* Halo and shading */}
       {picture ? (
-        <img src={picture} width={size} height={size} alt="" className="size-full rounded-full object-cover" />
+        <img src={withTicket(picture)} width={size} height={size} alt="" className="size-full rounded-full object-cover" />
       ) : object ? (
         <ObjectAvatar
           key={object.id}

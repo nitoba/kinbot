@@ -102,8 +102,10 @@ async function machine(t: TestContext, { env: extra = {} }: { env?: Record<strin
 }
 
 /** Opens a socket as a page of the app does; resolves once T3's end would answer, or with the refusal's status. */
-async function socket(base: string, cookie: string) {
-  const ws = new WebSocket(`${base.replace("http", "ws")}/t3/ws`, { headers: { cookie, origin: base } });
+async function socket(base: string, cookie: string, key: string | null = null) {
+  const ws = new WebSocket(`${base.replace("http", "ws")}/t3/ws`, key ? ["kinbot", `kinbot-key.${key}`] : [], {
+    headers: { cookie, origin: base },
+  });
   const result = await new Promise<"open" | number>((resolve) => {
     ws.once("open", () => resolve("open"));
     ws.once("unexpected-response", (_req, res) => resolve(res.statusCode ?? 0));
@@ -113,11 +115,11 @@ async function socket(base: string, cookie: string) {
 }
 
 /** The raw status of a WebSocket handshake, on any runtime's client. */
-async function handshake(base: string, cookie: string): Promise<string> {
+async function handshake(base: string, cookie: string, key: string | null = null): Promise<string> {
   const { port, host } = new URL(base);
   const raw = net.connect(Number(port), "127.0.0.1");
   raw.write(
-    `GET /t3/ws HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${base}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16, 1).toString("base64")}\r\n${cookie ? `Cookie: ${cookie}\r\n` : ""}\r\n`,
+    `GET /t3/ws HTTP/1.1\r\nHost: ${host}\r\nOrigin: ${base}\r\nConnection: Upgrade\r\nUpgrade: websocket\r\nSec-WebSocket-Version: 13\r\nSec-WebSocket-Key: ${Buffer.alloc(16, 1).toString("base64")}\r\n${cookie ? `Cookie: ${cookie}\r\n` : ""}${key ? `Sec-WebSocket-Protocol: kinbot, kinbot-key.${key}\r\n` : ""}\r\n`,
   );
   const [data] = await once(raw, "data");
   raw.destroy();
@@ -421,7 +423,8 @@ test(
     // And the signed-in page its T3, its stream and its socket.
     assert.equal((await page.get("/t3/.well-known/t3/environment")).status, 200);
     assert.equal(await handshake(gateway.base, ""), "401");
-    assert.equal(await handshake(gateway.base, page.cookie()), "101");
+    assert.equal(await handshake(gateway.base, page.cookie()), "401", "the cookie alone isn't enough (#245)");
+    assert.equal(await handshake(gateway.base, page.cookie(), page.key()), "101");
     // Another site's page still can't use the session.
     assert.equal((await page.post("/api/account/sign-out", {}, { origin: "https://evil.example" })).status, 403);
     assert.equal((await page.get("/api/bots")).status, 200);
@@ -456,10 +459,12 @@ test(
     await page.post("/api/account", ANA);
     const phone = gateway.page();
     await phone.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-    const mine = await socket(gateway.base, page.cookie());
-    const theirs = await socket(gateway.base, phone.cookie());
+    const mine = await socket(gateway.base, page.cookie(), page.key());
+    const theirs = await socket(gateway.base, phone.cookie(), phone.key());
     assert.deepEqual([mine.result, theirs.result], ["open", "open"]);
-    const events = await fetch(`${gateway.base}/api/events`, { headers: { cookie: phone.cookie() } });
+    const events = await fetch(`${gateway.base}/api/events`, {
+      headers: { cookie: phone.cookie(), "x-kinbot-key": phone.key()! },
+    });
     const reader = events.body!.getReader();
     await reader.read();
     const streamOver = (async () => {
@@ -481,6 +486,7 @@ test(
     gateway = await pc.start();
     const back = gateway.page();
     for (const [name, value] of page.jar) back.jar.set(name, value);
+    back.setKey(page.key());
     assert.equal((await back.get("/api/bots")).status, 200);
   },
 );

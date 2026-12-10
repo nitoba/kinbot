@@ -31,6 +31,7 @@ import { DismissFailure, RetryRoutine } from "./RetryRoutine";
 import { ShimmerText, Skeleton } from "./Shimmer";
 import { StuckChip } from "./StuckNotice";
 import type { useOrderGuard } from "./useClickGuard";
+import { withTicket } from "../../lib/pageKey";
 
 function href(item: BoardItem, handoff = false) {
   const target = threadTarget(item.id);
@@ -41,7 +42,7 @@ function href(item: BoardItem, handoff = false) {
   }
   const query = `environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}`;
   // i18n-ok: an address, not words
-  return `/api/thread-link?${query}${handoff ? "&handoff=t3" : ""}`;
+  return withTicket(`/api/thread-link?${query}${handoff ? "&handoff=t3" : ""}`);
 }
 
 /** How a card opens: a plain click goes to its thread in the app; a modified click or one for another machine opens as a link. */

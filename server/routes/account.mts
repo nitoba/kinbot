@@ -32,6 +32,7 @@ import { describeAgent, type Device, type LiveSession } from "../account-store.m
 import type { SignInResult } from "../account-auth.mts";
 import { createAttempts } from "../attempts.mts";
 import { loopbackPeer } from "../local-names.mts";
+import { PAGE_KEY_HEADER } from "../page-key.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 
 // What better-auth accepts as an e-mail when signing in (zod's own pattern): anything else could never get back in.
@@ -204,6 +205,8 @@ export function createAccountRoutes({
       { signedIn: true, needs: null },
       {
         ...NO_STORE,
+        // (#245) The page keeps it, and sends it with the cookie: a cookie copied by a page on another port isn't enough.
+        [PAGE_KEY_HEADER]: account.issueKey(bound.sessionId),
         "set-cookie": [
           cookies.session(req, reply.token!, remember),
           ...(remember ? cookies.stay(req) : []),

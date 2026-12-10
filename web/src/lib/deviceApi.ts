@@ -1,4 +1,5 @@
 import { environmentPrefix, threadClient, threadTarget, type T3Client } from "./t3";
+import { withTicket } from "./pageKey";
 
 export type DeviceSession = { threadId: string; hostId: string; deviceId: string; platform: "ios" | "android" };
 export type DeviceState = {
@@ -111,5 +112,7 @@ export function deviceFrameUrl(threadKey: string, session: DeviceSession, state:
   const host = state.hosts.find((host) => host.id === session.hostId);
   if (!host) throw new Error("The device host is unavailable");
   const vendor = session.platform === "ios" || host.kind === "simlock" ? "serve-sim" : "serve-emu";
-  return `${environmentPrefix(target.environmentId)}/api/device-hub/vendor/${vendor}/helper/${encodeURIComponent(session.deviceId)}/stream.mjpeg?${new URLSearchParams({ hostId: session.hostId })}`;
+  return withTicket(
+    `${environmentPrefix(target.environmentId)}/api/device-hub/vendor/${vendor}/helper/${encodeURIComponent(session.deviceId)}/stream.mjpeg?${new URLSearchParams({ hostId: session.hostId })}`,
+  );
 }

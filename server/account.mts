@@ -8,6 +8,7 @@ import type { Person } from "../shared/account.mts";
 import { createAccountAuth, type AccountAuth } from "./account-auth.mts";
 import { appKeysDir, assertAppKeys } from "./app-keys.mts";
 import { isolationEnabled } from "./isolation-control.mts";
+import { hashPageKey, mintTicket, newPageKey, presentedKey, showsSecondSecret } from "./page-key.mts";
 import {
   ACCOUNT_DB,
   openAccountStore,
@@ -132,7 +133,23 @@ export function createAccount({
 
   // ---------- who ----------
 
-  const live = (req: IncomingMessage): LiveSession | null => store.session(jar(req)[SESSION]);
+  /** (#245) Signs the read tickets of this account's sessions; the session's own secret, kept with them. */
+  const ticketSecret = () => store.meta(SECRET_KEY) ?? "";
+  const keyOf = (session: LiveSession, key: string | null) =>
+    key !== null && store.pageKeyLive(session.sessionId, hashPageKey(key));
+  /** The session this request is in: its cookie, and the second secret that only its pages have (#245). */
+  function live(req: IncomingMessage): LiveSession | null {
+    const session = store.session(jar(req)[SESSION]);
+    if (!session) return null;
+    const secret = ticketSecret();
+    const shown = showsSecondSecret(req, {
+      keyMatches: (key) => keyOf(session, key),
+      ticketSecret: secret,
+      binding: session.sessionId,
+      now: now(),
+    });
+    return shown ? session : null;
+  }
   const device = (req: IncomingMessage): Device | null => store.deviceByToken(jar(req)[DEVICE]);
   /** The person a session belongs to, with an account. Being used is what keeps a session going. */
   function who(req: IncomingMessage): Person | null {
@@ -196,6 +213,18 @@ export function createAccount({
     codePending: (req: IncomingMessage) =>
       store.codePending((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),
     /** Isolation goes on: a bot could have read the tokens until now, so this device gets new ones and the others end. */
+    /** (#245) A key for the page that just signed in to this session; it answers in the `x-kinbot-key` header. */
+    issueKey(sessionId: string): string {
+      const key = newPageKey();
+      store.addPageKey(sessionId, hashPageKey(key));
+      return key;
+    },
+    /** A read ticket for this request's session, only when it showed the key itself (a ticket never makes another). */
+    ticket(req: IncomingMessage): string | null {
+      const session = store.session(jar(req)[SESSION]);
+      const secret = ticketSecret();
+      return session && secret && keyOf(session, presentedKey(req)) ? mintTicket(secret, session.sessionId, now()) : null;
+    },
     renew(req: IncomingMessage): string[] {
       const session = live(req);
       if (!session) return [];

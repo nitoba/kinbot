@@ -26,6 +26,7 @@ import {
 import { Modal, Pill } from "./ui";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
 import { NumberField } from "./kinbot/NumberField"; // The app's number field, not the browser's
+import { withTicket } from "../lib/pageKey";
 
 const palette: Record<ProfileColor, string> = {
   slate: "#64748b",
@@ -71,7 +72,7 @@ type Props = {
 export function profileDestination(profile: UserProfile, current: string) {
   // Opened by the default profile, which hands a new one's setup link over on the way (issue #240).
   if (current === "personal" && profile.id !== "personal")
-    return `/api/profiles/${encodeURIComponent(profile.id)}/open`;
+    return withTicket(`/api/profiles/${encodeURIComponent(profile.id)}/open`);
   const url = new URL(profile.url);
   if (profile.id === "personal") url.searchParams.set("profiles", "switch");
   return url.href;

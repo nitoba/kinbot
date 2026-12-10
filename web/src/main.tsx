@@ -16,7 +16,9 @@ import { ensurePushSubscription, startPushPresence } from "./lib/push";
 import { useApp, watchedView } from "./store";
 import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `/#setup=…` and `/#password=…` leave the address bar at once
 import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
+import { installPageKey } from "./lib/pageKey"; // (#245) The cookie and this page's own key, together
 
+installPageKey(); // before anything asks the gateway
 captureLink();
 watchLinks(); // a link opened in a tab that is already running changes only the hash
 watchSession();

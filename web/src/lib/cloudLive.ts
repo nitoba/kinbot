@@ -1,4 +1,5 @@
 // Live dictation: the microphone streams to the gateway, which relays it to OpenAI with the saved
+import { socketProtocols } from "./pageKey";
 // key, and the text comes back while you speak. Protocol: we send 24 kHz mono PCM16 frames and
 // {"type":"stop"}; the gateway sends {"type":"committed", item, previous},
 // {"type":"delta"|"done", item, text}, {"type":"limit"} and
@@ -92,6 +93,7 @@ export async function startLiveDictation({
   const processor = context.createScriptProcessor(4096, 1, 1);
   const socket = new WebSocket(
     `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}`,
+    socketProtocols(),
   );
   socket.binaryType = "arraybuffer";
   const transcript = liveTranscript();

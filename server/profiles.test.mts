@@ -39,8 +39,12 @@ async function stop(child: ChildProcess | undefined) {
   await closed;
 }
 
+/** (#245) The key each session's page keeps, sent with its cookie as the page does. */
+const pageKeys = new Map<string, string>();
 function http(url: string, method = "GET", body?: object, headers: Record<string, string> = {}) {
   const target = new URL(url);
+  const key = headers.cookie && pageKeys.get(headers.cookie);
+  if (key) headers = { ...headers, "x-kinbot-key": key };
   return new Promise<{ status: number; body: any; cookie?: string }>((resolve, reject) => {
     // A connection of its own each time: a kept-alive one may belong to a gateway that has since been replaced.
     const req = request(
@@ -60,11 +64,10 @@ function http(url: string, method = "GET", body?: object, headers: Record<string
         });
         res.on("end", () => {
           try {
-            resolve({
-              status: res.statusCode!,
-              body: JSON.parse(data),
-              cookie: res.headers["set-cookie"]?.[0]?.split(";")[0],
-            });
+            const cookie = res.headers["set-cookie"]?.[0]?.split(";")[0];
+            const given = res.headers["x-kinbot-key"];
+            if (cookie && typeof given === "string") pageKeys.set(cookie, given);
+            resolve({ status: res.statusCode!, body: JSON.parse(data), cookie });
           } catch (error) {
             reject(error);
           }

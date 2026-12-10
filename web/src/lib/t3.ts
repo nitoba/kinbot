@@ -1,4 +1,5 @@
 // Browser client for T3 Code's WebSocket RPC (Effect RPC, JSON, protocol 2),
+import { socketProtocols } from "./pageKey";
 // reached through the gateway at /t3/ws. See docs/t3-api.md.
 
 type Pending = {
@@ -69,7 +70,10 @@ export class T3Client {
     if (this.ws && this.ws.readyState <= WebSocket.OPEN) return;
     this.setState("connecting");
     const proto = location.protocol === "https:" ? "wss" : "ws";
-    const ws = new WebSocket(`${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`);
+    const ws = new WebSocket(
+      `${proto}://${location.host}${environmentPrefix(this.environmentId)}/ws`,
+      socketProtocols(),
+    );
     this.ws = ws;
     ws.onopen = () => {
       this.reconnectDelay = 500;

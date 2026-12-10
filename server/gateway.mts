@@ -175,6 +175,14 @@ import {
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
+  mintTicket,
+  PAGE_KEY_HEADER,
+  PAGE_TICKET_HEADER,
+  presentedKey,
+  showsSecondSecret,
+  TICKET_PARAM,
+} from "./page-key.mts";
+import {
   createAccessStore,
   createRemoteAccess,
   createTailscale,
@@ -1124,6 +1132,26 @@ function makeSession() {
   const v = `v1.${exp}`;
   return `${v}.${sign(v)}`;
 }
+/** (#245) The key a page keeps for a session from before accounts: derived from it, so nothing is stored. */
+const pageKeyOf = (raw: string) => sign(`page-key.${raw}`);
+/** A session from before accounts, with its page's key (or a read ticket): the cookie alone, copied by another port, isn't one. */
+function keyedSession(req: IncomingMessage, raw: string | undefined) {
+  return (
+    validSession(raw) &&
+    showsSecondSecret(req, {
+      keyMatches: (key) => safeEqual(key, pageKeyOf(raw!)),
+      ticketSecret: sessionSecret,
+      binding: raw!,
+    })
+  );
+}
+/** A read ticket for this request's session, only when it showed the key (a ticket never makes another). */
+async function pageTicket(req: IncomingMessage): Promise<string | null> {
+  if (account?.status() === "ready") return account.ticket(req);
+  const raw = cookies(req)[COOKIE];
+  if (!validSession(raw) || !safeEqual(presentedKey(req), pageKeyOf(raw!))) return null;
+  return mintTicket(sessionSecret, raw!);
+}
 /** The password the app asked for before there was an account: whether this browser's session cookie is one of its. */
 function validSession(raw: string | undefined) {
   if (!raw) return false;
@@ -1148,7 +1176,7 @@ function isHttps(req: IncomingMessage) {
 
 /** A browser that signed in, with the account or with the password from before it. */
 const hasSession = (req: IncomingMessage) =>
-  account?.status() === "none" ? validSession(cookies(req)[COOKIE]) : Boolean(account?.who(req));
+  account?.status() === "none" ? keyedSession(req, cookies(req)[COOKIE]) : Boolean(account?.who(req));
 
 // Requests that came through Cloudflare Access with a valid token for an allowed email skip the password.
 const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "")
@@ -1481,7 +1509,7 @@ async function signedInBefore(req: IncomingMessage) {
       return Boolean(accessToken && verifyAccess && (await verifyAccess(accessToken)));
     },
     passwordSet: passwordRequired,
-    session: () => validSession(jar[COOKIE]),
+    session: () => keyedSession(req, jar[COOKIE]),
   });
 }
 /** Whoever is in on an install with no account: the owner, whose name nobody asked yet. */
@@ -3887,7 +3915,7 @@ const isolationRoutes = createIsolationRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   passwordSet: passwordRequired,
-  freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
+  freshSession: async (req) => freshSessionHeaders(req),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
 // this process takes the new keys, and every bot's tool settings are written again with its new one.
@@ -4274,6 +4302,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
+  pageKey: pageKeyOf,
   sign: signDevice, // Device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
@@ -4308,13 +4337,20 @@ const accountRoutes =
     send,
     isHttps,
   });
-/** This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
-function freshSessionCookies(req: IncomingMessage) {
-  if (account?.status() === "ready") return account.renew(req);
-  return [
-    `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
-    authRoutes.deviceCookie(req),
-  ];
+/**
+ * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. A session
+ * from before accounts gets its page's new key too (#245); an account's keeps its own, which stay with the session.
+ */
+function freshSessionHeaders(req: IncomingMessage): Record<string, string | string[]> {
+  if (account?.status() === "ready") return { "set-cookie": account.renew(req) };
+  const value = makeSession();
+  return {
+    "set-cookie": [
+      `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
+      authRoutes.deviceCookie(req),
+    ],
+    [PAGE_KEY_HEADER]: pageKeyOf(value),
+  };
 }
 // a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
@@ -4566,6 +4602,8 @@ const webhookRoutes = () =>
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
+  // (#245) A read ticket rides in this app's own addresses: no page here tells another origin where it came from.
+  res.setHeader("referrer-policy", "same-origin");
   try {
     if (
       secondaryProfile &&
@@ -4623,6 +4661,11 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    // (#245) The page's read ticket, for what the browser loads by itself, renewed each time it asks who it is.
+    if (p === "/api/session" || (p === "/api/account" && req.method === "GET")) {
+      const ticket = await pageTicket(req).catch(() => null);
+      if (ticket) res.setHeader(PAGE_TICKET_HEADER, ticket);
+    }
     if (p === "/api/account" || p.startsWith("/api/account/")) {
       if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
       if (await accountRoutes.handle(req, res, url)) return;
@@ -4652,6 +4695,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
+      url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
     }
     // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
@@ -4939,7 +4983,7 @@ const server = http.createServer(async (req, res) => {
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSecrets();
       dropUpgraded();
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // With a device cookie
+      return send(res, 200, await accessStatus(), password ? freshSessionHeaders(req) : {}); // With a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);

@@ -77,6 +77,7 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { withTicket } from "./lib/pageKey";
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -156,7 +157,7 @@ export default function App() {
   const auth = useApp((s) => s.auth);
   const announcement = useApp((s) => s.announcement);
   const picture = useApp((s) => (s.selected ? s.bots[s.selected]?.avatarImage : null));
-  useFavicon(picture); // The tab's icon follows the logo's state (a bot's own picture still wins)
+  useFavicon(withTicket(picture)); // The tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
   useShortcuts();
   const browserWindow = useMemo(() => parseWindowHash(location.hash), []);

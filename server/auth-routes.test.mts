@@ -12,6 +12,7 @@ function setup({ isolated = false, slowBody = false } = {}) {
     isolated: () => isolated,
     cookieName: "bot_session",
     makeSession: () => "session",
+    pageKey: (session) => `key-of-${session}`,
     sign,
     passwordRequired: async () => true,
     passwordMatches: async (password) => password === PASSWORD,
@@ -37,7 +38,11 @@ function setup({ isolated = false, slowBody = false } = {}) {
     } as unknown as IncomingMessage;
     const res = {} as ServerResponse & { status: number; headers: Record<string, string | string[]> };
     assert.equal(await routes.handle(req, res, new URL("http://gateway/api/login")), true);
-    return { status: res.status, cookies: [res.headers["set-cookie"] ?? []].flat() };
+    return {
+      status: res.status,
+      cookies: [res.headers["set-cookie"] ?? []].flat(),
+      pageKey: res.headers["x-kinbot-key"],
+    };
   }
   /** The device cookie another route (the password change, turning isolation on) hands out with its new session. */
   const issuedDevice = (peer = "127.0.0.1") =>
@@ -191,4 +196,13 @@ test("while bots are isolated, a phone through tailscale serve keeps its device 
   await statuses(5, () => login("127.0.0.1", "wrong"));
   assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "100.64.0.5" })).status, 429);
   assert.equal((await login("127.0.0.1", PASSWORD, { "x-forwarded-for": "100.64.0.5", cookie: phone })).status, 200);
+});
+
+test("(#245) a right password answers the page's key for its session in a header, never in a cookie", async () => {
+  const { login } = setup();
+  const answer = await login("203.0.113.9", PASSWORD);
+  assert.equal(answer.status, 200);
+  assert.equal(answer.pageKey, "key-of-session");
+  assert.ok(answer.cookies.every((cookie) => !cookie.includes("key-of-session")));
+  assert.equal((await login("203.0.113.9", "wrong")).pageKey, undefined);
 });

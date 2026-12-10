@@ -49,6 +49,15 @@ const V1 = `
   -- The one-use links of \`kinbot setup-link\` and \`kinbot password\`, one of each at a time.
   create table kinbot_link (kind text primary key, token_hash text not null, reset_two_steps integer not null, expires_at integer not null);
 `;
+// (#245) The second secret of a session: the hash of a key one page keeps (server/page-key.mts), one per address the
+// device signed in at. Made whenever it is missing, with no version step: a Kinbot from before it opens the file as
+// before and ignores the table, so going back to it locks nobody out (its sessions then need the cookie alone).
+const PAGE_KEYS = `
+  create table if not exists kinbot_page_key (key_hash text primary key, session_id text not null, created_at integer not null);
+  create index if not exists kinbot_page_key_session on kinbot_page_key (session_id);
+`;
+/** The keys one session keeps, newest first: more than that is a device that signs in again and again. */
+const PAGE_KEYS_PER_SESSION = 8;
 
 export type LinkKind = "setup" | "password";
 export type Owner = {
@@ -104,6 +113,7 @@ export function openAccountStore(
     db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
     if (version() > ACCOUNT_SCHEMA) throw new AccountsTooNew();
     if (version() < ACCOUNT_SCHEMA) migrate();
+    db.exec(PAGE_KEYS);
   } catch (error) {
     db.close();
     throw error;
@@ -316,15 +326,18 @@ export function openAccountStore(
     userAgent: string | null;
     address: string | null;
     trustId?: string | null;
-  }): { deviceId: string; deviceToken: string | null } | null {
+  }): { deviceId: string; deviceToken: string | null; sessionId: string } | null {
     return change(() => {
       const made = get<{ id: string; userId: string }>(`SELECT id, userId FROM "session" WHERE token = ?`, input.token);
       if (!made) return null;
       run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(input.remember), made.id);
       // Read again in here: the device may have been ended while the password was checked.
       const known = input.known && get<Row>("SELECT * FROM kinbot_device WHERE id = ?", input.known.id);
-      if (known?.session_id && known.session_id !== made.id)
+      if (known?.session_id && known.session_id !== made.id) {
         run(`DELETE FROM "session" WHERE id = ?`, String(known.session_id));
+        // The same browser signed in again (at another of its addresses, or after a key was lost): its other pages keep theirs.
+        run("UPDATE kinbot_page_key SET session_id = ? WHERE session_id = ?", made.id, String(known.session_id));
+      }
       const values = [made.id, input.remember ? 1 : 0, input.userAgent, input.address, now()];
       if (known) {
         run(
@@ -333,7 +346,7 @@ export function openAccountStore(
           input.trustId ?? null,
           String(known.id),
         );
-        return { deviceId: String(known.id), deviceToken: null };
+        return { deviceId: String(known.id), deviceToken: null, sessionId: made.id };
       }
       const token = newToken();
       const id = randomUUID();
@@ -346,7 +359,7 @@ export function openAccountStore(
         made.userId,
         now(),
       );
-      return { deviceId: id, deviceToken: token };
+      return { deviceId: id, deviceToken: token, sessionId: made.id };
     });
   }
 
@@ -358,6 +371,7 @@ export function openAccountStore(
       // Ended meanwhile: the new session has no device, so it opens nothing.
       if (!made || !device) return;
       run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(device.remember === 1), made.id);
+      if (device.session_id) run("UPDATE kinbot_page_key SET session_id = ? WHERE session_id = ?", made.id, device.session_id);
       run("UPDATE kinbot_device SET session_id = ? WHERE id = ?", made.id, deviceId);
     });
   }
@@ -383,10 +397,32 @@ export function openAccountStore(
     });
   }
 
+  /** A session ends, and its pages' keys with it. */
+  function endSession(id: string) {
+    run(`DELETE FROM "session" WHERE id = ?`, id);
+    run("DELETE FROM kinbot_page_key WHERE session_id = ?", id);
+  }
+
+  /** (#245) A new key for one page of a live session; only its hash is kept. */
+  function addPageKey(sessionId: string, keyHash: string) {
+    change(() => {
+      run("INSERT INTO kinbot_page_key (key_hash, session_id, created_at) VALUES (?, ?, ?)", keyHash, sessionId, now());
+      run(
+        `DELETE FROM kinbot_page_key WHERE session_id = ? AND key_hash NOT IN
+          (SELECT key_hash FROM kinbot_page_key WHERE session_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?)`,
+        sessionId,
+        sessionId,
+        PAGE_KEYS_PER_SESSION,
+      );
+    });
+  }
+  const pageKeyLive = (sessionId: string, keyHash: string) =>
+    Boolean(get("SELECT 1 FROM kinbot_page_key WHERE key_hash = ? AND session_id = ?", keyHash, sessionId));
+
   function dropDevices(where: string, ...values: string[]): Ended {
     const rows = all<Row>(`SELECT * FROM kinbot_device WHERE ${where}`, ...values);
     for (const row of rows) {
-      if (row.session_id) run(`DELETE FROM "session" WHERE id = ?`, row.session_id);
+      if (row.session_id) endSession(String(row.session_id));
       if (row.trust_id) run(`DELETE FROM "verification" WHERE identifier = ?`, row.trust_id);
       run("DELETE FROM kinbot_device WHERE id = ?", row.id);
     }
@@ -400,7 +436,7 @@ export function openAccountStore(
   function signOut(device: Device): Ended {
     return change(() => {
       const row = get<Row>("SELECT push_endpoint FROM kinbot_device WHERE id = ?", device.id);
-      if (device.sessionId) run(`DELETE FROM "session" WHERE id = ?`, device.sessionId);
+      if (device.sessionId) endSession(device.sessionId);
       run("UPDATE kinbot_device SET session_id = NULL, push_endpoint = NULL WHERE id = ?", device.id);
       return [{ id: device.id, pushEndpoint: row?.push_endpoint ? String(row.push_endpoint) : null }];
     });
@@ -434,6 +470,7 @@ export function openAccountStore(
     change(() => {
       run(`DELETE FROM "verification" WHERE expiresAt <= ?`, iso(now()));
       run(`DELETE FROM "session" WHERE expiresAt <= ?`, iso(now()));
+      run(`DELETE FROM kinbot_page_key WHERE session_id NOT IN (SELECT id FROM "session")`);
       run("DELETE FROM kinbot_link WHERE expires_at <= ?", now());
       // A device nobody used for a year is a new one again.
       run("DELETE FROM kinbot_device WHERE session_id IS NULL AND seen_at < ?", now() - 365 * DAY);
@@ -459,6 +496,8 @@ export function openAccountStore(
     moveSession,
     renew,
     touch,
+    addPageKey,
+    pageKeyLive,
     signOut,
     devices,
     endDevice: (id: string) => change(() => dropDevices("id = ?", id)),

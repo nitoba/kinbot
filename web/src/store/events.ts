@@ -1,4 +1,5 @@
 // Unified gateway SSE client (/api/events) with automatic reconnect.
+import { openEventSource } from "../lib/pageKey";
 let source: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let backoffMs = 1_000;
@@ -33,7 +34,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
   const open = () => {
     if (source || typeof EventSource === "undefined") return;
     if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-    const es = new EventSource("/api/events");
+    const es = openEventSource("/api/events");
     source = es;
 
     es.addEventListener("hello", () => {

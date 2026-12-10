@@ -272,6 +272,8 @@ test(
     try {
       const url = fixture.url;
       const alpha = tokenForBot("fixture-only", "alpha");
+      // (#245) The key each session's page keeps, sent with its cookie as the page does.
+      const keys = new Map<string, string>();
       const web = async (
         route: string,
         {
@@ -281,21 +283,22 @@ test(
           bearer,
         }: { method?: string; body?: unknown; cookie?: string; bearer?: string } = {},
       ) => {
+        const key = cookie && keys.get(cookie);
         const response = await fetch(url + route, {
           method,
           signal: AbortSignal.timeout(5000),
           headers: {
             "content-type": "application/json",
             ...(cookie ? { cookie } : {}),
+            ...(key ? { "x-kinbot-key": key } : {}),
             ...(bearer ? { authorization: `Bearer ${bearer}` } : {}),
           },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
-        return {
-          status: response.status,
-          body: await response.text(),
-          cookie: response.headers.get("set-cookie")?.split(";")[0],
-        };
+        const session = response.headers.get("set-cookie")?.split(";")[0];
+        const given = response.headers.get("x-kinbot-key");
+        if (session && given) keys.set(session, given);
+        return { status: response.status, body: await response.text(), cookie: session };
       };
       const set = await web("/api/access/password", { method: "PUT", body: { password: "fixture-password-1" } });
       assert.equal(set.status, 200, set.body);

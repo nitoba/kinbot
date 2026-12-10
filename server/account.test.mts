@@ -627,9 +627,13 @@ test("isolation going on: this device gets new tokens, the old ones and the othe
   const page = await kit.owner();
   const copied = kit.visit();
   for (const [name, value] of page.jar) copied.jar.set(name, value);
+  copied.setKey(page.key()); // the key too: the old cookie alone is what ends here
   const other = kit.visit();
   await other.post("/api/account/sign-in", { email: ANA.email, password: ANA.password });
-  const req = { headers: { cookie: page.cookie() }, socket: {} } as unknown as http.IncomingMessage;
+  const req = {
+    headers: { cookie: page.cookie(), "x-kinbot-key": page.key() },
+    socket: {},
+  } as unknown as http.IncomingMessage;
   for (const set of kit.account.renew(req)) {
     const [name, ...rest] = set.split(";")[0].split("=");
     page.jar.set(name, rest.join("="));

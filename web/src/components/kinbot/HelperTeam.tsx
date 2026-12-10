@@ -29,6 +29,7 @@ import {
 import { MAX_LIGHTS, type LightMode } from "../../lib/kinbot/helperLight";
 import { openHelperThread } from "../../lib/kinbot/helperOpen";
 import { useHelperViews, type HelperView } from "../../lib/kinbot/useHelperViews";
+import { usePhone } from "../../lib/kinbot/usePhone";
 import { sameTaskBot } from "../../lib/threadFamily";
 import { isActiveRun, type Entry } from "../../lib/transcript";
 import { elapsed } from "../../lib/kinbot/workLog";
@@ -95,6 +96,7 @@ export const HelperTeam = memo(
     const getTree = useCallback(() => tree.current, []);
     const getNone = useCallback(() => null, []);
     const awake = useAwake(root);
+    const phone = usePhone();
 
     const open = useCallback(
       (id: string) => {
@@ -255,7 +257,10 @@ export const HelperTeam = memo(
       if (tier === "summary")
         return tally({ ...stats, stopped: stats.cancelled + stats.interrupted, working: stats.working });
       if (stats.active === 0) {
-        if (stats.done > 0 && facts.durationMs !== null) return t("team.sub.back", { time: elapsed(facts.durationMs) });
+        if (stats.done === stats.total && facts.durationMs !== null)
+          return t("team.sub.back", { time: elapsed(facts.durationMs) });
+        // Some came back and some didn't: count them, don't say they all did.
+        if (stats.done > 0) return tally({ ...stats, stopped: stats.cancelled + stats.interrupted, working: 0 });
         // Nothing came back: say when it ended. A receipt opened days later says how long it took instead.
         if (phase === "joining" && ended.length) return <TeamAgo since={Math.max(...ended)} live />;
         return facts.durationMs === null ? null : elapsed(coarse(facts.durationMs));
@@ -275,10 +280,14 @@ export const HelperTeam = memo(
         );
       return when;
     })();
+    // A phone has no room for the whole sentence: a team at work is just "4 helpers" there.
+    const short = phone && title.key === "team.title.many";
     const heading =
       stage !== "idle"
         ? t("team.stopAll.title", { count: targets.length })
-        : t(title.key, { bot: bot.name, count: title.count });
+        : short
+          ? t("chip.helpers", { count: title.count })
+          : t(title.key, { bot: bot.name, count: title.count });
     // The bot's face: it waits on the person, failed, was stopped, works (also while it writes the answer) or is happy.
     const mood =
       tone === "warn"
@@ -301,6 +310,8 @@ export const HelperTeam = memo(
         onConfirm={() => void confirmStop()}
       />
     );
+    // On a phone the tree's cards are two lines each (face, name, what it is doing, the clock), as the board draws them.
+    const treeVariant = tier === "compact" || phone ? "compact" : "full";
     const card = (view: HelperView, variant: "full" | "compact" | "one", at: number, hang = true) => (
       <HelperCard
         key={view.id}
@@ -322,6 +333,16 @@ export const HelperTeam = memo(
         trailing={variant === "one" && stopVisible && view.state.kind !== "needs-you" ? trailing : undefined}
       />
     );
+
+    const stopNote = note ? (
+      <p className="kin-ht-note" data-kind={note.kind} role="status">
+        {note.kind === "partial"
+          ? note.count === 1
+            ? t("team.stopAll.failedOne")
+            : t("team.stopAll.partial", { failed: note.failed, count: note.count })
+          : t("team.stopAll.done", { count: note.count })}
+      </p>
+    ) : null;
 
     if (loading)
       return (
@@ -357,7 +378,10 @@ export const HelperTeam = memo(
         {showReceipt ? (
           <Receipt bot={bot} views={views} facts={facts} open={false} onToggle={() => setExpanded(true)} />
         ) : tier === "one" && views[0] ? (
-          <ul className="kin-ht-one">{card(views[0], "one", 0, false)}</ul>
+          <>
+            <ul className="kin-ht-one">{card(views[0], "one", 0, false)}</ul>
+            {stopNote}
+          </>
         ) : (
           <>
             <header className="kin-ht-head">
@@ -400,13 +424,7 @@ export const HelperTeam = memo(
               </span>
             </header>
             <Segments views={views} empty={opening} />
-            {note ? (
-              <p className="kin-ht-note" data-kind={note.kind} role="status">
-                {note.kind === "partial"
-                  ? t("team.stopAll.partial", { failed: note.failed, count: note.count })
-                  : t("team.stopAll.done", { count: note.count })}
-              </p>
-            ) : null}
+            {stopNote}
             {tier === "summary" ? (
               <>
                 <FaceGrid views={views} bot={bot} onOpen={open} />
@@ -416,14 +434,14 @@ export const HelperTeam = memo(
               </>
             ) : (
               <div className="kin-ht-treewrap">
-                <ul ref={tree} className="kin-ht-tree" data-compact={tier === "compact" ? "" : undefined}>
+                <ul ref={tree} className="kin-ht-tree" data-compact={treeVariant === "compact" ? "" : undefined}>
                   <i ref={trunk} className="kin-ht-trunk" aria-hidden="true" />
-                  {views.map((view, at) => card(view, tier === "compact" ? "compact" : "full", at))}
+                  {views.map((view, at) => card(view, treeVariant, at))}
                 </ul>
               </div>
             )}
-            {tier !== "summary" && !opening && (stats.done > 0 || stats.active > 0) ? (
-              <TeamFooter bot={bot} views={views} joining={phase !== "live"} />
+            {tier !== "summary" && !opening && phase !== "receipt" && (stats.done > 0 || stats.active > 0) ? (
+              <TeamFooter bot={bot} views={views} joining={phase !== "live"} short={phone} />
             ) : null}
           </>
         )}

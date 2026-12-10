@@ -20,8 +20,9 @@ globalThis.MessageChannel = class extends MessageChannel {
 } as typeof MessageChannel;
 const window = domWindow(new Window({ url: "http://helpers-team.test" }));
 let reduce = false;
+let onPhone = false;
 (window as any).matchMedia = (query: string) => ({
-  matches: reduce && query.includes("reduce"),
+  matches: (reduce && query.includes("reduce")) || (onPhone && query.includes("max-width")),
   media: query,
   addEventListener() {},
   removeEventListener() {},
@@ -129,6 +130,7 @@ const state = (extra: Record<string, unknown> = {}) =>
   });
 beforeEach(() => {
   reduce = false;
+  onPhone = false;
   played.length = 0;
   setLocale("en");
   t3.call = () => new Promise(() => {});
@@ -561,6 +563,7 @@ test("when the bot has answered, the card is a one-line receipt, and See opens t
   assert.equal(document.querySelectorAll(".kin-hc").length, 4);
   assert.equal(Boolean(buttonNamed("Stop all")), false, "a finished team has nothing to stop");
   assert.ok(buttonNamed("Hide the helpers"));
+  assert.doesNotMatch(text(), /putting the answers together/, "the bot has answered: nothing is being put together");
   // No tokens when one helper did not say.
   await remount();
   await mount(team([done("a", 100), done("b")], { answered: true }));
@@ -668,6 +671,18 @@ test("the header says what matters: who failed, where one runs, and when they al
   assert.match(text(), /All 2 helpers failed1 min ago/);
 });
 
+test("a team that did not all come back counts who did, and never says they all did", async () => {
+  state(running());
+  await mount(
+    team([
+      sub("a", { status: "completed", completedAt: iso(5), result: "ok" }),
+      sub("b", { status: "cancelled", completedAt: iso(5) }),
+    ]),
+  );
+  assert.match(text(), /1 done · 1 stopped/);
+  assert.doesNotMatch(text(), /All back/);
+});
+
 test("the receipt's badge says how it went", async () => {
   const done = (id: string) => sub(id, { status: "completed", completedAt: iso(5), result: "ok" });
   await mount(team([done("a"), done("b")], { answered: true }));
@@ -696,6 +711,58 @@ test("until the list of threads arrives the card is its own shape, empty, and th
   await act(async () => useApp.setState({ shellPending: false }));
   assert.equal(found(".kin-hc"), 3);
   assert.ok(document.querySelector(".kin-ht") === section, "the same element: nothing remounts");
+});
+
+test("on a phone the cards are two lines, the words are short, and a card that needs you goes to the request", async () => {
+  onPhone = true;
+  await mount(team([sub("a", { progress: "writing" }), sub("b", { progress: "reading" })]));
+  assert.equal(found(".kin-hc[data-variant=compact]"), 2);
+  assert.equal(found(".kin-hc-text"), 0);
+  assert.equal(document.querySelector(".kin-ht-title")!.textContent, "2 helpers");
+  assert.match(text(), /Atlas puts the answers together/);
+  assert.doesNotMatch(text(), /when everyone is back/);
+  await remount();
+  state({
+    threads: {
+      main: {
+        id: "main",
+        projectId: "p",
+        title: "Main",
+        status: "running",
+        updatedAt: iso(1),
+        lineage: { parentThreadId: null },
+      },
+      "child-v": child("v", {
+        status: "waiting",
+        pendingRuntimeRequest: { id: "rq", kind: "command", blocking: true },
+      }),
+    },
+  });
+  const opened: string[] = [];
+  const approval = document.createElement("div");
+  approval.dataset.childApproval = "child-v";
+  approval.tabIndex = -1;
+  let scrolled = 0;
+  approval.scrollIntoView = () => void scrolled++;
+  document.body.append(approval);
+  await mount(team([sub("v", { status: "waiting", childThreadId: "child-v" }), sub("w")]), {
+    onOpen: (id: string) => void opened.push(id),
+  });
+  await click(card("v").querySelector(".kin-hc-open")!);
+  assert.equal(scrolled, 1, "to the approval card");
+  assert.equal(opened.length, 0);
+});
+
+test("a lone helper that could not be stopped says so", async () => {
+  t3.dispatch = async () => {
+    throw new Error("offline");
+  };
+  await mount(team([sub("solo", { runId: "run-9" })]));
+  await click(buttonNamed("Stop"));
+  await act(async () => void (await sleep(420)));
+  await click(buttonNamed("Stop"));
+  await act(async () => void (await sleep(10)));
+  assert.match(text(), /Couldn't stop the helper/);
 });
 
 // ---------- the light, motion and the page's reading ----------

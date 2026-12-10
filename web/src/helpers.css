@@ -584,6 +584,19 @@
     filter: brightness(0.95);
   }
 
+  /* A lone helper's Stop sits in the status row, above the card's own click, with a 44 px target. */
+  .kin-hc-status .kin-ht-btn {
+    position: relative;
+    z-index: 2;
+    height: 26px;
+    min-height: 26px;
+  }
+  .kin-hc-status .kin-ht-btn::after {
+    content: "";
+    position: absolute;
+    inset: -9px -3px;
+  }
+
   /* The line it writes, or asks, or answered */
   .kin-hc-text {
     position: relative;
@@ -1001,15 +1014,15 @@
     .kin-ht-trunk {
       left: 20px;
     }
-    .kin-ht-tree > .kin-hc .kin-hc-branch {
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch {
       right: 100%;
       left: auto;
     }
-    .kin-ht-tree > .kin-hc .kin-hc-branch::before {
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch::before {
       right: auto;
       left: -5px;
     }
-    .kin-ht-tree > .kin-hc .kin-hc-branch::after {
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch::after {
       right: -4px;
       left: auto;
     }
@@ -1028,7 +1041,11 @@
       justify-content: center;
       padding: 0;
     }
-    .kin-ht-receipt-faces {
+    /* A narrow receipt keeps up to four faces and says "See" with its chevron alone. */
+    .kin-ht-receipt-faces[data-many] {
+      display: none;
+    }
+    .kin-ht-receipt-see-label {
       display: none;
     }
     .kin-ht-slots {

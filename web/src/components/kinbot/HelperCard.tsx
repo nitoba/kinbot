@@ -170,7 +170,9 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
       onClick={(event) => {
         if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
-          onOpen(view.id);
+          // A two-line card has no room for "See": the whole card goes to what the helper is asking.
+          if (variant === "compact" && kind === "needs-you" && !props.quiet) onSee(view);
+          else onOpen(view.id);
         }
       }}
     >

@@ -123,13 +123,24 @@ export function Skeleton({ count }: { count: number }) {
 }
 
 /** The footer: the bot puts the answers together when everyone is back; a slot per helper fills as they return. */
-export function TeamFooter({ bot, views, joining }: { bot: Bot; views: readonly HelperView[]; joining: boolean }) {
+export function TeamFooter({
+  bot,
+  views,
+  joining,
+  short = false,
+}: {
+  bot: Bot;
+  views: readonly HelperView[];
+  joining: boolean;
+  /** A phone: the sentence is cut to what fits. */
+  short?: boolean;
+}) {
   const back = returned(views);
   return (
     <footer className="kin-ht-foot">
       <GitForkIcon size={15} className="kin-ht-fork" aria-hidden="true" />
       <span className="kin-ht-foot-text">
-        {joining ? t("team.foot.joining", { bot: bot.name }) : t("team.foot.waiting", { bot: bot.name })}
+        {t(joining ? "team.foot.joining" : short ? "team.foot.waitingShort" : "team.foot.waiting", { bot: bot.name })}
       </span>
       <span className="kin-ht-slots" aria-hidden="true">
         {views.map((view, at) => {
@@ -326,7 +337,7 @@ export function Receipt({
         <b>{title}</b>
         {sub ? <small>{sub}</small> : null}
       </span>
-      <span className="kin-ht-receipt-faces" aria-hidden="true">
+      <span className="kin-ht-receipt-faces" data-many={views.length > 4 ? "" : undefined} aria-hidden="true">
         {views.map((view) =>
           view.state.kind === "done" ? (
             <Avatar
@@ -344,7 +355,7 @@ export function Receipt({
         )}
       </span>
       <span className="kin-ht-receipt-see">
-        {open ? t("team.seeLess") : t("team.see")}
+        <span className="kin-ht-receipt-see-label">{open ? t("team.seeLess") : t("team.see")}</span>
         <ChevronDownIcon size={14} data-open={open ? "" : undefined} aria-hidden="true" />
       </span>
     </button>

@@ -88,6 +88,8 @@ import { EN_WORK_DONE } from "./en/work-done.mts";
 import { PT_WORK_DONE } from "./pt-BR/work-done.mts";
 import { EN_VIEWERS } from "./en/viewers.mts";
 import { PT_VIEWERS } from "./pt-BR/viewers.mts";
+import { EN_SERVER_ERRORS } from "./en/server-errors.mts";
+import { PT_SERVER_ERRORS } from "./pt-BR/server-errors.mts";
 import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
 import { PT_REST_ROUTINES } from "./pt-BR/rest-routines.mts";
 import { EN_REST_TOOLS } from "./en/rest-tools.mts";
@@ -182,6 +184,7 @@ export const EN = {
   ...EN_REST_ACCESS,
   ...EN_REST_TOOLS,
   ...EN_REST_ROUTINES,
+  ...EN_SERVER_ERRORS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -245,6 +248,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_ACCESS,
   ...PT_REST_TOOLS,
   ...PT_REST_ROUTINES,
+  ...PT_SERVER_ERRORS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

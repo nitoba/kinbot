@@ -61,6 +61,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "column.resize.details": "Redimensionar os detalhes",
   "share.uploading": "Enviando {name}",
   "provider.flow.codeLabel": "Código {code}",
+  "field.noAnswer": "O T3 Code não respondeu",
   "allChats.results": "{count, plural, one {# resultado} other {# resultados}} em {chats}",
   "allChats.searched":
     "{results} · arquivadas {archived, select, yes {incluídas} other {de fora da busca}}{capped, select, yes { · pode haver mais} other {}}",

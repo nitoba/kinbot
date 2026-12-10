@@ -59,6 +59,7 @@ export const EN_CHATS = {
   "column.resize.details": "Resize details",
   "share.uploading": "Uploading {name}",
   "provider.flow.codeLabel": "Code {code}",
+  "field.noAnswer": "T3 didn't answer",
   "allChats.results": "{count, plural, one {# result} other {# results}} in {chats}",
   "allChats.searched":
     "{results} · archived {archived, select, yes {included} other {not searched}}{capped, select, yes { · more may match} other {}}",

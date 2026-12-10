@@ -157,6 +157,7 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { localizedError } from "./error-words.mts"; // the refusals, in that language
 import { isLanguage, isLocale } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
@@ -1528,6 +1529,8 @@ if (
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
+  if (status >= 400 && body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string")
+    body = { ...body, ...localizedError((body as { error: string }).error) };
   const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
   res.writeHead(status, {
     "content-type": isJson ? "application/json" : "text/plain",

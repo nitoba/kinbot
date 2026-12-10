@@ -52,6 +52,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), {
       status: res.status,
       ...(typeof body.code === "string" ? { code: body.code } : {}),
+      ...(typeof body.detail === "string" ? { detail: body.detail } : {}), // the English, when the gateway said it in the owner's language
       ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
     });
   return body as T;

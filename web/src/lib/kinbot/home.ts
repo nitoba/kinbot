@@ -29,8 +29,8 @@ export type WorkLike = {
   facts?: Pick<RowFacts, "kind" | "progress" | "startedAt" | "taskId">;
 };
 
-/** A thing that needs you and is not a chat's: a sign-in, a spending limit, a size past its limit, a helper bot to approve. */
-export type NeedExtraKind = "signin" | "limit" | "health" | "helper";
+/** A thing that needs you and is not a chat's: a sign-in, a spending limit, a size past its limit, a helper bot to approve, the bots to look at. */
+export type NeedExtraKind = "signin" | "limit" | "health" | "helper" | "approvals";
 
 export type HomeInput = {
   now: number;

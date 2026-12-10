@@ -1,3 +1,4 @@
+import { KinbotNameNote } from "./kinbot/KinbotNameNote";
 import { useMemo, useState } from "react";
 import { ChevronDownIcon, ChevronRightIcon, FolderGit2Icon, LaptopIcon, PencilIcon, ServerIcon } from "../icons";
 import { Avatar } from "./Avatar";
@@ -421,6 +422,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           autoComplete="off"
           className="edit-bot-name h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-line-strong"
         />
+        <KinbotNameNote name={name} />
         <p className="edit-bot-label text-muted">Appearance</p>
         <button
           type="button"

@@ -7,6 +7,7 @@ import { useBudgetNeeds } from "./spendHooks";
 import { useHealthNeeds } from "./health";
 import { useWorkRows } from "../../components/useWorkOverview";
 import { useSignInNeeds } from "../../components/kinbot/useSignInNeeds";
+import { useAutomaticBots } from "./approvalNotice";
 import { useHelperRequests } from "./helperBots";
 import { useApp } from "../../store";
 import { displayTimezone } from "../routines";
@@ -28,6 +29,7 @@ export function useHomeModel() {
   const healthNeeds = useHealthNeeds(); // a size or memory past its limit: no bot, but waiting on the person too
   const signIns = useSignInNeeds().length > 0 ? 1 : 0; // every sign-in is one item (#72)
   const helpers = useHelperRequests((state) => state.requests);
+  const automatic = useAutomaticBots().length > 0 ? 1 : 0; // every bot to look at is one item (#197)
   const health = useRoutineHealth((state) => state.tasks); // how each routine's last runs ended
   const work = useWorkRows();
   const now = useNow();
@@ -52,6 +54,7 @@ export function useHomeModel() {
     () => [
       ...healthNeeds.map(({ id }) => ({ id: extraId("health", id), bot: null, kind: "health" as const })),
       ...Array.from({ length: signIns }, () => ({ id: extraId("signin"), bot: null, kind: "signin" as const })),
+      ...Array.from({ length: automatic }, () => ({ id: extraId("approvals"), bot: null, kind: "approvals" as const })),
       ...helpers.map(({ id }) => ({ id: extraId("helper", id), bot: null, kind: "helper" as const })),
       ...budgetNeeds.map((need) => ({
         id: extraId("limit", need.key),
@@ -64,7 +67,7 @@ export function useHomeModel() {
               ) ?? null),
       })),
     ],
-    [budgetNeeds, healthNeeds, signIns, helpers, bots, tasks],
+    [budgetNeeds, healthNeeds, signIns, automatic, helpers, bots, tasks],
   );
   const routineDots = useMemo(
     () => Object.fromEntries(Object.entries(health).map(([id, { dots }]) => [id, dots])),

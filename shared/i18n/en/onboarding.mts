@@ -261,6 +261,8 @@ export const EN_ONBOARDING = {
   "newbot.looks": "How it looks",
   "newbot.name": "Name",
   "newbot.nameHint": "Short and friendly. It's how you'll @mention it.",
+  "newbot.nameKinbot":
+    "That reads as Kinbot itself. So nobody takes the bot for the app, it shows after its folder's name, like “bot atlas ({name})”.",
   "newbot.shape": "Shape",
   "newbot.shapeOf": "{shape} shape",
   "newbot.fewer": "Fewer shapes",

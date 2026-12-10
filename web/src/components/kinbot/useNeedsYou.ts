@@ -13,6 +13,7 @@ import { useBudgetNeeds } from "../../lib/kinbot/spendHooks";
 import { useLiveStuck } from "../../lib/kinbot/useStuck";
 import { useWorkRows } from "../useWorkOverview";
 import { useSignInNeeds } from "./useSignInNeeds";
+import { useAutomaticBots } from "../../lib/kinbot/approvalNotice";
 import { useHelperRequestCount } from "../../lib/kinbot/helperBots";
 
 /** The clock, ticking every half minute: ages and the failed-work window follow it. */
@@ -32,6 +33,7 @@ export function useNeedsCount() {
     useBudgetNeeds().length +
     useHealthNeeds().length +
     (useSignInNeeds().length > 0 ? 1 : 0) +
+    (useAutomaticBots().length > 0 ? 1 : 0) +
     useHelperRequestCount()
   ); // (#72) Every sign-in is one item
 }

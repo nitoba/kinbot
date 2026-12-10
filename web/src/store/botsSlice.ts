@@ -1,3 +1,4 @@
+import { forgetAside } from "../lib/kinbot/composerField";
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts";
 import { modeUnderRules } from "../../../shared/approval-rules.mts";
@@ -535,6 +536,7 @@ export function deleteBot(slug: string) {
       bots,
       historical: Object.values(get().historicalBots),
     });
+    forgetAside((scope) => scope.startsWith(`${slug}:`)); // (#227) the drafts its questions put aside
     forgetThreadCopy(
       Object.values(get().threads)
         .filter((thread) => thread.id === bot.mainThreadId || (bot.projectId && thread.projectId === bot.projectId))

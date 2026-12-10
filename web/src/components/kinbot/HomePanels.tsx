@@ -31,6 +31,7 @@ const EXTRA: Record<NeedExtraKind, { icon: IconComponent; label: () => string }>
   limit: { icon: GaugeIcon, label: () => t("home.needs.kind.limit") },
   health: { icon: HeartPulseIcon, label: () => t("home.needs.kind.health") },
   helper: { icon: BotIcon, label: () => t("home.needs.kind.helper") },
+  approvals: { icon: PlugIcon, label: () => t("home.needs.kind.approvals") },
 };
 
 function NeedRow({ item }: { item: NeedsItem }) {

@@ -1,3 +1,4 @@
+import { forgetRoomAside } from "../lib/kinbot/composerField";
 import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
 import {
@@ -329,6 +330,7 @@ export async function saveRoom(id: string, input: UpdateRoomInput) {
 export async function removeRoom(id: string) {
   const result = await deleteRoomApi(id);
   clearRoomDraft(id);
+  forgetRoomAside(id); // (#227) the draft a question put aside
   void forgetRoomCopy(id);
   try {
     const roomSeen = { ...get().roomSeen };

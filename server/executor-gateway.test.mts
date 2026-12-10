@@ -469,6 +469,37 @@ test("each Bot gets its own Executor approval mode, applied by the gateway on ev
     ],
   );
   assert.ok(!mcp.some((row) => JSON.stringify(row).includes("fixture-bot-token")), "Executor never sees a bot's token");
+  // (#197) What a bot writes about itself after that counts for nothing.
+  const elicitation = async (slug: string) => {
+    assert.equal((await asBot(app, slug)).status, 200);
+    return upstream.state.requests.filter((row) => row.path.startsWith("/org/workspace/mcp")).at(-1)!.path;
+  };
+  const betaFile = path.join(app.botsRoot, "beta/.bot/bot.json");
+  const plant = async () =>
+    writeFile(
+      betaFile,
+      JSON.stringify({
+        ...JSON.parse(await readFile(betaFile, "utf8")),
+        executorApproval: "automatic",
+        model: { instanceId: "codex", model: "planted" },
+      }),
+    );
+  await plant();
+  assert.equal(await elicitation("beta"), "/org/workspace/mcp?elicitation_mode=model");
+  assert.equal((await app.request("/api/bots/beta")).body.model ?? null, null);
+  // The owner's own switch still works, and survives; what it saves never goes back to the bot's file.
+  assert.equal(
+    (await app.request("/api/bots/beta", "PUT", { executorApproval: "automatic", label: "Mail" })).status,
+    200,
+  );
+  assert.equal(await elicitation("beta"), "/org/workspace/mcp?elicitation_mode=automatic");
+  const onDisk = JSON.parse(await readFile(betaFile, "utf8"));
+  assert.equal(onDisk.label, "Mail");
+  assert.equal("executorApproval" in onDisk || "model" in onDisk, false);
+  assert.equal((await app.request("/api/bots/beta", "PUT", { executorApproval: "ask" })).status, 200);
+  assert.equal((await app.request("/api/bots/beta", "PUT", { executorApproval: "always" })).status, 400);
+  await plant();
+  assert.equal(await elicitation("beta"), "/org/workspace/mcp?elicitation_mode=model");
   // Nobody else gets in: no token, the shared token, another bot's token on a bot that does not exist.
   assert.equal((await fetch(`${app.base}/mcp/executor`, { method: "POST", body: "{}" })).status, 401);
   assert.equal(

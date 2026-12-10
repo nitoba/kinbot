@@ -24,7 +24,7 @@ browser (web/)  ──HTTP + WS──>  gateway (server/)  ──WS + HTTP, bear
 | Concept | Where it lives |
 |---|---|
 | Bot | T3 project at `$KINBOT_HOME/bots/<slug>`. Name = project title. |
-| Bot's conversation | One main T3 thread per project (`mainThreadId` in `bot.json`). |
+| Bot's conversation | One main T3 thread per project (`mainThreadId`, in the gateway's `bot-homes.json`). |
 | Avatar, label, section, pinned, hidden, primary, notifications | `bots/<slug>/.bot/bot.json` |
 | Sections order, theme, accent, timezone, Auto-review, rules, Beta switches | `bots/.botapp/settings.json` |
 | Usage stats choice, install ID, last ping (opt-in, see [PRIVACY.md](../PRIVACY.md)) | `bots/.botapp/telemetry.json`; pings go from the gateway to the collector in `telemetry/`; token counts come from T3's `orchestration.getThreadProjection` (`providerTurns[].turnTokenUsage`) for Bot threads |

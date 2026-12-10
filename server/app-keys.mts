@@ -24,6 +24,8 @@ export const APP_KEY_FILES = [
   // Each bot's model and app approval (#197): a bot must not be able to have its own apps approved.
   "bot-settings.json",
   "bot-approval-notice.json",
+  // Where each bot lives in T3 (#237): which conversations its level, rules and connectors reach.
+  "bot-homes.json",
   // The room router's provider and key (#125), sealed with the vault's key: no bot may read them.
   "router.json",
   // The OpenAI-compatible transcription service (#75): its address, model and key, sealed with the vault's key.

@@ -399,7 +399,10 @@ export function SignInScreen({
             {phase === "code" ? (
               <TextButton onClick={toBackup}>{t("account.code.backup")}</TextButton>
             ) : (
-              <TextButton onClick={() => setPhase("code")}>{t("account.code.backup.back")}</TextButton>
+              <>
+                <TextButton onClick={() => setPhase("code")}>{t("account.code.backup.back")}</TextButton>
+                <TextButton onClick={() => setPhase("lost")}>{t("account.code.lost")}</TextButton>
+              </>
             )}
           </div>
         </div>

@@ -47,6 +47,7 @@ const state = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const q = (selector: string, within: ParentNode = document) => within.querySelector<HTMLElement>(selector);
+const sent = (method: string, url: string) => calls.find((call) => call.method === method && call.url === url);
 const text = () => document.body.textContent ?? "";
 const disabled = (el: Element | null | undefined) => (el as HTMLButtonElement | null)?.disabled === true;
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -352,6 +353,36 @@ test("a code that waited too long sends the person back to the password", async 
   await typeInto(q(".acc-code input"), "123456");
   assert.ok(q("#acc-password"), "the password again");
   assert.match(text(), /That took too long\. Start again\./);
+});
+
+test("on a phone the second step is a page of its own: the crew above, the boxes, Continue and the backup code below", async () => {
+  const wide = env.window.matchMedia;
+  env.window.matchMedia = ((query: string) => ({
+    matches: query.includes("max-width: 760px") || query.includes("prefers-reduced-motion"),
+    media: query,
+    addEventListener() {},
+    removeEventListener() {},
+  })) as never;
+  try {
+    routes["POST /api/account/code"] = () => json(200, { signedIn: true });
+    const entered = await enter({ state: known({ needs: "code" }) });
+    assert.ok(q(".acc-flat"), "no card: a page");
+    assert.ok(!q(".acc-card"));
+    assert.equal(q(".acc-flat-title")?.textContent, "Type the code");
+    assert.match(text(), /One more thing\./);
+    assert.ok(disabled(buttonNamed("Continue")), "not before the sixth");
+    await typeInto(q(".acc-code input"), "418207");
+    assert.deepEqual(sent("POST", "/api/account/code")?.body, { code: "418207", backup: false, trust: false });
+    await wait(500);
+    assert.equal(entered.count, 1);
+    await click(buttonNamed("Use a backup code"));
+    assert.equal(q(".acc-flat-title")?.textContent, "Use a backup code");
+    await click(buttonNamed("Lost the phone and the codes?"));
+    assert.match(text(), /kinbot password --reset-2fa/);
+    assert.ok(!q(".acc-flat"), "the way out is in the card");
+  } finally {
+    env.window.matchMedia = wide;
+  }
 });
 
 test("forgot my password shows the command and takes no e-mail anywhere", async () => {

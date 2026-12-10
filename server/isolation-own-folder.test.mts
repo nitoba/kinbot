@@ -189,8 +189,8 @@ test(
     ])
       assert.equal(seen[key], "denied", key);
     assert.match(seen["shared-memory"]!, /shared-facts/);
-    assert.equal(seen["adopted-read"], '{"version":1,"bots":[]}');
-    assert.equal(seen["settings-read"], '{"autoReview":true}');
+    // (#178) Of `.botapp` only the memory every bot shares is there.
+    for (const key of ["adopted-read", "settings-read"]) assert.match(seen[key]!, /No such file/, key);
     const app = path.join(l.botsRoot, ".botapp");
     assert.equal(readFileSync(path.join(app, "adopted.json"), "utf8"), '{"version":1,"bots":[]}');
     assert.equal(readFileSync(path.join(app, "settings.json"), "utf8"), '{"autoReview":true}');
@@ -327,7 +327,7 @@ test(
 // The gateway writes `.botapp` from outside the sandbox while sessions run (it replaces files by rename): a running session must read the new
 // file, though it can't write there itself.
 test(
-  "what the gateway writes in `.botapp` while a bot's session runs is what the session reads next",
+  "what the gateway writes in `.botapp` while a bot's session runs isn't there for it (#178)",
   needsBwrap,
   async (t) => {
     const l = install(t);
@@ -336,10 +336,10 @@ test(
     writeFileSync(
       fake,
       `#!/bin/sh
-printf 'before=%s\\n' "$(cat ${JSON.stringify(path.join(app, "settings.json"))})"
+printf 'before=%s\\n' "$(ls -A ${JSON.stringify(app)} | tr '\\n' ' ')"
 : > ${JSON.stringify(path.join(l.root, "ready"))}
 i=0; while [ ! -e ${JSON.stringify(path.join(l.root, "go"))} ] && [ $i -lt 100 ]; do sleep 0.05; i=$((i+1)); done
-printf 'after=%s\\n' "$(cat ${JSON.stringify(path.join(app, "settings.json"))})"
+printf 'after=%s\\n' "$(ls -A ${JSON.stringify(app)} | tr '\\n' ' ')"
 ( echo x > ${JSON.stringify(path.join(app, "settings.json"))} ) 2>/dev/null && echo write=ok || echo write=denied
 `,
     );
@@ -361,8 +361,10 @@ printf 'after=%s\\n' "$(cat ${JSON.stringify(path.join(app, "settings.json"))})"
     renameSync(path.join(app, "settings.json.tmp"), path.join(app, "settings.json"));
     writeFileSync(path.join(l.root, "go"), "");
     await new Promise((resolve) => child.once("close", resolve));
-    assert.match(out, /before=\{"autoReview":true\}/);
-    assert.match(out, /after=\{"autoReview":"changed by the gateway"\}/);
+    for (const when of ["before", "after"]) {
+      const line = new RegExp(`^${when}=(.*)$`, "m").exec(out)![1]!;
+      assert.ok(line.includes("shared-memory.md") && !line.includes("settings.json"), out);
+    }
     assert.match(out, /write=denied/);
   },
 );

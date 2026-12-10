@@ -127,6 +127,7 @@ test(
       url: "/mcp/t3/session",
       cwd: l.bot,
       threadId: "thread-1",
+      view: path.join(path.dirname(l.bin), "bot-sessions", "threads", "thread-1"),
       endpoint: "http://127.0.0.1:9/mcp",
       authorization: "Bearer T3-SECRET",
       up: [],

@@ -254,7 +254,7 @@ test("a bot.json another machine sends (cluster sync) changes nothing here", asy
     activeEnvironmentId: "peer",
   });
   const bot = (await w.registry.get("alpha"))!;
-  assert.equal(bot.environmentId, "peer", "what is synced still is");
+  assert.equal(bot.environmentId, "local", "nor where it lives (#237)");
   assert.equal(bot.executorApproval, "ask");
   assert.deepEqual(bot.model, MODEL);
 });

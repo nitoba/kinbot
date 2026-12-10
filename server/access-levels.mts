@@ -256,6 +256,9 @@ export function withoutLevel<T extends object>(patch: T): T {
   return rest as T;
 }
 
+/** T3's runtime modes, the strictest first. One that isn't here is never taken for a looser one. */
+const MODE_RANK: readonly string[] = ["approval-required", "auto-accept-edits", "auto", "full-access"];
+
 type ThreadRef = {
   id: string;
   projectId?: string | null;
@@ -264,7 +267,14 @@ type ThreadRef = {
   tags?: readonly string[] | null;
   lineage?: (BotChatThread["lineage"] & { rootThreadId?: string | null }) | null;
 };
-type BotRef = { slug: string; projectId?: string | null; mainThreadId?: string | null; adopted?: boolean };
+type BotRef = {
+  slug: string;
+  projectId?: string | null;
+  mainThreadId?: string | null;
+  adopted?: boolean;
+  /** Its conversation isn't known for sure (bot-homes.mts). */
+  homeProblem?: string;
+};
 type ThreadLineage = {
   parentThreadId?: string | null;
   rootThreadId?: string | null;
@@ -569,6 +579,9 @@ export function createAccessReconciler({
       ),
     );
     const underRules = hasNever(await rules(slug));
+    // Which conversation is the bot's isn't known: what is in its project may be it, so there the level tightens, never loosens, and
+    // the bot stays pending until it is known.
+    const unknown = !!bot.homeProblem && !bot.mainThreadId;
     const everything = await withDeadline(snapshot(environmentId), callTimeoutMs, "the thread list");
     const byId = new Map(everything.map((candidate) => [candidate.id, candidate]));
     const live = everything.filter(
@@ -577,6 +590,15 @@ export function createAccessReconciler({
     );
     // Read after the awaits above: a newer change that was saved meanwhile is the level to apply.
     const runtimeMode = await modeFor(slug);
+    if (unknown) {
+      const known = new Set(live.map((candidate) => candidate.id));
+      const rank = (mode?: string | null) => MODE_RANK.indexOf(mode ?? "");
+      for (const candidate of everything) {
+        if (candidate.archivedAt || known.has(candidate.id)) continue;
+        if (!ownsThread(bot, candidate, { roomThreads, byId: (id) => byId.get(id), underRules: true })) continue;
+        if (rank(candidate.runtimeMode) > rank(runtimeMode)) live.push(candidate);
+      }
+    }
     const results = await Promise.allSettled(
       live.map((candidate) =>
         send({ type: "thread.runtime-mode.set", threadId: candidate.id, runtimeMode }, environmentId),
@@ -603,6 +625,11 @@ export function createAccessReconciler({
     const failed = results.filter((result) => result.status === "rejected").length;
     if (failed)
       throw httpError(`Saved, but ${failed} of ${live.length} chats didn't switch. Choose it again to retry.`, 502);
+    if (unknown)
+      throw httpError(
+        "Saved, but Kinbot doesn't know yet which conversation is this bot's. Look in Needs you; it switches once that is settled.",
+        502,
+      );
   }
 
   /** One shell read per machine for a pass over many bots: a machine that fails fails only its own bots. */

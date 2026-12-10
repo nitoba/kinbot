@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, writeFile, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { memoryBotHomes } from "./bot-homes.mts";
 import { createMainBotRegistry, type Bot } from "./main-bot.mts";
 import { archivedBotIdentities } from "./bot-identities.mts";
 import { renderAgentsMd } from "./bot-template.mts";
@@ -274,10 +275,11 @@ test("loading duplicate Creator flags keeps the latest visible non-main Bot and 
 test("hiding, archiving or deleting the Bot Creator clears its role", async (t) => {
   const { botsRoot, file } = await fixture(t, {
     alpha: { primary: true },
-    beta: { creator: true, projectId: "project-b", mainThreadId: "thread-b" },
+    beta: { creator: true },
   });
   const archived = new Set<string>();
-  const registry = createMainBotRegistry({ botsRoot, archivedProjects: async () => archived });
+  const homes = memoryBotHomes(new Map([["beta", { projectId: "project-b", mainThreadId: "thread-b" }]]));
+  const registry = createMainBotRegistry({ botsRoot, homes, archivedProjects: async () => archived });
   assert.equal((await registry.save("beta", { hidden: true })).creator, false);
   await registry.save("beta", { hidden: false, creator: true });
   archived.add("project-b");

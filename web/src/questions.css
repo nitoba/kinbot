@@ -32,6 +32,9 @@
     }
   }
 
+  .kin-jump {
+    transition: margin-bottom 460ms var(--qd-out, ease-out);
+  }
   .kin-qd-card {
     position: absolute;
     inset: 0 0 auto 0;
@@ -347,6 +350,10 @@
     margin-top: -2px;
     padding: 3px 10px;
     border-radius: 999px;
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    border: 0;
     background: var(--surface-raised);
     color: var(--fg-muted);
     font-size: 11.5px;

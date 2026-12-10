@@ -1026,6 +1026,7 @@ function RoomComposer({
               }}
               onChange={(event) => {
                 if (dock.sending) return; // the answer is on its way: the words in the field are the ones sent
+                dock.typed();
                 dismissed.current = null;
                 const target = event.currentTarget;
                 const value = target.value;

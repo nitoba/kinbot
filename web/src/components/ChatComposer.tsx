@@ -532,6 +532,7 @@ export function ChatComposer({
               }
               onChange={(e) => {
                 if (dock.sending) return; // the answer is on its way: the words in the field are the ones sent
+                dock.typed();
                 const target = e.currentTarget;
                 // Typing ends the Escape dismissal.
                 mentionDismissed.current = null;

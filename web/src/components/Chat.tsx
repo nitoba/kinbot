@@ -828,7 +828,8 @@ export function Chat({
               const el = scroller.current;
               if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
             }}
-            className="absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
+            style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
+            className="kin-jump absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
             aria-label="Scroll to latest"
           >
             <ArrowDownIcon size={15} />

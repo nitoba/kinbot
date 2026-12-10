@@ -80,6 +80,9 @@ export function seedQuestions({
   stamp: string;
 }): FixtureInteractions & { show(body: unknown): boolean } {
   const requests = new Map<string, FixtureRequest[]>(threads.map(({ id }) => [id, []]));
+  const original = new Map(
+    threads.map((thread) => [thread.id, { title: thread.title, lineage: { ...thread.lineage } }]),
+  );
   const targets = new Map<string, { item: FixtureItem; request: FixtureRequest }>();
   let tick = 0;
   let counter = 0;
@@ -175,6 +178,10 @@ export function seedQuestions({
       ask(threadId, [{ ...DOMAIN, id: `late-${counter}`, question: "One more thing: should I keep the old plan?" }]);
     } else {
       clear(threadId);
+      Object.assign(
+        threads.find((candidate) => candidate.id === threadId)!,
+        structuredClone(original.get(threadId)!),
+      );
       if (state === "single") ask(threadId, [DOMAIN]);
       else if (state === "multi") ask(threadId, [COPY]);
       else if (state === "steps")

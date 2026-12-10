@@ -1,7 +1,7 @@
 // The rules of the question that rises from behind the composer (issue #227, board 38), kept apart from React so each one
 // can be tested alone: which question is first, whether it opens or waits behind a one-line offer, whether a key answers,
 // and where the draft goes while the question is open. The pieces that draw it are QuestionDock.tsx and useQuestionDock.ts.
-import { findRequest, requestQuestions, requestStatus, type Question } from "../runtimeRequests";
+import { findRequest, requestQuestions, requestStatus, type Question } from "../runtimeRequests.ts";
 import type { RuntimeRequest, TurnItem } from "../types";
 
 /** A new question (or a new step) ignores clicks and keys for this long: the one that was meant for the message before it. */
@@ -75,11 +75,11 @@ export type DockMode = "offer" | "open";
 
 /**
  * Whether the question takes the composer or waits. Opened already (a record of it): open. Text in the field, or a key
- * pressed a moment ago: the person is writing a message, so only the one-line offer shows and Enter still sends it.
+ * pressed a moment ago (not `quiet`): the person is writing a message, so only the one-line offer shows and Enter still sends it.
  */
-export function dockMode(facts: { opened: boolean; hasText: boolean; sinceKey: number }): DockMode {
+export function dockMode(facts: { opened: boolean; hasText: boolean; quiet: boolean }): DockMode {
   if (facts.opened) return "open";
-  return facts.hasText || facts.sinceKey < TYPING_GRACE_MS ? "offer" : "open";
+  return facts.hasText || !facts.quiet ? "offer" : "open";
 }
 
 /** Where a key went. */
@@ -147,11 +147,11 @@ export function giveBack(aside: string, composer: string, sentByUs: boolean) {
 /** The set-aside draft of one conversation or room: what was in the composer when the question opened. */
 export type Aside = { requestId: string; text: string };
 
-const key = (scope: string) => `bot.question.aside.${scope}`;
+const asideKey = (scope: string) => `bot.question.aside.${scope}`;
 
-export function readAside(scope: string): Aside | null {
+function readAside(scope: string): Aside | null {
   try {
-    const value: unknown = JSON.parse(localStorage.getItem(key(scope)) ?? "null");
+    const value: unknown = JSON.parse(localStorage.getItem(asideKey(scope)) ?? "null");
     if (value && typeof value === "object" && "requestId" in value && "text" in value) {
       const { requestId, text } = value;
       if (typeof requestId === "string" && typeof text === "string") return { requestId, text };
@@ -162,14 +162,29 @@ export function readAside(scope: string): Aside | null {
   return null;
 }
 
-export function writeAside(scope: string, aside: Aside | null) {
+/** The records live here (and on disk), outside React: the screens read them, the effects that open and close a question write them. */
+const asides = new Map<string, Aside | null>();
+const asideListeners = new Set<() => void>();
+export function getAside(scope: string): Aside | null {
+  if (!asides.has(scope)) asides.set(scope, readAside(scope));
+  return asides.get(scope) ?? null;
+}
+export function setAside(scope: string, aside: Aside | null) {
+  asides.set(scope, aside);
   try {
-    if (aside) localStorage.setItem(key(scope), JSON.stringify(aside));
-    else localStorage.removeItem(key(scope));
+    if (aside) localStorage.setItem(asideKey(scope), JSON.stringify(aside));
+    else localStorage.removeItem(asideKey(scope));
   } catch {
     // the record still holds in memory for this visit
   }
+  asideListeners.forEach((listener) => listener());
 }
+export const subscribeAside = (listener: () => void) => {
+  asideListeners.add(listener);
+  return () => void asideListeners.delete(listener);
+};
+/** Forget what is held in memory, so the next read goes to the disk (a test, a storage that changed under us). */
+export const forgetAsides = () => asides.clear();
 
 /** A short quote of the draft for the line "Your draft comes back after". */
 export function draftQuote(text: string, max = 48) {
@@ -199,9 +214,17 @@ export const subscribeOutcome = (listener: () => void) => {
 
 /** Questions the person folded to one line. Kept for the visit so a chat switch doesn't unfold them. */
 const folded = new Set<string>();
+const foldListeners = new Set<() => void>();
 export const isFolded = (requestId: string) => folded.has(requestId);
-export const setFolded = (requestId: string, value: boolean) =>
-  void (value ? folded.add(requestId) : folded.delete(requestId));
+export function setFolded(requestId: string, value: boolean) {
+  if (value) folded.add(requestId);
+  else folded.delete(requestId);
+  foldListeners.forEach((listener) => listener());
+}
+export const subscribeFolded = (listener: () => void) => {
+  foldListeners.add(listener);
+  return () => void foldListeners.delete(listener);
+};
 
 /** The threads a dock draws the questions of now: the transcript of those threads leaves its pending question to the dock. */
 const docked = new Map<string, number>();

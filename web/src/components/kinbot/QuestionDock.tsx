@@ -3,9 +3,9 @@
 // card comes up from behind the composer, which keeps its size and place. What it says and does is useQuestionDock.ts;
 // this file draws it and keeps the card in view while it comes and goes. A bot's question is the bot's text: plain, never
 // under the Kinbot seal (so no data-kin-trusted: a theme's CSS may reach it, as it reaches the bot's other words).
-import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from "react";
 import {
+  ArrowDownIcon,
   ChevronUpIcon,
   ChevronDownIcon,
   CornerDownLeftIcon,
@@ -25,7 +25,6 @@ import { StatusFace } from "./StatusFace";
 import { OptionRow } from "./OptionRow";
 import { Strip } from "./Strip";
 import { Pill } from "../ui";
-import "../../questions.css";
 
 /** Closing is faster than opening (board 38): the question goes back behind the composer in about 260 ms. */
 const OUT_MS = 270;
@@ -57,8 +56,36 @@ function StopButton({ threadId, requestId }: { threadId: string; requestId: stri
   );
 }
 
+/** How many answers are below the fold of a list that scrolls: the card says so, and a tap takes you down. */
+function useHiddenOptions(body: { current: HTMLElement | null }, key: string) {
+  const [hidden, setHidden] = useState(0);
+  useLayoutEffect(() => {
+    const element = body.current;
+    if (!element) return;
+    const measure = () => {
+      if (!element.clientHeight) return setHidden(0); // not laid out: nothing is below any fold
+      const edge = element.getBoundingClientRect().bottom;
+      const rows = Array.from(element.querySelectorAll<HTMLElement>(".kin-qd-option"));
+      setHidden(rows.filter((row) => row.getBoundingClientRect().top > edge - 8).length);
+    };
+    const first = requestAnimationFrame(measure);
+    element.addEventListener("scroll", measure, { passive: true });
+    const watch = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(measure);
+    watch?.observe(element);
+    return () => {
+      cancelAnimationFrame(first);
+      element.removeEventListener("scroll", measure);
+      watch?.disconnect();
+    };
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- measured again when the card or its list changes
+  }, [body, key]);
+  return hidden;
+}
+
 function CardView({ dock, card, folded }: { dock: QuestionDockApi; card: DockCard; folded: boolean }) {
   const { question } = card;
+  const body = useRef<HTMLDivElement>(null);
+  const hiddenOptions = useHiddenOptions(body, `${card.key}:${question.options.length}:${folded}`);
   const sending = card.response === "submitting" || card.response === "submitted";
   const locked = sending || card.offline;
   const dim = card.hasText;
@@ -137,7 +164,7 @@ function CardView({ dock, card, folded }: { dock: QuestionDockApi; card: DockCar
         </button>
       </header>
       {!folded && (
-        <div className="kin-qd-body">
+        <div ref={body} className="kin-qd-body scroll-thin">
           {card.takeOver && bot && (
             <Strip
               tone="info"
@@ -183,6 +210,15 @@ function CardView({ dock, card, folded }: { dock: QuestionDockApi; card: DockCar
               })}
             </div>
           )}
+          {hiddenOptions > 0 && (
+            <button
+              type="button"
+              className="kin-qd-scrollmore"
+              onClick={() => body.current?.scrollTo({ top: body.current.scrollHeight, behavior: "smooth" })}
+            >
+              <ArrowDownIcon size={12} aria-hidden="true" /> {t("qd.moreOptions", { count: hiddenOptions })}
+            </button>
+          )}
           {card.response === "error" && (
             <Strip tone="danger" role="alert" action={<Pill onClick={dock.actions.retry}>{t("needs.retry")}</Pill>}>
               {t("qd.failed", { name: bot?.name ?? "" })}
@@ -221,65 +257,59 @@ function OfferView({ dock }: { dock: NonNullable<QuestionDockApi["offer"]> & { s
   );
 }
 
+type Target = { shown: Shown } & ({ card: DockCard } | { offer: NonNullable<QuestionDockApi["offer"]> });
+
 export function QuestionDock({ dock }: { dock: QuestionDockApi }) {
-  const target: ({ shown: Shown } & ({ card: DockCard } | { offer: NonNullable<QuestionDockApi["offer"]> })) | null =
+  const target: Target | null =
     dock.mode === "open" && dock.card
       ? { shown: { key: dock.card.key, kind: "card" }, card: dock.card }
       : dock.offer
         ? { shown: { key: dock.offer.key, kind: "offer" }, offer: dock.offer }
         : null;
-  const key = target ? `${target.shown.key}` : null;
-  // `held` is what is drawn now: it stays while it leaves, and the next one rises only after it is gone.
-  const [held, setHeld] = useState<typeof target>(null);
-  const [leaving, setLeaving] = useState(false);
+  // `held` is what is drawn: it stays while it leaves, and the next one rises only after it is gone.
+  const [held, setHeld] = useState<Target | null>(target);
+  if (target && !held) setHeld(target);
+  const leaving = !!held && (!target || held.shown.key !== target.shown.key);
   const latest = useRef(target);
-  latest.current = target;
   useEffect(() => {
-    const now = latest.current;
-    const instant = reducedMotion();
-    if (!now) {
-      if (!held) return;
-      if (instant) return setHeld(null);
-      setLeaving(true);
-      const timer = window.setTimeout(() => {
-        setHeld(null);
-        setLeaving(false);
-      }, OUT_MS);
-      return () => window.clearTimeout(timer);
-    }
-    if (!held || held.shown.key === now.shown.key) {
-      setHeld(now);
-      setLeaving(false);
-      return;
-    }
-    if (instant) return setHeld(now);
-    setLeaving(true);
-    const timer = window.setTimeout(() => {
-      setHeld(latest.current);
-      setLeaving(false);
-    }, OUT_MS);
+    latest.current = target;
+  });
+  useEffect(() => {
+    if (!leaving) return;
+    const timer = window.setTimeout(() => setHeld(latest.current), reducedMotion() ? 0 : OUT_MS);
     return () => window.clearTimeout(timer);
-    // oxlint-disable-next-line react-hooks/exhaustive-deps -- a change of what is shown, by key
-  }, [key]);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- a timer per change of what is held or shown
+  }, [leaving, held?.shown.key, target?.shown.key]);
   const drawn = held && target && held.shown.key === target.shown.key ? target : held;
 
   const wrap = useRef<HTMLDivElement>(null);
-  const [height, setHeight] = useState(0);
   const folded = !!drawn && "card" in drawn && !dock.expanded && drawn.card.key === dock.card?.key;
-  // The wrapper is as tall as the card (or its first line, folded) and follows it when it grows: a failed send, a tall list.
+  // The wrapper is as tall as the card (or its first line, folded) and follows it when it grows (a failed send, a tall
+  // list); the chat view learns the height too, so what floats above the composer (Scroll to latest) rides over the card.
   useLayoutEffect(() => {
-    const card = wrap.current?.firstElementChild as HTMLElement | null;
-    if (!card || leaving) return;
-    const measure = () => setHeight(card.offsetHeight);
-    measure();
-    if (typeof ResizeObserver === "undefined") return;
-    const watch = new ResizeObserver(measure);
+    const element = wrap.current;
+    const card = element?.firstElementChild as HTMLElement | null;
+    const view = element?.closest<HTMLElement>(".chat-view");
+    if (!element || !card) return;
+    const apply = () => {
+      const px = leaving ? 0 : card.offsetHeight;
+      element.style.height = `${px}px`;
+      view?.style.setProperty("--kin-qd-h", `${px}px`);
+    };
+    apply();
+    if (leaving || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(apply);
     watch.observe(card);
     return () => watch.disconnect();
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- follows the card that is drawn, folded or leaving
   }, [drawn?.shown.key, folded, leaving]);
-
+  useLayoutEffect(
+    () => () => {
+      wrap.current?.closest<HTMLElement>(".chat-view")?.style.removeProperty("--kin-qd-h");
+    },
+    [],
+  );
   if (!drawn) return null;
-  const shown = leaving ? 0 : height;
   return (
     <>
       {"card" in drawn && drawn.card.key === dock.card?.key && (
@@ -292,8 +322,7 @@ export function QuestionDock({ dock }: { dock: QuestionDockApi }) {
         data-question-dock=""
         data-leaving={leaving ? "" : undefined}
         data-folded={folded ? "" : undefined}
-        className={clsx("kin-qd")}
-        style={{ height: shown }}
+        className="kin-qd"
       >
         {"card" in drawn ? (
           <CardView key={drawn.shown.key} dock={dock} card={drawn.card} folded={folded} />

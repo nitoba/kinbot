@@ -14,7 +14,12 @@ import { installOverlayExit } from "./lib/kinbot/overlayExit"; // Overlays fade 
 import { keepFullscreen } from "./lib/fullscreen";
 import { ensurePushSubscription, startPushPresence } from "./lib/push";
 import { useApp, watchedView } from "./store";
+import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `/#setup=…` and `/#password=…` leave the address bar at once
+import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
 
+captureLink();
+watchLinks(); // a link opened in a tab that is already running changes only the hash
+watchSession();
 applyCorners();
 installOverlayExit();
 watchInstall(); // The install event can fire before the app renders, so listen first

@@ -112,7 +112,7 @@ export type State = {
   archiveError: string | null;
   olderSettledCursor: { settledAt: string; threadId?: string } | null;
   archivedThreads: Record<string, ThreadShell>;
-  auth: "unknown" | "loading" | "access" | "password" | "error" | "ready";
+  auth: "unknown" | "loading" | "access" | "password" | "unreadable" | "error" | "ready";
   connection: "connecting" | "open" | "closed";
   /** This page opened from what the device kept, or lost a socket it had: what is on screen is the last copy. */
   offline: boolean;

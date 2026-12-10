@@ -6,6 +6,7 @@ import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { queryTerms, fold } from "./chatSearch.ts";
 
 export type SectionId =
+  | "account"
   | "general"
   | "appearance"
   | "notifications"
@@ -26,7 +27,16 @@ export type SectionId =
 export type GroupId = "you" | "bots" | "access" | "system" | "advanced";
 
 /** What a row needs from the device or the server before it exists. A row that needs nothing is always there. */
-export type Need = "fullscreen" | "t3-transcription" | "main-profile" | "cloud-provider" | "cloud-model" | "router";
+export type Need =
+  | "fullscreen"
+  | "t3-transcription"
+  | "main-profile"
+  | "cloud-provider"
+  | "cloud-model"
+  | "router"
+  | "account" // the install has an account
+  | "no-account" // it is from before accounts, and nothing asked for one yet
+  | "sign-out"; // there is a session to leave: the account's, or the app password's
 
 /** `tag` is a pill beside the label ("Experimental"), and `caution` one sentence under the label, before the helper. */
 export type SettingRow = { id: string; label: string; helper: string; need?: Need; tag?: string; caution?: string };
@@ -109,12 +119,26 @@ const build = ({ id, group, label, subtitle, rows }: SectionKeys): SettingsSecti
 
 export const SECTIONS: readonly SettingsSection[] = [
   build({
+    id: "account",
+    group: "you",
+    label: "account.settings.title",
+    subtitle: "account.settings.sub",
+    rows: [
+      row("account.name", "settings.row.general.name", "settings.row.general.name.help"),
+      row("account.invite", "account.invite.title", "account.invite.text", "no-account"),
+      row("account.email", "account.settings.email", "account.row.email.help", "account"),
+      row("account.password", "account.settings.password", "account.row.password.help", "account"),
+      row("account.two-steps", "account.settings.two", "account.settings.two.off", "account"),
+      row("account.devices", "account.settings.devices", "account.settings.devices.sub", "account"),
+      row("account.sign-out", "settings.row.general.sign-out", "settings.row.general.sign-out.help", "sign-out"),
+    ],
+  }),
+  build({
     id: "general",
     group: "you",
     label: "settings.nav.general",
     subtitle: "settings.sub.general",
     rows: [
-      row("general.name", "settings.row.general.name", "settings.row.general.name.help"),
       {
         id: "general.language",
         get label() {
@@ -151,7 +175,6 @@ export const SECTIONS: readonly SettingsSection[] = [
         "cloud-model",
       ),
       row("general.setup-guide", "settings.row.general.setup-guide", "settings.row.general.setup-guide.help"),
-      row("general.sign-out", "settings.row.general.sign-out", "settings.row.general.sign-out.help"),
     ],
   }),
   build({
@@ -376,7 +399,6 @@ export const isSectionId = (value: unknown): value is SectionId => SECTIONS.some
 const LEGACY_PANES: Record<string, SectionId | null> = {
   overview: null,
   general: "general",
-  account: "general",
   timezone: "general",
   bots: "bots",
   appearance: "appearance",

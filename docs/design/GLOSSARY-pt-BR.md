@@ -123,6 +123,23 @@ Kinbot, T3 Code, Claude, Codex, ChatGPT, Gemini, Cursor, Grok, Executor, Tailsca
 | Say hi to {name} | Dizer oi para {name} |
 | Skip setup for now | Pular a configuração por agora |
 
+## Conta (issue #240)
+
+| Inglês | Português |
+| --- | --- |
+| Create your access (first step of the guide) | Criar seu acesso (nunca "conta": "conta de IA" é outra coisa) |
+| Your account (Settings) | Sua conta |
+| Sign in / Sign out | Entrar / Sair |
+| Stay signed in on this device | Continuar conectado neste aparelho |
+| Device (where you're signed in) | aparelho |
+| Connected devices / End | Aparelhos conectados / Encerrar |
+| Two-step verification | Verificação em duas etapas (curto: duas etapas) |
+| Authenticator app | aplicativo autenticador |
+| Backup codes | códigos de reserva |
+| Trust this device for 30 days | Confiar neste aparelho por 30 dias |
+| Setup link | link de primeiro acesso |
+| Owner | Dono |
+
 ## Estilo
 
 - **Você**, nunca "tu" nem "o senhor". Frases curtas, voz ativa, sem gíria pesada.

@@ -1,0 +1,2693 @@
+/* The owner's account (issue #240; board "39 · Account"): the door (sign-in, the sign-in over a running app, a new password, a link
+ * that is no good), the guide's first step (the badge on its lanyard, four fields, the password's strength) and Settings › Your
+ * account. Colours come from tokens: the accent is the person's own colour (`--bot`, set inline by botTokens), so choosing a
+ * colour tints the whole page. Every move sits under `no-preference`; `reduce` draws the end state and the faces still change.
+ * Timings are the motion demo's (docs/design/motion/account.html): out `cubic-bezier(.2,.9,.25,1)`, spring `cubic-bezier(.34,1.5,.5,1)`. */
+
+.acc-door,
+.acc-ob,
+.acc-ended,
+.acc-dialog,
+.acc-set {
+  --acc-out: cubic-bezier(0.2, 0.9, 0.25, 1);
+  --acc-spring: cubic-bezier(0.34, 1.5, 0.5, 1);
+  --acc-warn: var(--warn);
+  --acc-bad: var(--danger-text);
+  --acc-ring: color-mix(in srgb, var(--bot) 16%, transparent);
+}
+
+/* ---------- fields ---------- */
+.acc-field {
+  position: relative;
+  min-width: 0;
+}
+.acc-in {
+  position: relative;
+  display: flex;
+  height: 54px;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 14px;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg-elevated));
+  transition:
+    border-color 0.2s,
+    box-shadow 0.25s,
+    background 0.2s;
+}
+.dark .acc-in {
+  background: var(--bg-chat);
+}
+.acc-in:hover {
+  border-color: color-mix(in srgb, var(--fg) 30%, transparent);
+}
+.acc-in:focus-within {
+  border-color: var(--bot);
+  box-shadow: 0 0 0 4px var(--acc-ring);
+}
+.acc-in-icon {
+  flex: none;
+  color: var(--text-subtle);
+  transition:
+    color 0.2s,
+    transform 0.3s var(--acc-spring, ease);
+}
+.acc-in:focus-within .acc-in-icon {
+  color: var(--bot-text);
+  transform: scale(1.12) rotate(-6deg);
+}
+.acc-in-box {
+  position: relative;
+  min-width: 0;
+  height: 100%;
+  flex: 1;
+}
+.acc-in-box input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  border: 0;
+  outline: 0;
+  background: none;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  padding: 17px 0 0;
+}
+.acc-in-box input:-webkit-autofill {
+  -webkit-text-fill-color: var(--fg);
+  transition: background-color 9999s;
+}
+.acc-in-box label {
+  position: absolute;
+  top: 17px;
+  left: 0;
+  font-size: 15px;
+  color: var(--text-subtle);
+  pointer-events: none;
+  white-space: nowrap;
+  transform-origin: 0 0;
+  transition:
+    transform 0.2s var(--acc-out, ease-out),
+    color 0.2s;
+}
+.acc-in-box input:focus + label,
+.acc-in-box input:not(:placeholder-shown) + label {
+  transform: translateY(-10px) scale(0.76);
+}
+.acc-in:focus-within label {
+  color: var(--bot-text);
+}
+.acc-ok {
+  display: grid;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--bot);
+  color: var(--on-bot);
+  transform: scale(0);
+  transition: transform 0.3s var(--acc-spring, ease);
+}
+.acc-ok svg path {
+  stroke-dasharray: 24;
+  stroke-dashoffset: 24;
+  transition: stroke-dashoffset 0.3s 0.12s;
+}
+.acc-field[data-state="good"] .acc-ok {
+  transform: none;
+}
+.acc-field[data-state="good"] .acc-ok svg path {
+  stroke-dashoffset: 0;
+}
+.acc-field[data-state="good"] .acc-in {
+  border-color: color-mix(in srgb, var(--bot) 45%, transparent);
+}
+.acc-field[data-state="warn"] .acc-in {
+  border-color: var(--acc-warn);
+}
+.acc-field[data-state="warn"] .acc-in:focus-within {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc-warn) 16%, transparent);
+}
+.acc-field[data-state="bad"] .acc-in {
+  border-color: var(--acc-bad);
+}
+.acc-field[data-state="bad"] .acc-in:focus-within {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--acc-bad) 16%, transparent);
+}
+.acc-eye {
+  display: grid;
+  flex: none;
+  width: 32px;
+  height: 32px;
+  margin-right: -6px;
+  place-items: center;
+  border-radius: 9px;
+  color: var(--text-subtle);
+  transition:
+    background 0.15s,
+    color 0.15s,
+    transform 0.15s;
+}
+.acc-eye:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.acc-eye:active {
+  transform: scale(0.85);
+}
+.acc-eye[data-shown] {
+  color: var(--bot-text);
+}
+.acc-eye svg {
+  animation: acc-eye 0.25s var(--acc-spring, ease);
+}
+@keyframes acc-eye {
+  from {
+    transform: scale(0.6) rotate(-14deg);
+    opacity: 0;
+  }
+}
+
+/* A note under a field unfolds from nothing: its height is the grid's row, so it never needs to be known. */
+.acc-note {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  font-size: 12px;
+  transition:
+    grid-template-rows 0.25s var(--acc-out, ease-out),
+    opacity 0.2s;
+}
+.acc-note > div {
+  overflow: hidden;
+}
+.acc-note span {
+  display: block;
+  padding: 5px 2px 0;
+}
+.acc-note[data-open] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.acc-note[data-tone="bad"] {
+  color: var(--acc-bad);
+}
+.acc-note[data-tone="warn"] {
+  color: var(--warn-text);
+}
+.acc-note[data-tone="hint"] {
+  color: var(--text-subtle);
+}
+
+/* Folded, it leaves no gap behind: what follows moves up over the one it has. */
+.acc-hint:not([data-open]) + * {
+  margin-top: calc(var(--acc-gap, 13px) * -1);
+}
+
+/* ---------- strength, rules ---------- */
+.acc-meter {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.acc-bars {
+  display: flex;
+  flex: 1;
+  gap: 5px;
+}
+.acc-bars i {
+  position: relative;
+  height: 6px;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 4px;
+  background: var(--fill-2);
+}
+.acc-bars i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: var(--acc-bad);
+  transform: translateX(-101%);
+  transition:
+    transform 0.4s var(--acc-out, ease-out) calc(var(--i) * 50ms),
+    background 0.3s;
+}
+.acc-bars i[data-on]::after {
+  transform: none;
+}
+.acc-meter[data-tone="warn"] .acc-bars i::after {
+  background: var(--acc-warn);
+}
+.acc-meter[data-tone="good"] .acc-bars i::after {
+  background: var(--bot);
+}
+.acc-meter em:empty {
+  display: none;
+}
+.acc-meter em {
+  white-space: nowrap;
+  font-size: 12px;
+  font-style: normal;
+  text-align: right;
+  color: var(--fg-muted);
+}
+.acc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-chips li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  font-size: 12px;
+  color: var(--text-subtle);
+  transition:
+    background 0.25s,
+    color 0.25s;
+}
+.acc-chips li svg {
+  width: 0;
+  margin-right: -5px;
+  overflow: hidden;
+  transition: width 0.25s var(--acc-spring, ease);
+}
+.acc-chips li[data-on] {
+  background: color-mix(in srgb, var(--bot) 14%, transparent);
+  color: var(--bot-text);
+}
+.acc-chips li[data-on] svg {
+  width: 11px;
+  margin-right: 0;
+}
+
+/* ---------- a banner, the main button, links ---------- */
+.acc-er {
+  display: grid;
+  grid-template-rows: 0fr;
+  margin-bottom: -14px;
+  opacity: 0;
+  transition:
+    grid-template-rows 0.28s var(--acc-out, ease-out),
+    margin 0.28s var(--acc-out, ease-out),
+    opacity 0.2s;
+}
+.acc-er[data-open] {
+  grid-template-rows: 1fr;
+  margin-bottom: 0;
+  opacity: 1;
+}
+.acc-er > div {
+  overflow: hidden;
+}
+.acc-alert {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  font-size: 13px;
+  line-height: 1.4;
+}
+.acc-alert svg {
+  flex: none;
+  margin-top: 2px;
+}
+.acc-alert[data-tone="bad"] {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.acc-alert[data-tone="warn"],
+.acc-alert[data-tone="wait"],
+.acc-alert[data-tone="offline"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.acc-alert[data-tone="good"] {
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.acc-alert[data-tone="wait"] svg {
+  animation: acc-turn 6s linear infinite;
+}
+@keyframes acc-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+.acc-go {
+  position: relative;
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  height: 50px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  overflow: hidden;
+  border-radius: 15px;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-size: 15px;
+  font-weight: 600;
+  transition:
+    opacity 0.25s,
+    transform 0.15s,
+    box-shadow 0.3s,
+    filter 0.2s;
+}
+.acc-go:not(:disabled):hover {
+  box-shadow: 0 8px 26px color-mix(in srgb, var(--bot) 35%, transparent);
+  filter: brightness(1.06);
+}
+.acc-go:not(:disabled):active {
+  transform: scale(0.975);
+}
+.acc-go:disabled {
+  opacity: 0.38;
+}
+.acc-go[data-busy],
+.acc-go[data-done] {
+  opacity: 1;
+}
+.acc-go svg {
+  transition: transform 0.25s var(--acc-spring, ease);
+}
+.acc-go:not(:disabled):hover svg {
+  transform: translateX(4px);
+}
+.acc-go[data-busy]::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.33) 50%, transparent 70%);
+  animation: acc-sweep 1s infinite;
+}
+@keyframes acc-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+.acc-go[data-done] {
+  background: var(--bot-text);
+}
+.acc-go[data-done] svg {
+  animation: acc-pop 0.35s var(--acc-spring, ease);
+}
+.acc-go[data-tone="danger"] {
+  background: var(--danger);
+  color: #fff;
+}
+.acc-go[data-tone="quiet"] {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+@keyframes acc-pop {
+  from {
+    transform: scale(0.3) rotate(-20deg);
+    opacity: 0;
+  }
+}
+.acc-links {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  font-size: 13px;
+}
+.acc-link {
+  position: relative;
+  padding: 4px 0;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--fg-muted);
+  transition: color 0.15s;
+}
+.acc-link::after {
+  content: "";
+  position: absolute;
+  right: 0;
+  bottom: 2px;
+  left: 0;
+  height: 1px;
+  background: currentColor;
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+  transition: transform 0.25s var(--acc-out, ease-out);
+}
+.acc-link:hover:not(:disabled),
+.acc-link:focus-visible {
+  color: var(--fg);
+}
+.acc-link:hover:not(:disabled)::after,
+.acc-link:focus-visible::after {
+  transform: none;
+}
+.acc-link:disabled {
+  opacity: 0.4;
+}
+.acc-check {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--fg-muted);
+  cursor: pointer;
+}
+.acc-stack {
+  display: grid;
+  gap: 14px;
+}
+.acc-text {
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--fg-muted);
+}
+.acc-text[data-quiet] {
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.acc-row-end,
+.acc-buttons {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 14px;
+}
+.acc-buttons {
+  justify-content: space-between;
+}
+.acc-buttons .acc-go {
+  width: auto;
+  min-width: 132px;
+  padding: 0 22px;
+}
+.acc-command {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 8px 7px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 13px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg-elevated));
+}
+.dark .acc-command {
+  background: var(--bg-chat);
+}
+.acc-command code {
+  min-width: 0;
+  flex: 1;
+  font-family: var(--font-mono);
+  font-size: 12.5px;
+  overflow-wrap: anywhere;
+  user-select: all;
+}
+.acc-command button {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 10px;
+  border-radius: 9px;
+  background: var(--fill-2);
+  font-size: 12.5px;
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.acc-command button:hover {
+  background: var(--bg-active);
+}
+.acc-command button:active {
+  transform: scale(0.94);
+}
+.acc-command button[data-copied] {
+  background: color-mix(in srgb, var(--bot) 18%, transparent);
+  color: var(--bot-text);
+}
+.acc-stays {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+
+/* ---------- the code's six boxes ---------- */
+.acc-code {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 8px;
+}
+.acc-digit {
+  display: grid;
+  height: 60px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg-elevated));
+  font-family: var(--font-mono);
+  font-size: 25px;
+  font-weight: 600;
+  transition:
+    border-color 0.2s,
+    box-shadow 0.2s,
+    background 0.2s,
+    transform 0.25s var(--acc-spring, ease);
+}
+.dark .acc-digit {
+  background: var(--bg-chat);
+}
+.acc-digit[data-full] {
+  border-color: color-mix(in srgb, var(--bot) 45%, transparent);
+}
+.acc-digit[data-next] {
+  border-color: var(--bot);
+  box-shadow: 0 0 0 4px var(--acc-ring);
+}
+.acc-digit span {
+  animation: acc-pop 0.3s var(--acc-spring, ease);
+}
+.acc-digit[data-ok] {
+  background: var(--bot);
+  border-color: var(--bot);
+  color: var(--on-bot);
+  transform: translateY(-4px);
+  transition-delay: calc(var(--i) * 75ms);
+}
+.acc-code[data-state="bad"] .acc-digit {
+  border-color: var(--acc-bad);
+  animation: acc-tremble 0.45s;
+}
+@keyframes acc-tremble {
+  20% {
+    transform: translateX(-5px);
+  }
+  45% {
+    transform: translateX(4px);
+  }
+  70% {
+    transform: translateX(-2px);
+  }
+}
+.acc-code input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  opacity: 0;
+  font-size: 16px;
+  cursor: text;
+}
+
+/* ---------- the door: the night scene and its card ---------- */
+.acc-door {
+  position: fixed;
+  inset: 0;
+  overflow: auto;
+  background: var(--bg-app);
+  color: var(--fg);
+}
+/* `--w` is the width the crew and the hill are drawn at (every size and place is a share of it): the window's, or less on a
+   window too short for that, so the card and the crew never fight for the same space. */
+.acc-stage {
+  --short: max(0px, 900px - 100svh);
+  --w: min(100vw, 160svh - var(--short) * 0.8);
+  position: relative;
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  align-items: center;
+  padding: max(18px, 11.7svh - var(--short) * 0.35) 14px 24px;
+  background: linear-gradient(
+    color-mix(in srgb, var(--bg-sidebar) 70%, #000),
+    var(--bg-sidebar) 58%,
+    color-mix(in srgb, var(--bot) 7%, var(--bg-sidebar))
+  );
+}
+:root:not(.dark) .acc-stage {
+  background: linear-gradient(var(--bg-app), var(--bg-sidebar));
+}
+.acc-scene {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+}
+.acc-sky {
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    color-mix(in srgb, var(--bot) 22%, var(--bg-sidebar)),
+    color-mix(in srgb, var(--bot) 12%, var(--bg-sidebar)) 45%,
+    color-mix(in srgb, var(--bot) 38%, var(--bg-sidebar)) 82%
+  );
+  opacity: 0;
+  transition: opacity 1.4s;
+}
+.acc-stage[data-day] .acc-sky {
+  opacity: 0.9;
+}
+.acc-stars {
+  position: absolute;
+  inset: 0;
+  display: none;
+  transition: opacity 1s;
+}
+.dark .acc-stars {
+  display: block;
+}
+.acc-stage[data-day] .acc-stars {
+  opacity: 0;
+}
+.acc-stars i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: #fff;
+  opacity: 0.4;
+}
+.acc-sun {
+  position: absolute;
+  bottom: 60px;
+  left: 50%;
+  width: 560px;
+  height: 560px;
+  margin-left: -280px;
+  border-radius: 50%;
+  background: radial-gradient(
+    color-mix(in srgb, var(--bot) 40%, transparent),
+    color-mix(in srgb, var(--bot) 13%, transparent) 40%,
+    transparent 66%
+  );
+  opacity: 0;
+  transform: translateY(340px);
+  transition:
+    transform 1.5s var(--acc-out, ease-out),
+    opacity 1s;
+}
+.acc-stage[data-day] .acc-sun {
+  opacity: 1;
+  transform: translateY(130px);
+}
+.acc-hill {
+  position: absolute;
+  right: -18%;
+  bottom: calc(var(--w) * -0.394);
+  left: -18%;
+  height: calc(var(--w) * 0.515);
+  border-radius: 50%;
+  border-top: 1.5px solid color-mix(in srgb, var(--bot) 42%, transparent);
+  background: radial-gradient(
+    60% 50% at 50% 0,
+    color-mix(in srgb, var(--bot) 24%, var(--bg-sidebar)),
+    var(--bg-sidebar) 62%
+  );
+  box-shadow: 0 -10px 60px color-mix(in srgb, var(--bot) 12%, transparent);
+}
+:root:not(.dark) .acc-hill {
+  background: radial-gradient(
+    60% 50% at 50% 0,
+    color-mix(in srgb, var(--bot) 14%, var(--bg-elevated)),
+    var(--bg-elevated) 62%
+  );
+}
+.acc-crew {
+  position: absolute;
+  bottom: 0;
+  left: calc(50% - var(--w) / 2);
+  width: var(--w);
+}
+/* One of them: how big (`--z`), the middle of it across (`--x`) and how high it stands (`--y`), as shares of `--w`. */
+.acc-pal {
+  position: absolute;
+  bottom: calc(var(--w) * var(--y));
+  left: calc(var(--w) * (var(--x) - var(--z) / 2));
+  display: block;
+  width: calc(var(--w) * var(--z));
+  height: calc(var(--w) * var(--z));
+  transform-origin: 50% 92%;
+}
+.acc-pal[data-pal="kinbot"] {
+  --x: 0.183;
+  --y: 0.074;
+  --z: 0.114;
+}
+.acc-pal[data-pal="hex"] {
+  --x: 0.332;
+  --y: 0.085;
+  --z: 0.088;
+}
+.acc-pal[data-pal="squircle"] {
+  --x: 0.447;
+  --y: 0.097;
+  --z: 0.096;
+}
+.acc-pal[data-pal="sphere"] {
+  --x: 0.574;
+  --y: 0.099;
+  --z: 0.11;
+}
+.acc-pal[data-pal="drop"] {
+  --x: 0.709;
+  --y: 0.0955;
+  --z: 0.09;
+}
+.acc-pal[data-pal="tablet"] {
+  --x: 0.82;
+  --y: 0.078;
+  --z: 0.089;
+}
+.acc-pal .kin-face,
+.acc-pal svg {
+  width: 100% !important;
+  height: 100% !important;
+}
+.acc-pal .kin-logo-halo {
+  opacity: 1;
+}
+/* The eyes are cut out of the body: what shows through them is dark in either theme, as the board has it. */
+.acc-pal:not([data-pal="kinbot"])::before {
+  content: "";
+  position: absolute;
+  inset: 25% 22% 24%;
+  border-radius: 42%;
+  background: #0b0d10;
+}
+.acc-pal:is([data-pal="sphere"], [data-pal="squircle"])::before {
+  inset: 19% 18% 20%;
+  border-radius: 34%;
+}
+.acc-pal[data-pal="drop"]::before {
+  inset: 34% 25% 18%;
+}
+.acc-pal .kin-face {
+  position: relative;
+}
+/* Asleep: the crew's closed eyes are soft curves here, and so are Kinbot's when he looks away (his happy arc, turned over). */
+.acc-pal:not([data-up]) .kin-face mask path {
+  display: none;
+}
+.acc-lids {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: #0b0d10;
+  stroke-width: 3;
+  stroke-linecap: round;
+}
+.acc-pal[data-pal="drop"] .acc-lids {
+  top: 7%;
+}
+:is(.acc-door, .acc-ob, .acc-dialog) .kin-logo[data-mood="sleeping"] .kin-logo-lid {
+  opacity: 0;
+}
+:is(.acc-door, .acc-ob, .acc-dialog) .kin-logo[data-mood="sleeping"] .kin-logo-arc {
+  opacity: 1;
+  transform: scale(1.2, -0.85);
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.acc-say {
+  position: absolute;
+  bottom: calc(var(--w) * 0.185);
+  left: calc(var(--w) * 0.232);
+  z-index: 3;
+  display: grid;
+  gap: 1px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 16px 16px 16px 5px;
+  background: var(--bg-elevated);
+  white-space: nowrap;
+  box-shadow: 0 8px 24px rgb(0 0 0 / 0.12);
+}
+.acc-say b {
+  font-size: 15px;
+  font-weight: 600;
+}
+.acc-say span {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.acc-lang {
+  position: absolute;
+  top: 28px;
+  right: 30px;
+  z-index: 6;
+}
+.acc-card {
+  --acc-gap: 17px;
+  position: relative;
+  z-index: 4;
+  display: grid;
+  flex: none;
+  gap: var(--acc-gap);
+  width: min(clamp(400px, 31.3vw, 520px), 100%);
+  padding: 30px;
+  border: 1px solid var(--border-strong);
+  border-radius: 28px;
+  background: color-mix(in srgb, var(--bg-elevated) 94%, transparent);
+  box-shadow:
+    0 24px 70px rgb(0 0 0 / 0.28),
+    0 0 0 0.5px var(--border);
+  backdrop-filter: blur(10px);
+}
+:root:not(.dark) .acc-card {
+  box-shadow:
+    0 24px 60px rgb(0 0 0 / 0.1),
+    0 0 0 0.5px var(--border);
+}
+.acc-card .acc-stack {
+  gap: var(--acc-gap);
+}
+.acc-card .acc-er {
+  margin-bottom: calc(var(--acc-gap) * -1);
+}
+.acc-card .acc-er[data-open] {
+  margin-bottom: 0;
+}
+.acc-card .acc-card-title {
+  font-size: 24px;
+}
+.acc-me {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+.acc-card-title {
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.15;
+  letter-spacing: -0.01em;
+  outline: none;
+}
+.acc-card-sub {
+  margin-top: 3px;
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--fg-muted);
+}
+.acc-av {
+  position: relative;
+  display: grid;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-family: var(--font-display);
+  font-weight: 700;
+  box-shadow: 0 0 30px color-mix(in srgb, var(--bot) 40%, transparent);
+}
+.acc-av::after {
+  content: "";
+  position: absolute;
+  inset: -5px;
+  border: 2px solid var(--bot);
+  border-radius: 50%;
+  opacity: 0.35;
+}
+.acc-av > span:first-child {
+  display: block;
+  animation: acc-pop 0.35s var(--acc-spring, ease);
+}
+.acc-hi {
+  position: absolute;
+  top: 21svh;
+  right: 0;
+  left: 0;
+  z-index: 3;
+  display: grid;
+  gap: 2px;
+  text-align: center;
+  pointer-events: none;
+  opacity: 0;
+  transform: translateY(24px);
+  transition:
+    opacity 0.6s var(--acc-out, ease-out) 0.25s,
+    transform 0.6s var(--acc-out, ease-out) 0.25s;
+}
+.acc-hi[data-on] {
+  opacity: 1;
+  transform: none;
+}
+.acc-hi b {
+  font-family: var(--font-display);
+  font-size: 42px;
+  font-weight: 600;
+}
+.acc-hi span {
+  font-size: 15px;
+  color: var(--fg-muted);
+}
+.acc-card[data-out] {
+  opacity: 0;
+  filter: blur(6px);
+  pointer-events: none;
+  transform: translateY(-50px) scale(0.92);
+  transition:
+    transform 0.55s var(--acc-out, ease-out),
+    opacity 0.35s,
+    filter 0.35s;
+}
+.acc-confetti {
+  position: absolute;
+  top: 23svh;
+  left: 50%;
+  z-index: 9;
+  pointer-events: none;
+}
+.acc-confetti i {
+  position: absolute;
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  animation: acc-confetti 1.5s var(--acc-out, ease-out) forwards;
+}
+@keyframes acc-confetti {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+    transform: translate(var(--x), var(--y)) rotate(var(--r));
+  }
+}
+
+/* ---------- the guide's first step ---------- */
+.acc-ob {
+  --ob-green: var(--bot);
+}
+/* One column in the middle of the panel, about half the window wide: Kinbot's desk, the badge with the fields beside it, and
+   the footer all start and end on its edges. */
+.acc-ob:not([data-narrow]) .kin-ob-col {
+  width: min(clamp(720px, 52.8vw, 1060px) + 48px, 100%);
+  padding-top: clamp(20px, 5svh, 64px);
+}
+.acc-ob .kin-ob-swap {
+  min-height: 0;
+}
+/* The desk: everybody stands on its line. The faces are drawn with some room around them, which this takes back. */
+.acc-ob .kin-crew::after,
+.acc-flat .kin-crew::after,
+.acc-dialog-stage .kin-crew::after {
+  height: 1.5px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--bot) 45%, transparent) 12% 88%, transparent);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-floor {
+  padding-bottom: 0;
+}
+.acc-ob,
+.acc-flat,
+.acc-dialog-stage {
+  --room: 1;
+}
+.acc-ob[data-narrow],
+.acc-flat,
+.acc-dialog-stage {
+  --room: 0.55;
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot {
+  translate: 0 calc(var(--room) * 3px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot[data-bot="0"] {
+  translate: 0 calc(var(--room) * 6px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-bot[data-bot="1"] {
+  translate: 0 calc(var(--room) * 5px);
+}
+:is(.acc-ob, .acc-flat, .acc-dialog-stage) .kin-crew-host .kin-logo-halo {
+  opacity: 1;
+}
+/* A phone, and the dialogs: a bigger Kinbot with his words beside him, over the crew's heads. */
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew {
+  min-height: 100px;
+}
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew-host svg {
+  width: 80px;
+  height: 80px;
+}
+:is(.acc-ob[data-narrow], .acc-flat, .acc-dialog-stage) .kin-crew-bubble {
+  left: 94px;
+  max-width: calc(100% - 94px);
+}
+.acc-setup {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  overflow-y: auto;
+  scrollbar-width: none;
+  /* Room for what leans out of the column: a field's glow, the badge as it swings. */
+  margin: 0 -14px;
+  padding: 0 14px;
+}
+.acc-setup-grid {
+  display: grid;
+  flex: 1;
+  grid-template-columns: minmax(0, 37fr) minmax(0, 59fr);
+  gap: 34px;
+}
+.acc-ob:not([data-narrow]) .acc-setup-main {
+  padding-top: 34px;
+}
+.acc-setup-main .kin-ob-lede {
+  margin-bottom: 18px;
+}
+.acc-fields {
+  display: grid;
+  align-content: start;
+  gap: 13px;
+}
+.acc-two {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px;
+}
+.acc-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 0 28px;
+  background: linear-gradient(transparent, var(--bg-chat) 28%);
+}
+.acc-foot .acc-go {
+  width: auto;
+  min-width: 190px;
+  padding: 0 22px;
+}
+.acc-lan {
+  position: relative;
+  padding-top: 74px;
+  perspective: 900px;
+  transform-origin: 50% 0;
+}
+.acc-lan::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 50%;
+  z-index: 0;
+  width: 22px;
+  height: 90px;
+  margin-left: -11px;
+  border-radius: 0 0 4px 4px;
+  background: repeating-linear-gradient(135deg, var(--bot) 0 8px, color-mix(in srgb, var(--bot) 70%, #000) 8px 16px);
+  opacity: 0.85;
+}
+.acc-lan.swing {
+  animation: acc-swing 1s var(--acc-out, ease-out);
+}
+@keyframes acc-swing {
+  20% {
+    transform: rotate(1.6deg);
+  }
+  50% {
+    transform: rotate(-1.1deg);
+  }
+  78% {
+    transform: rotate(0.5deg);
+  }
+}
+.acc-badge {
+  position: relative;
+  display: flex;
+  height: clamp(340px, 44svh, 440px);
+  flex-direction: column;
+  align-items: center;
+  padding: clamp(40px, 6.5svh, 60px) 20px 16px;
+  border: 1.5px solid color-mix(in srgb, var(--bot) 45%, transparent);
+  border-radius: 24px;
+  text-align: center;
+  background:
+    radial-gradient(120% 70% at 50% 24%, color-mix(in srgb, var(--bot) 24%, transparent), transparent 70%),
+    var(--bg-elevated);
+  transform: rotateX(var(--rx, 0)) rotateY(var(--ry, 0));
+  transform-style: preserve-3d;
+  transition: transform 0.25s ease-out;
+}
+.acc-badge::before {
+  content: "";
+  position: absolute;
+  top: 12px;
+  width: 46px;
+  height: 9px;
+  border-radius: 6px;
+  background: var(--bg-chat);
+  box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.4);
+}
+.acc-badge::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 23px;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgb(255 255 255 / 0.09) 47%,
+    rgb(255 255 255 / 0.03) 53%,
+    transparent 62%
+  );
+  background-position: var(--gx, 100%) 0;
+  background-size: 260% 100%;
+  pointer-events: none;
+  transition: background-position 0.4s;
+}
+.acc-badge[data-flip] {
+  animation: acc-flip 1.1s var(--acc-out, ease-out);
+}
+@keyframes acc-flip {
+  45% {
+    transform: rotateY(180deg) scale(1.06);
+  }
+  100% {
+    transform: rotateY(360deg);
+  }
+}
+.acc-av-big {
+  width: 102px;
+  height: 102px;
+  font-size: 46px;
+}
+.acc-av-big::after {
+  inset: -7px;
+  animation: acc-ring 3s ease-out infinite;
+}
+@keyframes acc-ring {
+  from {
+    opacity: 0.5;
+    transform: scale(0.94);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.18);
+  }
+}
+.acc-av[data-empty] {
+  background: var(--fill-2);
+  color: var(--text-subtle);
+  box-shadow: none;
+}
+.acc-crown {
+  position: absolute;
+  right: -5px;
+  bottom: -3px;
+  z-index: 2;
+  display: grid;
+  width: 33px;
+  height: 33px;
+  place-items: center;
+  border: 2px solid var(--bot);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--bot-text);
+}
+.acc-badge-name {
+  min-height: 28px;
+  max-width: 100%;
+  margin-top: 20px;
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 25px;
+  font-weight: 600;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-badge-name span,
+.acc-strip-text b span {
+  display: inline-block;
+  white-space: pre;
+  animation: acc-letter 0.28s var(--acc-spring, ease);
+}
+@keyframes acc-letter {
+  from {
+    opacity: 0;
+    transform: translateY(9px) scale(0.7);
+  }
+}
+.acc-badge-name[data-empty],
+.acc-badge-mail[data-empty] {
+  color: var(--text-placeholder);
+}
+.acc-badge-mail {
+  min-height: 18px;
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 12.5px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-badge .acc-dots {
+  margin-top: auto;
+  padding-bottom: 11px;
+}
+.acc-dots {
+  display: flex;
+  gap: 15px;
+}
+.acc-dots button {
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--bot-fill);
+  transition:
+    transform 0.2s var(--acc-spring, ease),
+    box-shadow 0.2s;
+}
+.acc-dots button:hover {
+  transform: scale(1.2);
+}
+.acc-dots button[aria-checked="true"] {
+  box-shadow:
+    0 0 0 2px var(--bg-elevated),
+    0 0 0 4px var(--bot-fill);
+}
+.acc-badge-foot {
+  display: flex;
+  width: 100%;
+  justify-content: space-between;
+  padding-top: 9px;
+  border-top: 1px dashed var(--border-strong);
+  font-size: 11.5px;
+  letter-spacing: 0.02em;
+  color: var(--text-subtle);
+}
+.acc-badge-foot b {
+  font-weight: 600;
+  color: var(--bot-text);
+}
+.acc-strip {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 12px 0 6px;
+  padding: 12px 14px;
+  border: 1.5px solid color-mix(in srgb, var(--bot) 40%, transparent);
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 140% at 0 0, color-mix(in srgb, var(--bot) 18%, transparent), transparent 70%),
+    var(--bg-elevated);
+}
+.acc-strip .acc-av {
+  width: 58px;
+  height: 58px;
+  font-size: 26px;
+}
+.acc-strip .acc-crown {
+  width: 24px;
+  height: 24px;
+  right: -4px;
+  bottom: -3px;
+}
+.acc-strip-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.acc-strip-text b {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-strip-text > span {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.acc-strip .acc-dots {
+  display: none;
+}
+.acc-ob[data-narrow] .acc-strip .acc-dots {
+  display: none;
+}
+.acc-next {
+  position: fixed;
+  bottom: 24px;
+  left: 50%;
+  z-index: 9;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: var(--bg-elevated);
+  font-size: 14px;
+  opacity: 0;
+  pointer-events: none;
+  transform: translate(-50%, 40px);
+  transition:
+    transform 0.45s var(--acc-spring, ease),
+    opacity 0.3s;
+  white-space: nowrap;
+}
+.acc-next[data-on] {
+  opacity: 1;
+  transform: translate(-50%, 0);
+}
+.acc-ob .acc-confetti {
+  top: 38%;
+}
+
+/* ---------- a phone ---------- */
+@media (max-width: 700px) {
+  .acc-stage {
+    --w: min(100vw, 54svh);
+    padding-top: max(66px, 10.7svh);
+  }
+  .acc-card {
+    padding: 22px;
+  }
+  .acc-hill {
+    right: -40%;
+    bottom: calc(100vw * 0.38 - 100vw * 0.84);
+    left: -40%;
+    height: calc(100vw * 0.84);
+    border-top-color: color-mix(in srgb, var(--bot) 55%, transparent);
+  }
+  .acc-crew {
+    /* On a narrower crew (a short phone) the feet stay at the hill's height. */
+    bottom: calc((100vw - var(--w)) * 0.36);
+  }
+  .acc-pal[data-pal="kinbot"] {
+    --x: 0.165;
+    --y: 0.35;
+    --z: 0.262;
+  }
+  .acc-pal[data-pal="hex"] {
+    --x: 0.37;
+    --y: 0.338;
+    --z: 0.13;
+  }
+  .acc-pal[data-pal="squircle"] {
+    --x: 0.51;
+    --y: 0.358;
+    --z: 0.159;
+  }
+  .acc-pal[data-pal="sphere"] {
+    --x: 0.66;
+    --y: 0.37;
+    --z: 0.182;
+  }
+  .acc-pal[data-pal="drop"] {
+    --x: 0.807;
+    --y: 0.352;
+    --z: 0.142;
+  }
+  .acc-pal[data-pal="tablet"] {
+    --x: 0.922;
+    --y: 0.329;
+    --z: 0.141;
+  }
+  .acc-say {
+    bottom: calc(var(--w) * 0.64);
+    left: calc(var(--w) * 0.235);
+  }
+  .acc-lang {
+    top: 12px;
+    right: 14px;
+  }
+  .acc-hi b {
+    font-size: 32px;
+  }
+}
+/* a short phone: the crew and the hill sit lower, and the card leaves no room for words */
+@media (max-width: 700px) and (max-height: 720px) {
+  .acc-crew,
+  .acc-hill {
+    translate: 0 14vw;
+  }
+  .acc-say {
+    display: none;
+  }
+}
+/* a tablet, beside the rail: no room for the badge, so the fields take the column */
+@media (max-width: 980px) {
+  .acc-ob:not([data-narrow]) .acc-setup-grid,
+  .acc-ob:not([data-narrow]) .acc-two {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .acc-ob:not([data-narrow]) .acc-lan {
+    display: none;
+  }
+  .acc-ob:not([data-narrow]) .kin-crew-floor {
+    gap: 0;
+  }
+  .acc-ob:not([data-narrow]) .kin-crew-host svg {
+    width: 96px;
+    height: 96px;
+  }
+}
+@media (max-width: 600px) {
+  .acc-two {
+    grid-template-columns: 1fr;
+  }
+  .acc-ob[data-narrow] .acc-setup-grid {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+  .acc-foot {
+    padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  }
+  .acc-foot .acc-stays {
+    display: none;
+  }
+  .acc-foot .acc-go {
+    width: 100%;
+  }
+}
+.acc-ob[data-narrow] .acc-setup-grid {
+  grid-template-columns: 1fr;
+  gap: 6px;
+}
+.acc-ob[data-narrow] .acc-two {
+  grid-template-columns: 1fr;
+}
+.acc-ob[data-narrow] .acc-foot {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+}
+.acc-ob[data-narrow] .acc-foot .acc-stays {
+  display: none;
+}
+.acc-ob[data-narrow] .acc-foot .acc-go {
+  width: 100%;
+}
+
+/* ---------- the session ended over the app ---------- */
+.acc-ended {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: color-mix(in srgb, var(--bg-app) 55%, transparent);
+  backdrop-filter: blur(8px) saturate(0.8);
+  animation: acc-fade 0.3s ease-out;
+}
+@keyframes acc-fade {
+  from {
+    opacity: 0;
+  }
+}
+.acc-ended-card {
+  display: grid;
+  gap: 14px;
+  width: min(380px, 100%);
+  padding: 24px;
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  background: var(--bg-elevated);
+  color: var(--fg);
+  box-shadow: 0 24px 70px rgb(0 0 0 / 0.3);
+  animation: acc-rise 0.4s var(--acc-spring, ease);
+}
+@keyframes acc-rise {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.96);
+  }
+}
+
+/* "Choose a new password" over the running app */
+.acc-over {
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+}
+
+/* ---------- motion: everything that moves ---------- */
+@media (prefers-reduced-motion: no-preference) {
+  .acc-pal {
+    animation: acc-breathe 3.6s ease-in-out infinite;
+    animation-delay: calc(var(--i, 0) * -0.6s);
+  }
+  .acc-pal[data-up] {
+    animation:
+      acc-breathe 3.6s ease-in-out infinite,
+      acc-up 0.55s var(--acc-out, ease-out);
+    animation-delay: calc(var(--i, 0) * -0.6s), 0s;
+  }
+  .acc-crew[data-reaction="no-0"] .acc-pal {
+    animation: acc-no 0.5s calc(var(--i, 0) * 50ms);
+  }
+  .acc-crew[data-reaction="no-1"] .acc-pal {
+    animation: acc-no-b 0.5s calc(var(--i, 0) * 50ms);
+  }
+  .acc-crew[data-reaction="joy-0"] .acc-pal {
+    animation: acc-joy 0.6s var(--acc-out, ease-out) 3 calc(var(--i, 0) * 80ms);
+  }
+  .acc-crew[data-reaction="joy-1"] .acc-pal {
+    animation: acc-joy-b 0.6s var(--acc-out, ease-out) 3 calc(var(--i, 0) * 80ms);
+  }
+  .acc-say {
+    animation: acc-say 0.34s var(--acc-spring, ease);
+  }
+  .acc-stars i {
+    animation: acc-twinkle 3s infinite alternate;
+  }
+  .acc-av::after {
+    animation: acc-ring 3s ease-out infinite;
+  }
+  .acc-card[data-shake="a"] {
+    animation: acc-shake 0.45s;
+  }
+  .acc-card[data-shake="b"] {
+    animation: acc-shake-b 0.45s;
+  }
+  .acc-card {
+    animation: acc-card-in 0.5s var(--acc-out, ease-out);
+  }
+  .acc-lan::before {
+    transform: scaleY(0);
+    transform-origin: 0 0;
+    animation: acc-drop 0.5s 0.2s var(--acc-out, ease-out) forwards;
+  }
+  .acc-badge {
+    animation: acc-fall 0.7s 0.25s var(--acc-spring, ease) both;
+  }
+  .acc-badge[data-flip] {
+    animation: acc-flip 1.1s var(--acc-out, ease-out);
+  }
+  .acc-setup {
+    animation: acc-card-in 0.45s var(--acc-out, ease-out);
+  }
+}
+@keyframes acc-breathe {
+  50% {
+    transform: scale(1.025, 0.965);
+  }
+}
+@keyframes acc-up {
+  0% {
+    transform: scale(1.12, 0.82);
+  }
+  45% {
+    transform: translateY(-18%) scale(0.95, 1.07);
+  }
+  100% {
+    transform: none;
+  }
+}
+@keyframes acc-no {
+  25% {
+    transform: rotate(-8deg);
+  }
+  60% {
+    transform: rotate(7deg);
+  }
+}
+@keyframes acc-no-b {
+  25% {
+    transform: rotate(-8deg);
+  }
+  60% {
+    transform: rotate(7deg);
+  }
+}
+@keyframes acc-joy {
+  0%,
+  100% {
+    transform: none;
+  }
+  22% {
+    transform: scale(1.12, 0.84);
+  }
+  55% {
+    transform: translateY(-32%) rotate(-7deg);
+  }
+}
+@keyframes acc-joy-b {
+  0%,
+  100% {
+    transform: none;
+  }
+  22% {
+    transform: scale(1.12, 0.84);
+  }
+  55% {
+    transform: translateY(-32%) rotate(-7deg);
+  }
+}
+@keyframes acc-say {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+}
+@keyframes acc-twinkle {
+  from {
+    opacity: 0.15;
+  }
+  to {
+    opacity: 0.8;
+  }
+}
+@keyframes acc-shake {
+  18% {
+    transform: translateX(-9px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  65% {
+    transform: translateX(-4px);
+  }
+  85% {
+    transform: translateX(2px);
+  }
+}
+@keyframes acc-shake-b {
+  18% {
+    transform: translateX(-9px);
+  }
+  40% {
+    transform: translateX(7px);
+  }
+  65% {
+    transform: translateX(-4px);
+  }
+  85% {
+    transform: translateX(2px);
+  }
+}
+@keyframes acc-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.99);
+  }
+}
+@keyframes acc-drop {
+  to {
+    transform: none;
+  }
+}
+@keyframes acc-fall {
+  from {
+    opacity: 0;
+    transform: translateY(-120px) rotate(-5deg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acc-door *,
+  .acc-door *::before,
+  .acc-door *::after,
+  .acc-ob .acc-setup,
+  .acc-ob .acc-setup *,
+  .acc-ob .acc-setup *::before,
+  .acc-ob .acc-setup *::after,
+  .acc-set *,
+  .acc-ended,
+  .acc-ended * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- Settings › Your account ---------- */
+.acc-set {
+  display: grid;
+  gap: 18px;
+  color: var(--fg);
+}
+.acc-set > * {
+  min-width: 0;
+}
+.acc-hero {
+  position: relative;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px 24px;
+  padding: 24px;
+  border: 1px solid color-mix(in srgb, var(--bot) 28%, var(--border-strong));
+  border-radius: 24px;
+  background:
+    radial-gradient(90% 160% at 0 0, color-mix(in srgb, var(--bot) 17%, transparent), transparent 62%),
+    var(--bg-elevated);
+}
+.acc-hero-main {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex: 1 1 300px;
+  align-items: center;
+  gap: 20px;
+}
+.acc-hero-crown {
+  position: absolute;
+  bottom: -2px;
+  left: 62px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border: 2px solid var(--bot);
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--bot-text);
+}
+.acc-hero-text {
+  min-width: 0;
+}
+.acc-hero-name {
+  overflow: hidden;
+  font-family: var(--font-display);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 1.15;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-hero-input {
+  width: min(320px, 100%);
+  height: 44px;
+  padding: 0 12px;
+  border: 1px solid var(--bot);
+  border-radius: 12px;
+  background: var(--bg-chat);
+  box-shadow: 0 0 0 4px var(--acc-ring);
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: 22px;
+  font-weight: 600;
+  outline: none;
+}
+.acc-hero-mail {
+  margin-top: 3px;
+  overflow: hidden;
+  font-size: 14px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-hero-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.acc-hero-chips span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 9px;
+  background: var(--fill-1);
+  font-size: 12.5px;
+  color: var(--fg-muted);
+}
+.acc-hero-chips span:first-child {
+  background: color-mix(in srgb, var(--bot) 13%, transparent);
+  color: var(--bot-text);
+}
+.acc-hero-side {
+  display: grid;
+  justify-items: end;
+  align-content: space-between;
+  gap: 22px;
+  align-self: stretch;
+}
+.acc-hero-edit {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.acc-hero-edit .acc-go {
+  width: auto;
+  height: 38px;
+  min-width: 96px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 13.5px;
+}
+.acc-hero-status {
+  flex-basis: 100%;
+  min-height: 0;
+  font-size: 12.5px;
+}
+.acc-hero-status:empty {
+  display: none;
+}
+.acc-hero-status [data-tone="bad"] {
+  color: var(--danger-text);
+}
+.acc-hero-status [data-tone="good"] {
+  color: var(--success-text);
+}
+.acc-set .acc-dots {
+  padding: 4px;
+}
+.acc-set .acc-dots button {
+  width: 20px;
+  height: 20px;
+}
+.acc-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 38px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    transform 0.15s,
+    border-color 0.15s;
+}
+.acc-ghost:hover:not(:disabled) {
+  background: var(--bg-hover);
+  border-color: color-mix(in srgb, var(--fg) 28%, transparent);
+}
+.acc-ghost:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.acc-ghost[data-copied] {
+  color: var(--bot-text);
+}
+.acc-danger {
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+  font-size: 13.5px;
+  font-weight: 600;
+  transition:
+    transform 0.15s,
+    background 0.15s;
+}
+.acc-danger:hover:not(:disabled) {
+  background: color-mix(in srgb, var(--danger) 18%, transparent);
+}
+.acc-danger:active:not(:disabled) {
+  transform: scale(0.96);
+}
+.acc-danger:disabled {
+  opacity: 0.5;
+}
+
+.acc-protect {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 24px;
+  padding: 22px 28px 22px 22px;
+  border: 1px solid var(--border-strong);
+  border-radius: 24px;
+  background:
+    radial-gradient(70% 140% at 100% 0, color-mix(in srgb, var(--bot) 9%, transparent), transparent 60%),
+    var(--bg-elevated);
+}
+.acc-ring {
+  position: relative;
+  display: grid;
+  width: 116px;
+  height: 116px;
+  place-items: center;
+}
+.acc-ring > svg {
+  position: absolute;
+  inset: 0;
+}
+.acc-ring-track {
+  fill: none;
+  stroke: var(--fill-2);
+  stroke-width: 9;
+}
+.acc-ring-fill {
+  fill: none;
+  stroke: var(--bot);
+  stroke-linecap: round;
+  stroke-width: 9;
+  transition: stroke-dashoffset 0.9s var(--acc-out, ease-out);
+}
+.acc-protect[data-tone="warn"] .acc-ring-fill {
+  stroke: var(--warn);
+}
+.acc-protect[data-tone="bad"] .acc-ring-fill {
+  stroke: var(--danger);
+}
+.acc-ring-icon {
+  position: relative;
+  color: var(--bot-text);
+}
+.acc-protect[data-tone="warn"] .acc-ring-icon {
+  color: var(--warn-text);
+}
+.acc-protect[data-tone="bad"] .acc-ring-icon {
+  color: var(--danger-text);
+}
+.acc-protect-main h3 {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+}
+.acc-protect-main ul {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0 0;
+  padding: 0;
+  list-style: none;
+  font-size: 14px;
+}
+.acc-protect-main li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--fg-muted);
+}
+.acc-protect-main li > span:first-child {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  place-items: center;
+  border: 2px solid color-mix(in srgb, var(--fg) 34%, transparent);
+  border-radius: 50%;
+  transition:
+    background 0.3s,
+    border-color 0.3s;
+}
+.acc-protect-main li[data-on] {
+  color: var(--fg);
+}
+.acc-protect-main li[data-on] > span:first-child {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--bot) 18%, transparent);
+  color: var(--bot-text);
+}
+.acc-protect-act {
+  display: grid;
+  justify-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.acc-protect-act .acc-go {
+  width: auto;
+  min-width: 150px;
+  height: 46px;
+  padding: 0 22px;
+  border-radius: 13px;
+}
+
+.acc-block {
+  display: grid;
+  gap: 10px;
+}
+.acc-block-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px;
+}
+.acc-block-title {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}
+.acc-block-sub {
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.acc-panel {
+  overflow: hidden;
+  border: 1px solid var(--border-strong);
+  border-radius: 22px;
+  background: var(--bg-elevated);
+}
+.acc-row-target {
+  border-bottom: 1px solid var(--border);
+}
+.acc-row-target:last-child {
+  border-bottom: 0;
+}
+.acc-row {
+  display: flex;
+  width: 100%;
+  min-height: 70px;
+  align-items: center;
+  gap: 16px;
+  padding: 12px 18px;
+  text-align: left;
+}
+button.acc-row {
+  transition: background 0.15s;
+}
+button.acc-row:hover {
+  background: var(--bg-hover);
+}
+.acc-tile {
+  display: grid;
+  flex: none;
+  width: 40px;
+  height: 40px;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--fill-2);
+  color: var(--fg-muted);
+}
+.acc-tile[data-tone="on"] {
+  background: color-mix(in srgb, var(--bot) 15%, transparent);
+  color: var(--bot-text);
+}
+.acc-tile[data-tone="warn"] {
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.acc-row-text {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 1px;
+}
+.acc-row-text b {
+  font-size: 15px;
+  font-weight: 500;
+}
+.acc-row-text span {
+  overflow: hidden;
+  font-size: 13px;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-pillbtn {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  height: 36px;
+  padding: 0 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 11px;
+  font-size: 13.5px;
+  font-weight: 500;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.acc-pillbtn[data-primary] {
+  border-color: transparent;
+  background: var(--bot);
+  color: var(--on-bot);
+  font-weight: 600;
+}
+button.acc-row:hover .acc-pillbtn {
+  background: var(--bg-active);
+}
+button.acc-row:hover .acc-pillbtn[data-primary] {
+  background: var(--bot);
+  filter: brightness(1.07);
+}
+button.acc-row:active .acc-pillbtn {
+  transform: scale(0.95);
+}
+.acc-chev {
+  flex: none;
+  color: var(--text-subtle);
+}
+.acc-devices {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-device {
+  position: relative;
+  display: grid;
+  gap: 18px;
+  align-content: space-between;
+  min-height: 150px;
+  padding: 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+  transition:
+    transform 0.2s var(--acc-out, ease-out),
+    border-color 0.2s;
+}
+.acc-device:hover {
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--fg) 24%, transparent);
+}
+.acc-device[data-current] {
+  border-color: color-mix(in srgb, var(--bot) 45%, transparent);
+  background:
+    radial-gradient(100% 100% at 0 0, color-mix(in srgb, var(--bot) 11%, transparent), transparent 70%),
+    var(--bg-elevated);
+}
+.acc-device-text {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.acc-device-text b {
+  overflow: hidden;
+  font-size: 15.5px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.acc-device-text > span {
+  font-size: 13px;
+  color: var(--fg-muted);
+}
+.acc-here {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--bot-text) !important;
+}
+.acc-here i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bot);
+}
+.acc-end {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+  height: 34px;
+  padding: 0 14px;
+}
+.acc-devices-empty {
+  grid-column: 1 / -1;
+  padding: 6px 2px;
+  font-size: 13px;
+  color: var(--text-subtle);
+}
+.acc-row-card {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  min-height: 74px;
+  padding: 14px 18px;
+  border: 1px solid var(--border-strong);
+  border-radius: 20px;
+  background: var(--bg-elevated);
+}
+.acc-invite {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 22px;
+  border: 1px solid color-mix(in srgb, var(--bot) 35%, var(--border-strong));
+  border-radius: 22px;
+  background:
+    radial-gradient(80% 160% at 0 0, color-mix(in srgb, var(--bot) 15%, transparent), transparent 65%),
+    var(--bg-elevated);
+}
+.acc-invite-icon {
+  display: grid;
+  width: 48px;
+  height: 48px;
+  place-items: center;
+  border-radius: 15px;
+  background: color-mix(in srgb, var(--bot) 16%, transparent);
+  color: var(--bot-text);
+}
+.acc-invite-text {
+  min-width: 200px;
+  flex: 1;
+}
+.acc-invite-text h3 {
+  font-family: var(--font-display);
+  font-size: 18px;
+  font-weight: 600;
+}
+.acc-invite-text p {
+  margin-top: 2px;
+  font-size: 13.5px;
+  color: var(--fg-muted);
+}
+.acc-invite .acc-go {
+  width: auto;
+  height: 44px;
+  padding: 0 22px;
+}
+.acc-wide {
+  width: 100%;
+}
+/* a phone: one column, devices as rows of a list */
+.acc-set[data-narrow] {
+  gap: 20px;
+}
+.acc-set[data-narrow] .acc-hero {
+  padding: 18px;
+  border-radius: 22px;
+}
+.acc-set[data-narrow] .acc-hero-main {
+  gap: 14px;
+}
+.acc-set[data-narrow] .acc-hero-name {
+  font-size: 21px;
+}
+.acc-set[data-narrow] .acc-hero-chips {
+  display: none;
+}
+.acc-set[data-narrow] .acc-hero-side {
+  width: 100%;
+  grid-auto-flow: column;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.acc-set[data-narrow] .acc-hero-crown {
+  left: 52px;
+  width: 26px;
+  height: 26px;
+}
+.acc-set[data-narrow] .acc-devices {
+  display: block;
+  border-radius: 22px;
+}
+.acc-set[data-narrow] .acc-device {
+  display: flex;
+  min-height: 72px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  border-radius: 0;
+  background: none;
+}
+.acc-set[data-narrow] .acc-device:last-child {
+  border-bottom: 0;
+}
+.acc-set[data-narrow] .acc-device:hover {
+  transform: none;
+}
+.acc-set[data-narrow] .acc-device-text {
+  flex: 1;
+}
+.acc-set[data-narrow] .acc-end {
+  position: static;
+  border: 0;
+  padding: 0 4px;
+}
+
+/* ---------- dialogs ---------- */
+/* Over the title of the dialogs that make the access: Kinbot and the crew on their desk, under the sky of the first run. */
+.acc-dialog-stage {
+  margin: -24px -24px 4px;
+  padding: 22px 24px 0;
+  background:
+    radial-gradient(75% 130% at 22% 0, color-mix(in srgb, var(--bot) 24%, transparent), transparent 72%),
+    radial-gradient(60% 120% at 92% 100%, color-mix(in srgb, var(--bot) 10%, transparent), transparent 70%);
+}
+.acc-dialog .acc-strip {
+  margin: 0;
+}
+.acc-dialog .acc-strip .acc-dots {
+  display: flex;
+  gap: 11px;
+}
+.acc-dialog .acc-strip .acc-dots button {
+  width: 18px;
+  height: 18px;
+}
+.acc-points {
+  display: grid;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.acc-points li {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--bot) 5%, transparent);
+  font-size: 14px;
+  line-height: 1.4;
+}
+.acc-dialog {
+  display: grid;
+  gap: 14px;
+  padding: 24px;
+}
+.acc-dialog-eyebrow {
+  margin-bottom: -6px;
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--text-subtle);
+}
+.acc-dialog-title {
+  font-family: var(--font-display);
+  font-size: 23px;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.acc-dialog-sub {
+  margin-top: -8px;
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.acc-dialog-body {
+  display: grid;
+  gap: 13px;
+}
+.acc-dialog-body:empty {
+  display: none;
+}
+.acc-dialog-note {
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.acc-dialog-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 10px;
+  padding-top: 4px;
+}
+.acc-dialog-actions .acc-go {
+  width: auto;
+  min-width: 120px;
+  height: 42px;
+  padding: 0 22px;
+  border-radius: 13px;
+  font-size: 14px;
+}
+.acc-dialog .acc-ghost {
+  height: 42px;
+}
+.acc-center {
+  justify-self: center;
+}
+.acc-qr {
+  width: 188px;
+  height: 188px;
+  justify-self: center;
+  overflow: hidden;
+  padding: 8px;
+  border-radius: 16px;
+  background: #fff;
+  box-shadow: 0 8px 28px color-mix(in srgb, var(--bot) 22%, transparent);
+  animation: acc-pop 0.4s var(--acc-spring, ease);
+}
+.acc-qr svg {
+  width: 100%;
+  height: 100%;
+  shape-rendering: crispEdges;
+}
+.acc-fold {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 0.28s var(--acc-out, ease-out);
+}
+.acc-fold[data-open] {
+  grid-template-rows: 1fr;
+}
+.acc-fold > div {
+  overflow: hidden;
+}
+.acc-secret {
+  display: grid;
+  gap: 4px;
+  padding: 11px 14px;
+  border: 1px dashed var(--border-strong);
+  border-radius: 12px;
+  text-align: center;
+}
+.acc-secret span {
+  font-size: 12px;
+  color: var(--text-subtle);
+}
+.acc-secret code {
+  font-family: var(--font-mono);
+  font-size: 15px;
+  letter-spacing: 0.06em;
+  user-select: all;
+  word-break: break-all;
+}
+.acc-codes {
+  display: grid;
+  gap: 10px;
+}
+.acc-code-list {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 18px;
+  margin: 0;
+  padding: 16px 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--fg) 4%, var(--bg-elevated));
+  list-style: none;
+  font-family: var(--font-mono);
+  font-size: 14.5px;
+}
+.dark .acc-code-list {
+  background: var(--bg-chat);
+}
+.acc-code-list li {
+  animation: acc-letter 0.3s var(--acc-spring, ease) both;
+}
+.acc-code-list li:nth-child(2n) {
+  animation-delay: 40ms;
+}
+.acc-code-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+.acc-choice {
+  display: block;
+  width: 100%;
+  padding: 14px 16px;
+  border: 1px solid var(--border-strong);
+  border-radius: 14px;
+  text-align: left;
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.acc-choice:hover {
+  background: var(--bg-hover);
+}
+.acc-choice:active {
+  transform: scale(0.985);
+}
+.acc-choice b {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.acc-choice small {
+  display: block;
+  margin-top: 1px;
+  font-size: 12.5px;
+  color: var(--text-subtle);
+}
+.acc-choice[data-danger] b {
+  color: var(--danger-text);
+}
+@media (max-width: 600px) {
+  .acc-dialog {
+    padding: 20px;
+  }
+  .acc-dialog-stage {
+    margin: -20px -20px 2px;
+    padding: 18px 20px 0;
+  }
+  .acc-dialog .acc-strip .acc-dots {
+    display: none;
+  }
+  .acc-dialog-actions {
+    flex-direction: column-reverse;
+    align-items: stretch;
+  }
+  .acc-dialog-actions .acc-go,
+  .acc-dialog .acc-ghost {
+    width: 100%;
+  }
+}
+@media (max-width: 900px) {
+  .acc-protect {
+    grid-template-columns: auto 1fr;
+  }
+  .acc-protect-act {
+    grid-column: 1 / -1;
+    justify-items: stretch;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .acc-dialog *,
+  .acc-dialog *::before,
+  .acc-dialog *::after {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* ---------- the invitation on Home ---------- */
+.acc-invite-home {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 16px 18px;
+  overflow: hidden;
+  transition:
+    grid-template-rows 0.35s var(--acc-out, ease-out),
+    opacity 0.3s,
+    margin 0.35s var(--acc-out, ease-out),
+    padding 0.35s var(--acc-out, ease-out);
+}
+.acc-invite-home[data-hidden] {
+  display: none;
+}
+.acc-invite-home .acc-invite-text h2 {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+}
+.acc-invite-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.acc-invite-actions .acc-go {
+  width: auto;
+  height: 38px;
+  padding: 0 18px;
+  border-radius: 12px;
+  font-size: 13.5px;
+}
+@media (max-width: 700px) {
+  .acc-invite-home {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .acc-invite-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-end;
+  }
+}
+
+/* ---------- the second step, as a page of its own on a phone ---------- */
+.acc-flat {
+  background: var(--bg-chat);
+}
+.acc-flat-page {
+  display: flex;
+  min-height: 100%;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 16px calc(18px + env(safe-area-inset-bottom));
+  background: radial-gradient(90% 40% at 50% 0, color-mix(in srgb, var(--bot) 13%, transparent), transparent);
+}
+.acc-flat-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.acc-flat .acc-lang {
+  position: relative;
+  top: auto;
+  right: auto;
+}
+.acc-flat-back {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  margin-left: -10px;
+  place-items: center;
+  border-radius: 50%;
+  color: var(--fg-muted);
+  transition:
+    background 0.15s,
+    transform 0.15s;
+}
+.acc-flat-back:hover {
+  background: var(--bg-hover);
+}
+.acc-flat-back:active {
+  transform: scale(0.9);
+}
+.acc-flat-title {
+  margin-top: 6px;
+  font-family: var(--font-display);
+  font-size: 28px;
+  font-weight: 600;
+  line-height: 1.15;
+  outline: none;
+}
+.acc-flat-sub {
+  margin-top: -8px;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--fg-muted);
+}
+.acc-flat-foot {
+  display: grid;
+  gap: 8px;
+  justify-items: center;
+  margin-top: auto;
+  padding-top: 24px;
+}
+.acc-flat-foot .acc-link {
+  padding: 10px 0;
+  color: var(--bot-text);
+  font-size: 14.5px;
+}
+.acc-flat .acc-digit {
+  height: 64px;
+}
+
+/* a phone, in the guide's first step: the top bar counts the steps, and the rules read out loud but don't crowd the screen */
+.acc-ob[data-narrow] .kin-ob-eyebrow {
+  display: none;
+}
+.acc-ob[data-narrow] .acc-chips {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.acc-ob[data-narrow] .acc-setup-main .kin-ob-lede {
+  margin-bottom: 14px;
+}

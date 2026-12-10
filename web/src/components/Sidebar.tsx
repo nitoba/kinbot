@@ -6,6 +6,7 @@ import {
   ArrowLeftRightIcon,
   ArrowUpIcon,
   BotIcon,
+  CircleUserIcon,
   BriefcaseBusinessIcon,
   CheckIcon,
   ChevronDownIcon,
@@ -54,7 +55,6 @@ import {
   archivedInT3,
   unarchiveBotProject,
   ensureBotSection,
-  forgetDeviceCopy,
   isSettled,
   setThreadDone,
   botStatus,
@@ -62,6 +62,7 @@ import {
   markThreadRead,
   markThreadUnread,
   openDialog,
+  openSettings,
   openProjects,
   botMainThreadKey,
   quietRoutinePass,
@@ -77,7 +78,8 @@ import {
 } from "../store"; // Section saves go through lib/kinbot/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
-import { api, signOutTarget } from "../lib/api";
+import { useAccount } from "../lib/kinbot/account/accountStore";
+import { signOutOrSay } from "../lib/kinbot/account/sessionActions";
 import { RoomsSection } from "./Rooms";
 import { botRole, comparePinnedBots, isPinnedBot } from "../lib/botRoles";
 import {
@@ -1188,6 +1190,7 @@ function lifecycleItems(thread: ThreadShell | undefined): MenuItem[] {
 }
 /** Mounted only while open, so usage is read when asked for rather than for the whole session. */ // Exported, the expanded footer opens it
 export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: () => void }) {
+  const email = useAccount((store) => store.state?.person?.email ?? store.details?.person.email ?? "");
   const usagePeak = useUsagePeak(),
     health = useHealthMenuItem(); // Health
   return (
@@ -1196,6 +1199,13 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
       y={y}
       onClose={onClose}
       items={[
+        // (#240) "Your account", with the e-mail beside it once there is one
+        {
+          label: t("account.menu.account"),
+          icon: <CircleUserIcon size={14} />,
+          detail: email || undefined,
+          onSelect: () => openSettings("account"),
+        },
         { label: t("sidebar.menu.mobile"), icon: <SmartphoneIcon size={14} />, onSelect: () => openDialog("mobile") },
         {
           label: t("sidebar.menu.usage"),
@@ -1213,13 +1223,9 @@ export function AccountMenu({ x, y, onClose }: { x: number; y: number; onClose: 
         {
           label: t("sidebar.menu.logout"),
           icon: <LogOutIcon size={14} />,
-          onSelect: async () => {
-            const target = await signOutTarget();
-            // What this device kept is readable without a password: forget it before the session goes.
-            await forgetDeviceCopy();
-            await api.logout();
-            location.href = target;
-          },
+          danger: true,
+          // What this device kept is readable without a password: it is forgotten before the session goes.
+          onSelect: () => void signOutOrSay(),
         },
       ]}
     />

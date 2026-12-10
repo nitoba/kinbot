@@ -73,7 +73,8 @@ const bundle = await buildOnce({
              export { settingsShortcut } from ${JSON.stringify(`${src}lib/kinbot/settingsShortcut.ts`)};
              export { navigationFor, navigationUrl, readNavigation, restoreNavigation } from ${JSON.stringify(`${src}lib/navigation.ts`)};
              export { openRoute } from ${JSON.stringify(`${src}store/authSlice.ts`)};
-             export { openDialog, openSettings, useApp } from ${JSON.stringify(`${src}store.ts`)};`
+             export { openDialog, openSettings, useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { useAccount, resetAccountForTest } from ${JSON.stringify(`${src}lib/kinbot/account/accountStore.ts`)};`
           : undefined,
     },
   ],
@@ -98,6 +99,8 @@ const {
   openDialog,
   openSettings,
   useApp,
+  useAccount,
+  resetAccountForTest,
 } = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
@@ -181,6 +184,21 @@ const BASE_SETTINGS = {
 
 beforeEach(() => {
   requests = [];
+  resetAccountForTest();
+  // The installs these tests start from are the ones from before accounts: Your account shows the name as it was kept.
+  useAccount.setState({
+    state: {
+      status: "none",
+      signedIn: false,
+      needs: null,
+      known: null,
+      person: null,
+      canCreate: true,
+      appPassword: true,
+      insecure: false,
+      retryAfterMs: 0,
+    },
+  });
   settings = structuredClone(BASE_SETTINGS);
   handle = defaultHandler;
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
@@ -373,7 +391,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups and Advanced, sixteen sections, the open one marked", async () => {
+test("the side navigation: four groups and Advanced, seventeen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -382,7 +400,7 @@ test("the side navigation: four groups and Advanced, sixteen sections, the open 
       $$("button", group).map((b) => b.textContent!.replace("New", "").trim()),
     ]),
     [
-      ["You", ["General", "Appearance", "Notifications", "Voice"]],
+      ["You", ["Your account", "General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models"]],
       ["Access", ["Connectors", "Vault", "Remote access"]],
       ["System", ["Updates"]],
@@ -414,10 +432,10 @@ test("Advanced closes and opens by hand while one of its sections is the open on
   assert.equal(advanced.getAttribute("aria-expanded"), "true");
 });
 
-test("with no section chosen a wide screen shows General", async () => {
+test("with no section chosen a wide screen shows the first, Your account, with the name", async () => {
   await open(null);
-  assert.equal($("h1")!.textContent, "General");
-  assert.ok(row("general.name"));
+  assert.equal($("h1")!.textContent, "Your account");
+  assert.ok(row("account.name"));
 });
 
 test("Updates says New while a newer version waits", async () => {
@@ -438,9 +456,9 @@ test("Updates says New while a newer version waits", async () => {
 
 test("a page that opens before the settings arrive waits, and one with no connection is read-only", async () => {
   useApp.setState({ settings: null });
-  await open("general");
+  await open("account");
   assert.ok($("[role=status]:not([data-search-summary])"));
-  assert.ok(!row("general.name"));
+  assert.ok(!row("account.name"));
   useApp.setState({ settings, connection: "closed" });
   await render();
   assert.match(document.body.textContent!, /Offline · settings are read-only/);
@@ -449,16 +467,19 @@ test("a page that opens before the settings arrive waits, and one with no connec
 
 // ---------- every row is on the page ----------
 
-const EVERYTHING: Env = {
-  fullscreen: true,
-  "t3-transcription": true,
-  "main-profile": true,
-  "cloud-provider": true,
-  "cloud-model": true,
-};
-
 for (const section of SECTIONS) {
   test(`${section.label} shows every row the model lists for it`, async () => {
+    // Your account, on these installs from before accounts, lists the name and its invitation.
+    const EVERYTHING: Env =
+      section.id === "account"
+        ? { "no-account": true, "sign-out": true }
+        : {
+            fullscreen: true,
+            "t3-transcription": true,
+            "main-profile": true,
+            "cloud-provider": true,
+            "cloud-model": true,
+          };
     // Beta's profiles row is not on a profile other than the first; this test runs on the first.
     await open(section.id);
     const shown = $$("[data-setting]").map((el) => el.dataset.setting);
@@ -519,11 +540,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 16);
+  assert.equal($$("[data-section]", nav).length, 17);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 16);
+  assert.equal($$("[data-section]", nav).length, 17);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -568,7 +589,7 @@ test("a search with no result says so, and what to do", async () => {
 // ---------- every field saves where it stands ----------
 
 test("a text field saves when it loses focus, not on a keystroke: Saving…, then ✓ Saved", async () => {
-  await open("general");
+  await open("account");
   const input = labeled<HTMLInputElement>("Your name")!;
   input.focus();
   const held = gate();
@@ -579,23 +600,23 @@ test("a text field saves when it loses focus, not on a keystroke: Saving…, the
   await type(input, "Ana");
   await type(input, "Ana María");
   assert.equal(puts().length, 0, "nothing is sent while typing");
-  assert.equal(status("general.name"), "");
+  assert.equal(status("account.name"), "");
   await blur(input);
   assert.deepEqual(
     puts().map((req) => req.body),
     [{ userName: "Ana María" }],
   );
-  assert.equal(status("general.name"), "Saving…");
-  assert.ok(!status("general.timezone"), "only the field that changed shows it");
+  assert.equal(status("account.name"), "Saving…");
+  assert.ok(!status("account.invite"), "only the field that changed shows it");
   await act(async () => held.open());
   await settle();
-  assert.equal(status("general.name"), "✓ Saved");
+  assert.equal(status("account.name"), "✓ Saved");
   assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana María");
   assert.equal(settings.userName, "Ana María");
 });
 
 test("Enter saves a text field, Escape puts the saved text back, and a value that didn't change sends nothing", async () => {
-  await open("general");
+  await open("account");
   const input = labeled<HTMLInputElement>("Your name")!;
   input.focus();
   await type(input, "Nova");
@@ -611,11 +632,11 @@ test("Enter saves a text field, Escape puts the saved text back, and a value tha
     puts().map((req) => req.body),
     [{ userName: "Nova" }],
   );
-  assert.equal(status("general.name"), "✓ Saved");
+  assert.equal(status("account.name"), "✓ Saved");
 });
 
 test("a save that fails keeps what was typed, says why and offers Try again", async () => {
-  await open("general");
+  await open("account");
   const input = labeled<HTMLInputElement>("Your name")!;
   input.focus();
   handle = async (req) =>
@@ -625,13 +646,13 @@ test("a save that fails keeps what was typed, says why and offers Try again", as
   await type(input, "Ana");
   await blur(input);
   await settle();
-  assert.equal(status("general.name"), "Couldn't save · T3 didn't answer Try again");
+  assert.equal(status("account.name"), "Couldn't save · T3 didn't answer Try again");
   assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana", "what was typed stays");
-  assert.ok(!status("general.timezone") && !status("general.voice-language"), "nowhere else");
+  assert.ok(!status("account.invite"), "nowhere else");
   handle = defaultHandler;
-  await click(button("Try again", row("general.name")));
+  await click(button("Try again", row("account.name")));
   await settle();
-  assert.equal(status("general.name"), "✓ Saved");
+  assert.equal(status("account.name"), "✓ Saved");
   assert.equal(settings.userName, "Ana");
   assert.equal(puts().length, 2, "the same write, sent again");
 });
@@ -964,10 +985,10 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 16);
+  assert.equal($$("[data-section]").length, 17);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
-  assert.ok(!row("general.name"), "the list shows no settings");
+  assert.ok(!row("account.name"), "the list shows no settings");
 
   await click($("[data-section=vault]"));
   assert.equal(useApp.getState().settingsSection, "vault");
@@ -1127,22 +1148,22 @@ test("on a wide screen the content is one 720 px block centred beside the nav, a
 });
 
 test("Saved arrives, stays a moment, then fades out before it goes", async () => {
-  await open("general");
+  await open("account");
   const input = labeled<HTMLInputElement>("Your name")!;
   input.focus();
   await type(input, "Ana");
   await blur(input);
   await settle();
-  const saved = row("general.name").querySelector("[role=status]")!;
+  const saved = row("account.name").querySelector("[role=status]")!;
   assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "\u2713 Saved");
   assert.ok(saved.classList.contains("kin-swap"), "it arrives with the small rise");
   assert.ok(saved.querySelector(".kin-count"), "and the check pops");
   assert.ok(!saved.hasAttribute("data-leaving"));
   await act(async () => new Promise((resolve) => setTimeout(resolve, 2_560)));
-  const leaving = row("general.name").querySelector("[role=status]");
+  const leaving = row("account.name").querySelector("[role=status]");
   assert.ok(leaving?.hasAttribute("data-leaving"), "when its time is up it fades instead of vanishing");
   await act(async () => new Promise((resolve) => setTimeout(resolve, 200)));
-  assert.ok(!row("general.name").querySelector("[role=status]"), "and then it is gone");
+  assert.ok(!row("account.name").querySelector("[role=status]"), "and then it is gone");
 });
 
 test("the offline banner carries its icon", async () => {

@@ -43,6 +43,7 @@ async function setup(
   };
   realT3(rpc);
   const engine = {
+    leave: () => {},
     isBusy: () => false,
     send: async (roomId: string, message: { text: string }) => {
       sent.push({ roomId, text: message.text });

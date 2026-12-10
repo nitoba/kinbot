@@ -55,7 +55,7 @@ const identity = (member: { slug: string; name?: string }): BotIdentity => ({
 export type DiscussionFlowDeps = {
   rooms: RoomsStore;
   discussions: RoomDiscussions;
-  engine: Pick<RoomEngine, "send" | "isBusy">;
+  engine: Pick<RoomEngine, "send" | "isBusy" | "leave">;
   rpc: RoomRpc & { dispatch(command: object): Promise<unknown> };
   /** Every Bot that can be in a room (the adopted ones cannot). */
   bots: () => Promise<Roster>;
@@ -154,6 +154,8 @@ export function createRoomDiscussionFlow({
       if (join.undoneAt) return { ...join, canUndo: false };
       if (!canUndo(join, room)) throw new RoomsError("You can't undo this any more: the room has moved on.", 409);
       const member = room.members.find((candidate) => candidate.slug === join.slug)!;
+      // A message to it still on its way reaches T3 after the stop below: the turn stops that one when it lands.
+      engine.leave(roomId, join.slug);
       if (member.threadId) {
         await rpc
           .dispatch({ type: "thread.stop", threadId: member.threadId, stopDelegatedTasks: true })

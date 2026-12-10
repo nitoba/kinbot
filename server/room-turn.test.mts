@@ -1403,6 +1403,40 @@ test("a run stopped from outside the room is recorded as stopped, not failed", a
   await done();
 });
 
+test("a member taken out (Undo) while its message is on its way is stopped once T3 has it", async () => {
+  const { room, file, done } = await roomWith();
+  const runtime = fakeRuntime();
+  const rooms = createRooms({ file });
+  // T3 holds the message to Alpha until the test lets it through: the Undo's own stop goes out before it lands.
+  let land = () => {};
+  const landed = new Promise<void>((resolve) => (land = resolve));
+  const dispatch = runtime.dispatch.bind(runtime);
+  runtime.dispatch = async (command: any) => {
+    if (command.type === "message.dispatch") await landed;
+    return dispatch(command);
+  };
+  const engine = createRoomEngine({
+    rooms,
+    rpc: runtime,
+    bots: async () => bots,
+    defaults: async () => ({}),
+    pollMs: 1,
+  });
+  await engine.send(room.id, { text: "@Alpha hola" });
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].runs.length === 1, "Alpha answering");
+  engine.leave(room.id, "alpha");
+  land();
+  await waitFor(async () => (await rooms.get(room.id))!.turns[0].status !== "running", "the turn to close");
+  assert.deepEqual(
+    runtime.dispatched.map((command: any) => command.type),
+    ["message.dispatch", "thread.stop"],
+    "the run that started after the Undo is stopped",
+  );
+  const stored = (await rooms.get(room.id))!.turns[0];
+  assert.deepEqual([stored.runs[0].status, stored.status], ["stopped", "stopped"]);
+  await done();
+});
+
 // Bots talking to each other are not news (shared/room-attention.mts).
 const sayThe = async (rooms: ReturnType<typeof createRooms>, id: string) =>
   lastAttentionAt((await rooms.get(id))!.turns);

@@ -94,7 +94,13 @@ type Projection = {
 } | null;
 
 type QueuedMessage = { turnId: string; message: RoomMessage };
-type ActiveTurn = { turnId: string; abort: boolean; threads: Map<string, string | null> };
+type ActiveTurn = {
+  turnId: string;
+  abort: boolean;
+  threads: Map<string, string | null>;
+  /** Members taken out of the room during the turn (an Undo): their part stops like the whole turn's on Stop. */
+  left: Set<string>;
+};
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
@@ -486,6 +492,7 @@ export function createRoomEngine({
       const at = () => new Date(nowMs()).toISOString();
       const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
+      const cut = () => state.abort || state.left.has(candidate.slug);
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
@@ -499,7 +506,7 @@ export function createRoomEngine({
         // The user's messages from this one on are not history: this one is quoted in full below,
         // and later ones are still waiting in the queue.
         const before = history.filter((line) => line.author.kind !== "user" || line.at < turn.at);
-        if (state.abort) throw new StoppedError();
+        if (cut()) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
         const dispatchMessage = () =>
           rpc.dispatch({
@@ -519,7 +526,7 @@ export function createRoomEngine({
         if (withAccess) {
           // The bot's level now (read in its queue, not from this turn's roster) is acknowledged by T3 and the message sent in one turn of that queue. A failure ends this member's part without sending.
           await withAccess(member.slug, member.threadId, async (mode) => {
-            if (state.abort) throw new StoppedError();
+            if (cut()) throw new StoppedError();
             // Stored inside the queue turn, so a level change after a slow send isn't overwritten by this older mode.
             if (member.runtimeMode !== mode)
               await rooms.setMember(room.id, member.slug, { runtimeMode: mode }).catch(() => {});
@@ -531,8 +538,9 @@ export function createRoomEngine({
           member.fresh = false;
           void rooms.setMember(room.id, member.slug, { fresh: false }).catch(() => {});
         }
-        // Stop may have run while this message was on its way; it could not stop a run that did not exist yet.
-        if (state.abort) {
+        // Stop, or an Undo of this member, may have run while this message was on its way; it could not stop a run that did not
+        // exist yet.
+        if (cut()) {
           await rpc
             .dispatch({ type: "thread.stop", threadId: member.threadId, stopDelegatedTasks: true })
             .catch(() => {});
@@ -562,7 +570,7 @@ export function createRoomEngine({
           member.threadId,
           messageId,
           memberDeadline,
-          () => state.abort || active.get(roomId)?.turnId !== turn.id,
+          () => cut() || active.get(roomId)?.turnId !== turn.id,
           {
             onRun: (runId) => {
               part.runId = runId;
@@ -750,7 +758,7 @@ export function createRoomEngine({
     if (!queue || queue.length === 0) queues.delete(roomId);
     if (!next) return;
     // Reserve the room before the first await: a send or another drain must not start a turn meanwhile.
-    active.set(roomId, { turnId: next.turnId, abort: false, threads: new Map() });
+    active.set(roomId, { turnId: next.turnId, abort: false, threads: new Map(), left: new Set() });
     const room = await rooms.get(roomId);
     const turn = room?.turns.find((candidate) => candidate.id === next.turnId);
     if (!turn || turn.status !== "queued") {
@@ -809,7 +817,7 @@ export function createRoomEngine({
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);
-      if (!busy) active.set(roomId, { turnId: turn.id, abort: false, threads: new Map() });
+      if (!busy) active.set(roomId, { turnId: turn.id, abort: false, threads: new Map(), left: new Set() });
       try {
         await rooms.appendTurn(roomId, turn);
       } catch (err) {
@@ -835,6 +843,14 @@ export function createRoomEngine({
         throw err;
       }
       return { turn, queued: false };
+    },
+
+    /**
+     * (Undo) `slug` leaves the turn in flight: a message to it still on its way is stopped once T3 has it, as Stop does for the
+     * whole room. The caller stops the run T3 already has.
+     */
+    leave(roomId: string, slug: string): void {
+      active.get(roomId)?.left.add(slug);
     },
 
     /** Stop interrupts the members that are answering and clears the queue. */

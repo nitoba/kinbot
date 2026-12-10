@@ -19,6 +19,7 @@ import {
   receiptOf,
   stopAll,
   stopTargets,
+  type StopTarget,
   teamPhase,
   teamStats,
   tierOf,
@@ -29,6 +30,7 @@ import {
 import { MAX_LIGHTS, type LightMode } from "../../lib/kinbot/helperLight";
 import { openHelperThread } from "../../lib/kinbot/helperOpen";
 import { useHelperViews, type HelperView } from "../../lib/kinbot/useHelperViews";
+import { useStableCallback } from "../../lib/useStableCallback";
 import { usePhone } from "../../lib/kinbot/usePhone";
 import { sameTaskBot } from "../../lib/threadFamily";
 import { isActiveRun, type Entry } from "../../lib/transcript";
@@ -82,7 +84,9 @@ export const HelperTeam = memo(
     });
     const stats = useMemo(() => teamStats(views.map((view) => view.state.kind)), [views]);
     const tier = tierOf(views.length);
-    const tone = teamTone(stats);
+    // Offline the last state stays on screen, dimmed: nothing asks for the person until it is back.
+    const felt = teamTone(stats);
+    const tone = offline && felt === "warn" ? "live" : felt;
     const phase = teamPhase(stats, entry.answered || !runActive);
     const [expanded, setExpanded] = useState(false);
     const [listOpen, setListOpen] = useState(false);
@@ -98,45 +102,52 @@ export const HelperTeam = memo(
     const awake = useAwake(root);
     const phone = usePhone();
 
-    const open = useCallback(
-      (id: string) => {
-        if (onOpen) return onOpen(id);
-        const view = views.find((candidate) => candidate.id === id);
-        if (view?.target && !view.gone) openHelperThread(bot, view.target, machines);
-      },
-      [onOpen, views, bot, machines],
-    );
+    // Both keep their identity, so a card draws again only for its own helper.
+    const open = useStableCallback((id: string) => {
+      if (onOpen) return onOpen(id);
+      const view = views.find((candidate) => candidate.id === id);
+      if (view?.target && !view.gone) openHelperThread(bot, view.target, machines);
+    });
     // "See": the approval the helper asks for is drawn below the conversation (ChildApprovals); go there. Anything else opens the helper.
-    const see = useCallback(
-      (view: HelperView) => {
-        const card = [...document.querySelectorAll<HTMLElement>("[data-child-approval]")].find(
-          (element) => element.dataset.childApproval === view.childId,
-        );
-        if (!card) return open(view.id);
-        card.scrollIntoView({
-          block: "center",
-          behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
-        });
-        card.focus({ preventScroll: true });
-      },
-      [open],
-    );
+    const see = useStableCallback((view: HelperView) => {
+      const card = [...document.querySelectorAll<HTMLElement>("[data-child-approval]")].find(
+        (element) => element.dataset.childApproval === view.childId,
+      );
+      if (!card) return open(view.id);
+      card.scrollIntoView({
+        block: "center",
+        behavior: window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth",
+      });
+      card.focus({ preventScroll: true });
+    });
 
     // ---- Stop all: ask in place, send one `subagent.stop` per helper still going in this card, say what happened. ----
     const [stage, setStage] = useState<StopStage>("idle");
     const [note, setNote] = useState<{ kind: "done" | "partial"; failed: number; count: number } | null>(null);
     const commandIds = useRef(new Map<string, string>());
-    const { targets, unreachable } = useMemo(() => stopTargets(threadId, views), [threadId, views]);
+    // The helpers the question named when it opened. One that is called meanwhile is not among them; one that ends is left alone.
+    const [asked, setAsked] = useState<{ targets: StopTarget[]; unreachable: number }>({ targets: [], unreachable: 0 });
+    const over = new Set(views.filter((view) => !view.state.active).map((view) => view.id));
+    const stopping = stage === "sending" ? asked.targets : asked.targets.filter((one) => !over.has(one.subagentId));
+    const nothingLeft = stats.active === 0 || stopping.length + asked.unreachable === 0;
+    const ask = useStableCallback(() => {
+      setAsked(stopTargets(threadId, views));
+      setStage("confirm");
+    });
+    const cancel = useStableCallback(() => setStage("idle"));
     useEffect(() => {
-      if (stage === "confirm" && stats.active === 0) setStage("idle");
-    }, [stage, stats.active]);
+      if (stage === "confirm" && nothingLeft) setStage("idle");
+    }, [stage, nothingLeft]);
     useEffect(() => {
       if (note?.kind !== "done") return;
       const timer = window.setTimeout(() => setNote(null), 8000);
       return () => window.clearTimeout(timer);
     }, [note]);
-    const confirmStop = async () => {
+    const confirmStop = useStableCallback(async () => {
       if (stage === "sending") return;
+      const targets = stopping;
+      const { unreachable } = asked;
+      setAsked({ targets, unreachable });
       setStage("sending");
       setNote(null);
       const outcome = await stopAll(
@@ -155,7 +166,7 @@ export const HelperTeam = memo(
           ? { kind: "partial", failed, count: targets.length + unreachable }
           : { kind: "done", failed: 0, count: outcome.stopped },
       );
-    };
+    });
 
     // ---- Motion: a finished helper's face flies to its slot and the light takes a lap; everyone back, every card glows once. ----
     const before = useRef<Map<string, HelperKind> | null>(null);
@@ -227,7 +238,7 @@ export const HelperTeam = memo(
 
     const lit = new Set<string>();
     const lightFor = (view: HelperView): LightMode => {
-      if (readonly || tier === "summary") return "off";
+      if (readonly || offline || tier === "summary") return "off";
       if (finishing.has(view.id)) return "finish";
       if (joined && ENDS.includes(view.state.kind)) return view.state.kind === "done" ? "join" : "off";
       const kind = view.state.kind;
@@ -238,11 +249,12 @@ export const HelperTeam = memo(
       return kind === "needs-you" ? "wait" : "loop";
     };
 
-    const title = teamTitle(stats);
+    // Ten or more say how many need the person in the count under the title; offline says only who was called.
+    const title = teamTitle(stats, offline || tier === "summary");
     const facts = useMemo(() => receiptOf(views), [views]);
     const remote = views.filter((view) => view.machine);
     const started = views.map((view) => view.record.startedAt).filter((at): at is number => at !== null);
-    const ended = views.map((view) => view.record.completedAt).filter((at): at is number => at !== null);
+    const ends = views.map((view) => view.record.completedAt).filter((at): at is number => at !== null);
     // Nobody at work yet: the card is only splitting up the tasks, with nothing to stop or to put together.
     const opening =
       phase === "live" &&
@@ -262,7 +274,7 @@ export const HelperTeam = memo(
         // Some came back and some didn't: count them, don't say they all did.
         if (stats.done > 0) return tally({ ...stats, stopped: stats.cancelled + stats.interrupted, working: 0 });
         // Nothing came back: say when it ended. A receipt opened days later says how long it took instead.
-        if (phase === "joining" && ended.length) return <TeamAgo since={Math.max(...ended)} live />;
+        if (phase === "joining" && ends.length) return <TeamAgo since={Math.max(...ends)} live />;
         return facts.durationMs === null ? null : elapsed(coarse(facts.durationMs));
       }
       const when = started.length ? <TeamAgo since={Math.min(...started)} live /> : null;
@@ -284,7 +296,7 @@ export const HelperTeam = memo(
     const short = phone && title.key === "team.title.many";
     const heading =
       stage !== "idle"
-        ? t("team.stopAll.title", { count: targets.length })
+        ? t("team.stopAll.title", { count: stopping.length })
         : short
           ? t("chip.helpers", { count: title.count })
           : t(title.key, { bot: bot.name, count: title.count });
@@ -300,15 +312,18 @@ export const HelperTeam = memo(
               ? "happy"
               : "working";
     const stopVisible = !readonly && !opening && stats.active > 0;
-    const trailing = (
-      <StopControls
-        stage={stage}
-        offline={offline}
-        label={t(tier === "one" ? "team.stopAll.confirm" : "team.stopAll")}
-        onAsk={() => setStage("confirm")}
-        onCancel={() => setStage("idle")}
-        onConfirm={() => void confirmStop()}
-      />
+    const trailing = useMemo(
+      () => (
+        <StopControls
+          stage={stage}
+          offline={offline}
+          label={t(tier === "one" ? "team.stopAll.confirm" : "team.stopAll")}
+          onAsk={ask}
+          onCancel={cancel}
+          onConfirm={confirmStop}
+        />
+      ),
+      [stage, offline, tier, ask, cancel, confirmStop],
     );
     // On a phone the tree's cards are two lines each (face, name, what it is doing, the clock), as the board draws them.
     const treeVariant = tier === "compact" || phone ? "compact" : "full";

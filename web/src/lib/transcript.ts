@@ -280,7 +280,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     }
   }
 
+  let sinceHelper: TurnItem[] = []; // What was recorded since the last helper, drawn or not
   for (const i of sorted) {
+    if (i.type !== "subagent") sinceHelper.push(i);
     switch (i.type) {
       case "compaction": {
         // T3's own compaction turn leaves this item; the divider replaces the `/compact` message, all history stays above it
@@ -454,8 +456,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       case "subagent": {
         // Helpers called together are one card; a later batch, or anything written in between, starts another.
         const open = out[out.length - 1];
-        if (open?.kind === "team" && joinsTeam(open.members, i)) open.members.push(i);
+        if (open?.kind === "team" && joinsTeam(open.members, i, sinceHelper)) open.members.push(i);
         else out.push({ kind: "team", id: i.id, members: [i], runId: i.runId, answered: false });
+        sinceHelper = [];
         break;
       }
       case "todo_list":

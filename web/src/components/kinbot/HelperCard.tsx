@@ -65,7 +65,7 @@ export function statusText(view: HelperView, botName: string, short = false): st
     case "silent":
       return t("helper.status.silent", { time: elapsed(coarse(silentMs ?? 0)) });
     case "needs-you":
-      return t("helper.status.needs");
+      return view.machine ? t("helper.status.needsOn", { machine: view.machine }) : t("helper.status.needs");
     case "waits-bot":
       return t("helper.status.waitsBot", { bot: botName });
     case "waiting":
@@ -89,7 +89,7 @@ export function lineText(view: HelperView, approval: string): string {
   const { record } = view;
   switch (kind) {
     case "needs-you":
-      return approval || t("helper.wantsApproval");
+      return approval || (view.question === "approval" ? t("helper.wantsApproval") : record.progress);
     case "done":
       return record.result || record.progress;
     case "failed":
@@ -238,7 +238,7 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
             <span className="kin-hc-try">{t("helper.status.retryCount", { n: view.state.attempt })}</span>
           ) : null}
           {props.trailing}
-          {kind === "needs-you" && !props.quiet ? (
+          {kind === "needs-you" && !props.quiet && view.seeable ? (
             <button
               type="button"
               className="kin-hc-see"

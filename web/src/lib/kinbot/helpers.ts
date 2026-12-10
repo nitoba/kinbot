@@ -287,9 +287,9 @@ export function teamTone(stats: TeamStats): TeamTone {
   return "live";
 }
 
-/** The title's message and its values. `{bot}` and `{count}` are the caller's. */
-export function teamTitle(stats: TeamStats): { key: MessageKey; count: number } {
-  if (stats.needs > 0) return { key: "team.title.needs", count: stats.needs };
+/** The title's message and its values. `{bot}` and `{count}` are the caller's. `neutral`: it doesn't say who needs the person (the count does). */
+export function teamTitle(stats: TeamStats, neutral = false): { key: MessageKey; count: number } {
+  if (stats.needs > 0 && !neutral) return { key: "team.title.needs", count: stats.needs };
   if (stats.total > 0 && stats.failed === stats.total)
     return { key: stats.total === 1 ? "team.title.failedOne" : "team.title.failedAll", count: stats.total };
   if (stats.total > 0 && stats.cancelled === stats.total) return { key: "team.title.stopped", count: stats.total };
@@ -356,34 +356,43 @@ export function faceOf(
 // ---------- grouping ----------
 
 /**
- * Helpers that start close together are one team: the bot called them for the same job. A later batch in the same turn is
- * another card. The rule, from facts that never change once written (so a card never regroups as helpers finish):
- *  - the same run (`runId`) and nothing between them in the conversation (no message, approval or plan); and
- *  - a helper joins the open team when it started within `BATCH_GAP_MS` of the latest start in that team, or has no start
- *    time yet (still in line). A helper that starts later than that opens the next team.
+ * Helpers called close together are one team: the bot called them for the same job. A later batch in the same turn is
+ * another card. A card never regroups while its helpers start, work and finish, so the rule reads only what can't change:
+ *  - the same run (`runId`) and nothing drawn between them in the conversation (no message, approval or plan); and
+ *  - the work recorded between two helpers (their order is T3's `ordinal`) went on for `BATCH_GAP_MS` at most.
+ * T3 keeps no creation time on a helper, and its `startedAt` is empty while it waits in line, so a helper's own start never
+ * cuts it off: two batches with nothing recorded between them can't be told from one whose last helper waited, and are one card.
  * The team's key is its first helper's id, so the card keeps its place and does not remount as the others arrive.
  */
 export const BATCH_GAP_MS = 30_000;
 
 type Member = { runId: unknown; startedAt: unknown };
+type Recorded = { startedAt: unknown };
 
-/** Whether `next` belongs to a team whose members are `team` (in order). */
-export function joinsTeam(team: readonly Member[], next: Member): boolean {
-  const first = team[0];
-  if (!first) return false;
-  if ((first.runId ?? null) !== (next.runId ?? null)) return false;
-  const at = when(next.startedAt);
-  if (at === null) return true;
-  const latest = Math.max(...team.map((member) => when(member.startedAt) ?? -Infinity));
-  return !Number.isFinite(latest) || Math.abs(at - latest) <= BATCH_GAP_MS;
+/** Whether `next` belongs to a team whose members are `team` (in order). `between` is what was recorded since the last of them. */
+export function joinsTeam(team: readonly Member[], next: Member, between: readonly Recorded[] = []): boolean {
+  const last = team.at(-1);
+  if (!last || (last.runId ?? null) !== (next.runId ?? null)) return false;
+  const times = between.map((item) => when(item.startedAt)).filter((at): at is number => at !== null);
+  if (times.length === 0) return true;
+  // The last helper was called before all of them. Once any is recorded, a start it still lacks can only be later, so this holds.
+  const called = Math.min(when(last.startedAt) ?? Infinity, ...times);
+  return Math.max(...times) - called <= BATCH_GAP_MS;
 }
 
-/** Cuts a run of consecutive helpers into teams. */
-export function splitTeams<T extends Member>(helpers: readonly T[]): T[][] {
+/** Cuts helpers into teams, reading their conversation's `items` for what was recorded between them. */
+export function splitTeams<T extends Member & { ordinal?: number }>(
+  helpers: readonly T[],
+  items: readonly (Recorded & { type: string; ordinal: number })[] = [],
+): T[][] {
+  const others = items.filter((item) => item.type !== "subagent");
   const teams: T[][] = [];
   for (const helper of helpers) {
     const open = teams.at(-1);
-    if (open && joinsTeam(open, helper)) open.push(helper);
+    const from = open?.at(-1)?.ordinal ?? Infinity;
+    const to = helper.ordinal ?? -Infinity;
+    const between = others.filter((item) => item.ordinal > from && item.ordinal < to);
+    if (open && joinsTeam(open, helper, between)) open.push(helper);
     else teams.push([helper]);
   }
   return teams;

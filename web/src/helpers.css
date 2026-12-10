@@ -54,7 +54,7 @@
     --tint-bg: color-mix(in srgb, var(--fg) 6%, transparent);
   }
   .kin-ht[data-offline] {
-    opacity: 0.62;
+    opacity: 0.55;
   }
   /* `:where` keeps this reset weaker than the lists' own padding (the tree, the faces, the list). */
   :where(.kin-ht) ul {

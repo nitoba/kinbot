@@ -236,6 +236,7 @@ test("the tier follows the count: one line, a tree, compact cards, a summary", (
 // ---------- grouping ----------
 const member = (runId: string | null, at: number | null) => ({ runId, startedAt: at === null ? null : iso(at) });
 
+const step = (ordinal: number, at: number) => ({ type: "reasoning", ordinal, startedAt: iso(at) });
 test("helpers of one run that start close together are one team; a later batch is another", () => {
   const parallel = [member("r1", 0), member("r1", 2), member("r1", 9), member("r1", 30)];
   assert.deepEqual(
@@ -243,11 +244,19 @@ test("helpers of one run that start close together are one team; a later batch i
     [4],
     "up to the gap from the latest start",
   );
-  const later = [...parallel, member("r1", 30 + BATCH_GAP_MS / 1000 + 1)];
+  const placed = (ordinal: number, at: number | null) => ({ ...member("r1", at), ordinal });
+  const gap = BATCH_GAP_MS / 1000;
+  const sizes = (helpers: ReturnType<typeof placed>[], steps: ReturnType<typeof step>[]) =>
+    splitTeams(helpers, steps).map((team) => team.length);
   assert.deepEqual(
-    splitTeams(later).map((team) => team.length),
-    [4, 1],
-    "a later batch in the same turn is another card",
+    sizes([placed(1, 0), placed(2, 1), placed(5, gap + 9)], [step(3, 2), step(4, gap + 8)]),
+    [2, 1],
+    "a later batch in the same turn, with work recorded between, is another card",
+  );
+  assert.deepEqual(
+    sizes([placed(1, 0), placed(3, 8), placed(5, 16)], [step(2, 4), step(4, 12)]),
+    [3],
+    "a thought between two calls doesn't split them",
   );
   assert.deepEqual(
     splitTeams([member("r1", 0), member("r2", 1)]).map((team) => team.length),
@@ -276,6 +285,15 @@ test("the grouping reads only what never changes, so a card does not regroup as 
     after.map((team) => team.length),
   );
   assert.equal(joinsTeam([], member("r1", 0)), false);
+  // A helper that was in line starts two minutes later: the card it is in, and what its "Stop all" covers, stay.
+  const sizes = (last: number | null, steps: { startedAt: string }[] = []) =>
+    joinsTeam([member("r1", 0), member("r1", 1)], member("r1", last), steps);
+  assert.equal(sizes(null), true);
+  assert.equal(sizes(120), true);
+  // And one whose neighbour before it was in line when it was called.
+  const steps = [{ startedAt: iso(2) }];
+  assert.equal(joinsTeam([member("r1", null)], member("r1", null), steps), true);
+  assert.equal(joinsTeam([member("r1", 120)], member("r1", 121), steps), true);
 });
 
 // ---------- the team ----------

@@ -62,6 +62,8 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { HelperTeam } from ${JSON.stringify(`${src}components/kinbot/HelperTeam.tsx`)};
+      export { useHelperViews } from ${JSON.stringify(`${src}lib/kinbot/useHelperViews.ts`)};
+      export { WorkRows } from ${JSON.stringify(`${src}components/useWorkOverview.ts`)};
       export { RoomHelpers } from ${JSON.stringify(`${src}components/kinbot/RoomHelpers.tsx`)};
       export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
@@ -79,7 +81,19 @@ const testDir = await mkdtemp(join(tmpdir(), "bot-helpers-team-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
 const m: any = await import(pathToFileURL(testEntry).href);
-const { createElement: h, act, createRoot, HelperTeam, RoomHelpers, buildEntries, useApp, t3, setLocale } = m;
+const {
+  createElement: h,
+  act,
+  createRoot,
+  HelperTeam,
+  RoomHelpers,
+  WorkRows,
+  buildEntries,
+  useHelperViews,
+  useApp,
+  t3,
+  setLocale,
+} = m;
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -249,8 +263,20 @@ test("helpers called together are one card; a message in between, another run or
   assert.equal(teams([user, started("a", 3, 90), said, started("b", 5, 89)]).length, 2);
   // Another run.
   assert.equal(teams([user, started("a", 3, 90), started("b", 4, 89, "run-2")]).length, 2);
-  // A later batch in the same turn: started long after the last.
-  assert.equal(teams([user, started("a", 3, 200), started("b", 4, 199), started("c", 5, 60)]).length, 2);
+  // A later batch in the same turn: the bot worked for a while between them, even if nothing of it is drawn.
+  const step = (id: string, ordinal: number, secondsAgo: number) =>
+    turn(id, ordinal, "command_execution", { input: "ls", startedAt: iso(secondsAgo) });
+  const batches = [started("a", 3, 200), started("b", 4, 199), step("s1", 5, 198), step("s2", 6, 100)];
+  assert.equal(teams([user, ...batches, started("c", 7, 60)]).length, 2);
+  // A helper that waits in line and starts two minutes later stays in the card it was in.
+  const line = [started("a", 3, 200), started("b", 4, 199), step("s1", 5, 198)];
+  const waiting = { ...started("c", 6, 0), startedAt: null, status: "pending" };
+  const before = teams([user, ...line, waiting]);
+  const then = teams([user, ...line, started("c", 6, 80)]);
+  assert.deepEqual(
+    [before, then].map((list) => list.map((one: any) => one.members.length)),
+    [[3], [3]],
+  );
   // One more helper in the same card keeps the key.
   assert.equal(teams([user, ...four, started("e", 7, 78)])[0].id, "item-a");
   assert.equal(teams([user, ...four, started("e", 7, 78)])[0].members.length, 5);
@@ -426,6 +452,54 @@ test("a helper on another computer names it; one whose conversation is gone says
   assert.equal(found("a", card("lost")), 0, "nothing to open");
 });
 
+test("a helper on another computer that waits for an approval is amber and names the computer; without a word from there it only waits", async () => {
+  const machine = { environmentId: "env-1", label: "mac-studio", local: false, status: "online", route: "linked" };
+  const far = team([
+    sub("far", { status: "waiting", remoteChild: { threadId: "t-far", environmentId: "env-1", label: "mac-studio" } }),
+    sub("near"),
+  ]);
+  const withRows = (rows: any[]) =>
+    act(async () =>
+      root.render(h(WorkRows.Provider, { value: rows }, h(HelperTeam, { entry: far, bot, threadId: "main" }))),
+    );
+  const row = { id: "environment:env-1:t-far", group: "needs", requestKind: "approval" };
+  state({ machines: [machine] });
+  await withRows([]);
+  assert.equal(card("far").dataset.kind, "waiting", "nothing says what it waits on");
+  await withRows([row]);
+  assert.equal(card("far").dataset.kind, "needs-you");
+  assert.equal(card("far").dataset.tone, "warn");
+  assert.match(card("far").textContent!, /Waiting for you on mac-studio/);
+  assert.equal(found(".kin-hc-see", card("far")), 1);
+  await withRows([{ ...row, requestKind: "question", waitsOnBot: true }]);
+  assert.equal(card("far").dataset.kind, "waits-bot", "a question its bot answers is not the person's");
+  await act(async () => useApp.setState({ machines: [{ ...machine, status: "asleep" }] }));
+  await withRows([row]);
+  assert.equal(card("far").dataset.kind, "needs-you");
+  assert.equal(found(".kin-hc-see", card("far")), 0, "a computer that sleeps can't be opened");
+});
+
+test("ten or more keep their title and count who needs the person; offline drops the amber", async () => {
+  const asks = sub("ask", { status: "waiting", childThreadId: "child-ask" });
+  const threads = {
+    ...useApp.getState().threads,
+    "child-ask": child("ask", {
+      status: "waiting",
+      pendingRuntimeRequest: { id: "rq", kind: "command", blocking: true },
+    }),
+  };
+  state({ threads });
+  await mount(team([asks, ...Array.from({ length: 10 }, (_, at) => sub(`w${at}`))]));
+  assert.match(text(), /Atlas called 11 helpers/);
+  assert.match(text(), /1 needs you/);
+  await remount();
+  await mount(team([asks, sub("w")]));
+  assert.match(text(), /A helper needs you/);
+  await act(async () => useApp.setState({ offline: true }));
+  assert.match(text(), /Atlas called 2 helpers/);
+  assert.equal(document.querySelector<HTMLElement>(".kin-ht")!.dataset.tone, "live");
+});
+
 // ---------- untrusted text ----------
 test("what a helper writes is plain text: no markup, no direction tricks, and never in a sealed card", async () => {
   await mount(
@@ -480,7 +554,7 @@ test("Stop all asks in place, ignores a click that lands on the new button at on
   const confirm = buttonNamed("Stop")!;
   await click(confirm); // the double click: it lands on the new button within the arming delay
   assert.equal(sent.length, 0, "a click that arrives at once stops nothing");
-  await act(async () => void (await sleep(420)));
+  await act(async () => void (await sleep(560)));
   await click(buttonNamed("Stop"));
   await act(async () => void (await sleep(10)));
   assert.equal(sent.length, 2, "one subagent.stop for each helper that is going");
@@ -502,18 +576,75 @@ test("Stop all says which helpers it could not stop, and trying again sends the 
   };
   await mount(team(twoGoing()));
   await click(buttonNamed("Stop all"));
-  await act(async () => void (await sleep(420)));
+  await act(async () => void (await sleep(560)));
   await click(buttonNamed("Stop"));
   await act(async () => void (await sleep(10)));
   assert.match(text(), /1 of 2 helpers couldn't be stopped/);
   failB = false;
   await click(buttonNamed("Stop all"));
-  await act(async () => void (await sleep(420)));
+  await act(async () => void (await sleep(560)));
   await click(buttonNamed("Stop"));
   await act(async () => void (await sleep(10)));
   const ofB = sent.filter((c) => c.subagentId === "b");
   assert.equal(ofB.length, 2);
   assert.equal(ofB[0].commandId, ofB[1].commandId, "the same command id: T3 does it once");
+});
+
+test("an open Stop all keeps to the helpers it named: one called meanwhile is not stopped, one that ended is left alone", async () => {
+  const sent: any[] = [];
+  t3.dispatch = async (command: any) => void sent.push(command);
+  const [a, b, c] = twoGoing();
+  await mount(team([a, b, c]));
+  await click(buttonNamed("Stop all"));
+  assert.match(text(), /Stop the 2 helpers\?/);
+  await mount(team([a, b, c, sub("late", { runId: "run-9" })]));
+  assert.match(text(), /Stop the 2 helpers\?/, "the new one is not in the question");
+  await mount(
+    team([
+      a,
+      { ...b, status: "completed", completedAt: iso(0), updatedAt: iso(0) },
+      c,
+      sub("late", { runId: "run-9" }),
+    ]),
+  );
+  assert.match(text(), /Stop the helper\?/, "one ended meanwhile");
+  await act(async () => void (await sleep(560)));
+  await click(buttonNamed("Stop"));
+  await act(async () => void (await sleep(10)));
+  assert.deepEqual(
+    sent.map((one) => one.subagentId),
+    ["a"],
+  );
+});
+
+test("a second click of a slow double click (400 ms) still stops nothing", async () => {
+  const sent: any[] = [];
+  t3.dispatch = async (command: any) => void sent.push(command);
+  await mount(team(twoGoing()));
+  await click(buttonNamed("Stop all"));
+  await act(async () => void (await sleep(400)));
+  await click(buttonNamed("Stop"));
+  assert.equal(sent.length, 0);
+});
+
+test("a helper's news gives a new view to its own card only, so its siblings don't draw again", async () => {
+  const members = [sub("a", { progress: "one" }), sub("b", { progress: "still" })];
+  const seen: any[][] = [];
+  function Probe() {
+    seen.push(useHelperViews(members, "main", bot).views);
+    return null;
+  }
+  await act(async () => root.render(h(Probe)));
+  const before = seen.at(-1)!;
+  await act(async () =>
+    useApp.setState({
+      threadData: { main: { items: {}, runs: {}, subagents: { a: { id: "a", progress: "two", updatedAt: iso(0) } } } },
+    }),
+  );
+  const later = seen.at(-1)!;
+  assert.equal(later[0].record.progress, "two");
+  assert.equal(later[0] === before[0], false);
+  assert.equal(later[1] === before[1], true, "the sibling's view is the same object");
 });
 
 test("Cancel goes back, Escape too, and the button is off when offline and gone when read only", async () => {
@@ -554,7 +685,7 @@ test("when the bot has answered, the card is a one-line receipt, and See opens t
   const section = document.querySelector<HTMLElement>(".kin-ht")!;
   assert.equal(section.dataset.view, "receipt");
   assert.match(text(), /4 helpers worked on this/);
-  assert.match(text(), /41 s/);
+  assert.match(text(), /41 seconds/);
   assert.match(text(), /86\.\d?K? ?tokens|86K tokens|86\.0K tokens/, "tokens, because every helper said its own");
   assert.equal(found(".kin-hc"), 0);
   const see = document.querySelector<HTMLButtonElement>(".kin-ht-receipt-row")!;
@@ -760,7 +891,7 @@ test("a lone helper that could not be stopped says so", async () => {
   };
   await mount(team([sub("solo", { runId: "run-9" })]));
   await click(buttonNamed("Stop"));
-  await act(async () => void (await sleep(420)));
+  await act(async () => void (await sleep(560)));
   await click(buttonNamed("Stop"));
   await act(async () => void (await sleep(10)));
   assert.match(text(), /Couldn't stop the helper/);
@@ -998,6 +1129,7 @@ test("in Portuguese the team speaks of ajudantes, and no word of English is left
     ),
   );
   assert.match(text(), /2 ajudantes trabalharam nisso/);
+  assert.match(text(), /35 segundos/);
   await mount(team([sub("só", { status: "completed", completedAt: iso(5), result: "ok" })], { answered: true }));
   assert.match(text(), /Atlas chamou um ajudante|1 ajudante trabalhou nisso/);
 });

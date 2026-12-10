@@ -7,6 +7,7 @@ import { ChevronRightIcon, CircleCheckIcon } from "../../icons";
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
+import { t } from "../../lib/i18n";
 import { usePhone } from "../../lib/kinbot/usePhone";
 import { usePresence } from "../../lib/kinbot/presence";
 import {
@@ -334,7 +335,7 @@ export function LiveWork({
     // read out each time. One status line says the bot is working, once; the steps are there to read when wanted.
     <div className="kin-live-work fade-up mt-3">
       <span role="status" className="sr-only">
-        {(identity.name || bot.name) + " is working"}
+        {t("chat.working", { bot: identity.name || bot.name })}
       </span>
       <div className="flex items-center gap-3.5 px-0.5">
         <ActivityAvatar
@@ -350,7 +351,7 @@ export function LiveWork({
           {identity.name || bot.name}
         </span>
         <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
-          <ShimmerText>{ms !== null ? `working for ${elapsed(ms)}` : "working"}</ShimmerText>
+          <ShimmerText>{ms !== null ? t("chat.worked.live", { time: elapsed(ms) }) : t("chat.worked.now")}</ShimmerText>
         </span>
       </div>
       <div className="pt-1 pl-[46px]" style={botTokens(identity.color)}>

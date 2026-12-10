@@ -228,22 +228,21 @@ export const runIsWorking = (run: Pick<Run, "status"> | undefined) => runIsActiv
 /** The line beside the bot's name: "worked for 1 min 3 s", or "working for 38 s" while it goes. */
 export function workedLine(run: Parameters<typeof runElapsed>[0], now: number): string | null {
   // A run held on the person (an approval, a question) is not working: its clock stops reading until it goes on.
-  if (run?.status === "waiting") return "waiting for you";
+  if (run?.status === "waiting") return t("chat.worked.waiting");
   const ms = runElapsed(run, now);
   if (ms === null) return null;
-  if (runIsActive(run)) return `working for ${elapsed(ms)}`;
-  return ms >= 1000 ? `worked for ${elapsed(ms)}` : null;
+  if (runIsActive(run)) return t("chat.worked.live", { time: elapsed(ms) });
+  return ms >= 1000 ? t("chat.worked.done", { time: elapsed(ms) }) : null;
 }
-
-const plural = (count: number, one: string) => `${count} ${one}${count === 1 ? "" : "s"}`;
 
 /** The phone's collapsed row: "4 steps · 1 helper · 1 min 3 s". Null when there is nothing to fold. */
 export function stepsSummary(steps: readonly WorkStep[], ms: number | null): string | null {
   if (steps.length === 0) return null;
   const agents = steps.filter((step) => step.kind === "agent").length;
-  const rows = stepRows(steps).length;
+  // Each step counts once: a helper's is a helper even while it waits on an approval, when it is also a row (`stepRows`).
+  const rows = steps.length - agents;
   return [
-    rows ? plural(rows, "step") : null,
+    rows ? t("log.stepsFold", { count: rows }) : null,
     agents ? t("log.helperFold", { count: agents }) : null,
     ms !== null && ms >= 1000 ? elapsed(ms) : null,
   ]

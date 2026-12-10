@@ -14,6 +14,9 @@ import { FaceChip, HelperFace } from "./HelperFace";
 
 export type StopStage = "idle" | "confirm" | "sending";
 
+/** Longer than a question's rows wait: a slow double click (about half a second) must not stop anyone. */
+const STOP_ARM_MS = 500;
+
 /**
  * "Stop all", and the question that replaces it in the same place. The button that confirms appears where "Stop all" was, so
  * for a moment after it appears a click on it does nothing (`useStepArming`): a double click on "Stop all" never stops anything.
@@ -35,7 +38,7 @@ export function StopControls({
   onCancel: () => void;
   onConfirm: () => void;
 }) {
-  const armed = useStepArming(stage === "idle" ? 0 : 1);
+  const armed = useStepArming(stage === "idle" ? 0 : 1, STOP_ARM_MS);
   const ask = useRef<HTMLButtonElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   const was = useRef<StopStage>(stage);
@@ -275,6 +278,20 @@ export function tally(
   return parts.join(separator);
 }
 
+/** How long the team took, spelled out: "41 seconds", "2 minutes and 5 seconds", "1 hour and 2 minutes". */
+function spelled(ms: number): string {
+  const seconds = Math.max(1, Math.floor(ms / 1000));
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  return fmt.list(
+    [
+      hours && t("time.hours", { count: hours }),
+      minutes % 60 && t("time.minutes", { count: minutes % 60 }),
+      !hours && seconds % 60 && t("time.seconds", { count: seconds % 60 }),
+    ].filter((part): part is string => !!part),
+  );
+}
+
 /** The card after the bot answered: one line. "See" opens the team again in place. */
 export function Receipt({
   bot,
@@ -304,7 +321,7 @@ export function Receipt({
     : facts.cancelled > 0 && !allDone
       ? t("team.receipt.stopped", { count: facts.cancelled })
       : [
-          facts.durationMs !== null ? elapsed(facts.durationMs) : null,
+          facts.durationMs !== null ? spelled(facts.durationMs) : null,
           facts.tokens !== null
             ? t("team.receipt.tokens", {
                 tokens: fmt.number(facts.tokens, { notation: "compact", maximumFractionDigits: 1 }),

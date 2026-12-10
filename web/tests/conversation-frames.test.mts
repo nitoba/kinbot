@@ -149,8 +149,10 @@ test("the model chip is the model and its effort; the subagent count is the runn
   const all = { x: child("x", "running"), y: child("y", "completed"), z: child("z", "running") };
   assert.equal(runningSubagents(all as never, "a"), 2);
   assert.equal(runningSubagents(all as never, "other"), 0);
-  assert.equal(subagentLabel(1), "1 helper");
-  assert.equal(subagentLabel(2), "2 helpers");
+  const held = { ...all, w: { ...child("w", "waiting"), pendingRuntimeRequest: { id: "rq", kind: "command" } } };
+  assert.equal(runningSubagents(held as never, "a"), 2, "one that waits on the person is not working");
+  assert.equal(subagentLabel(1), "1 working");
+  assert.equal(subagentLabel(2), "2 working");
 });
 
 // ---- the chat column ----
@@ -262,7 +264,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
   );
   await env.mount(headerFor("prod"));
   assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("GPT-5 · medium"));
-  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 helper"));
+  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
   await env.act(async () => {
     mod.useApp.setState({
       threads: {
@@ -274,14 +276,14 @@ test("the model chip names the model and its effort; the subagent chip appears o
   });
   // It leaves with a short animation, so for a moment it is still there, marked as leaving.
   const chip = [...document.querySelectorAll<HTMLElement>(".kin-chip")].find((el) =>
-    el.textContent!.includes("helper"),
+    el.textContent!.includes("1 working"),
   );
   assert.ok(chip, "it is still on screen while it leaves");
   assert.ok(chip.hasAttribute("data-leaving"));
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("helper")));
+  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("1 working")));
 });
 
 test("under reduced motion a chip leaves at once", async () => {
@@ -300,11 +302,11 @@ test("under reduced motion a chip leaves at once", async () => {
     const base = { main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server") };
     seed({ ...base, sub: child("running") }, "prod");
     await env.mount(headerFor("prod"));
-    assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 helper"));
+    assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
     await env.act(async () => {
       mod.useApp.setState({ threads: { ...base, sub: child("completed") } });
     });
-    assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("helper"));
+    assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
   } finally {
     env.window.matchMedia = media as never;
   }
@@ -578,6 +580,8 @@ test("durations and the run's line are written the way the frames write them", (
     "the helper is counted apart: its card shows it",
   );
   assert.equal(stepsSummary(steps.slice(-1), 63_000), "1 helper · 1 min 3 s", "only helpers: no '0 steps'");
+  const held = { ...steps.at(-1)!, state: "waiting" as const, approvalId: "ap" };
+  assert.equal(stepsSummary([held], 63_000), "1 helper · 1 min 3 s", "a helper stuck on an approval counts once");
   assert.equal(stepsSummary([], 5000), null);
 });
 

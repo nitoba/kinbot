@@ -19,7 +19,8 @@ export const PT_REST_SMALL: Record<keyof typeof EN_REST_SMALL, string> = {
   "sm.moved": "{name} foi para {target}.",
   "sm.edgeLast": "{name} já está na última seção.",
   "sm.edgeFirst": "{name} já está na primeira seção.",
-  "sm.accessNotApplied": "O nível de acesso de {whose} ainda não foi aplicado a esta conversa, então a mensagem não foi enviada. {why}",
+  "sm.accessNotApplied":
+    "O nível de acesso de {whose} ainda não foi aplicado a esta conversa, então a mensagem não foi enviada. {why}",
   "sm.newChatFailed": "Não deu para começar uma conversa nova.",
   "sm.discussionFailed": "Não deu para carregar a discussão",
   "sm.startFailed": "Não deu para começar.",

@@ -1,11 +1,7 @@
 // What the collapsed sidebar's hover card says about a bot (Guide · Sidebar): the line under its name (role, model,
 // access), what waits on the user, its latest activity and its counts. All of it is read from the thread shells and the
 // loaded thread items; a part with no source is left out rather than guessed. The card's own motion is sidebar.css.
-import {
-  effectiveAccessLevel,
-  globalRuntimeMode,
-  parseAccessLevel,
-} from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import type { Bot, ModelSelection, Provider, ThreadShell, TurnItem } from "../types.ts";
 import { requestQuestions, type Question } from "../runtimeRequests.ts";
 import { botChats, type ChatThread } from "./chats.ts";

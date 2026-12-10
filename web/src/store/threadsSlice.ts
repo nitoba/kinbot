@@ -1105,8 +1105,7 @@ export async function compactThread(threadId: string) {
   if (summarizing(threadId) || compactSent(threadId)) return;
   // A routine or another bot can start a turn between the render and the click: the UI's "busy" is not enough.
   const data = get().threadData[threadId];
-  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run)))
-    throw new Error(t("st.summarizeWait"));
+  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run))) throw new Error(t("st.summarizeWait"));
   const messageId = uuid();
   compacts.set(threadId, { messageId, at: Date.now() });
   try {
@@ -1184,13 +1183,11 @@ export async function forceStopThread(threadId: string, runId: string) {
     { threadId: threadTarget(threadId).threadId, runId },
   );
   if (result?.outcome === "releasing") toast(t("st.stoppedReleasing"));
-  else if (result?.outcome === "shared")
-    toast(t("st.stoppedShared"));
+  else if (result?.outcome === "shared") toast(t("st.stoppedShared"));
 }
 
 function liveOnly(threadId: string) {
-  if (get().threadData[threadId]?.stale)
-    throw new Error(t("st.savedCopy"));
+  if (get().threadData[threadId]?.stale) throw new Error(t("st.savedCopy"));
 }
 
 export async function respondRequest(
@@ -1366,8 +1363,7 @@ export async function loadArchivedThreads() {
   }
 }
 export async function loadOlderDone() {
-  if (!get().runtimeFeatures.shellOlderSettled)
-    throw new Error(t("st.noOlderDone"));
+  if (!get().runtimeFeatures.shellOlderSettled) throw new Error(t("st.noOlderDone"));
   const page = await t3.call<{ threads: ThreadShell[] }>("orchestration.getOlderSettledThreads", {
     before: get().olderSettledCursor ?? { settledAt: new Date().toISOString() },
     limit: 30,

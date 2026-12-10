@@ -98,12 +98,9 @@ export function defaultRunTask(task: DataTask): Promise<DataTaskResult> {
     } catch (error) {
       if (sizeOf(task.dbFile) > INLINE_LIMIT)
         return reject(
-          Object.assign(
-            new Error(
-              tr("hd.noBackground", { product: PRODUCT_NAME, reason: (error as Error).message }),
-            ),
-            { status: 409 },
-          ),
+          Object.assign(new Error(tr("hd.noBackground", { product: PRODUCT_NAME, reason: (error as Error).message })), {
+            status: 409,
+          }),
         );
       try {
         return resolve(runTask(task));
@@ -259,12 +256,9 @@ export function createDataWatch({
     const kept = Math.min(KEEP_HEALTH_BACKUPS, existing.length + 1);
     // The new copy needs room beside the ones there; and once the oldest rotate away, all the kept ones must fit.
     if (space.free < size * 1.2 + 50 * 1024 * 1024 || kept * size > space.free + existingBytes)
-      throw Object.assign(
-        new Error(
-          tr("hd.noRoom", { size: bytes(size), count: kept, free: bytes(space.free) }),
-        ),
-        { status: 507 },
-      );
+      throw Object.assign(new Error(tr("hd.noRoom", { size: bytes(size), count: kept, free: bytes(space.free) })), {
+        status: 507,
+      });
     mkdirSync(dir, { recursive: true });
     for (const name of readdirSync(dir)) if (name.endsWith(".partial")) rmSync(path.join(dir, name), { force: true });
     const target = path.join(dir, `kinbot-${stamp(now())}.db`);
@@ -366,9 +360,7 @@ export function createDataWatch({
                 tr("hd.g1", { product: PRODUCT_NAME }),
                 tr("hd.g2"),
                 tr("hd.g3"),
-                ...(logState !== "ok"
-                  ? [tr("hd.g4")]
-                  : []),
+                ...(logState !== "ok" ? [tr("hd.g4")] : []),
                 tr("hd.g5", { file: m.t3.file }),
               ],
             }

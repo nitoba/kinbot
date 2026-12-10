@@ -91,12 +91,9 @@ export function shareProblemText(state: ShareFileState, bot: string): string {
   if (state.problem === "too-large") {
     const shown = formatShareSize(size),
       limit = formatShareSize(MAX_SHARE_FILE_BYTES);
-    return shown === limit
-      ? t("share.justOver", { name, limit })
-      : t("share.tooLarge", { name, size: shown, limit });
+    return shown === limit ? t("share.justOver", { name, limit }) : t("share.tooLarge", { name, size: shown, limit });
   }
   if (state.problem === "too-many") return t("share.tooMany", { name, max: MAX_SHARE_FILES });
-  if (state.problem === "unsupported")
-    return t("share.unsupported", { name, bot: bot || t("share.theBot") });
+  if (state.problem === "unsupported") return t("share.unsupported", { name, bot: bot || t("share.theBot") });
   return t("share.unreadable", { name });
 }

@@ -46,8 +46,7 @@ export const sectionPatch = (target: string): { section: string | null; pinned: 
 /** What a screen reader hears after a move (the live region next to the list). */
 export const movedLine = (name: string, target: string) => t("sm.moved", { name, target });
 /** ...and when the keys can't take it further. */
-export const edgeLine = (name: string, step: 1 | -1) =>
-  t(step === 1 ? "sm.edgeLast" : "sm.edgeFirst", { name });
+export const edgeLine = (name: string, step: 1 | -1) => t(step === 1 ? "sm.edgeLast" : "sm.edgeFirst", { name });
 
 /** How far the pointer goes before a press is a drag and not a click. */
 export const DRAG_THRESHOLD = 6;

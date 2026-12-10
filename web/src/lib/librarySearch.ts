@@ -8,8 +8,7 @@ export function parseFileSearch(
   workspace: LibraryWorkspace,
   content: boolean,
 ): { entries: LibraryEntry[]; truncated: boolean } {
-  if (!isRecord(value) || typeof value.truncated !== "boolean")
-    throw new Error(t("library.searchBad"));
+  if (!isRecord(value) || typeof value.truncated !== "boolean") throw new Error(t("library.searchBad"));
   const rows = content ? value.matches : value.entries;
   if (!Array.isArray(rows)) throw new Error(t("library.searchBad"));
   const entries = new Map<string, LibraryEntry>();

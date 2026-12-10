@@ -104,7 +104,11 @@ export function botFace(lives: Readonly<Record<string, ChatLive>>): FaceStatus {
 /** "waits for you" and its kin, for the phone's header, where the bot's name comes first. */
 export function phoneLine(live: ChatLive | undefined): string | null {
   if (!live?.kind) return null;
-  return live.kind === "working" ? t("wd.phoneWorking") : live.kind === "failed" ? t("wd.phoneFailed") : t("wd.phoneWaits");
+  return live.kind === "working"
+    ? t("wd.phoneWorking")
+    : live.kind === "failed"
+      ? t("wd.phoneFailed")
+      : t("wd.phoneWaits");
 }
 
 const effortName = (value: unknown) => String(value);

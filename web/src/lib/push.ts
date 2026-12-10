@@ -81,11 +81,9 @@ export function ensurePushSubscription(): Promise<PushResult> {
     try {
       const registration = await navigator.serviceWorker.ready;
       const response = await fetch("/api/push/key", { cache: "no-store" });
-      if (!response.ok)
-        return { ok: false, reason: t("push.noKey", { status: response.status }) };
+      if (!response.ok) return { ok: false, reason: t("push.noKey", { status: response.status }) };
       const { publicKey } = (await response.json()) as { publicKey?: unknown };
-      if (typeof publicKey !== "string" || !publicKey)
-        return { ok: false, reason: t("push.emptyKey") };
+      if (typeof publicKey !== "string" || !publicKey) return { ok: false, reason: t("push.emptyKey") };
       let subscription = await registration.pushManager.getSubscription();
       if (subscription && !sameKey(subscription, publicKey)) {
         // The gateway's VAPID key changed: the old endpoint is useless here.
@@ -107,10 +105,7 @@ export function ensurePushSubscription(): Promise<PushResult> {
         const body = (await saved.json().catch(() => null)) as { error?: unknown } | null;
         return {
           ok: false,
-          reason:
-            typeof body?.error === "string"
-              ? body.error
-              : t("push.refused", { status: saved.status }),
+          reason: typeof body?.error === "string" ? body.error : t("push.refused", { status: saved.status }),
         };
       }
       // The gateway only now knows this device, so anything said before this was not heard.
@@ -280,8 +275,7 @@ export function startPushPresence(watching: () => PushView, onChange: (listener:
 
 /** Ask for notification permission and, if granted, register the push subscription. */
 export function enablePushNotifications(): Promise<PushResult> {
-  if (typeof Notification === "undefined")
-    return Promise.resolve({ ok: false, reason: t("push.noNotifications") });
+  if (typeof Notification === "undefined") return Promise.resolve({ ok: false, reason: t("push.noNotifications") });
   // Without the Push API (the Mac app's web view), granted permission still turns on the page's own
   // notifications, so it counts as enabled.
   const subscribe = () => {
@@ -296,8 +290,6 @@ export function enablePushNotifications(): Promise<PushResult> {
     });
   }
   return Notification.requestPermission()
-    .then((permission) =>
-      permission === "granted" ? subscribe() : { ok: false, reason: t("push.notGranted") },
-    )
+    .then((permission) => (permission === "granted" ? subscribe() : { ok: false, reason: t("push.notGranted") }))
     .catch(() => ({ ok: false, reason: t("push.askFailed") }));
 }

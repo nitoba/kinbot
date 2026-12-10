@@ -142,7 +142,8 @@ type ResourceState =
 
 /** Diagnose the failing boundary without logging signed URLs or file contents. */
 function reportResourceFailure(stage: string, resource: LibraryResource | null, fileKind: string, error: unknown) {
-  const message = error instanceof Error ? error.message.replace(/\?[^\s]*/g, "?[redacted]") : "Unknown resource error" /* i18n-ok */;
+  const message =
+    error instanceof Error ? error.message.replace(/\?[^\s]*/g, "?[redacted]") : "Unknown resource error"; /* i18n-ok */
   console.error("[workspace-resource]", { stage, resourceType: resource?._tag, fileKind, message });
 }
 
@@ -241,11 +242,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     setState((current) => ({ kind: "error", url: current.kind === "ready" ? current.url : undefined }));
   };
   const original = state.kind === "ready" ? state.url : state.kind === "error" ? state.url : undefined;
-  const rowsLabel =
-    rowCount &&
-    (rowCount.truncated
-      ? t("res.rowsPlus")
-      : t("res.rows", { count: rowCount.count }));
+  const rowsLabel = rowCount && (rowCount.truncated ? t("res.rowsPlus") : t("res.rows", { count: rowCount.count }));
   const headerActions = (
     <div className="workspace-file-actions">
       {resolvedFileKind === "pdf" && state.kind === "ready" && (
@@ -310,11 +307,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           )}
           {state.kind === "error" && (
             <div role="alert" className="p-6 text-center text-[14px] text-muted">
-              <p>
-                {navigator.onLine === false
-                  ? t("res.offline")
-                  : t("res.openFailed")}
-              </p>
+              <p>{navigator.onLine === false ? t("res.offline") : t("res.openFailed")}</p>
               <button
                 className="mt-3 rounded-full bg-active px-4 py-2 text-fg"
                 onClick={() => setAttempt((value) => value + 1)}
@@ -429,11 +422,7 @@ export function ResourceComposer({
       }
       setSent((count) => count + 1);
     } catch {
-      setError(
-        navigator.onLine === false
-          ? t("res.sendOffline")
-          : t("res.sendFailed"),
-      );
+      setError(navigator.onLine === false ? t("res.sendOffline") : t("res.sendFailed"));
     } finally {
       setSending(false);
     }

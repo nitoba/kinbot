@@ -45,7 +45,8 @@ export const PT_REST_ROUTINES: Record<keyof typeof EN_REST_ROUTINES, string> = {
   "rd.invalidHistory": "O histórico da rotina veio inválido.",
   "rd.invalidSource": "A origem do histórico não é válida.",
   "rd.webhookDiagnostics": "Os diagnósticos do webhook não estão disponíveis.",
-  "rd.noWebhookUrl": "O T3 Code ainda não publicou um endereço de webhook que dê para alcançar. Configure o acesso remoto dele no T3 Code.",
+  "rd.noWebhookUrl":
+    "O T3 Code ainda não publicou um endereço de webhook que dê para alcançar. Configure o acesso remoto dele no T3 Code.",
   "rr.failedWith": "A execução falhou: {reason}",
   "rr.failedEarly": "A execução falhou antes de chegar a uma conversa.",
   "rr.runningNew": "Executando em uma conversa nova.",

@@ -363,7 +363,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
             {failedIndex !== null && states[failedIndex] && (
               <div role="alert" className="share-problem is-error">
                 <CircleXIcon size={16} aria-hidden="true" />
-                <span className="min-w-0 flex-1">{t("share.uploadFailed", { name: states[failedIndex].meta.name })}</span>
+                <span className="min-w-0 flex-1">
+                  {t("share.uploadFailed", { name: states[failedIndex].meta.name })}
+                </span>
                 <Pill variant="soft" className="share-problem-action" onClick={send} disabled={sending}>
                   <RotateCwIcon size={14} aria-hidden="true" />
                   {t("share.tryAgain")}

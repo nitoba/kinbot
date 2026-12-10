@@ -260,9 +260,7 @@ export async function providerChecks(d: SourceDeps): Promise<HealthCheck[]> {
         group: "providers",
         title: tr("healthPage.providers"),
         state: "problem",
-        message: all.length
-          ? tr("hl.providersOff")
-          : tr("hl.providersNone"),
+        message: all.length ? tr("hl.providersOff") : tr("hl.providersNone"),
         action: { id: "open-providers", label: tr("hl.openProviders") },
       },
     ];
@@ -402,10 +400,19 @@ export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
     {
       ...base,
       state: "warn",
-      message: tr("hl.addrBroken", { url: a.url ?? "https://kinbot.localhost", cause, product: PRODUCT_NAME, fallback: a.fallback }),
+      message: tr("hl.addrBroken", {
+        url: a.url ?? "https://kinbot.localhost",
+        cause,
+        product: PRODUCT_NAME,
+        fallback: a.fallback,
+      }),
       detail: `proxy: ${a.proxy}, certificate: ${a.trusted === null ? "unknown" : a.trusted ? "trusted" : "not trusted"}, name: ${a.route}`,
       action: { id: "guide", label: tr("hl.howToFix") },
-      guide: [tr("hl.openTerminal"), tr("hl.type", { command: "kinbot doctor" }), tr("hl.setupAgain", { command: "kinbot address setup" })],
+      guide: [
+        tr("hl.openTerminal"),
+        tr("hl.type", { command: "kinbot doctor" }),
+        tr("hl.setupAgain", { command: "kinbot address setup" }),
+      ],
     },
   ];
 }
@@ -425,9 +432,7 @@ export function unanswered(base: Pick<HealthCheck, "id" | "group" | "title">, er
   return {
     ...base,
     state: "warn",
-    message: late
-      ? tr("hl.late", { title: base.title })
-      : tr("hl.couldnt", { title: base.title }),
+    message: late ? tr("hl.late", { title: base.title }) : tr("hl.couldnt", { title: base.title }),
     detail: why(error),
     action: { id: "recheck", label: tr("words.checkAgain") },
   };

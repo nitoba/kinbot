@@ -91,7 +91,8 @@ export const PT_VIEWERS: Record<keyof typeof EN_VIEWERS, string> = {
   "library.video": "Vídeo",
   "library.loading": "Carregando…",
   "library.emptyAll": "Os arquivos e as páginas compartilhados com {name} aparecem aqui.",
-  "library.loadFailed": "Não deu para carregar os arquivos da pasta de trabalho. Os links das conversas e os anexos continuam disponíveis.",
+  "library.loadFailed":
+    "Não deu para carregar os arquivos da pasta de trabalho. Os links das conversas e os anexos continuam disponíveis.",
   "library.retry": "Tentar de novo",
   "library.today": "Hoje",
   "library.week": "Esta semana",

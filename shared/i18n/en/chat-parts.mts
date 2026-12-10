@@ -28,7 +28,8 @@ export const EN_CHAT_PARTS = {
   "remote.connectFailed": "Couldn't connect directly",
   "remote.back": "Back",
   "remote.thread": "Thread",
-  "remote.viaLive": "Live stream through T3's link to {machine}. Files and pictures from its workspace show once you {pair}.",
+  "remote.viaLive":
+    "Live stream through T3's link to {machine}. Files and pictures from its workspace show once you {pair}.",
   "remote.viaRead": "Read through T3's link to {machine}. Files and pictures from its workspace show once you {pair}.",
   "remote.anotherMachine": "another machine",
   "remote.pairLink": "pair it directly",

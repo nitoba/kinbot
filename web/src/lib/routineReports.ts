@@ -166,9 +166,7 @@ export async function readRoutineReport(
         at,
         threadId: null,
         state: "failed",
-        summary: reason
-          ? t("rr.failedWith", { reason: firstParagraph(reason) })
-          : t("rr.failedEarly"),
+        summary: reason ? t("rr.failedWith", { reason: firstParagraph(reason) }) : t("rr.failedEarly"),
       });
     }
     if (task.lastRunStatus === "running")

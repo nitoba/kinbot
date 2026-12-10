@@ -1,6 +1,7 @@
 // English, the source of the words of the Health page's data rows, actions and answers. Its keys are the type of the other catalogs.
 export const EN_REST_HEALTH2 = {
-  "hd.noBackground": "{product} can't run this in the background here, and the database is too big to do it while it answers you ({reason}).",
+  "hd.noBackground":
+    "{product} can't run this in the background here, and the database is too big to do it while it answers you ({reason}).",
   "hd.workFailed": "The work failed.",
   "hd.workStopped": "The background work stopped before it finished (exit {code}).",
   "hd.logBusy": "Something was reading the database, so the log wasn't emptied. It will try again.",
@@ -14,27 +15,34 @@ export const EN_REST_HEALTH2 = {
   "hd.t3NotHere": "T3 Code's database isn't on this computer, so there is nothing to measure here.",
   "hd.t3Other": "T3 Code runs on another computer, so its data isn't measured here.",
   "hd.lookedIn": "Looked in {dir}",
-  "hd.t3Grown": "T3 Code's database has grown to {size}. It keeps every message and event of every chat, and the disk fills up slowly.",
+  "hd.t3Grown":
+    "T3 Code's database has grown to {size}. It keeps every message and event of every chat, and the disk fills up slowly.",
   "hd.t3Huge": "T3 Code's database is huge ({size}). Left like this, it can fill the disk and stop your bots.",
   "hd.t3Log": "Its working log has grown to {size}, and it should stay small.",
   "hd.t3Takes": "T3 Code's database takes {size}.",
   "hd.logFile": "{file}\nLog file: {size}",
-  "hd.g1": "{product} only looks at the size of T3 Code's files. It never opens, cleans or deletes them: T3 Code owns its data.",
+  "hd.g1":
+    "{product} only looks at the size of T3 Code's files. It never opens, cleans or deletes them: T3 Code owns its data.",
   "hd.g2": "Delete the chats you don't need in T3 Code (archived chats still count).",
-  "hd.g3": "T3 Code keeps the events of a deleted chat (T3 Code issue 17845), so the file may not shrink. If it doesn't, copy the file somewhere safe first, then ask T3 Code's support to compact it.",
-  "hd.g4": "A log this large usually means T3 Code hasn't folded it back. Quit T3 Code completely and start it again: SQLite folds the log back when the last connection closes.",
+  "hd.g3":
+    "T3 Code keeps the events of a deleted chat (T3 Code issue 17845), so the file may not shrink. If it doesn't, copy the file somewhere safe first, then ask T3 Code's support to compact it.",
+  "hd.g4":
+    "A log this large usually means T3 Code hasn't folded it back. Quit T3 Code completely and start it again: SQLite folds the log back when the last connection closes.",
   "hd.g5": "Check again here when you're done. The file is {file}.",
   "hd.kbTakes": "{product}'s own database takes {size}.",
   "hd.kbGrown": "{product}'s database has grown to {size}. Cleaning up its old activity log makes it smaller.",
   "hd.cleanUp": "Clean up",
-  "hd.cleanConfirm": "{product} copies its database first (the {keep} newest copies are kept, older ones are removed), then removes activity-log entries older than {days} days. Your bots, chats, routines and settings are not touched.",
+  "hd.cleanConfirm":
+    "{product} copies its database first (the {keep} newest copies are kept, older ones are removed), then removes activity-log entries older than {days} days. Your bots, chats, routines and settings are not touched.",
   "hd.walSmall": "{product}'s working log is small ({size}).",
-  "hd.walGrown": "{product}'s database log has grown to {size}. It should stay small: folding it back into the database gives that space back.",
+  "hd.walGrown":
+    "{product}'s database log has grown to {size}. It should stay small: folding it back into the database gives that space back.",
   "hd.shrinkLog": "Shrink the log",
   "hd.memUse": "{product} is using {size} of memory.",
   "hd.memHigh": "{product} is using {size} of memory, more than it should. Restarting it gives the memory back.",
   "hd.restart": "Restart",
-  "hd.restartConfirm": "{product} restarts for a few seconds. Your bots keep their work, and what is running in T3 Code goes on.",
+  "hd.restartConfirm":
+    "{product} restarts for a few seconds. Your bots keep their work, and what is running in T3 Code goes on.",
   "hd.closeOpen": "Close {product} and open it again.",
   "hd.serviceInstall": "To have it start by itself and restart cleanly, run: {command}",
   "hd.noDisk": "This system doesn't say how much disk space is left.",
@@ -48,11 +56,13 @@ export const EN_REST_HEALTH2 = {
   "hd.checkpointFailed": "The log couldn't be emptied.",
   "hd.logWent": "The log went from {before} to {after}.",
   "hd.copied": "Copied {product}'s database ({size}).",
-  "hd.removed": "Removed {count} old activity entries. {product}'s data went from {before} to {after}. A copy was made first.",
+  "hd.removed":
+    "Removed {count} old activity entries. {product}'s data went from {before} to {after}. A copy was made first.",
   "hd.alreadyInPath": "That folder is already in the service's PATH.",
   "hd.addFailed": "Couldn't add the folder ({reason}), so the service's file was put back as it was.",
   "hd.restartingSee": "Restarting {product} so it can see the folder…",
-  "hd.notService": "{product} isn't running as a background service, so it can't restart itself. Close it and open it again.",
+  "hd.notService":
+    "{product} isn't running as a background service, so it can't restart itself. Close it and open it again.",
   "hd.scheduleFailed": "Couldn't schedule the restart: {reason}",
   "hd.restarting": "{product} is restarting.",
   "hd.useMethod": "Use {method}",
@@ -60,16 +70,21 @@ export const EN_REST_HEALTH2 = {
   "hd.noAction": "No such action.",
   "hd.onThatComputer": "Do this on the computer Kinbot runs on.",
   "hd.didntWork": "That didn't work.",
-  "hd.winService": "On Windows, run `kinbot service install` from a terminal where the command works: it writes that terminal's PATH into the service.",
+  "hd.winService":
+    "On Windows, run `kinbot service install` from a terminal where the command works: it writes that terminal's PATH into the service.",
   "hd.fullPath": "Which folder? It has to be a full path.",
   "hd.notKnown": "That folder isn't one Kinbot looks in for programs.",
   "hd.noCommand": "None of the AI providers' commands is in that folder.",
-  "hd.botsCanChange": "Bots can change {dir}, so {product} won't run programs from it while bots are isolated. Install the command in a system folder instead.",
-  "hd.notInstalledService": "{product} isn't installed as a background service on this computer, so there is no service PATH to fix.",
+  "hd.botsCanChange":
+    "Bots can change {dir}, so {product} won't run programs from it while bots are isolated. Install the command in a system folder instead.",
+  "hd.notInstalledService":
+    "{product} isn't installed as a background service on this computer, so there is no service PATH to fix.",
   "hd.fileMissing": "The service's file couldn't be found.",
-  "hd.dropIn": "{dropIn} sets the service's PATH and wins over the service file, so editing the file would change nothing. Add {dir} there instead.",
+  "hd.dropIn":
+    "{dropIn} sets the service's PATH and wins over the service file, so editing the file would change nothing. Add {dir} there instead.",
   "hd.fileUnreadable": "The service's file couldn't be read.",
-  "hd.fileForeign": "The service's file isn't in the form {product} wrote, so it was left alone. Run `kinbot service install` to write it again.",
+  "hd.fileForeign":
+    "The service's file isn't in the form {product} wrote, so it was left alone. Run `kinbot service install` to write it again.",
   "hd.noServiceFile": "The service's file wasn't found.",
   "hd.noRestartHere": "Restarting from here isn't supported on this system.",
   "hd.msBase": "Bots can search what they remember{size}.",
@@ -81,7 +96,8 @@ export const EN_REST_HEALTH2 = {
   "hd.msImporting": "copying the bots' files",
   "hd.msSkipped": "{count} lines left out of the copy",
   "hd.msInstall": "Connect this computer to the internet, then run: {command}",
-  "hd.msRestart": "Restart Kinbot ({command}). Nothing is lost meanwhile: the memory files are still what your bots read.",
+  "hd.msRestart":
+    "Restart Kinbot ({command}). Nothing is lost meanwhile: the memory files are still what your bots read.",
   "hd.msHow": "How to install it",
   "hd.walTitle": "Kinbot's database log",
 };

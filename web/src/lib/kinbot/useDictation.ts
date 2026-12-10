@@ -272,8 +272,7 @@ export function useDictation({
       t3: t3Voice && !!globalThis.MediaRecorder,
       preferT3: readVoiceSettings().t3,
     });
-    if (!engine)
-      return say({ kind: "error", text: t("dict.noBrowser") });
+    if (!engine) return say({ kind: "error", text: t("dict.noBrowser") });
     if (engine === "t3") {
       const language = speechLanguage(lang);
       const problem = await speechStatus().then(
@@ -325,7 +324,8 @@ export function useDictation({
           kind: "error",
           text: t("dict.noLanguage", { lang }),
         });
-      else if (event.error !== "no-speech" && event.error !== "aborted") toast(t("dict.voiceError", { error: event.error }));
+      else if (event.error !== "no-speech" && event.error !== "aborted")
+        toast(t("dict.voiceError", { error: event.error }));
       else if (event.error === "no-speech" && !heard) toast(t("dict.heardNothing", { lang }));
     });
     onRecognition(recognition, "end", () => done(handle));

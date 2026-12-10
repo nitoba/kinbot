@@ -64,9 +64,7 @@ async function ensureOrHold(whose: string, ensure: () => Promise<unknown>) {
     await ensure();
   } catch (error) {
     const why = error instanceof Error ? error.message : String(error);
-    throw new AccessNotApplied(
-      t("sm.accessNotApplied", { whose, why }),
-    );
+    throw new AccessNotApplied(t("sm.accessNotApplied", { whose, why }));
   }
 }
 

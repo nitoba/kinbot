@@ -14,14 +14,18 @@ export const PT_REST_VOICE: Record<keyof typeof EN_REST_VOICE, string> = {
   "dict.t3Unreachable": "Não deu para falar com a transcrição do T3 Code.",
   "dict.t3Failed": "O T3 Code não conseguiu transcrever isso.",
   "dict.usingBrowser": "{problem} Usando a entrada por voz do navegador.",
-  "dict.needsNetwork": "A entrada por voz deste navegador precisa de internet, e agora não há. Digite, ou tente de novo quando voltar.",
+  "dict.needsNetwork":
+    "A entrada por voz deste navegador precisa de internet, e agora não há. Digite, ou tente de novo quando voltar.",
   "dict.noLanguage": "Este navegador não entende {lang}. Escolha outro idioma em Configurações › Voz.",
   "dict.voiceError": "Erro na entrada por voz: {error}",
-  "dict.howToAllow": "Na barra de endereço, abra as configurações do site (o ícone ao lado do endereço) e deixe o Microfone em Permitir. No celular: menu do navegador › Configurações › Configurações do site › Microfone. Depois tente de novo.",
-  "dict.noMic": "O Kinbot não consegue usar o microfone. Permita o microfone para este site nas configurações do navegador.",
+  "dict.howToAllow":
+    "Na barra de endereço, abra as configurações do site (o ícone ao lado do endereço) e deixe o Microfone em Permitir. No celular: menu do navegador › Configurações › Configurações do site › Microfone. Depois tente de novo.",
+  "dict.noMic":
+    "O Kinbot não consegue usar o microfone. Permita o microfone para este site nas configurações do navegador.",
   "vc.detail": "({name}: {message}; permissão do site: {state})",
   "vc.phoneBlocked": "O seu celular está bloqueando o microfone para este navegador. {detail}",
-  "vc.siteBlocked": "O navegador bloqueou o microfone para este site. Abra as configurações do site na barra de endereço e permita ou redefina o Microfone. {detail}",
+  "vc.siteBlocked":
+    "O navegador bloqueou o microfone para este site. Abra as configurações do site na barra de endereço e permita ou redefina o Microfone. {detail}",
   "vc.blockedNoPrompt": "O acesso ao microfone está bloqueado e o navegador não perguntou. {detail}",
   "vc.noMicFound": "Não achei um microfone neste aparelho. {detail}",
   "vc.micFailed": "Não deu para ligar o microfone. {detail}",
@@ -40,7 +44,8 @@ export const PT_REST_VOICE: Record<keyof typeof EN_REST_VOICE, string> = {
   "sp.busy": "O T3 Code está ocupado com outra gravação. Tente de novo daqui a pouco.",
   "sp.unavailable": "O T3 Code não consegue transcrever neste servidor.",
   "sp.badAudio": "O T3 Code não conseguiu ler essa gravação.",
-  "sp.scope": "A chave do T3 Code usada pelo Kinbot não pode transcrever (ela precisa do escopo orchestration:operate).",
+  "sp.scope":
+    "A chave do T3 Code usada pelo Kinbot não pode transcrever (ela precisa do escopo orchestration:operate).",
   "sp.http": "O T3 Code não conseguiu transcrever isso (HTTP {status}).",
   "sp.noTranscript": "O T3 Code não devolveu a transcrição.",
   "vs.noAnswer": "O Kinbot não está respondendo. Confira a conexão deste aparelho e tente de novo.",
@@ -57,7 +62,8 @@ export const PT_REST_VOICE: Record<keyof typeof EN_REST_VOICE, string> = {
   "push.refused": "O Kinbot recusou a inscrição (HTTP {status}).",
   "push.removeFailed": "O Kinbot não conseguiu remover a inscrição (HTTP {status}).",
   "push.noNotifications": "Este aplicativo não tem notificações.",
-  "push.blocked": "As notificações estão bloqueadas para este site. Permita nas configurações do site no navegador e tente de novo.",
+  "push.blocked":
+    "As notificações estão bloqueadas para este site. Permita nas configurações do site no navegador e tente de novo.",
   "push.notGranted": "A permissão para notificações não foi dada.",
   "push.askFailed": "O navegador não conseguiu pedir a permissão para notificações.",
 };

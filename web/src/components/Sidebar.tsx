@@ -1033,8 +1033,7 @@ function PreviewIcon({ children }: { children: ReactNode }) {
 export function messageDate(iso?: string, now = new Date()) {
   if (!iso) return "";
   const date = new Date(iso);
-  if (date.toDateString() === now.toDateString())
-    return fmt.date(date, "time");
+  if (date.toDateString() === now.toDateString()) return fmt.date(date, "time");
   const yesterday = new Date(now);
   yesterday.setDate(now.getDate() - 1);
   if (date.toDateString() === yesterday.toDateString()) return t("words.yesterday");

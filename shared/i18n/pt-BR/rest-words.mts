@@ -8,8 +8,10 @@ export const PT_REST_WORDS: Record<keyof typeof EN_REST_WORDS, string> = {
   "wd.todosDone": "{done} de {total} tarefas feitas",
   "wd.lockedNowMore": "Só leitura: as suas configurações, o início do terminal e mais {count} lugares",
   "wd.lockedNowTools": "Só leitura: as suas configurações, o início do terminal e ferramentas",
-  "wd.lockedLaterMore": "Só leitura quando o T3 Code usar o sandbox: as suas configurações, o início do terminal e mais {count} lugares",
-  "wd.lockedLaterTools": "Só leitura quando o T3 Code usar o sandbox: as suas configurações, o início do terminal e ferramentas",
+  "wd.lockedLaterMore":
+    "Só leitura quando o T3 Code usar o sandbox: as suas configurações, o início do terminal e mais {count} lugares",
+  "wd.lockedLaterTools":
+    "Só leitura quando o T3 Code usar o sandbox: as suas configurações, o início do terminal e ferramentas",
   "wd.tokensUnknown": "{count} tokens usados; o tamanho deste modelo é desconhecido",
   "wd.otherTab": " ou em outra aba",
   "wd.waitingForYou": "{count} esperando você",

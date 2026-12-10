@@ -56,8 +56,7 @@ export async function requestMicrophone() {
     const detail = t("vc.detail", { name: name || "Error", message, state });
     if (name === "NotAllowedError" || name === "SecurityError") {
       if (/system/i.test(message)) return t("vc.phoneBlocked", { detail });
-      if (state === "denied")
-        return t("vc.siteBlocked", { detail });
+      if (state === "denied") return t("vc.siteBlocked", { detail });
       return t("vc.blockedNoPrompt", { detail });
     }
     if (name === "NotFoundError") return t("vc.noMicFound", { detail });

@@ -109,8 +109,7 @@ export function receiveOnboarding(input: unknown) {
   settle(parsed.value);
 }
 
-const sentence = (cause: unknown) =>
-  cause instanceof Error && cause.message ? cause.message : t("sm.saveFailed");
+const sentence = (cause: unknown) => (cause instanceof Error && cause.message ? cause.message : t("sm.saveFailed"));
 
 /**
  * Applies the action here at once and sends it. When the gateway refuses it (or can't be reached) the page goes back to what the

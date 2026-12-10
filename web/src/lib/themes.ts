@@ -12,12 +12,21 @@ export const PALETTES: {
 }[] = [
   { id: "kinbot", label: "Kinbot", dark: ["#0b0c0e", "#edeef0"], light: ["#f0f0f3", "#1c2024"] },
   { id: "amoled", label: "AMOLED", dark: ["#000000", "#f5f5f7"] },
-  { id: "graphite", get label() {
+  {
+    id: "graphite",
+    get label() {
       return t("palette.graphite");
-    }, dark: ["#121212", "#4d9bff"] },
-  { id: "midnight", get label() {
+    },
+    dark: ["#121212", "#4d9bff"],
+  },
+  {
+    id: "midnight",
+    get label() {
       return t("palette.midnight");
-    }, dark: ["#121020", "#8c8ef2"], light: ["#f9f8fd", "#5b55e0"] },
+    },
+    dark: ["#121020", "#8c8ef2"],
+    light: ["#f9f8fd", "#5b55e0"],
+  },
   { id: "t3", label: "T3", dark: ["#0a0a0a", "#60a5fa"], light: ["#fcfcfc", "#3b82f6"] },
   {
     id: "t3-chat",

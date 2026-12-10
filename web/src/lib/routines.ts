@@ -67,8 +67,7 @@ export function threadMode(task: Pick<ScheduledTask, "threadId" | "threadMode">)
   return task.threadMode ?? (task.threadId === null ? "new_thread" : "continue");
 }
 const record = (v: unknown): Record<string, unknown> => {
-  if (!v || typeof v !== "object" || Array.isArray(v))
-    throw new Error(t("rd.incomplete"));
+  if (!v || typeof v !== "object" || Array.isArray(v)) throw new Error(t("rd.incomplete"));
   return Object.fromEntries(Object.entries(v));
 };
 const string = (v: unknown): string => {
@@ -111,8 +110,7 @@ export function parseFilters(value: unknown): WebhookFilter[] {
   return value.map((v) => {
     const f = record(v);
     const path = nonempty(f.path);
-    if (!/^(body|headers|query)(\.|$)/.test(path))
-      throw new Error(t("rd.filterPath"));
+    if (!/^(body|headers|query)(\.|$)/.test(path)) throw new Error(t("rd.filterPath"));
     if (f.op === "exists") return { path, op: f.op };
     if (f.op === "equals" || f.op === "notEquals" || f.op === "startsWith")
       return { path, op: f.op, value: string(f.value) };
@@ -122,8 +120,7 @@ export function parseFilters(value: unknown): WebhookFilter[] {
         op: f.op,
         value: f.value.map((x) => {
           const s = nonempty(x);
-          if (s !== x || s.includes(","))
-            throw new Error(t("rd.filterList"));
+          if (s !== x || s.includes(",")) throw new Error(t("rd.filterList"));
           return s;
         }),
       };
@@ -152,8 +149,7 @@ export function parseSchedule(value: unknown, editing = false): RoutineSchedule 
   }
   if (s.type === "once") {
     const runAt = nonempty(s.runAt);
-    if (!/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || Number.isNaN(Date.parse(runAt)))
-      throw new Error(t("rd.validDateTime"));
+    if (!/(Z|[+-]\d{2}:\d{2})$/.test(runAt) || Number.isNaN(Date.parse(runAt))) throw new Error(t("rd.validDateTime"));
     return { type: s.type, runAt };
   }
   if (s.type !== "webhook") throw new Error(t("rd.unsupportedTrigger"));
@@ -201,8 +197,7 @@ export function parseRoutineTask(value: unknown): RoutineTask {
     task.runtimeMode !== "auto"
   )
     throw new Error(t("rd.runtimeMode"));
-  if (task.interactionMode !== "default" && task.interactionMode !== "plan")
-    throw new Error(t("rd.interactionMode"));
+  if (task.interactionMode !== "default" && task.interactionMode !== "plan") throw new Error(t("rd.interactionMode"));
   const options =
     m.options === undefined
       ? undefined
@@ -248,7 +243,9 @@ export function parseRoutineTask(value: unknown): RoutineTask {
     lastRunStatus: task.lastRunStatus == null ? null : string(task.lastRunStatus),
     lastRunError: task.lastRunError == null ? null : string(task.lastRunError),
     runCount: integer(task.runCount, 0),
-    ...(typeof task.blockedByPolicy === "string" && task.blockedByPolicy ? { blockedByPolicy: task.blockedByPolicy } : {}),
+    ...(typeof task.blockedByPolicy === "string" && task.blockedByPolicy
+      ? { blockedByPolicy: task.blockedByPolicy }
+      : {}),
     ...(task.createdBy === "user" || task.createdBy === "agent" || task.createdBy === "system"
       ? { createdBy: task.createdBy }
       : {}),
@@ -279,8 +276,7 @@ export function routineInput({
   const existing = task ? parseRoutineTask(task) : null;
   const thread = bot.mainThreadId ? useApp.getState().threads[bot.mainThreadId] : undefined;
   const modelSelection = existing?.modelSelection ?? thread?.modelSelection ?? bot.model;
-  if (!modelSelection || !bot.projectId)
-    throw new Error(t("rd.needsProjectModel"));
+  if (!modelSelection || !bot.projectId) throw new Error(t("rd.needsProjectModel"));
   const parsedSchedule = parseSchedule(schedule, !!existing); // An existing routine keeps a stored interval under a minute
   if (
     parsedSchedule.type === "webhook" &&
@@ -494,8 +490,7 @@ export async function changeRoutineEnabled(task: ScheduledTask, enabled: boolean
   return reconcile(parseRoutineTask(result.task), task.environmentId);
 }
 export async function testRoutine(task: ScheduledTask) {
-  if (task.schedule.type === "webhook")
-    throw new Error(t("rd.webhookNoTest"));
+  if (task.schedule.type === "webhook") throw new Error(t("rd.webhookNoTest"));
   const result = record(
     await environmentT3(task.environmentId).call<unknown>("scheduledTasks.runNow", { id: task.id }),
   );
@@ -628,8 +623,7 @@ export async function webhookDeliveries(id: string) {
 }
 export async function copyWebhookUrl(task: ScheduledTask) {
   const endpoint = parseRoutineTask(task).webhook;
-  if (!endpoint?.url)
-    throw new Error(t("rd.noWebhookUrl"));
+  if (!endpoint?.url) throw new Error(t("rd.noWebhookUrl"));
   await navigator.clipboard.writeText(endpoint.url);
 }
 export async function rotateWebhookToken(task: ScheduledTask) {

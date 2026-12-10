@@ -206,9 +206,7 @@ export function McpServersPane() {
       <Group title={remote ? t("mcp.groupRemote", { label: remote.label }) : t("mcp.group")}>
         {names.length === 0 && (
           <p className="px-4 py-3.5 text-[13px] text-muted">
-            {remote
-              ? t("mcp.noneRemote", { label: remote.label })
-              : t("mcp.none")}
+            {remote ? t("mcp.noneRemote", { label: remote.label }) : t("mcp.none")}
           </p>
         )}
         {names.map((name) => {
@@ -262,21 +260,13 @@ export function McpServersPane() {
           <PlusIcon size={14} /> {t("mcp.add")}
         </Pill>
         {!remote && directPeers.length > 0 && names.length > 0 && (
-          <Pill
-            variant="soft"
-            disabled={syncing}
-            onClick={() => void syncFleet()}
-            title={t("mcp.syncTitle")}
-          >
-            <RefreshCwIcon size={13} />{" "}
-            {syncing ? t("mcp.syncing") : t("mcp.syncTo", { count: directPeers.length })}
+          <Pill variant="soft" disabled={syncing} onClick={() => void syncFleet()} title={t("mcp.syncTitle")}>
+            <RefreshCwIcon size={13} /> {syncing ? t("mcp.syncing") : t("mcp.syncTo", { count: directPeers.length })}
           </Pill>
         )}
       </div>
       <p className="mt-4 px-1 text-[12.5px] leading-5 text-muted">
-        {remote
-          ? t("mcp.nextSessionRemote", { label: remote.label })
-          : t("mcp.nextSession")}
+        {remote ? t("mcp.nextSessionRemote", { label: remote.label }) : t("mcp.nextSession")}
       </p>
       {!remote && <CopyFromMachine taken={names} onCopy={(copy) => setEditing({ name: null, copy })} />}
       {editing && (
@@ -489,7 +479,9 @@ function ServerRow({
           {name}
           {tag && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-muted">{tag}</span>}
           {needsSignIn && (
-            <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">{t("mcp.needsSignIn")}</span>
+            <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">
+              {t("mcp.needsSignIn")}
+            </span>
           )}
         </span>
         <span className="mt-0.5 block truncate font-mono text-[12px] text-muted">{summary}</span>
@@ -591,9 +583,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
             </div>
           ))}
         {list && rows.length === 0 && (
-          <p className="px-3.5 py-3 text-[13px] text-muted">
-            {t("mcp.noneBot", { name: bot.name })}
-          </p>
+          <p className="px-3.5 py-3 text-[13px] text-muted">{t("mcp.noneBot", { name: bot.name })}</p>
         )}
         {rows.map((row) => (
           <ServerRow

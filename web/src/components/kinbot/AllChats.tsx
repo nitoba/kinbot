@@ -494,9 +494,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const body = (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto" data-all-chats-scroll>
-      {offlineSince && (
-        <OfflineNotice since={fmt.date(new Date(offlineSince), "time")} />
-      )}
+      {offlineSince && <OfflineNotice since={fmt.date(new Date(offlineSince), "time")} />}
       {sweep === "error" && (
         <Notice tone="danger" action={{ label: t("words.retry"), run: () => void retry() }}>
           {t("allPage.archivedFailed")}

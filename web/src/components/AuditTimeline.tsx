@@ -95,9 +95,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
                   ) : null}
                   {/* (#67) The audit holds a mark, never the secret */}
                 </span>
-                <span className="shrink-0 text-[11px] text-muted">
-                  {fmt.date(new Date(entry.at), "time")}
-                </span>
+                <span className="shrink-0 text-[11px] text-muted">{fmt.date(new Date(entry.at), "time")}</span>
               </div>
             ))}
           </div>

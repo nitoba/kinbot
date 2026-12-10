@@ -71,11 +71,7 @@ export function EmojiPicker({ onBack, onPick }: { onBack: () => void; onPick: (e
       </div>
       <div className="emoji-picker-scroll">
         {groups?.length === 0 && (
-          <p role="alert">
-            {navigator.onLine === false
-              ? t("emoji.offline")
-              : t("emoji.failed")}
-          </p>
+          <p role="alert">{navigator.onLine === false ? t("emoji.offline") : t("emoji.failed")}</p>
         )}
         {groups && groups.length > 0 && visible.length === 0 && <p>{t("emoji.none")}</p>}
         {visible.map((group) => (

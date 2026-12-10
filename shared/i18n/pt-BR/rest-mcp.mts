@@ -5,8 +5,10 @@ export const PT_REST_MCP: Record<keyof typeof EN_REST_MCP, string> = {
   "mcp.changeFailed": "Não deu para mudar a ferramenta",
   "mcp.signedOut": "Você saiu de {name}",
   "mcp.signOutFailed": "Não deu para sair",
-  "mcp.synced": "{count, plural, one {Ferramentas MCP sincronizadas com # máquina.} other {Ferramentas MCP sincronizadas com # máquinas.}}",
-  "mcp.syncedSecrets": "{count, plural, one {Ferramentas MCP sincronizadas com # máquina.} other {Ferramentas MCP sincronizadas com # máquinas.}} Digite os segredos de: {list}.",
+  "mcp.synced":
+    "{count, plural, one {Ferramentas MCP sincronizadas com # máquina.} other {Ferramentas MCP sincronizadas com # máquinas.}}",
+  "mcp.syncedSecrets":
+    "{count, plural, one {Ferramentas MCP sincronizadas com # máquina.} other {Ferramentas MCP sincronizadas com # máquinas.}} Digite os segredos de: {list}.",
   "mcp.secretOn": "{secret} em {machine}",
   "mcp.syncFailed": "Não deu para sincronizar as ferramentas MCP",
   "mcp.groupRemote": "Em todos os bots de {label}",
@@ -20,11 +22,13 @@ export const PT_REST_MCP: Record<keyof typeof EN_REST_MCP, string> = {
   "mcp.signOutOf": "Sair de {name}",
   "mcp.signOut": "Sair",
   "mcp.add": "Adicionar ferramenta",
-  "mcp.syncTitle": "Envia estas ferramentas MCP para todas as máquinas ligadas que estão online, pelas configurações do T3 Code",
+  "mcp.syncTitle":
+    "Envia estas ferramentas MCP para todas as máquinas ligadas que estão online, pelas configurações do T3 Code",
   "mcp.syncing": "Sincronizando…",
   "mcp.syncTo": "{count, plural, one {Sincronizar com # máquina} other {Sincronizar com # máquinas}}",
   "mcp.nextSessionRemote": "Os bots de {label} recebem as mudanças quando a próxima sessão deles começar.",
-  "mcp.nextSession": "Os bots recebem as mudanças quando a próxima sessão deles começar. Abra uma ferramenta para escolher quais bots a recebem.",
+  "mcp.nextSession":
+    "Os bots recebem as mudanças quando a próxima sessão deles começar. Abra uma ferramenta para escolher quais bots a recebem.",
   "mcp.needsSignIn": "Precisa entrar",
   "mcp.title": "Ferramentas MCP",
   "mcp.addFor": "Adicionar uma ferramenta MCP para {name}",

@@ -25,15 +25,19 @@ export const EN_REST_HEALTH = {
   "hl.t3Version": "T3 Code {version} is connected.",
   "hl.t3Connected": "T3 Code is connected.",
   "hl.t3TooOld": "v{release} needs T3 Code {min} or newer, and this is {t3}. Update T3 Code first.",
-  "hl.t3TooNew": "v{release} was built for T3 Code before {before}, and this is {t3}. Kinbot waits for a release that supports it.",
+  "hl.t3TooNew":
+    "v{release} was built for T3 Code before {before}, and this is {t3}. Kinbot waits for a release that supports it.",
   "hl.pvLocked": "{name}'s command is in {folder}, but {product}'s background service can't see that folder.",
-  "hl.pvLockedDetail": "{file}\nBots can change that folder, so {product} won't run from it while bots are isolated. Install {command} in a system folder instead.",
-  "hl.pvElsewhere": "{name}'s command ({command}) is in {folder}, but {product}'s background service can't see that folder.",
+  "hl.pvLockedDetail":
+    "{file}\nBots can change that folder, so {product} won't run from it while bots are isolated. Install {command} in a system folder instead.",
+  "hl.pvElsewhere":
+    "{name}'s command ({command}) is in {folder}, but {product}'s background service can't see that folder.",
   "hl.pvElsewhereDetail": "{file}\nThe service looks in: {path}",
   "hl.pvWinOpen": "Open a terminal where `{command}` works.",
   "hl.pvWinThen": "{product} then starts with that terminal's folders.",
   "hl.addFolder": "Add the folder",
-  "hl.addFolderConfirm": "{product} will add {folder} to the end of its background service's PATH and restart for a few seconds. If that doesn't work, the service is put back as it was. Your bots keep their work.",
+  "hl.addFolderConfirm":
+    "{product} will add {folder} to the end of its background service's PATH and restart for a few seconds. If that doesn't work, the service is put back as it was. Your bots keep their work.",
   "hl.pvMissing": "{name} isn't installed on this computer, so bots can't use it.",
   "hl.pvInstallSteps": "Install {name} the way its own page says, then check again.",
   "hl.install": "Install",
@@ -49,7 +53,8 @@ export const EN_REST_HEALTH = {
   "hl.providersNone": "No AI provider was found, so bots have nothing to run on.",
   "hl.pushNone": "No phone or computer gets notifications yet, so you only hear from your bots in the app.",
   "hl.setUp": "Set up",
-  "hl.pushDevices": "{count, plural, one {One device gets notifications from your bots.} other {# devices get notifications from your bots.}}",
+  "hl.pushDevices":
+    "{count, plural, one {One device gets notifications from your bots.} other {# devices get notifications from your bots.}}",
   "hl.pushBroken": "Notifications can't start, so a bot that needs you can't tap your shoulder.",
   "hl.openNotifications": "Open notifications",
   "hl.openAccess": "Open access settings",
@@ -60,7 +65,8 @@ export const EN_REST_HEALTH = {
   "hl.onlyHere": "Only this computer can open {product}.",
   "hl.addrPlain": "{product} opens at {fallback}. It can have a name instead of a number: https://kinbot.localhost.",
   "hl.howToSetUp": "How to set it up",
-  "hl.addrPassword": "Your computer's password is asked once, to add a certificate and start a small program that makes the name work.",
+  "hl.addrPassword":
+    "Your computer's password is asked once, to add a certificate and start a small program that makes the name work.",
   "hl.addrSafe": "If anything goes wrong, {product} keeps opening at {fallback}.",
   "hl.addrReady": "{product} opens at {url}. The old address, {fallback}, works too.",
   "hl.causeProxy": "the program that makes names work isn't running",

@@ -12,14 +12,17 @@ export const EN_REST_VOICE = {
   "dict.t3Unreachable": "Couldn't reach T3 Code's transcription.",
   "dict.t3Failed": "T3 Code couldn't transcribe that.",
   "dict.usingBrowser": "{problem} Using the browser's voice input.",
-  "dict.needsNetwork": "This browser's voice input needs a connection, and there isn't one right now. Type, or try again when you're back online.",
+  "dict.needsNetwork":
+    "This browser's voice input needs a connection, and there isn't one right now. Type, or try again when you're back online.",
   "dict.noLanguage": "This browser can't listen in {lang}. Pick another language in Settings › Voice.",
   "dict.voiceError": "Voice input error: {error}",
-  "dict.howToAllow": "In the address bar, open the site's settings (the icon beside the address) and set Microphone to Allow. On a phone: the browser's menu › Settings › Site settings › Microphone. Then try again.",
+  "dict.howToAllow":
+    "In the address bar, open the site's settings (the icon beside the address) and set Microphone to Allow. On a phone: the browser's menu › Settings › Site settings › Microphone. Then try again.",
   "dict.noMic": "Kinbot can't use the microphone. Allow it for this site in the browser's settings.",
   "vc.detail": "({name}: {message}; site permission: {state})",
   "vc.phoneBlocked": "Your phone is blocking the microphone for this browser. {detail}",
-  "vc.siteBlocked": "The browser has blocked the microphone for this site. Open the site's settings from the address bar and allow or reset Microphone. {detail}",
+  "vc.siteBlocked":
+    "The browser has blocked the microphone for this site. Open the site's settings from the address bar and allow or reset Microphone. {detail}",
   "vc.blockedNoPrompt": "Microphone access is blocked and the browser gave no prompt. {detail}",
   "vc.noMicFound": "No microphone was found on this device. {detail}",
   "vc.micFailed": "Couldn't start the microphone. {detail}",

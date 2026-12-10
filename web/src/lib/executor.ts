@@ -193,8 +193,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, init?: Req
   if (!response.ok) {
     if (response.status === 401) throw new Error(t("exe.signIn"));
     if (response.status === 403) throw new Error(t("exe.forbidden"));
-    if (response.status === 409)
-      throw new Error(t("exe.conflict"));
+    if (response.status === 409) throw new Error(t("exe.conflict"));
     throw new Error(t("exe.failed"));
   }
   try {

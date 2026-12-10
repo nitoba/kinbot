@@ -16,11 +16,7 @@ import {
   ServerIcon,
 } from "../../icons";
 import { useEffect, useRef, useState } from "react";
-import {
-  effectiveAccessLevel,
-  globalRuntimeMode,
-  parseAccessLevel,
-} from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import {
   ACCESS_POLL_MS,
   levelShort,
@@ -78,8 +74,7 @@ export function useAccessView(slug: string, skip: boolean) {
           }
           setAnswer(next);
         },
-        (cause: unknown) =>
-          live && setError(cause instanceof Error ? cause.message : t("acc.readFailed")),
+        (cause: unknown) => live && setError(cause instanceof Error ? cause.message : t("acc.readFailed")),
       );
     void load();
     const poll = window.setInterval(() => document.visibilityState !== "hidden" && void load(), ACCESS_POLL_MS);
@@ -223,7 +218,10 @@ function AccessBody({ bot }: { bot: Bot }) {
         </AccessRow>
       </AccessSection>
       <AccessSection title={t("acc.sec.apps")} index={3}>
-        <AccessRow icon={<MessagesSquareIcon size={15} />} tag={t(view.conversations === "own" ? "acc.tag.own" : "acc.tag.all")}>
+        <AccessRow
+          icon={<MessagesSquareIcon size={15} />}
+          tag={t(view.conversations === "own" ? "acc.tag.own" : "acc.tag.all")}
+        >
           {t(view.conversations === "own" ? "access.conversations.own" : "access.conversations.all")}
         </AccessRow>
         {view.executor && executorUrl && (

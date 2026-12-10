@@ -131,7 +131,12 @@ export function VoiceDock({
   useReportLocalActivity(threadId, VOICE_ACTIVITY[state.phase] ?? null);
 
   return (
-    <div className="voice-dock" data-phase={state.phase} role="group" aria-label={t("voiceDock.label", { name: bot.name })}>
+    <div
+      className="voice-dock"
+      data-phase={state.phase}
+      role="group"
+      aria-label={t("voiceDock.label", { name: bot.name })}
+    >
       <div className="voice-dock-bar">
         <ActivityAvatar
           threadId={threadId}

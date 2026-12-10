@@ -443,8 +443,7 @@ export async function createBot(input: {
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
     // The error carries the bot the gateway made, so a caller can keep it by its slug.
-    if (!created.mainThreadId)
-      throw Object.assign(new Error(t("st.botNoStart")), { bot: created });
+    if (!created.mainThreadId) throw Object.assign(new Error(t("st.botNoStart")), { bot: created });
     return created;
   });
   select(bot.slug);
@@ -776,7 +775,9 @@ export function resolvedSnoozes(presets = get().snoozePresets, now = new Date())
           ? t("st.today")
           : preset.day === "tomorrow"
             ? t("st.tomorrow")
-            : t(`routines.dayName.${["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day)}` as MessageKey);
+            : t(
+                `routines.dayName.${["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day)}` as MessageKey,
+              );
       label = t("st.snoozeDayAt", { day: dayName, time: preset.time });
     }
     return date > now ? [{ label, snoozedUntil: date.toISOString() }] : [];

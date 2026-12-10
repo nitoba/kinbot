@@ -167,11 +167,7 @@ export async function startLiveDictation({
   };
   socket.onclose = (event) => {
     if (!failed && !stopped && event.code !== 1000)
-      onError(
-        event.code === 1006
-          ? t("live.noStart")
-          : t("live.stopped", { code: event.code }),
-      );
+      onError(event.code === 1006 ? t("live.noStart") : t("live.stopped", { code: event.code }));
     end();
   };
   const limit = setTimeout(() => {

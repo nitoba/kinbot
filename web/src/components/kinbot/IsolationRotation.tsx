@@ -48,7 +48,6 @@ function Mark({ state }: { state: RotationStep["state"] | "offer" | "by-hand" })
   );
 }
 
-
 function Steps({ steps }: { steps: RotationStep[] }) {
   if (!steps.length) return null;
   return (

@@ -416,7 +416,12 @@ export function describeCall(item: TurnItem): CallDescription | null {
         ...none,
         kind: "command",
         words: named
-          ? { done: named, live: named, wants: t("tc.wantsNamed", { name: named }), stopped: t("tc.stoppedNamed", { name: named }) }
+          ? {
+              done: named,
+              live: named,
+              wants: t("tc.wantsNamed", { name: named }),
+              stopped: t("tc.stoppedNamed", { name: named }),
+            }
           : {
               done: t("tc.ranCommand"),
               live: t("tc.runningCommand"),
@@ -435,8 +440,7 @@ export function describeCall(item: TurnItem): CallDescription | null {
       const target = text(item.query) || text(item.pattern) || text(item.input);
       const results = resultsText(item.results);
       const count = Array.isArray(item.results) ? item.results.length : 0;
-      const found =
-        count > 0 && state === "done" ? t("tc.matches", { count }) : null;
+      const found = count > 0 && state === "done" ? t("tc.matches", { count }) : null;
       return {
         ...none,
         kind: "search",

@@ -62,7 +62,9 @@ export function ChatPreview({
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
             <span className="font-display font-semibold text-bot-text">{row.botName}</span>
-            {loaded && total > 0 ? ` · ${t(data?.hasMoreHistory ? "fmt.messagesMore" : "fmt.messages", { count: total })}` : ""}
+            {loaded && total > 0
+              ? ` · ${t(data?.hasMoreHistory ? "fmt.messagesMore" : "fmt.messages", { count: total })}`
+              : ""}
             {row.archived ? ` · ${t("fmt.archived")}` : started}
           </p>
         </div>

@@ -86,7 +86,11 @@ export function SideChatSheet({
             {t("sideChat.deleteAsk")}
           </button>
         ) : (
-          <IconButton title={t("sideChat.delete")} aria-label={t("sideChat.delete")} onClick={() => setConfirming(true)}>
+          <IconButton
+            title={t("sideChat.delete")}
+            aria-label={t("sideChat.delete")}
+            onClick={() => setConfirming(true)}
+          >
             <TrashIcon size={15} />
           </IconButton>
         )}

@@ -159,8 +159,9 @@ export function MermaidDiagram({ source }: { source: string }) {
       const context = canvas.getContext("2d");
       if (!context) throw new Error("Canvas unavailable"); // i18n-ok
       context.drawImage(image, 0, 0, width, height);
-      const png = await new Promise<Blob>((resolve, reject) =>
-        canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("PNG unavailable"))), "image/png"), // i18n-ok
+      const png = await new Promise<Blob>(
+        (resolve, reject) =>
+          canvas.toBlob((value) => (value ? resolve(value) : reject(new Error("PNG unavailable"))), "image/png"), // i18n-ok
       );
       downloadUrl = URL.createObjectURL(png);
       const link = document.createElement("a");
@@ -239,7 +240,8 @@ export function MermaidDiagram({ source }: { source: string }) {
       }
     }
   };
-  const copyLabel = copyState === "copied" ? t("code.copied") : copyState === "copying" ? t("code.copying") : t("diagram.copySource");
+  const copyLabel =
+    copyState === "copied" ? t("code.copied") : copyState === "copying" ? t("code.copying") : t("diagram.copySource");
   return (
     <section className="mermaid-card" aria-label={t("diagram.mermaid")} data-diagram-state={state.kind}>
       <div className="mermaid-toolbar">
@@ -282,9 +284,7 @@ export function MermaidDiagram({ source }: { source: string }) {
           </div>
         ) : (
           <div className="mermaid-status" role="alert">
-            {navigator.onLine === false
-              ? t("diagram.offline")
-              : t("diagram.failed")}
+            {navigator.onLine === false ? t("diagram.offline") : t("diagram.failed")}
             <button type="button" onClick={() => setAttempt((value) => value + 1)}>
               <RotateCcwIcon size={13} aria-hidden="true" /> {t("diagram.tryAgain")}
             </button>

@@ -178,11 +178,7 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
   return (
     <div className="office-sheet">
       <div className="office-hint">
-        {!hintCollapsed && (
-          <span className="min-w-0">
-            {t("office.hint", { key: copyKeyLabel() })}
-          </span>
-        )}
+        {!hintCollapsed && <span className="min-w-0">{t("office.hint", { key: copyKeyLabel() })}</span>}
         <button
           type="button"
           aria-expanded={!hintCollapsed}

@@ -25,9 +25,7 @@ async function call<T>(method: string, body?: unknown, path = "/api/voice/servic
   }
   const parsed: unknown = await response.json().catch(() => null);
   if (!response.ok || !record(parsed))
-    throw new VoiceServiceFailure(
-      record(parsed) && typeof parsed.error === "string" ? parsed.error : t("vs.wrong"),
-    );
+    throw new VoiceServiceFailure(record(parsed) && typeof parsed.error === "string" ? parsed.error : t("vs.wrong"));
   return parsed as T;
 }
 
@@ -63,7 +61,8 @@ export async function transcribeWithService(
   });
   let response: Response;
   try {
-    response = await fetch(`/api/voice/service/transcribe?${query}`, { // i18n-ok
+    response = await fetch(`/api/voice/service/transcribe?${query}`, {
+      // i18n-ok
       method: "POST",
       headers: { "content-type": "audio/wav" },
       body: new Blob([encodeWav(pcm)], { type: "audio/wav" }),
@@ -76,9 +75,7 @@ export async function transcribeWithService(
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok)
     throw new VoiceServiceFailure(
-      record(body) && typeof body.error === "string"
-        ? body.error
-        : t("vs.http", { status: response.status }),
+      record(body) && typeof body.error === "string" ? body.error : t("vs.http", { status: response.status }),
     );
   if (!record(body) || typeof body.text !== "string") throw new VoiceServiceFailure(t("vs.noTranscript"));
   return body.text.trim();

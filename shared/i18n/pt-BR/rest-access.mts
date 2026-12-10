@@ -9,23 +9,30 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "rot.t.restartOrClose": "Reinicie ou feche estas primeiro",
   "rot.t.restartBots": "Reinicie estes bots primeiro",
   "rot.t.running": "Trocando as chaves…",
-  "rot.l.running": "O Kinbot tranca o cofre de novo com uma chave nova e confere se ele abre antes de trocar. Deixe esta página aberta.",
+  "rot.l.running":
+    "O Kinbot tranca o cofre de novo com uma chave nova e confere se ele abre antes de trocar. Deixe esta página aberta.",
   "rot.t.done": "As chaves foram trocadas",
   "rot.l.recovered": "O Kinbot foi parado no meio desta troca e terminou quando abriu de novo.",
-  "rot.l.done": "O seu cofre abre com a chave nova. Um bot que está em andamento recebe a chave nova quando a conversa dele reinicia.",
-  "rot.l.doneItems": "O seu cofre abre com a chave nova e {count, plural, one {o # item guardado continua o mesmo} other {os # itens guardados continuam os mesmos}}. Um bot que está em andamento recebe a chave nova quando a conversa dele reinicia.",
+  "rot.l.done":
+    "O seu cofre abre com a chave nova. Um bot que está em andamento recebe a chave nova quando a conversa dele reinicia.",
+  "rot.l.doneItems":
+    "O seu cofre abre com a chave nova e {count, plural, one {o # item guardado continua o mesmo} other {os # itens guardados continuam os mesmos}}. Um bot que está em andamento recebe a chave nova quando a conversa dele reinicia.",
   "rot.t.failed": "As chaves não foram trocadas",
   "rot.l.failed": "Nada mudou: o seu cofre e os seus bots continuam com as chaves antigas.",
   "rot.t.rolledBack": "O Kinbot desfez tudo",
-  "rot.l.rolledBack": "Algo deu errado no meio do caminho, então o Kinbot desfez a troca. O seu cofre abre com a chave antiga, como antes.",
+  "rot.l.rolledBack":
+    "Algo deu errado no meio do caminho, então o Kinbot desfez a troca. O seu cofre abre com a chave antiga, como antes.",
   "rot.t.stuck": "A troca foi interrompida",
-  "rot.l.stuck": "O Kinbot foi parado no meio da troca das chaves. Quando abrir de novo, ele termina ou desfaz a troca, e o seu cofre continua legível. Tentar de novo faz isso agora.",
+  "rot.l.stuck":
+    "O Kinbot foi parado no meio da troca das chaves. Quando abrir de novo, ele termina ou desfaz a troca, e o seu cofre continua legível. Tentar de novo faz isso agora.",
   "rot.t.offer": "Troque as chaves que um bot pode ter copiado",
   "rot.l.lastDone": "Última troca em {date}.",
   "rot.l.lastNothing": "A última tentativa ({date}) não mudou nada.",
   "rot.l.lastUndone": "A última tentativa ({date}) foi desfeita.",
-  "rot.l.offer": "Antes de o isolamento ser ligado, um bot pode ter copiado as chaves do Kinbot. Trocar a chave do cofre e as chaves que os bots e os webhooks usam deixa qualquer cópia das antigas sem serventia. Isso não vale para a chave do T3 Code nem para a sua senha do Kinbot (as duas estão abaixo), e uma sessão de bot que já estava em andamento quando o isolamento foi ligado precisa ser reiniciada antes.",
-  "rot.stale": "{count, plural, one {{names} ainda usa a chave antiga. Reinicie a conversa dele no T3 Code.} other {{names} ainda usam a chave antiga. Reinicie as conversas deles no T3 Code.}}",
+  "rot.l.offer":
+    "Antes de o isolamento ser ligado, um bot pode ter copiado as chaves do Kinbot. Trocar a chave do cofre e as chaves que os bots e os webhooks usam deixa qualquer cópia das antigas sem serventia. Isso não vale para a chave do T3 Code nem para a sua senha do Kinbot (as duas estão abaixo), e uma sessão de bot que já estava em andamento quando o isolamento foi ligado precisa ser reiniciada antes.",
+  "rot.stale":
+    "{count, plural, one {{names} ainda usa a chave antiga. Reinicie a conversa dele no T3 Code.} other {{names} ainda usam a chave antiga. Reinicie as conversas deles no T3 Code.}}",
   "rot.step.check": "Conferir se o cofre novo abre",
   "rot.step.swap": "Passar para a chave nova",
   "rot.step.bots": "Dar aos bots as chaves novas",
@@ -77,7 +84,8 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.executor": "Aplicativos conectados · pelo Kinbot",
   "acc.mcpTitle": "Servidor MCP {name}",
   "acc.mcpRow": "{name} · servidor MCP",
-  "acc.vaultLogins": "{count, plural, one {Cofre · # login que ele pode preencher} other {Cofre · # logins que ele pode preencher}}",
+  "acc.vaultLogins":
+    "{count, plural, one {Cofre · # login que ele pode preencher} other {Cofre · # logins que ele pode preencher}}",
   "acc.vaultNone": "Cofre · nada guardado ainda",
   "acc.vaultTokens": " · {count, plural, one {# token que ele pode ler} other {# tokens que ele pode ler}}",
   "acc.levelHint": "Mude o nível em Detalhes",
@@ -90,15 +98,19 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.anotherComputer": "outro computador",
   "acc.card.noMac": "O isolamento ainda não existe no macOS",
   "acc.card.noHere": "O isolamento não está disponível aqui",
-  "acc.card.asYouMac": "{name} é executado como você aqui. Deixe bots com trabalho sensível no Linux, ou limite-os com regras de Nunca permitir.",
+  "acc.card.asYouMac":
+    "{name} é executado como você aqui. Deixe bots com trabalho sensível no Linux, ou limite-os com regras de Nunca permitir.",
   "acc.card.asYou": "{name} é executado como você aqui. {reason}",
   "acc.card.runsAsYou": "{name} é executado como você",
   "acc.card.turnOn": "Ligar o isolamento",
-  "acc.card.offText": "Ele pode ler e mudar o mesmo que você, inclusive as pastas dos outros bots. Ligue o isolamento para esconder dele os segredos do Kinbot e limitar onde os comandos dele escrevem.",
+  "acc.card.offText":
+    "Ele pode ler e mudar o mesmo que você, inclusive as pastas dos outros bots. Ligue o isolamento para esconder dele os segredos do Kinbot e limitar onde os comandos dele escrevem.",
   "acc.card.notYet": "O isolamento está ligado, mas o T3 Code ainda não o usa",
-  "acc.card.notYetText": "A próxima sessão de {name} começa no sandbox quando o T3 Code a abrir. Desligue e ligue o isolamento de novo em Configurações para aplicar.",
+  "acc.card.notYetText":
+    "A próxima sessão de {name} começa no sandbox quando o T3 Code a abrir. Desligue e ligue o isolamento de novo em Configurações para aplicar.",
   "acc.card.sandbox": "{name} é executado no próprio sandbox",
-  "acc.card.sandboxText": "Os comandos dele escrevem só onde está listado aqui e não leem o que está escondido. Ele ainda pode ler o resto dos seus arquivos.",
+  "acc.card.sandboxText":
+    "Os comandos dele escrevem só onde está listado aqui e não leem o que está escondido. Ele ainda pode ler o resto dos seus arquivos.",
   "acc.card.unconfirmed": " O T3 Code não está respondendo, então o Kinbot não consegue confirmar.",
   "acc.remote.title": "O acesso é definido em {machine}",
   "acc.remote.text": "Abra o Kinbot lá para ver e mudar o que {name} alcança.",

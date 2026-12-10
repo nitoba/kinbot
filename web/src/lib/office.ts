@@ -40,10 +40,7 @@ type ZipEntry = { name: string; flags: number; method: number; packed: number; s
 const MB = 1024 * 1024;
 /** Compressed bytes inflated per step; one step of a maximally compressed stream yields about 16 MB. */
 const INFLATE_STEP = 16 * 1024;
-const notOffice = (label: string) =>
-  new OfficeFileError(
-    t("office.notReadable", { label }),
-  );
+const notOffice = (label: string) => new OfficeFileError(t("office.notReadable", { label }));
 
 /** The central directory, which is authoritative for names and sizes. ZIP64 is refused: Office files under 100 MB never need it. */
 function zipEntries(data: Uint8Array, label: string): ZipEntry[] {
@@ -54,9 +51,7 @@ function zipEntries(data: Uint8Array, label: string): ZipEntry[] {
   if (end < floor) throw notOffice(label);
   const count = view.getUint16(end + 10, true);
   if (count > OFFICE_LIMITS.entries)
-    throw new OfficeFileError(
-      t("office.tooManyParts", { n: fmt.number(OFFICE_LIMITS.entries) }),
-    );
+    throw new OfficeFileError(t("office.tooManyParts", { n: fmt.number(OFFICE_LIMITS.entries) }));
   const entries: ZipEntry[] = [];
   for (let at = view.getUint32(end + 16, true), i = 0; i < count; i++) {
     if (at + 46 > data.length || view.getUint32(at, true) !== 0x02014b50) throw notOffice(label);
@@ -97,8 +92,7 @@ function inflateEntry(data: Uint8Array, entry: ZipEntry, label: string): Uint8Ar
   const out = new Uint8Array(entry.size);
   let length = 0;
   const inflater = new Inflate((chunk) => {
-    if (length + chunk.length > out.length)
-      throw new OfficeFileError(t("office.partTooBig"));
+    if (length + chunk.length > out.length) throw new OfficeFileError(t("office.partTooBig"));
     out.set(chunk, length);
     length += chunk.length;
   });
@@ -122,20 +116,15 @@ async function openZip(data: Uint8Array, label: string): Promise<Zip> {
   const names = new Map<string, ZipEntry>();
   let total = 0;
   for (const entry of zipEntries(data, label)) {
-    if (entry.name.includes("\\"))
-      throw new OfficeFileError(t("office.backslash"));
+    if (entry.name.includes("\\")) throw new OfficeFileError(t("office.backslash"));
     const key = entry.name.toLowerCase();
     if (names.has(key)) throw new OfficeFileError(t("office.sameName"));
     const size = Math.max(entry.packed, entry.size);
     if (size > OFFICE_LIMITS.partBytes)
-      throw new OfficeFileError(
-        t("office.partLarge", { mb: OFFICE_LIMITS.partBytes / MB }),
-      );
+      throw new OfficeFileError(t("office.partLarge", { mb: OFFICE_LIMITS.partBytes / MB }));
     total += size;
     if (total > OFFICE_LIMITS.totalBytes)
-      throw new OfficeFileError(
-        t("office.unpacksLarge", { mb: OFFICE_LIMITS.totalBytes / MB }),
-      );
+      throw new OfficeFileError(t("office.unpacksLarge", { mb: OFFICE_LIMITS.totalBytes / MB }));
     names.set(key, entry);
   }
   if (!names.has("[content_types].xml")) throw notOffice(label);
@@ -280,7 +269,7 @@ const richText = (element: Element | undefined) =>
           ? (child.textContent ?? "")
           : child.localName === "r"
             ? kids(child, "t")
-                .map((t) => t.textContent ?? "")
+                .map((text) => text.textContent ?? "")
                 .join("")
             : "",
       )

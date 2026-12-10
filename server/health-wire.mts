@@ -32,7 +32,12 @@ import { run } from "./release.mts";
 import type { Provider } from "./providers.mts";
 import { tr } from "./owner-language.mts";
 
-const fixed = (id: string, group: HealthCheck["group"], title: () => string, make: () => Promise<HealthCheck[]>): Source => ({
+const fixed = (
+  id: string,
+  group: HealthCheck["group"],
+  title: () => string,
+  make: () => Promise<HealthCheck[]>,
+): Source => ({
   owns: (candidate) => candidate === id,
   get title() {
     return title();
@@ -174,21 +179,55 @@ export function createGatewayHealth({
   };
 
   const sources: Source[] = [
-    fixed("service", "kinbot", () => tr("hl.srcService"), () => serviceChecks(deps)),
-    fixed("t3", "kinbot", () => "T3 Code", () => t3Checks(deps)),
+    fixed(
+      "service",
+      "kinbot",
+      () => tr("hl.srcService"),
+      () => serviceChecks(deps),
+    ),
+    fixed(
+      "t3",
+      "kinbot",
+      () => "T3 Code",
+      () => t3Checks(deps),
+    ),
     {
       owns: (id) => id === "providers" || id.startsWith("provider:"),
       get title() {
         return tr("healthPage.providers");
       },
       run: () => providerChecks(deps),
-      fallback: (error) => [unanswered({ id: "providers", group: "providers", title: tr("healthPage.providers") }, error)],
+      fallback: (error) => [
+        unanswered({ id: "providers", group: "providers", title: tr("healthPage.providers") }, error),
+      ],
     },
-    fixed("address", "reach", () => tr("hl.srcAddress"), () => addressChecks(deps)),
-    fixed("push", "reach", () => tr("words.notifications"), () => pushChecks(deps)),
-    fixed("remote", "reach", () => tr("hl.srcAway"), () => remoteChecks(deps)),
+    fixed(
+      "address",
+      "reach",
+      () => tr("hl.srcAddress"),
+      () => addressChecks(deps),
+    ),
+    fixed(
+      "push",
+      "reach",
+      () => tr("words.notifications"),
+      () => pushChecks(deps),
+    ),
+    fixed(
+      "remote",
+      "reach",
+      () => tr("hl.srcAway"),
+      () => remoteChecks(deps),
+    ),
     ...(memorySearch
-      ? [fixed(MEMORY_SEARCH_CHECK, "data", () => tr("healthPage.memorySearch"), async () => [memorySearchCheck(await memorySearch())])]
+      ? [
+          fixed(
+            MEMORY_SEARCH_CHECK,
+            "data",
+            () => tr("healthPage.memorySearch"),
+            async () => [memorySearchCheck(await memorySearch())],
+          ),
+        ]
       : []),
     {
       owns: (id) => DATA_IDS.has(id),

@@ -4,7 +4,8 @@ export const EN_REST_MCP = {
   "mcp.signedOut": "Signed out of {name}",
   "mcp.signOutFailed": "Couldn't sign out",
   "mcp.synced": "{count, plural, one {Synced MCP servers to # machine.} other {Synced MCP servers to # machines.}}",
-  "mcp.syncedSecrets": "{count, plural, one {Synced MCP servers to # machine.} other {Synced MCP servers to # machines.}} Enter secrets for: {list}.",
+  "mcp.syncedSecrets":
+    "{count, plural, one {Synced MCP servers to # machine.} other {Synced MCP servers to # machines.}} Enter secrets for: {list}.",
   "mcp.secretOn": "{secret} on {machine}",
   "mcp.syncFailed": "Couldn't sync MCP servers",
   "mcp.groupRemote": "On every Bot on {label}",

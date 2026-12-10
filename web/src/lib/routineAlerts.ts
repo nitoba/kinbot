@@ -136,7 +136,6 @@ export async function saveRoutineAlerts(
     body: JSON.stringify(patch),
   });
   const body = (await response.json().catch(() => ({}))) as { task?: RoutineRecord; error?: string };
-  if (!response.ok || !body.task)
-    throw new Error(body.error ?? t("ra.saveHttp", { status: response.status }));
+  if (!response.ok || !body.task) throw new Error(body.error ?? t("ra.saveHttp", { status: response.status }));
   return body.task;
 }

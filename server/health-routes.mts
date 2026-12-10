@@ -57,11 +57,7 @@ export type FolderEdit = { changed: boolean; file: string; target: string; previ
  * and puts `previous` back with `restoreFolderEdit` when any step fails.
  */
 export async function addFolderToService(dir: unknown, control: ServiceControl): Promise<FolderEdit> {
-  if (control.platform === "win32")
-    throw fail(
-      409,
-      tr("hd.winService"),
-    );
+  if (control.platform === "win32") throw fail(409, tr("hd.winService"));
   if (typeof dir !== "string" || !path.isAbsolute(dir)) throw fail(400, tr("hd.fullPath"));
   const known = candidateDirs(control.userHome, { platform: control.platform, env: control.env });
   if (!known.includes(dir)) throw fail(400, tr("hd.notKnown"));
@@ -70,37 +66,21 @@ export async function addFolderToService(dir: unknown, control: ServiceControl):
     .map((spec) => locate(spec.bin, [dir], control.platform))
     .find(Boolean);
   if (!holds) throw fail(400, tr("hd.noCommand"));
-  if (!mayRun(holds.file))
-    throw fail(
-      409,
-      tr("hd.botsCanChange", { dir, product: PRODUCT_NAME }),
-    );
+  if (!mayRun(holds.file)) throw fail(409, tr("hd.botsCanChange", { dir, product: PRODUCT_NAME }));
   const file = control.file();
   const kind = unitKind(control.platform);
-  if (!file || !kind || !control.installed())
-    throw fail(
-      409,
-      tr("hd.notInstalledService", { product: PRODUCT_NAME }),
-    );
+  if (!file || !kind || !control.installed()) throw fail(409, tr("hd.notInstalledService", { product: PRODUCT_NAME }));
   // A link (dotfiles managers make them) is followed: the real file is edited, and the link stays where it is.
   const target = await fs.realpath(file).catch(() => {
     throw fail(409, tr("hd.fileMissing"));
   });
   const dropIn = dropInSettingPath(file);
-  if (dropIn)
-    throw fail(
-      409,
-      tr("hd.dropIn", { dropIn, dir }),
-    );
+  if (dropIn) throw fail(409, tr("hd.dropIn", { dropIn, dir }));
   const before = await fs.readFile(target, "utf8").catch(() => {
     throw fail(409, tr("hd.fileUnreadable"));
   });
   const after = withDirOnPath(before, dir, kind);
-  if (after === null)
-    throw fail(
-      409,
-      tr("hd.fileForeign", { product: PRODUCT_NAME }),
-    );
+  if (after === null) throw fail(409, tr("hd.fileForeign", { product: PRODUCT_NAME }));
   if (after === before) return { changed: false, file, target, previous: before };
   // The old file is kept where a bot can't write, so a bad edit can be put back by hand.
   const keep = path.join(control.home, "runtime", "backups", "service");
@@ -143,7 +123,12 @@ export function createHealthRoutes({
     if (name === "checkpoint-kinbot") {
       const entry = await data.checkpoint("person");
       if (!entry.ok) throw fail(409, entry.error ?? tr("hd.checkpointFailed"));
-      return { message: tr("hd.logWent", { before: formatBytes(entry.before, ownerLocale()), after: formatBytes(entry.after, ownerLocale()) }) };
+      return {
+        message: tr("hd.logWent", {
+          before: formatBytes(entry.before, ownerLocale()),
+          after: formatBytes(entry.after, ownerLocale()),
+        }),
+      };
     }
     if (name === "backup-kinbot") {
       const backup = await data.backupKinbot();
@@ -152,7 +137,12 @@ export function createHealthRoutes({
     if (name === "trim-kinbot") {
       const result = await data.trimKinbot();
       return {
-        message: tr("hd.removed", { count: result.removed.audit, product: PRODUCT_NAME, before: formatBytes(result.before, ownerLocale()), after: formatBytes(result.after, ownerLocale()) }),
+        message: tr("hd.removed", {
+          count: result.removed.audit,
+          product: PRODUCT_NAME,
+          before: formatBytes(result.before, ownerLocale()),
+          after: formatBytes(result.after, ownerLocale()),
+        }),
       };
     }
     if (name === "fix-path") {
@@ -164,19 +154,12 @@ export function createHealthRoutes({
         await service.restart();
       } catch (error) {
         await restoreFolderEdit(edit, service);
-        throw fail(
-          409,
-          tr("hd.addFailed", { reason: (error as Error).message }),
-        );
+        throw fail(409, tr("hd.addFailed", { reason: (error as Error).message }));
       }
       // The restart happens a moment after this answer, and nothing says "added" until the new gateway sees the command.
       return { message: tr("hd.restartingSee", { product: PRODUCT_NAME }), restarting: true };
     }
-    if (!service.installed() || !service.managed())
-      throw fail(
-        409,
-        tr("hd.notService", { product: PRODUCT_NAME }),
-      );
+    if (!service.installed() || !service.managed()) throw fail(409, tr("hd.notService", { product: PRODUCT_NAME }));
     try {
       await service.restart();
     } catch (error) {

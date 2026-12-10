@@ -166,8 +166,7 @@ export function rowStamp(at: string | null | undefined, now: number): string {
   const date = new Date(ms);
   const today = new Date(now);
   if (now - ms < MINUTE && now >= ms - MINUTE) return t("words.now");
-  if (date.toDateString() === today.toDateString())
-    return fmt.date(date, "time");
+  if (date.toDateString() === today.toDateString()) return fmt.date(date, "time");
   if (now - ms < 6 * DAY) return date.toLocaleDateString(getLocale(), { weekday: "short" });
   return fmt.date(date, "monthDay");
 }

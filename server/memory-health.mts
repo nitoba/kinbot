@@ -7,17 +7,15 @@ import type { MemorySearchStatus } from "../shared/memory.mts";
 
 export const MEMORY_SEARCH_CHECK = "memory-search";
 
+const bytes = (n: number) => formatBytes(n, ownerLocale());
+
 const baseOf = () => ({ id: MEMORY_SEARCH_CHECK, group: "data", title: tr("healthPage.memorySearch") }) as const;
 
 export function memorySearchCheck(status: MemorySearchStatus): HealthCheck {
   const base = baseOf();
-  const bytes = (n: number) => formatBytes(n, ownerLocale());
   switch (status.state) {
     case "ready": {
-      const pages =
-        status.pages === undefined
-          ? ""
-          : tr("hd.msPages", { count: status.pages });
+      const pages = status.pages === undefined ? "" : tr("hd.msPages", { count: status.pages });
       const size = status.bytes === undefined ? "" : bytes(status.bytes);
       const detail = [
         status.version ? `ai-memory ${status.version}` : "",
@@ -30,9 +28,7 @@ export function memorySearchCheck(status: MemorySearchStatus): HealthCheck {
       return {
         ...base,
         state: "ok",
-        message: status.imported
-          ? tr("hd.msBase", { size: size ? ` · ${size}` : "" })
-          : tr("hd.msCopying"),
+        message: status.imported ? tr("hd.msBase", { size: size ? ` · ${size}` : "" }) : tr("hd.msCopying"),
         detail: detail.join(" · "),
       };
     }

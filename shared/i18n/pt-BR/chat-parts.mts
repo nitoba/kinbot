@@ -30,8 +30,10 @@ export const PT_CHAT_PARTS: Record<keyof typeof EN_CHAT_PARTS, string> = {
   "remote.connectFailed": "Não deu para conectar direto",
   "remote.back": "Voltar",
   "remote.thread": "Conversa",
-  "remote.viaLive": "Ao vivo pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
-  "remote.viaRead": "Lido pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
+  "remote.viaLive":
+    "Ao vivo pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
+  "remote.viaRead":
+    "Lido pelo link do T3 com {machine}. Os arquivos e as imagens da pasta de trabalho dele aparecem quando você {pair}.",
   "remote.anotherMachine": "outro computador",
   "remote.pairLink": "conectar direto",
   "remote.connecting": "Conectando…",

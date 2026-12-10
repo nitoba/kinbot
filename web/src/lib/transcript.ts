@@ -362,7 +362,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         const switched = ctx.modelSwitches?.get(i.messageId);
         if (switched) out.push({ kind: "model-switch", id: `model-${i.id}`, at, text: switched });
         // T3 marks where a fresh session began (`/clear`, or a routine that starts fresh each run).
-        if (i.freshContext === true) out.push({ kind: "model-switch", id: `fresh-${i.id}`, at, text: t("tr.newSession") });
+        if (i.freshContext === true)
+          out.push({ kind: "model-switch", id: `fresh-${i.id}`, at, text: t("tr.newSession") });
         if (i.scheduledTaskId) {
           const task = ctx.tasks.find((t) => t.id === i.scheduledTaskId);
           out.push({
@@ -570,7 +571,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           const key = `${i.runId}:${input?.loginId}`;
           if (fillsSeen.has(key)) break;
           fillsSeen.add(key);
-          const site = /"site"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ?? ctx.vaultSites?.[input?.loginId] ?? t("tr.aSite");
+          const site =
+            /"site"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ?? ctx.vaultSites?.[input?.loginId] ?? t("tr.aSite");
           out.push({ kind: "event", id: i.id, icon: "vault", text: t("tr.fillingLogin"), strong: site });
           break;
         }

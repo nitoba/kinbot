@@ -73,7 +73,11 @@ export function getProviderOptionCurrentLabel(
 ): string | undefined {
   if (!descriptor) return undefined;
   if (descriptor.type === "boolean")
-    return typeof descriptor.currentValue === "boolean" ? (descriptor.currentValue ? t("sm.on") : t("words.off")) : undefined;
+    return typeof descriptor.currentValue === "boolean"
+      ? descriptor.currentValue
+        ? t("sm.on")
+        : t("words.off")
+      : undefined;
   const currentValue = getProviderOptionCurrentValue(descriptor);
   return descriptor.options.find((option) => option.id === currentValue)?.label;
 }

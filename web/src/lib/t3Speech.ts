@@ -83,8 +83,7 @@ export function transcriptionError(status: number, body: unknown) {
   if (reason === "speech_unavailable") return t("sp.unavailable");
   if (reason === "invalid_audio") return t("sp.badAudio");
   if (reason === "invalid_command") return t("sp.noModel", { setup: setup() });
-  if (reason === "scope_not_granted" || status === 403)
-    return t("sp.scope");
+  if (reason === "scope_not_granted" || status === 403) return t("sp.scope");
   return t("sp.http", { status });
 }
 

@@ -158,7 +158,10 @@ export function DevServersSheet({ state, onClose }: { state: State; onClose: () 
         {state.servers.map((server) => (
           <section key={server.id} className="space-y-3 border-b border-line pb-4 last:border-0">
             <h3 className="font-semibold">
-              {t("dev.port", { port: server.port, status: t(server.status === "running" ? "dev.statusRunning" : "dev.statusStopped") })}
+              {t("dev.port", {
+                port: server.port,
+                status: t(server.status === "running" ? "dev.statusRunning" : "dev.statusStopped"),
+              })}
             </h3>
             <p className="break-all text-muted">
               {server.project} · {server.machine}
@@ -167,7 +170,8 @@ export function DevServersSheet({ state, onClose }: { state: State; onClose: () 
             {server.urls.map((item) => (
               <div key={item.url} className="space-y-1">
                 <div className="break-all">
-                  {t(item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost")}: {item.url}
+                  {t(item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost")}:{" "}
+                  {item.url}
                 </div>
                 <div className="flex gap-2">
                   {server.status !== "running" ? (
@@ -187,7 +191,12 @@ export function DevServersSheet({ state, onClose }: { state: State; onClose: () 
                   )}
                   <button
                     type="button"
-                    aria-label={t("dev.copyAddress", { kind: t(item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost"), url: item.url })}
+                    aria-label={t("dev.copyAddress", {
+                      kind: t(
+                        item.kind === "lan" ? "dev.lan" : item.kind === "tailscale" ? "dev.tailscale" : "dev.localhost",
+                      ),
+                      url: item.url,
+                    })}
                     className="min-h-11 rounded-lg border border-line px-3 hover:bg-hover"
                     onClick={() =>
                       void copyText(item.url).then(

@@ -150,14 +150,8 @@ export function StateCard({
   if (isolation.state === "unavailable") {
     const mac = view.platform === "darwin";
     return (
-      <Card
-        tone="warn"
-        icon={<LaptopIcon size={16} />}
-        title={t(mac ? "acc.card.noMac" : "acc.card.noHere")}
-      >
-        {mac
-          ? t("acc.card.asYouMac", { name })
-          : t("acc.card.asYou", { name, reason: isolation.reason ?? "" }).trim()}
+      <Card tone="warn" icon={<LaptopIcon size={16} />} title={t(mac ? "acc.card.noMac" : "acc.card.noHere")}>
+        {mac ? t("acc.card.asYouMac", { name }) : t("acc.card.asYou", { name, reason: isolation.reason ?? "" }).trim()}
       </Card>
     );
   }

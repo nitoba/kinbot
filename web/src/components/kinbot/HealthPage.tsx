@@ -5,7 +5,14 @@
 // the rest. The rows are `HealthRows.tsx`; the numbers and limits are `shared/health.mts`.
 import { ArrowLeftIcon, HeartPulseIcon, RefreshCwIcon, WifiOffIcon } from "../../icons";
 import { useMemo } from "react";
-import { GROUPS, groupTitle, summaryLine, worstState, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
+import {
+  GROUPS,
+  groupTitle,
+  summaryLine,
+  worstState,
+  type HealthCheck,
+  type HealthState,
+} from "../../../../shared/health.mts";
 import { formatBytes } from "../../../../shared/health.mts";
 import { loadHealth, useHealth, useWatchHealth } from "../../lib/kinbot/health";
 import { useApp } from "../../store";

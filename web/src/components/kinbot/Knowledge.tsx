@@ -490,9 +490,7 @@ export function KnowledgeDialog({
         foot={
           <>
             <span className="kin-know-note instructions-editor-meta">
-              <span>
-                {t("knowledge.chars", { count: fmt.number(draft.length), max: fmt.number(file.maxChars) })}
-              </span>
+              <span>{t("knowledge.chars", { count: fmt.number(draft.length), max: fmt.number(file.maxChars) })}</span>
               <span aria-hidden="true">·</span>
               <span className={overWarn ? "text-warn-text" : undefined}>
                 {t("knowledge.total", { total: formatBytes(totalBytes), max: formatBytes(file.maxTotalBytes) })}

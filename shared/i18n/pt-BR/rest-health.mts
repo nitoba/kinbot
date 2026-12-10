@@ -26,16 +26,22 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.thenCheck": "Depois, confira de novo.",
   "hl.t3Version": "O T3 Code {version} está conectado.",
   "hl.t3Connected": "O T3 Code está conectado.",
-  "hl.t3TooOld": "A versão {release} precisa do T3 Code {min} ou mais novo, e este é o {t3}. Atualize o T3 Code primeiro.",
-  "hl.t3TooNew": "A versão {release} foi feita para um T3 Code anterior ao {before}, e este é o {t3}. O Kinbot espera uma versão que o aceite.",
-  "hl.pvLocked": "O comando de {name} está em {folder}, mas o serviço do {product} em segundo plano não enxerga essa pasta.",
-  "hl.pvLockedDetail": "{file}\nOs bots podem mudar essa pasta, então o {product} não executa nada dela enquanto os bots estão isolados. Instale o {command} em uma pasta do sistema.",
-  "hl.pvElsewhere": "O comando de {name} ({command}) está em {folder}, mas o serviço do {product} em segundo plano não enxerga essa pasta.",
+  "hl.t3TooOld":
+    "A versão {release} precisa do T3 Code {min} ou mais novo, e este é o {t3}. Atualize o T3 Code primeiro.",
+  "hl.t3TooNew":
+    "A versão {release} foi feita para um T3 Code anterior ao {before}, e este é o {t3}. O Kinbot espera uma versão que o aceite.",
+  "hl.pvLocked":
+    "O comando de {name} está em {folder}, mas o serviço do {product} em segundo plano não enxerga essa pasta.",
+  "hl.pvLockedDetail":
+    "{file}\nOs bots podem mudar essa pasta, então o {product} não executa nada dela enquanto os bots estão isolados. Instale o {command} em uma pasta do sistema.",
+  "hl.pvElsewhere":
+    "O comando de {name} ({command}) está em {folder}, mas o serviço do {product} em segundo plano não enxerga essa pasta.",
   "hl.pvElsewhereDetail": "{file}\nO serviço procura em: {path}",
   "hl.pvWinOpen": "Abra um terminal onde `{command}` funciona.",
   "hl.pvWinThen": "O {product} passa então a abrir com as pastas desse terminal.",
   "hl.addFolder": "Adicionar a pasta",
-  "hl.addFolderConfirm": "O {product} vai colocar {folder} no fim do PATH do serviço em segundo plano e reiniciar por alguns segundos. Se não der certo, o serviço volta como estava. Os seus bots não perdem o trabalho.",
+  "hl.addFolderConfirm":
+    "O {product} vai colocar {folder} no fim do PATH do serviço em segundo plano e reiniciar por alguns segundos. Se não der certo, o serviço volta como estava. Os seus bots não perdem o trabalho.",
   "hl.pvMissing": "O {name} não está instalado neste computador, então os bots não podem usá-lo.",
   "hl.pvInstallSteps": "Instale o {name} como a página dele ensina e confira de novo.",
   "hl.install": "Instalar",
@@ -49,20 +55,25 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.version": "Versão {version}",
   "hl.providersOff": "Todos os provedores de IA estão desligados, então os bots não têm onde trabalhar.",
   "hl.providersNone": "Nenhum provedor de IA foi encontrado, então os bots não têm onde trabalhar.",
-  "hl.pushNone": "Nenhum celular ou computador recebe notificações ainda, então você só ouve os seus bots dentro do aplicativo.",
+  "hl.pushNone":
+    "Nenhum celular ou computador recebe notificações ainda, então você só ouve os seus bots dentro do aplicativo.",
   "hl.setUp": "Configurar",
-  "hl.pushDevices": "{count, plural, one {Um aparelho recebe as notificações dos seus bots.} other {# aparelhos recebem as notificações dos seus bots.}}",
-  "hl.pushBroken": "As notificações não conseguem começar, então um bot que precisa de você não consegue chamar a sua atenção.",
+  "hl.pushDevices":
+    "{count, plural, one {Um aparelho recebe as notificações dos seus bots.} other {# aparelhos recebem as notificações dos seus bots.}}",
+  "hl.pushBroken":
+    "As notificações não conseguem começar, então um bot que precisa de você não consegue chamar a sua atenção.",
   "hl.openNotifications": "Abrir notificações",
   "hl.openAccess": "Abrir o acesso remoto",
-  "hl.tunnelBroken": "O link da Cloudflare está ligado, mas não está funcionando, então o seu celular não alcança o Kinbot por ele.",
+  "hl.tunnelBroken":
+    "O link da Cloudflare está ligado, mas não está funcionando, então o seu celular não alcança o Kinbot por ele.",
   "hl.tailscaleOff": "O Tailscale está ligado, mas o Kinbot não está sendo compartilhado na sua tailnet agora.",
   "hl.remoteCloudflare": "Você pode abrir o {product} no celular por um link da Cloudflare.",
   "hl.remoteTailscale": "Você pode abrir o {product} no celular pelo Tailscale.",
   "hl.onlyHere": "Só este computador abre o {product}.",
   "hl.addrPlain": "O {product} abre em {fallback}. Ele pode ter um nome em vez de um número: https://kinbot.localhost.",
   "hl.howToSetUp": "Como configurar",
-  "hl.addrPassword": "A senha do seu computador é pedida uma vez, para adicionar um certificado e abrir um programa pequeno que faz o nome funcionar.",
+  "hl.addrPassword":
+    "A senha do seu computador é pedida uma vez, para adicionar um certificado e abrir um programa pequeno que faz o nome funcionar.",
   "hl.addrSafe": "Se algo der errado, o {product} continua abrindo em {fallback}.",
   "hl.addrReady": "O {product} abre em {url}. O endereço antigo, {fallback}, também funciona.",
   "hl.causeProxy": "o programa que faz os nomes funcionarem não está em execução",

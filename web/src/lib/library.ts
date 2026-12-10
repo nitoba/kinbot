@@ -17,7 +17,9 @@ export function libraryAge(at: string, now = new Date()): string | null {
   const time = Date.parse(at);
   if (!Number.isFinite(time) || time > now.getTime()) return null;
   const days = Math.floor((now.getTime() - time) / 86400000);
-  return days ? t("library.ageDays", { n: days }) : t("library.ageHours", { n: Math.floor((now.getTime() - time) / 3600000) });
+  return days
+    ? t("library.ageDays", { n: days })
+    : t("library.ageHours", { n: Math.floor((now.getTime() - time) / 3600000) });
 }
 
 export function libraryGroups<T extends LibraryEntry>(entries: T[], now = new Date()) {

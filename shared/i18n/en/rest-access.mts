@@ -7,23 +7,29 @@ export const EN_REST_ACCESS = {
   "rot.t.restartOrClose": "Restart or close these first",
   "rot.t.restartBots": "Restart these bots first",
   "rot.t.running": "Replacing the keys…",
-  "rot.l.running": "Kinbot locks the vault again with a new key and checks it opens before it switches. Keep this page open.",
+  "rot.l.running":
+    "Kinbot locks the vault again with a new key and checks it opens before it switches. Keep this page open.",
   "rot.t.done": "The keys are replaced",
   "rot.l.recovered": "Kinbot was stopped in the middle of this replacement, and finished it when it started again.",
-  "rot.l.done": "Your vault opens with the new key. A bot that is running gets its new key when its chat thread restarts.",
-  "rot.l.doneItems": "Your vault opens with the new key and its {count, plural, one {# saved item reads} other {# saved items read}} the same. A bot that is running gets its new key when its chat thread restarts.",
+  "rot.l.done":
+    "Your vault opens with the new key. A bot that is running gets its new key when its chat thread restarts.",
+  "rot.l.doneItems":
+    "Your vault opens with the new key and its {count, plural, one {# saved item reads} other {# saved items read}} the same. A bot that is running gets its new key when its chat thread restarts.",
   "rot.t.failed": "The keys weren't replaced",
   "rot.l.failed": "Nothing was changed: your vault and your bots keep their old keys.",
   "rot.t.rolledBack": "Kinbot put everything back",
   "rot.l.rolledBack": "Something went wrong halfway, so Kinbot undid it. Your vault opens with the old key, as before.",
   "rot.t.stuck": "A replacement was cut off",
-  "rot.l.stuck": "Kinbot was stopped in the middle of replacing the keys. When Kinbot starts again it finishes or undoes it, and your vault stays readable. Trying again does that now.",
+  "rot.l.stuck":
+    "Kinbot was stopped in the middle of replacing the keys. When Kinbot starts again it finishes or undoes it, and your vault stays readable. Trying again does that now.",
   "rot.t.offer": "Replace the keys a bot could have copied",
   "rot.l.lastDone": "Last replaced on {date}.",
   "rot.l.lastNothing": "The last try ({date}) changed nothing.",
   "rot.l.lastUndone": "The last try ({date}) was undone.",
-  "rot.l.offer": "Before isolation was on, a bot could have copied Kinbot's keys. Replacing the vault key and the keys bots and webhooks use makes any copy of the old ones useless. It doesn't cover T3 Code's key or your Kinbot password (both below), and a bot session that was already running when isolation went on has to be restarted first.",
-  "rot.stale": "{count, plural, one {{names} is still using the old key. Restart its chat thread in T3 Code.} other {{names} are still using the old key. Restart their chat threads in T3 Code.}}",
+  "rot.l.offer":
+    "Before isolation was on, a bot could have copied Kinbot's keys. Replacing the vault key and the keys bots and webhooks use makes any copy of the old ones useless. It doesn't cover T3 Code's key or your Kinbot password (both below), and a bot session that was already running when isolation went on has to be restarted first.",
+  "rot.stale":
+    "{count, plural, one {{names} is still using the old key. Restart its chat thread in T3 Code.} other {{names} are still using the old key. Restart their chat threads in T3 Code.}}",
   "rot.step.check": "Check the new vault opens",
   "rot.step.swap": "Switch to the new key",
   "rot.step.bots": "Give bots their new keys",
@@ -88,15 +94,19 @@ export const EN_REST_ACCESS = {
   "acc.anotherComputer": "another computer",
   "acc.card.noMac": "Isolation isn't available on macOS yet",
   "acc.card.noHere": "Isolation isn't available here",
-  "acc.card.asYouMac": "{name} runs as you here. Keep bots with sensitive work on Linux, or limit them with Never rules.",
+  "acc.card.asYouMac":
+    "{name} runs as you here. Keep bots with sensitive work on Linux, or limit them with Never rules.",
   "acc.card.asYou": "{name} runs as you here. {reason}",
   "acc.card.runsAsYou": "{name} runs as you",
   "acc.card.turnOn": "Turn on isolation",
-  "acc.card.offText": "It can read and change what you can, your other bots' folders included. Turn on isolation to hide Kinbot's secrets from it and limit where its commands write.",
+  "acc.card.offText":
+    "It can read and change what you can, your other bots' folders included. Turn on isolation to hide Kinbot's secrets from it and limit where its commands write.",
   "acc.card.notYet": "Isolation is on, but T3 isn't using it yet",
-  "acc.card.notYetText": "{name}'s next session starts in the sandbox once T3 Code launches it. Turn isolation off and on again in Settings to apply it.",
+  "acc.card.notYetText":
+    "{name}'s next session starts in the sandbox once T3 Code launches it. Turn isolation off and on again in Settings to apply it.",
   "acc.card.sandbox": "{name} runs in its own sandbox",
-  "acc.card.sandboxText": "Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.",
+  "acc.card.sandboxText":
+    "Its commands write only where listed here and can't read what's hidden. It can still read the rest of your files.",
   "acc.card.unconfirmed": " T3 Code isn't answering, so Kinbot can't confirm it.",
   "acc.remote.title": "Access is set on {machine}",
   "acc.remote.text": "Open Kinbot there to see and change what {name} can reach.",

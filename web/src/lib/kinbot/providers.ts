@@ -75,8 +75,7 @@ export function loadProviderStates(): Promise<void> {
   loading ??= apiRequest<{ providers: ProviderInfo[] }>("/api/providers")
     .then(
       ({ providers }) => setProviders(providers),
-      (cause) =>
-        useProviders.setState({ error: cause instanceof Error ? cause.message : t("sm.providersFailed") }),
+      (cause) => useProviders.setState({ error: cause instanceof Error ? cause.message : t("sm.providersFailed") }),
     )
     .finally(() => {
       loading = null;

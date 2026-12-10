@@ -43,7 +43,15 @@ test("queued messages and pending questions may only be touched in this thread",
     );
     assert.match(t3ToolVerdict(tool(name), { action: "list", threadId: "x" }, undefined)!, /this thread/);
   }
-  assert.match(t3ToolVerdict(tool("delegate_task"), {}, OWN)!, /not allowed/);
+  assert.match(t3ToolVerdict(tool("t3_thread_launch"), {}, OWN)!, /not allowed/);
+});
+
+test("a helper or a message runs only in a session whose T3 tools go through Kinbot, which checks whose they are", () => {
+  for (const name of ["delegate_task", "t3_thread_send"]) {
+    assert.equal(t3ToolVerdict(tool(name), { task: "x" }, OWN, true), null);
+    assert.match(t3ToolVerdict(tool(name), { task: "x" }, OWN)!, /started again/);
+    assert.match(t3ToolVerdict(tool(name), { environmentId: "e" }, OWN, true)!, /Other machines/);
+  }
 });
 
 const hook = (command: string, event: object | string) =>

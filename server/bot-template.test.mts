@@ -186,15 +186,14 @@ test("an isolated Bot isn't told to use the T3 tools it can't, and the text is m
   assert.match(off, /send a message to its main thread with `t3_thread_send`/);
   const on = renderAgentsMd({ bot, settings, botsRoot: "/bots", isolated: true });
   for (const told of [
-    /with `t3_thread_send`, starting with/,
-    /subagents or `delegate_task`/,
     /start or continue a real thread there/,
     /`delegate_task` with `target.environmentId`/,
     /## Where coding work runs/,
   ])
     assert.doesNotMatch(on, told);
-  assert.match(on, /can't start, message, configure or hand off other threads/);
-  assert.match(on, /You can't message other Bots/);
+  assert.match(on, /T3's tools reach only your own conversations/);
+  assert.match(on, /leave its `target` out/);
+  assert.match(on, /send a message to another Bot's main thread with `t3_thread_send`/);
   assert.match(on, /set `bindToCurrentThread` to true/);
   assert.match(
     on,

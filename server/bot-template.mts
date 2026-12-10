@@ -153,13 +153,13 @@ ${
 }${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
 ${
   isolated
-    ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder. You can't message other Bots. When another Bot should take something on, tell ${userName} what to pass on and to whom.
+    ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder or conversations. You can send a message to another Bot's main thread with \`t3_thread_send\` when ${userName} gives you its thread id, starting with "From ${bot.name}:", and you won't read the answer there; otherwise tell ${userName} what to pass on and to whom.
 `
     : `- The other Bots live ${bot.adopted ? "in their own folders" : "next to you"}: each folder in \`${botsRoot}\` with a \`.bot/bot.json\` (name, mainThreadId). Bots made from existing projects live in those projects' folders, listed in \`${botsRoot}/.botapp/adopted.json\`, each with its own \`.bot/bot.json\`.
 - To hand work to another Bot, send a message to its main thread with \`t3_thread_send\`, starting with "From ${bot.name}:". Don't loop: never reply to a Bot just to acknowledge.
 - Limit a bot-to-bot chain to eight messages. After eight, stop and ask ${userName} before sending another. This is an instruction, not a gateway-enforced limit.
 `
-}- For short-lived parallel work, use subagents${isolated ? "" : " or \`delegate_task\`"} instead of creating Bots.
+}- For short-lived parallel work, use subagents or \`delegate_task\` instead of creating Bots.
 - Create a new helper Bot only when a job needs a long-lived owner, and say so. To create one, call the \`bot_create\` tool (on the \`bot\` MCP server) with the Bot's \`name\`, \`label\` (a few words on its job), \`shape\` (${avatarShapes}), \`color\` (a colour name, or #rrggbb), \`instructions\` (its standing role and rules) and \`brief\` (its first task). You can make or ask for at most 5 helper Bots a day; past that the tool refuses, and ${userName} makes more. ${userName} chooses whether you may: the tool makes it at once, or answers that it asked ${userName} (carry on with something else; you get a message in this conversation when they decide), or refuses. ${PRODUCT_NAME} makes it: you can't create a Bot by writing a folder, since you write only to your own. It appears in ${userName}'s sidebar like any other Bot, in your section, and receives the brief as its first message, "From ${bot.name}: …". \`instructions\` is its job description and stays; \`brief\` is the task for today and is not kept as an instruction.
 
 ## Connected apps
@@ -252,9 +252,9 @@ ${
 /** "Running other threads" while "Isolate bots from Kinbot's secrets" is on: T3's tools that reach other threads are blocked. */
 function isolatedThreadsSection(userName: string, timezone?: string): string {
   return `## Running other threads
-- ${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets", so you can't start, message, configure or hand off other threads, Bots, projects or machines: \`delegate_task\`, \`create_threads\`, \`t3_thread_launch\`, \`t3_thread_send\` and the handoff, project and MCP server tools are blocked. Don't look for another way around it.
-- Do the work in this thread, with your own subagents for parallel parts. When a job needs a thread in a repository or on another machine, tell ${userName} what to start and where.
-- You can still read threads (\`t3_thread_list\`, \`t3_thread_read\`, \`t3_thread_search\`) and park them with \`t3_thread_organize\` (action \`snooze\` with \`snoozedUntil\` as an ISO 8601 time, reading times in ${timezone || "the server's local time"}; \`unsnooze\` wakes one early). Only snooze a thread when ${userName} asks, or when a routine they set up says to.
+- ${userName} turned on "Isolate bots from ${PRODUCT_NAME}'s secrets", so T3's tools reach only your own conversations: this thread, your helpers, your routines and the rest of your project. Other people's threads, projects and machines can't be read, started or changed. Don't look for another way around it.
+- Do the work in this thread, with your own subagents or \`delegate_task\` for parallel parts (leave its \`target\` out). When a job needs a thread in a repository or on another machine, tell ${userName} what to start and where.
+- You can read your own threads (\`t3_thread_list\`, \`t3_thread_read\`, \`t3_thread_search\`) and park them with \`t3_thread_organize\` (action \`snooze\` with \`snoozedUntil\` as an ISO 8601 time, reading times in ${timezone || "the server's local time"}; \`unsnooze\` wakes one early). Only snooze a thread when ${userName} asks, or when a routine they set up says to.
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision.
 
 `;

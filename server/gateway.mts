@@ -112,6 +112,8 @@ import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
+import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
   executorConfiguration,
@@ -329,6 +331,7 @@ import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-
 import {
   configHome,
   findBwrap,
+  canonicalPath,
   guardCommand,
   hardeningRecordFile,
   isolationPlan,
@@ -702,6 +705,7 @@ const isolationPaths: IsolationPaths = {
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
+  t3ToolsInfo: path.join(keysDir, "t3-tools.json"),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
@@ -3006,6 +3010,28 @@ const executorProxy = createExecutorProxy({
   allowed: (slug) => connectorBots.executorFor(slug),
   approval: async (slug) => executorElicitation((await getBot(slug).catch(() => null))?.executorApproval),
 });
+// T3's own tools for the bots in the sandbox: only their own conversations (`t3-tools-rules.mts`). The relay outside the sandbox finds
+// this gateway, and the key only it has, in the keys' folder.
+const t3ToolsSecret = randomBytes(32).toString("hex");
+const t3Tools = createT3ToolsProxy({
+  secret: t3ToolsSecret,
+  ownership: createT3Ownership({
+    bots: async () => (await listBots()) as ToolsBot[],
+    shell: () => t3Adapter.getShellSnapshot(),
+    routines: () => usageRoutines(),
+    instances: () => isolatedInstances(dataRoot) ?? [],
+    resolve: canonicalPath,
+  }),
+});
+async function tellT3ToolsRelay() {
+  checkKeys();
+  const url = `http://127.0.0.1:${cfg.port}/mcp/t3`;
+  await replaceFile(isolationPaths.t3ToolsInfo!, JSON.stringify({ url, secret: t3ToolsSecret }) + "\n", 0o600);
+}
+await tellT3ToolsRelay().catch((error) =>
+  console.warn("[t3-tools] Isolated bots won't have T3's tools:", error instanceof Error ? error.message : error),
+);
+const t3ToolsPath = (p: string) => p === "/mcp/t3" || p.startsWith("/mcp/t3/");
 // (#112) Memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
 const memoryWire = createMemoryWire({
   home: dataRoot,
@@ -4257,7 +4283,9 @@ const server = http.createServer(async (req, res) => {
   try {
     if (
       secondaryProfile &&
-      !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })
+      !isLocalProfileRequest(req, profileId, cfg.port, {
+        allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" || t3ToolsPath(p),
+      })
     )
       return send(res, 403, { error: "This profile is only available on this device" });
     if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p))
@@ -4293,6 +4321,7 @@ const server = http.createServer(async (req, res) => {
           retired: explainRetired,
         });
       if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res);
+      if (t3ToolsPath(p) && !req.headers["cf-ray"]) return await t3Tools.handle(req, res, p);
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
@@ -4319,6 +4348,7 @@ const server = http.createServer(async (req, res) => {
         readBody,
         retired: explainRetired,
       });
+    if (t3ToolsPath(p)) return await t3Tools.handle(req, res, p); // T3's tools for the bots in the sandbox, local callers with a session's bearer only
     if (p === "/mcp/executor") return await executorProxy.handle(req, res); // (#101) Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {

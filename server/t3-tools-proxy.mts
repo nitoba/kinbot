@@ -1,0 +1,273 @@
+// T3 Code's own tools, for the bots Kinbot isolates, at `/mcp/t3` (docs/design/ISOLATION.md, "As ferramentas do T3"). A bot's
+// session gets this address and a bearer of its own; T3's address and bearer for it come from the relay outside the sandbox
+// (`t3-tools-relay.mts`) and stay in this process's memory. What passes is what `t3-tools-rules.mts` lets through, for that bot.
+//   POST /mcp/t3/session   the relay opens a session, or says one is still there (its key only)
+//   *    /mcp/t3           the session's T3 tools
+//   *    /mcp/t3/up/<name> one of the person's MCP servers T3 serves that session itself, as it is
+// A refusal is logged with the bot and the tool, never what was asked.
+import http, { type IncomingMessage, type ServerResponse } from "node:http";
+import { realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { bearerToken, tokenMatches } from "./bot-token.mts";
+import { localRequest } from "./executor-proxy.mts";
+import type { T3Ownership, ToolsBot } from "./t3-tools-owner.mts";
+import type { RelaySession } from "./t3-tools-relay.mts";
+import {
+  checkT3Call,
+  filterT3Result,
+  filterT3Tools,
+  t3Refusal,
+  t3ResultFiltered,
+  type T3ToolContext,
+} from "./t3-tools-rules.mts";
+
+const MAX_BODY = 8 << 20;
+/** The most of a list this reads to filter it. */
+const MAX_LIST = 32 << 20;
+/** Requests one session may have open at once, streams included. */
+const MAX_OPEN = 32;
+/** A session the relay stopped speaking for is gone: it says so every 15 s. */
+const GONE_MS = 60_000;
+const MAX_SESSIONS = 2_000;
+const FORWARDED_REQUEST = ["accept", "content-type", "mcp-session-id", "mcp-protocol-version", "last-event-id"];
+const FORWARDED_RESPONSE = ["content-type", "cache-control", "mcp-session-id", "mcp-protocol-version", "retry-after", "allow"];
+/** The MCP messages a client may send on; a call to a tool is checked besides. */
+const METHODS = new Set(["initialize", "server/discover", "ping", "logging/setLevel", "tools/list", "tools/call"]);
+const DOWN = "Kinbot isn't ready to pass on T3's tools. Carry on without them, or try again in a few seconds.";
+
+type Session = {
+  bot: ToolsBot;
+  cwd: string;
+  endpoint: URL;
+  authorization: string;
+  up: Set<string>;
+  seen: number;
+  open: number;
+};
+
+/** T3's address for a session: on this machine, over plain http. */
+function loopback(value: unknown): URL | null {
+  try {
+    const url = new URL(String(value));
+    return url.protocol === "http:" && ["127.0.0.1", "localhost", "[::1]"].includes(url.hostname) ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+function read(stream: IncomingMessage, limit: number): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    const chunks: Buffer[] = [];
+    let size = 0;
+    stream.on("data", (chunk: Buffer) => {
+      size += chunk.length;
+      if (size > limit) return reject(Object.assign(new Error("too large"), { status: 413 }));
+      chunks.push(chunk);
+    });
+    stream.on("end", () => resolve(Buffer.concat(chunks)));
+    stream.on("error", reject);
+    stream.on("close", () => reject(new Error("closed")));
+  });
+}
+
+/** `body` (JSON, or the events of a stream) with each JSON-RPC result in it passed through `change`. */
+async function changeResults(body: string, contentType: string, change: (result: unknown) => unknown): Promise<string> {
+  const one = async (text: string) => {
+    const message = JSON.parse(text);
+    if (message && typeof message === "object" && "result" in message) message.result = await change(message.result);
+    return JSON.stringify(message);
+  };
+  if (!contentType.includes("text/event-stream")) return one(body);
+  const events: string[] = [];
+  for (const event of body.split(/\r?\n\r?\n/)) {
+    const lines = event.split(/\r?\n/);
+    const data = lines.filter((line) => line.startsWith("data:")).map((line) => line.slice(5).replace(/^ /, ""));
+    if (!data.some((line) => line.trim())) continue;
+    const rest = lines.filter((line) => /^(event|id|retry):/.test(line));
+    events.push([...rest, `data: ${await one(data.join("\n"))}`].join("\n") + "\n\n");
+  }
+  return events.join("");
+}
+
+export function createT3ToolsProxy({
+  secret,
+  ownership,
+  log = (line: string) => console.warn(line),
+  now = Date.now,
+}: {
+  /** The relay's key, which only it and the gateway know. */
+  secret: string;
+  ownership: Pick<T3Ownership, "botOf" | "context">;
+  log?: (line: string) => void;
+  now?: () => number;
+}) {
+  const sessions = new Map<string, Session>();
+
+  const json = (res: ServerResponse, status: number, body: unknown) => {
+    if (res.headersSent) return void res.destroy();
+    res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store" });
+    res.end(JSON.stringify(body));
+  };
+
+  async function openSession(req: IncomingMessage, res: ServerResponse, bearer: string | null) {
+    if (!tokenMatches(bearer, secret)) return json(res, 401, { error: "unauthorized" });
+    let asked: RelaySession;
+    try {
+      asked = JSON.parse((await read(req, 64 << 10)).toString("utf8"));
+    } catch {
+      return json(res, 400, { error: "Bad request body." });
+    }
+    const endpoint = loopback(asked.endpoint);
+    if (!endpoint || !/^[0-9a-f]{64}$/.test(asked.token) || typeof asked.authorization !== "string")
+      return json(res, 400, { error: "Bad session." });
+    const bot = await ownership.botOf(String(asked.cwd), String(asked.threadId ?? ""));
+    if (!bot) {
+      sessions.delete(asked.token);
+      return json(res, 403, { error: "Not a bot's session." });
+    }
+    for (const [token, session] of sessions) if (now() - session.seen > GONE_MS) sessions.delete(token);
+    if (!sessions.has(asked.token) && sessions.size >= MAX_SESSIONS) return json(res, 429, { error: "Too many sessions." });
+    const held = sessions.get(asked.token);
+    sessions.set(
+      asked.token,
+      Object.assign(held ?? ({ open: 0 } as Session), {
+        bot,
+        cwd: String(asked.cwd),
+        endpoint,
+        authorization: asked.authorization,
+        up: new Set((Array.isArray(asked.up) ? asked.up : []).filter((name) => /^[\w.-]{1,64}$/.test(name))),
+        seen: now(),
+      }),
+    );
+    return json(res, 200, { ok: true });
+  }
+
+  /** T3 may open a file for the bot only where the bot's own commands could: its folder, its session's, and the temporary one. */
+  const mayOpen = (session: Session) => (file: string) => {
+    try {
+      const at = realpathSync(file);
+      return [session.bot.workspaceRoot, session.cwd, tmpdir()].some((dir) => at.startsWith(realpathSync(dir) + path.sep));
+    } catch {
+      return false;
+    }
+  };
+
+  function forward(
+    req: IncomingMessage,
+    res: ServerResponse,
+    session: Session,
+    target: URL,
+    body: Buffer | undefined,
+    change?: (result: unknown) => unknown,
+  ) {
+    const headers: Record<string, string> = { authorization: session.authorization };
+    for (const name of FORWARDED_REQUEST) if (typeof req.headers[name] === "string") headers[name] = req.headers[name];
+    if (body) headers["content-length"] = String(body.length);
+    session.open++;
+    // `http`, not `fetch`: a call may take an hour to answer (`request_secret` waits for the person), and this one sets no deadline.
+    const upstream = http.request(target, { method: req.method, headers }, (answer) => {
+      const status = answer.statusCode ?? 502;
+      if (status === 401 || (status >= 300 && status < 400)) {
+        answer.resume();
+        return json(res, 502, { error: "T3 Code didn't take this session's tools. Start the conversation again." });
+      }
+      const out: Record<string, string> = {};
+      for (const name of FORWARDED_RESPONSE) {
+        const value = answer.headers[name];
+        if (typeof value === "string") out[name] = value;
+      }
+      if (!change || status !== 200) {
+        res.writeHead(status, out);
+        answer.on("error", () => res.destroy());
+        return void answer.pipe(res);
+      }
+      read(answer, MAX_LIST)
+        .then((whole) => changeResults(whole.toString("utf8"), out["content-type"] ?? "", change))
+        .then(
+          (text) => {
+            if (res.destroyed) return;
+            res.writeHead(status, out);
+            res.end(text);
+          },
+          () => json(res, 502, { error: "T3 Code's answer couldn't be read." }),
+        );
+    });
+    upstream.on("error", () => {
+      if (!res.destroyed) json(res, 502, { error: "T3 Code didn't answer." });
+    });
+    res.on("close", () => {
+      session.open--;
+      upstream.destroy();
+    });
+    upstream.end(body);
+  }
+
+  async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
+    if (!localRequest(req)) return json(res, 403, { error: "T3's tools only accept local requests." });
+    const bearer = bearerToken(req.headers.authorization);
+    if (pathname === "/mcp/t3/session" && req.method === "POST") return openSession(req, res, bearer);
+    const session = bearer ? sessions.get(bearer) : undefined;
+    // Not a 401, which would send the client looking for a sign-in: the relay speaks for its session again within seconds of a restart.
+    if (!session) return json(res, 503, { error: DOWN });
+    if (!["POST", "GET", "DELETE"].includes(req.method ?? "")) return json(res, 405, { error: "Method not allowed" });
+    if (session.open >= MAX_OPEN) return json(res, 429, { error: "Too many T3 requests open for this bot." });
+    let body: Buffer | undefined;
+    if (req.method === "POST")
+      try {
+        body = await read(req, MAX_BODY);
+      } catch (error) {
+        return json(res, (error as { status?: number }).status ?? 400, { error: "Bad request body." });
+      }
+    const base = session.endpoint.href.replace(/\/$/, "");
+    const up = /^\/mcp\/t3\/up\/([\w.-]{1,64})$/.exec(pathname)?.[1];
+    if (up !== undefined) {
+      if (!session.up.has(up)) return json(res, 404, { error: "not found" });
+      return forward(req, res, session, new URL(`${base}/up/${up}`), body);
+    }
+    if (pathname !== "/mcp/t3") return json(res, 404, { error: "not found" });
+    const target = new URL(base);
+    if (!body) return forward(req, res, session, target, undefined);
+
+    let message: any;
+    try {
+      message = JSON.parse(body.toString("utf8"));
+    } catch {}
+    // One message a request, as MCP has it: a batch would hide calls from the check.
+    if (!message || typeof message !== "object" || Array.isArray(message))
+      return json(res, 400, { jsonrpc: "2.0", id: null, error: { code: -32600, message: "Invalid request" } });
+    // What T3 gets is what was read here, so a key written twice can't mean one thing to each.
+    const send = (change?: (result: unknown) => unknown) =>
+      forward(req, res, session, target, Buffer.from(JSON.stringify(message)), change);
+    const method = message.method;
+    if (method === undefined) return send(); // The client's answer to something T3 asked
+    if (typeof method !== "string" || !(METHODS.has(method) || method.startsWith("notifications/"))) {
+      if (message.id === undefined) return void res.writeHead(202).end();
+      return json(res, 200, { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Method not found" } });
+    }
+    if (method === "tools/list") return send(filterT3Tools);
+    if (method !== "tools/call") return send();
+    const name = String(message.params?.name ?? "");
+    const args = message.params?.arguments ?? {};
+    let context: T3ToolContext | undefined;
+    let refused: string | null;
+    try {
+      context = await ownership.context(session.bot, mayOpen(session));
+      refused =
+        typeof args === "object" && !Array.isArray(args)
+          ? await checkT3Call(name, args, context)
+          : "The arguments must be an object.";
+    } catch {
+      refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
+    }
+    if (refused !== null) {
+      log(`[t3-tools] ${session.bot.slug}: ${/^\w{1,64}$/.test(name) ? name : "a tool"} refused`);
+      return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });
+    }
+    message.params.arguments = args;
+    send(t3ResultFiltered(name) ? (result) => filterT3Result(name, result, context!) : undefined);
+  }
+
+  return { handle, sessions: () => sessions.size };
+}
+export type T3ToolsProxy = ReturnType<typeof createT3ToolsProxy>;

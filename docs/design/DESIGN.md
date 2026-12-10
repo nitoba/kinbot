@@ -153,6 +153,10 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
 - 2026-12-09 — Pedidos do bot (seção 27): aprovação, senha e conexão levam o selo "Pedido do Kinbot", e as peças da seção 26 não têm campo de senha, escudo, cadeado nem borda âmbar — senão um bot poderia desenhar um pedido de senha falso. Pergunta de uma escolha só responde em um toque.
 - 2026-12-09 — Resposta chegando no chat (#203): enquanto a mensagem do bot é escrita, cada palavra nova surge com um fade de 160 ms (só `opacity`, easing de saída, 24 ms entre palavras) e um cursor discreto (`▋`, cor `fg-faint`, pisca a 1,1 s) segue a última palavra; o cursor some em tabela ou bloco de código ainda abertos. Com `prefers-reduced-motion` as palavras aparecem sem fade e o cursor fica parado. Markdown incompleto (negrito, código, link, bloco aberto) já aparece formatado, sem a sintaxe crua. Mensagem terminada fica idêntica à de antes (sem animação nem cursor) — é a regra "Interface viva" aplicada ao texto que chega, sem board novo no `.pen`.
 
+- 2026-12-09 — Quem um bot chama para trabalhar junto chama-se **ajudante** (en: helper), e "Helper bots" vira "Pedidos de novos bots" — a palavra já é a do código, e os dois recursos não se confundem.
+- 2026-12-09 — Os ajudantes aparecem num cartão de equipe dentro do chat, em árvore, com uma forma por ajudante na cor do bot; clicar abre um painel ao lado (Pencil, seção 37) — dá para acompanhar sem sair da conversa.
+- 2026-12-09 — Só o ajudante aberto é acompanhado passo a passo; os cartões mostram o que o registro da conversa já traz — evita muitas conversas abertas ao mesmo tempo.
+
 ## Perguntas em aberto
 - Renders dos personagens em 640 px para cada humor e forma da landing (lista em `Landing · Asset spec and copy`); os de `onboarding/faces/` têm 160 px.
 - Contagem de estrelas do GitHub na landing: o número nos desenhos é exemplo.

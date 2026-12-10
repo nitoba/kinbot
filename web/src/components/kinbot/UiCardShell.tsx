@@ -18,6 +18,8 @@ function UiButton({ id }: { id: string }) {
   const variant = card.variants[id] ?? "quiet";
   const emphasised = variant === "primary" || variant === "danger";
   const busy = card.sending === id;
+  // A long label for the main button, next to another button, gets a row of its own on a phone.
+  const wide = emphasised && footerKeys(card.spec).length > 1 && String(node.props.label ?? "").length > 16;
   return (
     <button
       type="button"
@@ -26,6 +28,7 @@ function UiButton({ id }: { id: string }) {
         clsx("uic-button", variant === "danger" && "uic-danger"),
       )}
       data-primary={emphasised ? "" : undefined}
+      data-wide={wide ? "" : undefined}
       data-variant={variant}
       aria-busy={busy || undefined}
       disabled={card.locked}

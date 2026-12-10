@@ -29,7 +29,8 @@ export const UI_TOOLS = [
       type: "object",
       properties: {
         spec: {
-          type: "object",
+          // An object; the gateway takes it as JSON text too, since a model often sends it that way.
+          type: ["object", "string"],
           description: "The card: { root, elements }. See the tool's description for the pieces.",
           properties: { root: { type: "string" }, elements: { type: "object" } },
           required: ["root", "elements"],

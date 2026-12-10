@@ -1235,6 +1235,7 @@
     position: relative;
   }
   .uic-button-label {
+    text-wrap: balance;
     display: inline-flex;
     min-width: 0;
     align-items: center;
@@ -1352,6 +1353,10 @@
     /* Two buttons share the footer's row, the main one at the right (the others are drawn first); one button is the whole row. */
     .uic-card .rich-actions {
       flex-direction: row-reverse;
+    }
+    /* A long label for the main button gets the whole row, over the others. */
+    .uic-card .rich-actions > [data-wide] {
+      flex-basis: 100%;
     }
     .uic-chip-group {
       margin-top: 4px;

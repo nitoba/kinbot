@@ -3,7 +3,7 @@
 // over, a question that can be dismissed, a helper asking, the receipts after). Synthetic data only: no provider runs, and
 // an answer only changes the scripted request.
 //   POST /fixture/questions/show  {"state": "single" | "multi" | "steps" | "text" | "long" | "queue" | "takeover" | "dismissable"
-//                                  | "helper" | "elsewhere" | "arrive" | "none", "thread"?: "thread-alpha", "failNext"?: true,
+//                                  | "helper" | "expired" | "elsewhere" | "arrive" | "none", "thread"?: "thread-alpha", "failNext"?: true,
 //                                  "attachments"?: false}
 import type {
   FixtureInteractions,
@@ -24,6 +24,7 @@ export const QUESTION_STATES = [
   "takeover",
   "dismissable",
   "helper",
+  "expired",
   "elsewhere",
   "arrive",
   "none",
@@ -165,8 +166,19 @@ export function seedQuestions({
   const show = (body: unknown) => {
     const request = body as { state?: State; thread?: string; failNext?: boolean; attachments?: boolean };
     if (!request || !QUESTION_STATES.includes(request.state as State)) return false;
-    const threadId = request.thread ?? "thread-alpha";
-    if (!requests.has(threadId)) return false;
+    // "room:<title>:<bot>": the thread a room made for that bot (its title holds the room's name)
+    const room = /^room:(.+):([a-z0-9-]+)$/.exec(request.thread ?? "");
+    const project = room ? threads.find((candidate) => candidate.id === `thread-${room[2]}`)?.projectId : undefined;
+    const found = room
+      ? threads.find((candidate) => candidate.title.includes(room[1]) && candidate.projectId === project)?.id
+      : (request.thread ?? "thread-alpha");
+    if (!found || !threads.some((candidate) => candidate.id === found)) return false;
+    const threadId = found;
+    if (!requests.has(threadId)) requests.set(threadId, []);
+    if (!original.has(threadId)) {
+      const thread = threads.find((candidate) => candidate.id === threadId)!;
+      original.set(threadId, { title: thread.title, lineage: { ...thread.lineage } });
+    }
     failNext = request.failNext === true;
     if (typeof request.attachments === "boolean") attachments = request.attachments;
     const state = request.state as State;
@@ -242,7 +254,12 @@ export function seedQuestions({
           },
         ]);
       else if (state === "dismissable") ask(threadId, [DOMAIN], true);
-      else if (state === "helper") {
+      else if (state === "expired") {
+        // The request ran out: it can't be answered, and its options can still go as a message
+        const { item, request: expired } = ask(threadId, [DOMAIN], true);
+        Object.assign(item, { status: "expired", completedAt: now() });
+        Object.assign(expired, { status: "expired", resolvedAt: now() });
+      } else if (state === "helper") {
         const thread = threads.find((candidate) => candidate.id === threadId)!;
         thread.title = "Vultr";
         thread.lineage = {

@@ -6,7 +6,7 @@ import { pathToFileURL, fileURLToPath } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
-import { buildOnce, domWindow, entryChunk, isModule } from "./support.mts";
+import { buildOnce, domWindow, entryChunk, isModule, passTime } from "./support.mts";
 
 // The real room composer, the real store call and the real HTTP boundary: only T3's upload RPC and
 // the gateway's room API are answered by this test.
@@ -31,6 +31,7 @@ for (const key of [
   "localStorage",
   "requestAnimationFrame",
   "cancelAnimationFrame",
+  "IntersectionObserver",
 ]) {
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 }
@@ -378,4 +379,75 @@ test("unmounting releases ready and uploading attachment previews", async () => 
   assert.deepEqual(revoked, ["blob:unmount-1", "blob:unmount-2", "blob:unmount-3"]);
   await finishUpload(1);
   assert.deepEqual(revoked, ["blob:unmount-1", "blob:unmount-2", "blob:unmount-3", "blob:unmount-4"]);
+});
+
+test("a member's question rises from behind the room's composer, names the bot, and is answered in the member's thread", async () => {
+  const at = "2026-12-09T10:00:00Z";
+  const sent: Record<string, unknown>[] = [];
+  runtime.t3.dispatch = async (command: Record<string, unknown>) => {
+    sent.push(command);
+    return { sequence: 1 };
+  };
+  const item = {
+    id: "item-q",
+    requestId: "room-q",
+    type: "user_input_request",
+    status: "waiting",
+    threadId: "thread-beta",
+    runId: "run",
+    ordinal: 1,
+    title: null,
+    parentItemId: null,
+    startedAt: at,
+    completedAt: null,
+    updatedAt: at,
+    questions: [
+      { id: "q", question: "Deploy now?", options: [{ label: "Yes" }, { label: "No" }], allowCustomAnswer: true },
+    ],
+  };
+  runtime.useApp.setState({
+    bots: {
+      beta: {
+        slug: "beta",
+        name: "Beta",
+        color: "violet",
+        shape: "blob",
+        mainThreadId: "thread-beta",
+        projectId: null,
+      },
+    },
+    threads: {},
+    threadData: {
+      "thread-beta": {
+        items: { [item.id]: item },
+        requests: {
+          "room-q": { id: "room-q", kind: "user_input", status: "pending", responseCapability: { type: "live" } },
+        },
+        loaded: true,
+        runs: {},
+        subagents: {},
+      },
+    },
+  });
+  await mount();
+  const dock = host.querySelector("[data-question-dock]");
+  assert.ok(dock, "the question is at the composer");
+  assert.match(dock.textContent, /Deploy now\?/);
+  assert.match(dock.textContent, /Beta, in room/, "the card names the asking bot");
+  assert.equal(textarea().placeholder, "Or write another answer…");
+  await new Promise((done) => setTimeout(done, 20));
+  passTime(600);
+  await runtime.act(async () => {
+    textarea().dispatchEvent(new window.KeyboardEvent("keydown", { key: "2", bubbles: true, cancelable: true }));
+  });
+  assert.equal(requests.length, 0, "nothing goes to the room");
+  assert.deepEqual(
+    sent.map((command) => ({
+      type: command.type,
+      threadId: command.threadId,
+      requestId: command.requestId,
+      answers: command.answers,
+    })),
+    [{ type: "runtime-request.respond", threadId: "thread-beta", requestId: "room-q", answers: { q: "No" } }],
+  );
 });

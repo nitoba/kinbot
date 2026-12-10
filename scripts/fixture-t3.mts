@@ -1594,7 +1594,7 @@ export async function startFakeT3(
           return exit(ws, id, { sequence: ++sequence });
         }
         // Making a Bot from a project, and a room's member threads.
-        if ((scenario === "adopt" || roomsLike) && tag === "orchestration.launchThread") {
+        if ((scenario === "adopt" || scenario === "questions" || roomsLike) && tag === "orchestration.launchThread") {
           if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, "Unknown fixture project");
           const thread = {
             ...makeThread("alpha"),

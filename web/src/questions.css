@@ -325,6 +325,12 @@
     color: var(--on-bot, #0b0d10);
     font-weight: 600;
   }
+  .kin-qd-pill-main:disabled {
+    border-color: transparent;
+    background: var(--fill-2);
+    color: var(--text-subtle);
+    opacity: 1;
+  }
   .kin-qd-pill-main:hover:not(:disabled) {
     background: var(--bot, var(--accent));
     opacity: 0.9;
@@ -384,6 +390,7 @@
     }
     .kin-qd-pill {
       height: 44px;
+      padding: 0 12px;
     }
     .kin-qd-bars i {
       width: 14px;

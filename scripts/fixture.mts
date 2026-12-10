@@ -1127,7 +1127,7 @@ async function main() {
     );
   if (scenario === "questions")
     console.log(
-      'Scenario: questions (#227). Alpha asks one question at a time from behind the composer. POST /fixture/questions/show {"state": "single|multi|steps|text|long|queue|takeover|dismissable|helper|elsewhere|arrive|none", "failNext": true, "attachments": false} puts a state of the board\'s state sheet in front of the app. Synthetic data only.',
+      'Scenario: questions (#227). Alpha asks one question at a time from behind the composer. POST /fixture/questions/show {"state": "single|multi|steps|text|long|queue|takeover|dismissable|helper|expired|elsewhere|arrive|none", "failNext": true, "attachments": false} puts a state of the board\'s state sheet in front of the app. Synthetic data only.',
     );
   if (scenario === "interactions")
     console.log(

@@ -36,11 +36,13 @@ function Chip({
   show,
   tone,
   title,
+  className,
   children,
 }: {
   show: boolean;
   tone: "quiet" | "live" | "warn";
   title?: string;
+  className?: string;
   children: ReactNode;
 }) {
   const { mounted, leaving } = usePresence(show);
@@ -57,6 +59,7 @@ function Chip({
           : tone === "warn"
             ? "bg-fill-1 text-muted"
             : "bg-fill-1 text-muted",
+        className,
       )}
     >
       {children}
@@ -95,7 +98,7 @@ export function ConversationHeader({
   return (
     <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
       <nav aria-label="Conversation" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
-        <span className="shrink-0 text-muted">{bot.name}</span>
+        <span className="kin-conv-bot min-w-[3ch] truncate text-muted">{bot.name}</span>
         <ChevronRightIcon size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
         <button
           ref={titleButton}
@@ -126,7 +129,7 @@ export function ConversationHeader({
             <ArchiveIcon size={12} aria-hidden="true" /> Archived
           </Chip>
         )}
-        <Chip show={!!model} tone="quiet" title="Model and reasoning effort for this chat">
+        <Chip show={!!model} tone="quiet" className="kin-conv-model" title="Model and reasoning effort for this chat">
           <CpuIcon size={12} aria-hidden="true" /> {model}
         </Chip>
         <Chip show={subagents > 0} tone="live" title={t("chip.helpersWorkingTitle", { count: shownSubagents })}>

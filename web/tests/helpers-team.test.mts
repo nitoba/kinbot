@@ -68,7 +68,8 @@ const bundle = await buildOnce({
       export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
-      export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};`
+      export { setLocale } from ${JSON.stringify(`${src}lib/i18n.ts`)};
+      export { helperPanelNow, resetHelperPanel } from ${JSON.stringify(`${src}lib/kinbot/helperPanel.ts`)};`
           : undefined,
     },
   ],
@@ -93,6 +94,8 @@ const {
   useApp,
   t3,
   setLocale,
+  helperPanelNow,
+  resetHelperPanel,
 } = m;
 after(async () => {
   for (const channel of channels) {
@@ -144,6 +147,7 @@ const state = (extra: Record<string, unknown> = {}) =>
     ...extra,
   });
 beforeEach(() => {
+  resetHelperPanel();
   reduce = false;
   onPhone = false;
   played.length = 0;
@@ -388,9 +392,11 @@ test("one helper is a line, five to nine are compact cards and ten or more are a
   assert.equal(document.querySelector<HTMLElement>(".kin-ht")!.dataset.tier, "summary");
   assert.equal(document.querySelectorAll(".kin-ht-face").length, 12, "every face");
   assert.match(text(), /12 working/);
-  assert.equal(document.querySelectorAll(".kin-hc").length, 0, "no card until See all");
+  assert.equal(document.querySelectorAll(".kin-hc").length, 0, "no card in the chat: the list is the panel's");
   await click(buttonNamed("See all"));
-  assert.equal(document.querySelectorAll(".kin-hc[data-variant=compact]").length, 12);
+  assert.equal(document.querySelectorAll(".kin-hc").length, 0, "See all opens the panel, not a list in the card");
+  assert.equal(helperPanelNow()?.id, null, "the panel opens on the list of all of them");
+  assert.equal(helperPanelNow()?.ids.length, 12);
 });
 
 test("failed, stopped and silent helpers say so, in their own state", async () => {
@@ -871,18 +877,11 @@ test("on a phone the cards are two lines, the words are short, and a card that n
     },
   });
   const opened: string[] = [];
-  const approval = document.createElement("div");
-  approval.dataset.childApproval = "child-v";
-  approval.tabIndex = -1;
-  let scrolled = 0;
-  approval.scrollIntoView = () => void scrolled++;
-  document.body.append(approval);
   await mount(team([sub("v", { status: "waiting", childThreadId: "child-v" }), sub("w")]), {
     onOpen: (id: string) => void opened.push(id),
   });
   await click(card("v").querySelector(".kin-hc-open")!);
-  assert.equal(scrolled, 1, "to the approval card");
-  assert.equal(opened.length, 0);
+  assert.deepEqual(opened, ["v"], "the whole card goes to what the helper asks: its panel, where the request is");
 });
 
 test("a lone helper that could not be stopped says so", async () => {
@@ -1035,7 +1034,7 @@ test("a helper that starts to need the person is said, with its name", async () 
 });
 
 // ---------- opening ----------
-test("a click opens the helper through one seam; without it, the helper's own conversation opens as it always did", async () => {
+test("a click opens the helper's panel; a caller may take the click through `onOpen` instead", async () => {
   state({
     threads: {
       main: {
@@ -1057,11 +1056,20 @@ test("a click opens the helper through one seam; without it, the helper's own co
   assert.equal(useApp.getState().selectedThreadId ?? null, null, "and nothing else happens");
   await mount(team(members), { onOpen: undefined });
   await click(card("a").querySelector(".kin-hc-open")!);
-  assert.equal(useApp.getState().selectedThreadId, "child-a", "the default: the helper's conversation");
-  assert.equal(found("a", card("b")), 0, "a helper with no conversation has nothing to open");
+  assert.equal(useApp.getState().selectedThreadId ?? null, null, "the conversation is not opened");
+  const panel = helperPanelNow();
+  assert.equal(panel?.id, "a", "the default: the helper's panel");
+  assert.deepEqual(panel?.ids, ["a", "b"], "with its team, in order, for the arrows");
+  assert.equal(panel?.threadId, "main");
+  await click(card("b").querySelector(".kin-hc-open")!);
+  assert.equal(
+    helperPanelNow()?.id,
+    "b",
+    "a helper with no conversation has a panel too: what it was asked and what it answered",
+  );
 });
 
-test("See goes to the approval card below the conversation, and to the helper when there is none", async () => {
+test("See opens the panel on that helper, where its request is", async () => {
   state({
     threads: {
       main: {
@@ -1078,22 +1086,10 @@ test("See goes to the approval card below the conversation, and to the helper wh
       }),
     },
   });
-  const opened: string[] = [];
-  await mount(team([sub("v", { status: "waiting", childThreadId: "child-v" }), sub("w")]), {
-    onOpen: (id: string) => void opened.push(id),
-  });
+  await mount(team([sub("v", { status: "waiting", childThreadId: "child-v" }), sub("w")]));
   await click(card("v").querySelector(".kin-hc-see")!);
-  assert.deepEqual(opened, ["v"], "no approval card on the page: it opens the helper");
-  const approval = document.createElement("div");
-  approval.dataset.childApproval = "child-v";
-  approval.tabIndex = -1;
-  let scrolled = 0;
-  approval.scrollIntoView = () => void scrolled++;
-  document.body.append(approval);
-  await click(card("v").querySelector(".kin-hc-see")!);
-  assert.equal(scrolled, 1, "it scrolls to the approval");
-  assert.ok(document.activeElement === approval, "and puts the focus there");
-  assert.deepEqual(opened, ["v"], "without opening anything");
+  assert.equal(helperPanelNow()?.id, "v", "the panel is on the helper that needs you");
+  assert.equal(helperPanelNow()?.team, "item-v", "of this card's team");
 });
 
 // ---------- the words ----------

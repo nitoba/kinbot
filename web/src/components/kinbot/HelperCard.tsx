@@ -125,9 +125,10 @@ export type HelperCardProps = {
   variant: "full" | "compact" | "one";
   /** The title of a lone helper's card: "Atlas called a helper" above the name. */
   lead?: string;
-  onOpen: (id: string) => void;
-  /** "See": the helper needs the person; goes to the approval, or opens the helper when there is none. */
-  onSee: (view: HelperView) => void;
+  /** Opens the helper's panel. `from` is the element that was used, so the focus can return to it when the panel closes. */
+  onOpen: (id: string, from?: Element) => void;
+  /** "See": the helper needs the person; opens its panel, where the request is. */
+  onSee: (view: HelperView, from?: Element) => void;
   light: LightMode;
   lightDelay: number;
   onLightDone: (id: string) => void;
@@ -154,34 +155,41 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
   const status = statusText(view, botName, variant === "compact");
   const line = variant === "compact" ? "" : lineText(view, approval);
   const href = helperHref(bot, view.target, machines);
-  const openable = !!view.target && !view.gone;
+  // The panel opens for every helper, even one whose conversation is gone: it still says what was asked and what it answered.
+  const linked = !!view.target && !view.gone;
   const id = useId();
   const sub = view.machine ? t("helper.nOn", { n: view.n, machine: view.machine }) : t("helper.n", { n: view.n });
   const tone = kind === "needs-you" ? "warn" : kind === "failed" ? "danger" : kind === "done" ? "ok" : "live";
-  const name: ReactNode = openable ? (
+  const open = (event: { currentTarget: Element }) => {
+    // A two-line card has no room for "See": the whole card goes to what the helper is asking (its panel either way).
+    if (variant === "compact" && kind === "needs-you" && !props.quiet) onSee(view, event.currentTarget);
+    else onOpen(view.id, event.currentTarget);
+  };
+  const common = {
+    className: "kin-hc-open",
+    title: view.name,
+    "aria-label": t("helper.label", { name: view.name, status }),
+    "aria-describedby": variant === "compact" ? undefined : `${id}-line`,
+  };
+  const name: ReactNode = linked ? (
     <a
-      className="kin-hc-open"
+      {...common}
       href={href}
       target={href?.startsWith("/api/") ? "_blank" : undefined}
       rel={href?.startsWith("/api/") ? "noreferrer" : undefined}
-      title={view.name}
-      aria-label={t("helper.label", { name: view.name, status })}
-      aria-describedby={variant === "compact" ? undefined : `${id}-line`}
       onClick={(event) => {
         if (event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) {
           event.preventDefault();
-          // A two-line card has no room for "See": the whole card goes to what the helper is asking.
-          if (variant === "compact" && kind === "needs-you" && !props.quiet) onSee(view);
-          else onOpen(view.id);
+          open(event);
         }
       }}
     >
       {view.name}
     </a>
   ) : (
-    <span className="kin-hc-name" title={view.name}>
+    <button type="button" {...common} onClick={open}>
       {view.name}
-    </span>
+    </button>
   );
   return (
     <li
@@ -190,7 +198,8 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
       data-kind={kind}
       data-tone={tone}
       data-helper={view.id}
-      data-openable={openable ? "" : undefined}
+      data-openable=""
+      data-linked={linked ? "" : undefined}
     >
       <HelperLight
         mode={light}
@@ -219,9 +228,7 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
           {variant !== "one" ? <small className="kin-hc-sub">{variant === "compact" ? status : sub}</small> : null}
         </span>
         <HelperTime view={view} />
-        {variant === "one" && openable ? (
-          <ChevronRightIcon size={16} className="kin-hc-chevron" aria-hidden="true" />
-        ) : null}
+        {variant === "one" ? <ChevronRightIcon size={16} className="kin-hc-chevron" aria-hidden="true" /> : null}
       </div>
       {variant !== "compact" && (
         <div className="kin-hc-status">
@@ -243,7 +250,7 @@ export const HelperCard = memo(function HelperCard(props: HelperCardProps) {
               type="button"
               className="kin-hc-see"
               aria-label={t("helper.seeLabel", { name: view.name })}
-              onClick={() => onSee(view)}
+              onClick={(event) => onSee(view, event.currentTarget)}
             >
               {t("helper.see")}
             </button>

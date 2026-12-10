@@ -12,6 +12,8 @@ import { EN_HOME } from "./en/home.mts";
 import { PT_HOME } from "./pt-BR/home.mts";
 import { EN_HELPERS } from "./en/helpers.mts";
 import { PT_HELPERS } from "./pt-BR/helpers.mts";
+import { EN_HELPER_PANEL } from "./en/helperPanel.mts";
+import { PT_HELPER_PANEL } from "./pt-BR/helperPanel.mts";
 import { EN_NEEDS } from "./en/needs.mts";
 import { PT_NEEDS } from "./pt-BR/needs.mts";
 import { EN_ONBOARDING } from "./en/onboarding.mts";
@@ -62,6 +64,7 @@ export const EN = {
   ...EN_CHAT,
   ...EN_CONNECTORS,
   ...EN_HELPERS,
+  ...EN_HELPER_PANEL,
   ...EN_HOME,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
@@ -93,6 +96,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_CHAT,
   ...PT_CONNECTORS,
   ...PT_HELPERS,
+  ...PT_HELPER_PANEL,
   ...PT_HOME,
   ...PT_NEEDS,
   ...PT_ONBOARDING,

@@ -276,8 +276,8 @@ for (const [status, kind] of [
     assert.doesNotMatch(host.textContent, /From Parent Bot|Open chat|claude-/);
     assert.match(link.getAttribute("href"), /bot=parent&thread=child/);
     await click(link);
-    assert.equal(useApp.getState().selectedThreadId, "child");
-    assert.equal(calls.filter((call) => call.tag === "orchestration.getThreadFamily").length, 1);
+    // A click opens the helper's panel (the link is for a middle click and "open in a new tab"): the chat stays where it is.
+    assert.equal(useApp.getState().selectedThreadId ?? null, null);
   });
 
 test("remote child cards open the exact machine and live subagent updates replace stale items", async () => {
@@ -1568,7 +1568,11 @@ test("a remote child on a machine Kinbot reaches opens inside the app and names 
   assert.equal(link.target, "");
   assert.match(host.querySelector(".kin-hc-lead").textContent, /Air M5/, "the name the machine has now");
   await click(link);
-  assert.equal(useApp.getState().selectedThreadId, "environment:machine:remote-child");
+  assert.equal(
+    useApp.getState().selectedThreadId ?? null,
+    null,
+    "a click opens the panel; the link opens the conversation",
+  );
   // Only the gateway reads a linked-only thread: no live T3 connection to that machine is opened.
   assert.equal(
     calls.filter((call) => call.tag === "orchestration.dispatchCommand" || call.tag === "orchestration.getThreadFamily")

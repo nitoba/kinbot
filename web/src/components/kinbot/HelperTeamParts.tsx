@@ -192,7 +192,7 @@ export function FaceGrid({
 }: {
   views: readonly HelperView[];
   bot: Bot;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, from?: Element) => void;
 }) {
   return (
     <ul className="kin-ht-faces" style={{ "--cols": Math.min(12, Math.ceil(views.length / 2)) } as CSSProperties}>
@@ -205,7 +205,7 @@ export function FaceGrid({
             data-kind={view.state.kind}
             title={view.name}
             aria-label={t("helper.face.label", { name: view.name, status: kindWord(view) })}
-            onClick={() => onOpen(view.id)}
+            onClick={(event) => onOpen(view.id, event.currentTarget)}
           >
             <HelperFace
               shape={view.shape}
@@ -299,12 +299,15 @@ export function Receipt({
   facts,
   open,
   onToggle,
+  onOpen,
 }: {
   bot: Bot;
   views: readonly HelperView[];
   facts: ReceiptFacts;
   open: boolean;
   onToggle: () => void;
+  /** A click on a helper's face opens that helper's panel; the rest of the row shows the team. */
+  onOpen?: (id: string, from?: Element) => void;
 }) {
   const allDone = facts.done === facts.total;
   // The receipt's badge says how it went: something failed, you stopped it, or it all came back.
@@ -355,21 +358,29 @@ export function Receipt({
         {sub ? <small>{sub}</small> : null}
       </span>
       <span className="kin-ht-receipt-faces" data-many={views.length > 4 ? "" : undefined} aria-hidden="true">
-        {views.map((view) =>
-          view.state.kind === "done" ? (
-            <Avatar
-              key={view.id}
-              shape={view.shape}
-              color={view.color}
-              material={bot.material}
-              size={22}
-              state="happy"
-              still
-            />
-          ) : (
-            <i key={view.id} className="kin-ht-ring" />
-          ),
-        )}
+        {views.map((view) => (
+          // A face is a shortcut for the pointer: it opens that helper. The keyboard has the row (the team opens, and each card opens its panel).
+          <span
+            key={view.id}
+            className="kin-ht-receipt-face-hit"
+            data-helper-hit={view.id}
+            title={view.name}
+            onClick={
+              onOpen
+                ? (event) => {
+                    event.stopPropagation();
+                    onOpen(view.id, event.currentTarget.closest("button") ?? event.currentTarget);
+                  }
+                : undefined
+            }
+          >
+            {view.state.kind === "done" ? (
+              <Avatar shape={view.shape} color={view.color} material={bot.material} size={22} state="happy" still />
+            ) : (
+              <i className="kin-ht-ring" />
+            )}
+          </span>
+        ))}
       </span>
       <span className="kin-ht-receipt-see">
         <span className="kin-ht-receipt-see-label">{open ? t("team.seeLess") : t("team.see")}</span>

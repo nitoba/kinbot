@@ -7,6 +7,7 @@ import { botChats, type ChatThread } from "./chats.ts";
 import { chatLive, requestLine, type QuietPass } from "./chatStatus.ts";
 import { requestKindOf } from "./needsYou.ts";
 import { isStuckSignal, type StuckMap } from "./watchdog.ts";
+import { t } from "../i18n.ts";
 
 export type RosterTone = "working" | "waiting" | "failed" | "sleeping" | "idle";
 
@@ -104,7 +105,7 @@ export function rosterState(roster: BotRoster): RosterState {
 /**
  * The status the face is told (ActivityAvatar's resolved `status`), so its pose and its badge follow the same state as
  * the line, from every chat of the bot. Undefined lets the main conversation's own clock pick rest, drowsy or asleep,
- * the same rule `rosterOf` reads for "Asleep".
+ * the same rule `rosterOf` reads for t("sidebar.line.asleep").
  */
 export function rosterFace(state: RosterState): "waiting" | "failed" | "working" | "unread" | undefined {
   return state === "sleeping" || state === "idle" ? undefined : state;
@@ -112,10 +113,18 @@ export function rosterFace(state: RosterState): "waiting" | "failed" | "working"
 
 /** What a screen reader hears after the bot's name; rest (asleep or ready) is only the line, in the description. */
 export const ROSTER_SPOKEN: Record<RosterState, string> = {
-  waiting: ", waiting for you",
-  failed: ", something went wrong",
-  working: ", working",
-  unread: ", unread",
+  get waiting() {
+    return t("sidebar.spoken.waiting");
+  },
+  get failed() {
+    return t("sidebar.spoken.failed");
+  },
+  get working() {
+    return t("sidebar.spoken.working");
+  },
+  get unread() {
+    return t("sidebar.spoken.unread");
+  },
   sleeping: "",
   idle: "",
 };
@@ -124,23 +133,23 @@ export const ROSTER_SPOKEN: Record<RosterState, string> = {
 export function rosterLine(roster: BotRoster, phrase?: string | null): RosterLine {
   const state = rosterState(roster);
   if (state === "waiting") {
-    // A question is "Waits on your answer" here (the guide's words); an approval says what it wants to do.
+    // A question is t("sidebar.line.answer") here (the guide's words); an approval says what it wants to do.
     const text =
-      requestKindOf(roster.waitingKind) === "question" ? "Waits on your answer" : requestLine(roster.waitingKind);
+      requestKindOf(roster.waitingKind) === "question" ? t("sidebar.line.answer") : requestLine(roster.waitingKind);
     return { text, tone: "waiting" };
   }
-  if (state === "failed") return { text: "Something went wrong", tone: "failed" };
+  if (state === "failed") return { text: t("sidebar.line.failed"), tone: "failed" };
   if (state === "working") {
-    if (roster.stuck) return { text: "May be stuck", tone: "waiting" };
-    if (roster.only?.open) return { text: "Working in this chat", tone: "working" };
+    if (roster.stuck) return { text: t("sidebar.line.stuck"), tone: "waiting" };
+    if (roster.only?.open) return { text: t("sidebar.line.thisChat"), tone: "working" };
     if (roster.only && phrase) return { text: `${phrase}…`, tone: "working" };
-    if (roster.only && !roster.only.main) return { text: `Working on ${roster.only.title}`, tone: "working" };
-    if (roster.working > 1) return { text: `Working in ${roster.working} chats`, tone: "working" };
-    return { text: "Working…", tone: "working" };
+    if (roster.only && !roster.only.main) return { text: t("sidebar.line.workingOn", { title: roster.only.title }), tone: "working" };
+    if (roster.working > 1) return { text: t("sidebar.line.workingIn", { count: roster.working }), tone: "working" };
+    return { text: t("sidebar.line.working"), tone: "working" };
   }
-  if (roster.fresh) return { text: "No chats yet", tone: "idle" };
-  if (state === "sleeping") return { text: "Asleep", tone: "sleeping" };
-  return { text: `Ready · ${roster.chats} ${roster.chats === 1 ? "chat" : "chats"}`, tone: "idle" };
+  if (roster.fresh) return { text: t("sidebar.line.noChats"), tone: "idle" };
+  if (state === "sleeping") return { text: t("sidebar.line.asleep"), tone: "sleeping" };
+  return { text: t("sidebar.line.ready", { count: roster.chats }), tone: "idle" };
 }
 
 /**

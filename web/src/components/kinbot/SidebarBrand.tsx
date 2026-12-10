@@ -10,6 +10,7 @@ import { useMarkState } from "../../lib/kinbot/useMarkState";
 import { useHealthIssue, type HealthIssue } from "../../lib/kinbot/health";
 import { openHealth } from "../../store";
 import { KinbotMark } from "./KinbotMark";
+import { t } from "../../lib/i18n";
 
 /** Expanded: the logo, the name and what sits at the right (search, collapse). */
 export function SidebarBrand({ children, profile }: { children: ReactNode; profile?: ReactNode }) {
@@ -68,8 +69,8 @@ export function RailBrand({ onExpand, buttonRef }: { onExpand: () => void; butto
         ref={buttonRef}
         type="button"
         onClick={onExpand}
-        title="Expand sidebar (⌘B)"
-        aria-label="Expand sidebar"
+        title={t("sidebar.expandShortcut")}
+        aria-label={t("sidebar.expand")}
         aria-keyshortcuts="Meta+B"
         aria-description={`${markLabel(PRODUCT_NAME, state)}${issue.count ? ` · ${issue.count === 1 ? "1 needs a look" : `${issue.count} need a look`}` : ""}`}
         className="kin-brand-toggle relative grid size-9 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"

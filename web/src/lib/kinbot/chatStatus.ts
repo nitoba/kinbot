@@ -5,6 +5,7 @@ import { getTriggerDisplayModelName, REASONING_SELECT_DESCRIPTOR_IDS } from "../
 import type { ModelSelection, Provider, ThreadShell } from "../types.ts";
 import { requestKindOf } from "./needsYou.ts";
 import type { FaceStatus } from "./faceBadge.ts";
+import { t } from "../i18n.ts";
 
 export type ChatKind = "working" | "approval" | "question" | "failed";
 /** Whether a thread's latest run was a routine's quiet pass. The store knows (`quietRoutinePass`); these modules only ask. */
@@ -35,12 +36,12 @@ const WORKING = new Set(["pending", "preparing", "queued", "starting", "running"
 
 /** The request's own kind in the words of a row: what the bot wants to do. */
 export function requestLine(kind: string | null | undefined): string {
-  if (requestKindOf(kind) === "question") return "Waiting for your answer";
+  if (requestKindOf(kind) === "question") return t("sidebar.request.answer");
   const text = String(kind ?? "").toLowerCase();
-  if (text.includes("command")) return "Wants to run a command";
-  if (text.includes("file") && text.includes("change")) return "Wants to change files";
-  if (text.includes("file") && text.includes("read")) return "Wants to read files";
-  return "Wants your approval";
+  if (text.includes("command")) return t("sidebar.request.command");
+  if (text.includes("file") && text.includes("change")) return t("sidebar.request.change");
+  if (text.includes("file") && text.includes("read")) return t("sidebar.request.read");
+  return t("sidebar.request.approval");
 }
 
 function unreadOf(thread: LiveShell) {

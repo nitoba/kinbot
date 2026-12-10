@@ -1,5 +1,5 @@
 // The expanded sidebar's BOTS list (Guide · Sidebar): one row per bot with its face (and status badge), its name and
-// the live line from lib/kinbot/sidebar.ts, a count bubble, then "New bot". The section folds with an animation, and a row
+// the live line from lib/kinbot/sidebar.ts, a count bubble, then t("sidebar.newBot"). The section folds with an animation, and a row
 // arrives once. Kinbot's roster rows, kept for the phone's full-screen list, stay in Sidebar.tsx.
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { clsx } from "clsx";
@@ -37,6 +37,7 @@ import { RosterFace } from "./RosterFace";
 import { ShimmerText } from "./Shimmer";
 import { scrollParent, useSectionDrag } from "./useSectionDrag";
 import { useRosters } from "./useRosters";
+import { t } from "../../lib/i18n";
 
 // Live work is in the bot's own colour (sidebar.css, .kin-bot-live), the way the guide draws it.
 const TONE_CLASS: Record<RosterTone, string> = {
@@ -103,7 +104,7 @@ export function SectionHeader({
         type="button"
         onClick={onToggle}
         aria-expanded={open}
-        aria-label={`${title}, ${count} ${count === 1 ? "item" : "items"}`}
+        aria-label={t("sidebar.items", { title, count })}
         className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.8px] text-text-subtle uppercase hover:text-fg"
       >
         {title}
@@ -183,8 +184,14 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       onKeyDown={movable ? onKeyDown : undefined}
     >
       <HoldButton
-        aria-label={`Chat with ${bot.name}${role ? `, ${role.toLowerCase()}` : ""}${ROSTER_SPOKEN[state]}`}
-        aria-description={`${line.text}${bubble ? `. ${bubble.count} ${bubble.tone === "waiting" ? "waiting" : "unread"}` : ""}${movable ? ". Alt plus the up or down arrow moves it to another section" : ""}`}
+        aria-label={`${t("sidebar.chatWith", { name: bot.name })}${role ? `, ${role.toLowerCase()}` : ""}${ROSTER_SPOKEN[state]}`}
+        aria-description={[
+          line.text,
+          bubble ? t(`sidebar.bubble.${bubble.tone}`, { count: bubble.count }) : "",
+          movable ? t("sidebar.moveHint") : "",
+        ]
+          .filter(Boolean)
+          .join(". ")}
         aria-keyshortcuts={movable ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
         aria-current={selected ? "page" : undefined}
         onClick={() => select(bot.slug)}
@@ -237,8 +244,8 @@ export const SidebarBotRow = memo(function SidebarBotRow({
       <button
         type="button"
         data-no-drag
-        aria-label={`Options for ${bot.name}`}
-        title={`Options for ${bot.name}`}
+        aria-label={t("sidebar.optionsFor", { name: bot.name })}
+        title={t("sidebar.optionsFor", { name: bot.name })}
         onClick={(event) => onMenu(event, bot)}
         className="kin-row-options absolute top-1/2 right-1.5 grid size-7 -translate-y-1/2 place-items-center rounded-full bg-sidebar text-muted hover:bg-hover"
       >
@@ -259,7 +266,7 @@ export function NewBotRow() {
       <span className="kin-add-bot-mark grid size-8 shrink-0 place-items-center rounded-[11px] border border-dashed border-line text-text-subtle">
         <PlusIcon size={16} aria-hidden="true" />
       </span>
-      <span className="text-[13.5px] font-medium text-muted">New bot</span>
+      <span className="text-[13.5px] font-medium text-muted">{t("sidebar.newBot")}</span>
     </button>
   );
 }
@@ -270,8 +277,8 @@ export function NewBotRail() {
     <button
       type="button"
       onClick={() => openDialog("new-bot")}
-      title="New bot"
-      aria-label="New bot"
+      title={t("sidebar.newBot")}
+      aria-label={t("sidebar.newBot")}
       className="kin-add-bot kin-rail-add grid size-10 place-items-center rounded-[12px] hover:bg-hover"
     >
       <span className="kin-add-bot-mark grid size-9 place-items-center rounded-full border border-dashed border-line text-text-subtle">
@@ -379,7 +386,7 @@ export function BotsSection({
       setAnnouncement(movedLine(bot.name, target));
     } catch (error) {
       refocus.current = null;
-      toast(error instanceof Error ? error.message : "Couldn't move the bot");
+      toast(error instanceof Error ? error.message : t("sidebar.moveFailed"));
     }
   }, []);
   const moveByKey = useCallback(
@@ -425,16 +432,16 @@ export function BotsSection({
     "data-drop": drag && drag.over === name && drag.from !== name ? "over" : undefined,
   });
   return (
-    <section ref={root} aria-label="Bots" className="kin-bots" data-dragging-bot={drag ? "" : undefined}>
+    <section ref={root} aria-label={t("sidebar.bots")} className="kin-bots" data-dragging-bot={drag ? "" : undefined}>
       <p role="status" aria-live="polite" className="sr-only">
         {announcement}
       </p>
       <SectionHeader
-        title="Bots"
+        title={t("sidebar.bots")}
         count={all.length}
         open={open}
         onToggle={toggle}
-        addLabel="New bot"
+        addLabel={t("sidebar.newBot")}
         onAdd={() => openDialog("new-bot")}
       />
       <Fold open={open}>
@@ -445,7 +452,7 @@ export function BotsSection({
               <button
                 type="button"
                 aria-expanded={!folded[group.name]}
-                aria-label={`${group.name}, ${group.bots.length} ${group.bots.length === 1 ? "bot" : "bots"}`}
+                aria-label={t("sidebar.groupCount", { name: group.name, count: group.bots.length })}
                 onClick={() => setFolded((current) => ({ ...current, [group.name]: !current[group.name] }))}
                 onContextMenu={(event) => {
                   event.preventDefault();
@@ -470,7 +477,7 @@ export function BotsSection({
         {drag && targets.length > 0 && !groups.some((group) => group.name === UNASSIGNED) && (
           // While a bot is dragged and nobody is unassigned yet, there is still a place to put it back.
           <div className="kin-drop-zone kin-drop-empty" {...zone(UNASSIGNED)}>
-            Drop here to unassign
+            {t("sidebar.dropUnassign")}
           </div>
         )}
         <NewBotRow />

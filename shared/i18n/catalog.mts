@@ -22,6 +22,8 @@ import { EN_SETTINGS_BOTS } from "./en/settings-bots.mts";
 import { PT_SETTINGS_BOTS } from "./pt-BR/settings-bots.mts";
 import { EN_SETTINGS_SYSTEM } from "./en/settings-system.mts";
 import { PT_SETTINGS_SYSTEM } from "./pt-BR/settings-system.mts";
+import { EN_SIDEBAR } from "./en/sidebar.mts";
+import { PT_SIDEBAR } from "./pt-BR/sidebar.mts";
 import { EN_SETTINGS_PAGES } from "./en/settings-pages.mts";
 import { PT_SETTINGS_PAGES } from "./pt-BR/settings-pages.mts";
 import { EN_TOOLS } from "./en/tools.mts";
@@ -48,6 +50,7 @@ export const EN = {
   ...EN_SETTINGS,
   ...EN_SETTINGS_ROWS,
   ...EN_SETTINGS_PAGES,
+  ...EN_SIDEBAR,
   ...EN_SETTINGS_SYSTEM,
   ...EN_SETTINGS_BOTS,
 };
@@ -67,6 +70,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_SETTINGS,
   ...PT_SETTINGS_ROWS,
   ...PT_SETTINGS_PAGES,
+  ...PT_SIDEBAR,
   ...PT_SETTINGS_SYSTEM,
   ...PT_SETTINGS_BOTS,
 };

@@ -2,16 +2,23 @@ import assert from "node:assert/strict";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   buildReleaseNotes,
   countContributors,
   formatFooter,
+  footerFromWhatsNew,
   formatHeader,
+  highlightsFromWhatsNew,
   main,
+  previousTag,
   readChanges,
   readHighlights,
 } from "./release-notes.mts";
+import { parseWhatsNewFile } from "../shared/whats-new.mts";
+import { parseReleaseNotes } from "../web/src/lib/releaseNotes.ts";
 
 const pr = (n: number) => `https://github.com/nitoba/kinbot/pull/${n}`;
 const GENERATED = `## What's Changed
@@ -184,6 +191,135 @@ test("the command asks gh for the notes and the authors, then writes the body", 
     // bob is a Bot by GitHub's answer; dependabot and renovate[bot] by name.
     assert.match(body, /^\*\*v0\.1\.7\*\* · 6 changes from 2 contributors\n/);
     assert.match(body, /### Plus 5 more changes\./);
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
+const WHATS_NEW = parseWhatsNewFile({
+  important: true,
+  items: [
+    {
+      icon: "languages",
+      title: { en: "Kinbot in Portuguese.", "pt-BR": "Kinbot em português" },
+      text: { en: "Pick the language in Settings." },
+    },
+    {
+      icon: "folder-lock",
+      title: { en: "Each bot in its own folder" },
+      text: { en: "With isolation on, a bot only writes to its own folder." },
+    },
+  ],
+  moreFixes: 12,
+})!;
+
+test("the release body is written from the version's What's new file, and the app reads it back as the same highlights", () => {
+  const highlights = highlightsFromWhatsNew(WHATS_NEW);
+  assert.deepEqual(
+    highlights.map((h) => h.text),
+    [
+      "**Kinbot in Portuguese.** Pick the language in Settings.",
+      "**Each bot in its own folder.** With isolation on, a bot only writes to its own folder.",
+    ],
+  );
+  assert.equal(footerFromWhatsNew(WHATS_NEW), "### Plus 12 more fixes and improvements.");
+  const body = buildReleaseNotes({
+    version: "0.2.2",
+    generated: GENERATED,
+    highlights,
+    footer: footerFromWhatsNew(WHATS_NEW),
+  });
+  const notes = parseReleaseNotes(body);
+  assert.deepEqual(
+    notes.highlights.map((h) => [h.label, h.text]),
+    [
+      ["Kinbot in Portuguese.", "Pick the language in Settings."],
+      ["Each bot in its own folder.", "With isolation on, a bot only writes to its own folder."],
+    ],
+  );
+  assert.equal(notes.footer, "Plus 12 more fixes and improvements.");
+});
+
+test("a version of only fixes writes its fixes as plain bullets; markdown in a file can't break the bold label", () => {
+  const fixes = parseWhatsNewFile({
+    important: false,
+    items: [],
+    fixes: [{ en: "A long link no longer **overflows**." }],
+  })!;
+  assert.deepEqual(
+    highlightsFromWhatsNew(fixes).map((h) => h.text),
+    ["A long link no longer &#42;&#42;overflows&#42;&#42;."],
+  );
+  assert.equal(footerFromWhatsNew(fixes), null);
+});
+
+test("a file's words reach GitHub and the app as written: names keep their underscores and an @name notifies nobody", () => {
+  const file = parseWhatsNewFile({
+    important: true,
+    items: [
+      { title: { en: "Set KINBOT_WHATS_NEW_DIR" }, text: { en: "Thanks @nitoba, see [docs](x) for `code` & _more_." } },
+    ],
+  })!;
+  const highlights = highlightsFromWhatsNew(file);
+  assert.equal(
+    highlights[0].text,
+    "**Set KINBOT_WHATS_NEW_DIR.** Thanks @<!-- -->nitoba, see &#91;docs&#93;(x) for &#96;code&#96; &#38; &#95;more&#95;.",
+  );
+  const read = parseReleaseNotes(buildReleaseNotes({ version: "0.2.2", generated: GENERATED, highlights }));
+  assert.equal(read.highlights[0].label, "Set KINBOT_WHATS_NEW_DIR.");
+  assert.match(read.highlights[0].text, /^Thanks @nitoba, see \[docs\]\(x\) for code & more\.$/);
+});
+
+test("the tag a release compares with is the newest one before it, not the newest there is", () => {
+  const tags = ["v0.1.9", "v0.1.30", "v0.1.31", "v0.2.0", "v0.2.1", "v0.3.0-preview.1", "nightly", ""];
+  assert.equal(previousTag(tags, "v0.2.1"), "v0.2.0");
+  assert.equal(previousTag(tags, "v0.1.31"), "v0.1.30", "a fix to an old version");
+  assert.equal(previousTag(tags, "v0.3.0"), "v0.2.1", "previews are left out");
+  assert.equal(previousTag(["v0.2.0"], "v0.2.0"), null);
+  // As release.yml asks for it.
+  const script = fileURLToPath(new URL("./release-notes.mts", import.meta.url));
+  const asked = execFileSync(process.execPath, [script, "--previous-of", "v0.1.31"], { input: tags.join("\n") });
+  assert.equal(String(asked), "v0.1.30");
+});
+
+test("--whats-new takes the highlights from the file and refuses --highlights beside it or a file with nothing in it", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "release-notes-"));
+  try {
+    await writeFile(
+      path.join(dir, "0.2.2.json"),
+      JSON.stringify({
+        important: true,
+        items: [{ title: { en: "Web Push" }, text: { en: "A notification when a Bot needs you." } }],
+        moreFixes: 2,
+      }),
+    );
+    await writeFile(path.join(dir, "empty.json"), "{}");
+    const run = (args: string[]) =>
+      args[1] === "graphql" ? JSON.stringify({ data: { repository: {} } }) : GENERATED + "\n";
+    const out = path.join(dir, "notes.md");
+    main(["v0.2.1", "v0.2.2", "--whats-new", path.join(dir, "0.2.2.json"), "--out", out], run);
+    const body = await readFile(out, "utf8");
+    assert.match(body, /\n- \*\*Web Push\.\*\* A notification when a Bot needs you\.\n/);
+    assert.match(body, /### Plus 2 more fixes and improvements\./);
+    const exit = process.exit;
+    const errors: unknown[] = [];
+    const error = console.error;
+    console.error = (...args: unknown[]) => void errors.push(args.join(" "));
+    process.exit = ((code?: number) => {
+      throw new Error(`exit ${code}`);
+    }) as typeof process.exit;
+    try {
+      assert.throws(() => main(["a", "b", "--whats-new", path.join(dir, "empty.json")], run), /exit 2/);
+      assert.throws(
+        () =>
+          main(["a", "b", "--whats-new", path.join(dir, "0.2.2.json"), "--highlights", path.join(dir, "x.md")], run),
+        /exit 2/,
+      );
+    } finally {
+      process.exit = exit;
+      console.error = error;
+    }
+    assert.equal(errors.length, 4); // each refusal says why, then shows the usage
   } finally {
     await rm(dir, { recursive: true, force: true });
   }

@@ -24,7 +24,7 @@ import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebSocketServer, WebSocket } from "ws";
-import { renderAgentsMd, mergeManaged, type TemplateSettings } from "./bot-template.mts";
+import { renderAgentsMd, mergeManaged, type BotIsolation, type TemplateSettings } from "./bot-template.mts";
 import {
   listMemoryNotes,
   readMemoryNote,
@@ -122,6 +122,8 @@ import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
+import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
   executorConfiguration,
@@ -340,6 +342,7 @@ import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-
 import {
   configHome,
   findBwrap,
+  canonicalPath,
   guardCommand,
   hardeningRecordFile,
   isolationPlan,
@@ -713,6 +716,7 @@ const isolationPaths: IsolationPaths = {
   runtime: guardRuntime,
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
+  t3ToolsInfo: path.join(keysDir, "t3-tools.json"),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
@@ -2257,6 +2261,22 @@ async function writeAdoptedMcpConfig(
 // Adopted Bots being turned back into plain projects: nothing may write their files meanwhile.
 const releasing = new Set<string>();
 const adoptedLock = (slug: string) => `adopted:${slug}`;
+/** What the isolation switch does to a bot's T3 tools, for its instructions. */
+async function botIsolation(bot: Bot): Promise<BotIsolation> {
+  if (!isolationEnabled(dataRoot)) return "off";
+  if (await uncoveredInstance(bot)) return "uncovered";
+  return bot.adopted ? "project" : "own";
+}
+/** What a bot's chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163). */
+async function uncoveredInstance(bot: object): Promise<string | null> {
+  const covered = isolatedInstances(dataRoot);
+  if (!covered) return null;
+  type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
+  const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
+  const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
+  const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
+  return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
+}
 async function writeAgentsMd(bot: Bot, settings: TemplateSettings, snapshot?: MemorySnapshot) {
   // One writer per AGENTS.md: the memory watcher, a settings save and the Instructions tab all
   // read-merge-write this file, and an unlocked stale merge would silently restore old custom text.
@@ -2292,7 +2312,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     executor,
     memory,
     instructions,
-    isolated: isolationEnabled(dataRoot),
+    isolation: await botIsolation(bot),
   }); // isolated
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
@@ -3073,6 +3093,28 @@ const executorProxy = createExecutorProxy({
     return executorElicitation(bot ? bot.executorApproval : "ask");
   },
 });
+// T3's own tools for the bots in the sandbox: only their own conversations (`t3-tools-rules.mts`). The relay outside the sandbox finds
+// this gateway, and the key only it has, in the keys' folder.
+const t3ToolsSecret = randomBytes(32).toString("hex");
+const t3Tools = createT3ToolsProxy({
+  secret: t3ToolsSecret,
+  ownership: createT3Ownership({
+    bots: async () => (await listBots()) as ToolsBot[],
+    shell: () => t3Adapter.getShellSnapshot(),
+    routines: () => usageRoutines(),
+    instances: () => isolatedInstances(dataRoot) ?? [],
+    resolve: canonicalPath,
+  }),
+});
+async function tellT3ToolsRelay() {
+  checkKeys();
+  const url = `http://127.0.0.1:${cfg.port}/mcp/t3`;
+  await replaceFile(isolationPaths.t3ToolsInfo!, JSON.stringify({ url, secret: t3ToolsSecret }) + "\n", 0o600);
+}
+await tellT3ToolsRelay().catch((error) =>
+  console.warn("[t3-tools] Isolated bots won't have T3's tools:", error instanceof Error ? error.message : error),
+);
+const t3ToolsPath = (p: string) => p === "/mcp/t3" || p.startsWith("/mcp/t3/");
 // (#112) Memory search and read for the bots, on Kinbot's own ai-memory. The Markdown files stay the source of truth.
 const memoryWire = createMemoryWire({
   home: dataRoot,
@@ -3960,16 +4002,7 @@ const accessViewRoutes = createAccessViewRoutes({
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   isRemote: async (bot) =>
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
-  // What its chat runs on (T3's word, then the bot's own file), when it isn't a Claude the wrapper is around (#163).
-  uncovered: async (bot) => {
-    const covered = isolatedInstances(dataRoot);
-    if (!covered) return null;
-    type Runs = { id?: string; modelSelection?: { instanceId?: unknown } | null };
-    const { mainThreadId, model } = bot as { mainThreadId?: string | null; model?: Runs["modelSelection"] };
-    const threads = (await withTimeout(shellThreads(false), 4_000, "T3 timed out").catch(() => [])) as Runs[];
-    const runs = threads.find((thread) => thread.id === mainThreadId)?.modelSelection ?? model;
-    return typeof runs?.instanceId === "string" && !covered.includes(runs.instanceId) ? runs.instanceId : null;
-  },
+  uncovered: uncoveredInstance,
   vault: async () => {
     const items = await vaultStore.list();
     return {
@@ -4386,7 +4419,9 @@ const server = http.createServer(async (req, res) => {
   try {
     if (
       secondaryProfile &&
-      !isLocalProfileRequest(req, profileId, cfg.port, { allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" })
+      !isLocalProfileRequest(req, profileId, cfg.port, {
+        allowLoopbackHost: p === "/mcp/bot" || p === "/mcp/executor" || t3ToolsPath(p),
+      })
     )
       return send(res, 403, { error: "This profile is only available on this device" });
     if (secondaryProfile && /^\/api\/access\/(tailscale|tunnel)$/.test(p))
@@ -4422,6 +4457,7 @@ const server = http.createServer(async (req, res) => {
           retired: explainRetired,
         });
       if (p === "/mcp/executor" && !req.headers["cf-ray"]) return await executorProxy.handle(req, res);
+      if (t3ToolsPath(p) && !req.headers["cf-ray"]) return await t3Tools.handle(req, res, p);
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
@@ -4448,6 +4484,7 @@ const server = http.createServer(async (req, res) => {
         readBody,
         retired: explainRetired,
       });
+    if (t3ToolsPath(p)) return await t3Tools.handle(req, res, p); // T3's tools for the bots in the sandbox, local callers with a session's bearer only
     if (p === "/mcp/executor") return await executorProxy.handle(req, res); // (#101) Executor's tools for the bots, local callers with their own bearer only
 
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {

@@ -7,7 +7,15 @@ import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 /** T3's tools the guard decides on; the rest of the escape tools are denied outright by the hardening. */
-export const GUARDED_T3_TOOLS = ["schedule_task", "t3_queue", "t3_pending_request"] as const;
+export const GUARDED_T3_TOOLS = [
+  "schedule_task",
+  "t3_queue",
+  "t3_pending_request",
+  "delegate_task",
+  "t3_thread_send",
+] as const;
+/** The ones that run only in a session whose T3 tools go through the gateway, which checks them itself (`t3-tools-rules.mts`). */
+const RELAYED_T3_TOOLS = ["delegate_task", "t3_thread_send"];
 
 type Input = Record<string, unknown>;
 
@@ -16,10 +24,19 @@ type Input = Record<string, unknown>;
  * a routine that posts here runs in this sandboxed session, while a routine in another thread or project, a queued
  * message or an answer sent elsewhere would be run by an agent outside the sandbox.
  */
-export function t3ToolVerdict(tool: string, input: Input, ownThreadId: string | undefined): string | null {
+export function t3ToolVerdict(
+  tool: string,
+  input: Input,
+  ownThreadId: string | undefined,
+  relayed = false,
+): string | null {
   // Strict on shape: T3 may read `"false"` or `""` its own way, so only the exact values below pass.
   const name = tool.replace(/^mcp__t3-code__/, "");
   if (input.environmentId !== undefined) return "Other machines are out of reach while Kinbot isolates bots.";
+  if (RELAYED_T3_TOOLS.includes(name))
+    return relayed
+      ? null
+      : "While Kinbot isolates bots, T3's tools can't start a helper or message another conversation from this one. Do the work here, with your own subagents.";
   if (name === "schedule_task") {
     const bind = input.bindToCurrentThread;
     if ((bind !== undefined && bind !== true) || (input.projectId !== undefined && bind !== true))
@@ -41,7 +58,12 @@ async function main() {
   for await (const chunk of process.stdin) text += chunk;
   const event = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown };
   const input = event.tool_input && typeof event.tool_input === "object" ? (event.tool_input as Input) : {};
-  const reason = t3ToolVerdict(String(event.tool_name ?? ""), input, process.env.T3CODE_THREAD_ID || undefined);
+  const reason = t3ToolVerdict(
+    String(event.tool_name ?? ""),
+    input,
+    process.env.T3CODE_THREAD_ID || undefined,
+    process.env.KINBOT_T3_TOOLS === "1", // Set by the wrapper
+  );
   if (reason) {
     process.stderr.write(`${reason}\n`);
     process.exit(2);

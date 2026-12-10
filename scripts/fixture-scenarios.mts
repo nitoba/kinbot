@@ -208,6 +208,7 @@ export function validateScenario(scenario: string) {
       "connectors",
       "bot-map",
       "conversation",
+      "helpers",
       "access",
       "never-silent",
       "providers",
@@ -225,7 +226,7 @@ export function validateScenario(scenario: string) {
     ].includes(scenario)
   )
     throw new Error(
-      "Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, access, never-silent, providers, accounts, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context, memory-review or share-photos.",
+      "Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, helpers, access, never-silent, providers, accounts, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context, memory-review or share-photos.",
     ); // room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health, memory, browser, what-i-did
 }
 

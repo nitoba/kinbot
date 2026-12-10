@@ -18,6 +18,7 @@ import { openDialog, setDetailsOpen, toast, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { createChat } from "../../lib/kinbot/chatActions";
+import { t } from "../../lib/i18n";
 import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
 import { NEW_CHAT_TITLE } from "../../lib/kinbot/chats";
 import { usePresence } from "../../lib/kinbot/presence";
@@ -115,7 +116,7 @@ export function ConversationHeader({
             key={live ? "live" : statusText}
             className="kin-swap kin-conv-status truncate pl-1 text-[12px] text-muted"
           >
-            {live ? <ShimmerText className="kin-chat-live">Working…</ShimmerText> : statusText}
+            {live ? <ShimmerText className="kin-chat-live">{t("chat.line.working")}</ShimmerText> : statusText}
           </span>
         )}
       </nav>
@@ -128,7 +129,7 @@ export function ConversationHeader({
         <Chip show={!!model} tone="quiet" title="Model and reasoning effort for this chat">
           <CpuIcon size={12} aria-hidden="true" /> {model}
         </Chip>
-        <Chip show={subagents > 0} tone="live">
+        <Chip show={subagents > 0} tone="live" title={t("chip.helpersWorkingTitle", { count: shownSubagents })}>
           <GitBranchIcon size={12} aria-hidden="true" />
           <span key={shownSubagents} className="kin-count">
             {subagentLabel(shownSubagents)}

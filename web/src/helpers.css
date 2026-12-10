@@ -1,0 +1,1094 @@
+/* The helpers' team card in the chat (issue #220 part 1; board "37 · Helpers"; the motion is docs/design/motion/helpers.html).
+ * A team of one is a line, two to four a tree of cards, five to nine compact cards, ten or more a summary of faces; when the bot
+ * answers it eases into a one-line receipt. Colour comes from tokens only: the bot's (--bot, derived from the surface's
+ * --bot-fill), amber for what waits on the person (--warn), red for a failure (--danger), neutral for what stopped.
+ * Everything that moves is here and stops under reduced motion; `data-awake="false"` (off screen or a hidden tab) pauses it.
+ * Layers: the rules sit in Tailwind's `components` layer, so a utility on an element still wins over them. */
+
+@property --kin-turn {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+
+@layer components {
+  /* ---- The card ---- */
+  .kin-ht {
+    --tint: var(--bot);
+    --tint-bg: var(--bot-bg);
+    --tint-text: var(--bot-text);
+    --hl: var(--bot);
+    --ht-track: color-mix(in srgb, var(--fg) 10%, transparent);
+    --ht-inset: var(--fill-1);
+    --ht-line: color-mix(in srgb, var(--fg) 22%, transparent);
+    position: relative;
+    container-type: inline-size;
+    width: 100%;
+    max-width: 720px;
+    min-width: 0;
+    margin-block: 6px;
+    overflow: hidden;
+    border: 1px solid var(--border-strong);
+    border-radius: 20px;
+    background: var(--surface-raised);
+    color: var(--fg);
+  }
+  .dark .kin-ht {
+    --hl: color-mix(in srgb, var(--bot) 72%, #fff);
+    --ht-inset: color-mix(in srgb, #000 42%, var(--surface-raised));
+  }
+  .kin-ht[data-tone="warn"] {
+    --tint: var(--warn);
+    --tint-bg: var(--warn-bg);
+    --tint-text: var(--warn-text);
+    --hl: var(--warn);
+    border-color: var(--warn);
+  }
+  .kin-ht[data-tone="danger"] {
+    --tint: var(--danger);
+    --tint-bg: var(--danger-bg);
+    --tint-text: var(--danger-text);
+  }
+  .kin-ht[data-tone="quiet"] {
+    --tint: var(--fg-muted);
+    --tint-bg: color-mix(in srgb, var(--fg) 6%, transparent);
+  }
+  .kin-ht[data-offline] {
+    opacity: 0.55;
+  }
+  /* `:where` keeps this reset weaker than the lists' own padding (the tree, the faces, the list). */
+  :where(.kin-ht) ul {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  /* The team's own border takes a slow lap of light while it works (9 s); not once it is a receipt or read only. */
+  .kin-ht[data-phase="live"]:not([data-readonly])::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    border-radius: inherit;
+    padding: 1.5px;
+    background: conic-gradient(
+      from var(--kin-turn),
+      transparent 0 48%,
+      color-mix(in srgb, var(--hl) 25%, transparent) 66%,
+      color-mix(in srgb, var(--hl) 50%, transparent) 76%,
+      color-mix(in srgb, var(--hl) 25%, transparent) 86%,
+      transparent
+    );
+    -webkit-mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask:
+      linear-gradient(#000 0 0) content-box,
+      linear-gradient(#000 0 0);
+    mask-composite: exclude;
+    opacity: 0.55;
+    pointer-events: none;
+    animation: kin-ht-turn 9s linear infinite;
+  }
+  @keyframes kin-ht-turn {
+    to {
+      --kin-turn: 360deg;
+    }
+  }
+
+  /* ---- The header ---- */
+  .kin-ht-head {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+    padding: 15px 16px 13px 18px;
+    background: radial-gradient(70% 170% at 4% 0, var(--tint-bg), transparent);
+  }
+  .kin-ht-lead {
+    position: relative;
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .kin-ht-head-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-ht-title {
+    font-size: 15.5px;
+    line-height: 20px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .kin-ht-sub {
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .kin-ht-aside {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .kin-ht-ask {
+    display: inline-flex;
+    gap: 8px;
+  }
+  .kin-ht-btn {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid var(--border-strong);
+    border-radius: 10px;
+    background: transparent;
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .kin-ht-btn:hover:not(:disabled) {
+    background: var(--bg-hover);
+  }
+  .kin-ht-btn:disabled {
+    opacity: 0.5;
+  }
+  .kin-ht-btn[data-danger] {
+    border-color: color-mix(in srgb, var(--danger) 55%, transparent);
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-ht-note {
+    margin: 0;
+    padding: 0 18px 12px;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .kin-ht-note[data-kind="partial"] {
+    color: var(--danger-text);
+  }
+
+  /* ---- The segments: one per helper, state only (a moving chunk is "working", never a share of the work) ---- */
+  .kin-ht-bar {
+    display: flex;
+    gap: 4px;
+    padding: 0 18px 14px;
+  }
+  .kin-ht-bar i {
+    position: relative;
+    height: 5px;
+    flex: 1;
+    overflow: hidden;
+    border-radius: 3px;
+    background: var(--ht-track);
+  }
+  .kin-ht-bar i::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--bot);
+  }
+  .kin-ht-bar i[data-fill="none"]::after,
+  .kin-ht-bar i[data-fill="waiting"]::after {
+    display: none;
+  }
+  .kin-ht-bar i[data-fill="waiting"] {
+    background: color-mix(in srgb, var(--bot) 30%, transparent);
+  }
+  .kin-ht-bar i[data-tone="live"][data-fill="moving"] {
+    background: color-mix(in srgb, var(--bot) 25%, transparent);
+  }
+  .kin-ht-bar i[data-fill="moving"]::after {
+    width: 45%;
+    animation: kin-ht-slide 1.9s ease-in-out infinite;
+  }
+  .kin-ht-bar i[data-tone="warn"]::after {
+    background: var(--warn);
+  }
+  .kin-ht-bar i[data-tone="warn"][data-fill="moving"] {
+    background: color-mix(in srgb, var(--warn) 25%, transparent);
+  }
+  .kin-ht-bar i[data-tone="danger"]::after {
+    background: var(--danger);
+  }
+  .kin-ht-bar i[data-tone="quiet"]::after {
+    background: color-mix(in srgb, var(--fg) 38%, transparent);
+  }
+  @keyframes kin-ht-slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(230%);
+    }
+  }
+
+  /* ---- The tree: the line the cards hang from ---- */
+  .kin-ht-treewrap {
+    position: relative;
+  }
+  .kin-ht-tree {
+    position: relative;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 40px;
+    padding: 2px 18px 20px;
+  }
+  .kin-ht-trunk {
+    position: absolute;
+    top: -4px;
+    bottom: 6px;
+    left: 50%;
+    width: 2px;
+    margin-left: -1px;
+    border-radius: 1px;
+    background: linear-gradient(var(--bot), color-mix(in srgb, var(--bot) 33%, transparent));
+    transform-origin: top;
+    animation: kin-ht-draw 0.7s var(--ease-kin) both;
+  }
+  .kin-ht-trunk::after {
+    content: "";
+    position: absolute;
+    bottom: -4px;
+    left: -4px;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--bot);
+  }
+  @keyframes kin-ht-draw {
+    from {
+      transform: scaleY(0);
+    }
+  }
+
+  /* ---- A helper's card ---- */
+  .kin-hc {
+    --hl: var(--bot);
+    position: relative;
+    min-width: 0;
+    min-height: 138px;
+    padding: 13px 14px;
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    background: var(--fill-1);
+    transition:
+      border-color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out;
+  }
+  .dark .kin-hc {
+    --hl: color-mix(in srgb, var(--bot) 72%, #fff);
+  }
+  .kin-hc::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: radial-gradient(80% 110% at 8% 0, var(--bot-bg), transparent);
+    opacity: 0;
+    transition: opacity 0.3s;
+    pointer-events: none;
+  }
+  .kin-hc[data-kind="starting"]::before,
+  .kin-hc[data-kind="working"]::before,
+  .kin-hc[data-kind="retrying"]::before,
+  .kin-hc[data-kind="waits-bot"]::before,
+  .kin-hc[data-kind="waiting"]::before,
+  .kin-hc[data-kind="silent"]::before,
+  .kin-hc[data-kind="done"]::before {
+    opacity: 1;
+  }
+  .kin-hc[data-kind="starting"],
+  .kin-hc[data-kind="working"],
+  .kin-hc[data-kind="retrying"],
+  .kin-hc[data-kind="waits-bot"],
+  .kin-hc[data-kind="waiting"],
+  .kin-hc[data-kind="silent"] {
+    border-color: color-mix(in srgb, var(--bot) 28%, transparent);
+  }
+  .kin-hc[data-kind="done"] {
+    border-color: color-mix(in srgb, var(--bot) 38%, transparent);
+  }
+  .kin-hc[data-tone="warn"] {
+    --hl: var(--warn);
+    border-color: var(--warn);
+    animation: kin-hc-breathe 2.2s ease-in-out infinite alternate;
+  }
+  .kin-hc[data-tone="warn"]::before {
+    opacity: 1;
+    background: radial-gradient(80% 110% at 8% 0, var(--warn-bg), transparent);
+  }
+  .kin-hc[data-tone="danger"] {
+    border-color: color-mix(in srgb, var(--danger) 70%, transparent);
+  }
+  .kin-hc[data-tone="danger"]::before {
+    opacity: 1;
+    background: radial-gradient(80% 110% at 8% 0, var(--danger-bg), transparent);
+  }
+  .kin-hc[data-kind="stopped"],
+  .kin-hc[data-kind="interrupted"] {
+    border-color: var(--border);
+  }
+  @keyframes kin-hc-breathe {
+    from {
+      box-shadow: 0 0 0 0 transparent;
+    }
+    to {
+      box-shadow: 0 0 18px color-mix(in srgb, var(--warn) 14%, transparent);
+    }
+  }
+  .kin-hc[data-openable]:hover {
+    border-color: var(--bot);
+  }
+  .kin-hc[data-tone="warn"][data-openable]:hover {
+    border-color: var(--warn);
+  }
+  /* The keyboard's ring is the focus colour (blue), from the link inside; the card is the box it surrounds. */
+  .kin-hc:has(.kin-hc-open:focus-visible) {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+  .kin-hc-open {
+    color: inherit;
+    text-decoration: none;
+    outline: none;
+  }
+  .kin-hc-open::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    border-radius: inherit;
+  }
+  .kin-hc-quiet {
+    opacity: 0.9;
+  }
+
+  .kin-hc-top {
+    position: relative;
+    display: flex;
+    align-items: center;
+    gap: 11px;
+  }
+  .kin-hc-face {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .kin-hc-who {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-hc-title {
+    display: block;
+    overflow: hidden;
+    font-size: 14px;
+    line-height: 19px;
+    font-weight: 600;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hc-name,
+  .kin-hc-open {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kin-hc-sub,
+  .kin-hc-lead {
+    overflow: hidden;
+    font-size: 12px;
+    line-height: 16px;
+    color: var(--text-subtle);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hc-time {
+    align-self: flex-start;
+    font-family: var(--font-mono);
+    font-size: 12px;
+    color: var(--text-subtle);
+    font-variant-numeric: tabular-nums;
+  }
+  .kin-hc-chevron {
+    flex-shrink: 0;
+    color: var(--text-subtle);
+  }
+
+  /* The branch from the trunk to the card, with its two dots */
+  .kin-hc-branch {
+    position: absolute;
+    top: 31px;
+    width: 20px;
+    height: 2px;
+    background: var(--bot);
+    pointer-events: none;
+  }
+  .kin-hc-branch::before,
+  .kin-hc-branch::after {
+    content: "";
+    position: absolute;
+    top: -4px;
+    width: 10px;
+    height: 10px;
+    border: 2px solid var(--surface-raised);
+    border-radius: 50%;
+    background: inherit;
+  }
+  .kin-hc-branch::after {
+    top: -3px;
+    width: 8px;
+    height: 8px;
+    border: 0;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(odd) .kin-hc-branch {
+    left: 100%;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(odd) .kin-hc-branch::before {
+    right: -5px;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(odd) .kin-hc-branch::after {
+    left: -4px;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(even) .kin-hc-branch {
+    right: 100%;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(even) .kin-hc-branch::before {
+    left: -5px;
+  }
+  .kin-ht-tree > .kin-hc:nth-of-type(even) .kin-hc-branch::after {
+    right: -4px;
+  }
+  .kin-hc[data-kind="queued"] .kin-hc-branch,
+  .kin-hc[data-kind="stopped"] .kin-hc-branch,
+  .kin-hc[data-kind="interrupted"] .kin-hc-branch {
+    background: var(--ht-line);
+  }
+  .kin-hc[data-tone="warn"] .kin-hc-branch {
+    background: var(--warn);
+  }
+  .kin-hc[data-tone="danger"] .kin-hc-branch {
+    background: var(--danger);
+  }
+
+  /* What it is doing, in a word */
+  .kin-hc-status {
+    position: relative;
+    display: flex;
+    height: 26px;
+    align-items: center;
+    gap: 9px;
+    margin-top: 10px;
+  }
+  .kin-hc-ic {
+    display: grid;
+    width: 26px;
+    height: 26px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 9px;
+    background: color-mix(in srgb, var(--bot) 14%, transparent);
+    color: var(--bot-text);
+  }
+  .kin-hc[data-kind="queued"] .kin-hc-ic,
+  .kin-hc[data-kind="stopped"] .kin-hc-ic,
+  .kin-hc[data-kind="interrupted"] .kin-hc-ic {
+    background: var(--ht-track);
+    color: var(--fg-muted);
+  }
+  .kin-hc[data-kind="done"] .kin-hc-ic {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .kin-hc[data-tone="warn"] .kin-hc-ic,
+  .kin-hc[data-kind="retrying"] .kin-hc-ic,
+  .kin-hc[data-kind="silent"] .kin-hc-ic {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kin-hc[data-tone="danger"] .kin-hc-ic {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kin-hc-word {
+    min-width: 0;
+    flex: 1;
+    overflow: hidden;
+    font-size: 13px;
+    font-style: normal;
+    color: var(--fg-muted);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-hc[data-kind="done"] .kin-hc-word {
+    color: var(--success-text);
+  }
+  .kin-hc[data-kind="waits-bot"] .kin-hc-word {
+    color: var(--bot-text);
+  }
+  .kin-hc[data-tone="warn"] .kin-hc-word,
+  .kin-hc[data-kind="silent"] .kin-hc-word {
+    color: var(--warn-text);
+  }
+  .kin-hc[data-tone="danger"] .kin-hc-word {
+    color: var(--danger-text);
+  }
+  .kin-hc-word[data-shimmer] {
+    background: linear-gradient(100deg, var(--fg-muted) 35%, var(--fg) 50%, var(--fg-muted) 65%) 0 / 250% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    animation: kin-hc-sweep 1.8s linear infinite;
+  }
+  @keyframes kin-hc-sweep {
+    from {
+      background-position: 130% 0;
+    }
+    to {
+      background-position: -60% 0;
+    }
+  }
+  .kin-hc-try {
+    font-size: 12px;
+    color: var(--text-subtle);
+    white-space: nowrap;
+  }
+  .kin-hc-see {
+    position: relative;
+    z-index: 2;
+    height: 26px;
+    padding: 0 11px;
+    border: 0;
+    border-radius: 9px;
+    background: var(--warn);
+    color: var(--on-warn);
+    font-size: 12.5px;
+    font-weight: 600;
+  }
+  /* The target is 44 px tall though the button is 26: the card has no room for more. */
+  .kin-hc-see::after {
+    content: "";
+    position: absolute;
+    inset: -9px -6px;
+  }
+  .kin-hc-see:hover {
+    filter: brightness(0.95);
+  }
+
+  /* A lone helper's Stop sits in the status row, above the card's own click, with a 44 px target. */
+  .kin-hc-status .kin-ht-btn {
+    position: relative;
+    z-index: 2;
+    height: 26px;
+    min-height: 26px;
+  }
+  .kin-hc-status .kin-ht-btn::after {
+    content: "";
+    position: absolute;
+    inset: -9px -3px;
+  }
+
+  /* The line it writes, or asks, or answered */
+  .kin-hc-text {
+    position: relative;
+    display: flex;
+    height: 32px;
+    align-items: center;
+    justify-content: flex-start;
+    margin-top: 9px;
+    padding: 0 11px;
+    overflow: hidden;
+    border-radius: 10px;
+    background: var(--ht-inset);
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    white-space: nowrap;
+  }
+  .kin-hc-text[data-empty] {
+    visibility: hidden;
+  }
+  .kin-hc-text > span {
+    min-width: 0;
+    flex: none;
+  }
+  .kin-hc-text[data-live] {
+    justify-content: flex-end;
+    -webkit-mask-image: linear-gradient(90deg, transparent, #000 56px);
+    mask-image: linear-gradient(90deg, transparent, #000 56px);
+  }
+  .kin-hc[data-kind="done"] .kin-hc-text,
+  .kin-hc[data-kind="failed"] .kin-hc-text,
+  .kin-hc[data-tone="warn"] .kin-hc-text {
+    color: var(--fg);
+  }
+  .kin-hc[data-kind="done"] .kin-hc-text > span,
+  .kin-hc[data-kind="failed"] .kin-hc-text > span,
+  .kin-hc[data-tone="warn"] .kin-hc-text > span,
+  .kin-hc[data-kind="stopped"] .kin-hc-text > span,
+  .kin-hc[data-kind="interrupted"] .kin-hc-text > span {
+    flex: 0 1 auto;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .kin-hc-text u {
+    display: inline-block;
+    width: 2px;
+    height: 14px;
+    margin-left: 3px;
+    border-radius: 1px;
+    background: var(--bot);
+    animation: kin-hc-caret 0.9s infinite;
+  }
+  @keyframes kin-hc-caret {
+    50% {
+      opacity: 0.25;
+    }
+  }
+
+  /* Compact (five to nine): face, name and a word, the clock; the text stays in the panel */
+  .kin-hc[data-variant="compact"] {
+    min-height: 0;
+    padding: 10px 12px;
+  }
+  .kin-hc[data-variant="compact"] .kin-hc-top {
+    gap: 9px;
+  }
+  .kin-hc[data-variant="compact"] .kin-hc-title {
+    font-size: 13px;
+    line-height: 17px;
+  }
+  .kin-hc[data-variant="compact"] .kin-hc-branch {
+    top: 28px;
+  }
+  .kin-hc[data-variant="compact"][data-kind="done"] .kin-hc-sub {
+    color: var(--success-text);
+  }
+  .kin-hc[data-variant="compact"][data-tone="warn"] .kin-hc-sub {
+    color: var(--warn-text);
+  }
+  .kin-hc[data-variant="compact"][data-tone="danger"] .kin-hc-sub {
+    color: var(--danger-text);
+  }
+
+  /* A team of one: a single line, no tree */
+  .kin-ht[data-tier="one"] {
+    background: radial-gradient(70% 170% at 4% 0, var(--tint-bg), transparent), var(--surface-raised);
+  }
+  .kin-ht[data-tier="one"] .kin-hc {
+    min-height: 0;
+    padding: 14px 16px 16px;
+    border: 0;
+    background: transparent;
+    animation: none;
+    box-shadow: none;
+  }
+  .kin-ht[data-tier="one"] .kin-hc::before {
+    display: none;
+  }
+  .kin-ht[data-tier="one"] .kin-hc-open::after {
+    border-radius: 20px;
+  }
+  .kin-ht[data-tier="one"] .kin-hc:has(.kin-hc-open:focus-visible) {
+    outline-offset: -2px;
+    border-radius: 20px;
+  }
+  .kin-hc[data-variant="one"] .kin-hc-who {
+    justify-content: center;
+  }
+  .kin-hc[data-variant="one"] .kin-hc-title {
+    font-size: 15px;
+  }
+
+  /* ---- The footer: the answers are put together when everyone is back ---- */
+  .kin-ht-foot {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px 12px 18px;
+    background: var(--ht-inset);
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .kin-ht-fork {
+    flex-shrink: 0;
+    color: var(--bot-text);
+  }
+  .kin-ht-foot-text {
+    min-width: 0;
+    flex: 1;
+  }
+  .kin-ht-slots {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 6px;
+  }
+  .kin-ht-slot {
+    position: relative;
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--ht-line);
+    border-radius: 50%;
+  }
+  .kin-ht-slot[data-filled] {
+    border-color: transparent;
+  }
+  .kin-ht-slot-face {
+    position: absolute;
+    inset: -1.5px;
+    animation: kin-ht-land 0.2s ease-out 0.5s both;
+  }
+  @keyframes kin-ht-land {
+    from {
+      opacity: 0;
+      transform: scale(0.7);
+    }
+  }
+  .kin-ht-count {
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--fg);
+    white-space: nowrap;
+  }
+
+  /* ---- Ten or more: every face ---- */
+  .kin-ht-faces {
+    display: grid;
+    /* Two rows on a wide card (`--cols`), more when it is narrow; a face never gets under 44 px. */
+    grid-template-columns: repeat(
+      auto-fill,
+      minmax(max(44px, calc((100% - (var(--cols) - 1) * 6px) / var(--cols))), 1fr)
+    );
+    gap: 6px;
+    padding: 4px 18px 18px;
+  }
+  .kin-ht-face {
+    display: grid;
+    width: 100%;
+    min-height: 44px;
+    place-items: center;
+    border: 0;
+    border-radius: 12px;
+    background: transparent;
+  }
+  .kin-ht-face:hover {
+    background: var(--bg-hover);
+  }
+  .kin-ht-face:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .kin-ht-list {
+    display: grid;
+    gap: 8px;
+    padding: 0 18px 18px;
+  }
+
+  /* ---- Loading: the shape the card will have ---- */
+  .kin-ht-skel {
+    display: grid;
+    gap: 16px;
+    padding: 15px 18px 18px;
+  }
+  .kin-ht-skel i {
+    display: block;
+    border-radius: 6px;
+    background: var(--ht-track);
+    animation: kin-ht-pulse 1.6s ease-in-out infinite alternate;
+  }
+  .kin-ht-skel-head {
+    display: flex;
+    align-items: center;
+    gap: 13px;
+  }
+  .kin-ht-skel-head i[data-round] {
+    width: 40px;
+    height: 40px;
+    border-radius: 50%;
+  }
+  .kin-ht-skel-head > span {
+    display: grid;
+    flex: 1;
+    gap: 8px;
+  }
+  .kin-ht-skel-head > span i {
+    width: 40%;
+    height: 11px;
+  }
+  .kin-ht-skel-head > span i + i {
+    width: 24%;
+    height: 9px;
+  }
+  .kin-ht-skel-cards {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 14px 40px;
+  }
+  .kin-ht-skel-cards i {
+    height: 138px;
+    border-radius: 16px;
+  }
+  .kin-ht-skel-cards[data-compact] i {
+    height: 56px;
+  }
+  @keyframes kin-ht-pulse {
+    to {
+      opacity: 0.5;
+    }
+  }
+
+  /* ---- The receipt ---- */
+  .kin-ht[data-view="receipt"] {
+    border-color: var(--border-strong);
+  }
+  .kin-ht-receipt-row {
+    display: flex;
+    width: 100%;
+    min-height: 44px;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 18px;
+    border: 0;
+    background: transparent;
+    color: inherit;
+    text-align: left;
+  }
+  .kin-ht-receipt-row:hover {
+    background: var(--bg-hover);
+  }
+  .kin-ht-receipt-row:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: -2px;
+  }
+  .kin-ht-receipt-face {
+    position: relative;
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .kin-ht-receipt-face .kin-hface-chip {
+    width: 17px;
+  }
+  .kin-ht-receipt-text {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+  }
+  .kin-ht-receipt-text b {
+    font-size: 15px;
+    line-height: 20px;
+    font-weight: 600;
+  }
+  .kin-ht-receipt-text small {
+    font-size: 12.5px;
+    line-height: 17px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .kin-ht-receipt-faces {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kin-ht-ring {
+    width: 22px;
+    height: 22px;
+    border: 1.5px solid var(--ht-line);
+    border-radius: 50%;
+  }
+  .kin-ht-receipt-see {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .kin-ht-receipt-see svg {
+    transition: transform var(--motion-fast) ease-out;
+  }
+  .kin-ht-receipt-see svg[data-open] {
+    transform: rotate(180deg);
+  }
+
+  /* ---- The face and its badge ---- */
+  .kin-hface {
+    position: relative;
+    display: inline-block;
+    flex-shrink: 0;
+  }
+  .kin-hface[data-resting] {
+    filter: grayscale(1);
+    opacity: 0.85;
+  }
+  .kin-hface-chip {
+    position: absolute;
+    right: -4px;
+    bottom: -4px;
+    display: grid;
+    width: 44%;
+    min-width: 13px;
+    aspect-ratio: 1;
+    place-items: center;
+    border: 2px solid var(--surface-raised);
+    border-radius: 50%;
+    background: var(--ht-inset);
+    color: var(--fg-muted);
+  }
+  .kin-hface-chip[data-chip="done"] {
+    background: var(--success);
+    color: var(--on-bot);
+    animation: kin-ht-pop 0.42s var(--ease-kin);
+  }
+  .kin-hface-chip[data-chip="waits"] {
+    color: var(--bot-text);
+  }
+  .kin-hface-chip[data-chip="failed"] {
+    background: var(--danger);
+    color: var(--on-bot);
+  }
+  @keyframes kin-ht-pop {
+    0% {
+      transform: scale(0.6);
+    }
+    40% {
+      transform: scale(1.18);
+    }
+  }
+
+  /* ---- Everyone is back: the cards glow once ---- */
+  .kin-ht[data-phase="joining"] .kin-hc[data-kind="done"] {
+    animation: kin-hc-joined 1.5s var(--ease-kin) 1;
+  }
+  @keyframes kin-hc-joined {
+    40% {
+      box-shadow:
+        0 0 0 1px var(--bot-ring),
+        0 0 16px var(--bot-ring);
+    }
+  }
+
+  /* ---- The light along the line and border: strokes stacked into a soft glow. No dot. ---- */
+  .kin-hl {
+    position: absolute;
+    top: 0;
+    left: 0;
+    z-index: 3;
+    width: 100%;
+    height: 100%;
+    overflow: visible;
+    pointer-events: none;
+  }
+  .kin-hl path {
+    fill: none;
+    stroke: var(--hl);
+    stroke-linecap: round;
+    stroke-linejoin: round;
+    opacity: 0;
+  }
+
+  /* ---- Off screen or in a hidden tab: everything waits ---- */
+  .kin-ht[data-awake="false"],
+  .kin-ht[data-awake="false"] *,
+  .kin-ht[data-awake="false"]::before {
+    animation-play-state: paused !important;
+  }
+
+  /* ---- A narrow card (a phone, or a panel open beside the chat): one column, the line on the left, icon-only Stop ---- */
+  @container (max-width: 520px) {
+    .kin-ht-tree {
+      grid-template-columns: 1fr;
+      gap: 10px;
+      padding-left: 40px;
+    }
+    .kin-ht-trunk {
+      left: 20px;
+    }
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch {
+      right: 100%;
+      left: auto;
+    }
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch::before {
+      right: auto;
+      left: -5px;
+    }
+    .kin-ht-tree > .kin-hc:nth-of-type(n) .kin-hc-branch::after {
+      right: -4px;
+      left: auto;
+    }
+    .kin-ht-head {
+      padding-right: 12px;
+    }
+    .kin-ht-aside .kin-ht-btn:not([data-danger]):not([aria-expanded]) .kin-ht-btn-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+    }
+    .kin-ht-aside .kin-ht-btn:not([data-danger]):not([aria-expanded]) {
+      min-width: 44px;
+      justify-content: center;
+      padding: 0;
+    }
+    /* A narrow receipt keeps up to four faces and says "See" with its chevron alone. */
+    .kin-ht-receipt-faces[data-many] {
+      display: none;
+    }
+    .kin-ht-receipt-see-label {
+      display: none;
+    }
+    .kin-ht-slots {
+      display: none;
+    }
+    .kin-ht-skel-cards {
+      grid-template-columns: 1fr;
+      gap: 10px;
+    }
+  }
+  @media (pointer: coarse), (max-width: 760px) {
+    .kin-ht-btn,
+    .kin-ht-face {
+      min-height: 44px;
+    }
+  }
+
+  /* ---- Reduced motion: nothing moves. States still read: a segment is tinted, the face is drawn in its pose. ---- */
+  @media (prefers-reduced-motion: reduce) {
+    .kin-ht::before,
+    .kin-ht-bar i::after,
+    .kin-ht-trunk,
+    .kin-hc,
+    .kin-hc-word[data-shimmer],
+    .kin-hc-text u,
+    .kin-ht-slot-face,
+    .kin-ht-skel i,
+    .kin-hface-chip,
+    .kin-ht[data-phase="joining"] .kin-hc[data-kind="done"] {
+      animation: none;
+    }
+    .kin-ht[data-phase="live"]:not([data-readonly])::before {
+      display: none;
+    }
+    .kin-ht-bar i[data-fill="moving"]::after {
+      display: none;
+    }
+    .kin-hc-word[data-shimmer] {
+      background: none;
+      color: var(--fg-muted);
+    }
+    .kin-ht-slot-face {
+      opacity: 1;
+    }
+  }
+}

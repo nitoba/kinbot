@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
 import {
   ClockIcon,
@@ -14,8 +14,6 @@ import {
   XIcon,
 } from "../icons";
 import { Avatar } from "./Avatar";
-import { SubagentRow } from "./ThreadFamily";
-import { sameTaskBot } from "../lib/threadFamily";
 import { Spinner } from "./ui";
 import { assetUrl, selectThread, useApp } from "../store";
 import { timeAgo } from "../lib/projects";
@@ -220,30 +218,7 @@ export { ApprovalCard } from "./kinbot/ApprovalCard";
 export { QuestionCard } from "./kinbot/QuestionCard";
 export { SecretCard } from "./kinbot/SecretCard";
 
-// ---------- subagent ----------
-// i18n-todo:start (subagent, file, image, error and page cards, not yet translated)
-export const SubagentCard = memo(
-  function SubagentCard({
-    entry,
-    bot,
-    threadId,
-  }: {
-    entry: Extract<Entry, { kind: "subagent" }>;
-    bot: Bot;
-    threadId: string;
-  }) {
-    return (
-      <div className="subagent-card fade-up w-full max-w-[560px]">
-        <SubagentRow bot={bot} parentThreadId={threadId} item={entry.item} />
-      </div>
-    );
-  },
-  (previous, next) =>
-    previous.entry.item === next.entry.item &&
-    previous.threadId === next.threadId &&
-    sameTaskBot(previous.bot, next.bot),
-);
-
+// i18n-todo:start (file, image, error and page cards, not yet translated)
 // ---------- file ----------
 export function FileCard({
   entry,

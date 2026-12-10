@@ -192,7 +192,7 @@ export const EN_SETTINGS_ROWS = {
     "A live board of your projects, to-dos, machines and what runs where, kept up to date by you and your Bots.",
   "settings.row.beta.settleBotThreads": "Settle Bot threads in T3 Code",
   "settings.row.beta.settleBotThreads.help":
-    "Keeps T3 Code's sidebar for your own threads. Bot threads, their subagents and their routines are settled once they go quiet; a new message wakes one as usual.",
+    "Keeps T3 Code's sidebar for your own threads. Bot threads, their helpers and their routines are settled once they go quiet; a new message wakes one as usual.",
   "settings.row.beta.profiles": "User profiles",
   "settings.row.beta.profiles.help":
     "Separate profiles on this computer, each with its own Bots, rooms, settings and Vault. Profiles open only on this device.",

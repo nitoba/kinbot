@@ -3,6 +3,7 @@
 // "Running a command…" while it runs, "Wants to run a command" while it waits for you), a target for the chip, how it
 // ended, and the pieces the opened row shows. It reads what T3 sends and invents nothing: a field that is not there
 // leaves its piece out.
+import { t } from "../i18n.ts";
 import { shortToolName } from "../botMessages.ts";
 import type { TurnItem } from "../types.ts";
 
@@ -485,10 +486,10 @@ export function describeCall(item: TurnItem): CallDescription | null {
         ...none,
         kind: "agent",
         words: {
-          done: text(item.title) || "Started a subagent",
-          live: text(item.title) || "Started a subagent",
-          wants: "Wants to start a subagent",
-          stopped: "Stopped a subagent",
+          done: text(item.title) || t("log.helperStarted"),
+          live: text(item.title) || t("log.helperStarted"),
+          wants: t("log.helperWants"),
+          stopped: t("log.helperStopped"),
         },
         target: null,
       };

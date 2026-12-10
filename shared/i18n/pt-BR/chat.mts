@@ -1,0 +1,37 @@
+// Brazilian Portuguese for a chat's status words.
+import type { EN_CHAT } from "../en/chat.mts";
+
+export const PT_CHAT: Record<keyof typeof EN_CHAT, string> = {
+  "chat.line.workingHere": "Trabalhando nesta conversa",
+  "chat.line.workingOn": "Trabalhando em {title}",
+  "chat.line.workingIn": "{count, plural, one {Trabalhando em # conversa} other {Trabalhando em # conversas}}",
+  "chat.line.working": "Trabalhando…",
+  "chat.line.busyElsewhere": "Ocupado em outra conversa",
+  "chat.line.waitingHere": "Esperando por você aqui",
+  "chat.line.waitingElsewhere": "Esperando por você em outra conversa",
+  "chat.line.waitsAnswer": "Espera a sua resposta",
+  "chat.line.stuck": "Pode ter travado",
+  "chat.line.stuckHere": "Pode ter travado aqui",
+  "chat.line.stuckElsewhere": "Travado em outra conversa",
+  "chat.line.failed": "Algo deu errado",
+  "chat.line.ready": "Pronto quando você quiser",
+  "chat.line.readyChats": "{count, plural, one {Pronto · # conversa} other {Pronto · # conversas}}",
+  "chat.line.none": "Nenhuma conversa ainda",
+  "chat.line.asleep": "Dormindo",
+  "chat.working": "{bot} está trabalhando",
+  "chat.worked.now": "trabalhando",
+  "chat.worked.live": "trabalhando há {time}",
+  "chat.worked.done": "trabalhou por {time}",
+  "chat.worked.waiting": "esperando por você",
+  "chat.composer.needsApproval": "{bot} espera a sua aprovação acima",
+  "chat.composer.needsAnswer": "{bot} espera a sua resposta acima",
+  "chat.composer.browsing": "{bot} está usando o navegador",
+  "chat.composer.inLine": "{count, plural, one {# mensagem na fila} other {# mensagens na fila}}",
+  "chat.composer.offline":
+    "{count, plural, one {Sem conexão · # mensagem na fila} other {Sem conexão · # mensagens na fila}}",
+  "chat.stop": "Parar",
+  "chat.hint.loading": "Carregando a conversa…",
+  "chat.hint.failed": "Responda quando a conversa carregar",
+  "chat.hint.message": "Mensagem para {bot}…",
+  "chat.hint.reply": "Responder a {bot}…",
+};

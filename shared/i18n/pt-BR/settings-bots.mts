@@ -102,6 +102,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "sessions.confirm.lose.turn": "A resposta que está sendo escrita para onde está.",
   "sessions.confirm.lose.asking": "A pergunta ou aprovação que espera por você é descartada.",
   "sessions.confirm.lose.background": "Comandos e ajudantes que estão dentro da conversa são encerrados.",
+  "sessions.confirm.lose.queue": "As mensagens na fila, se houver, ficam paradas até você mandar outra.",
   "sessions.confirm.keep":
     "A conversa e os arquivos já alterados continuam. O bot não volta a trabalhar sozinho: mande uma mensagem para ele continuar.",
   "sessions.confirm.free": "{count, plural, one {Só a que está livre} other {Só as # que estão livres}}",

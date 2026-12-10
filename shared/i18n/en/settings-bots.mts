@@ -97,6 +97,7 @@ export const EN_SETTINGS_BOTS = {
   "sessions.confirm.lose.turn": "The answer being written stops where it is.",
   "sessions.confirm.lose.asking": "The question or approval waiting for you is dismissed.",
   "sessions.confirm.lose.background": "Commands and helpers running inside the conversation end.",
+  "sessions.confirm.lose.queue": "Messages in the queue, if any, wait until you send another one.",
   "sessions.confirm.keep":
     "The conversation and the files already changed stay. The bot doesn't go back to work by itself: send it a message to continue.",
   "sessions.confirm.free": "{count, plural, one {Only the free one} other {Only the # free ones}}",

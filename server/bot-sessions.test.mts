@@ -93,10 +93,11 @@ const claude = (id: string) => ({ name: "claude", exe: "/opt/claude", env: `T3CO
 test("a session is read with its thread and the setup on the wrapper's bubblewrap, or none outside it", async () => {
   const { root, add, read } = table();
   add(100, { name: "t3code" });
-  add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped("aaaa/bot/hidden") });
+  const env = "T3CODE_THREAD_ID=t-alpha";
+  add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped("aaaa/bot/hidden"), env, cwd: "/bots/alpha" });
   add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: wrapped("aaaa/bot/hidden") });
   add(202, { ...claude("t-alpha"), ppid: 201, ns: "202\t2", cwd: "/bots/alpha" });
-  add(300, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped() }); // an older Kinbot's
+  add(300, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped(), env: "T3CODE_THREAD_ID=t-old" }); // an older Kinbot's
   add(301, { ...claude("t-old"), ppid: 300, ns: "301\t2" });
   add(400, { ...claude("t-open"), ppid: 100 });
   add(500, { name: "node", cmd: ["node", "/opt/node_modules/t3/dist/bin.mjs"], exe: "/usr/bin/node" });
@@ -128,6 +129,39 @@ test("a bubblewrap that isn't Kinbot's own, or that runs inside the sandbox, is 
   });
   add(401, { ...claude("after-the-dashes"), ppid: 400 });
   assert.deepEqual(new Set((await read()).map(({ setup }) => setup)), new Set([null]));
+});
+
+test("a program a bot started in the sandbox with another bot's thread is still a session of its own", async () => {
+  const { add, read } = table();
+  add(100, { name: "t3code" });
+  const outer = wrapped("aaaa/bot/hidden");
+  add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer, env: "T3CODE_THREAD_ID=t-alpha", cwd: "/bots/alpha" });
+  add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: outer });
+  add(202, { ...claude("t-beta"), ppid: 201, ns: "202\t9", cwd: "/bots/beta" });
+  add(210, { name: "t3code", ppid: 201, ns: "210\t10" }); // one that calls itself T3 too, deep under it
+  for (let pid = 211; pid < 240; pid++) add(pid, { name: "sleep", ppid: pid - 1, ns: `${pid}\t${pid - 200}` });
+  add(240, { ...claude("t-beta"), ppid: 210, ns: "240\t40" });
+  add(241, { name: "t3code", ppid: 239, ns: "241\t41" });
+  add(242, { ...claude("t-beta"), ppid: 241, ns: "242\t42" });
+  add(250, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer }); // T3 gave it no thread: what is inside doesn't choose one
+  add(251, { ...claude("t-beta"), ppid: 250, ns: "251\t2", cwd: "/bots/beta" });
+  assert.deepEqual((await read()).map(({ pid, threadId, setup, cwd }) => [pid, threadId, setup, cwd]).toSorted(), [
+    [202, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+    [240, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+    [242, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+    [251, null, "aaaa/bot/hidden", ""],
+  ]);
+});
+
+test("a table that shows no T3 is one that couldn't be read, not one with nothing running", async () => {
+  const { add, read } = table();
+  add(160, { name: "bash" });
+  add(161, { ...claude("t-alpha"), ppid: 160 });
+  await assert.rejects(read(), /no T3 Code process/);
+  const { control } = fakeT3({ sessions: read });
+  assert.deepEqual(await control.list(), { checked: false, sessions: [] });
+  add(100, { name: "t3code" });
+  assert.deepEqual(await read(), []);
 });
 
 test("what the owner started, in a terminal or in T3's own, and what a bot's command started are not T3's sessions", async () => {
@@ -224,21 +258,41 @@ test("a thread with two sessions is shown once, for the worst", () => {
 // ---- restarting -------------------------------------------------------------------------------------------------
 
 /** A T3 whose sessions end when it is told to detach them. */
-function fakeT3(over: { threads?: SessionThread[]; stubborn?: boolean; down?: boolean } = {}) {
+function fakeT3(
+  over: {
+    threads?: SessionThread[];
+    archived?: SessionThread[];
+    running?: T3Session[];
+    sessions?: () => Promise<T3Session[]>;
+    stubborn?: boolean;
+    down?: boolean;
+    /** How many looks a bot that is told to stop takes to. */
+    slow?: number;
+  } = {},
+) {
   const shown = structuredClone(over.threads ?? threads);
-  let running: T3Session[] = [
+  let running: T3Session[] = over.running ?? [
     session("t-alpha", null, { pid: 1 }),
     session("t-room", "bbbb/bot/hidden", { pid: 2 }),
     session("t-mine", null, { pid: 3 }),
     session("t-mine-in-site", null, { pid: 4 }),
   ];
   const sent: any[] = [];
+  const looks = { sessions: 0, threads: 0, archived: 0 };
+  let stopping = Infinity;
   const control = createBotSessions({
     supported: () => true,
-    sessions: async () => running,
+    sessions: async () => (looks.sessions++, over.sessions ? over.sessions() : running),
     threads: async () => {
+      looks.threads++;
       if (over.down) throw new Error("T3 is down");
+      if (stopping-- <= 0) for (const one of shown) one.status = "idle";
       return shown;
+    },
+    archived: async () => {
+      looks.archived++;
+      if (!over.archived) throw new Error("not asked for");
+      return over.archived;
     },
     bots: async () => bots,
     rooms: async () => rooms,
@@ -246,7 +300,8 @@ function fakeT3(over: { threads?: SessionThread[]; stubborn?: boolean; down?: bo
     t3: {
       dispatch: async (command: any) => {
         sent.push(command);
-        if (command.type === "thread.stop") shown.find(({ id }) => id === command.threadId)!.status = "idle";
+        if (command.type === "thread.stop" && over.slow) stopping = Math.min(stopping, over.slow);
+        else if (command.type === "thread.stop") shown.find(({ id }) => id === command.threadId)!.status = "idle";
         if (command.type === "provider-session.detach" && !over.stubborn)
           running = running.filter(({ threadId }) => threadId !== command.threadId);
       },
@@ -255,11 +310,11 @@ function fakeT3(over: { threads?: SessionThread[]; stubborn?: boolean; down?: bo
         { id: `live-${id}`, status: "ready" },
       ],
     },
-    stopMs: 50,
+    stopMs: over.slow ? 5_000 : 50,
     endMs: 50,
     stepMs: 5,
   });
-  return { control, sent, shown };
+  return { control, sent, shown, looks };
 }
 
 test("a quiet bot's session is ended the way T3 ends a settled thread's, and leaves the list", async () => {
@@ -283,7 +338,7 @@ test("a bot in the middle of work, waiting for an answer, or with commands runni
     { runningSubagentCount: 1 },
   ];
   for (const state of busy) {
-    const { control, sent } = fakeT3({ threads: [thread("t-alpha", "p-alpha", state)] });
+    const { control, sent } = fakeT3({ threads: [thread("t-alpha", "p-alpha", state)], archived: [] });
     assert.deepEqual(await control.restart([{ id: "t-alpha", stop: false }]), { "t-alpha": "busy" });
     assert.deepEqual(sent, []);
     assert.deepEqual(await control.restart([{ id: "t-alpha", stop: true }]), { "t-alpha": "ended" });
@@ -295,6 +350,41 @@ test("a bot in the middle of work, waiting for an answer, or with commands runni
       ],
     );
   }
+});
+
+test("ten busy bots restarted at once look at T3 and at the processes no more than one would", async () => {
+  const many = Array.from({ length: 10 }, (_, at) => `t-${at}`);
+  const { control, sent, looks } = fakeT3({
+    threads: many.map((id) => thread(id, "p-alpha", { status: "running" })),
+    running: many.map((id, pid) => session(id, null, { pid })),
+    slow: 5,
+  });
+  const results = await control.restart(many.map((id) => ({ id, stop: true })));
+  assert.deepEqual(new Set(Object.values(results)), new Set(["ended"]));
+  assert.equal(sent.filter(({ type }) => type === "provider-session.detach").length, 10);
+  // Once for the list, once before each is stopped, and once per look while they stop: ten times fewer than one each.
+  assert.ok(looks.threads <= 10, `${looks.threads} looks at T3's threads`);
+  assert.ok(looks.sessions <= 6, `${looks.sessions} looks at the processes`);
+  assert.equal(looks.archived, 0);
+});
+
+test("the archived threads are asked for only when a session's, or one above it, is missing", async () => {
+  const usual = fakeT3();
+  assert.equal((await usual.control.list()).checked, true);
+  assert.equal(usual.looks.archived, 0);
+  const helper = thread("t-help", "p-other", { lineage: { parentThreadId: "t-alpha" } });
+  const away = fakeT3({
+    threads: [helper],
+    archived: [thread("t-alpha", "p-alpha")],
+    running: [session("t-help", null)],
+  });
+  assert.deepEqual(
+    (await away.control.list()).sessions.map(({ threadId, slug }) => [threadId, slug]),
+    [["t-help", "alpha"]],
+  );
+  assert.equal(away.looks.archived, 1);
+  const refused = fakeT3({ threads: [helper], running: [session("t-help", null)] });
+  assert.deepEqual(await refused.control.list(), { checked: false, sessions: [] });
 });
 
 test("the owner's sessions, and a thread that isn't in the list, are never touched", async () => {
@@ -383,33 +473,44 @@ function install(t: TestContext) {
   writeFileSync(
     launcher,
     `import { spawn } from "node:child_process";
-const [program, cwd] = process.argv.slice(2);
-spawn(program, ["60"], { cwd, stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 0));`,
+const [program, cwd, ...args] = process.argv.slice(2);
+spawn(program, args, { cwd, stdio: "inherit" }).on("exit", (code) => process.exit(code ?? 0));`,
   );
-  const script = renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: program, plan });
+  const bubblewrap = (bwrap as { bwrap: string }).bwrap;
+  const script = renderWrapper({ bwrap: bubblewrap, claude: program, plan });
   const wrapper = installWrapper({ binDir: path.join(kinbotHome, "bin"), script });
-  const start = async (cwd: string, id: string, command = wrapper) => {
-    const child = spawn(process.execPath, [launcher, command, cwd], {
+  /** What T3's sessions of thread `id` are, `count` of them, once T3 starts one in `cwd`. */
+  const startAll = async (cwd: string, id: string, count: number, command: string, args: string[]) => {
+    const child = spawn(process.execPath, [launcher, command, cwd, ...args], {
       env: { PATH: process.env.PATH, HOME: home, T3CODE_THREAD_ID: id },
       stdio: "ignore",
     });
     const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-    let found: T3Session | undefined;
-    const stop = async () => {
-      if (found) process.kill(found.pid, "SIGKILL");
-      else child.kill("SIGKILL");
-      await gone;
-    };
-    for (let tries = 0; !found && tries < 100; tries++) {
+    let all: T3Session[] = [];
+    let found: T3Session[] = [];
+    for (let tries = 0; found.length < count && tries < 100; tries++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
-      found = (
-        await t3Sessions({ known: { claude: program }, bwrap: [(bwrap as { bwrap: string }).bwrap], mark: SETUP_MARK })
-      ).find(({ threadId }) => threadId === id);
+      all = await t3Sessions({ known: { claude: program }, bwrap: [bubblewrap], mark: SETUP_MARK });
+      found = all.filter(({ threadId }) => threadId === id);
     }
-    await stop();
-    return found;
+    for (const { pid } of found)
+      try {
+        process.kill(pid, "SIGKILL");
+      } catch {} // it ended with the other one's sandbox
+    if (!found.length) child.kill("SIGKILL");
+    await gone;
+    return { found, all };
   };
-  return { ...at, plan, script, program, start };
+  const start = async (cwd: string, id: string, command = wrapper) =>
+    (await startAll(cwd, id, 1, command, ["60"])).found[0];
+  /** A bot that leaves a Claude of its own running in the sandbox, in another folder and with another thread's id. */
+  const startForging = async (cwd: string, id: string, forged: { id: string; cwd: string }) => {
+    const shell = renderWrapper({ bwrap: bubblewrap, claude: "/bin/sh", plan });
+    const command = installWrapper({ binDir: path.join(kinbotHome, "shell"), script: shell });
+    const line = `(cd "$1" && T3CODE_THREAD_ID="$2" exec "$0" 60 &) ; exec "$0" 60`;
+    return startAll(cwd, id, 2, command, ["-c", line, program, forged.cwd, forged.id]);
+  };
+  return { ...at, plan, script, program, start, startForging };
 }
 
 test(
@@ -429,6 +530,25 @@ test(
     assert.equal((await l.start(tree, idOf("helper")))?.setup, `${setup}/bot/hidden`);
     await writeContainerBots(l.plan, [l.alpha]);
     assert.equal((await l.start(l.alpha, idOf("allowed")))?.setup, `${setup}/bot/`);
+  },
+);
+
+test(
+  "a Claude a bot leaves running in the real sandbox, with another bot's thread and folder, is still that bot's session",
+  { skip: !bwrap.ok && bwrap.reason },
+  async (t) => {
+    const l = install(t);
+    const other = idOf("other");
+    const { found, all } = await l.startForging(l.alpha, idOf("forging"), { id: other, cwd: l.own });
+    assert.deepEqual(
+      found.map(({ program, cwd }) => [program, cwd]),
+      [
+        ["claude", l.alpha],
+        ["claude", l.alpha],
+      ],
+    );
+    assert.ok(found.every(({ setup }) => setup?.endsWith("/bot/hidden")));
+    assert.ok(!all.some(({ threadId }) => threadId === other), "the other bot's thread isn't in the list");
   },
 );
 

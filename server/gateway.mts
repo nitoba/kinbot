@@ -3935,13 +3935,8 @@ const botSessions = createBotSessions({
     const { known, bwrap } = wrapperPrograms();
     return t3Sessions({ procRoot, known, bwrap, mark: SETUP_MARK });
   },
-  threads: async () => {
-    const [live, archived] = await Promise.all([
-      t3Adapter.getShellSnapshot(),
-      t3Adapter.getShellSnapshot(true).catch(() => ({ threads: [] })), // an archived one has no session, as a rule
-    ]);
-    return [...(archived.threads ?? []), ...(live.threads ?? [])] as SessionThread[];
-  },
+  threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as SessionThread[],
+  archived: async () => ((await t3Adapter.getShellSnapshot(true)).threads ?? []) as SessionThread[],
   bots: async () => (await listBots()) as SessionBot[],
   rooms: () => rooms.list(),
   setup: async () => {

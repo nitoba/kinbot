@@ -436,7 +436,7 @@ A conferência do repositório evita engano, não é uma barreira contra o GitHu
 
 Uma sessão guarda as montagens com que começou. Embaixo da opção, e na aba Acesso de cada bot, o Kinbot lista as que não têm o isolamento de agora e as reinicia por um botão (`server/bot-sessions.mts`).
 
-**De onde vem o que uma sessão tem.** Da tabela de processos do sistema, lida a cada vez; nada é gravado. O wrapper põe na linha de comando do `bwrap` uma marca (`KINBOT_SETUP`): a versão do que ele esconde, se tomou a sessão por uma de bot ou de projeto, e se escondeu os sockets de contêiner. Só vale a do `bwrap` de fora do namespace, que o bot isolado não alcança: ele vê outro `/proc`. Por isso reiniciar o T3 ou o Kinbot não deixa registro velho. A thread vem de `T3CODE_THREAD_ID`, que o T3 põe no ambiente do processo.
+**De onde vem o que uma sessão tem.** Da tabela de processos do sistema, lida a cada vez; nada é gravado. O wrapper põe na linha de comando do `bwrap` uma marca (`KINBOT_SETUP`): a versão do que ele esconde, se tomou a sessão por uma de bot ou de projeto, e se escondeu os sockets de contêiner. Só vale a do `bwrap` de fora do namespace, que o bot isolado não alcança: ele vê outro `/proc`. Por isso reiniciar o T3 ou o Kinbot não deixa registro velho. A thread vem de `T3CODE_THREAD_ID`, que o T3 põe no ambiente do processo; numa sessão no sandbox, ela e a pasta são lidas desse mesmo `bwrap` de fora, porque um bot pode abrir lá dentro um `claude` com a thread de outro bot.
 
 | Motivo | O que é |
 |---|---|
@@ -447,7 +447,7 @@ Uma sessão guarda as montagens com que começou. Embaixo da opção, e na aba A
 | `containers`, `no-containers` | Ainda alcança o Podman e o Docker, ou ainda não |
 | `still-isolated` | No sandbox com a opção desligada |
 
-Quando o T3 ou a tabela não respondem, a tela diz que não deu para verificar, e o cartão da aba Acesso não diz que o bot está no sandbox.
+Quando o T3 ou a tabela não respondem, ou a tabela não mostra nenhum processo do T3 (ele está em outro computador, num contêiner ou em outro usuário), a tela diz que não deu para verificar, e o cartão da aba Acesso não diz que o bot está no sandbox.
 
 **Reiniciar** é o `provider-session.detach` do T3, o que ele mesmo usa ao arquivar ou encerrar o acompanhamento de uma thread: o processo acaba, a conversa fica, e a próxima mensagem abre outro processo que a retoma. Um bot que trabalha, espera resposta ou tem comandos rodando só é interrompido (`thread.stop`, sem parar os ajudantes) depois de uma confirmação que diz o que se perde.
 
@@ -456,8 +456,9 @@ Quando o T3 ou a tabela não respondem, a tela diz que não deu para verificar, 
 **O que não cobre.**
 
 - Um bot **sem** sandbox roda como o dono e pode mexer no que quiser, inclusive se disfarçar na tabela de processos. A lista acerta o caso comum, não o de um bot que já está contra o dono.
-- Um arquivo que o gateway troca por `rename` (`profiles.json`) numa sessão que está em dia: ela não aparece na lista.
+- Um arquivo que o gateway troca por `rename` (`profiles.json`) numa sessão que está em dia: ela não aparece na lista (#248).
 - Uma sessão que o Codex divide entre várias threads não diz de qual é; só aparece quando a pasta dela é a do bot.
+- Um T3 em outro lugar **e** outro neste computador: o Kinbot vê o daqui e acha que verificou.
 - macOS: não há isolamento, então não há lista.
 
 ## O que não está coberto
@@ -519,7 +520,8 @@ Toda lacuna listada acima (em "Status: experimental", em "O que não está cober
 | `os-user` | Bots run as the same OS user | em issue: #157 |
 | `mcp-hooks` | MCP servers and hooks run outside Claude's sandbox | em issue: #158 |
 | `path-folders` | PATH folders stay writable | em issue: #159 |
-| `running-sessions` | Running sessions keep the old mounts | fechada: Done in #160: Kinbot lists them and a button restarts them. A file the gateway replaces stays visible in a session already running until it restarts. |
+| `running-sessions` | Running sessions keep the old mounts | fechada: Done in #160: Kinbot lists them and a button restarts them. |
+| `replaced-files` | A file the gateway replaces shows up in a session already running | em issue: #248 |
 | `config-links` | A config link blocks turning it on | em issue: #161 |
 | `config-changes` | The config folder changes under a running gateway | em issue: #162 |
 | `codex` | Codex bots aren't isolated | em issue: #163 |

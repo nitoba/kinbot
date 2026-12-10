@@ -162,6 +162,7 @@ function Confirm({
           {lost.map((what) => (
             <li key={what}>{t(`sessions.confirm.lose.${what}`)}</li>
           ))}
+          <li>{t("sessions.confirm.lose.queue")}</li>
         </ul>
         <p className="text-muted">{t("sessions.confirm.keep")}</p>
       </div>

@@ -39,6 +39,7 @@ test(
         if (setup !== undefined)
           await add(pid, "bwrap", {
             ppid: 100,
+            thread,
             exe: BWRAP,
             cmd: ["bwrap", "--setenv", "KINBOT_ISOLATED", "1", "--setenv", "KINBOT_SETUP", setup, "--", "claude"],
           });

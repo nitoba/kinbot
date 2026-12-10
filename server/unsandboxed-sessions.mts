@@ -172,7 +172,10 @@ export type T3Session = {
   pid: number;
   program: string;
   cwd: string;
-  /** The T3 thread it answers, from the environment T3 gave it. Null when T3 gave none (a program that answers several threads). */
+  /**
+   * The T3 thread it answers, from the environment T3 gave it. Null when T3 gave none (a program that answers several threads).
+   * In the sandbox it is bubblewrap's, like the folder: what runs inside is the bot's, which could name another bot's thread.
+   */
   threadId: string | null;
   /** What Kinbot's wrapper said it started with (`SETUP_MARK`); "" for a wrapper from before that; null outside the sandbox. */
   setup: string | null;
@@ -204,7 +207,10 @@ async function wrapperMark(
   return isolated ? setup : null;
 }
 
-/** (#160) Every agent session T3 Code has running. Throws when the process table can't be read. */
+/**
+ * (#160) Every agent session T3 Code has running. Throws when the process table can't be read, or shows no T3 Code (one on another
+ * computer, in a container, under another user): none seen is then not none running.
+ */
 export async function t3Sessions({
   procRoot = "/proc",
   uid = process.getuid?.(),
@@ -226,6 +232,11 @@ export async function t3Sessions({
     fs.readFile(path.join(procRoot, String(pid), file), "utf8").catch(() => "");
   const agentOf = async (pid: number, proc: Proc) =>
     maybeAgent(proc.name) ? programOf({ exe: proc.exe, argv: (await read(pid, "cmdline")).split("\0"), known }) : null;
+  const threadOf = async (pid: number) =>
+    (await read(pid, "environ"))
+      .split("\0")
+      .find((pair) => pair.startsWith(`${THREAD_VARIABLE}=`))
+      ?.slice(THREAD_VARIABLE.length + 1) || null;
   const isT3 = async (pid: number, proc: Proc) =>
     t3.test(proc.name) ||
     t3.test(path.basename(proc.exe)) ||
@@ -234,36 +245,40 @@ export async function t3Sessions({
       .slice(0, 2)
       .some((arg) => /(?:^|\/)t3(?:code)?(?:\/|$)/i.test(arg)); // `node .../node_modules/t3/dist/bin.mjs`
   const found: T3Session[] = [];
+  let sawT3 = false;
   for (const entry of await fs.readdir(procRoot)) {
     if (!/^\d+$/.test(entry)) continue;
     const pid = Number(entry);
     const proc = await procOf(procRoot, pid, cache);
     if (!proc || (uid !== undefined && proc.uid !== uid)) continue;
+    sawT3 ||= await isT3(pid, proc);
     const program = await agentOf(pid, proc);
     if (!program) continue;
-    const threadId =
-      (await read(pid, "environ"))
-        .split("\0")
-        .find((pair) => pair.startsWith(`${THREAD_VARIABLE}=`))
-        ?.slice(THREAD_VARIABLE.length + 1) || null;
     let setup: string | null = null;
+    let by = pid; // Whose word the thread and the folder are: Kinbot's bubblewrap's when it is in the sandbox
     let started = false;
-    let at = proc.ppid;
-    for (let depth = 0; at > 1 && depth < MAX_DEPTH; depth++) {
+    let byHand = false;
+    // To the very top, also past T3: one found under Kinbot's bubblewrap is a program a bot gave that name, and the real one is above.
+    for (let at = proc.ppid; at > 1;) {
       const above = await procOf(procRoot, at, cache);
-      if (!above) break;
-      if (await isT3(at, above)) {
-        started = true;
+      if (!above) {
+        started = false; // it ended while the table was read: what is above it can't be told
         break;
       }
+      const wrapper: string | null = setup === null ? await wrapperMark(procRoot, at, above, bwrap, mark) : null;
+      if (wrapper !== null) {
+        setup = wrapper;
+        by = at;
+        started = false;
+      } else if (await isT3(at, above)) started ||= !byHand;
       // One a person or another agent started: what it runs under is not T3's session.
-      if (SHELLS.test(above.name) || (await agentOf(at, above))) break;
-      setup ??= await wrapperMark(procRoot, at, above, bwrap, mark);
+      else if (!started && (SHELLS.test(above.name) || (await agentOf(at, above)))) byHand = true;
       at = above.ppid;
     }
     if (!started) continue;
-    const cwd = await fs.readlink(path.join(procRoot, entry, "cwd")).catch(() => "");
-    found.push({ pid, program, cwd, threadId, setup });
+    const cwd = await fs.readlink(path.join(procRoot, String(by), "cwd")).catch(() => "");
+    found.push({ pid, program, cwd, threadId: await threadOf(by), setup });
   }
+  if (!sawT3) throw new Error("no T3 Code process in the process table");
   return found;
 }

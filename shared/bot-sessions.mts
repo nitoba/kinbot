@@ -27,7 +27,7 @@ export type RunningSession = {
   work: { turn: boolean; asking: boolean; background: boolean } | null;
 };
 
-/** `checked` is false when T3 or the computer's process table didn't answer: the list then says nothing, good or bad. */
+/** `checked` is false when T3 or the computer's process table didn't answer, or shows no T3: the list then says nothing, good or bad. */
 export type SessionsAnswer = { checked: boolean; sessions: RunningSession[] };
 
 /**

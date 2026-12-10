@@ -207,6 +207,7 @@ test("a bot in the middle of work asks first, says what is lost, and cancelling 
   assert.match(page(), /Stop Nova in the middle of work\?/);
   assert.match(page(), /The answer being written stops where it is/);
   assert.match(page(), /Commands and helpers running inside the conversation end/);
+  assert.match(page(), /Messages in the queue, if any, wait until you send another one/);
   assert.doesNotMatch(page(), /approval waiting for you is dismissed/);
   await press("Cancel");
   assert.deepEqual(restarted, []);

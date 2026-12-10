@@ -172,10 +172,34 @@ export function listSessions({
 
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+/** One call for everyone who asks before it starts, so each gets an answer no older than its question. */
+function joined<T>(call: () => Promise<T>): () => Promise<T> {
+  let next: Promise<T> | null = null;
+  return () =>
+    (next ??= new Promise<void>((resolve) => setImmediate(resolve)).then(() => {
+      next = null;
+      return call();
+    }));
+}
+
+/** Whether one of these threads, or one above it, isn't among them. */
+function lacks(threads: SessionThread[], ids: string[]): boolean {
+  const byId = new Map(threads.map((thread) => [thread.id, thread]));
+  return ids.some((id) => {
+    const seen = new Set<string>();
+    for (let at: string | null | undefined = id; at && !seen.has(at); at = byId.get(at)?.lineage?.parentThreadId) {
+      if (!byId.has(at)) return true;
+      seen.add(at);
+    }
+    return false;
+  });
+}
+
 export function createBotSessions({
   supported,
-  sessions,
-  threads,
+  sessions: readSessions,
+  threads: readThreads,
+  archived: readArchived,
   bots,
   rooms,
   setup,
@@ -189,8 +213,10 @@ export function createBotSessions({
   supported: () => boolean;
   /** Every agent session T3 runs, from the process table. */
   sessions: () => Promise<T3Session[]>;
-  /** Every thread T3 has, archived and subagents' too: a session of one is still running. */
+  /** Every thread T3 has, subagents' too, but the archived ones. */
   threads: () => Promise<SessionThread[]>;
+  /** Those, which as a rule have no session: asked for only when one's thread, or one above it, isn't among the others. */
+  archived: () => Promise<SessionThread[]>;
   bots: () => Promise<SessionBot[]>;
   rooms: () => Promise<SessionRoom[]>;
   setup: () => Promise<Setup>;
@@ -205,37 +231,54 @@ export function createBotSessions({
   stepMs?: number;
   log?: (line: string) => void;
 }) {
+  const sessions = joined(readSessions);
+  const unarchived = joined(readThreads);
+  const archived = joined(readArchived);
+  async function threads(ids: string[]): Promise<SessionThread[]> {
+    const all = await unarchived();
+    return lacks(all, ids) ? [...(await archived()), ...all] : all;
+  }
+
+  let said = "";
   async function list(): Promise<SessionsAnswer> {
     if (!supported()) return { checked: true, sessions: [] };
     try {
       const now = await setup();
       const running = await sessions();
-      const [all, known, places] = await Promise.all([threads(), bots(), rooms()]);
+      const [all, known, places] = await Promise.all([
+        threads(running.flatMap(({ threadId }) => threadId ?? [])),
+        bots(),
+        rooms(),
+      ]);
+      said = "";
       return {
         checked: true,
         sessions: listSessions({ sessions: running, threads: all, bots: known, rooms: places, now }),
       };
     } catch (error) {
-      log(`couldn't read the running sessions: ${error instanceof Error ? error.message : error}`);
+      const line = `couldn't read the running sessions: ${error instanceof Error ? error.message : error}`;
+      if (line !== said) log(line); // a page open asks every few seconds
+      said = line;
       return { checked: false, sessions: [] };
     }
   }
 
+  // The bots being restarted wait together, so a look at T3 or at the process table is one for all of them.
+  let waiting: Promise<void> | null = null;
+  const tick = () => (waiting ??= pause(stepMs).finally(() => (waiting = null)));
   async function until(done: () => Promise<boolean>, ms: number): Promise<boolean> {
     for (const end = Date.now() + ms; ;) {
       if (await done().catch(() => false)) return true;
       if (Date.now() >= end) return false;
-      await pause(stepMs);
+      await tick();
     }
   }
   const working = async (id: string) => {
-    const thread = (await threads()).find((one) => one.id === id);
+    const thread = (await threads([id])).find((one) => one.id === id);
     return thread ? workOf(thread) : null;
   };
 
-  async function restart(threadId: string, stop: boolean): Promise<RestartOutcome> {
-    // Looked at again now: the page may be old, and a thread that isn't a bot's with an old session is never touched.
-    const answer = await list();
+  async function restart(answer: SessionsAnswer, threadId: string, stop: boolean): Promise<RestartOutcome> {
     if (!answer.checked) return "failed";
     const row = answer.sessions.find((one) => one.threadId === threadId);
     if (!row) return "gone";
@@ -266,9 +309,11 @@ export function createBotSessions({
   function restartAll(wanted: { id: string; stop: boolean }[]) {
     const run = queue.then(async () => {
       const results: Record<string, RestartOutcome> = {};
+      // Looked at again now: the page may be old, and a thread that isn't a bot's with an old session is never touched.
+      const answer = await list();
       await Promise.all(
         wanted.map(async ({ id, stop }) => {
-          results[id] = await restart(id, stop).catch((error) => {
+          results[id] = await restart(answer, id, stop).catch((error) => {
             log(`couldn't restart ${id}: ${error instanceof Error ? error.message : error}`);
             return "failed" as const;
           });

@@ -756,9 +756,9 @@ test("the host never opens over a chat, room or helper that waits in Needs you, 
   for (const kind of ["approval", "question"] as const) {
     localStorage.clear();
     useApp.setState({ dialog: null, settings: { ...settings, whatsNewSeen: "0.2.0" } });
-    const at = (rows: any[]) =>
+    const at = (list: any[]) =>
       act(async () => {
-        root.render(h(WorkRows.Provider, { value: rows }, h(WhatsNewHost)));
+        root.render(h(WorkRows.Provider, { value: list }, h(WhatsNewHost)));
         await flush(30);
       });
     await at([needsRow(kind, { at: new Date().toISOString() })]);
@@ -881,10 +881,10 @@ test("another tab or device that already showed it: it doesn't open again", asyn
   assert.equal(useApp.getState().settings.whatsNewSeen, "0.2.1", "and this page knows now");
 });
 
+const move = (x: number) =>
+  window.dispatchEvent(Object.assign(new window.Event("pointermove"), { screenX: x, screenY: 1 }));
 test("a pointer on the move and the return to the tab count as hands on", async () => {
   await mountHost();
-  const move = (x: number) =>
-    window.dispatchEvent(Object.assign(new window.Event("pointermove"), { screenX: x, screenY: 1 }));
   for (const touch of [() => move(10), () => document.dispatchEvent(new window.Event("visibilitychange"))]) {
     passTime(3000);
     touch();

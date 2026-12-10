@@ -144,8 +144,8 @@
   color: var(--success-text);
 }
 .wn-icon-button[data-rail] > .wn-dot {
-  top: 3px;
-  right: 3px;
+  top: -1px;
+  right: -1px;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .mobile-home-toolbar .wn-icon-button {

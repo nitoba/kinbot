@@ -1,0 +1,493 @@
+// The owner's account on disk (issue #240): `account.db` in the keys' folder, which isolated bots can't read
+// (app-keys.mts). The gateway and the CLI open it at the same time, so every change is one transaction here.
+// better-auth (account-auth.mts) uses the first five tables, whose shape is its own; a test says when a new version of it
+// wants another one. No import of it here: an install with no account never loads it.
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import type { AccountDevice } from "../shared/account.mts";
+
+export const ACCOUNT_DB = "account.db";
+/** Raise it with a step in `migrate`. A version of Kinbot that knows fewer steps refuses the file (`AccountsTooNew`). */
+export const ACCOUNT_SCHEMA = 1;
+const HOUR = 3600_000;
+export const DAY = 24 * HOUR;
+export const SETUP_LINK_MS = DAY;
+export const PASSWORD_LINK_MS = 30 * 60_000;
+/** "Stay signed in", and a session without it. Both start over while the device is used. */
+export const REMEMBER_MS = 90 * DAY;
+export const SESSION_MS = DAY;
+const TOUCH_MS = 10 * 60_000;
+
+export class AccountsTooNew extends Error {
+  constructor() {
+    super("The account was made by a newer version of Kinbot, and this one can't read it. Update Kinbot.");
+  }
+}
+
+const V1 = `
+  create table "user" ("id" text not null primary key, "name" text not null, "email" text not null unique, "emailVerified" integer not null, "image" text, "createdAt" date not null, "updatedAt" date not null, "twoFactorEnabled" integer, "color" text);
+  create table "session" ("id" text not null primary key, "expiresAt" date not null, "token" text not null unique, "createdAt" date not null, "updatedAt" date not null, "ipAddress" text, "userAgent" text, "userId" text not null references "user" ("id") on delete cascade);
+  create table "account" ("id" text not null primary key, "accountId" text not null, "providerId" text not null, "userId" text not null references "user" ("id") on delete cascade, "accessToken" text, "refreshToken" text, "idToken" text, "accessTokenExpiresAt" date, "refreshTokenExpiresAt" date, "scope" text, "password" text, "createdAt" date not null, "updatedAt" date not null);
+  create table "verification" ("id" text not null primary key, "identifier" text not null, "value" text not null, "expiresAt" date not null, "createdAt" date not null, "updatedAt" date not null);
+  create table "twoFactor" ("id" text not null primary key, "secret" text not null, "backupCodes" text not null, "userId" text not null references "user" ("id") on delete cascade, "verified" integer, "failedVerificationCount" integer, "lockedUntil" date);
+  create index "session_userId_idx" on "session" ("userId");
+  create index "account_userId_idx" on "account" ("userId");
+  create index "verification_identifier_idx" on "verification" ("identifier");
+  create index "twoFactor_secret_idx" on "twoFactor" ("secret");
+  create index "twoFactor_userId_idx" on "twoFactor" ("userId");
+
+  create table kinbot_meta (key text primary key, value text not null);
+  -- A browser that signed in once. It holds a random token (only its hash is here) and at most one session.
+  create table kinbot_device (
+    id text primary key, token_hash text not null unique, user_id text not null references "user" ("id") on delete cascade,
+    session_id text, remember integer not null, trust_id text, push_endpoint text,
+    user_agent text, address text, created_at integer not null, seen_at integer not null
+  );
+  create index kinbot_device_session on kinbot_device (session_id);
+  -- The one-use links of \`kinbot setup-link\` and \`kinbot password\`, one of each at a time.
+  create table kinbot_link (kind text primary key, token_hash text not null, reset_two_steps integer not null, expires_at integer not null);
+`;
+
+export type LinkKind = "setup" | "password";
+export type Owner = {
+  id: string;
+  name: string;
+  email: string;
+  color: string | null;
+  twoSteps: boolean;
+  createdAt: string;
+  passwordHash: string;
+  passwordChangedAt: string;
+};
+export type Device = {
+  id: string;
+  userId: string;
+  sessionId: string | null;
+  remember: boolean;
+  userAgent: string | null;
+  address: string | null;
+  createdAt: number;
+  seenAt: number;
+};
+/** A live session, and the device it is on. */
+export type LiveSession = { device: Device; sessionId: string; token: string };
+/** What ending devices takes with it: their open connections and their notifications. */
+export type Ended = { id: string; pushEndpoint: string | null }[];
+
+const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
+const newToken = () => randomBytes(32).toString("base64url");
+const iso = (at: number) => new Date(at).toISOString();
+
+function createEmpty(file: string) {
+  const stats = lstatSync(file, { throwIfNoEntry: false });
+  if (stats && !stats.isFile()) throw new Error(`${file} is not a regular file`);
+  // SQLite gives its -wal and -shm files the mode of this one.
+  if (!stats) closeSync(openSync(file, "a", 0o600));
+  if (process.platform !== "win32") chmodSync(file, 0o600);
+}
+
+export type AccountStore = ReturnType<typeof openAccountStore>;
+
+/** Opens (and makes) the accounts of an install. Throws when they can't be read: the caller then opens nothing. */
+export function openAccountStore(
+  keysDir: string,
+  { now = Date.now, beforeWrite }: { now?: () => number; beforeWrite?: () => void } = {},
+) {
+  const file = path.join(keysDir, ACCOUNT_DB);
+  beforeWrite?.();
+  createEmpty(file);
+  const db = new DatabaseSync(file);
+  const version = () => Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
+  try {
+    db.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;");
+    if (version() > ACCOUNT_SCHEMA) throw new AccountsTooNew();
+    if (version() < ACCOUNT_SCHEMA) migrate();
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
+  function migrate() {
+    transaction(() => {
+      // Read again inside: the CLI and the gateway can both be the first.
+      if (version() < 1) db.exec(V1);
+      db.exec(`PRAGMA user_version = ${ACCOUNT_SCHEMA}`);
+    });
+  }
+
+  function transaction<T>(fn: () => T): T {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = fn();
+      db.exec("COMMIT");
+      return result;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+  /** A change: the keys' folder is checked first, as for every file in it. */
+  const change = <T,>(fn: () => T): T => {
+    beforeWrite?.();
+    return transaction(fn);
+  };
+  const run = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).run(...values);
+  const get = <T,>(sql: string, ...values: (string | number | null)[]) =>
+    db.prepare(sql).get(...values) as T | undefined;
+  const all = <T,>(sql: string, ...values: (string | number | null)[]) => db.prepare(sql).all(...values) as T[];
+
+  const meta = (key: string) =>
+    get<{ value: string }>("SELECT value FROM kinbot_meta WHERE key = ?", key)?.value ?? null;
+  const putMeta = (key: string, value: string) =>
+    run(
+      "INSERT INTO kinbot_meta (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value",
+      key,
+      value,
+    );
+
+  function owner(): Owner | null {
+    const row = get<Record<string, string | number | null>>(
+      `SELECT u.id, u.name, u.email, u.color, u.twoFactorEnabled, u.createdAt, a.password, a.updatedAt
+         FROM "user" u JOIN "account" a ON a.userId = u.id AND a.providerId = 'credential' LIMIT 1`,
+    );
+    return row
+      ? {
+          id: String(row.id),
+          name: String(row.name),
+          email: String(row.email),
+          color: row.color === null ? null : String(row.color),
+          twoSteps: row.twoFactorEnabled === 1,
+          createdAt: String(row.createdAt),
+          passwordHash: String(row.password),
+          passwordChangedAt: String(row.updatedAt),
+        }
+      : null;
+  }
+
+  // ---------- links ----------
+
+  function mintLink(kind: LinkKind, { resetTwoSteps = false }: { resetTwoSteps?: boolean } = {}) {
+    const token = newToken();
+    const ttl = kind === "setup" ? SETUP_LINK_MS : PASSWORD_LINK_MS;
+    change(() =>
+      run(
+        "INSERT OR REPLACE INTO kinbot_link (kind, token_hash, reset_two_steps, expires_at) VALUES (?, ?, ?, ?)",
+        kind,
+        hashOf(token),
+        resetTwoSteps ? 1 : 0,
+        now() + ttl,
+      ),
+    );
+    return token;
+  }
+  // The hash of 256 random bits is looked up, never compared byte by byte: its timing tells nothing.
+  const linkRow = (kind: LinkKind, token: unknown) =>
+    typeof token === "string" && token
+      ? get<{ reset_two_steps: number }>(
+          "SELECT reset_two_steps FROM kinbot_link WHERE kind = ? AND token_hash = ? AND expires_at > ?",
+          kind,
+          hashOf(token),
+          now(),
+        )
+      : undefined;
+
+  // ---------- the account ----------
+
+  /** The first and only account. With `link`, that setup link is spent in the same transaction. */
+  function createOwner(
+    input: { name: string; email: string; color: string | null; passwordHash: string },
+    { link }: { link?: unknown } = {},
+  ): "created" | "exists" | "bad-link" {
+    return change(() => {
+      if (get(`SELECT 1 FROM "user"`)) return "exists";
+      if (link !== undefined && !linkRow("setup", link)) return "bad-link";
+      const id = randomUUID();
+      const at = iso(now());
+      run(
+        `INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, twoFactorEnabled, color) VALUES (?, ?, ?, 1, ?, ?, 0, ?)`,
+        id,
+        input.name,
+        input.email,
+        at,
+        at,
+        input.color,
+      );
+      run(
+        `INSERT INTO "account" (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
+        randomUUID(),
+        id,
+        id,
+        input.passwordHash,
+        at,
+        at,
+      );
+      run("DELETE FROM kinbot_link WHERE kind = 'setup'");
+      return "created";
+    });
+  }
+
+  function updateOwner(patch: { name?: string; email?: string; color?: string }) {
+    change(() => {
+      for (const key of ["name", "email", "color"] as const)
+        if (patch[key] !== undefined) run(`UPDATE "user" SET ${key} = ?, updatedAt = ?`, patch[key], iso(now()));
+    });
+  }
+
+  const writePassword = (hash: string) =>
+    run(`UPDATE "account" SET password = ?, updatedAt = ? WHERE providerId = 'credential'`, hash, iso(now()));
+
+  /** A new password, and with `endOthers` every device but `keep` is signed out. */
+  function setPassword(hash: string, { endOthers, keep }: { endOthers: boolean; keep: string }): Ended {
+    return change(() => {
+      writePassword(hash);
+      return endOthers ? dropDevices("id <> ?", keep) : [];
+    });
+  }
+
+  /** Spends a `kinbot password` link: the new password, every device signed out, and two steps off if the link says so. */
+  function resetPassword(link: unknown, hash: string): Ended | "bad-link" {
+    return change(() => {
+      const row = linkRow("password", link);
+      if (!row || !owner()) return "bad-link";
+      run("DELETE FROM kinbot_link WHERE kind = 'password'");
+      writePassword(hash);
+      if (row.reset_two_steps) clearTwoSteps();
+      return dropDevices("1 = 1");
+    });
+  }
+
+  function clearTwoSteps() {
+    run(`DELETE FROM "twoFactor"`);
+    run(`UPDATE "user" SET twoFactorEnabled = 0`);
+    run(`DELETE FROM "verification"`);
+  }
+  /** Turning two steps off (or on anew) forgets the devices that skip the code. */
+  const forgetTrust = () => change(() => void run(`DELETE FROM "verification" WHERE identifier LIKE 'trust-device-%'`));
+
+  // ---------- devices and sessions ----------
+
+  type Row = Record<string, string | number | null>;
+  const toDevice = (row: Row): Device => ({
+    id: String(row.id),
+    userId: String(row.user_id),
+    sessionId: row.session_id === null ? null : String(row.session_id),
+    remember: row.remember === 1,
+    userAgent: row.user_agent === null ? null : String(row.user_agent),
+    address: row.address === null ? null : String(row.address),
+    createdAt: Number(row.created_at),
+    seenAt: Number(row.seen_at),
+  });
+
+  function deviceByToken(token: string | undefined): Device | null {
+    if (!token) return null;
+    const row = get<Row>("SELECT * FROM kinbot_device WHERE token_hash = ?", hashOf(token));
+    return row ? toDevice(row) : null;
+  }
+
+  function session(token: string | undefined): LiveSession | null {
+    if (!token) return null;
+    const row = get<Row>(
+      `SELECT d.* FROM "session" s JOIN kinbot_device d ON d.session_id = s.id WHERE s.token = ? AND s.expiresAt > ?`,
+      token,
+      iso(now()),
+    );
+    if (!row) return null;
+    const device = toDevice(row);
+    return { device, sessionId: device.sessionId!, token };
+  }
+
+  const expiryOf = (remember: boolean) => iso(now() + (remember ? REMEMBER_MS : SESSION_MS));
+
+  /**
+   * Puts the session better-auth just made on its device: the one this browser signed in from before, or a new one,
+   * whose token goes in a cookie. The device's earlier session ends.
+   */
+  function bindSession(input: {
+    token: string;
+    known: Device | null;
+    remember: boolean;
+    userAgent: string | null;
+    address: string | null;
+    trustId?: string | null;
+  }): { deviceId: string; deviceToken: string | null } | null {
+    return change(() => {
+      const made = get<{ id: string; userId: string }>(`SELECT id, userId FROM "session" WHERE token = ?`, input.token);
+      if (!made) return null;
+      run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(input.remember), made.id);
+      // Read again in here: the device may have been ended while the password was checked.
+      const known = input.known && get<Row>("SELECT * FROM kinbot_device WHERE id = ?", input.known.id);
+      if (known?.session_id && known.session_id !== made.id)
+        run(`DELETE FROM "session" WHERE id = ?`, String(known.session_id));
+      const values = [made.id, input.remember ? 1 : 0, input.userAgent, input.address, now()];
+      if (known) {
+        run(
+          "UPDATE kinbot_device SET session_id = ?, remember = ?, user_agent = ?, address = ?, seen_at = ?, trust_id = coalesce(?, trust_id) WHERE id = ?",
+          ...values,
+          input.trustId ?? null,
+          String(known.id),
+        );
+        return { deviceId: String(known.id), deviceToken: null };
+      }
+      const token = newToken();
+      const id = randomUUID();
+      run(
+        "INSERT INTO kinbot_device (session_id, remember, user_agent, address, seen_at, trust_id, id, token_hash, user_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        ...values,
+        input.trustId ?? null,
+        id,
+        hashOf(token),
+        made.userId,
+        now(),
+      );
+      return { deviceId: id, deviceToken: token };
+    });
+  }
+
+  /** better-auth replaced a device's session (turning two steps on or off does): the device follows. */
+  function moveSession(deviceId: string, token: string) {
+    change(() => {
+      const made = get<{ id: string }>(`SELECT id FROM "session" WHERE token = ?`, token);
+      const device = get<Row>("SELECT * FROM kinbot_device WHERE id = ?", deviceId);
+      // Ended meanwhile: the new session has no device, so it opens nothing.
+      if (!made || !device) return;
+      run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(device.remember === 1), made.id);
+      run("UPDATE kinbot_device SET session_id = ? WHERE id = ?", made.id, deviceId);
+    });
+  }
+
+  /** New tokens for one device, every other one ended: what they were may have been read. */
+  function renew(live: LiveSession): { ended: Ended; token: string; deviceToken: string } {
+    return change(() => {
+      const ended = dropDevices("id <> ?", live.device.id);
+      const token = newToken();
+      const deviceToken = newToken();
+      run(`UPDATE "session" SET token = ? WHERE id = ?`, token, live.sessionId);
+      run("UPDATE kinbot_device SET token_hash = ? WHERE id = ?", hashOf(deviceToken), live.device.id);
+      return { ended, token, deviceToken };
+    });
+  }
+
+  /** The device is in use: its session starts over. Written at most every ten minutes. */
+  function touch(device: Device) {
+    if (!device.sessionId || now() - device.seenAt < TOUCH_MS) return;
+    change(() => {
+      run("UPDATE kinbot_device SET seen_at = ? WHERE id = ?", now(), device.id);
+      run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(device.remember), device.sessionId);
+    });
+  }
+
+  function dropDevices(where: string, ...values: string[]): Ended {
+    const rows = all<Row>(`SELECT * FROM kinbot_device WHERE ${where}`, ...values);
+    for (const row of rows) {
+      if (row.session_id) run(`DELETE FROM "session" WHERE id = ?`, row.session_id);
+      if (row.trust_id) run(`DELETE FROM "verification" WHERE identifier = ?`, row.trust_id);
+      run("DELETE FROM kinbot_device WHERE id = ?", row.id);
+    }
+    return rows.map((row) => ({
+      id: String(row.id),
+      pushEndpoint: row.push_endpoint === null ? null : String(row.push_endpoint),
+    }));
+  }
+
+  /** Signs a device out. It stays known: next time it asks only for the password. */
+  function signOut(device: Device): Ended {
+    return change(() => {
+      const row = get<Row>("SELECT push_endpoint FROM kinbot_device WHERE id = ?", device.id);
+      if (device.sessionId) run(`DELETE FROM "session" WHERE id = ?`, device.sessionId);
+      run("UPDATE kinbot_device SET session_id = NULL, push_endpoint = NULL WHERE id = ?", device.id);
+      return [{ id: device.id, pushEndpoint: row?.push_endpoint ? String(row.push_endpoint) : null }];
+    });
+  }
+
+  function devices(): (Device & { live: boolean })[] {
+    return all<Row>(
+      `SELECT d.*, s.id IS NOT NULL AS live FROM kinbot_device d LEFT JOIN "session" s ON s.id = d.session_id AND s.expiresAt > ?
+        ORDER BY d.seen_at DESC`,
+      iso(now()),
+    ).map((row) => ({ ...toDevice(row), live: row.live === 1 }));
+  }
+
+  /** Whether a sign-in waits for its code (the row better-auth keeps while it does). */
+  const codePending = (identifier: string) =>
+    Boolean(
+      get(
+        `SELECT 1 FROM "verification" WHERE identifier = ? AND identifier LIKE '2fa-%' AND expiresAt > ?`,
+        identifier,
+        iso(now()),
+      ),
+    );
+
+  /** Until when better-auth refuses codes after too many wrong ones, or 0. */
+  const codesLockedUntil = () => {
+    const at = get<{ lockedUntil: string | null }>(`SELECT lockedUntil FROM "twoFactor"`)?.lockedUntil;
+    return at ? Date.parse(at) : 0;
+  };
+
+  function sweep() {
+    change(() => {
+      run(`DELETE FROM "verification" WHERE expiresAt <= ?`, iso(now()));
+      run(`DELETE FROM "session" WHERE expiresAt <= ?`, iso(now()));
+      run("DELETE FROM kinbot_link WHERE expires_at <= ?", now());
+      // A device nobody used for a year is a new one again.
+      run("DELETE FROM kinbot_device WHERE session_id IS NULL AND seen_at < ?", now() - 365 * DAY);
+    });
+  }
+
+  return {
+    db,
+    file,
+    owner,
+    meta,
+    setMeta: (key: string, value: string) => change(() => void putMeta(key, value)),
+    mintLink,
+    linkValid: (kind: LinkKind, token: unknown) => linkRow(kind, token) !== undefined,
+    createOwner,
+    updateOwner,
+    setPassword,
+    resetPassword,
+    forgetTrust,
+    deviceByToken,
+    session,
+    bindSession,
+    moveSession,
+    renew,
+    touch,
+    signOut,
+    devices,
+    endDevice: (id: string) => change(() => dropDevices("id = ?", id)),
+    endOthers: (keep: string) => change(() => dropDevices("id <> ?", keep)),
+    notePush: (deviceId: string, endpoint: string | null) =>
+      change(() => void run("UPDATE kinbot_device SET push_endpoint = ? WHERE id = ?", endpoint, deviceId)),
+    codePending,
+    codesLockedUntil,
+    sweep,
+    close: () => db.close(),
+  };
+}
+
+/** A browser's `User-Agent`, as much of it as a list of devices shows. */
+export function describeAgent(agent: string | null): Pick<AccountDevice, "browser" | "os" | "phone"> {
+  const ua = agent ?? "";
+  const first = (pairs: [RegExp, string][]) => pairs.find(([pattern]) => pattern.test(ua))?.[1] ?? null;
+  return {
+    // Order matters: Edge and Opera also say Chrome, and every one of them says Safari.
+    browser: first([
+      [/Edg\//, "Edge"],
+      [/OPR\//, "Opera"],
+      [/Firefox\/|FxiOS\//, "Firefox"],
+      [/Chrome\/|CriOS\//, "Chrome"],
+      [/Safari\//, "Safari"],
+    ]),
+    os: first([
+      [/iPhone/, "iPhone"],
+      [/iPad/, "iPad"],
+      [/Android/, "Android"],
+      [/Windows/, "Windows"],
+      [/Mac OS X/, "macOS"],
+      [/Linux|CrOS/, "Linux"],
+    ]),
+    phone: /iPhone|Android.*Mobile/.test(ua),
+  };
+}

@@ -1,35 +1,38 @@
 // The Health row for memory search (issue #112): whether it runs, which ai-memory, how big the store is. It only reads
 // what the gateway's store already knows. When memory search can't run, the bots keep their Markdown memory, and the row says so.
 import { formatBytes } from "../shared/health.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 import type { HealthCheck } from "../shared/health.mts";
 import type { MemorySearchStatus } from "../shared/memory.mts";
 
 export const MEMORY_SEARCH_CHECK = "memory-search";
 
-const base = { id: MEMORY_SEARCH_CHECK, group: "data", title: "Memory search" } as const;
+const baseOf = () => ({ id: MEMORY_SEARCH_CHECK, group: "data", title: tr("healthPage.memorySearch") }) as const;
 
 export function memorySearchCheck(status: MemorySearchStatus): HealthCheck {
+  const base = baseOf();
+  const bytes = (n: number) => formatBytes(n, ownerLocale());
   switch (status.state) {
     case "ready": {
       const pages =
         status.pages === undefined
           ? ""
-          : `${status.pages.toLocaleString("en-US")} ${status.pages === 1 ? "page" : "pages"}`;
-      const size = status.bytes === undefined ? "" : formatBytes(status.bytes);
+          : tr("hd.msPages", { count: status.pages });
+      const size = status.bytes === undefined ? "" : bytes(status.bytes);
       const detail = [
         status.version ? `ai-memory ${status.version}` : "",
         pages,
-        size ? `${size} on disk` : "",
-        status.rss ? `${formatBytes(status.rss)} of memory in use` : "",
-        status.imported ? "every bot's files copied" : "copying the bots' files",
-        status.skippedLines ? `${status.skippedLines} lines left out of the copy` : "",
+        size ? tr("hd.msOnDisk", { size }) : "",
+        status.rss ? tr("hd.msMemory", { size: bytes(status.rss) }) : "",
+        status.imported ? tr("hd.msImported") : tr("hd.msImporting"),
+        status.skippedLines ? tr("hd.msSkipped", { count: status.skippedLines }) : "",
       ].filter(Boolean);
       return {
         ...base,
         state: "ok",
         message: status.imported
-          ? `Bots can search what they remember${size ? ` · ${size}` : ""}.`
-          : "Memory search is running and is copying your bots' memory files.",
+          ? tr("hd.msBase", { size: size ? ` · ${size}` : "" })
+          : tr("hd.msCopying"),
         detail: detail.join(" · "),
       };
     }
@@ -44,17 +47,17 @@ export function memorySearchCheck(status: MemorySearchStatus): HealthCheck {
         state: "warn",
         message: status.message,
         guide: [
-          "Connect this computer to the internet, then run: kinbot memory install",
-          "Restart Kinbot (kinbot service restart). Nothing is lost meanwhile: the memory files are still what your bots read.",
+          tr("hd.msInstall", { command: "kinbot memory install" }),
+          tr("hd.msRestart", { command: "kinbot service restart" }),
         ],
-        action: { id: "guide", label: "How to install it" },
+        action: { id: "guide", label: tr("hd.msHow") },
       };
     default:
       return {
         ...base,
         state: "warn",
         message: status.message,
-        action: { id: "recheck", label: "Check again" },
+        action: { id: "recheck", label: tr("words.checkAgain") },
       };
   }
 }

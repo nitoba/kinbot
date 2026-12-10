@@ -5,7 +5,7 @@
 // the rest. The rows are `HealthRows.tsx`; the numbers and limits are `shared/health.mts`.
 import { ArrowLeftIcon, HeartPulseIcon, RefreshCwIcon, WifiOffIcon } from "../../icons";
 import { useMemo } from "react";
-import { GROUPS, summaryLine, worstState, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
+import { GROUPS, groupTitle, summaryLine, worstState, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
 import { formatBytes } from "../../../../shared/health.mts";
 import { loadHealth, useHealth, useWatchHealth } from "../../lib/kinbot/health";
 import { useApp } from "../../store";
@@ -13,7 +13,7 @@ import { Pill } from "../ui";
 import { HealthRow, StateMark } from "./HealthRows";
 import { ShimmerText } from "./Shimmer";
 import { SettingsCard } from "./SettingRows";
-import { t, fmt } from "../../lib/i18n";
+import { t, fmt, getLocale } from "../../lib/i18n";
 
 /** The rows the page draws as "checking" while the gateway hasn't answered yet, so the first paint is never empty. */
 const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
@@ -168,8 +168,8 @@ function Footnote() {
           {last.ok
             ? t("healthPage.folded", {
                 time: fmt.date(new Date(last.at), "dateTime"),
-                before: formatBytes(last.before),
-                after: formatBytes(last.after),
+                before: formatBytes(last.before, getLocale()),
+                after: formatBytes(last.after, getLocale()),
               })
             : t("healthPage.foldedFailed", { time: fmt.date(new Date(last.at), "dateTime") })}
         </>
@@ -189,6 +189,7 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
     () =>
       GROUPS.map((group) => ({
         ...group,
+        title: groupTitle(group.id, getLocale()),
         rows: checks?.filter((check) => check.group === group.id) ?? [],
         pending: checks ? [] : PLACEHOLDERS.filter((row) => row.group === group.id),
       })).filter((group) => group.rows.length || group.pending.length),
@@ -196,7 +197,7 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   );
   return (
     <div data-page="health" className="kin-health flex min-w-0 flex-1 flex-col bg-chat">
-      <Header narrow={narrow} onBack={onBack} state={state} line={summaryLine(report)} />
+      <Header narrow={narrow} onBack={onBack} state={state} line={summaryLine(report, getLocale())} />
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
         <div className="mx-auto w-full max-w-[720px]">
           {connection !== "open" && (

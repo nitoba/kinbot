@@ -4,6 +4,7 @@
 // unknown, is not held back: only a version we can read and know to be outside the range defers an update.
 import { readFileSync } from "node:fs";
 import path from "node:path";
+import { tr } from "./owner-language.mts";
 
 export type T3Range = { min: string; before: string };
 export type T3Check = { ok: true } | { ok: false; reason: string };
@@ -36,12 +37,12 @@ export function checkT3(range: T3Range | null, t3: string | null | undefined, re
   if (compare(have, min) < 0)
     return {
       ok: false,
-      reason: `v${release} needs T3 Code ${range.min} or newer, and this is ${t3}. Update T3 Code first.`,
+      reason: tr("hl.t3TooOld", { release, min: range.min, t3 }),
     };
   if (compare(have, before) >= 0)
     return {
       ok: false,
-      reason: `v${release} was built for T3 Code before ${range.before}, and this is ${t3}. Kinbot waits for a release that supports it.`,
+      reason: tr("hl.t3TooNew", { release, before: range.before, t3 }),
     };
   return { ok: true };
 }

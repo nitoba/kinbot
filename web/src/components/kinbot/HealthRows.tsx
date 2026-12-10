@@ -10,7 +10,7 @@ import { openSettings } from "../../store";
 import { Modal, Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import { ProviderFlowDialog } from "./ProviderFlow";
-import { t } from "../../lib/i18n";
+import { getLocale, t } from "../../lib/i18n";
 
 const TONE: Record<HealthState | "checking", string> = {
   ok: "bg-success-bg text-success-text",
@@ -75,7 +75,7 @@ export function Meter({ check }: { check: HealthCheck }) {
   const { meter } = check;
   if (!meter) return null;
   const share = meter.problem > 0 ? Math.max(0, Math.min(1, meter.value / meter.problem)) : 0;
-  const words = meter.text ?? formatBytes(meter.value);
+  const words = meter.text ?? formatBytes(meter.value, getLocale());
   return (
     <div className="mt-2 flex items-center gap-2.5" data-meter>
       <div

@@ -25,6 +25,7 @@ import {
   type HealthState,
 } from "../shared/health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 import { runTask, type DataTask, type DataTaskResult } from "./data-worker.mts";
 import { replaceFile } from "./safe-write.mts";
 import { backupsDir } from "./update-paths.mts";
@@ -74,6 +75,8 @@ export type Measure = {
   disk: { free: number; total: number; path: string } | null;
 };
 
+const bytes = (n: number) => formatBytes(n, ownerLocale());
+
 const stateAction = (id: HealthAction["id"], label: string, confirm?: string): HealthAction => ({
   id,
   label,
@@ -97,7 +100,7 @@ export function defaultRunTask(task: DataTask): Promise<DataTaskResult> {
         return reject(
           Object.assign(
             new Error(
-              `${PRODUCT_NAME} can't run this in the background here, and the database is too big to do it while it answers you (${(error as Error).message}).`,
+              tr("hd.noBackground", { product: PRODUCT_NAME, reason: (error as Error).message }),
             ),
             { status: 409 },
           ),
@@ -116,7 +119,7 @@ export function defaultRunTask(task: DataTask): Promise<DataTaskResult> {
         if (message.ok) resolve(message.result ?? {});
         else
           reject(
-            Object.assign(new Error(message.error?.message ?? "The work failed."), { status: message.error?.status }),
+            Object.assign(new Error(message.error?.message ?? tr("hd.workFailed")), { status: message.error?.status }),
           );
       },
     );
@@ -125,7 +128,7 @@ export function defaultRunTask(task: DataTask): Promise<DataTaskResult> {
       reject(error);
     });
     worker.once("exit", (code) => {
-      if (!settled) reject(new Error(`The background work stopped before it finished (exit ${code}).`));
+      if (!settled) reject(new Error(tr("hd.workStopped", { code: code ?? "" })));
     });
   });
 }
@@ -217,7 +220,7 @@ export function createDataWatch({
         ok: !busy,
         before,
         after: sizeOf(`${kinbotDb}-wal`),
-        ...(busy ? { error: "Something was reading the database, so the log wasn't emptied. It will try again." } : {}),
+        ...(busy ? { error: tr("hd.logBusy") } : {}),
       };
     } catch (error) {
       entry = {
@@ -248,7 +251,7 @@ export function createDataWatch({
     const dir = backupDir();
     const space = await statfs(path.dirname(kinbotDb)).catch(() => null);
     if (!space)
-      throw Object.assign(new Error("This computer didn't say how much disk space is free, so no backup was made."), {
+      throw Object.assign(new Error(tr("hd.noDiskInfo")), {
         status: 507,
       });
     const existing = backupNames(dir);
@@ -258,7 +261,7 @@ export function createDataWatch({
     if (space.free < size * 1.2 + 50 * 1024 * 1024 || kept * size > space.free + existingBytes)
       throw Object.assign(
         new Error(
-          `There isn't room for a backup: it needs about ${formatBytes(size)} (and ${kept} copies are kept) and ${formatBytes(space.free)} is free.`,
+          tr("hd.noRoom", { size: bytes(size), count: kept, free: bytes(space.free) }),
         ),
         { status: 507 },
       );
@@ -316,19 +319,23 @@ export function createDataWatch({
     const out: HealthCheck[] = [];
     const last = entries.at(-1);
     const lastText = last
-      ? `Last log check: ${last.at} (${last.by === "schedule" ? "scheduled" : "you asked"}), ${last.ok ? `${formatBytes(last.before)} to ${formatBytes(last.after)}` : `failed: ${last.error}`}.`
-      : "The log hasn't been checked yet.";
+      ? tr(last.ok ? "hd.lastOk" : "hd.lastFailed", {
+          at: last.at,
+          by: tr(last.by === "schedule" ? "hd.lastScheduled" : "hd.lastAsked"),
+          before: bytes(last.before),
+          after: bytes(last.after),
+          error: last.error ?? "",
+        })
+      : tr("hd.lastNone");
 
     if (!m.t3) {
       out.push({
         id: "data-t3",
         group: "data",
-        title: "T3 Code's data",
+        title: tr("healthPage.dataT3"),
         state: "ok",
-        message: t3Dir
-          ? "T3 Code's database isn't on this computer, so there is nothing to measure here."
-          : "T3 Code runs on another computer, so its data isn't measured here.",
-        detail: t3Dir ? `Looked in ${t3Dir}` : undefined,
+        message: t3Dir ? tr("hd.t3NotHere") : tr("hd.t3Other"),
+        detail: t3Dir ? tr("hd.lookedIn", { dir: t3Dir }) : undefined,
       });
     } else {
       const dbState = stateOfSize(m.t3.db, limits.t3Db);
@@ -338,33 +345,31 @@ export function createDataWatch({
         dbState === "ok"
           ? null
           : dbState === "warn"
-            ? `T3 Code's database has grown to ${formatBytes(m.t3.db)}. It keeps every message and event of every chat, and the disk fills up slowly.`
-            : `T3 Code's database is huge (${formatBytes(m.t3.db)}). Left like this, it can fill the disk and stop your bots.`,
-        logState === "ok" ? null : `Its working log has grown to ${formatBytes(m.t3.wal)}, and it should stay small.`,
+            ? tr("hd.t3Grown", { size: bytes(m.t3.db) })
+            : tr("hd.t3Huge", { size: bytes(m.t3.db) }),
+        logState === "ok" ? null : tr("hd.t3Log", { size: bytes(m.t3.wal) }),
       ].filter(Boolean);
       out.push({
         id: "data-t3",
         group: "data",
-        title: "T3 Code's data",
+        title: tr("healthPage.dataT3"),
         state,
-        message: parts.length ? parts.join(" ") : `T3 Code's database takes ${formatBytes(m.t3.db)}.`,
-        detail: `${m.t3.file}\nLog file: ${formatBytes(m.t3.wal)}`,
+        message: parts.length ? parts.join(" ") : tr("hd.t3Takes", { size: bytes(m.t3.db) }),
+        detail: tr("hd.logFile", { file: m.t3.file, size: bytes(m.t3.wal) }),
         meter: { value: m.t3.db, warn: limits.t3Db.warn, problem: limits.t3Db.problem, unit: "bytes" },
         needsYou: state !== "ok",
         needsKey: "t3-space",
         ...(state !== "ok"
           ? {
-              action: stateAction("guide", "Show me how"),
+              action: stateAction("guide", tr("hl.showMe")),
               guide: [
-                `${PRODUCT_NAME} only looks at the size of T3 Code's files. It never opens, cleans or deletes them: T3 Code owns its data.`,
-                "Delete the chats you don't need in T3 Code (archived chats still count).",
-                "T3 Code keeps the events of a deleted chat (T3 Code issue 17845), so the file may not shrink. If it doesn't, copy the file somewhere safe first, then ask T3 Code's support to compact it.",
+                tr("hd.g1", { product: PRODUCT_NAME }),
+                tr("hd.g2"),
+                tr("hd.g3"),
                 ...(logState !== "ok"
-                  ? [
-                      "A log this large usually means T3 Code hasn't folded it back. Quit T3 Code completely and start it again: SQLite folds the log back when the last connection closes.",
-                    ]
+                  ? [tr("hd.g4")]
                   : []),
-                `Check again here when you're done. The file is ${m.t3.file}.`,
+                tr("hd.g5", { file: m.t3.file }),
               ],
             }
           : {}),
@@ -375,13 +380,13 @@ export function createDataWatch({
     out.push({
       id: "data-kinbot",
       group: "data",
-      title: `${PRODUCT_NAME}'s data`,
+      title: tr("healthPage.dataKinbot"),
       state: kb,
       message:
         kb === "ok"
-          ? `${PRODUCT_NAME}'s own database takes ${formatBytes(m.kinbot.db)}.`
-          : `${PRODUCT_NAME}'s database has grown to ${formatBytes(m.kinbot.db)}. Cleaning up its old activity log makes it smaller.`,
-      detail: `${m.kinbot.file}\nLog file: ${formatBytes(m.kinbot.wal)}`,
+          ? tr("hd.kbTakes", { product: PRODUCT_NAME, size: bytes(m.kinbot.db) })
+          : tr("hd.kbGrown", { product: PRODUCT_NAME, size: bytes(m.kinbot.db) }),
+      detail: tr("hd.logFile", { file: m.kinbot.file, size: bytes(m.kinbot.wal) }),
       meter: { value: m.kinbot.db, warn: limits.kinbotDb.warn, problem: limits.kinbotDb.problem, unit: "bytes" },
       needsYou: kb !== "ok",
       needsKey: "kinbot-data",
@@ -389,8 +394,8 @@ export function createDataWatch({
         ? {
             action: stateAction(
               "trim-kinbot",
-              "Clean up",
-              `${PRODUCT_NAME} copies its database first (the ${KEEP_HEALTH_BACKUPS} newest copies are kept, older ones are removed), then removes activity-log entries older than ${KEEP_DAYS} days. Your bots, chats, routines and settings are not touched.`,
+              tr("hd.cleanUp"),
+              tr("hd.cleanConfirm", { product: PRODUCT_NAME, keep: KEEP_HEALTH_BACKUPS, days: KEEP_DAYS }),
             ),
           }
         : {}),
@@ -400,29 +405,29 @@ export function createDataWatch({
     out.push({
       id: "data-wal",
       group: "data",
-      title: `${PRODUCT_NAME}'s database log`,
+      title: tr("hd.walTitle"),
       state: wal,
       message:
         wal === "ok"
-          ? `${PRODUCT_NAME}'s working log is small (${formatBytes(m.kinbot.wal)}).`
-          : `${PRODUCT_NAME}'s database log has grown to ${formatBytes(m.kinbot.wal)}. It should stay small: folding it back into the database gives that space back.`,
+          ? tr("hd.walSmall", { product: PRODUCT_NAME, size: bytes(m.kinbot.wal) })
+          : tr("hd.walGrown", { product: PRODUCT_NAME, size: bytes(m.kinbot.wal) }),
       detail: lastText,
       meter: { value: m.kinbot.wal, warn: limits.wal.warn, problem: limits.wal.problem, unit: "bytes" },
       needsYou: wal !== "ok",
       needsKey: "kinbot-data",
-      ...(wal !== "ok" ? { action: stateAction("checkpoint-kinbot", "Shrink the log") } : {}),
+      ...(wal !== "ok" ? { action: stateAction("checkpoint-kinbot", tr("hd.shrinkLog")) } : {}),
     });
 
     const mem = stateOfSize(m.rss, limits.memory);
     out.push({
       id: "memory",
       group: "data",
-      title: `${PRODUCT_NAME}'s memory`,
+      title: tr("healthPage.memory"),
       state: mem,
       message:
         mem === "ok"
-          ? `${PRODUCT_NAME} is using ${formatBytes(m.rss)} of memory.`
-          : `${PRODUCT_NAME} is using ${formatBytes(m.rss)} of memory, more than it should. Restarting it gives the memory back.`,
+          ? tr("hd.memUse", { product: PRODUCT_NAME, size: bytes(m.rss) })
+          : tr("hd.memHigh", { product: PRODUCT_NAME, size: bytes(m.rss) }),
       meter: { value: m.rss, warn: limits.memory.warn, problem: limits.memory.problem, unit: "bytes" },
       needsYou: mem !== "ok",
       ...(mem !== "ok"
@@ -430,15 +435,15 @@ export function createDataWatch({
           ? {
               action: stateAction(
                 "restart-service",
-                "Restart",
-                `${PRODUCT_NAME} restarts for a few seconds. Your bots keep their work, and what is running in T3 Code goes on.`,
+                tr("hd.restart"),
+                tr("hd.restartConfirm", { product: PRODUCT_NAME }),
               ),
             }
           : {
-              action: stateAction("guide", "Show me how"),
+              action: stateAction("guide", tr("hl.showMe")),
               guide: [
-                `Close ${PRODUCT_NAME} and open it again.`,
-                "To have it start by itself and restart cleanly, run: kinbot service install",
+                tr("hd.closeOpen", { product: PRODUCT_NAME }),
+                tr("hd.serviceInstall", { command: "kinbot service install" }),
               ],
             }
         : {}),
@@ -448,42 +453,38 @@ export function createDataWatch({
       out.push({
         id: "disk",
         group: "data",
-        title: "Free space",
+        title: tr("healthPage.disk"),
         state: "ok",
-        message: "This system doesn't say how much disk space is left.",
+        message: tr("hd.noDisk"),
       });
     } else {
       const state: HealthState = stateOfFree(m.disk.free, limits.diskFree);
       out.push({
         id: "disk",
         group: "data",
-        title: "Free space",
+        title: tr("healthPage.disk"),
         state,
         message:
           state === "ok"
-            ? `${formatBytes(m.disk.free)} are free on the disk with your bots' data.`
+            ? tr("hd.diskOk", { size: bytes(m.disk.free) })
             : state === "warn"
-              ? `Only ${formatBytes(m.disk.free)} are free on the disk with your bots' data.`
-              : `The disk with your bots' data is almost full (${formatBytes(m.disk.free)} free). Bots stop working when it fills.`,
-        detail: `${m.disk.path}\n${formatBytes(m.disk.total)} in total`,
+              ? tr("hd.diskLow", { size: bytes(m.disk.free) })
+              : tr("hd.diskFull", { size: bytes(m.disk.free) }),
+        detail: tr("hd.diskTotal", { path: m.disk.path, size: bytes(m.disk.total) }),
         meter: {
           value: m.disk.total - m.disk.free,
           warn: m.disk.total - limits.diskFree.warn,
           problem: m.disk.total - limits.diskFree.problem,
           unit: "bytes",
-          text: `${formatBytes(m.disk.free)} free`,
+          text: tr("hd.diskFreeText", { size: bytes(m.disk.free) }),
         },
         needsYou: state !== "ok",
         // T3's data is what usually fills this disk: one card in Needs you for both.
         needsKey: m.t3 ? "t3-space" : undefined,
         ...(state !== "ok"
           ? {
-              action: stateAction("guide", "Show me how"),
-              guide: [
-                "Delete files you no longer need, or move large folders to another disk.",
-                "T3 Code's database is usually the biggest thing here: see \"T3 Code's data\" above.",
-                "Then check again.",
-              ],
+              action: stateAction("guide", tr("hl.showMe")),
+              guide: [tr("hd.d1"), tr("hd.d2"), tr("hl.thenCheck")],
             }
           : {}),
       });

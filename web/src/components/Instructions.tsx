@@ -5,7 +5,7 @@ import { RichMarkdown } from "./RichMarkdown";
 import { KnowledgeDialog } from "./kinbot/Knowledge"; // The editor is Kinbot's "What <bot> knows" dialog (delivery 8)
 import { openDialog, toast, useApp } from "../store";
 import { registerBackGuard } from "../lib/backGuard";
-import { INSTRUCTIONS_EXAMPLE, instructionsApi, type InstructionFile } from "../lib/instructions";
+import { instructionsExample, instructionsApi, type InstructionFile } from "../lib/instructions";
 import type { Bot } from "../lib/types";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
@@ -227,7 +227,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
                 Say what {bot.name} is for, what it shouldn't do, and how it talks. For example:
               </p>
               <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">
-                {INSTRUCTIONS_EXAMPLE}
+                {instructionsExample()}
               </pre>
             </div>
           )}

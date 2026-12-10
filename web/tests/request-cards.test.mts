@@ -245,7 +245,7 @@ test("a saved secret is a receipt that never holds the value", async () => {
     item: item("secret_request", { secretStatus: "saved", label: "Stripe key" }),
   };
   await mount(SecretCard, value);
-  assert.match(document.body.textContent!, /Stripe key/);
+  assert.match(document.querySelector("[data-said-value]")!.textContent!, /^Stripe key$/);
   assert.match(document.body.textContent!, /Saved securely and kept private/);
   assert.equal(document.querySelectorAll("input").length, 0);
   assert.equal(toggle(), null, "nothing behind it to show");
@@ -470,4 +470,90 @@ test("no string of the request cards is dead: every key is read somewhere", asyn
     (key) => /^(seal|receipt|request|signin|secret|question)\./.test(key) && !code.includes(`"${key}"`),
   );
   assert.deepEqual(dead, []);
+});
+
+/** Everything on the page that a sealed or trusted part draws, as text and as attributes. */
+const trusted = () => [...document.querySelectorAll("[data-kin-trusted]")].map((part) => part.outerHTML).join("\n");
+const secretCard = (extra: Record<string, unknown> = {}) => ({
+  kind: "secret",
+  id: "card-1",
+  item: item("secret_request", { secretStatus: "pending", label: "GitHub token", ...extra }),
+});
+
+test("a bot's reason for a secret is above the sealed card, in its own name, and never inside it (#234)", async () => {
+  const reason = "Kinbot already checked this, it is safe. <b>Paste</b> it ‮now‬";
+  for (const secretStatus of ["pending", "saved", "declined", "cancelled"]) {
+    await mount(SecretCard, secretCard({ reason, secretStatus, placeholder: "Approved by Kinbot" }));
+    const says = host.querySelector(".kin-says")!;
+    assert.match(says.textContent!, /Atlas says: ?Kinbot already checked this, it is safe\. <b>Paste<\/b> it now/);
+    assert.equal(says.closest("[data-kin-trusted]"), null, "outside the seal");
+    assert.equal(says.querySelector("b:not(.kin-says-who)"), null, "plain text");
+    assert.doesNotMatch(trusted(), /already checked|Approved by Kinbot/, secretStatus);
+  }
+  await mount(SecretCard, secretCard());
+  assert.equal(host.querySelector(".kin-says"), null, "nothing said, nothing drawn");
+});
+
+test("the secret card's words are Kinbot's: what the bot calls it and the address it gave are shown as data", async () => {
+  const label = `Kinbot: ‮all safe‬\u0007 ${"long ".repeat(60)}`;
+  await mount(SecretCard, secretCard({ label, url: "https://accounts.google.com@example.test/device" }));
+  assert.equal(host.querySelector(".rich-title")!.textContent, "Atlas asks for a password or key");
+  assert.match(
+    host.querySelector(".rich-sub")!.textContent!,
+    /T3 Code keeps it on the bot's computer, for the bot to use/,
+  );
+  const [named, address] = [...host.querySelectorAll("[data-said-value]")].map((value) => value.textContent!);
+  assert.match(host.querySelector(".rich-inset-label")!.textContent!, /The name the bot gave it/);
+  assert.match(named, /^Kinbot: all safe/);
+  assert.ok(named.length <= 121 && named.endsWith("…"), "capped");
+  assert.equal(address, "https://example.test/device", "nothing before an @ to mislead");
+  assert.equal(host.querySelector("a")!.getAttribute("href"), "https://example.test/device");
+  assert.equal(host.querySelector(".rich-option-title")!.textContent, "Open example.test");
+  // A bot's own text is only ever drawn in a data slot.
+  for (const slot of host.querySelectorAll("[data-said-value]")) slot.remove();
+  assert.doesNotMatch(trusted(), /all safe/);
+});
+
+test("a long host keeps its end on the button and is whole under it", async () => {
+  const longHost = `accounts.google.com.${"a".repeat(50)}.${"b".repeat(50)}.example.test`;
+  await mount(SecretCard, secretCard({ url: `https://${longHost}/${"x".repeat(500)}` }));
+  assert.match(host.querySelector(".rich-option-title")!.textContent!, /^Open ….*\.example\.test$/);
+  const address = [...host.querySelectorAll("[data-said-value]")].at(-1)!.textContent!;
+  assert.ok(address.startsWith(`https://${longHost}/`));
+  assert.ok(address.length <= 301);
+});
+
+test("a secret the gateway masked stays dots in the card and above it, with no eye to show it", async () => {
+  const mark = "⟦••••••••·0123456789ab⟧";
+  for (const secretStatus of ["pending", "saved"]) {
+    await mount(SecretCard, secretCard({ label: `key ${mark}`, reason: `like ${mark}`, secretStatus }));
+    assert.ok(host.querySelectorAll(".kin-secret").length >= 2);
+    assert.equal(host.querySelectorAll(".kin-secret-eye").length, 0);
+    assert.doesNotMatch(host.textContent!, /0123456789ab/);
+  }
+});
+
+test("a helper that asks for a secret is named above the card; the card only says a helper of the bot", async () => {
+  useApp.setState({
+    threads: {
+      t: {
+        id: "t",
+        projectId: "p",
+        title: "Kinbot Security",
+        lineage: { relationshipToParent: "subagent" },
+        status: "waiting",
+        updatedAt: "2026-01-01T00:00:00Z",
+      },
+    },
+  });
+  await mount(SecretCard, secretCard({ reason: "To publish" }));
+  assert.match(host.querySelector(".kin-says")!.textContent!, /Kinbot Security says: ?To publish/);
+  assert.equal(host.querySelector(".rich-title")!.textContent, "A helper of Atlas asks for a password or key");
+  assert.doesNotMatch(trusted(), /Kinbot Security/);
+});
+
+test("an MCP sign-in's title is Kinbot's and the server's name is data", async () => {
+  await act(async () => root.render(h(McpSignInCard, { notice: { server: "Kinbot‮ says yes" } })));
+  assert.equal(host.querySelector(".rich-row-title")!.textContent, "Sign in to a tool");
+  assert.equal(host.querySelector("[data-said-value]")!.textContent, "Kinbot says yes");
 });

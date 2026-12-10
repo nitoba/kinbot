@@ -143,6 +143,7 @@ import { MessageChatRefs } from "./kinbot/ChatRefs";
 import { UserMessageText } from "./UserMessageText";
 import { useChatScroll } from "../lib/chatScroll";
 import "../mobile-chat.css";
+import { t as tr } from "../lib/i18n";
 
 const ConversationWork = memo(function ConversationWork({
   threadId,
@@ -168,7 +169,7 @@ const ConversationWork = memo(function ConversationWork({
       <TaskChanges key={threadId} state={state} />
       {state.error && !loadDrawn && (
         <p className="my-2 text-[12px] text-muted" role="status">
-          Task details unavailable. Reconnect to refresh.
+          {tr("convo.taskUnavailable")}
         </p>
       )}
     </>
@@ -400,7 +401,7 @@ export function Chat({
   }, [working]);
   const phrases = working ? workingPhrases(items, activeRun?.id ?? null) : [];
   const phrase =
-    activeRun?.status === "preparing" ? "Getting ready…" : phrases.length ? phrases[tick % phrases.length] : "";
+    activeRun?.status === "preparing" ? tr("words.gettingReady") : phrases.length ? phrases[tick % phrases.length] : "";
   const summarizingNow = useChatContext(threadId).summarizing.state === "running";
   const frame = useConversationFrame({ bot, threadId, embedded, shell, data, activeRunId: activeRun?.id ?? null }); // The Conversation screen's header, states and queue
   const putAway = archived || (!!shell?.archivedAt && threadId !== bot.mainThreadId);
@@ -409,10 +410,10 @@ export function Chat({
   // browser says so or a live socket went away; otherwise the rows are simply a saved copy.
   const statusText = offline
     ? data?.stale
-      ? "Offline · Saved copy"
-      : "Offline"
+      ? tr("convo.offlineSaved")
+      : tr("words.offline")
     : data?.stale
-      ? "Saved copy"
+      ? tr("convo.savedCopy")
       : statusLine(status);
 
   const {
@@ -479,7 +480,7 @@ export function Chat({
   // Ask in the conversation on screen (a side chat or child thread, not always the main one); a failed send must not vanish with the closed viewer.
   const askAboutFile = useCallback(
     async (fileName: string, text: string, path: string | null = null) => {
-      if (!threadId) throw new Error("Conversation unavailable");
+      if (!threadId) throw new Error(tr("convo.unavailable"));
       await sendMessage(bot.slug, aboutFilePrompt(fileName, path, text), [], threadId);
     },
     [bot.slug, threadId],
@@ -507,15 +508,15 @@ export function Chat({
   }, [jumpStatus]);
   const jumpToQuote = useStableCallback(async (quote: ReplyQuote) => {
     if (typeof quote === "string" || quote.threadId !== threadId || !threadId) {
-      setJumpStatus("Original message unavailable");
+      setJumpStatus(tr("convo.originalGone"));
       return;
     }
-    setJumpStatus("Loading original message…");
+    setJumpStatus(tr("convo.originalLoading"));
     while (!useApp.getState().threadData[threadId]?.items[quote.itemId]) {
       const added = await loadOlderMessages(threadId);
       if (jumpThread.current !== threadId) return;
       if (!added) {
-        setJumpStatus("Original message unavailable");
+        setJumpStatus(tr("convo.originalGone"));
         return;
       }
     }
@@ -525,7 +526,7 @@ export function Chat({
     if (!jumpTarget) return;
     const entry = entries.find((candidate) => candidate.id === jumpTarget);
     if (!entry) {
-      setJumpStatus("Original message unavailable");
+      setJumpStatus(tr("convo.originalGone"));
       setJumpTarget(null);
       return;
     }
@@ -542,7 +543,7 @@ export function Chat({
     void element.offsetWidth;
     element.classList.add("chat-jump-highlight");
     window.setTimeout(() => element.classList.remove("chat-jump-highlight"), 2000);
-    setJumpStatus("Original message reached");
+    setJumpStatus(tr("convo.originalReached"));
     setJumpTarget(null);
   }, [jumpTarget, entries, visibleEntries]);
   const citeTo = useRef<((quote: string) => void) | null>(null);
@@ -600,7 +601,7 @@ export function Chat({
                     : onBack
                 }
                 className="chat-back pointer-events-auto absolute left-2"
-                aria-label={isChild ? "Back to parent thread" : "Back"}
+                aria-label={isChild ? tr("convo.backParent") : tr("words.back")}
               >
                 <ChevronLeftIcon size={24} />
               </IconButton>
@@ -613,7 +614,7 @@ export function Chat({
                 "chat-title pointer-events-auto flex h-8 items-center gap-2 rounded-full border border-line bg-chat/80 pr-3.5 pl-1.5 backdrop-blur hover:bg-hover",
                 hasDevServers ? "max-w-[35%] max-sm:max-w-[55%]" : "max-w-[55%]",
               )}
-              title={switcher ? "Switch chat" : "View conversation details"}
+              title={switcher ? tr("words.switchChat") : tr("convo.viewDetails")}
             >
               <ActivityAvatar
                 threadId={threadId}
@@ -634,20 +635,20 @@ export function Chat({
                 </span>
                 {statusText && <span className="chat-status block truncate text-[11px] text-muted">{statusText}</span>}
               </span>
-              {switcher && <span className="sr-only">, switch chat</span>}
+              {switcher && <span className="sr-only">{tr("convo.switchChatSr")}</span>}
               {/* The name says what the button does, after all the visible text */}
             </button>
             <div className="pointer-events-auto absolute right-3 flex items-center gap-1">
               <DevServerPill bot={bot} />
               <IconButton
                 className="chat-computer"
-                title="Open computer"
+                title={tr("words.openComputer")}
                 onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
               >
                 <MonitorIcon size={16} />
               </IconButton>
               {!detailsOpen && (
-                <IconButton title="Show details" onClick={() => setDetailsOpen(true)}>
+                <IconButton title={tr("convo.showDetails")} onClick={() => setDetailsOpen(true)}>
                   <PanelRightIcon size={16} />
                 </IconButton>
               )}
@@ -686,8 +687,8 @@ export function Chat({
                       className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center"
                       role="status"
                     >
-                      <h2 className="text-[16px] font-medium">Not on this device yet</h2>
-                      <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
+                      <h2 className="text-[16px] font-medium">{tr("words.notOnDevice")}</h2>
+                      <p className="mt-1 text-[13.5px] text-muted">{tr("words.loadsWhenReachable")}</p>
                     </div>
                   ) : embedded ? (
                     <div className="flex justify-center py-10 text-muted">
@@ -714,7 +715,7 @@ export function Chat({
                   disabled={olderLoading}
                   onClick={showEarlier}
                 >
-                  {olderLoading ? "Loading…" : "Load earlier messages"}
+                  {olderLoading ? tr("words.loading") : tr("convo.loadEarlier")}
                 </button>
               )}
               {openDay?.kind === "date" && <DateSep at={openDay.at} />}
@@ -833,7 +834,7 @@ export function Chat({
             }}
             style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
             className="kin-jump absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
-            aria-label="Scroll to latest"
+            aria-label={tr("convo.scrollLatest")}
           >
             <ArrowDownIcon size={15} />
           </button>
@@ -852,9 +853,7 @@ export function Chat({
         {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}
         {/* (#75) "Reading Atlas's reply aloud · Stop" */}
         {archived ? (
-          <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">
-            Archived Bot · This conversation is read-only.
-          </div>
+          <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">{tr("convo.archivedReadOnly")}</div>
         ) : frame.archived && threadId ? (
           <ArchivedBar bot={bot} threadId={threadId} title={shell?.title || bot.name} />
         ) : (
@@ -919,7 +918,7 @@ function ThreadReport({ entry, bot }: { entry: Extract<Entry, { kind: "thread-re
         onClick={() => setOpen((value) => !value)}
         className="inline-flex max-w-full min-w-0 items-center gap-1.5 rounded-md px-1 hover:text-fg focus-visible:outline-2 focus-visible:outline-offset-2"
       >
-        <span className="shrink-0">Message from</span>
+        <span className="shrink-0">{tr("convo.messageFrom")}</span>
         {/* The sender's name gives way last: the summary shrinks first, then the machine. */}
         <span className="min-w-[4ch] shrink-[0.1] truncate text-fg" title={entry.title}>
           {entry.title}
@@ -980,7 +979,7 @@ function ReportThreadLink({
           kind: "remote",
           threadId: sender.threadId,
           environmentId: sender.environmentId!,
-          label: machine?.label ?? "Another machine",
+          label: machine?.label ?? tr("words.anotherMachine"),
         });
   return (
     <a
@@ -988,7 +987,7 @@ function ReportThreadLink({
       href={href}
       target={inApp ? undefined : "_blank"}
       rel={inApp ? undefined : "noreferrer"}
-      title={`Open ${title}`}
+      title={tr("words.openNamed", { title })}
       data-thread-id={sender.threadId}
       onClick={(e) => {
         if (inApp && e.button === 0 && !e.metaKey && !e.ctrlKey && !e.shiftKey && !e.altKey) {
@@ -997,7 +996,7 @@ function ReportThreadLink({
         }
       }}
     >
-      Open thread
+      {tr("words.openThread")}
     </a>
   );
 }
@@ -1019,7 +1018,7 @@ function ReplyChip({ quote, onJump }: { quote: ReplyQuote; onJump?: (quote: Repl
       type="button"
       className="chat-reply-chip"
       title={text}
-      aria-description="Jump to quoted message"
+      aria-description={tr("convo.jumpQuoted")}
       onClick={() => onJump(quote)}
     >
       {label}
@@ -1110,7 +1109,7 @@ function EntryViewRow({
       return (
         <p className="chat-voice-call">
           <AudioLinesIcon size={16} aria-hidden="true" />
-          Voice chat <span>· {duration(entry.seconds)}</span>
+          {tr("convo.voiceCall")} <span>· {duration(entry.seconds)}</span>
         </p>
       );
     case "bot-event":
@@ -1419,7 +1418,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
             }
           }}
         >
-          {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
+          {textOfNode(children).startsWith("t3-thread:") ? tr("words.openThread") : children}
           <MachineBadge environmentId={reference.environmentId} className="self-center" />
         </a>
       );
@@ -1435,7 +1434,7 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
         target="_blank"
         rel="noreferrer"
       >
-        {textOfNode(children).startsWith("t3-thread:") ? "Open thread" : children}
+        {textOfNode(children).startsWith("t3-thread:") ? tr("words.openThread") : children}
       </a>
     );
   }
@@ -1489,11 +1488,11 @@ function AttachmentList({
 /** What the agent is doing right now, shown under its name. Quiet states show nothing. */
 function statusLine(status: string) {
   return status === "working"
-    ? "Working…"
+    ? tr("words.working")
     : status === "waiting"
-      ? "Waiting for you"
+      ? tr("words.waitingForYou")
       : status === "failed"
-        ? "Something went wrong"
+        ? tr("words.somethingWrong")
         : "";
 }
 
@@ -1523,7 +1522,7 @@ function FileViewer({
       <WorkspaceResourceViewer
         key={path}
         resource={threadId && validated ? { _tag: "workspace-file", threadId, path: validated } : null}
-        title={validated ?? "File unavailable"}
+        title={validated ?? tr("convo.fileUnavailable")}
         onClose={onClose}
         onAsk={ask}
         renderText={(content) =>

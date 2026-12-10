@@ -9,7 +9,8 @@ import { workspaceFileKind } from "../lib/workspaceLinks";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import { useOpenImage } from "./ImageViewer";
 import { Spinner } from "./ui";
-import "./composer-photos.css"; // #73
+import "./composer-photos.css";
+import { t } from "../lib/i18n"; // #73
 
 type FileKind = ReturnType<typeof workspaceFileKind>;
 type ChatAttachment = {
@@ -41,10 +42,26 @@ const MIME_FORMATS = new Map<string, { label: string; kind: FileKind }>([
   ["video/ogg", { label: "OGV", kind: "video" }],
   ["application/pdf", { label: "PDF", kind: "pdf" }],
   ["text/html", { label: "HTML", kind: "html" }],
-  ["text/plain", { label: "Text", kind: "text" }],
+  [
+    "text/plain",
+    {
+      get label() {
+        return t("words.textKind");
+      },
+      kind: "text",
+    },
+  ],
   ["text/csv", { label: "CSV", kind: "text" }],
   ["text/tab-separated-values", { label: "TSV", kind: "text" }],
-  ["text/markdown", { label: "Markdown", kind: "text" }],
+  [
+    "text/markdown",
+    {
+      get label() {
+        return t("attach.markdown");
+      },
+      kind: "text",
+    },
+  ],
   ["application/json", { label: "JSON", kind: "text" }],
   ["application/xml", { label: "XML", kind: "text" }],
   ["text/xml", { label: "XML", kind: "text" }],
@@ -60,7 +77,7 @@ function presentation(attachment: ChatAttachment) {
   const format = MIME_FORMATS.get(attachment.mimeType ?? "");
   const label = extension
     ? fileTypeLabel(attachment.name)
-    : (format?.label ?? (attachment.type === "image" ? "Image" : "File"));
+    : (format?.label ?? (attachment.type === "image" ? t("words.image") : t("words.file")));
   return { name: attachment.name, detail: formatSize(attachment.sizeBytes) ?? label };
 }
 
@@ -76,7 +93,9 @@ function attachmentsFrom(values: unknown[]): ChatAttachment[] {
     )
       return [];
     const name =
-      "name" in value && typeof value.name === "string" && value.name.trim().length ? value.name : "Attachment";
+      "name" in value && typeof value.name === "string" && value.name.trim().length
+        ? value.name
+        : t("attach.attachment");
     const mime =
       "mimeType" in value && typeof value.mimeType === "string" && value.mimeType.length <= 256
         ? value.mimeType.split(";", 1)[0].trim().toLowerCase()
@@ -177,7 +196,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
         { knownBytes: attachment.sizeBytes ?? undefined, owner },
       )
         .then((url) => {
-          if (!isAssetSource(url)) throw new Error("Invalid asset response");
+          if (!isAssetSource(url)) throw new Error(t("attach.badResponse"));
           if (live) setThumbnail(url);
         })
         .catch(() => {
@@ -198,7 +217,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
       // A download is the original, signed now: a kept copy is only ever drawn, never handed out.
       const url = await assetUrl({ _tag: "attachment", attachmentId: attachment.id, disposition: "attachment" });
       if (operation.current !== token) return;
-      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+      if (!url.startsWith("/t3/")) throw new Error(t("attach.badResponse"));
       const link = document.createElement("a");
       link.href = url;
       link.download = attachment.name;
@@ -240,7 +259,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             type="button"
             ref={ref}
             onClick={open}
-            aria-label={`Open ${attachment.name}`}
+            aria-label={t("words.openFile", { name: attachment.name })}
             title={attachment.name}
             className="min-w-0 overflow-hidden rounded-2xl text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-accent"
           >
@@ -255,8 +274,8 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             type="button"
             onClick={download}
             disabled={downloadState === "preparing"}
-            aria-label={`Download ${attachment.name}`}
-            title={`Download ${attachment.name}`}
+            aria-label={t("words.downloadNamed", { name: attachment.name })}
+            title={t("words.downloadNamed", { name: attachment.name })}
             className="absolute right-1 bottom-1 grid size-9 shrink-0 place-items-center rounded-full border border-line bg-elevated/90 text-muted hover:bg-hover hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           >
             {downloadState === "preparing" ? <Spinner size={15} /> : <DownloadIcon size={15} aria-hidden="true" />}
@@ -274,8 +293,8 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
             type="button"
             onClick={download}
             disabled={downloadState === "preparing"}
-            aria-label={`Download ${attachment.name}`}
-            title={`Download ${attachment.name}`}
+            aria-label={t("words.downloadNamed", { name: attachment.name })}
+            title={t("words.downloadNamed", { name: attachment.name })}
             className="grid size-[18px] place-items-center rounded-full text-muted hover:text-fg focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-50"
           >
             {downloadState === "preparing" ? <Spinner size={18} /> : <CloudDownloadIcon size={18} aria-hidden="true" />}
@@ -284,12 +303,16 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
       )}
       {downloadState === "error" && (
         <p role="alert" className="px-2 pt-1 text-[12px] text-muted">
-          Couldn't download. Try again.
+          {t("attach.downloadFailed")}
         </p>
       )}
       {viewer}
       <span role="status" className="sr-only">
-        {downloadState === "started" ? "Download started." : downloadState === "preparing" ? "Preparing download…" : ""}
+        {downloadState === "started"
+          ? t("attach.downloadStarted")
+          : downloadState === "preparing"
+            ? t("attach.downloadPreparing")
+            : ""}
       </span>
     </div>
   );
@@ -365,8 +388,8 @@ function PendingAttachment({
     <button
       onClick={() => onRemove(a.id)}
       className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg"
-      aria-label={`Remove ${a.name}`}
-      title={`Remove ${a.name}`}
+      aria-label={t("words.removeNamed", { name: a.name })}
+      title={t("words.removeNamed", { name: a.name })}
     >
       <XIcon size={11} />
     </button>
@@ -401,7 +424,7 @@ function PendingAttachment({
           <span
             className="chat-pending-bar"
             role="progressbar"
-            aria-label={`Uploading ${a.name}`}
+            aria-label={t("attach.uploadingNamed", { name: a.name })}
             aria-valuemin={0}
             aria-valuemax={100}
             aria-valuenow={percent}
@@ -413,16 +436,16 @@ function PendingAttachment({
       </div>
       {card && (
         <div className="chat-pending-words min-w-0">
-          <p className="truncate text-[13px] text-fg">Photo · {formatSize(a.sizeBytes) ?? ""}</p>
+          <p className="truncate text-[13px] text-fg">{t("attach.photo", { size: formatSize(a.sizeBytes) ?? "" })}</p>
           {percent !== null && (
             <p role="status" className="text-[12px] text-muted">
-              Uploading… {percent}%
+              {t("attach.uploadingPercent", { percent })}
             </p>
           )}
           <p className={clsx("chat-pending-vision text-[12px]", vision.sees ? "is-sees" : "is-blind")}>
             {vision.sees
-              ? `${vision.botName} can see images`
-              : `Can't see images${vision.modelName ? ` · ${vision.modelName}` : ""}`}
+              ? t("attach.canSee", { name: vision.botName })
+              : t("attach.cantSee", { model: vision.modelName ? ` · ${vision.modelName}` : "" })}
           </p>
         </div>
       )}

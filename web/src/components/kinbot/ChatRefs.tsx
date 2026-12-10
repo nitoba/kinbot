@@ -6,6 +6,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import { chatRefStatus, REF_PROBLEM, type ChatRef } from "../../lib/kinbot/chatRefs";
 import type { Bot } from "../../lib/types";
 import { selectThread, useApp } from "../../store";
+import { t } from "../../lib/i18n";
 
 function useRefStatus(threadId: string) {
   const live = useApp((state) => state.threads[threadId]);
@@ -29,12 +30,12 @@ function DraftChip({ chat, onRemove }: { chat: ChatRef; onRemove: (threadId: str
       <span className="min-w-0 truncate">@{chat.title}</span>
       {broken && (
         <span role="alert" className="shrink-0 font-normal">
-          · {status === "archived" ? "Archived" : "Deleted"}
+          · {status === "archived" ? t("words.archivedOne") : t("words.deleted")}
         </span>
       )}
       <button
         type="button"
-        aria-label={`Remove ${chat.title}`}
+        aria-label={t("words.removeTitled", { title: chat.title })}
         onClick={() => onRemove(chat.threadId)}
         className="-mr-1 grid size-4 shrink-0 place-items-center rounded hover:bg-hover"
       >
@@ -58,7 +59,7 @@ export function ComposerChatRefs({
     <div
       style={botTokens(bot.color)}
       className="composer-chat-refs flex flex-wrap gap-1.5 px-3 pt-3"
-      aria-label="Conversations the message refers to"
+      aria-label={t("refs.label")}
     >
       {refs.map((chat) => (
         <DraftChip key={chat.threadId} chat={chat} onRemove={onRemove} />
@@ -79,7 +80,7 @@ export function MessageChatRefs({ bot, refs }: { bot: Bot; refs: readonly ChatRe
             key={chat.threadId}
             type="button"
             data-chat-ref={chat.threadId}
-            title={`Open ${chat.title}`}
+            title={t("words.openNamed", { title: chat.title })}
             onClick={() => selectThread(bot, chat.threadId)}
             className={clsx(CHIP, "bg-bot-bg text-bot-text hover:underline")}
           >
@@ -113,9 +114,9 @@ export function ConversationOptions({
 }) {
   if (chats.length === 0) return null;
   return (
-    <div role="group" aria-label="Conversations">
+    <div role="group" aria-label={t("words.conversations")}>
       <div className="px-2.5 pb-0.5 pt-1.5 text-[11px] font-medium uppercase tracking-wide text-faint select-none">
-        Conversations
+        {t("words.conversations")}
       </div>
       {chats.map((chat, i) => {
         const index = offset + i;
@@ -125,7 +126,7 @@ export function ConversationOptions({
             id={id ? `${id}-opt-${index}` : undefined}
             role="option"
             aria-selected={index === activeIndex}
-            aria-label={`Conversation ${chat.title}`}
+            aria-label={t("refs.conversationNamed", { title: chat.title })}
             data-conversation={chat.threadId}
             onMouseEnter={() => onHover?.(index)}
             onMouseDown={(e) => {

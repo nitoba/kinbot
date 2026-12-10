@@ -6,6 +6,7 @@ import { LoaderIcon, Settings2Icon, SquareIcon, Volume2Icon, VolumeXIcon } from 
 import { useEffect, useRef, useState } from "react";
 import { clock, listen, useListen } from "../../lib/kinbot/listen";
 import { openSettings } from "../../store";
+import { t } from "../../lib/i18n";
 
 const BARS = 7;
 
@@ -40,18 +41,18 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
           data-phase="failed"
           className="kin-listen"
           onClick={play}
-          aria-label="Couldn't play this reply. Try again"
+          aria-label={t("listen.failedRetry")}
         >
           <VolumeXIcon size={14} aria-hidden="true" />
-          Couldn't play this reply
+          {t("listen.failed")}
         </button>
         <div role="status" className="kin-listen-note">
           <span>
             {state?.failure === "unsupported"
-              ? "This browser can't read aloud."
+              ? t("listen.noSupport")
               : noVoice
-                ? `This browser has no voice for ${state?.language ?? "this language"}. Pick another in Settings › Voice.`
-                : "The browser's voice didn't start. Try again, or pick another voice in Settings › Voice."}
+                ? t("listen.noVoice", { language: state?.language ?? t("listen.thisLanguage") })
+                : t("listen.didntStart")}
           </span>
           {state?.failure !== "unsupported" && (
             <button
@@ -63,7 +64,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
             >
               <Settings2Icon size={13} aria-hidden="true" />
-              Open Voice
+              {t("listen.openVoice")}
             </button>
           )}
         </div>
@@ -78,11 +79,11 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
         data-phase="loading"
         className="kin-listen"
         aria-busy="true"
-        aria-label="Getting ready to read this reply. Tap to cancel"
+        aria-label={t("listen.preparingCancel")}
         onClick={() => listen().stop()}
       >
         <LoaderIcon size={14} aria-hidden="true" className="kin-listen-spin" />
-        <span>Getting ready…</span>
+        <span>{t("listen.preparing")}</span>
       </button>
     );
 
@@ -93,7 +94,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
         data-phase="playing"
         data-settling={settling || undefined}
         className="kin-listen"
-        aria-label="Stop listening to this reply"
+        aria-label={t("listen.stop")}
         onClick={() => listen().stop()}
       >
         <span className="kin-listen-stop">
@@ -111,9 +112,9 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
     );
 
   return (
-    <button type="button" data-phase="idle" className="kin-listen" aria-label="Listen to this reply" onClick={play}>
+    <button type="button" data-phase="idle" className="kin-listen" aria-label={t("listen.listen")} onClick={play}>
       <Volume2Icon size={14} aria-hidden="true" />
-      <span>Listen</span>
+      <span>{t("listen.short")}</span>
     </button>
   );
 }

@@ -31,6 +31,7 @@ import { elapsed, type StepKind, type WorkStep } from "../../lib/kinbot/workLog"
 import { CallBody, hasBody } from "./ToolBodies";
 import { ShimmerText } from "./Shimmer";
 import { MaskedText } from "./SecretMark";
+import { t } from "../../lib/i18n";
 
 const ICON: Record<StepKind, typeof TerminalIcon> = {
   command: TerminalIcon,
@@ -91,11 +92,13 @@ function Meta({
   seeBelow: boolean;
 }) {
   if (state === "waiting") {
-    return <span className={clsx("kin-call-meta text-warn-text", seeBelow && "kin-call-meta-see")}>waits for you</span>;
+    return (
+      <span className={clsx("kin-call-meta text-warn-text", seeBelow && "kin-call-meta-see")}>{t("calls.waits")}</span>
+    );
   }
-  if (state === "stopped") return <span className="kin-call-meta">stopped</span>;
+  if (state === "stopped") return <span className="kin-call-meta">{t("calls.stopped")}</span>;
   if (state === "failed") {
-    const text = step.exitCode !== null && step.exitCode !== 0 ? `exit ${step.exitCode}` : "failed";
+    const text = step.exitCode !== null && step.exitCode !== 0 ? t("calls.exit", { code: step.exitCode }) : "failed";
     return <span className="kin-call-meta text-danger-text">{text}</span>;
   }
   if (state === "running") {
@@ -115,7 +118,7 @@ function Meta({
     );
   }
   const time = step.ms !== null ? callTime(step.ms, elapsed) : "";
-  const exit = open && step.exitCode !== null ? `exit ${step.exitCode}` : "";
+  const exit = open && step.exitCode !== null ? t("calls.exit", { code: step.exitCode }) : "";
   const found = !open && step.found ? step.found : "";
   return <span className="kin-call-meta">{[found || time, exit].filter(Boolean).join(" · ")}</span>;
 }
@@ -245,7 +248,7 @@ function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; in
       </Row>
       {seeBelow && approvalId && (
         <button type="button" className="kin-call-see" onClick={() => seeApproval(approvalId)}>
-          See below
+          {t("calls.seeBelow")}
         </button>
       )}
       {error && (
@@ -294,7 +297,7 @@ export function StepTimeline({ steps }: { steps: readonly WorkStep[] }) {
   const phone = usePhone();
   if (steps.length === 0) return null;
   return (
-    <ol aria-label="Work steps" data-phone={phone ? "" : undefined} className="kin-steps my-1 flex flex-col">
+    <ol aria-label={t("calls.steps")} data-phone={phone ? "" : undefined} className="kin-steps my-1 flex flex-col">
       {groupCalls(steps).map((calls, index) => (
         <Call key={calls[0]!.id} steps={calls} index={index} />
       ))}

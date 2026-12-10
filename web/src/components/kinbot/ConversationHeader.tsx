@@ -87,7 +87,7 @@ export function ConversationHeader({
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
-  const title = main ? "Main" : shell?.title || NEW_CHAT_TITLE;
+  const title = main ? t("words.main") : shell?.title || NEW_CHAT_TITLE;
   const model = modelChip(shell?.modelSelection, providers);
   const subagents = runningSubagents(threads, threadId);
   // While the chip leaves, it keeps the last count it showed.
@@ -97,7 +97,7 @@ export function ConversationHeader({
   const environmentId = threadId ? threadTarget(threadId).environmentId : undefined;
   return (
     <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
-      <nav aria-label="Conversation" className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
+      <nav aria-label={t("words.conversation")} className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
         <span className="kin-conv-bot min-w-[3ch] truncate text-muted">{bot.name}</span>
         <ChevronRightIcon size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
         <button
@@ -106,12 +106,12 @@ export function ConversationHeader({
           aria-haspopup="dialog"
           aria-expanded={switching}
           onClick={() => setSwitching(true)}
-          title="Switch chat"
+          title={t("words.switchChat")}
           className="kin-crumb flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-semibold text-fg hover:bg-hover"
         >
           <span className="truncate">{title}</span>
           <ChevronDownIcon size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
-          <span className="sr-only">, switch chat</span>
+          <span className="sr-only">{t("words.switchChatSr")}</span>
         </button>
         {environmentId && <MachineBadge environmentId={environmentId} />}
         {(live || statusText) && (
@@ -126,10 +126,10 @@ export function ConversationHeader({
       <div className="flex shrink-0 items-center gap-2">
         {shell?.archivedAt && (
           <Chip show tone="warn">
-            <ArchiveIcon size={12} aria-hidden="true" /> Archived
+            <ArchiveIcon size={12} aria-hidden="true" /> {t("words.archivedOne")}
           </Chip>
         )}
-        <Chip show={!!model} tone="quiet" className="kin-conv-model" title="Model and reasoning effort for this chat">
+        <Chip show={!!model} tone="quiet" className="kin-conv-model" title={t("convHead.modelEffort")}>
           <CpuIcon size={12} aria-hidden="true" /> {model}
         </Chip>
         <Chip show={subagents > 0} tone="live" title={t("chip.helpersWorkingTitle", { count: shownSubagents })}>
@@ -142,8 +142,8 @@ export function ConversationHeader({
         <ChatContextMeter bot={bot} threadId={threadId} />
         <button
           type="button"
-          title="Open computer"
-          aria-label="Open computer"
+          title={t("words.openComputer")}
+          aria-label={t("words.openComputer")}
           onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
           className="kin-conv-computer grid size-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
         >
@@ -152,8 +152,8 @@ export function ConversationHeader({
         <button
           type="button"
           aria-pressed={detailsOpen}
-          aria-label={detailsOpen ? "Hide details" : "Show details"}
-          title={detailsOpen ? "Hide details" : "Show details"}
+          aria-label={detailsOpen ? t("words.hideDetails") : t("words.showDetails")}
+          title={detailsOpen ? t("words.hideDetails") : t("words.showDetails")}
           onClick={() => setDetailsOpen(!detailsOpen)}
           className={clsx(
             "kin-details-toggle grid h-8 w-11 place-items-center rounded-lg border border-line hover:bg-hover hover:text-fg",
@@ -195,7 +195,7 @@ export function PhoneHeader({
   const [creating, setCreating] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
-  const title = main ? "Main" : shell?.title || NEW_CHAT_TITLE;
+  const title = main ? t("words.main") : shell?.title || NEW_CHAT_TITLE;
   const line = statusText || phoneLine(chatLive(shell));
   const startChat = async () => {
     if (creating) return;
@@ -203,7 +203,7 @@ export function PhoneHeader({
     try {
       await createChat(bot);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't start a new chat.");
+      toast(error instanceof Error ? error.message : t("words.newChatFailed"));
     } finally {
       setCreating(false);
     }
@@ -216,7 +216,7 @@ export function PhoneHeader({
       {onBack && (
         <button
           type="button"
-          aria-label="Back"
+          aria-label={t("words.back")}
           onClick={onBack}
           className="grid size-11 shrink-0 place-items-center rounded-full text-fg hover:bg-hover"
         >
@@ -225,7 +225,7 @@ export function PhoneHeader({
       )}
       <button
         type="button"
-        aria-label={`Details for ${bot.name}`}
+        aria-label={t("words.detailsFor", { name: bot.name })}
         onClick={() => setDetailsOpen(true)}
         className="grid size-11 shrink-0 place-items-center rounded-full"
       >
@@ -251,7 +251,7 @@ export function PhoneHeader({
         <span className="flex min-w-0 items-center gap-1 text-[15px] leading-5 font-semibold text-fg">
           <span className="truncate">{title}</span>
           <ChevronDownIcon size={15} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
-          <span className="sr-only">, switch chat</span>
+          <span className="sr-only">{t("words.switchChatSr")}</span>
         </span>
         <span className="flex min-w-0 items-center gap-1 text-[12px] leading-4 text-muted">
           <span className="truncate font-semibold" style={{ color: botTextColor(bot.color) }}>
@@ -267,8 +267,8 @@ export function PhoneHeader({
       <ChatContextMeter bot={bot} threadId={threadId} />
       <button
         type="button"
-        aria-label="New chat"
-        title="New chat"
+        aria-label={t("words.newChat")}
+        title={t("words.newChat")}
         disabled={creating || !bot.projectId}
         aria-busy={creating}
         onClick={() => void startChat()}

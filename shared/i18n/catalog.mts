@@ -60,6 +60,14 @@ import { EN_ACCOUNT } from "./en/account.mts";
 import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_UI } from "./en/ui.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
+import { EN_CHATS } from "./en/chats.mts";
+import { PT_CHATS } from "./pt-BR/chats.mts";
+import { EN_CONVERSATION } from "./en/conversation.mts";
+import { PT_CONVERSATION } from "./pt-BR/conversation.mts";
+import { EN_ROOMS } from "./en/rooms.mts";
+import { PT_ROOMS } from "./pt-BR/rooms.mts";
+import { EN_MEMORY } from "./en/memory.mts";
+import { PT_MEMORY } from "./pt-BR/memory.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -92,6 +100,10 @@ export const EN = {
   ...EN_WHATS_NEW,
   ...EN_ACCOUNT,
   ...EN_UI,
+  ...EN_CHATS,
+  ...EN_CONVERSATION,
+  ...EN_ROOMS,
+  ...EN_MEMORY,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -125,6 +137,10 @@ const PT: Record<MessageKey, string> = {
   ...PT_WHATS_NEW,
   ...PT_ACCOUNT,
   ...PT_UI,
+  ...PT_CHATS,
+  ...PT_CONVERSATION,
+  ...PT_ROOMS,
+  ...PT_MEMORY,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

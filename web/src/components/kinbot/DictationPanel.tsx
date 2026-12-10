@@ -8,6 +8,7 @@ import { HOW_TO_ALLOW, type DictationNotice } from "../../lib/kinbot/dictation";
 import { clock } from "../../lib/kinbot/listen";
 import { useExit } from "../../lib/kinbot/useExit";
 import { Spinner } from "../ui";
+import { t } from "../../lib/i18n";
 
 export function Chips({ segments }: { segments: readonly { text: string; term: boolean }[] }) {
   return (
@@ -51,12 +52,12 @@ export function DictationNoticeBar({
           className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
         >
           <CircleHelpIcon size={13} aria-hidden="true" />
-          How to allow
+          {t("words.howAllow")}
         </button>
       )}
       <button
         type="button"
-        aria-label="Dismiss"
+        aria-label={t("common.dismiss")}
         onClick={onDismiss}
         className="grid size-8 shrink-0 place-items-center rounded-lg opacity-70 hover:opacity-100 max-md:size-11"
       >
@@ -87,15 +88,20 @@ export function DictationPanel({
     <>
       {note.shown && <DictationNoticeBar notice={note.shown} onDismiss={onDismiss} leaving={note.leaving} />}
       {words.shown && (
-        <div className="kin-dictation" role="group" aria-label="Dictating" data-leaving={words.leaving || undefined}>
+        <div
+          className="kin-dictation"
+          role="group"
+          aria-label={t("dictation.dictating")}
+          data-leaving={words.leaving || undefined}
+        >
           <p className="kin-dictation-text" aria-live="off">
             <Chips segments={words.shown.segments} />
             <span className="kin-dictation-hint">
               {words.shown.text
                 ? " …"
                 : words.shown.engine === "device" || words.shown.engine === "cloud"
-                  ? "Listening…"
-                  : "Recording… the words appear when you finish"}
+                  ? t("words.listening")
+                  : t("dictation.recording")}
             </span>
           </p>
           <div className="kin-dictation-bar">
@@ -110,7 +116,7 @@ export function DictationPanel({
               className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
             >
               <CheckIcon size={13} aria-hidden="true" />
-              Done
+              {t("words.done")}
             </button>
           </div>
         </div>
@@ -118,7 +124,7 @@ export function DictationPanel({
       {!words.shown && busy.shown && (
         <div className="kin-dictation" role="status" data-leaving={busy.leaving || undefined}>
           <p className="kin-dictation-text flex items-center gap-2">
-            <Spinner /> Transcribing…
+            <Spinner /> {t("words.transcribingMore")}
           </p>
         </div>
       )}

@@ -14,17 +14,23 @@ import { Modal } from "../ui";
 import { ContextPanel, RoomContextPanel } from "./ContextPanel";
 import { ContextRing, useRingLabel } from "./ContextRing";
 import { Popup } from "./Popup";
+import { t } from "../../lib/i18n";
 
 function titleOf(reading: ContextReading, name: string) {
   switch (reading.kind) {
     case "ok":
-      return `${name}'s context is ${reading.pct}% full (${tokensLabel(reading.used)} of ${tokensLabel(reading.max)} tokens)`;
+      return t("ctxMeter.full", {
+        name,
+        pct: reading.pct,
+        used: tokensLabel(reading.used),
+        max: tokensLabel(reading.max),
+      });
     case "tokens":
       return `${tokensLabel(reading.used)} tokens used; this model's size is unknown`;
     case "unreadable":
-      return "Usage didn't arrive for the last turn";
+      return t("words.noUsage");
     default:
-      return "Nothing used yet";
+      return t("words.nothingUsed");
   }
 }
 
@@ -114,7 +120,7 @@ export function ChatContextMeter({ bot, threadId }: { bot: Bot; threadId: string
         onClick={() => setOpen((value) => !value)}
         buttonRef={button}
       />
-      <Surface open={open} onClose={() => setOpen(false)} anchor={button} label="Context">
+      <Surface open={open} onClose={() => setOpen(false)} anchor={button} label={t("ctxMeter.context")}>
         <ContextPanel
           botName={bot.name}
           reading={reading}
@@ -146,7 +152,9 @@ export function RoomContextMeter({ rows }: { rows: RoomMemberRow[] }) {
   const button = useRef<HTMLButtonElement>(null);
   const top = fullest(rows);
   const reading: ContextReading = top?.reading ?? { kind: "none" };
-  const label = top ? `Fullest bot: ${top.name}. ${titleOf(reading, top.name)}` : "Nothing used yet";
+  const label = top
+    ? t("ctxMeter.fullest", { name: top.name, title: titleOf(reading, top.name) })
+    : t("words.nothingUsed");
   return (
     <>
       <MeterButton
@@ -156,7 +164,7 @@ export function RoomContextMeter({ rows }: { rows: RoomMemberRow[] }) {
         onClick={() => setOpen((value) => !value)}
         buttonRef={button}
       />
-      <Surface open={open} onClose={() => setOpen(false)} anchor={button} label="Context per bot">
+      <Surface open={open} onClose={() => setOpen(false)} anchor={button} label={t("ctxMeter.perBot")}>
         <RoomContextPanel rows={rows} />
       </Surface>
     </>

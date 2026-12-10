@@ -19,6 +19,7 @@ import { EmojiPicker } from "./EmojiPicker";
 import "./ChatMessageActions.css";
 import { QuoteSelectionSheet } from "./QuoteSelectionSheet";
 import { fullTime } from "../lib/messageTime";
+import { t } from "../lib/i18n";
 
 type ActionState =
   | "idle"
@@ -343,7 +344,7 @@ export function ChatMessageActions({
     setState("copying");
     try {
       const body = messageBody();
-      if (!body) throw new Error("Message content unavailable");
+      if (!body) throw new Error(t("msgActions.noContent"));
       await copyText(renderedMessageText(body));
       if (operation.current !== token) return;
       operation.current = null;
@@ -393,7 +394,7 @@ export function ChatMessageActions({
   const react = (emoji: string) => {
     if (!threadId || !itemId) return;
     setPosition(null);
-    toggleReaction(threadId, itemId, emoji).catch(() => toast("Couldn't save your reaction"));
+    toggleReaction(threadId, itemId, emoji).catch(() => toast(t("msgActions.reactionFailed")));
   };
   const reply = () => {
     const body = messageBody();
@@ -440,8 +441,8 @@ export function ChatMessageActions({
   const copyRequestId = () => {
     if (!runId) return;
     copyText(runId).then(
-      () => toast("Copied request ID"),
-      () => toast("Couldn't copy request ID"),
+      () => toast(t("msgActions.requestIdCopied")),
+      () => toast(t("msgActions.requestIdFailed")),
     );
     setPosition(null);
   };
@@ -556,15 +557,15 @@ export function ChatMessageActions({
   const confirmed = state === "copied" || state === "marked-unread";
   const feedback =
     state === "copied"
-      ? "Message copied."
+      ? t("msgActions.messageCopied")
       : state === "copying"
-        ? "Copying message…"
+        ? t("msgActions.messageCopying")
         : state === "marked-unread"
-          ? "Conversation marked as unread."
+          ? t("msgActions.markedUnread")
           : state === "marking-unread"
-            ? "Marking conversation unread…"
+            ? t("msgActions.markingUnread")
             : selecting
-              ? "Message text selected. Use your browser's text actions."
+              ? t("msgActions.textSelected")
               : "";
   const close = () => {
     setPosition(null);
@@ -572,13 +573,13 @@ export function ChatMessageActions({
   };
 
   const reactionChips = reactions?.length ? (
-    <div className="chat-reactions" role="group" aria-label="Reactions">
+    <div className="chat-reactions" role="group" aria-label={t("words.reactions")}>
       {reactions.map((emoji) => (
         <button
           key={emoji}
           type="button"
           aria-pressed="true"
-          aria-label={`You reacted with ${emoji}. Remove your ${emoji} reaction`}
+          aria-label={t("msgActions.youReacted", { emoji })}
           onClick={() => react(emoji)}
         >
           {emoji}
@@ -651,7 +652,7 @@ export function ChatMessageActions({
         ref={trigger}
         type="button"
         className="chat-message-action-trigger"
-        aria-label="Message actions"
+        aria-label={t("msgActions.label")}
         aria-haspopup="menu"
         aria-expanded={!!position}
         onClick={() => {
@@ -676,11 +677,11 @@ export function ChatMessageActions({
           <div
             className="chat-selection-bar"
             role="toolbar"
-            aria-label="Selection actions"
+            aria-label={t("msgActions.selectionActions")}
             data-mobile={mobile}
             style={selectionBar.style}
           >
-            {mobile && <p className="chat-selection-preview">{selectionBar.preview || "Selected text"}</p>}
+            {mobile && <p className="chat-selection-preview">{selectionBar.preview || t("msgActions.selectedText")}</p>}
             <div className="chat-selection-actions">
               {onReply && (
                 <button
@@ -691,7 +692,7 @@ export function ChatMessageActions({
                   onClick={replyToSelection}
                 >
                   <ReplyIcon size={16} aria-hidden="true" />
-                  Reply to selection
+                  {t("msgActions.replySelection")}
                 </button>
               )}
               {onCite && (
@@ -703,14 +704,14 @@ export function ChatMessageActions({
                   onClick={cite}
                 >
                   <TextQuoteIcon size={16} aria-hidden="true" />
-                  Cite
+                  {t("words.cite")}
                 </button>
               )}
               {mobile && (
                 <button
                   type="button"
                   className="chat-selection-dismiss"
-                  aria-label="Clear selection"
+                  aria-label={t("msgActions.clearSelection")}
                   onPointerDown={keepSelection}
                   onMouseDown={keepSelection}
                   onClick={clearSelection}
@@ -734,7 +735,7 @@ export function ChatMessageActions({
             <div
               ref={menu}
               role="menu"
-              aria-label="Message actions"
+              aria-label={t("msgActions.label")}
               data-mobile={sheet}
               className="chat-message-action-menu"
               style={
@@ -753,7 +754,7 @@ export function ChatMessageActions({
               <button
                 type="button"
                 className="chat-message-sheet-dismiss"
-                aria-label="Close message actions"
+                aria-label={t("msgActions.close")}
                 onClick={close}
               >
                 <span aria-hidden="true" />
@@ -764,7 +765,7 @@ export function ChatMessageActions({
               ) : (
                 <>
                   {position.sentence && (
-                    <div role="group" aria-label="Cite" className="chat-message-action-group">
+                    <div role="group" aria-label={t("words.cite")} className="chat-message-action-group">
                       <button
                         type="button"
                         role="menuitem"
@@ -773,7 +774,9 @@ export function ChatMessageActions({
                         onClick={cite}
                       >
                         <TextQuoteIcon size={20} aria-hidden="true" />
-                        {window.getSelection()?.toString() === position.quote ? "Cite sentence" : "Cite selection"}
+                        {window.getSelection()?.toString() === position.quote
+                          ? t("msgActions.citeSentence")
+                          : t("msgActions.citeSelection")}
                       </button>
                       {onReply && (
                         <button
@@ -784,40 +787,48 @@ export function ChatMessageActions({
                           onClick={replyToSelection}
                         >
                           <ReplyIcon size={20} aria-hidden="true" />
-                          Reply to selection
+                          {t("msgActions.replySelection")}
                         </button>
                       )}
                     </div>
                   )}
                   {threadId && itemId && (
-                    <div role="group" aria-label="Reactions" className="chat-reaction-grid">
+                    <div role="group" aria-label={t("words.reactions")} className="chat-reaction-grid">
                       {QUICK_REACTIONS.map((emoji) => (
                         <button
                           key={emoji}
                           type="button"
                           aria-pressed={!!reactions?.includes(emoji)}
-                          aria-label={reactions?.includes(emoji) ? `Remove ${emoji} reaction` : `React with ${emoji}`}
+                          aria-label={
+                            reactions?.includes(emoji)
+                              ? t("msgActions.removeReaction", { emoji })
+                              : t("msgActions.reactWith", { emoji })
+                          }
                           onClick={() => react(emoji)}
                         >
                           {emoji}
                         </button>
                       ))}
-                      <button type="button" aria-label="More emoji" onClick={() => setPicking(true)}>
+                      <button type="button" aria-label={t("msgActions.moreEmoji")} onClick={() => setPicking(true)}>
                         <SmilePlusIcon size={21} aria-hidden="true" />
                       </button>
                     </div>
                   )}
                   {threadId && (
-                    <div role="group" aria-label="Conversation actions" className="chat-message-action-group">
+                    <div
+                      role="group"
+                      aria-label={t("msgActions.conversationActions")}
+                      className="chat-message-action-group"
+                    >
                       {onReply && (
                         <>
                           <button type="button" role="menuitem" disabled={pending} onClick={reply}>
                             <ReplyIcon size={20} aria-hidden="true" />
-                            Reply
+                            {t("words.reply")}
                           </button>
                           <button type="button" role="menuitem" disabled={pending} onClick={openQuoteSheet}>
                             <TextQuoteIcon size={20} aria-hidden="true" />
-                            Quote part
+                            {t("msgActions.quotePart")}
                           </button>
                         </>
                       )}
@@ -825,28 +836,26 @@ export function ChatMessageActions({
                         type="button"
                         role="menuitem"
                         aria-label={
-                          state === "unread-error"
-                            ? "Retry marking conversation as unread"
-                            : "Mark conversation as unread"
+                          state === "unread-error" ? t("msgActions.retryUnreadLabel") : t("msgActions.unreadLabel")
                         }
                         disabled={pending}
                         onClick={markUnread}
                       >
                         <MessageSquareDotIcon size={20} aria-hidden="true" />
                         {state === "marking-unread"
-                          ? "Marking as unread…"
+                          ? t("msgActions.markingShort")
                           : state === "unread-error"
-                            ? "Retry mark as unread"
-                            : "Mark as unread"}
+                            ? t("msgActions.retryUnread")
+                            : t("words.markUnread")}
                       </button>
                     </div>
                   )}
-                  <div role="group" aria-label="Message text actions" className="chat-message-action-group">
+                  <div role="group" aria-label={t("msgActions.textActions")} className="chat-message-action-group">
                     <button
                       ref={copyButton}
                       type="button"
                       role="menuitem"
-                      aria-label="Copy message"
+                      aria-label={t("msgActions.copyMessage")}
                       disabled={pending}
                       onClick={copy}
                     >
@@ -855,24 +864,24 @@ export function ChatMessageActions({
                       ) : (
                         <CopyIcon size={20} aria-hidden="true" />
                       )}
-                      {state === "copying" ? "Copying…" : "Copy"}
+                      {state === "copying" ? t("words.copying") : t("words.copy")}
                     </button>
                     <button type="button" role="menuitem" disabled={pending} onClick={selectText}>
                       <TextCursorIcon size={20} aria-hidden="true" />
-                      Select Text
+                      {t("msgActions.selectText")}
                     </button>
                     {runId && (
                       <button type="button" role="menuitem" disabled={pending} onClick={copyRequestId}>
                         <CopyIcon size={20} aria-hidden="true" />
-                        Copy Request ID
+                        {t("msgActions.copyRequestId")}
                       </button>
                     )}
                   </div>
                 </>
               )}
-              {state === "copy-error" && <p role="alert">Couldn't copy message. Try again.</p>}
-              {state === "unread-error" && <p role="alert">Couldn't mark conversation as unread. Try again.</p>}
-              {state === "selection-error" && <p role="alert">Text selection isn't available in this browser.</p>}
+              {state === "copy-error" && <p role="alert">{t("msgActions.copyFailed")}</p>}
+              {state === "unread-error" && <p role="alert">{t("msgActions.unreadFailed")}</p>}
+              {state === "selection-error" && <p role="alert">{t("msgActions.noSelection")}</p>}
             </div>
           </>,
           document.body,

@@ -106,6 +106,10 @@ import { EN_REST_MISC } from "./en/rest-misc.mts";
 import { PT_REST_MISC } from "./pt-BR/rest-misc.mts";
 import { EN_REST_SMALL } from "./en/rest-small.mts";
 import { PT_REST_SMALL } from "./pt-BR/rest-small.mts";
+import { EN_REST_CARDS } from "./en/rest-cards.mts";
+import { PT_REST_CARDS } from "./pt-BR/rest-cards.mts";
+import { EN_REST_MCP } from "./en/rest-mcp.mts";
+import { PT_REST_MCP } from "./pt-BR/rest-mcp.mts";
 import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
 
@@ -155,6 +159,8 @@ export const EN = {
   ...EN_WORK_DONE,
   ...EN_VIEWERS,
   ...EN_CHAT_PARTS,
+  ...EN_REST_MCP,
+  ...EN_REST_CARDS,
   ...EN_REST_SMALL,
   ...EN_REST_MISC,
   ...EN_REST_DATA,
@@ -212,6 +218,8 @@ const PT: Record<MessageKey, string> = {
   ...PT_WORK_DONE,
   ...PT_VIEWERS,
   ...PT_CHAT_PARTS,
+  ...PT_REST_MCP,
+  ...PT_REST_CARDS,
   ...PT_REST_SMALL,
   ...PT_REST_MISC,
   ...PT_REST_DATA,

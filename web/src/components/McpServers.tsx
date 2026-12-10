@@ -106,7 +106,6 @@ export function useSignInNotices(threadIds: (string | null)[]) {
 }
 
 // ---------- Settings → MCP servers ----------
-// i18n-todo:start (the old pane, the sign-in banners and a bot's own list in Details)
 export function McpServersPane() {
   const bots = useApp((s) => s.bots);
   const machines = useMcpMachines();
@@ -166,7 +165,7 @@ export function McpServersPane() {
       await mcpApi.save(name, asInput(list.servers[name], on), environmentId);
       await reload();
     } catch (e) {
-      toast(errorText(e, "Couldn't change the server"));
+      toast(errorText(e, t("mcp.changeFailed")));
     } finally {
       setBusy(null);
     }
@@ -175,10 +174,10 @@ export function McpServersPane() {
     setBusy(name);
     try {
       await mcpApi.gatewaySignOut(name, environmentId);
-      toast(`Signed out of ${name}`);
+      toast(t("mcp.signedOut", { name }));
       await reload();
     } catch (e) {
-      toast(errorText(e, "Couldn't sign out"));
+      toast(errorText(e, t("mcp.signOutFailed")));
     } finally {
       setBusy(null);
     }
@@ -188,14 +187,14 @@ export function McpServersPane() {
     try {
       const { results } = await mcpApi.sync();
       const ok = results.filter((r) => !r.error);
-      const missing = ok.flatMap((r) => r.needsSecrets.map((s) => `${s} on ${r.label}`));
+      const missing = ok.flatMap((r) => r.needsSecrets.map((s) => t("mcp.secretOn", { secret: s, machine: r.label })));
       toast(
         missing.length
-          ? `Synced MCP servers to ${ok.length} machine${ok.length === 1 ? "" : "s"}. Enter secrets for: ${missing.join(", ")}.`
-          : `Synced MCP servers to ${ok.length} machine${ok.length === 1 ? "" : "s"}.`,
+          ? t("mcp.syncedSecrets", { count: ok.length, list: missing.join(", ") })
+          : t("mcp.synced", { count: ok.length }),
       );
     } catch (e) {
-      toast(errorText(e, "Couldn't sync MCP servers"));
+      toast(errorText(e, t("mcp.syncFailed")));
     } finally {
       setSyncing(false);
     }
@@ -204,12 +203,12 @@ export function McpServersPane() {
     <>
       {switcher}
       <SignInBanners notices={notices} />
-      <Group title={remote ? `On every Bot on ${remote.label}` : "On every Bot"}>
+      <Group title={remote ? t("mcp.groupRemote", { label: remote.label }) : t("mcp.group")}>
         {names.length === 0 && (
           <p className="px-4 py-3.5 text-[13px] text-muted">
             {remote
-              ? `No MCP servers on ${remote.label} yet.`
-              : "No MCP servers yet. Add one to give your Bots its tools."}
+              ? t("mcp.noneRemote", { label: remote.label })
+              : t("mcp.none")}
           </p>
         )}
         {names.map((name) => {
@@ -222,7 +221,7 @@ export function McpServersPane() {
               tag={
                 [
                   exceptionNote(list, name, targets),
-                  gateway ? (gateway === "signed-in" ? "MCP Gateway · signed in" : "MCP Gateway") : undefined,
+                  gateway ? (gateway === "signed-in" ? t("mcp.gatewayIn") : t("mcp.gateway")) : undefined,
                 ]
                   .filter(Boolean)
                   .join(" · ") || undefined
@@ -238,9 +237,9 @@ export function McpServersPane() {
                   variant="soft"
                   disabled={busy === name}
                   onClick={() => setSigningIn(name)}
-                  aria-label={`Sign in to ${name}`}
+                  aria-label={t("mcp.signInTo", { name })}
                 >
-                  Sign in
+                  {t("mcp.signIn")}
                 </Pill>
               )}
               {gateway === "signed-in" && (
@@ -248,10 +247,10 @@ export function McpServersPane() {
                   type="button"
                   disabled={busy === name}
                   onClick={() => void signOut(name)}
-                  aria-label={`Sign out of ${name}`}
+                  aria-label={t("mcp.signOutOf", { name })}
                   className="flex min-h-9 shrink-0 items-center px-1 text-[12.5px] text-muted underline-offset-2 hover:text-fg hover:underline disabled:opacity-40"
                 >
-                  Sign out
+                  {t("mcp.signOut")}
                 </button>
               )}
             </ServerRow>
@@ -260,24 +259,24 @@ export function McpServersPane() {
       </Group>
       <div className="flex flex-wrap items-center gap-2">
         <Pill onClick={() => setEditing({ name: null })}>
-          <PlusIcon size={14} /> Add server
+          <PlusIcon size={14} /> {t("mcp.add")}
         </Pill>
         {!remote && directPeers.length > 0 && names.length > 0 && (
           <Pill
             variant="soft"
             disabled={syncing}
             onClick={() => void syncFleet()}
-            title="Push these MCP server definitions to all online paired machines via T3 settings"
+            title={t("mcp.syncTitle")}
           >
             <RefreshCwIcon size={13} />{" "}
-            {syncing ? "Syncing…" : `Sync to ${directPeers.length} machine${directPeers.length === 1 ? "" : "s"}`}
+            {syncing ? t("mcp.syncing") : t("mcp.syncTo", { count: directPeers.length })}
           </Pill>
         )}
       </div>
       <p className="mt-4 px-1 text-[12.5px] leading-5 text-muted">
         {remote
-          ? `Bots on ${remote.label} get changes when their next session starts.`
-          : "Bots get changes when their next session starts. Open a server to choose which Bots get it."}
+          ? t("mcp.nextSessionRemote", { label: remote.label })
+          : t("mcp.nextSession")}
       </p>
       {!remote && <CopyFromMachine taken={names} onCopy={(copy) => setEditing({ name: null, copy })} />}
       {editing && (
@@ -310,7 +309,6 @@ export function McpServersPane() {
   );
 }
 
-// i18n-todo:end
 /** Whose servers the pane shows. Only there once a second machine can be managed. */
 export function MachineSwitcher({
   machines,
@@ -456,7 +454,6 @@ export function Unsupported({ machine }: { machine?: string }) {
   );
 }
 
-// i18n-todo:start
 /** `children` sit between the server and its switch: the gateway's Sign in or Sign out. */
 function ServerRow({
   name,
@@ -492,7 +489,7 @@ function ServerRow({
           {name}
           {tag && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-muted">{tag}</span>}
           {needsSignIn && (
-            <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">Needs sign-in</span>
+            <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">{t("mcp.needsSignIn")}</span>
           )}
         </span>
         <span className="mt-0.5 block truncate font-mono text-[12px] text-muted">{summary}</span>
@@ -563,7 +560,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
       else await mcpApi.saveForBot(projectId, row.name, { enabled: on });
       await reload();
     } catch (e) {
-      toast(errorText(e, "Couldn't change the server"));
+      toast(errorText(e, t("mcp.changeFailed")));
     } finally {
       setBusy(null);
     }
@@ -571,14 +568,14 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
   return (
     <div className="details-mcp mb-5">
       <div className="mb-1.5 flex items-center px-1 text-[12.5px] text-muted">
-        MCP servers
+        {t("mcp.title")}
         <button
           onClick={() => setEditing({ name: null })}
           disabled={!list}
-          aria-label={`Add an MCP server for ${bot.name}`}
+          aria-label={t("mcp.addFor", { name: bot.name })}
           className="ml-auto flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
         >
-          <PlusIcon size={14} /> Add
+          <PlusIcon size={14} /> {t("mcp.addShort")}
         </button>
       </div>
       <SignInBanners notices={notices} />
@@ -595,7 +592,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
           ))}
         {list && rows.length === 0 && (
           <p className="px-3.5 py-3 text-[13px] text-muted">
-            No MCP servers. Add one for {bot.name}, or for every Bot in Settings.
+            {t("mcp.noneBot", { name: bot.name })}
           </p>
         )}
         {rows.map((row) => (
@@ -630,7 +627,6 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
   );
 }
 
-// i18n-todo:end
 // ---------- Add / edit ----------
 type Variable = { id: number; name: string; value: string; secret: boolean; stored: boolean };
 let nextVariableId = 1;
@@ -1312,7 +1308,6 @@ function SecretInput({
 }
 
 // ---------- Sign-in ----------
-// i18n-todo:start
 export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) {
   const [open, setOpen] = useState<McpSignInNotice | null>(null);
   // (#72) One banner for an app, however many chats asked (it was one per chat); signing in answers them all.
@@ -1324,9 +1319,9 @@ export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) 
         <div key={notice.server} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
           <KeyRoundIcon size={16} className="shrink-0 text-attention" />
           <span className="min-w-0 flex-1 truncate text-[13px]">
-            <span className="font-medium">{notice.server}</span> needs sign-in
+            <span className="font-medium">{notice.server}</span> {t("mcp.needsSignInWord")}
           </span>
-          <Pill onClick={() => setOpen(notice)}>Sign in</Pill>
+          <Pill onClick={() => setOpen(notice)}>{t("mcp.signIn")}</Pill>
         </div>
       ))}
       {open && <McpSignInDialog notice={open} onClose={() => setOpen(null)} />}
@@ -1334,7 +1329,6 @@ export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) 
   );
 }
 
-// i18n-todo:end
 /** One sign-in: how to start it, ask whether it finished elsewhere, and finish it with the pasted address. */
 type SignInFlow = {
   start: () => Promise<{ authorizationUrl: string | null }>;

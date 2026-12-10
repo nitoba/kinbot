@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
 import {
   ClockIcon,
   ExternalLinkIcon,
@@ -25,8 +26,8 @@ import { useVisualViewport } from "../lib/useVisualViewport";
 import "./AutomatedCard.css";
 import "./PageCard.css";
 import { ResourceComposer } from "./WorkspaceResource";
+import { t } from "../lib/i18n";
 
-// i18n-todo:start (the conversation's own lines, not yet translated)
 export function DateSep({ at }: { at: string }) {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return null;
@@ -96,23 +97,16 @@ export function EventLine({ entry }: { entry: Extract<Entry, { kind: "event" }> 
   );
 }
 
-const ROUTINE_STATE_LABEL = {
-  finished: "Completed",
-  passed: "Passed quietly",
-  failed: "Failed",
-  waiting: "Needs attention",
-  running: "Running…",
-  stopped: "Stopped",
-  unavailable: "Result unavailable",
-} as const;
+const routineStateLabel = (state: Extract<Entry, { kind: "routine-report" }>["state"]) =>
+  t(`card.rs.${state}` as MessageKey);
 
 /** A routine's report, derived from T3's run; it is not a model turn and never wakes the Bot. */
 export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind: "routine-report" }>; bot: Bot }) {
-  const state = ROUTINE_STATE_LABEL[entry.state];
+  const state = routineStateLabel(entry.state);
   return (
     <div
       role="group"
-      aria-label={`${bot.name}, routine ${entry.title}: ${state}`}
+      aria-label={t("card.routineAria", { bot: bot.name, title: entry.title, state })}
       className="fade-up flex flex-wrap items-center justify-start gap-x-2 gap-y-1 py-2 text-left text-[13px] text-muted sm:justify-center sm:text-center"
     >
       <ClockIcon size={13} className="shrink-0 opacity-80" aria-hidden="true" />
@@ -147,11 +141,11 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       {entry.threadId && (
         <button
           type="button"
-          aria-label={`Open the ${entry.title} conversation`}
+          aria-label={t("card.openConversation", { title: entry.title })}
           className="inline-flex min-h-6 min-w-6 shrink-0 items-center px-1 underline underline-offset-2 hover:text-fg max-sm:min-h-11"
           onClick={() => selectThread(bot, entry.threadId!)}
         >
-          Open
+          {t("card.open")}
         </button>
       )}
     </div>
@@ -169,7 +163,7 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
           <ClockIcon size={15} aria-hidden="true" />
         )}
         <span className="automated-title">{message.summary}</span>
-        <span className="automated-from">From {message.from}</span>
+        <span className="automated-from">{t("card.from", { name: message.from })}</span>
       </div>
       {message.issues.length > 0 && (
         <ul className="automated-issues">
@@ -184,14 +178,13 @@ export function AutomatedCard({ entry }: { entry: Extract<Entry, { kind: "automa
         </ul>
       )}
       <details className="automated-details">
-        <summary>Instructions</summary>
+        <summary>{t("card.instructions")}</summary>
         <div className="automated-body">{message.text}</div>
       </details>
     </div>
   );
 }
 
-// i18n-todo:end
 function CardShell({ children, className }: { children: React.ReactNode; className?: string }) {
   // (#118) a request card (a secret, the vault) is a trusted part: a theme's CSS never reaches inside it.
   return (
@@ -218,7 +211,6 @@ export { ApprovalCard } from "./kinbot/ApprovalCard";
 export { QuestionCard } from "./kinbot/QuestionCard";
 export { SecretCard } from "./kinbot/SecretCard";
 
-// i18n-todo:start (file, image, error and page cards, not yet translated)
 // ---------- file ----------
 export function FileCard({
   entry,
@@ -240,7 +232,7 @@ export function FileCard({
       </span>
       <span className="min-w-0">
         <span className="block truncate text-[14px]">{name}</span>
-        <span className="block truncate text-[12px] text-muted">{bot.name}'s Library</span>
+        <span className="block truncate text-[12px] text-muted">{t("card.library", { name: bot.name })}</span>
       </span>
     </button>
   );
@@ -272,7 +264,7 @@ export function ToolImage({
     const tab = window.open("", "_blank");
     assetUrl({ _tag: "tool-output-image", threadId, itemId: entry.item.id, index: entry.index })
       .then((signed) => {
-        if (!signed.startsWith("/t3/")) throw new Error("Invalid asset response");
+        if (!signed.startsWith("/t3/")) throw new Error("Invalid asset response"); // i18n-ok: a diagnostic
         if (tab) {
           tab.opener = null;
           tab.location.href = signed;
@@ -282,18 +274,18 @@ export function ToolImage({
   };
   return (
     <CardShell className="max-w-[420px]">
-      <CardHeader icon={<MonitorIcon size={14} />} title="Computer" status="Done" />
+      <CardHeader icon={<MonitorIcon size={14} />} title={t("card.computer")} status={t("card.done")} />
       {/* The picture may be this device's copy; the original opens from a URL signed now. */}
       <button
         type="button"
-        aria-label={`Open ${botName}'s screen`}
+        aria-label={t("card.openScreen", { name: botName })}
         className="block w-full cursor-pointer overflow-hidden rounded-[13px] bg-card-inner p-0"
         onClick={openOriginal}
         onAuxClick={(event) => {
           if (event.button === 1) openOriginal();
         }}
       >
-        <img src={url} alt={`${botName}'s screen`} className="w-full" />
+        <img src={url} alt={t("card.screenAlt", { name: botName })} className="w-full" />
       </button>
     </CardShell>
   );
@@ -407,7 +399,7 @@ function PagePreview({
   const dialog = useRef<HTMLDialogElement>(null);
   const close = useRef<HTMLButtonElement>(null);
   const dark = useSyncExternalStore(subscribePageTheme, pageIsDark, () => false);
-  const title = entry.title.trim() || "Untitled page";
+  const title = entry.title.trim() || t("card.untitledPage");
   const doc = load.kind === "ready" ? themedPage(load.html, dark) : null;
 
   useEffect(() => {
@@ -419,7 +411,7 @@ function PagePreview({
         const url = await assetUrl({ _tag: "attachment", attachmentId: entry.attachmentId, disposition: "inline" });
         if (controller.signal.aborted) return;
         const response = await fetch(url, { signal: controller.signal });
-        if (!response.ok) throw new Error("Page unavailable");
+        if (!response.ok) throw new Error("Page unavailable"); // i18n-ok: a diagnostic
         const html = await response.text();
         if (!controller.signal.aborted) {
           const next = { html, url };
@@ -497,8 +489,8 @@ function PagePreview({
               setFull(true);
             }}
             className="page-card-expand"
-            aria-label={`Open page, ${title}`}
-            title="Open full screen"
+            aria-label={t("card.openPage", { title })}
+            title={t("card.openFull")}
           >
             <Maximize2Icon size={16} aria-hidden="true" />
           </button>
@@ -507,24 +499,24 @@ function PagePreview({
         <div className="page-card-placeholder">
           {load.kind === "error" ? (
             <div role="alert">
-              <p>Couldn't load this page.</p>
+              <p>{t("card.pageFailed")}</p>
               <button type="button" onClick={() => setAttempt((value) => value + 1)}>
-                Retry
+                {t("card.retry")}
               </button>
             </div>
           ) : (
-            <span role="status" aria-label="Loading page">
+            <span role="status" aria-label={t("card.loadingPage")}>
               <Spinner />
             </span>
           )}
         </div>
       )}
       <span role="status" className="page-card-update">
-        {updated ? "Updated" : null}
+        {updated ? t("card.updated") : null}
       </span>
       {updateError && (
         <div role="alert" className="page-card-update-error">
-          Couldn't update this page. <button onClick={() => setAttempt((value) => value + 1)}>Retry</button>
+          {t("card.updateFailed")} <button onClick={() => setAttempt((value) => value + 1)}>{t("card.retry")}</button>
         </div>
       )}
       {full && viewerLoad && (
@@ -552,7 +544,7 @@ function PagePreview({
                 setFull(false);
               }}
               className="page-viewer-action"
-              aria-label="Close page"
+              aria-label={t("card.closePage")}
             >
               <XIcon size={22} />
             </button>
@@ -562,7 +554,7 @@ function PagePreview({
               target="_blank"
               rel="noreferrer"
               className="page-viewer-action"
-              aria-label="Open in new tab"
+              aria-label={t("card.newTab")}
             >
               <ExternalLinkIcon size={20} />
             </a>
@@ -570,7 +562,7 @@ function PagePreview({
           <div className="page-viewer-update" role="status">
             {pending && (
               <>
-                Update available ·{" "}
+                {t("card.updateAvailable")}{" "}
                 <button
                   type="button"
                   onClick={() => {
@@ -578,9 +570,9 @@ function PagePreview({
                     setPending(null);
                   }}
                 >
-                  Reload
+                  {t("card.reload")}
                 </button>{" "}
-                <span>Reloading resets interactive state.</span>
+                <span>{t("card.reloadNote")}</span>
               </>
             )}
           </div>
@@ -599,4 +591,3 @@ function PagePreview({
     </div>
   );
 }
-// i18n-todo:end

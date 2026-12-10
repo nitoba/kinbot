@@ -156,7 +156,7 @@ function Confirm({
   const lost = (["turn", "asking", "background"] as const).filter((what) => working.some(({ work }) => work?.[what]));
   return (
     <Modal onClose={onClose} title={t("sessions.confirm", { bot: bots })} className="w-[480px] max-w-full">
-      <div className="flex flex-col gap-3 p-4 text-[13.5px] leading-5">
+      <div className="flex flex-col gap-3 px-5 pt-1 pb-4 text-[13.5px] leading-5">
         <p>{t("sessions.confirm.lose")}</p>
         <ul className="flex list-disc flex-col gap-1.5 rounded-xl border border-warn/30 bg-warn-bg py-2.5 pr-3 pl-7">
           {lost.map((what) => (

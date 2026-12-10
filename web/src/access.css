@@ -615,6 +615,7 @@ button.kin-acc-row:hover {
   opacity: 0.6;
 }
 .kin-acc .kin-sess {
+  margin-top: 8px;
   border: 1px solid var(--border);
   border-radius: 12px;
 }

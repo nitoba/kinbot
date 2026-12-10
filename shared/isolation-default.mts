@@ -44,8 +44,9 @@ export const GAPS: readonly Gap[] = [
       "`profiles.json` e `personal-profile.json` trocados",
     ],
     title: "Running sessions keep the old mounts",
-    status: "tracked",
-    issues: [160],
+    status: "closed",
+    issues: [],
+    note: "Done in #160: Kinbot lists them and a button restarts them. A file the gateway replaces stays visible in a session already running until it restarts.",
   },
   {
     id: "config-links",

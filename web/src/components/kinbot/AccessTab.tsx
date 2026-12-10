@@ -161,15 +161,15 @@ function AccessBody({ bot }: { bot: Bot }) {
         ) : (
           <StateCard view={view} name={bot.name} running={running} onTurnOn={() => openSettings("permissions")} />
         )}
+        {view.isolation.state !== "unavailable" && sessions.answer?.checked && (
+          <RunningSessions
+            answer={sessions.answer}
+            onAnswer={sessions.setAnswer}
+            slug={bot.slug}
+            launching={view.isolation.state === "off" || view.isolation.active !== false}
+          />
+        )}
       </div>
-      {view.isolation.state !== "unavailable" && sessions.answer?.checked && (
-        <RunningSessions
-          answer={sessions.answer}
-          onAnswer={sessions.setAnswer}
-          slug={bot.slug}
-          launching={view.isolation.state === "off" || view.isolation.active !== false}
-        />
-      )}
       <AccessSection title="Folders" index={1}>
         {view.folders.map((folder) => (
           <AccessRow

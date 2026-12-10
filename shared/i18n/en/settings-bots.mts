@@ -99,7 +99,7 @@ export const EN_SETTINGS_BOTS = {
   "sessions.confirm.lose.background": "Commands and helpers running inside the conversation end.",
   "sessions.confirm.keep":
     "The conversation and the files already changed stay. The bot doesn't go back to work by itself: send it a message to continue.",
-  "sessions.confirm.free": "{count, plural, one {Only the # that is free} other {Only the # that are free}}",
+  "sessions.confirm.free": "{count, plural, one {Only the free one} other {Only the # free ones}}",
   "sessions.confirm.stop": "Stop and restart",
   "sessions.said.ended":
     "{count, plural, one {Session ended. The next message starts it with the current isolation.} other {# sessions ended. The next message starts each with the current isolation.}}",

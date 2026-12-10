@@ -219,7 +219,7 @@ test("restarting all stops only the ones asked about, or only touches the free o
   answer.sessions = [atlas, working];
   await show(h(IsolationSetting));
   await press("Restart all 2");
-  await press("Only the 1 that is free");
+  await press("Only the free one");
   assert.deepEqual(restarted, [{ threads: [{ id: "t-atlas" }] }]);
   answer.sessions = [atlas, working];
   await act(async () => window.dispatchEvent(new window.Event("focus")));

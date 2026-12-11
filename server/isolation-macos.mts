@@ -222,6 +222,35 @@ export const MAC_AUTOSTART = [
   ".hammerspoon",
 ];
 
+/**
+ * (#78 second review) The apps whose own config names a program they run, in `~/Library/Application Support`: read-only in every
+ * session, as all of `~/.config` is on Linux. Claude Desktop starts the MCP servers of `claude_desktop_config.json` outside any
+ * sandbox; the editors run tasks, terminal profiles and extensions from theirs; the terminals a `command`; the launchers their workflows.
+ * Not the whole folder: the tools a session runs keep their state there (`vitest`, `turborepo`, `devcert`, the owner's ai-memory).
+ */
+export const MAC_APP_CONFIG = [
+  "Claude",
+  "Code",
+  "Code - Insiders",
+  "VSCodium",
+  "Cursor",
+  "Windsurf",
+  "Kiro",
+  "Zed",
+  "JetBrains",
+  "Sublime Text",
+  "Sublime Text 3",
+  "Sublime Merge",
+  "Codex",
+  "com.openai.codex",
+  "com.mitchellh.ghostty",
+  "dev.warp.Warp-Stable",
+  "Alfred",
+  "Keyboard Maestro",
+  "BetterTouchTool",
+  "com.raycast.macos",
+].map((app) => `Library/Application Support/${app}`);
+
 /** Where the user's PATH tools keep what they install (`~/.bun`, `~/.cargo`...): read-only for a bot's session, like Linux's `botPathDirs`. */
 const darwinDockerSocket = "/private/var/run/docker.sock";
 
@@ -237,7 +266,7 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   const claude = canonicalPath(plan.botClaude.dir);
   const hideFiles = unique([...c.hideFiles]);
   const hideDirs = unique([...c.hideDirs]);
-  const locked = [...c.readOnlyDirs, ...MAC_AUTOSTART.map(inHome)];
+  const locked = [...c.readOnlyDirs, ...MAC_AUTOSTART.map(inHome), ...MAC_APP_CONFIG.map(inHome)];
   const readOnlyDirs = unique([...locked, ...locked.flatMap((dir) => linkTargets(dir, h))]);
   const readOnlyFiles = unique(c.readOnlyFiles);
   const pins = unique(

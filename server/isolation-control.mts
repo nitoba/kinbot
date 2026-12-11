@@ -6,7 +6,7 @@
 //   GET /api/isolation                 -> { supported, reason?, enabled, active, wrappers, error, passwordSet }
 //   PUT /api/isolation { enabled }     -> the same, after the change; a failure answers it with `error` set (502), and
 //                                         turning it on without a password is refused (409, code "needs-password")
-import { mkdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
@@ -207,6 +207,15 @@ export const upsert = (client: Rpc, instanceId: string, instance: Instance, ms: 
     ms,
   );
 
+/** What a wrapper of ours on disk runs, for one the saved state doesn't know (an instance copied in T3, a state file lost). */
+function wrappedBy(wrapper: string): string | null {
+  try {
+    return /^CLAUDE='(.*)'$/m.exec(readFileSync(wrapper, "utf8"))?.[1]?.replaceAll("'\\''", "'") ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export function createIsolation({
   paths,
   rpc,
@@ -288,7 +297,7 @@ export function createIsolation({
   };
 
   async function enable(): Promise<IsolationStatus> {
-    const state = readState();
+    let state = readState();
     const bwrap = checkBwrap(platform);
     if (!bwrap.ok) return fail(state, bwrap.reason);
     try {
@@ -309,7 +318,7 @@ export function createIsolation({
         // Already one of ours: keep what the first run remembered, never wrap a wrapper.
         const ours =
           current !== null && path.dirname(current) === binDir && path.basename(current).startsWith(WRAPPER_NAME);
-        previous[id] = ours ? (state.previous[id] ?? null) : current;
+        previous[id] = !ours ? current : id in state.previous ? state.previous[id]! : wrappedBy(current!);
         const claude = resolveClaude({ configured: previous[id], searchPath: claudeSearchPath, home: paths.home });
         if (!claude)
           throw failure(
@@ -318,6 +327,9 @@ export function createIsolation({
         wrappers[id] = { wrapper: install(bwrap.bwrap, id, claude, folders), claude };
       }
       installGuard(binDir);
+      // Before T3 loses them: a T3 that goes away halfway can't be put back, and its own paths would be nowhere.
+      state = { ...state, previous, wrappers };
+      writeState(state);
       for (const [id, instance] of Object.entries(instances)) {
         await upsert(client, id, withBinaryPath(instance, wrappers[id].wrapper), ms);
         done.push(id);
@@ -370,7 +382,7 @@ export function createIsolation({
     if (!bwrap.ok) return;
     for (const [id, { claude: was }] of Object.entries(state.wrappers)) {
       const claude = resolveClaude({
-        configured: state.previous[id] ?? was,
+        configured: state.previous[id] ?? (existsSync(was) ? was : null),
         searchPath: claudeSearchPath,
         home: paths.home,
       });

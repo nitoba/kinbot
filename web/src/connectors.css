@@ -1745,3 +1745,12 @@
 .kin-details-apps-says[data-tone="warn"] {
   color: var(--warn-text);
 }
+/* The first-run guide's Executor card: the apps it brings peek out (no + badge there: its button says it). */
+.kin-ob-peek {
+  width: 90px;
+}
+.kin-ob-peek > .app-logo {
+  box-shadow:
+    0 0 0 2px var(--surface-raised, var(--bg-card)),
+    0 4px 10px -4px rgb(0 0 0 / 0.4);
+}

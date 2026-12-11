@@ -85,11 +85,11 @@ export function BotEvent({ bots, count }: { bots: Bot[]; count: number }) {
           type="button"
           onClick={() => openExchange(botReferenceKey(first))}
           aria-label={t("mentionUi.openWith", { messages, name: first.name })}
-          className={`flex min-h-11 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover ${MENTION_FOCUS}`}
+          className={`flex min-h-11 min-w-0 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover ${MENTION_FOCUS}`}
         >
           <Avatar shape={first.shape} color={first.color} picture={first.avatarImage} size={20} />
-          <span>{t("mentionUi.with", { messages, name: first.name })}</span>
-          <ChevronRightIcon size={15} aria-hidden="true" />
+          <span className="min-w-0 truncate">{t("mentionUi.with", { messages, name: first.name })}</span>
+          <ChevronRightIcon size={15} className="shrink-0" aria-hidden="true" />
         </button>
       </div>
     );

@@ -38,19 +38,12 @@ import { Pill } from "../ui";
 import { StatusFace } from "./StatusFace";
 import { t } from "../../lib/i18n";
 
-/** The one green button of the page: Keep, and Save on what you write. The bot's own colour, as New chat wears it. */
+/** The one main button of the page: Keep, and Save on what you write. It wears the bot's colour, as New chat does. */
 export function KeepButton({ children, className, ...rest }: React.ButtonHTMLAttributes<HTMLButtonElement>) {
   return (
-    <button
-      type="button"
-      {...rest}
-      className={clsx(
-        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-success px-4 text-[13.5px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50",
-        className,
-      )}
-    >
+    <Pill {...rest} className={className}>
       {children}
-    </button>
+    </Pill>
   );
 }
 
@@ -73,7 +66,7 @@ const MODE_PILL: Record<MemoryMode, { label: string; tone: string; icon: typeof 
     get label() {
       return t("memCards.savesOwn");
     },
-    tone: "bg-success-bg text-success-text",
+    tone: "bg-bot-bg text-bot-text",
     icon: SparklesIcon,
   },
   "ask-all": {
@@ -121,14 +114,15 @@ export function MemoryHero({
   return (
     <section
       aria-label={t("memCards.aboutYou", { name: bot.name })}
-      className="kin-mr-hero flex flex-wrap items-center gap-x-4 gap-y-3 rounded-2xl border border-line bg-card px-4 py-3.5"
+      className="kin-mr-hero kf-card flex flex-wrap items-center gap-x-5 gap-y-3 px-5 py-4"
+      data-glow=""
     >
-      <StatusFace bot={bot} status={status} size={56} threadId={bot.mainThreadId} />
+      <StatusFace bot={bot} status={status} size={64} threadId={bot.mainThreadId} />
       <div className="min-w-0 flex-1 basis-[220px]">
-        <h2 className="font-display text-[20px] leading-6 font-semibold">
+        <h2 className="font-display text-[24px] leading-8 font-semibold tracking-[-0.012em] text-balance">
           {t("memCards.aboutYou", { name: bot.name })}
         </h2>
-        <p className="mt-1 flex flex-wrap items-baseline gap-x-3 text-[13px] text-muted">
+        <p className="mt-0.5 flex flex-wrap items-baseline gap-x-4 text-[13px] text-muted">
           <span>
             <RollNumber value={stats.remembered} className="text-[15px] font-semibold text-fg" />{" "}
             {t("memCards.remembered")}
@@ -149,7 +143,7 @@ export function MemoryHero({
         onClick={onSettings}
         aria-label={t("memCards.settings", { label: pill.label })}
         className={clsx(
-          "kin-mr-pill inline-flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[12.5px] font-medium",
+          "kin-mr-pill inline-flex min-h-8 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] font-medium",
           pill.tone,
         )}
       >
@@ -195,23 +189,24 @@ export function KeepCard({
     <section
       aria-label={t("memCards.waitingYes")}
       data-leaving={leaving ? "" : undefined}
-      className="kin-mr-keep overflow-hidden rounded-2xl border border-warn bg-card"
+      className="kin-mr-keep kf-card"
+      data-tone="warn"
     >
-      <div className="flex items-start gap-3 bg-warn-bg px-4 py-2.5">
-        <span className="mt-0.5 grid size-8 shrink-0 place-items-center rounded-full bg-fill-2 text-warn-text">
+      <div className="flex items-center gap-3 px-4 pt-4">
+        <span className="kf-tile" data-tint="warn">
           <Icon size={16} aria-hidden="true" />
         </span>
         <div className="min-w-0">
-          <h3 className="text-[14px] font-semibold text-warn-text max-[640px]:hidden">{keepItTitle(name, kind)}</h3>
-          <h3 className="hidden text-[13.5px] font-semibold text-warn-text max-[640px]:block">{keepItShort(kind)}</h3>
+          <h3 className="text-[15px] leading-5 font-semibold max-[640px]:hidden">{keepItTitle(name, kind)}</h3>
+          <h3 className="hidden text-[15px] leading-5 font-semibold max-[640px]:block">{keepItShort(kind)}</h3>
           <p className="text-[12.5px] text-muted max-[640px]:hidden">{t("memCards.outside")}</p>
         </div>
       </div>
-      <div className="px-4 pt-3 pb-3.5">
-        <p className="text-[15.5px] leading-6 font-medium [overflow-wrap:anywhere]">
+      <div className="px-4 pt-3 pb-4">
+        <p className="kf-inset text-[15.5px] leading-6 font-medium [overflow-wrap:anywhere]">
           <MaskedText text={entry.text} />
         </p>
-        <p className="mt-1 flex items-center gap-1.5 text-[12.5px] text-muted">
+        <p className="mt-2.5 flex items-center gap-1.5 text-[12.5px] text-muted">
           <Link2Icon size={12} aria-hidden="true" className="shrink-0" />
           <span className="min-w-0 truncate">
             {link}
@@ -264,12 +259,12 @@ export function WaitingList({
             <li
               key={entry.id}
               data-leaving={busy.has(entry.id) ? "" : undefined}
-              className="kin-mr-keep kin-mr-wait flex flex-wrap items-center gap-x-3 gap-y-2 rounded-xl border border-line bg-card px-3 py-2.5"
+              className="kin-mr-keep kin-mr-wait kin-mr-soft flex flex-wrap items-center gap-x-3 gap-y-2 px-3.5 py-3"
             >
               <span
                 className={clsx(
                   "grid size-8 shrink-0 place-items-center rounded-full",
-                  entry.source.kind === "outside" ? "bg-warn-bg text-warn-text" : "bg-success-bg text-success-text",
+                  entry.source.kind === "outside" ? "bg-warn-bg text-warn-text" : "bg-bot-bg text-bot-text",
                 )}
               >
                 <Icon size={15} aria-hidden="true" />
@@ -333,11 +328,7 @@ export function AboutYou({
   const ungrouped = entries.filter((entry) => !entry.group);
   const fits = (items: MemoryEntry[]) => (expanded ? items : items.slice(0, 5));
   return (
-    <section
-      aria-label={t("words.aboutYouTitle")}
-      className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3"
-      hidden={collapsed}
-    >
+    <section aria-label={t("words.aboutYouTitle")} className="kf-card px-4 pt-4 pb-3" hidden={collapsed}>
       <header className="flex items-baseline justify-between">
         <h3 className="text-[15px] font-semibold">{t("words.aboutYouTitle")}</h3>
         <span className="text-[12.5px] text-muted">{t("memCards.things", { count: total })}</span>
@@ -347,11 +338,11 @@ export function AboutYou({
         <FactGroup key={group} title={MEMORY_GROUP_LABELS[group as MemoryGroup]} items={fits(items)} />
       ))}
       {ungrouped.length > 0 && <FactGroup title={groups.length ? t("words.more") : null} items={fits(ungrouped)} />}
-      <footer className="mt-2 flex items-center justify-between border-t border-line pt-2.5 text-[12.5px]">
+      <footer className="mt-2 flex items-center justify-between kin-mr-hair border-t pt-2.5 text-[12.5px]">
         <button
           type="button"
           onClick={onSeeAll}
-          className="inline-flex min-h-8 items-center gap-1 text-success-text hover:underline"
+          className="inline-flex min-h-8 items-center gap-1 font-medium text-bot-text hover:underline"
         >
           {expanded ? t("memCards.showFewer") : t("memCards.seeAll", { total })}{" "}
           <ChevronRightIcon size={14} aria-hidden="true" className={expanded ? "-rotate-90" : undefined} />
@@ -367,10 +358,8 @@ export function AboutYou({
 function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[] }) {
   return (
     <div className="mt-2">
-      {title && (
-        <h4 className="pt-1.5 pb-0.5 text-[11.5px] font-medium tracking-wide text-text-subtle uppercase">{title}</h4>
-      )}
-      <ul className="divide-y divide-line">
+      {title && <h4 className="pt-3 pb-0.5 text-[12px] font-semibold text-muted">{title}</h4>}
+      <ul className="kin-mr-hairs">
         {items.map((entry) => (
           <li key={entry.id} className="kin-mr-fact flex min-h-11 items-center gap-3 py-2 text-[13.5px]">
             {entry.label && <span className="w-[34%] shrink-0 text-muted">{entry.label}</span>}
@@ -394,32 +383,29 @@ export function HowItWorks({ name, onSettings }: { name: string; onSettings: () 
     { icon: LockIcon, title: t("memCards.neverTouches"), body: t("memCards.cleanupSkips") },
   ];
   return (
-    <section
-      aria-label={t("memCards.how", { name })}
-      className="rounded-2xl border border-line bg-card px-4 pt-3.5 pb-3.5"
-    >
+    <section aria-label={t("memCards.how", { name })} className="kf-card px-4 pt-4 pb-4">
       <h3 className="mb-2 text-[15px] font-semibold">{t("memCards.how", { name })}</h3>
-      <ul className="flex flex-col gap-2.5">
+      <ul className="flex flex-col gap-3.5">
         {rows.map(({ icon: Icon, title, body }) => (
           <li key={title} className="flex items-start gap-3">
-            <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-fill-2 text-muted">
+            <span className="kf-tile">
               <Icon size={15} aria-hidden="true" />
             </span>
             <div className="min-w-0">
-              <p className="text-[14px] font-medium">{title}</p>
-              <p className="text-[12.5px] text-muted">{body}</p>
+              <p className="text-[14px] leading-5 font-medium">{title}</p>
+              <p className="text-[12.5px] leading-[18px] text-pretty text-muted">{body}</p>
             </div>
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={onSettings}
-        className="mt-3 flex min-h-10 w-full items-center gap-2 rounded-lg bg-fill-2 px-3 text-left text-[13.5px] hover:bg-hover"
-      >
+      <button type="button" onClick={onSettings} className="kf-btn group mt-4 w-full !justify-start" data-pill="tonal">
         <Settings2Icon size={14} aria-hidden="true" className="text-muted" />
-        <span className="flex-1">{t("words.memorySettings")}</span>
-        <ChevronRightIcon size={14} aria-hidden="true" className="text-muted" />
+        <span className="flex-1 text-left">{t("words.memorySettings")}</span>
+        <ChevronRightIcon
+          size={15}
+          aria-hidden="true"
+          className="text-muted transition-transform group-hover:translate-x-[3px]"
+        />
       </button>
     </section>
   );

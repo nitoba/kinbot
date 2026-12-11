@@ -9,13 +9,12 @@
 import { clsx } from "clsx";
 import {
   ChevronRightIcon,
-  DatabaseIcon,
-  FolderIcon,
-  GlobeIcon,
+  InfoIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   TerminalIcon,
+  TriangleAlertIcon,
 } from "../../icons";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
@@ -57,7 +56,8 @@ import { compatNote, connectorBotsApi, applyBots, choiceOf, hasOwnServer } from 
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
-import { BotsOn, GroupHead, RowSkeletons, Tile } from "./ConnectorParts";
+import { BotsOn, GroupHead, Tile, toolGlyph } from "./ConnectorParts";
+import { BoneRow, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { SettingBlock } from "./SettingRows";
 
@@ -65,12 +65,7 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /** The glyph's tile: files, a database, search, a web address or a command. */
-function glyphOf(name: string, server: McpServer): ReactNode {
-  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={18} />;
-  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={18} />;
-  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={18} />;
-  return server.command !== undefined ? <TerminalIcon size={18} /> : <GlobeIcon size={18} />;
-}
+const glyphOf = (name: string, server: McpServer) => toolGlyph(name, server);
 
 /** Where a tool runs, in a few words: on this computer, or at a web address (its host only; the whole address is behind the row). */
 function whereLine(server: McpServer): string {
@@ -196,7 +191,13 @@ function ChooseBots({
 export function ConnectorsMcp({
   addAsk = 0,
   onNeeds,
-}: { addAsk?: number; onNeeds?: (items: NeedItem[]) => void } = {}) {
+  onKnown,
+}: {
+  addAsk?: number;
+  onNeeds?: (items: NeedItem[]) => void;
+  /** Called once the page knows which tools there are, or that it can't. */
+  onKnown?: () => void;
+} = {}) {
   const bots = useApp((state) => state.bots);
   const machines = useMcpMachines();
   const [picked, setPicked] = useState<string | null>(null);
@@ -229,6 +230,11 @@ export function ConnectorsMcp({
     [bots, environmentId, localId],
   );
   const names = list?.supported ? Object.keys(list.servers).toSorted() : [];
+  const settled = !!list || !!error;
+  useEffect(() => {
+    if (settled) onKnown?.();
+  }, [settled, onKnown]);
+  const toolCount = useRemembered("connectors.tools", list?.supported ? names.length : undefined, 3);
   const directPeers = machines.filter((machine) => !machine.local);
   const [adding, setAdding] = useState<AddTab | null>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -411,9 +417,7 @@ export function ConnectorsMcp({
       <p role="alert" className="px-4 py-4 text-[13px] text-danger-text">
         {error}
       </p>
-    ) : (
-      <RowSkeletons rows={3} label={t("connectors.tools.loading")} />
-    );
+    ) : null;
   } else if (!list.supported) {
     body = (
       <div className="px-4 py-4">
@@ -483,21 +487,18 @@ export function ConnectorsMcp({
                       )}
                     </span>
                     {(compat || exception) && (
-                      <span className="kin-cx-chips">
-                        {compat && (
-                          <span
-                            data-compat
-                            title={t("connectors.tool.compatTitle")}
-                            className="rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
-                          >
+                      <span className="kin-cx-aside" data-tone={compat ? "warn" : undefined}>
+                        {compat ? (
+                          <TriangleAlertIcon size={12} aria-hidden="true" />
+                        ) : (
+                          <InfoIcon size={12} aria-hidden="true" />
+                        )}
+                        {compat ? (
+                          <span data-compat title={t("connectors.tool.compatTitle")} className="truncate">
                             {compat}
                           </span>
-                        )}
-                        {exception && (
-                          <span
-                            data-exception
-                            className="rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
-                          >
+                        ) : (
+                          <span data-exception className="truncate">
                             {exception}
                           </span>
                         )}
@@ -505,7 +506,11 @@ export function ConnectorsMcp({
                     )}
                   </span>
                 </button>
-                {label && <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />}
+                {label ? (
+                  <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />
+                ) : (
+                  <span className="kin-cx-faces" aria-hidden="true" />
+                )}
                 <span key={status.label} className="kin-cx-status kin-swap" data-tone={status.tone}>
                   {status.label}
                 </span>
@@ -518,6 +523,18 @@ export function ConnectorsMcp({
               </div>
               {open && (
                 <div id={panel} className="kin-cx-tool-panel kin-swap">
+                  {compat && (
+                    <p className="kin-cx-aside-full" data-tone="warn">
+                      <TriangleAlertIcon size={14} aria-hidden="true" />
+                      <span>{t("connectors.tool.compatTitle")}</span>
+                    </p>
+                  )}
+                  {exception && (
+                    <p className="kin-cx-aside-full">
+                      <InfoIcon size={14} aria-hidden="true" />
+                      <span>{exception}</span>
+                    </p>
+                  )}
                   {notice && (
                     <p data-signin-asked className="text-[12.5px] text-warn-text">
                       {t("connectors.tool.signInAsked")}
@@ -609,30 +626,38 @@ export function ConnectorsMcp({
       <GroupHead
         title={t("connectors.tools.title")}
         aside={
-          wide && (
-            <>
-              <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5 max-md:hidden">
-                <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+          (wide || (!settled && toolCount > 0)) && (
+            <div className={clsx("flex items-center gap-2.5", wide ? "kin-swap" : "invisible")}>
+              <label className="kf-search w-52 max-md:hidden">
+                <SearchIcon size={15} aria-hidden="true" />
                 <input
                   type="search"
                   aria-label={t("connectors.tools.search")}
                   placeholder={t("connectors.tools.searchIn", { count: names.length })}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
+                  className="text-[13px]"
                 />
               </label>
-              <Pill variant="soft" onClick={onAdd} className="max-md:hidden">
+              <Pill variant="tonal" onClick={onAdd} className="max-md:hidden">
                 <PlusIcon size={14} aria-hidden="true" /> {t("connectors.tools.add")}
               </Pill>
-            </>
+            </div>
           )
         }
       >
         {remote ? t("connectors.tools.subtitleRemote", { machine: remote.label }) : t("connectors.tools.subtitle")}
       </GroupHead>
       {switcher}
-      <div className="kin-cx-card">{body}</div>
+      <div className="kin-cx-card settings-card">
+        <Loading
+          loading={!settled}
+          label={t("connectors.tools.loading")}
+          skeleton={<ToolsShape rows={Math.max(1, toolCount)} />}
+        >
+          {body}
+        </Loading>
+      </div>
       {list?.supported && !remote && directPeers.length > 0 && names.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Pill variant="soft" disabled={syncing} onClick={() => void syncFleet()} title={t("connectors.sync.title")}>
@@ -642,7 +667,7 @@ export function ConnectorsMcp({
         </div>
       )}
       {list?.supported && names.length > 0 && (
-        <p className="mt-3 px-1 text-[12.5px] leading-5 text-text-subtle">
+        <p className="mt-3 text-pretty text-[12.5px] leading-5 text-text-subtle">
           {remote ? t("connectors.tools.noteRemote", { machine: remote.label }) : t("connectors.tools.note")}
         </p>
       )}
@@ -706,4 +731,9 @@ export function ConnectorsMcp({
       {answering && <McpSignInDialog notice={answering} onClose={() => setAnswering(null)} />}
     </SettingBlock>
   );
+}
+
+/** The tools' rows while the list loads: as many as last time. */
+function ToolsShape({ rows }: { rows: number }) {
+  return Array.from({ length: rows }, (_, index) => <BoneRow key={index} index={index} end={64} />);
 }

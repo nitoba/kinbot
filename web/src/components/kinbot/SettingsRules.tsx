@@ -5,6 +5,7 @@ import { PencilIcon, PlusIcon, TrashIcon } from "../../icons";
 import { clsx } from "clsx";
 import { useId, useRef, useState, type ReactNode } from "react";
 import { Pill } from "../ui";
+import { Tile } from "./finish";
 import { FieldStatus, Target } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
@@ -92,7 +93,7 @@ export function RuleRows({
         placeholder={example}
         className="settings-input h-auto w-full resize-y py-2"
       />
-      <p id={hintId} className="text-[12.5px] text-text-subtle">
+      <p id={hintId} className="text-[12.5px] text-muted">
         {t("rules.hint")}
       </p>
       <div className="flex justify-end gap-2">
@@ -108,30 +109,28 @@ export function RuleRows({
   return (
     <Target id={id} className="h-full">
       <div ref={root} className="h-full">
-        <section
-          aria-label={title}
-          data-rules-card={tone}
-          className="settings-card flex h-full flex-col overflow-hidden rounded-[20px]"
-        >
-          <div className="flex items-start gap-2.5 px-4 pt-3.5 pb-2">
-            {icon && (
-              <span className={clsx("mt-0.5 shrink-0", tone === "warn" ? "text-warn-text" : "text-success-text")}>
-                {icon}
-              </span>
-            )}
+        <section aria-label={title} data-rules-card={tone} className="settings-card flex h-full flex-col overflow-clip">
+          <div className="flex items-start gap-3 px-4 pt-4 pb-2.5">
+            {icon && <Tile tint={tone === "warn" ? "warn" : "success"}>{icon}</Tile>}
             <div className="min-w-0 flex-1">
               <h4 className="text-[15px] leading-6 font-semibold">{title}</h4>
-              <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>
+              <p className="text-[12.5px] leading-[18px] text-pretty text-muted">{hint}</p>
             </div>
             {field.state.kind !== "idle" && <FieldStatus field={field} />}
           </div>
           <div>
             {rules.map((rule, index) => (
-              <div key={index} className="border-b border-line last:border-b-0">
-                <div hidden={editor === index} data-rule className="flex min-h-[54px] items-center gap-2 px-4 py-2.5">
+              <div key={index} className="kin-rule">
+                <div
+                  hidden={editor === index}
+                  data-rule
+                  className="flex min-h-[58px] items-center gap-1 py-2.5 pr-3 pl-4"
+                >
                   <span className="min-w-0 flex-1">
-                    <span className="block text-[13.5px] whitespace-pre-wrap [overflow-wrap:anywhere]">{rule}</span>
-                    <span className="block text-[12px] text-text-subtle">{t("rules.allBots")}</span>
+                    <span className="block text-[14px] leading-5 font-medium whitespace-pre-wrap [overflow-wrap:anywhere]">
+                      {rule}
+                    </span>
+                    <span className="block text-[12.5px] text-muted">{t("rules.allBots")}</span>
                   </span>
                   <button
                     type="button"
@@ -139,9 +138,9 @@ export function RuleRows({
                     disabled={editor !== null}
                     data-rule-edit={index}
                     onClick={() => open(index)}
-                    className="kin-press grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40 max-md:size-11"
+                    className="kf-icon-btn"
                   >
-                    <PencilIcon size={14} aria-hidden="true" />
+                    <PencilIcon size={16} aria-hidden="true" />
                   </button>
                   <button
                     type="button"
@@ -154,9 +153,9 @@ export function RuleRows({
                         ),
                       )
                     }
-                    className="kin-press grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-40 max-md:size-11"
+                    className="kf-icon-btn"
                   >
-                    <TrashIcon size={14} aria-hidden="true" />
+                    <TrashIcon size={16} aria-hidden="true" />
                   </button>
                 </div>
                 {editor === index && form(t("rules.save"))}
@@ -172,8 +171,8 @@ export function RuleRows({
                 data-rule-add
                 onClick={() => open("add")}
                 className={clsx(
-                  "flex min-h-[48px] w-full items-center gap-2 px-4 text-left text-[13px] hover:bg-hover disabled:opacity-50",
-                  phone ? "text-bot-text" : "text-text-subtle",
+                  "kin-rule-add flex min-h-[52px] w-full items-center gap-2.5 px-4 text-left text-[13px] hover:text-fg disabled:opacity-50",
+                  phone ? "text-bot-text" : "text-muted",
                 )}
               >
                 <PlusIcon size={14} aria-hidden="true" className="shrink-0" />

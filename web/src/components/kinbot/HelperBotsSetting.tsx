@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { HELPER_BOTS_MODES, parseHelperBotsMode, type HelperBotsMode } from "../../../../shared/helper-bots.mts";
 import { saveSettings, useApp } from "../../store";
-import { FieldStatus, Setting } from "./SettingRows";
+import { Setting } from "./SettingRows";
+import { Segmented } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
 
@@ -21,31 +22,13 @@ export function HelperBotsSetting() {
   };
   return (
     <Setting id="permissions.helper-bots" field={field}>
-      <div className="flex w-full max-w-[420px] flex-col gap-2 md:w-auto md:items-end">
-        <div className="flex flex-wrap items-center gap-2 max-md:w-full">
-          <div
-            role="radiogroup"
-            aria-label={t("helperBots.label")}
-            className="kin-hb-seg"
-            style={{ ["--hb-index" as string]: HELPER_BOTS_MODES.indexOf(shown) }}
-          >
-            <span className="kin-hb-seg-thumb" aria-hidden="true" />
-            {HELPER_BOTS_MODES.map((mode) => (
-              <button
-                key={mode}
-                type="button"
-                role="radio"
-                aria-checked={shown === mode}
-                data-mode={mode}
-                className="kin-hb-seg-option"
-                onClick={() => choose(mode)}
-              >
-                {t(`helperBots.option.${mode}`)}
-              </button>
-            ))}
-          </div>
-          <FieldStatus field={field} />
-        </div>
+      <div className="flex w-full flex-col gap-2 md:w-auto md:items-end">
+        <Segmented
+          label={t("helperBots.label")}
+          value={shown}
+          options={HELPER_BOTS_MODES.map((mode) => [mode, t(`helperBots.option.${mode}`)] as const)}
+          onChange={choose}
+        />
         <p className="kin-hb-help" key={shown} data-fresh={changed ? "" : undefined} aria-live="polite">
           {t(`helperBots.help.${shown}`)}
         </p>

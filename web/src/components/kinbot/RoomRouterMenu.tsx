@@ -130,7 +130,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
         aria-expanded={open}
         title={t("routerMenu.whoAnswers")}
         onClick={toggle}
-        className="kin-router-pill flex h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 pr-2 pl-2.5 text-[12.5px] text-fg hover:bg-hover"
+        className="kin-router-pill kin-fact"
       >
         {(() => {
           const Icon = ICON[chosen];

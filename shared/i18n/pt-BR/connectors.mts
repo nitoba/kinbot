@@ -230,4 +230,6 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
     "Por enquanto, os bots criados depois também recebem. Salvar uma mudança aqui acaba com isso.",
   "connectors.executor.name": "Executor",
   "connectors.needs.count": "{count, plural, one {# item precisa de você} other {# itens precisam de você}}",
+  "connectors.manage.who": "Quem usa: {label}",
+  "connectors.manage.disconnectLine": "O Kinbot esquece o token. Dá para conectar de novo quando quiser.",
 };

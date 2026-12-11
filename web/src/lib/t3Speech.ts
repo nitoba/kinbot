@@ -4,6 +4,7 @@
 // Contract: POST /api/voice/transcribe with a 4-byte little-endian JSON length, the
 // options JSON, then 16 kHz mono Float32 PCM, at most five minutes. Older servers lack
 // the `voiceTranscription` capability, so Kinbot keeps using the browser there.
+import { hearStream } from "./kinbot/micLevel.ts";
 import { t3http } from "./t3";
 import { t } from "./i18n.ts";
 
@@ -115,6 +116,7 @@ export async function startRecording(onLimit: () => void): Promise<Recording> {
     for (const track of stream.getTracks()) track.stop();
     throw error;
   }
+  const deaf = hearStream(stream); // the composer's wave
   const chunks: Blob[] = [];
   recorder.ondataavailable = (event) => {
     if (event.data.size) chunks.push(event.data);
@@ -125,6 +127,7 @@ export async function startRecording(onLimit: () => void): Promise<Recording> {
   const limit = setTimeout(onLimit, (MAX_SPEECH_SECONDS - 5) * 1000);
   const release = () => {
     clearTimeout(limit);
+    deaf();
     if (recorder.state !== "inactive") recorder.stop();
     for (const track of stream.getTracks()) track.stop();
   };

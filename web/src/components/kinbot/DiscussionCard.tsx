@@ -32,7 +32,7 @@ export function DiscussionCard({ roomId, discussion }: { roomId: string; discuss
         <span className="min-w-0 truncate text-[12.5px] font-semibold text-[var(--warn-text)]">
           {t("discussionCard.waiting", { what, title: discussion.title })}
         </span>
-        <span className="text-[12.5px] font-semibold text-fg">{t("words.review")}</span>
+        <span className="shrink-0 text-[12.5px] font-semibold text-fg">{t("words.review")}</span>
         <ChevronRightIcon size={14} aria-hidden="true" className="kin-disc-chevron shrink-0 text-[var(--warn-text)]" />
       </button>
     );

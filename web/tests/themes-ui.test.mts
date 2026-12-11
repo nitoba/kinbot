@@ -200,7 +200,12 @@ test("the trusted reset sits in the base layer with no specificity, so a utility
   const fs = await import("node:fs");
   const css = fs.readFileSync(new URL("../src/themes.css", import.meta.url), "utf8");
   const block = /@layer base \{\s*:where\(\[data-kin-trusted\]\) \{([^}]*)\}/.exec(css)?.[1] ?? "";
-  for (const property of ["color: var(--fg)", "caret-color: auto", "scrollbar-color: auto", "fill: initial"])
+  for (const property of [
+    "color: var(--fg)",
+    "caret-color: auto",
+    "scrollbar-color: var(--border-strong) transparent",
+    "fill: initial",
+  ])
     assert.ok(block.includes(property), property);
   assert.doesNotMatch(css, /^\[data-kin-trusted\] \{/m, "and no unlayered rule beats a utility");
 });

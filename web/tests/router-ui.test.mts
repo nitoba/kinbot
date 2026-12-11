@@ -361,7 +361,7 @@ for (const [name, result, tone, title, action] of RESULTS) {
     await click(buttonNamed("Save"));
     await env.act(async () => flush());
     const notice = q(`[data-notice=${tone}]`)!;
-    assert.equal(text(notice.querySelector(".font-semibold")), title);
+    assert.equal(text(notice.querySelector("strong")), title);
     assert.match(text(notice), new RegExp(result.detail.slice(0, 30).replace(/[.*+?^${}()|[\]\\]/g, "\\$&")));
     assert.ok(q("[data-router-form]"), "the form stays: nothing was saved");
     assert.equal(q("[data-router-card]"), null);

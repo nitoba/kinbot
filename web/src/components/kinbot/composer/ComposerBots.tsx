@@ -1,0 +1,95 @@
+// The bot behind the composer. It isn't there at rest; it rises from behind the top-left edge when someone writes, dictates
+// or brings a file, and while it works, and it hops when a message leaves. In a room it is the bot that will answer, or up
+// to three of them. It is the app's own face, so it blinks, looks and works as it does everywhere else.
+import { useEffect, useRef, type CSSProperties } from "react";
+import { botTokens } from "../../../lib/kinbot/botTokens";
+import { usePresence } from "../../../lib/kinbot/presence";
+import { reducedMotion } from "../../../lib/kinbot/faceMotion";
+import type { AvatarState } from "../../../lib/character";
+import type { ComposerLife } from "../../../lib/kinbot/useComposerLife";
+import { Avatar } from "../../Avatar";
+
+export type ComposerFace = {
+  slug: string;
+  shape?: string;
+  color?: string;
+  avatarImage?: string | null;
+};
+
+const LEAVE_MS = 320;
+export const MAX_FACES = 3;
+
+function Face({
+  face,
+  index,
+  state,
+  gaze,
+}: {
+  face: ComposerFace;
+  index: number;
+  state: AvatarState;
+  gaze: ComposerLife["gaze"];
+}) {
+  return (
+    <span className="kin-peek-face" style={{ ...botTokens(face.color), "--i": index } as CSSProperties}>
+      <span className="kin-peek-body">
+        <Avatar shape={face.shape} color={face.color} picture={face.avatarImage} size={54} state={state} gaze={gaze} />
+      </span>
+    </span>
+  );
+}
+
+export function ComposerBots({
+  faces,
+  life,
+  dictating,
+  working,
+}: {
+  faces: readonly ComposerFace[];
+  life: ComposerLife;
+  dictating: boolean;
+  working: boolean;
+}) {
+  const { mounted, leaving } = usePresence(life.up && faces.length > 0, LEAVE_MS);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!life.hops || reducedMotion()) return;
+    for (const body of box.current?.querySelectorAll<HTMLElement>(".kin-peek-body") ?? []) {
+      body.animate?.(
+        [
+          { transform: "none" },
+          { transform: "translateY(12px) scale(1.1, 0.86)", offset: 0.22 },
+          { transform: "translateY(-27px) scale(0.94, 1.08)", offset: 0.54 },
+          { transform: "translateY(3px) scale(1.05, 0.95)", offset: 0.82 },
+          { transform: "none" },
+        ],
+        { duration: 620, easing: "cubic-bezier(.3,.8,.3,1)" },
+      );
+    }
+  }, [life.hops]);
+  if (!mounted || !faces.length) return null;
+  const state: AvatarState = life.dropping
+    ? "excited"
+    : dictating
+      ? "listening"
+      : life.tab === "waiting"
+        ? "waiting"
+        : working
+          ? "working"
+          : life.hopping
+            ? "happy"
+            : "idle";
+  return (
+    <div
+      ref={box}
+      aria-hidden="true"
+      className="kin-peek"
+      data-leaving={leaving ? "" : undefined}
+      data-count={Math.min(faces.length, MAX_FACES)}
+    >
+      {faces.slice(0, MAX_FACES).map((face, index) => (
+        <Face key={face.slug} face={face} index={index} state={state} gaze={life.gaze} />
+      ))}
+    </div>
+  );
+}

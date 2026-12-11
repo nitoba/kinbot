@@ -21,10 +21,10 @@ import { useRouterView } from "../../lib/kinbot/routerStore";
 import { useApp } from "../../store";
 import { useThemeUi } from "../../lib/kinbot/themeUi"; // The theme editor widens the column
 import { onOtherProfile } from "../SettingsDialog";
-import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
 import { SearchBox, SectionList, SideNav } from "./SettingsNav";
 import { ProfileLink } from "./SettingsProfile";
+import { BoneRows, Empty, Loading, Note, PageHead } from "./finish";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
 import { useAccount } from "../../lib/kinbot/account/accountStore";
@@ -84,20 +84,12 @@ function useRemoteWay(wanted: boolean) {
   return way;
 }
 
-function Head({ title, subtitle }: { title: string; subtitle: string }) {
+function NoMatch({ query }: { query: string }) {
   return (
-    <header className="mb-6">
-      <h1 className="font-display text-[30px] leading-9 font-semibold">{title}</h1>
-      <p className="mt-1 text-[14.5px] text-text-subtle">{subtitle}</p>
-    </header>
-  );
-}
-
-function Empty({ query }: { query: string }) {
-  return (
-    <div role="status" className="px-2 py-10 text-center">
-      <div className="text-[14px] font-medium">{t("settings.noMatch", { query: query.trim() })}</div>
-      <div className="mt-1 text-[12.5px] text-text-subtle">{t("settings.noMatchHint")}</div>
+    <div role="status" className="kin-swap kf-card">
+      <Empty mood="curious" title={t("settings.noMatch", { query: query.trim() })}>
+        {t("settings.noMatchHint")}
+      </Empty>
     </div>
   );
 }
@@ -149,9 +141,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} summary={searchSummary(query, result)} />;
   const offline = connection !== "open";
   const body = !settings ? (
-    <div role="status" className="grid h-40 place-items-center">
-      <Spinner />
-    </div>
+    <Loading loading skeleton={<BoneRows rows={4} />}>
+      {null}
+    </Loading>
   ) : shown ? (
     <SettingsView.Provider value={{ query: query.trim(), hits }}>
       <CloudState.Provider value={cloud}>
@@ -163,15 +155,15 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       </CloudState.Provider>
     </SettingsView.Provider>
   ) : (
-    <Empty query={query} />
+    <NoMatch query={query} />
   );
   const banner = offline && (
-    <div
-      role="status"
-      className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
-    >
-      <WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />
-      {t("settings.offline")}
+    <div className="kin-late">
+      <div>
+        <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
+          {t("settings.offline")}
+        </Note>
+      </div>
     </div>
   );
 
@@ -220,20 +212,22 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           {banner}
           {shown ? (
             <>
-              {!editingTheme && !ownHead && <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>}
+              {!editingTheme && !ownHead && <p className="mb-5 text-[13.5px] text-muted">{shown.subtitle}</p>}
               {body}
             </>
           ) : (
             <>
               <div className="mb-4">{search}</div>
               {result.sections.length === 0 ? (
-                <Empty query={query} />
+                <NoMatch query={query} />
               ) : (
                 <SectionList
                   sections={result.sections}
                   onPick={choose}
                   value={valueOf}
                   searching={query.trim() !== ""}
+                  hits={result.rows}
+                  query={query.trim()}
                   profile={
                     query.trim() ? null : (
                       <ProfileLink name={settings?.userName ?? ""} onOpen={() => choose("account")} />
@@ -255,15 +249,19 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         onPick={choose}
         search={search}
         searching={query.trim() !== ""}
+        hits={result.rows}
       />
       {/* Keyed by section, so each one opens at its top. */}
-      <div key={shown?.id ?? "none"} className="scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <div
+        key={shown?.id ?? "none"}
+        className="kin-set-page kf-narrow scroll-thin min-h-0 min-w-0 flex-1 overflow-y-auto"
+      >
         {/* The block is 800 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
-        <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[880px]")}>
+        <div className={clsx("mx-auto w-full px-10 pt-10 pb-14", editingTheme ? "max-w-[1180px]" : "max-w-[880px]")}>
           {banner}
-          {/* A section arrives with the page's usual fade-up each time another is picked. */}
-          <div key={shown?.id ?? "none"} className="fade-up">
-            {shown && !editingTheme && <Head title={shown.label} subtitle={shown.subtitle} />}
+          {/* A section's blocks arrive one after the other each time another is picked. */}
+          <div key={shown?.id ?? "none"} className="kf-enter">
+            {shown && !editingTheme && <PageHead title={shown.label} subtitle={shown.subtitle} />}
             {body}
           </div>
         </div>

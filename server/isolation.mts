@@ -26,6 +26,7 @@ import { findBinary } from "./binaries.mts";
 import { linkFix, withFix, type FixableError } from "./link-fix.mts";
 import {
   accountsStep,
+  claudeLockedPaths,
   BOT_SESSIONS_DIR,
   claudeConfigPaths,
   claudeFilePaths,
@@ -1847,6 +1848,8 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ...plan.botCredentialDirs,
     ...(privacy ? [...plan.botHideDirs, ...plan.botClaudeFiles] : []),
   ];
+  // Only in the bots' folder: in a project, the owner's own sessions read the same rules.
+  const account = privacy ? claudeLockedPaths(plan.botClaude) : { dirs: [], files: [] };
   const folders = new Set([
     ...plan.hideDirs,
     ...plan.botHideDirs,
@@ -1863,6 +1866,8 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ...plan.toolLockedFiles,
     ...plan.botCredentialFiles,
     ...plan.botLockedFiles,
+    ...account.files,
+    ...account.dirs, // the name itself, which may be a link
   ];
   // The credentials among them (#166): a `credential_process` a bot wrote in `~/.aws/config` would run in the owner's own AWS tools.
   // (#167, #159) `~/.ssh`, the other places something runs from and the PATH folders too, which the wrapper holds only in a bot's
@@ -1872,6 +1877,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ...plan.hideDirs,
     ...plan.botCredentialDirs,
     ...plan.botLockedDirs,
+    ...account.dirs,
     ...plan.botPathDirs.filter((dir) => within(plan.home, dir) && dir !== plan.home),
   ].filter((dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)));
   return {

@@ -1,7 +1,7 @@
 // a field's save state as a hook. `run(write)` shows Saving…, then Saved or the error; `retry()` repeats the write.
 import { useEffect, useMemo, useState } from "react";
 import { fieldSaver, IDLE, type FieldState } from "../../lib/kinbot/fieldSave";
-import { reducedMotion } from "../../lib/kinbot/faceMotion";
+import { reducedMotion } from "../../lib/kinbot/reducedMotion";
 import { LEAVE_MS } from "../../lib/kinbot/presence";
 
 export function useFieldSave() {

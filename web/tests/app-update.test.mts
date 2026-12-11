@@ -168,7 +168,7 @@ test("the notice: hidden until a newer version is in, Reload reloads, Later hide
   await click(buttonNamed("Reload"));
   assert.equal(p.reloads, 1, "Reload reloads the window once");
   assert.ok(buttonNamed(/Reloading/)?.disabled, "and can't be pressed twice");
-  assert.ok(document.querySelector("[data-spinning]"), "the icon turns while it does");
+  assert.ok(document.querySelector("[role=status] [aria-busy=true]"), "the button says it is at it");
   await unmount();
 });
 

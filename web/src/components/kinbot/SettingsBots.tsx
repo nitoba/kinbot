@@ -2,7 +2,7 @@
 // them. The Kinbot parts that stand alone (the access level per bot, the rules, the model picker, the plan usage) are reused.
 import { useState } from "react";
 import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
-import { CheckCheckIcon, ChevronLeftIcon, ChevronRightIcon, HandIcon } from "../../icons";
+import { CheckCheckIcon, ChevronLeftIcon, HandIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { needsConfirmation, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { accessLabel } from "../../lib/kinbot/accessWords";
@@ -18,7 +18,8 @@ import { Pill } from "../ui";
 import { AccessPerBot, AccessSection, DefaultFullAccessConfirm, LevelCards } from "./AccessLevel";
 import { ApprovalRulesPerBot } from "./ApprovalRulesList";
 import { RuleRows } from "./SettingsRules";
-import { Group, Panel } from "./SettingsKit";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { Row, Rows, Section } from "./finish";
 import { ProviderCards } from "./ProviderCards";
 import { Select } from "../SettingsParts";
 import { HelperBotsSetting } from "./HelperBotsSetting";
@@ -85,9 +86,7 @@ function DefaultApproval({ settings, wide }: { settings: Settings; wide?: boolea
     >
       <span className="sr-only">{entryOf("permissions.default").label}</span>
       <FieldStatus field={field} />
-      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-text-subtle"}>
-        {t("access.default.forNew")}
-      </span>
+      <span className={wide ? "flex-1 text-[14px]" : "text-[12.5px] text-muted"}>{t("access.default.forNew")}</span>
       <Select
         label={entryOf("permissions.default").label}
         value={shown}
@@ -139,40 +138,29 @@ function PermissionsPhoneList({ settings }: { settings: Settings }) {
     );
   return (
     <Target id="permissions.per-bot">
-      <Group className="mb-6">
-        <Panel>
-          {shown.map((bot) => {
-            const level = effectiveAccessLevel(parseAccessLevel(bot.accessLevel) ?? null, globalMode);
-            return (
-              <button
-                key={bot.slug}
-                type="button"
-                data-bot={bot.slug}
-                onClick={() => setSlug(bot.slug)}
-                className="flex min-h-[58px] w-full items-center gap-3 border-b border-line px-4 text-left last:border-b-0 hover:bg-hover"
-              >
-                <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={32} />
-                <span className="min-w-0 flex-1 truncate text-[15px] font-medium">{bot.name}</span>
-                <span
-                  className={
-                    level === "full-access" ? "text-[13.5px] text-warn-text" : "text-[13.5px] text-text-subtle"
-                  }
-                >
-                  {accessLabel(level)}
-                </span>
-                <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
-              </button>
-            );
-          })}
-        </Panel>
-        <div className="mt-3">
-          <Panel>
-            <div className="flex min-h-[54px] items-center gap-3 px-4 py-2">
-              <DefaultApproval settings={settings} wide />
-            </div>
-          </Panel>
+      <Rows>
+        {shown.map((bot) => {
+          const level = effectiveAccessLevel(parseAccessLevel(bot.accessLevel) ?? null, globalMode);
+          return (
+            <Row
+              key={bot.slug}
+              data-bot={bot.slug}
+              style={botTokens(bot.color)}
+              className="kin-bot-row kin-set-phone-row"
+              onClick={() => setSlug(bot.slug)}
+              lead={<Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />}
+              title={<span className="truncate text-bot-text">{bot.name}</span>}
+              detail={accessLabel(level)}
+              detailTone={level === "full-access" ? "warn" : undefined}
+            />
+          );
+        })}
+      </Rows>
+      <div className="mt-3 mb-8">
+        <div className="kf-card flex min-h-[60px] items-center gap-3 px-4 py-2.5">
+          <DefaultApproval settings={settings} wide />
         </div>
-      </Group>
+      </div>
     </Target>
   );
 }
@@ -194,13 +182,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
           </Target>
         </>
       )}
-      <section aria-labelledby="kin-your-rules" className="kin-your-rules mb-8">
-        <div className="mb-2.5 pl-0.5">
-          <h3 id="kin-your-rules" className="text-[15.5px] leading-6 font-semibold">
-            {t("rules.yours")}
-          </h3>
-          <p className="text-[12.5px] text-text-subtle">{t("rules.yours.hint")}</p>
-        </div>
+      <Section title={t("rules.yours")} hint={t("rules.yours.hint")}>
         <div className="grid grid-cols-2 items-start gap-3 max-lg:grid-cols-1">
           <Rules
             id="permissions.always-ask"
@@ -223,9 +205,9 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
             phone={narrow}
           />
         </div>
-      </section>
+      </Section>
       <ApprovalRulesPerBot />
-      <p className="permissions-boundary mb-7">{t("rules.boundary")}</p>
+      <p className="kf-section-note mb-8">{t("rules.boundary")}</p>
       <SettingsCard>
         <SwitchSetting
           id="permissions.chat-permissions"
@@ -234,8 +216,8 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
           save={(chatPermissions) => saveSettings({ chatPermissions })}
         />
         <HelperBotsSetting />
-        <IsolationSetting />
       </SettingsCard>
+      <IsolationSetting />
     </>
   );
 }
@@ -297,7 +279,7 @@ export function ModelsSection({ settings }: { settings: Settings }) {
           save={(selection) => saveSettings({ avatarDrawingModel: selection })}
           clear={t("models.automatic")}
         />
-        <p className="border-t border-line px-4 py-3 text-[12.5px] text-text-subtle">
+        <p className="kin-set-note">
           {chosen ? t("models.avatar.chosen") : automatic ? t("models.avatar.fast") : t("models.avatar.none")}
         </p>
       </SettingsCard>

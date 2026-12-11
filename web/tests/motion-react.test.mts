@@ -1,6 +1,7 @@
 // The parts of the motion foundation that live in components: the sidebar's motion hook, Pill's loading state and
 // the Modal's enter and exit. The stylesheet itself is read as text in motion.test.mts.
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { after, afterEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 
@@ -142,19 +143,20 @@ test("Pill: loading keeps it a busy, quiet button that ignores clicks, and a dis
   const pill = (props: Record<string, unknown>) =>
     h(mod.Pill, { onClick: () => clicks++, ...props }, props.loading ? "Saving…" : "Save");
   await env.mount(pill({}));
-  assert.ok(button().className.includes("hover:opacity-90"), "an idle primary pill hovers");
+  // Its hover is the stylesheet's, and only for a button that can be pressed.
+  const finish = await readFile(new URL("../src/finish.css", import.meta.url), "utf8");
+  assert.match(finish, /\.kf-btn:not\(:disabled, \[aria-busy="true"\]\):hover \{/);
+  assert.ok(!/\.kf-btn:hover/.test(finish));
   await env.click(button());
   assert.equal(clicks, 1);
 
   await env.render(pill({ loading: true }));
   assert.equal(button().getAttribute("aria-busy"), "true");
-  assert.ok(!button().className.includes("hover:"), "no hover while it loads");
   await env.click(button());
   assert.equal(clicks, 1, "a click while loading does nothing");
 
   await env.render(pill({ disabled: true }));
   assert.ok(button().disabled);
-  assert.ok(!button().className.includes("hover:"), "no hover while disabled");
   assert.ok(!button().hasAttribute("aria-busy"));
 });
 

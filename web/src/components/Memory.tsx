@@ -201,7 +201,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
             </div>
           )}
           {notes.length > 0 && (
-            <div className="divide-y divide-line rounded-xl border border-line bg-card px-3.5">
+            <div className="divide-y divide-line kin-mr-soft px-3.5">
               {notes.map((name) => (
                 <TopicNote key={`${bot.slug}:${name}`} slug={bot.slug} name={name} />
               ))}
@@ -222,14 +222,15 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         botName={bot.name}
       />
 
-      <div className="memory-tidy mt-1 rounded-xl border border-line bg-card p-3">
+      <div className="memory-tidy mt-1 kin-mr-soft p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">
             <div className="text-[13px]">{t("memTab.tidyNow")}</div>
             <div className="text-[12px] text-muted">{t("memTab.askClean", { name: bot.name })}</div>
           </div>
           <Pill variant="soft" onClick={tidy}>
-            <SparklesIcon size={13} aria-hidden="true" /> {t("memTab.askTidy", { name: bot.name })}
+            <SparklesIcon size={13} aria-hidden="true" />{" "}
+            <span className="block min-w-0 truncate">{t("memTab.askTidy", { name: bot.name })}</span>
           </Pill>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
@@ -436,7 +437,7 @@ function MemoryFileCard({
         )}
       </div>
       {editing ? (
-        <div className="rounded-xl border border-line bg-card p-2">
+        <div className="kin-mr-soft p-2">
           <textarea
             aria-label={t("memTab.editNamed", { title })}
             className="memory-editor block w-full resize-y rounded-lg bg-transparent p-2 font-mono text-[12.5px] leading-[20px] outline-none"
@@ -492,7 +493,7 @@ function MemoryFileCard({
         </div>
       ) : file.text.trim() ? (
         <>
-          <div className="memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words">
+          <div className="memory-view md kin-mr-soft px-3.5 py-3 text-[13.5px] leading-[21px] break-words">
             <RichMarkdown>{file.text}</RichMarkdown>
           </div>
           <MemoryUnjudged lines={file.unjudged} />

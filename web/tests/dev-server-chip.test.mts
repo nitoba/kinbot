@@ -61,7 +61,7 @@ test("a running server is a chip in the header with its port, and a tap opens th
   assert.ok(chip(), "the chip is there");
   assert.equal(chip()!.textContent!.trim(), ":3000");
   assert.equal(chip()!.getAttribute("aria-label"), ":3000, open dev servers status");
-  assert.ok(chip()!.classList.contains("kin-chip"), "it arrives and leaves like the header's other chips");
+  assert.ok(chip()!.classList.contains("kin-fact"), "it arrives and leaves like the header's other chips");
   assert.ok(chip()!.closest(".kin-conv-head"), "in the conversation header");
   assert.ok(!document.querySelector('[role="dialog"]'), "closed until it is tapped");
   await env.click(chip());

@@ -189,6 +189,7 @@ export const EN_CHATS = {
   "search.key.filter": "filter",
   "search.key.close": "close",
   "search.roomBots": "{count} bots · {mode}",
+  "search.archived": "archived",
   "search.roundtable": "Roundtable",
   "search.panel": "Panel",
   "search.installedApp": "Installed app",

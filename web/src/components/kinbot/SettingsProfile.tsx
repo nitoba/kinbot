@@ -35,16 +35,16 @@ export function ProfileLink({ name, onOpen }: { name: string; onOpen: () => void
       type="button"
       data-profile-link
       onClick={onOpen}
-      className="kin-profile-card flex min-h-[72px] w-full items-center gap-3.5 rounded-[20px] border border-line px-4 py-3 text-left"
+      className="kin-profile-card flex min-h-[84px] w-full items-center gap-4 rounded-[22px] px-4 py-3.5 text-left"
     >
-      <Initial name={name} size={48} />
+      <Initial name={name} size={52} />
       <span className="min-w-0 flex-1">
-        <span className="block truncate font-display text-[19px] leading-6 font-semibold">
+        <span className="block truncate font-display text-[20px] leading-7 font-semibold">
           {name.trim() || t("settings.profile.noName")}
         </span>
-        <span className="block truncate text-[13px] text-text-subtle">{t("settings.profile.help")}</span>
+        <span className="block truncate text-[13px] text-muted">{t("settings.profile.help")}</span>
       </span>
-      <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
+      <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-muted" />
     </button>
   );
 }
@@ -75,7 +75,7 @@ export function NameCard({ name, id = "account.name" }: { name: string; id?: str
       data-setting={id}
       data-match={hit || undefined}
       className={clsx(
-        "kin-profile-card mb-7 flex flex-wrap items-center gap-x-4 gap-y-3 rounded-[24px] border border-line p-5",
+        "kin-profile-card flex flex-wrap items-center gap-x-5 gap-y-3 rounded-[24px] p-5",
         hit && "bg-bot-bg",
       )}
     >
@@ -101,7 +101,7 @@ export function NameCard({ name, id = "account.name" }: { name: string; id?: str
           }}
           className="kin-profile-name -mx-2 h-10 w-full max-w-[360px] rounded-lg px-2 font-display text-[24px] font-semibold"
         />
-        <div className="text-[13.5px] text-text-subtle">
+        <div className="text-[13.5px] text-muted">
           <Highlight text={t("settings.profile.help")} query={hit ? query : null} />
         </div>
         {failed && (
@@ -119,7 +119,8 @@ export function NameCard({ name, id = "account.name" }: { name: string; id?: str
             input.current?.focus();
             input.current?.select();
           }}
-          className="kin-press inline-flex h-10 items-center gap-2 rounded-xl border border-line-strong px-3.5 text-[13.5px] font-medium hover:bg-hover max-md:h-11"
+          data-pill="soft"
+          className="kf-btn max-md:h-11"
         >
           <PencilIcon size={14} aria-hidden="true" />
           {t("settings.profile.change")}

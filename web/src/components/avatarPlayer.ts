@@ -10,6 +10,8 @@ export interface AvatarProps {
   fill: string;
   size: number;
   state: AvatarState;
+  /** Where the eyes look, in the window's pixels, instead of at the pointer; null leaves them to the pointer. */
+  gaze?: () => { x: number; y: number } | null;
 }
 
 const players = new Set<AvatarPlayer>();
@@ -190,7 +192,7 @@ export class AvatarPlayer {
     const interval = this.props.size >= 48 ? 0 : this.props.size >= 28 ? 1000 / 30 : 1000 / 12;
     if (this.lastDraw && ms - this.lastDraw < interval - 1.5) return;
     this.lastDraw = ms;
-    this.character.setGazeTarget(this.props.size >= FOLLOW_MIN_SIZE ? pointer : null);
+    this.character.setGazeTarget(this.props.gaze?.() ?? (this.props.size >= FOLLOW_MIN_SIZE ? pointer : null));
     this.character.step(this.elapsed);
     this.elapsed = 0;
   }

@@ -1,0 +1,446 @@
+/* The scene of an empty page (components/kinbot/Scene.tsx): sky, stars, hill, crew. Colours are the theme's and the main bot's
+ * (`--bot`). Only transform and opacity move; nothing runs under reduced motion. */
+.kin-scene {
+  --ground: 118px;
+  --scene: var(--bg-chat);
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  container: kin-scene / size;
+}
+.kin-scene[data-size="card"] {
+  --ground: 46px;
+  --scene: var(--surface-raised);
+}
+/* The light behind the hill, and a wash that comes down from the top. */
+.kin-scene-sky {
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(58% 62% at 50% 100%, color-mix(in srgb, var(--bot) 20%, transparent), transparent 72%),
+    linear-gradient(color-mix(in srgb, var(--fg) 3%, transparent), transparent 34%);
+}
+.kin-scene[data-size="card"] .kin-scene-sky {
+  background: radial-gradient(58% 62% at 50% 100%, color-mix(in srgb, var(--bot) 18%, transparent), transparent 72%);
+}
+:root:not(.dark) .kin-scene-sky {
+  background: radial-gradient(58% 62% at 50% 100%, color-mix(in srgb, var(--bot) 16%, transparent), transparent 72%);
+}
+.kin-scene-stars {
+  position: absolute;
+  inset: 0 0 calc(var(--ground) * 0.7);
+  /* None behind the words. */
+  mask-image: radial-gradient(330px 170px at 50% 44%, transparent 70%, #000);
+}
+.kin-scene[data-size="card"] .kin-scene-stars {
+  mask-image: radial-gradient(170px 70px at 50% 36%, transparent 72%, #000);
+}
+.kin-scene-stars i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--fg);
+  opacity: 0.32;
+}
+:root:not(.dark) .kin-scene-stars {
+  opacity: 0.4;
+}
+/* One star falls now and then. */
+.kin-scene-stars b {
+  position: absolute;
+  top: 12%;
+  left: 78%;
+  width: 92px;
+  height: 1.5px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--fg), transparent);
+  opacity: 0;
+  rotate: -28deg;
+}
+/* Awake there is a sun rising behind them; asleep, a moon. */
+.kin-scene-orb {
+  position: absolute;
+  bottom: calc(var(--ground) - 150px);
+  left: 50%;
+  width: 420px;
+  height: 420px;
+  margin-left: -210px;
+  border-radius: 50%;
+  background: radial-gradient(
+    color-mix(in srgb, var(--bot) 34%, transparent),
+    color-mix(in srgb, var(--bot) 11%, transparent) 42%,
+    transparent 68%
+  );
+}
+.kin-scene[data-size="card"] .kin-scene-orb {
+  bottom: calc(var(--ground) - 96px);
+  width: 260px;
+  height: 260px;
+  margin-left: -130px;
+}
+.kin-scene[data-feel="sleeping"] .kin-scene-orb {
+  top: 13%;
+  bottom: auto;
+  left: 74%;
+  width: 44px;
+  height: 44px;
+  margin: 0;
+  background: none;
+  box-shadow: inset -11px 6px 0 0 color-mix(in srgb, var(--fg) 78%, transparent);
+}
+.kin-scene[data-feel="sleeping"][data-size="card"] .kin-scene-orb {
+  top: 47%;
+  left: 84%;
+  width: 24px;
+  height: 24px;
+  box-shadow: inset -6px 3px 0 0 color-mix(in srgb, var(--fg) 72%, transparent);
+}
+/* The top of a big circle, drawn in a box no bigger than the ground: a circle of its own would be a 3000 px layer. */
+.kin-scene-hill {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--ground);
+  background: radial-gradient(
+    circle var(--radius) at 50% var(--radius),
+    var(--scene) 84%,
+    color-mix(in srgb, var(--bot) 5%, var(--scene)) 93%,
+    color-mix(in srgb, var(--bot) 18%, var(--scene)) calc(100% - 2px),
+    color-mix(in srgb, var(--bot) 58%, var(--scene)) calc(100% - 1.4px),
+    color-mix(in srgb, var(--bot) 58%, var(--scene)) calc(100% - 0.6px),
+    transparent 100%
+  );
+}
+.kin-scene-hill[data-back] {
+  height: calc(var(--ground) + 22px);
+  background: radial-gradient(
+    circle var(--radius) at 112% var(--radius),
+    var(--scene) 84%,
+    color-mix(in srgb, var(--bot) 11%, var(--scene)) calc(100% - 2px),
+    color-mix(in srgb, var(--bot) 34%, var(--scene)) calc(100% - 1.4px),
+    color-mix(in srgb, var(--bot) 34%, var(--scene)) calc(100% - 0.6px),
+    transparent 100%
+  );
+}
+.kin-scene[data-size="card"] .kin-scene-hill[data-back] {
+  height: calc(var(--ground) + 14px);
+}
+@container kin-scene (min-height: 640px) and (min-width: 720px) {
+  .kin-scene-crew {
+    scale: 1.3;
+  }
+}
+.kin-scene-crew {
+  position: absolute;
+  transform-origin: 0 100%;
+  bottom: var(--ground);
+  left: 50%;
+}
+.kin-scene-bot {
+  position: absolute;
+  bottom: calc(-1 * var(--drop));
+  left: calc(var(--x) - var(--wide) / 2);
+  display: block;
+  width: var(--wide);
+  height: var(--wide);
+}
+/* Where it touches the ground. */
+.kin-scene-bot::before {
+  content: "";
+  position: absolute;
+  bottom: -3%;
+  left: 12%;
+  width: 76%;
+  height: 12%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.5), transparent);
+}
+:root:not(.dark) .kin-scene-bot::before {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--fg) 26%, transparent), transparent);
+}
+.kin-scene-body {
+  position: relative;
+  display: block;
+  transform-origin: 50% 94%;
+}
+.kin-scene-face {
+  position: relative;
+  display: inline-block;
+  line-height: 0;
+}
+/* Its glow is a layer of its own: a filter would be drawn again at every blink. */
+.kin-scene-face::before {
+  content: "";
+  position: absolute;
+  inset: -26%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bot) 40%, transparent) 30%, transparent);
+  opacity: 0.55;
+}
+:root:not(.dark) .kin-scene-face::before {
+  opacity: 0.45;
+}
+.kin-scene-face > * {
+  position: relative;
+}
+.kin-scene-face .kin-face[data-lit]::before {
+  content: none;
+}
+.kin-scene-face:is([data-feel="sleeping"], [data-feel="happy"]) .kin-face mask path {
+  display: none;
+}
+.kin-scene-face > .kin-scene-lids {
+  position: absolute;
+  inset: 0;
+  fill: none;
+  stroke: color-mix(in srgb, #000 88%, var(--bot));
+  stroke-width: 5;
+  stroke-linecap: round;
+}
+.kin-scene-z {
+  position: absolute;
+  top: -8%;
+  left: 78%;
+  color: var(--fg-muted);
+  font-family: "Bricolage Grotesque Variable", system-ui, sans-serif;
+  font-size: calc(var(--wide) * 0.2);
+  font-weight: 700;
+  line-height: 1;
+}
+.kin-scene-z i {
+  position: absolute;
+  font-style: normal;
+  opacity: 0;
+}
+.kin-scene-z i:nth-child(2) {
+  left: 9px;
+  font-size: 0.8em;
+}
+.kin-scene-z i:nth-child(3) {
+  left: 4px;
+  font-size: 0.64em;
+}
+
+/* ---- A whole page ---- */
+.kin-scene-page {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 420px;
+  flex: 1 0 auto;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  padding: 36px 24px 280px;
+  text-align: center;
+}
+/* More than words (ideas, a list): the bots keep their size and leave it room. */
+.kin-scene-page[data-full] .kin-scene-crew {
+  scale: 1;
+}
+.kin-scene-words {
+  display: flex;
+  width: 100%;
+  max-width: 640px;
+  flex-direction: column;
+  align-items: center;
+}
+.kin-scene-title {
+  margin: 0;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 30px;
+  font-weight: 600;
+  letter-spacing: -0.015em;
+  line-height: 36px;
+  text-wrap: balance;
+}
+.kin-scene-text {
+  max-width: 46ch;
+  margin: 8px 0 0;
+  color: var(--fg-muted);
+  font-size: 14.5px;
+  line-height: 22px;
+  text-wrap: balance;
+}
+.kin-scene-action {
+  margin-top: 22px;
+}
+/* ---- In a card: the words, then the scene along its foot ---- */
+/* The scene is the whole panel's (its title is over the same sky), so the panel is what it is placed in. */
+:has(> .kin-scene-card) {
+  position: relative;
+  isolation: isolate;
+}
+.kin-scene-card {
+  display: flex;
+  min-height: 190px;
+  flex: 1;
+  flex-direction: column;
+  align-items: center;
+  padding: 8px 8px 118px;
+  text-align: center;
+}
+@media (max-width: 760px) {
+  .kin-scene {
+    --ground: 84px;
+  }
+  .kin-scene-page {
+    padding-bottom: 210px;
+  }
+  .kin-scene:not([data-size="card"]) .kin-scene-crew {
+    scale: 0.78;
+  }
+  .kin-scene-title {
+    font-size: 24px;
+    line-height: 30px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-scene-stars i {
+    animation: kin-twinkle 5s ease-in-out infinite;
+  }
+  .kin-scene-stars b {
+    animation: kin-star-fall 17s ease-in 5s infinite;
+  }
+  .kin-scene-bot {
+    animation: kin-scene-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+    animation-delay: calc(80ms + var(--i) * 70ms);
+  }
+  .kin-scene-body {
+    animation: kin-scene-breathe 4.2s ease-in-out infinite;
+    animation-delay: calc(var(--i) * -0.9s);
+  }
+  .kin-scene[data-feel="happy"] .kin-scene-body {
+    animation: kin-scene-hop 5s cubic-bezier(0.3, 0, 0.4, 1) infinite;
+    animation-delay: calc(0.9s + var(--i) * 140ms);
+  }
+  .kin-scene[data-feel="happy"] .kin-scene-orb {
+    animation: kin-scene-sun 900ms var(--ease-kin) backwards;
+  }
+  .kin-scene-z i {
+    animation: kin-scene-z 4.2s ease-out infinite;
+  }
+  .kin-scene-z i:nth-child(2) {
+    animation-delay: 1.4s;
+  }
+  .kin-scene-z i:nth-child(3) {
+    animation-delay: 2.8s;
+  }
+}
+@keyframes kin-twinkle {
+  50% {
+    opacity: 0.85;
+  }
+}
+@keyframes kin-star-fall {
+  0%,
+  94% {
+    opacity: 0;
+    transform: none;
+  }
+  95% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translateX(-340px);
+  }
+}
+@keyframes kin-scene-up {
+  from {
+    opacity: 0;
+    transform: translateY(60%) scale(0.86);
+  }
+}
+@keyframes kin-scene-breathe {
+  50% {
+    transform: scale(1.018, 0.976);
+  }
+}
+@keyframes kin-scene-hop {
+  0%,
+  12%,
+  100% {
+    transform: none;
+  }
+  2% {
+    transform: scale(1.05, 0.92);
+  }
+  6% {
+    transform: translateY(-16%) scale(0.97, 1.03);
+  }
+  10% {
+    transform: scale(1.04, 0.95);
+  }
+}
+@keyframes kin-scene-sun {
+  from {
+    opacity: 0;
+    transform: translateY(90px);
+  }
+}
+@keyframes kin-scene-z {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px) scale(0.7);
+  }
+  25% {
+    opacity: 0.9;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(16px, -34px) scale(1.15) rotate(10deg);
+  }
+}
+
+/* ---- While the app opens ---- */
+.kin-boot > .kin-scene {
+  --bot: var(--success);
+}
+.kin-boot {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  height: 100%;
+  place-items: center;
+  overflow: hidden;
+  padding-top: 22vh;
+  background: var(--bg-chat);
+}
+.kin-scene-guest {
+  position: absolute;
+  bottom: -10px;
+  left: -59px;
+  width: 118px;
+}
+.kin-boot-words {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 16px;
+}
+.kin-boot-card {
+  display: flex;
+  width: min(380px, calc(100vw - 32px));
+  flex-direction: column;
+  align-items: center;
+  padding: 26px 28px 22px;
+  text-align: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-boot:not([data-again]) .kin-boot-words {
+    animation: kf-fade 300ms ease-out 400ms backwards;
+  }
+  .kin-boot-card {
+    animation: kf-rise 260ms var(--ease-kin);
+  }
+  .kin-boot:not([data-again]) .kin-scene-guest {
+    animation: kin-scene-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+  }
+}

@@ -27,7 +27,8 @@ export function useConversationFrame({
   const main = !threadId || threadId === bot.mainThreadId;
   const botChat = !!shell && isBotChat(bot, shell);
   /** The breadcrumb header (a phone: the chat's own title), the step timeline, the states and the queue in line. */
-  const frame = !embedded && (main || botChat);
+  // A chat T3 hasn't described yet is taken for the bot's own (nearly all are): its head is there from the start.
+  const frame = !embedded && (main || botChat || !shell);
   const items = data?.items;
   const { loaded, runHasMessage } = useMemo(() => {
     const list = Object.values(items ?? {});
@@ -51,8 +52,6 @@ export function useConversationFrame({
       ? t("chat.hint.loading")
       : loadFailed
         ? t("chat.hint.failed")
-        : !loaded
-          ? t("chat.hint.message", { bot: bot.name })
-          : t("chat.hint.reply", { bot: bot.name }),
+        : t("chat.hint.message", { bot: bot.name }),
   };
 }

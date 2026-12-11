@@ -172,7 +172,7 @@ test("the column's head wears the bot, its live line, New chat in the bot's colo
   assert.equal(text(".kin-list-head [role=status]"), "Busy in another chat");
   const create = env.buttonNamed("New chat");
   assert.ok(create, "New chat is there");
-  assert.ok(create.className.includes("bg-bot"), "in the bot's colour");
+  assert.equal(create.dataset.pill, "primary", "the main button, which wears the bot's colour here (--action)");
   assert.ok(document.querySelector('button[aria-label="Search chats"]'));
   assert.ok(document.querySelector(".kin-list-head .kin-face-badge"), "the face wears the bot's status");
 });
@@ -264,7 +264,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
     "prod",
   );
   await env.mount(headerFor("prod"));
-  assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("GPT-5 · medium"));
+  assert.ok(!document.querySelector(".kin-conv-head")!.textContent!.includes("GPT-5"), "the model is in the composer");
   assert.ok(document.querySelector(".kin-conv-head")!.textContent!.includes("1 working"));
   await env.act(async () => {
     mod.useApp.setState({
@@ -276,7 +276,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
     });
   });
   // It leaves with a short animation, so for a moment it is still there, marked as leaving.
-  const chip = [...document.querySelectorAll<HTMLElement>(".kin-chip")].find((el) =>
+  const chip = [...document.querySelectorAll<HTMLElement>(".kin-fact")].find((el) =>
     el.textContent!.includes("1 working"),
   );
   assert.ok(chip, "it is still on screen while it leaves");
@@ -284,7 +284,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("1 working")));
+  assert.ok(![...document.querySelectorAll(".kin-fact")].some((el) => el.textContent!.includes("1 working")));
 });
 
 test("under reduced motion a chip leaves at once", async () => {
@@ -399,7 +399,7 @@ test("the line shows while the bot waits or works, with Stop; it is gone when th
   const leaving = document.querySelector(".kin-composer-status");
   assert.ok(!leaving || leaving.hasAttribute("data-leaving"), "it leaves with an animation, or already left");
   await env.act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    await new Promise((resolve) => setTimeout(resolve, 400));
   });
   assert.ok(!document.querySelector(".kin-composer-status"));
 });
@@ -626,7 +626,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   assert.ok(list[3]!.querySelector("[data-icon=x]"), "a failed one is crossed");
   const face = top.querySelector<HTMLElement>(".kin-face")!;
   assert.equal(face.style.width, "32px", "the head's face is 32 px");
-  assert.ok(top.querySelector(".font-display")!.className.includes("text-[13px]"), "the name is 13 px");
+  assert.ok(top.querySelector(".font-display")!.className.includes("text-[14px]"), "the name is 14 px");
   // Each step carries its place in the sequence, so they arrive one after the other.
   assert.deepEqual(
     list.map((li) => (li as HTMLElement).style.getPropertyValue("--kin-step-i")),
@@ -683,7 +683,7 @@ test("every motion of the timeline and the header is off under reduced motion", 
   const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
   for (const cls of [
     ".kin-swap",
-    ".kin-chip",
+    ".kin-fact",
     ".kin-composer-status",
     ".kin-approval",
     ".kin-step",
@@ -932,14 +932,14 @@ test("an empty chat opens on the bot with starters that only fill the composer",
   assert.equal(dispatched.length, 0, "nothing was sent");
 });
 
-test("a chat with messages shows neither the welcome nor the skeleton, and the composer says Reply", async () => {
+test("a chat with messages shows neither the welcome nor the skeleton, and the composer asks for a message", async () => {
   stubChat();
   seed(base(), "prod");
   mod.useApp.setState({ threadData: { prod: withMessage } });
   await env.mount(chat());
   assert.ok(!document.querySelector(".kin-welcome"));
   assert.ok(!document.querySelector('[aria-label="Loading chat"]'));
-  assert.equal(placeholder(), "Reply to Atlas…");
+  assert.equal(placeholder(), "Message Atlas…");
   assert.ok(document.querySelector(".kin-msg-head"), "the bot's message wears its head");
 });
 
@@ -1098,14 +1098,15 @@ test("the / button lists the slash commands and puts the one you pick at the sta
   assert.equal(dispatched.length, 0, "nothing was sent");
 });
 
-test("on a phone the composer stays one row, without the @ and / buttons", async () => {
+test("on a phone the tools sit under the input too, with the @ and / buttons", async () => {
   await asPhone(async () => {
     stubChat();
     seed(base(), "prod");
     mod.useApp.setState({ threadData: { prod: withMessage } });
     await env.mount(chat());
-    assert.ok(!document.querySelector(".kin-composer-wide"));
-    assert.ok(!document.querySelector('button[aria-label="Commands"]'));
+    const controls = document.querySelector(".composer-controls.kin-composer-wide")!;
+    for (const label of ["Composer actions", "Mention a bot or a chat", "Commands"])
+      assert.ok(controls.querySelector(`.kin-cmp-tray button[aria-label="${label}"]`), label);
   });
 });
 
@@ -1430,12 +1431,12 @@ test("an archived subagent thread keeps its composer: only the bot's own chats g
   assert.ok(document.querySelector(".chat-composer textarea"), "the composer");
 });
 
-test("a chat that loaded its messages but then failed keeps the Reply hint; Couldn't load alone has no toast", async () => {
+test("a chat that loaded its messages but then failed keeps the usual hint; Couldn't load alone has no toast", async () => {
   stubChat();
   seed(base(), "prod");
   mod.useApp.setState({ threadData: { prod: { ...withMessage, loadError: "orchestration.getThread timeout" } } });
   await env.mount(chat());
-  assert.equal(placeholder(), "Reply to Atlas…", "the messages are there to reply to");
+  assert.equal(placeholder(), "Message Atlas…", "the messages are there to answer");
   assert.ok(!document.querySelector('[role="alert"]'), "and no Couldn't load over them");
   await env.unmount();
   // A conversation that never opened: the page says it, the store's toast does not, nor the old work line.
@@ -1464,18 +1465,24 @@ test("a stream that fails with no message is still a failed load, said with the 
   assert.ok(document.querySelector('[role="alert"]')!.textContent!.includes("Couldn't load this chat"));
 });
 
-test("while the bot works, ↑ stays in place but disabled with nothing to send, and Stop is only in the line", async () => {
+const mainButtons = () => document.querySelectorAll<HTMLButtonElement>(".composer-controls .kin-send");
+
+test("while the bot works the main button is Stop with nothing to send, and Send again with something written", async () => {
   stubChat();
   // A chat no earlier test typed a draft into.
   seed({ main: thread("main", "Atlas", { tags: [] }), busy: thread("busy", "Busy chat", working()) }, "busy");
   mod.useApp.setState({ threadData: { busy: withMessage } });
   await env.mount(chat("busy"));
-  const send = document.querySelector<HTMLButtonElement>('.composer-controls button[aria-label="Send"]');
-  assert.ok(send, "↑ is kept in place while the bot works");
-  assert.equal(send.disabled, true, "with no draft there is nothing to send");
-  assert.equal(document.querySelectorAll('[title="Stop"]').length, 1, "one Stop");
-  assert.ok(document.querySelector('.kin-composer-status [title="Stop"]'), "in the composer's line");
-  assert.ok(!document.querySelector('.composer-controls [title="Stop"]'), "not in the controls");
+  assert.equal(mainButtons().length, 1, "one main button");
+  assert.equal(mainButtons()[0].getAttribute("aria-label"), "Stop", "nothing is written, so it stops the run");
+  assert.equal(mainButtons()[0].disabled, false);
+  assert.ok(document.querySelector('.kin-composer-status [title="Stop"]'), "and the status has its own, with Esc");
+  await env.typeInto(document.querySelector(".chat-composer textarea")!, "one more thing");
+  assert.equal(mainButtons().length, 1);
+  assert.equal(mainButtons()[0].getAttribute("aria-label"), "Send");
+  assert.equal(mainButtons()[0].disabled, false, "a message can be sent while it works");
+  assert.equal(dispatched.length, 0, "nothing was sent or stopped");
+  await env.typeInto(document.querySelector(".chat-composer textarea")!, "");
 });
 
 // ---- the approval's ↵ and its words (board 01 · Conversation · Default) ----
@@ -1561,6 +1568,7 @@ test("an approval that has no time says nothing about expiring; one that has say
 // ---- the column, the chat list, the header and the bot's reply, in the CSS and classes the boards ask for ----
 
 const css = await readFile(new URL("../src/conversation.css", import.meta.url), "utf8");
+const composer = await readFile(new URL("../src/composer.css", import.meta.url), "utf8");
 const block = (selector: string) => {
   const start = css.indexOf(selector);
   assert.ok(start >= 0, `${selector} is styled`);
@@ -1569,7 +1577,7 @@ const block = (selector: string) => {
 
 test("the conversation is one 720 px column, and a bot's reply is plain 14 px text under its head", () => {
   assert.match(block(".chat-view .chat-messages"), /max-width: 752px/, "720 px of messages and the 16 px gutters");
-  assert.match(block(".chat-view .composer-content"), /max-width: 720px/);
+  assert.match(composer.slice(composer.indexOf(".composer-content {")), /^[^}]*max-width: 720px/);
   const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
   for (const rule of [/box-shadow: none/, /font-size: 14px/, /line-height: 22px/, /background: transparent/])
     assert.match(reply, rule, `the reply clears ${rule}`);
@@ -1600,7 +1608,7 @@ test("a reply is capped at its column, so one unbroken link wraps and wide code 
   );
 });
 
-test("the chat list is 288 px on the conversation's own surface, and the header is 54 px with the model in the body font", async () => {
+test("the chat list is 288 px on the conversation's own surface, and the header is 54 px", async () => {
   seed(
     {
       main: thread("main", "Atlas", { tags: [] }),
@@ -1620,8 +1628,6 @@ test("the chat list is 288 px on the conversation's own surface, and the header 
   await env.mount(h(mod.ConversationHeader, { bot, threadId: "prod", working: false, statusText: "" }));
   const header = document.querySelector(".kin-conv-head")!;
   assert.ok(header.className.includes("h-[54px]"), "54 px tall");
-  const chip = header.querySelector(".kin-chip")!;
-  assert.ok(chip && !chip.className.includes("font-mono"), "the model chip is not mono");
 });
 
 // ---- one loading line ----

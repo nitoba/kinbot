@@ -1,5 +1,6 @@
 import { useMemo } from "react";
 import { ExternalLinkIcon } from "../icons";
+import { ModalFooter } from "./kinbot/ModalFooter";
 import { Avatar } from "./Avatar";
 import { Modal, Pill } from "./ui";
 import { openDialog, selectThread, useApp } from "../store";
@@ -56,15 +57,12 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
   };
 
   const row = (member: MemberView) => (
-    <div
-      key={`${member.slug}:${member.removed ? "left" : "in"}`}
-      className="flex items-start gap-2.5 rounded-xl px-2 py-2 hover:bg-hover"
-    >
-      <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={28} />
+    <div key={`${member.slug}:${member.removed ? "left" : "in"}`} className="dlg-row !cursor-default">
+      <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={38} />
       <div className="min-w-0 flex-1">
         <div className="flex min-w-0 items-baseline gap-2">
           <span
-            className="max-w-[60%] shrink-0 truncate text-[13px] font-medium"
+            className="font-display max-w-[60%] shrink-0 truncate text-[14px] leading-5 font-semibold"
             style={{ color: botTextColor(member.color) }}
           >
             {member.name}
@@ -72,11 +70,9 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
           {member.removed ? (
             <span className="shrink-0 text-[11px] text-faint">{t("roomMembers.leftShort")}</span>
           ) : null}
-          {member.label ? (
-            <span className="min-w-0 flex-1 truncate text-[11.5px] text-muted">{member.label}</span>
-          ) : null}
+          {member.label ? <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{member.label}</span> : null}
         </div>
-        <p className="text-[11.5px] leading-[16px] text-muted break-words">
+        <p className="text-[12.5px] leading-[18px] text-muted break-words">
           {statusLabel(member)} · {modelLabel(member.model)} · {RUNTIME_LABEL[member.runtimeMode] ?? member.runtimeMode}
         </p>
       </div>
@@ -86,7 +82,7 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
           onClick={() => openThread(member)}
           title={t("roomMembers.openThreadTitle", { name: member.name })}
           aria-label={t("roomMembers.openThreadLabel", { name: member.name })}
-          className="grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+          className="kin-head-btn"
         >
           <ExternalLinkIcon size={14} />
         </button>
@@ -96,27 +92,23 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
 
   return (
     <Modal onClose={onClose} title={t("words.roomNamed", { name: room.name })} className="w-[460px] max-w-full">
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 scroll-thin">
-        <p className="rounded-xl bg-card px-3 py-2 text-[12.5px] leading-[18px] text-muted">
+      <div className="dlg-fields scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <p className="kf-inset text-[12.5px] leading-[18px] text-muted">
           {room.settings.mode === "roundtable" ? t("roomMembers.roundtable") : t("roomMembers.panel")}
         </p>
         <section>
-          <h2 className="mb-1 px-2 text-[12px] font-medium tracking-wide text-muted uppercase">
-            {t("roomMembers.inRoom", { count: current.length })}
-          </h2>
-          <div className="space-y-0.5">{current.map(row)}</div>
+          <h2 className="dlg-label mb-2 !text-muted">{t("roomMembers.inRoom", { count: current.length })}</h2>
+          <div className="space-y-2">{current.map(row)}</div>
         </section>
         {former.length > 0 && (
           <section>
-            <h2 className="mb-1 px-2 text-[12px] font-medium tracking-wide text-muted uppercase">
-              {t("roomMembers.leftCount", { count: former.length })}
-            </h2>
-            <p className="mb-1 px-2 text-[11.5px] text-faint">{t("roomMembers.pastStay")}</p>
-            <div className="space-y-0.5 opacity-75">{former.map(row)}</div>
+            <h2 className="dlg-label mb-2 !text-muted">{t("roomMembers.leftCount", { count: former.length })}</h2>
+            <p className="dlg-hint mb-2">{t("roomMembers.pastStay")}</p>
+            <div className="space-y-2 opacity-75">{former.map(row)}</div>
           </section>
         )}
       </div>
-      <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
+      <ModalFooter>
         <Pill variant="soft" onClick={onClose}>
           {t("words.close")}
         </Pill>
@@ -128,7 +120,7 @@ export function RoomMembers({ room, onClose }: { room: RoomView; onClose: () => 
         >
           {t("words.editRoom")}
         </Pill>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }

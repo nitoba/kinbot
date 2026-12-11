@@ -27,6 +27,7 @@ export function RosterFace({
       size={size}
       role={botRole(bot)}
       stuck={roster.stuck === true}
+      workPose // the engine folds work into a few dots, which at this size reads as a face that is missing
       badge
       badgeSurface={surface}
     />

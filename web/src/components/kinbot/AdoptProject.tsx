@@ -6,7 +6,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowRightIcon, FolderGit2Icon, FolderIcon, FolderLockIcon, SparklesIcon } from "../../icons";
 import { AvatarEditorDialog } from "../AvatarEditor";
-import { Modal, Pill, Spinner } from "../ui";
+import { Modal, Pill } from "../ui";
+import { Empty } from "./finish";
 import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store";
 import { api } from "../../lib/api";
 import {
@@ -28,8 +29,6 @@ import { Select } from "./Select";
 import { ModalFooter } from "./ModalFooter";
 import { t } from "../../lib/i18n";
 
-const primary =
-  "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
 const closeDialog = () => openDialog(null);
 
 function ProjectRow({
@@ -177,7 +176,13 @@ export function AdoptProjectDialog() {
       ) : (
         <>
           {open!.length === 0 ? (
-            blocked.length === 0 && <p className="kin-adopt-state">{t("adoptUi.allBots")}</p>
+            blocked.length === 0 && (
+              <div className="px-5 pb-5">
+                <div className="kf-card">
+                  <Empty mood="happy" title={t("adoptUi.allBots")} />
+                </div>
+              </div>
+            )
           ) : (
             <div className="kin-adopt-list" role="radiogroup" aria-label={t("words.projects")}>
               {open!.map((project) => (
@@ -256,15 +261,10 @@ export function AdoptProjectDialog() {
         <Pill variant="soft" onClick={closeDialog}>
           {t("words.cancel")}
         </Pill>
-        <button
-          type="button"
-          className={primary}
-          disabled={!picked || threadId === undefined}
-          onClick={() => setFace(true)}
-        >
+        <Pill disabled={!picked || threadId === undefined} onClick={() => setFace(true)}>
           {t("adoptUi.next")}
           <ArrowRightIcon size={14} aria-hidden="true" />
-        </button>
+        </Pill>
       </ModalFooter>
     </Modal>
   );
@@ -356,10 +356,10 @@ function FaceDialog({
           <Pill variant="soft" disabled={busy} onClick={onBack}>
             {t("words.back")}
           </Pill>
-          <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
-            {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-            {t("adoptUi.make", { name: name || "bot" })}
-          </button>
+          <Pill loading={busy} onClick={() => void create()}>
+            <SparklesIcon size={14} aria-hidden="true" />
+            <span className="block min-w-0 truncate">{t("adoptUi.make", { name: name || "bot" })}</span>
+          </Pill>
         </ModalFooter>
       </Modal>
       {drawing && (

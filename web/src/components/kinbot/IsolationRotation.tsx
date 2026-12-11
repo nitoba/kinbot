@@ -20,6 +20,7 @@ import {
   type RotationStep,
 } from "../../lib/kinbot/isolationRotation";
 import { toast, useApp } from "../../store";
+import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
@@ -246,13 +247,13 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
       <div className="kin-rot-head">
         <span className="kin-rot-badge" aria-hidden="true" key={view}>
           {view === "done" ? (
-            <CheckIcon size={15} />
+            <CheckIcon size={19} />
           ) : view === "failed" ? (
-            <XIcon size={15} />
+            <XIcon size={19} />
           ) : view === "rolled-back" || view === "stuck" || view === "blocked" ? (
-            <TriangleAlertIcon size={15} />
+            <TriangleAlertIcon size={19} />
           ) : (
-            <KeyRoundIcon size={15} />
+            <KeyRoundIcon size={19} />
           )}
         </span>
         <div className="min-w-0 flex-1">
@@ -317,12 +318,11 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
       ) : null}
 
       <div className="kin-rot-actions">
-        <button
-          type="button"
-          className="kin-rot-go"
-          disabled={running}
+        <Pill
+          variant="tonal"
+          className="max-md:h-11"
+          loading={running}
           onClick={() => void (view === "blocked" ? load() : start())}
-          data-busy={running || undefined}
         >
           {running
             ? t("rot.btn.replacing")
@@ -333,11 +333,11 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
                 : view === "done"
                   ? t("rot.btn.again")
                   : t("account.retry")}
-        </button>
+        </Pill>
         {!state.passwordInEnv && !running ? (
-          <button type="button" className="kin-acc-action kin-rot-pw" onClick={changePassword}>
+          <Pill variant="soft" className="max-md:h-11" onClick={changePassword}>
             <KeyRoundIcon size={14} aria-hidden="true" /> {t("rot.btn.password")}
-          </button>
+          </Pill>
         ) : null}
       </div>
     </section>

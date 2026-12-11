@@ -2,6 +2,7 @@
 // the view. On a phone the page is the view with a back arrow and the bot's name under "Memory".
 import { ArrowLeftIcon, ChevronRightIcon } from "../../icons";
 import type { Bot } from "../../lib/types";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import { selectThread, useApp } from "../../store";
 import { MemoryView } from "./MemoryView";
 import { t } from "../../lib/i18n";
@@ -23,7 +24,7 @@ export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
       <div className="min-w-0">
         <h1 className="font-display text-[17px] leading-5 font-semibold">{t("words.memory")}</h1>
         <p className="text-[12.5px] text-muted">
-          <span className="text-accent">{bot.name}</span>
+          <span className="font-medium text-bot-text">{bot.name}</span>
         </p>
       </div>
     </div>
@@ -43,8 +44,8 @@ export function MemoryPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
     </nav>
   );
   return (
-    <div className="kin-mr-page flex min-w-0 flex-1 flex-col bg-chat">
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pt-3 pb-24 max-[640px]:px-3">
+    <div className="kin-mr-page flex min-w-0 flex-1 flex-col bg-chat" style={botTokens(bot.color)}>
+      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-5 pt-3 pb-24 max-[640px]:px-3">
         <div className="mx-auto w-full max-w-[1180px]">
           <MemoryView bot={bot} toolbarStart={crumb} />
         </div>

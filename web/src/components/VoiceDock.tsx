@@ -222,8 +222,11 @@ export function VoiceDock({
   );
 }
 
+/** This browser can hear and speak: the "+" menu offers to talk. */
+export const canTalk = () => !!browserRecognition() && "speechSynthesis" in window;
+
 export function voiceChatSupported() {
-  if (browserRecognition() && "speechSynthesis" in window) return true;
+  if (canTalk()) return true;
   toast(t("voiceDock.unsupported"));
   return false;
 }

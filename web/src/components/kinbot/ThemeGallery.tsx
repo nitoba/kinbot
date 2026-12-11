@@ -2,16 +2,7 @@
 // themes, "New theme", and Import and Export. A card is a button that wears the theme at once (the whole app cross-fades); its
 // "…" menu duplicates, edits, exports and removes. Presets are never edited: "Edit" on one makes a copy first.
 import { clsx } from "clsx";
-import {
-  CheckIcon,
-  CopyIcon,
-  DownloadIcon,
-  PencilIcon,
-  PlusIcon,
-  RefreshCwIcon,
-  TrashIcon,
-  UploadIcon,
-} from "../../icons";
+import { CopyIcon, DownloadIcon, PencilIcon, PlusIcon, RefreshCwIcon, TrashIcon, UploadIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { PRESET_IDS, presetFace, type PresetId } from "../../../../shared/theme-presets.mts";
 import { resolveFace, type KinbotTheme } from "../../../../shared/theme.mts";
@@ -22,6 +13,9 @@ import { removeTheme, restoreTheme, useThemes, type StoredTheme } from "../../li
 import type { Settings } from "../../lib/types";
 import { saveSettings, toast } from "../../store";
 import { t } from "../../lib/i18n";
+import { Pill } from "../ui";
+import { SectionHead } from "./finish";
+import { DrawnCheck } from "./OptionRow";
 import { MoreMenu } from "./SettingsKit";
 import { entryOf } from "./SettingRows";
 import { ThemeThumb } from "./ThemeParts";
@@ -89,7 +83,7 @@ function Card({
         role="radio"
         aria-checked={selected}
         onClick={onPick}
-        className="kin-gcard text-left"
+        className="kin-gcard"
         data-picked={selected}
       >
         {thumb}
@@ -100,7 +94,7 @@ function Card({
           </span>
           {selected && (
             <span className="kin-gcard-check" aria-hidden="true">
-              <CheckIcon size={15} />
+              <DrawnCheck size={16} />
             </span>
           )}
         </span>
@@ -187,32 +181,44 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
   }
 
   return (
-    <section aria-label={entryOf("appearance.themes").label} data-setting="appearance.themes" className="mb-7">
-      <div className="mb-2 flex flex-wrap items-center gap-2 pl-1">
-        <div className="min-w-0 flex-1">
-          <h3 className="text-[15.5px] leading-6 font-semibold">{t("theme.colours")}</h3>
-          <p className="text-[12.5px] text-text-subtle max-md:hidden">{t("theme.colours.hint")}</p>
-        </div>
-        <button type="button" className="kin-gbtn" onClick={actions.onImport} aria-label={t("theme.import.aria")}>
-          <UploadIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.import")}</span>
-        </button>
-        <button
-          type="button"
-          className="kin-gbtn kin-desktop-only"
-          onClick={() =>
-            actions.onExport(
-              active
-                ? (items.find((item) => item.theme.id === active)?.theme ?? presetAsTheme(settings.palette))
-                : presetAsTheme(settings.palette),
-            )
-          }
-        >
-          <DownloadIcon size={14} aria-hidden="true" /> {t("theme.menu.export")}
-        </button>
-        <button type="button" className="kin-gbtn" data-primary onClick={actions.onNew} aria-label={t("theme.new")}>
-          <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.new")}</span>
-        </button>
-      </div>
+    <section aria-label={entryOf("appearance.themes").label} data-setting="appearance.themes" className="kf-section">
+      <SectionHead
+        title={t("theme.colours")}
+        hint={t("theme.colours.hint")}
+        action={
+          <div className="flex gap-2">
+            <Pill
+              variant="soft"
+              className="max-md:size-11 max-md:px-0"
+              onClick={actions.onImport}
+              aria-label={t("theme.import.aria")}
+            >
+              <UploadIcon size={15} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.import")}</span>
+            </Pill>
+            <Pill
+              variant="soft"
+              className="max-md:hidden"
+              onClick={() =>
+                actions.onExport(
+                  active
+                    ? (items.find((item) => item.theme.id === active)?.theme ?? presetAsTheme(settings.palette))
+                    : presetAsTheme(settings.palette),
+                )
+              }
+            >
+              <DownloadIcon size={15} aria-hidden="true" /> {t("theme.menu.export")}
+            </Pill>
+            <Pill
+              variant="tonal"
+              className="max-md:size-11 max-md:px-0"
+              onClick={actions.onNew}
+              aria-label={t("theme.new")}
+            >
+              <PlusIcon size={14} aria-hidden="true" /> <span className="max-md:hidden">{t("theme.new")}</span>
+            </Pill>
+          </div>
+        }
+      />
       <div>
         <div role="radiogroup" aria-label={t("theme.themes")}>
           <h4 className="sr-only">{t("theme.presets")}</h4>

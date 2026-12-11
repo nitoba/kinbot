@@ -4,10 +4,9 @@
 import { useState } from "react";
 import { ArrowRightIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
-import { botTokens } from "../../../lib/kinbot/botTokens";
 import { useAccount } from "../../../lib/kinbot/account/accountStore";
 import { KinbotMark } from "../KinbotMark";
-import { GoButton } from "./AccountFields";
+import { Pill } from "../../ui";
 import { CreateAccessDialog } from "./AccountDialogs";
 
 const KEY = "kinbot.account.invite.until";
@@ -30,7 +29,8 @@ export function snoozeInvite(now = Date.now()) {
   }
 }
 
-export function AccountInvitation() {
+/** `quiet`: the page has a main button of its own (the first bot), so this one is a second choice. */
+export function AccountInvitation({ quiet = false }: { quiet?: boolean } = {}) {
   const open = useAccount((store) => store.state?.status === "none" && store.state.canCreate);
   const [hidden, setHidden] = useState(() => inviteSnoozed());
   const [dialog, setDialog] = useState(false);
@@ -39,7 +39,6 @@ export function AccountInvitation() {
     <>
       <section
         className="acc-invite acc-invite-home"
-        style={botTokens("green")}
         data-hidden={hidden || undefined}
         aria-label={t("account.invite.title")}
         data-testid="account-invite"
@@ -50,23 +49,19 @@ export function AccountInvitation() {
           <p>{t("account.invite.text")}</p>
         </div>
         <div className="acc-invite-actions">
-          <button
-            type="button"
-            className="acc-ghost"
+          <Pill
+            variant="ghost"
             onClick={() => {
               snoozeInvite();
               setHidden(true);
             }}
           >
             {t("account.invite.later")}
-          </button>
-          <GoButton
-            type="button"
-            onClick={() => setDialog(true)}
-            arrow={<ArrowRightIcon size={16} aria-hidden="true" />}
-          >
+          </Pill>
+          <Pill variant={quiet ? "soft" : "primary"} onClick={() => setDialog(true)}>
             {t("account.invite.create")}
-          </GoButton>
+            <ArrowRightIcon size={15} aria-hidden="true" />
+          </Pill>
         </div>
       </section>
       {dialog && <CreateAccessDialog onClose={() => setDialog(false)} />}

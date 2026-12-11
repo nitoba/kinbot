@@ -7,12 +7,17 @@ import { ChatAttachmentList } from "../ChatAttachments";
 import { MessageTime } from "../Cards";
 import { UserMessageText } from "../UserMessageText";
 import { KeyMark, YouMark } from "./DiscussionParts";
+import { Sent } from "./composer/Sent";
 import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
   return (
-    <div data-room-author={turn.fromKey ? "key" : "you"} className="fade-up mt-3 flex items-start gap-2.5">
+    <Sent
+      where={`room:${roomId}`}
+      data-room-author={turn.fromKey ? "key" : "you"}
+      className="mt-3 flex items-start gap-2.5"
+    >
       {turn.fromKey ? <KeyMark size={32} /> : <YouMark size={32} />}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
@@ -41,7 +46,7 @@ export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: stri
             <p className="pt-1 text-[11px] text-faint">{t("roomMessage.noBot")}</p>
           )}
       </div>
-    </div>
+    </Sent>
   );
 }
 

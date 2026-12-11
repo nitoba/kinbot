@@ -1,5 +1,7 @@
 // The filter bar of the All chats page: Bot, State, Period and Sort, each a small menu, and the button that
 // turns on selecting several. On a phone the bar scrolls sideways and every control is 44 px tall.
+import { createPortal } from "react-dom";
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import {
   ArrowUpDownIcon,
@@ -53,27 +55,21 @@ function FilterButton({
         type="button"
         aria-haspopup="menu"
         aria-expanded={!!menu}
+        data-active={active ? "" : undefined}
         aria-label={`${name}: ${value}`}
         onClick={(event) => {
           const box = event.currentTarget.getBoundingClientRect();
           setMenu(menu ? null : { x: box.left, y: box.bottom + 4 });
         }}
-        className={clsx(
-          "flex shrink-0 items-center gap-1.5 rounded-lg border px-2.5 text-[12.5px] whitespace-nowrap",
-          narrow ? "h-11" : "h-[30px]",
-          quiet
-            ? "border-transparent hover:bg-hover"
-            : active
-              ? "border-line-strong bg-active"
-              : "border-line hover:bg-hover",
-        )}
+        className={clsx("all-filter", narrow ? "h-11" : "h-9", quiet && "all-filter-quiet border-transparent")}
       >
         {faces}
         <span className="text-muted">{name}</span>
         <span className="font-medium text-fg">{value}</span>
         {trailing ?? <ChevronDownIcon size={12} aria-hidden="true" className="kin-chevron text-text-subtle" />}
       </button>
-      {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {/* Out of the strip: its fade is a mask, which would fade the menu too. */}
+      {menu && createPortal(<Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />, document.body)}
     </>
   );
 }
@@ -124,11 +120,7 @@ export function AllChatsFilters({
     })),
   ];
   return (
-    <div
-      role="group"
-      aria-label={t("filters.filters")}
-      className="scroll-thin flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-2 md:px-5"
-    >
+    <ScrollStrip role="group" aria-label={t("filters.filters")} className="items-center gap-2 px-3 py-3 md:px-5">
       <FilterButton
         narrow={narrow}
         name={t("words.bot")}
@@ -138,7 +130,7 @@ export function AllChatsFilters({
         faces={
           <span className="flex -space-x-1.5" aria-hidden="true">
             {(only ? [only] : bots.slice(0, 3)).map((bot) => (
-              <Avatar key={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={16} />
+              <Avatar key={bot.slug} shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={18} />
             ))}
           </span>
         }
@@ -175,14 +167,14 @@ export function AllChatsFilters({
           aria-pressed={selecting}
           onClick={() => onSelecting(!selecting)}
           className={clsx(
-            "kin-select-toggle flex shrink-0 items-center gap-1.5 rounded-lg border border-transparent px-2.5 text-[12.5px] whitespace-nowrap text-muted hover:bg-hover hover:text-fg",
-            narrow ? "h-11" : "h-[30px]",
+            "kin-select-toggle all-filter all-filter-quiet text-muted hover:text-fg",
+            narrow ? "h-11" : "h-9",
             selecting && "bg-active text-fg",
           )}
         >
-          <ListChecksIcon size={14} aria-hidden="true" /> {t("words.select")}
+          <ListChecksIcon size={16} aria-hidden="true" /> {t("words.select")}
         </button>
       )}
-    </div>
+    </ScrollStrip>
   );
 }

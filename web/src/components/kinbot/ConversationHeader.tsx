@@ -1,5 +1,5 @@
 // The top of the conversation on a wide screen (frame 01 · Conversation): "Atlas › Production server ▾" with the
-// title opening the chat switcher, then the chips (the thread's model and effort, the subagents running now), Open
+// title opening the chat switcher, then the chips (the subagents running now; the model is in the composer), Open
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
 import { clsx } from "clsx";
 import {
@@ -7,7 +7,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CpuIcon,
   GitBranchIcon,
   MonitorIcon,
   PanelRightIcon,
@@ -19,7 +18,7 @@ import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { createChat } from "../../lib/kinbot/chatActions";
 import { t } from "../../lib/i18n";
-import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
+import { chatLive, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
 import { chatTitle } from "../../lib/kinbot/chats";
 import { usePresence } from "../../lib/kinbot/presence";
 import { threadTarget } from "../../lib/t3";
@@ -53,12 +52,7 @@ function Chip({
       data-leaving={leaving ? "" : undefined}
       data-tone={tone}
       className={clsx(
-        "kin-chip inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] leading-none whitespace-nowrap",
-        tone === "live"
-          ? "bg-success-bg text-success-text"
-          : tone === "warn"
-            ? "bg-fill-1 text-muted"
-            : "bg-fill-1 text-muted",
+        "kin-fact", // conversation.css, "The facts at the top"
         className,
       )}
     >
@@ -83,12 +77,10 @@ export function ConversationHeader({
   const detailsOpen = useApp((state) => state.detailsOpen);
   const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
   const threads = useApp((state) => state.threads);
-  const providers = useApp((state) => state.providers);
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
-  const model = modelChip(shell?.modelSelection, providers);
   const subagents = runningSubagents(threads, threadId);
   // While the chip leaves, it keeps the last count it showed.
   const [shownSubagents, setShownSubagents] = useState(subagents);
@@ -96,7 +88,7 @@ export function ConversationHeader({
   const live = working && !statusText;
   const environmentId = threadId ? threadTarget(threadId).environmentId : undefined;
   return (
-    <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 border-b border-line bg-chat px-5">
+    <header className="kin-conv-head flex h-[54px] shrink-0 items-center gap-3 px-5">
       <nav aria-label={t("words.conversation")} className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
         <span className="kin-conv-bot min-w-[3ch] truncate text-muted">{bot.name}</span>
         <ChevronRightIcon size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
@@ -107,7 +99,7 @@ export function ConversationHeader({
           aria-expanded={switching}
           onClick={() => setSwitching(true)}
           title={t("words.switchChat")}
-          className="kin-crumb flex min-w-0 items-center gap-1 rounded-md px-1.5 py-1 font-semibold text-fg hover:bg-hover"
+          className="kin-crumb flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-fg hover:bg-hover"
         >
           <span className="truncate">{title}</span>
           <ChevronDownIcon size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
@@ -130,9 +122,6 @@ export function ConversationHeader({
             <ArchiveIcon size={12} aria-hidden="true" /> {t("words.archivedOne")}
           </Chip>
         )}
-        <Chip show={!!model} tone="quiet" className="kin-conv-model" title={t("convHead.modelEffort")}>
-          <CpuIcon size={12} aria-hidden="true" /> {model}
-        </Chip>
         <Chip show={subagents > 0} tone="live" title={t("chip.helpersWorkingTitle", { count: shownSubagents })}>
           <GitBranchIcon size={12} aria-hidden="true" />
           <span key={shownSubagents} className="kin-count">
@@ -146,7 +135,7 @@ export function ConversationHeader({
           title={t("words.openComputer")}
           aria-label={t("words.openComputer")}
           onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
-          className="kin-conv-computer grid size-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+          className="kin-conv-computer kin-head-btn"
         >
           <MonitorIcon size={16} aria-hidden="true" />
         </button>
@@ -156,10 +145,7 @@ export function ConversationHeader({
           aria-label={detailsOpen ? t("words.hideDetails") : t("words.showDetails")}
           title={detailsOpen ? t("words.hideDetails") : t("words.showDetails")}
           onClick={() => setDetailsOpen(!detailsOpen)}
-          className={clsx(
-            "kin-details-toggle grid h-8 w-11 place-items-center rounded-lg border border-line hover:bg-hover hover:text-fg",
-            detailsOpen ? "bg-active text-fg" : "text-muted",
-          )}
+          className="kin-details-toggle kin-head-btn"
         >
           <PanelRightIcon size={16} aria-hidden="true" />
         </button>
@@ -210,10 +196,7 @@ export function PhoneHeader({
     }
   };
   return (
-    <header
-      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 border-b border-line bg-chat px-2"
-      style={botTokens(bot.color)}
-    >
+    <header className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 px-2" style={botTokens(bot.color)}>
       {onBack && (
         <button
           type="button"
@@ -238,6 +221,7 @@ export function PhoneHeader({
           picture={identity.avatarImage}
           size={36}
           badge
+          workPose
           badgeSilent
         />
       </button>
@@ -259,7 +243,7 @@ export function PhoneHeader({
             {bot.name}
           </span>
           {line && (
-            <span key={line} className="kin-swap kin-conv-status truncate">
+            <span key={line} className="kin-swap kin-conv-status max-w-[60%] shrink-0 truncate">
               · {line}
             </span>
           )}

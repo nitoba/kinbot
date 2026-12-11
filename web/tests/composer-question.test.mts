@@ -321,13 +321,25 @@ test("a digit pressed in another field, or in the first half second, answers not
   assert.equal(sent.length, 1);
 });
 
+test("with a question up the bot is on the card, not behind the composer too, and the status is a line inside", async () => {
+  await render();
+  await write("hello");
+  assert.equal(host.querySelectorAll(".kin-peek").length, 1, "the bot looks on while someone writes");
+  await write("");
+  await render(ask("pending", [question]));
+  await leave();
+  assert.ok(card(), "the question is up");
+  assert.equal(host.querySelectorAll(".kin-peek").length, 0);
+  assert.equal(host.querySelectorAll(".kin-cmp > .kin-composer-status").length, 0, "no tab behind the card");
+});
+
 test("a person who is already typing gets the offer, and Enter still sends their message", async () => {
   await render();
   await write("my message");
   await render(ask("pending", [question]));
   assert.match(card()?.textContent ?? "", /Example has a question/);
   assert.match(card()?.textContent ?? "", /See question/);
-  assert.equal(field().placeholder, "Ask Example");
+  assert.equal(field().placeholder, "Message Example…");
   passTime(600);
   await press("Enter");
   assert.equal(answers().length, 0);
@@ -767,6 +779,7 @@ test("P2: 'Send anyway' on a picture the model can't see sends the answer, not a
       {
         instanceId: "claude",
         driver: "claude",
+        displayName: "Claude",
         models: [{ slug: "haiku", name: "Haiku 3", capabilities: { inputModalities: ["text"] } }],
       },
     ],

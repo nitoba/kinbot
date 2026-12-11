@@ -2,6 +2,7 @@
 // MCP servers: Settings → MCP servers (every Bot, on this machine or any paired one), a Bot's own list in
 // Details, the add/edit sheet and T3's sign-ins. Secrets are write-only: a stored one shows as "Stored"
 // with Replace, never its value.
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CopyIcon, ExternalLinkIcon, KeyRoundIcon, LockIcon, PlusIcon, RefreshCwIcon, TrashIcon } from "../icons";
 import { Group } from "./SettingsParts";
@@ -36,6 +37,8 @@ import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the bro
 import { OAuthConnect } from "./kinbot/OAuthConnect"; // Connect, for a server that asks for a sign-in (#82)
 import { SignInSheet } from "./kinbot/SignInSheet"; // (#72) Signing in from the phone, over remote access
 import { exceptionNote, mcpShown } from "../lib/kinbot/connectors";
+import { BoneRow, Chip, Row, Rows, Tile } from "./kinbot/finish";
+import { toolGlyph } from "./kinbot/ConnectorParts";
 import { botsWaitingOn, markServerSignedIn } from "../lib/kinbot/signInNeedsStore";
 
 const errorText = (error: unknown, fallback: string) =>
@@ -225,6 +228,7 @@ export function McpServersPane() {
                   .join(" · ") || undefined
               }
               enabled={list.servers[name].enabled}
+              command={list.servers[name].command !== undefined}
               busy={busy === name}
               needsSignIn={notices.some((notice) => notice.server === name)}
               onOpen={() => setEditing({ name })}
@@ -310,10 +314,11 @@ export function MachineSwitcher({
   onSelect: (environmentId: string | null) => void;
 }) {
   return (
-    <div
+    <ScrollStrip
       role="radiogroup"
       aria-label={t("tools.edit.machine")}
-      className="mb-4 flex gap-1 overflow-x-auto rounded-full bg-card p-1 text-[13px]"
+      outer="mb-4"
+      className="gap-1 rounded-full bg-card p-1 text-[13px]"
     >
       {machines.map((machine) => {
         const on = machine.local ? !selected : machine.environmentId === selected;
@@ -331,7 +336,7 @@ export function MachineSwitcher({
           </button>
         );
       })}
-    </div>
+    </ScrollStrip>
   );
 }
 
@@ -452,6 +457,7 @@ function ServerRow({
   enabled,
   busy,
   needsSignIn,
+  command,
   onOpen,
   onToggle,
   children,
@@ -462,32 +468,30 @@ function ServerRow({
   enabled: boolean;
   busy?: boolean;
   needsSignIn?: boolean;
+  /** It runs a command on a computer (a terminal glyph) rather than at an address (the web's). */
+  command?: boolean;
   onOpen?: () => void;
   onToggle: (on: boolean) => void;
   children?: React.ReactNode;
 }) {
   const labelId = useId();
   return (
-    <div className="flex items-center gap-3 border-b border-line px-4 py-3 last:border-0">
-      <button
-        type="button"
-        onClick={onOpen}
-        disabled={!onOpen}
-        className="min-w-0 flex-1 text-left disabled:cursor-default"
-      >
-        <span id={labelId} className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13.5px]">
-          {name}
-          {tag && <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-muted">{tag}</span>}
-          {needsSignIn && (
-            <span className="rounded-full bg-pill-soft px-2 py-px text-[11px] text-attention">
-              {t("mcp.needsSignIn")}
-            </span>
-          )}
+    <div className="kf-row kin-mcp-row" data-off={enabled ? undefined : ""}>
+      <button type="button" onClick={onOpen} disabled={!onOpen} className="kf-row-main kin-mcp-row-open">
+        <Tile size={36}>{toolGlyph(name, { command: command ? "" : undefined }, 17)}</Tile>
+        <span className="kf-row-copy">
+          <span id={labelId} className="kf-row-title kin-mcp-row-title">
+            {name}
+            {tag && <Chip>{tag}</Chip>}
+            {needsSignIn && <Chip tone="warn">{t("mcp.needsSignIn")}</Chip>}
+          </span>
+          <span className="kf-row-detail block truncate font-mono text-[11.5px]">{summary}</span>
         </span>
-        <span className="mt-0.5 block truncate font-mono text-[12px] text-muted">{summary}</span>
       </button>
-      {children}
-      <Switch checked={enabled} onChange={onToggle} labelledBy={labelId} busy={busy} disabled={busy} />
+      <span className="kf-row-end">
+        {children}
+        <Switch checked={enabled} onChange={onToggle} labelledBy={labelId} busy={busy} disabled={busy} />
+      </span>
     </div>
   );
 }
@@ -571,19 +575,20 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
         </button>
       </div>
       <SignInBanners notices={notices} />
-      <div className="overflow-hidden rounded-2xl bg-card">
+      <Rows className="kin-mcp-rows">
         {!list &&
           (error ? (
-            <p role="alert" className="px-3.5 py-3 text-[13px] text-danger">
+            <p role="alert" className="px-4 py-3 text-[13px] text-danger-text">
               {error}
             </p>
           ) : (
-            <div role="status" className="grid h-16 place-items-center">
-              <Spinner />
+            <div role="status" aria-label={t("mcp.title")} className="shimmer-container">
+              <BoneRow lead="tile" end={38} />
+              <BoneRow lead="tile" end={38} />
             </div>
           ))}
         {list && rows.length === 0 && (
-          <p className="px-3.5 py-3 text-[13px] text-muted">{t("mcp.noneBot", { name: bot.name })}</p>
+          <p className="px-4 py-3.5 text-[13px] text-muted">{t("mcp.noneBot", { name: bot.name })}</p>
         )}
         {rows.map((row) => (
           <ServerRow
@@ -594,11 +599,12 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
             enabled={row.enabled}
             busy={busy === row.name}
             needsSignIn={notices.some((notice) => notice.server === row.name)}
+            command={row.server.command !== undefined}
             onOpen={row.ownServer ? () => setEditing({ name: row.name }) : undefined}
             onToggle={(on) => void change(row, on)}
           />
         ))}
-      </div>
+      </Rows>
       {editing && (
         <ServerEditor
           projectId={projectId}
@@ -1057,7 +1063,9 @@ export function ServerEditor({
               className="min-h-11 w-full justify-center text-danger sm:w-auto"
             >
               <TrashIcon size={14} />{" "}
-              {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              <span className="block min-w-0 truncate">
+                {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              </span>
             </Pill>
           )}
           <div className="flex gap-2 sm:ml-auto">
@@ -1150,7 +1158,7 @@ function WhichBots({
         {t("tools.edit.whichBots")}
         {unsaved && <span className="text-muted"> · {t("tools.edit.saveFirst")}</span>}
       </div>
-      <div className="overflow-hidden rounded-2xl bg-card">
+      <div className="kf-card overflow-hidden">
         {bots.map(({ bot, projectId }) => {
           const own = list.projects[projectId]?.[name];
           const replaced = own?.url !== undefined || own?.command !== undefined;
@@ -1306,12 +1314,17 @@ export function SignInBanners({ notices: all }: { notices: McpSignInNotice[] }) 
   return (
     <div className="mb-4 flex flex-col gap-2">
       {notices.map((notice) => (
-        <div key={notice.server} className="flex items-center gap-3 rounded-2xl bg-card px-3.5 py-3">
-          <KeyRoundIcon size={16} className="shrink-0 text-attention" />
-          <span className="min-w-0 flex-1 truncate text-[13px]">
-            <span className="font-medium">{notice.server}</span> {t("mcp.needsSignInWord")}
-          </span>
-          <Pill onClick={() => setOpen(notice)}>{t("mcp.signIn")}</Pill>
+        <div key={notice.server} className="kf-card kin-mcp-signin" data-tone="warn">
+          <Row
+            lead={
+              <Tile size={36} tint="warn">
+                <KeyRoundIcon size={17} />
+              </Tile>
+            }
+            title={notice.server}
+            detail={t("mcp.needsSignInWord")}
+            end={<Pill onClick={() => setOpen(notice)}>{t("mcp.signIn")}</Pill>}
+          />
         </div>
       ))}
       {open && <McpSignInDialog notice={open} onClose={() => setOpen(null)} />}
@@ -1578,11 +1591,14 @@ export function McpSignInCard({ notice }: { notice: McpSignInNotice }) {
   const [open, setOpen] = useState(false);
   const [signedIn, setSignedIn] = useState(() => signedInSince(notice));
   useEffect(() => onMcpChange(() => setSignedIn(signedInSince(notice))), [notice]);
+  // The chat's bot wears its own colour here, never the theme's accent (a bot's surface is the bot's).
+  const color = useApp((s) => (s.selected ? s.bots[s.selected]?.color : undefined));
   return (
     <RowCard
       data-kin-trusted=""
       data-phase={signedIn ? "connected" : "ready"}
       tone="bot"
+      color={color}
       tile={
         <IconTile tint={signedIn ? "neutral" : "tint"}>
           <KeyRoundIcon size={18} />

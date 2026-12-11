@@ -4,7 +4,7 @@
 // automatically, why the last update didn't stay, the notes of this version and the T3 Code server's version. The board's
 // "Test versions" switch isn't here (the gateway has one channel), and the bar while installing doesn't show a percentage:
 // the gateway doesn't report one.
-import { CircleCheckIcon, DownloadIcon, InfoIcon, Undo2Icon } from "../../icons";
+import { CheckIcon, ChevronDownIcon, DownloadIcon, InfoIcon, Undo2Icon } from "../../icons";
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import { api, type SystemInfo } from "../../lib/api";
@@ -20,12 +20,14 @@ import { ReleaseNotesView } from "../ReleaseNotes";
 import { EnvironmentError, useEnvironment } from "../SettingsDialog";
 import { Pill, Switch } from "../ui";
 import { KinbotMark } from "./KinbotMark";
+import { Bone, BoneRows, Chip, ErrorNote, Loading, Row, Section, Slot, Tile, useRemembered } from "./finish";
 import { Setting, Target } from "./SettingRows";
-import { Group, ListRow, Notice, Panel, StatusPill } from "./SettingsKit";
-import { Skeleton } from "./Shimmer";
+import { Hero, Panel } from "./SettingsKit";
 import { UpdateOutcome } from "./UpdateOutcome";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : t("updates.wentWrong"));
+
+const dateOf = (at: string) => fmt.date(new Date(at), "monthDay");
 
 /** Up to three of your bots, the first one bigger and in the middle. With no bot yet, Kinbot's own face. */
 function Faces({ state }: { state: AvatarState }) {
@@ -55,49 +57,18 @@ function Faces({ state }: { state: AvatarState }) {
   );
 }
 
-function Hero({
-  face,
-  title,
-  children,
-  action,
-  on,
-  below,
-}: {
-  face: AvatarState;
-  title: React.ReactNode;
-  children: React.ReactNode;
-  action?: React.ReactNode;
-  on?: boolean;
-  below?: React.ReactNode;
-}) {
-  return (
-    <div data-on={on || undefined} className="kin-update-hero mb-8 overflow-hidden rounded-[24px] border border-line">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-3 p-5">
-        <Faces state={face} />
-        <div className="min-w-0 flex-1 basis-[220px]">
-          <div className="font-display text-[22px] leading-7 font-semibold">{title}</div>
-          <div className="mt-0.5 text-[13.5px] text-text-subtle">{children}</div>
-        </div>
-        {action}
-      </div>
-      {below}
-    </div>
-  );
-}
-
+/** The card while the gateway is asked: its own shape. */
 function HeroSkeleton() {
   return (
-    <div role="status" aria-label={t("updates.checkingLabel")} className="shimmer-container mb-8">
-      <Panel>
-        <div className="flex min-h-[116px] items-center gap-5 p-5">
-          <Skeleton width={76} height={76} radius={38} />
-          <div className="flex flex-1 flex-col gap-2.5">
-            <Skeleton width={210} height={16} radius={6} />
-            <Skeleton width={260} height={10} radius={4} />
-          </div>
-          <Skeleton width={110} height={40} radius={12} />
+    <div className="kf-card kin-hero">
+      <div className="kin-hero-main">
+        <Bone width={132} height={76} radius={38} />
+        <div className="kin-hero-copy flex flex-col gap-3">
+          <Bone width={230} height={18} radius={8} className="max-w-full" />
+          <Bone width={170} height={10} radius={5} className="max-w-full" />
         </div>
-      </Panel>
+        <Bone width={122} height={36} radius={10} />
+      </div>
     </div>
   );
 }
@@ -108,16 +79,18 @@ function T3Row() {
     <>
       {state.kind === "error" && <EnvironmentError retry={retry} />}
       <Setting id="updates.t3">
-        <span className="text-[12.5px] text-text-subtle">
-          {state.kind === "loading"
-            ? t("updates.loading")
-            : state.kind === "ready"
+        {state.kind === "loading" ? (
+          <Bone width={150} height={10} radius={5} />
+        ) : (
+          <span className="kin-swap text-right text-[12.5px] text-muted tabular-nums">
+            {state.kind === "ready"
               ? t("updates.server", {
                   version: state.value.serverVersion,
                   protocol: state.value.protocol === "Not reported" ? t("computer.notReported") : state.value.protocol,
                 })
               : t("updates.unavailable")}
-        </span>
+          </span>
+        )}
       </Setting>
     </>
   );
@@ -186,30 +159,27 @@ export function UpdatesSection() {
   const last = info?.lastUpdate;
   const history = last && (last.phase === "done" || last.phase === "rolledBack") && last.to !== last.from ? last : null;
   const checkNow = (
-    <Pill variant="soft" className="h-10 px-4 max-md:h-11" disabled={checking} onClick={() => void check(true)}>
+    <Pill variant="soft" loading={checking} className="max-md:h-11" onClick={() => void check(true)}>
       {checking ? t("updates.checking") : t("updates.checkNow")}
     </Pill>
   );
 
-  let hero: React.ReactNode;
+  let hero: React.ReactNode = null;
   if (!info) {
-    hero = error ? (
-      <Hero face="failed" title={t("updates.checkFailed")} action={checkNow}>
-        <span role="alert">
-          {t("updates.tryInAMoment", { reason: error ? error.replace(/[.\s]+$/, "") : t("updates.noAnswer") })}
-        </span>
+    hero = error && (
+      <Hero tone="warn" art={<Faces state="failed" />} title={t("updates.checkFailed")} action={checkNow}>
+        <span role="alert">{t("updates.tryInAMoment", { reason: error.replace(/[.\s]+$/, "") })}</span>
       </Hero>
-    ) : (
-      <HeroSkeleton />
     );
   } else if (updating) {
     hero = (
       <Hero
         on
-        face="sleeping"
+        tint="var(--bot)"
+        art={<Faces state="sleeping" />}
         title={t("updates.updatingTo", { version: updating })}
         below={
-          <div className="px-5 pb-5">
+          <div className="px-6 pb-6">
             <div
               role="progressbar"
               aria-label={t("updates.updatingTo", { version: updating })}
@@ -227,41 +197,37 @@ export function UpdatesSection() {
     hero = (
       <Hero
         on
-        face="happy"
+        tint="var(--bot)"
+        art={<Faces state="happy" />}
         title={t("updates.ready", { product: PRODUCT_NAME, version: latest.version })}
         action={
           canUpdate ? (
-            // i18n-ok: class names
-            <Pill className="h-11 bg-bot! px-5 text-on-bot!" onClick={() => void update()}>
-              <DownloadIcon size={15} aria-hidden="true" /> {t("updates.install")}
+            <Pill className="h-10 px-4 max-md:h-11" onClick={() => void update()}>
+              <DownloadIcon size={16} aria-hidden="true" /> {t("updates.install")}
             </Pill>
           ) : (
             checkNow
           )
         }
-        below={
+        below={<ReleaseNotesView release={latest} className="kin-update-notes" />}
+        foot={
           <>
-            <div className="px-5 pb-4">
-              <ReleaseNotesView release={latest} />
-            </div>
-            <div className="flex items-start gap-2.5 border-t border-line px-5 py-3.5 text-[12.5px] leading-5 text-text-subtle">
-              <InfoIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
-              <p className="min-w-0">
-                {info.waiting ? (
-                  t("updates.waiting", { version: info.waiting.version })
-                ) : canUpdate ? (
-                  t("updates.pauses", { product: PRODUCT_NAME })
-                ) : info.installed ? (
-                  <>
-                    {t("updates.runOnServer")} <code>kinbot update</code>
-                  </>
-                ) : (
-                  <>
-                    {t("updates.fromCheckout")} <code>git pull &amp;&amp; bun run setup</code>
-                  </>
-                )}
-              </p>
-            </div>
+            <InfoIcon size={16} aria-hidden="true" />
+            <p className="min-w-0">
+              {info.waiting ? (
+                t("updates.waiting", { version: info.waiting.version })
+              ) : canUpdate ? (
+                t("updates.pauses", { product: PRODUCT_NAME })
+              ) : info.installed ? (
+                <>
+                  {t("updates.runOnServer")} <code>kinbot update</code>
+                </>
+              ) : (
+                <>
+                  {t("updates.fromCheckout")} <code>git pull &amp;&amp; bun run setup</code>
+                </>
+              )}
+            </p>
           </>
         }
       >
@@ -273,7 +239,9 @@ export function UpdatesSection() {
   } else {
     hero = (
       <Hero
-        face={info.error ? "failed" : "idle"}
+        tint={info.error ? undefined : "var(--bot)"}
+        tone={info.error ? "warn" : undefined}
+        art={<Faces state={info.error ? "failed" : "idle"} />}
         title={info.error ? `${PRODUCT_NAME} ${info.version}` : t("updates.upToDate", { product: PRODUCT_NAME })}
         action={checkNow}
       >
@@ -288,109 +256,120 @@ export function UpdatesSection() {
       </Hero>
     );
   }
+  // The version that is running is one row, also when the last update is what put it here.
+  const current = info?.current ?? null;
+  const installed = history?.phase === "done" && history.to === current?.version ? history : null;
+  const other = installed ? null : history;
+  const versions = useRemembered("updates.versions", info ? Number(!!current) + Number(!!other) : undefined, 0);
 
   return (
     <>
       {/* With no answer at all the card says why, once. */}
       {error && info && (
-        <Notice tone="danger">
-          <span role="alert">{error}</span>
-        </Notice>
+        <div className="mb-4">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
       )}
       {info && <UpdateOutcome last={info.lastUpdate} running={info.version} /> /* why the last update didn't stay */}
-      <Target id="updates.version">{hero}</Target>
-      {info?.runtimeNote && <p className="-mt-5 mb-6 text-[12.5px] leading-5 text-text-subtle">{info.runtimeNote}</p>}
-      <Group title={t("updates.how")}>
+      <Target id="updates.version">
+        <Loading loading={!info && !error} label={t("updates.checkingLabel")} skeleton={<HeroSkeleton />}>
+          {hero}
+        </Loading>
+      </Target>
+      <Section
+        title={t("updates.how")}
+        note={
+          (info?.runtimeNote || (info && !canUpdate)) && (
+            <>
+              {info && !canUpdate && t("updates.needsInstaller", { product: PRODUCT_NAME })}
+              {info?.runtimeNote && <span className="block">{info.runtimeNote}</span>}
+            </>
+          )
+        }
+      >
         <Panel>
           <Setting id="updates.auto">
             {info ? (
               <Switch checked={info.auto} onChange={(on) => void setAuto(on)} label={t("updates.autoSwitch")} />
             ) : error ? (
-              <span className="text-[12.5px] text-text-subtle">{t("updates.unavailable")}</span>
+              <span className="text-[12.5px] text-muted">{t("updates.unavailable")}</span>
             ) : (
-              <Skeleton width={38} height={22} radius={11} />
+              <Bone width={38} height={22} radius={11} />
             )}
           </Setting>
           <T3Row />
         </Panel>
-        {info && !canUpdate && (
-          <p className="mt-2 pl-1 text-[12.5px] text-text-subtle">
-            {t("updates.needsInstaller", { product: PRODUCT_NAME })}
-          </p>
-        )}
-      </Group>
-      {(history || info?.current) && (
-        <Group title={t("updates.versions")}>
-          <Panel>
-            {history && (
-              <ListRow
-                data-history={history.phase}
-                className="min-h-[60px] px-4"
-                lead={
-                  <span
-                    className={clsx(
-                      "grid size-9 shrink-0 place-items-center rounded-full",
-                      history.phase === "done" ? "bg-success-bg text-success-text" : "bg-warn-bg text-warn-text",
-                    )}
-                  >
-                    {history.phase === "done" ? (
-                      <CircleCheckIcon size={18} aria-hidden="true" />
-                    ) : (
-                      <Undo2Icon size={18} aria-hidden="true" />
-                    )}
-                  </span>
-                }
-                title={history.to}
-                sub={`${fmt.date(new Date(history.at), "monthDay")} · ${
-                  history.phase === "done"
-                    ? t("updates.installed")
-                    : history.reason
-                      ? t("updates.rolledBackBecause", { reason: history.reason.replace(/[.\s]+$/, "") })
-                      : t("updates.rolledBack")
-                }`}
-                end={
-                  history.phase === "rolledBack" ? (
-                    <StatusPill tone="warn">{t("updates.backOn", { version: history.from })}</StatusPill>
-                  ) : undefined
-                }
-              />
-            )}
-            {info?.current && (
-              <>
-                <ListRow
-                  className="min-h-[60px] px-4"
+      </Section>
+      {versions > 0 && !(error && !info) ? (
+        <Section title={t("updates.versions")}>
+          <Loading loading={!info} skeleton={<BoneRows rows={versions} end={120} />}>
+            <Panel>
+              {current && (
+                <Row
+                  data-history={installed ? "done" : undefined}
                   lead={
-                    <span className="grid size-9 shrink-0 place-items-center rounded-full bg-success-bg text-success-text">
-                      <CircleCheckIcon size={18} aria-hidden="true" />
-                    </span>
+                    <Tile tint="success">
+                      <CheckIcon size={19} />
+                    </Tile>
                   }
-                  title={info.current.version}
-                  sub={t("updates.runningNow")}
+                  title={current.version}
+                  detail={[t("updates.runningNow"), installed && `${dateOf(installed.at)}, ${t("updates.installed")}`]
+                    .filter(Boolean)
+                    .join(" · ")}
                   end={
-                    <button
-                      type="button"
+                    <Pill
+                      variant="ghost"
                       aria-expanded={notes}
                       onClick={() => setNotes((value) => !value)}
-                      className="kin-press h-9 rounded-lg px-2.5 text-[13px] text-text-subtle hover:bg-hover hover:text-fg max-md:h-11"
+                      className="text-muted hover:text-fg max-md:h-11"
                     >
-                      {info.updateAvailable
+                      {info?.updateAvailable
                         ? t("updates.yourVersion")
-                        : t("updates.whatsNew", { version: info.current.version })}
-                    </button>
+                        : t("updates.whatsNew", { version: current.version })}
+                      <ChevronDownIcon
+                        size={15}
+                        aria-hidden="true"
+                        className="transition-transform duration-200"
+                        style={{ rotate: notes ? "180deg" : undefined }}
+                      />
+                    </Pill>
                   }
                 />
-                {notes && (
-                  <div className="kin-swap border-t border-line">
-                    <ReleaseNotesView release={info.current} className="px-4 py-3.5" />
-                  </div>
-                )}
-              </>
-            )}
-          </Panel>
-        </Group>
-      )}
-      {info && !info.current && latest && !info.updateAvailable && (
-        <p className="text-[12.5px] text-text-subtle">
+              )}
+              {current && (
+                <Slot open={notes}>
+                  <ReleaseNotesView release={current} className="kin-version-notes" />
+                </Slot>
+              )}
+              {other && (
+                <Row
+                  data-history={other.phase}
+                  lead={
+                    <Tile tint={other.phase === "done" ? "success" : "warn"}>
+                      {other.phase === "done" ? <CheckIcon size={19} /> : <Undo2Icon size={19} />}
+                    </Tile>
+                  }
+                  title={other.to}
+                  detail={`${dateOf(other.at)} · ${
+                    other.phase === "done"
+                      ? t("updates.installed")
+                      : other.reason
+                        ? t("updates.rolledBackBecause", { reason: other.reason.replace(/[.\s]+$/, "") })
+                        : t("updates.rolledBack")
+                  }`}
+                  end={
+                    other.phase === "rolledBack" && (
+                      <Chip tone="warn">{t("updates.backOn", { version: other.from })}</Chip>
+                    )
+                  }
+                />
+              )}
+            </Panel>
+          </Loading>
+        </Section>
+      ) : null}
+      {info && !current && latest && !info.updateAvailable && (
+        <p className="kf-section-note">
           <a href={latest.url} target="_blank" rel="noopener noreferrer" className="underline-offset-2 hover:underline">
             {t("updates.whatsNew", { version: latest.version })}
           </a>

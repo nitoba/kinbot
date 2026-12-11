@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import {
   useEffect,
   useEffectEvent,
@@ -700,7 +701,7 @@ export function ComputerScreen({
                       max: fmt.number(TEXT_LIMIT),
                     })))}
           </p>
-          <div className="flex gap-2 overflow-x-auto">
+          <ScrollStrip className="gap-2">
             {CONTROL_KEYS.map((command) => (
               <button
                 key={command.key}
@@ -715,7 +716,7 @@ export function ComputerScreen({
                 {command.key}
               </button>
             ))}
-          </div>
+          </ScrollStrip>
         </div>
       )}
     </div>

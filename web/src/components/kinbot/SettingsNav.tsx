@@ -26,10 +26,14 @@ import {
   type IconComponent,
 } from "../../icons";
 import { useEffect, useRef, useState, type Ref } from "react";
-import { GROUPS, type SectionId, type SettingsSection } from "../../lib/kinbot/settingsModel";
+import { GROUPS, type SectionId, type SettingRow, type SettingsSection } from "../../lib/kinbot/settingsModel";
 import { SETTINGS_SEARCH_EVENT } from "../../lib/kinbot/settingsShortcut";
 import { t } from "../../lib/i18n";
 import { useUpdateNotice } from "../RemoteAccess";
+import { Badge, Chip, Row, Rows, Tile, useListMotion } from "./finish";
+import { useThumb } from "./finish/useThumb";
+import { Highlight } from "./Highlight";
+import { ROW_ICON } from "./settingIcons";
 
 export const SECTION_ICON: Record<SectionId, IconComponent> = {
   account: CircleUserIcon,
@@ -56,12 +60,10 @@ function NewBadge() {
   const notice = useUpdateNotice();
   if (!notice) return null;
   return (
-    <span
-      data-badge="new"
-      className="rounded-md bg-bot-bg px-1.5 py-0.5 text-[11px] font-medium text-bot-text"
-      title={t("settings.updateAvailable", { version: notice.version })}
-    >
-      {t("settings.new")}
+    <span data-badge="new" className="kin-swap flex" title={t("settings.updateAvailable", { version: notice.version })}>
+      <Chip tone="bot" className="kin-new-chip">
+        {t("settings.new")}
+      </Chip>
     </span>
   );
 }
@@ -85,13 +87,8 @@ export function SearchBox({
     return () => window.removeEventListener(SETTINGS_SEARCH_EVENT, focus);
   }, []);
   return (
-    <div
-      className={clsx(
-        "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5",
-        wide ? "h-[34px]" : "h-[42px] rounded-xl border-transparent px-3",
-      )}
-    >
-      <SearchIcon size={wide ? 14 : 16} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+    <div className={clsx("kf-search", !wide && "h-[44px] rounded-[14px] px-3")}>
+      <SearchIcon size={wide ? 14 : 16} aria-hidden="true" className="shrink-0" />
       <input
         ref={input}
         type="search"
@@ -106,7 +103,7 @@ export function SearchBox({
             onChange("");
           }
         }}
-        className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
+        className="text-[13px]"
       />
       <span role="status" aria-live="polite" data-search-summary className="sr-only">
         {summary}
@@ -122,7 +119,7 @@ export function SearchBox({
         </button>
       ) : (
         wide && (
-          <kbd className="shrink-0 rounded border border-line px-1.5 text-[11px] leading-[18px] text-text-subtle">
+          <kbd className="shrink-0 rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-text-subtle">
             ⌘,
           </kbd>
         )
@@ -157,29 +154,33 @@ function NavItem({
   section,
   active,
   onPick,
-  tab,
+  hits,
 }: {
   section: SettingsSection;
   active: boolean;
   onPick: (id: SectionId) => void;
-  tab?: boolean;
+  /** How many of its rows the search found. */
+  hits?: number;
 }) {
   const Icon = SECTION_ICON[section.id];
   return (
     <button
       type="button"
       data-section={section.id}
+      data-id={section.id}
       aria-current={active ? "page" : undefined}
-      tabIndex={tab === false ? -1 : undefined}
       onClick={() => onPick(section.id)}
-      className={clsx(
-        "kin-nav-item flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[14px] font-medium",
-        active ? "text-fg" : "text-text-subtle hover:bg-hover hover:text-fg",
-      )}
+      className={clsx("kin-nav-item kin-set-nav-item", !active && "hover:bg-hover")}
     >
-      <Icon size={16} aria-hidden="true" className="shrink-0" />
+      <Icon size={17} aria-hidden="true" className="kin-set-nav-icon" />
       <span className="min-w-0 flex-1 truncate">{section.label}</span>
-      {section.id === "updates" && <NewBadge />}
+      {hits ? (
+        <span aria-hidden="true" className="kin-set-nav-hits">
+          <Badge>{hits}</Badge>
+        </span>
+      ) : (
+        section.id === "updates" && <NewBadge />
+      )}
     </button>
   );
 }
@@ -190,6 +191,7 @@ export function SideNav({
   onPick,
   search,
   searching,
+  hits,
   ref,
 }: {
   sections: readonly SettingsSection[];
@@ -198,58 +200,122 @@ export function SideNav({
   search: React.ReactNode;
   /** A search is narrowing the list: a section it keeps in "Advanced" opens that group. */
   searching: boolean;
+  /** What the search found in each section. */
+  hits?: ReadonlyMap<SectionId, ReadonlySet<string>>;
   ref?: Ref<HTMLElement>;
 }) {
   const advanced = sections.filter((section) => section.group === "advanced");
   const inside = advanced.some((section) => section.id === active);
   const { open, toggle } = useAdvancedOpen(searching, inside);
+  // One pill behind the open section, that slides to the next one.
+  const list = useRef<HTMLDivElement>(null);
+  const thumb = useThumb(list, active ?? "", sections.length);
+  const item = (section: SettingsSection) => (
+    <NavItem
+      key={section.id}
+      section={section}
+      active={active === section.id}
+      onPick={onPick}
+      hits={searching ? hits?.get(section.id)?.size : undefined}
+    />
+  );
   return (
     <nav
       ref={ref}
       aria-label={t("settings.sections")}
-      className="kin-settings-nav scroll-thin flex w-[256px] shrink-0 flex-col gap-0.5 overflow-y-auto border-r border-line p-3 pb-6"
+      className="kin-settings-nav scroll-thin flex w-[256px] shrink-0 flex-col overflow-y-auto border-r border-line p-3 pb-6"
     >
       <h2 className="px-2 pt-1 pb-3 font-display text-[20px] leading-7 font-semibold">{t("settings.title")}</h2>
       {search}
-      {groupsOf(sections).map((group) =>
-        group.id === "advanced" ? (
-          <div key={group.id} role="group" aria-label={group.label} className="mt-2 flex flex-col gap-0.5">
-            <button
-              type="button"
-              data-advanced-toggle
-              aria-expanded={open}
-              aria-controls="kin-advanced-sections"
-              disabled={searching}
-              onClick={toggle}
-              className="kin-nav-item flex h-9 w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-[14px] font-medium text-text-subtle hover:bg-hover hover:text-fg"
-            >
-              <Settings2Icon size={16} aria-hidden="true" className="shrink-0" />
-              <span className="min-w-0 flex-1 truncate">{group.label}</span>
-              <ChevronRightIcon
-                size={16}
-                aria-hidden="true"
-                className="kin-advanced-chevron shrink-0 text-text-subtle"
-                data-open={open || undefined}
-              />
-            </button>
-            <div id="kin-advanced-sections" className="kin-advanced" data-open={open || undefined}>
-              <div className="kin-advanced-inner flex flex-col gap-0.5" inert={!open || undefined}>
-                {group.sections.map((section) => (
-                  <NavItem key={section.id} section={section} active={active === section.id} onPick={onPick} />
-                ))}
+      <div ref={list} className="relative flex flex-col">
+        {thumb && active && (
+          <span
+            aria-hidden="true"
+            className="kin-set-nav-thumb"
+            data-off={inside && !open ? "" : undefined}
+            style={thumb}
+          />
+        )}
+        {groupsOf(sections).map((group) =>
+          group.id === "advanced" ? (
+            <div key={group.id} role="group" aria-label={group.label} className="mt-3 flex flex-col gap-0.5">
+              <button
+                type="button"
+                data-advanced-toggle
+                aria-expanded={open}
+                aria-controls="kin-advanced-sections"
+                disabled={searching}
+                onClick={toggle}
+                className="kin-nav-item kin-set-nav-item hover:bg-hover"
+              >
+                <Settings2Icon size={17} aria-hidden="true" className="kin-set-nav-icon" />
+                <span className="min-w-0 flex-1 truncate">{group.label}</span>
+                <ChevronRightIcon
+                  size={16}
+                  aria-hidden="true"
+                  className="kin-advanced-chevron shrink-0 text-muted"
+                  data-open={open || undefined}
+                />
+              </button>
+              <div id="kin-advanced-sections" className="kin-advanced" data-open={open || undefined}>
+                <div className="kin-advanced-inner flex flex-col gap-0.5" inert={!open || undefined}>
+                  {group.sections.map(item)}
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          <div key={group.id} role="group" aria-label={group.label} className="flex flex-col gap-0.5">
-            <div className="px-2.5 pt-4 pb-1 text-[12px] font-medium text-text-subtle">{group.label}</div>
-            {group.sections.map((section) => (
-              <NavItem key={section.id} section={section} active={active === section.id} onPick={onPick} />
-            ))}
-          </div>
-        ),
-      )}
+          ) : (
+            <div key={group.id} role="group" aria-label={group.label} className="flex flex-col gap-0.5">
+              <div className="kin-set-nav-head">{group.label}</div>
+              {group.sections.map(item)}
+            </div>
+          ),
+        )}
+      </div>
     </nav>
+  );
+}
+
+/** A search on a phone (state sheet "34 · Busca"): each setting found, with the section it is in under its name. */
+function Results({
+  sections,
+  hits,
+  query,
+  onPick,
+}: {
+  sections: readonly SettingsSection[];
+  hits: ReadonlyMap<SectionId, ReadonlySet<string>>;
+  query: string;
+  onPick: (id: SectionId) => void;
+}) {
+  const found = sections.flatMap((section): { section: SettingsSection; entry: SettingRow | null }[] => {
+    const rows = section.rows.filter((entry) => hits.get(section.id)?.has(entry.id));
+    // The section itself comes first when it is what the words name; its settings follow.
+    return [{ section, entry: null }, ...rows.map((entry) => ({ section, entry }))];
+  });
+  const list = useListMotion<HTMLDivElement>();
+  return (
+    <div ref={list} className="kf-rows settings-card">
+      {found.map(({ section, entry }) => {
+        const Icon = (entry && ROW_ICON[entry.id]) || SECTION_ICON[section.id];
+        const key = entry?.id ?? section.id;
+        return (
+          <Row
+            key={key}
+            data-key={key}
+            data-section={entry ? undefined : section.id}
+            data-result={entry?.id}
+            onClick={() => onPick(section.id)}
+            lead={
+              <Tile>
+                <Icon size={19} />
+              </Tile>
+            }
+            title={<Highlight text={entry?.label ?? section.label} query={query} />}
+            detail={entry ? section.label : undefined}
+          />
+        );
+      })}
+    </div>
   );
 }
 
@@ -263,6 +329,8 @@ export function SectionList({
   value,
   searching,
   profile,
+  hits,
+  query = "",
 }: {
   sections: readonly SettingsSection[];
   onPick: (id: SectionId) => void;
@@ -270,84 +338,82 @@ export function SectionList({
   searching: boolean;
   /** The "you" card at the top (name, picture); left out while searching. */
   profile?: React.ReactNode;
+  /** What the search found in each section, and its words. */
+  hits?: ReadonlyMap<SectionId, ReadonlySet<string>>;
+  query?: string;
 }) {
   const advanced = sections.filter((section) => section.group === "advanced");
   const { open, toggle } = useAdvancedOpen(searching);
+  if (searching && hits) return <Results sections={sections} hits={hits} query={query} onPick={onPick} />;
   const row = (section: SettingsSection, tab = true) => {
     const Icon = SECTION_ICON[section.id];
     const shown = value(section.id);
     return (
-      <button
+      <Row
         key={section.id}
-        type="button"
         data-section={section.id}
         tabIndex={tab ? undefined : -1}
         onClick={() => onPick(section.id)}
-        className="flex min-h-[56px] w-full items-center gap-3 border-b border-line px-3.5 text-left text-[15px] last:border-b-0 hover:bg-hover active:bg-hover"
-      >
-        <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle">
-          <Icon size={18} aria-hidden="true" />
-        </span>
-        <span className="min-w-0 flex-1">
-          <span className="block truncate font-medium">{section.label}</span>
-          {shown && (
-            <span
-              className={clsx(
-                "block truncate text-[13px]",
-                shown.tone === "warn" ? "text-warn-text" : "text-text-subtle",
-              )}
-            >
-              {shown.text}
-            </span>
-          )}
-        </span>
-        {section.id === "updates" && <NewBadge />}
-        <ChevronRightIcon size={17} aria-hidden="true" className="shrink-0 text-text-subtle" />
-      </button>
+        className="kin-set-phone-row"
+        lead={
+          <Tile>
+            <Icon size={19} />
+          </Tile>
+        }
+        title={section.label}
+        detail={shown?.text}
+        detailTone={shown?.tone}
+        end={section.id === "updates" ? <NewBadge /> : undefined}
+      />
     );
   };
   return (
-    <div className="flex flex-col gap-3">
+    <div className="kf-enter flex flex-col gap-3.5">
       {profile}
       {groupsOf(sections)
         .filter((group) => group.id !== "advanced")
         .map((group) => (
           <section key={group.id} aria-label={group.label}>
             <h3 className="sr-only">{group.label}</h3>
-            <div className="kin-settings-card overflow-hidden rounded-[20px] border border-line bg-surface-raised">
-              {group.sections.map((section) => row(section))}
-            </div>
+            <Rows>{group.sections.map((section) => row(section))}</Rows>
           </section>
         ))}
       {advanced.length > 0 && (
         <section aria-label={t("settings.group.advanced")}>
-          <div className="kin-settings-card overflow-hidden rounded-[20px] border border-line bg-surface-raised">
+          <Rows>
             <button
               type="button"
               data-advanced-toggle
+              data-press=""
               aria-expanded={open}
               aria-controls="kin-advanced-sections-phone"
               disabled={searching}
               onClick={toggle}
-              className="flex min-h-[56px] w-full items-center gap-3 px-3.5 text-left text-[15px] hover:bg-hover active:bg-hover"
+              className="kf-row kin-set-phone-row"
             >
-              <span className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle">
-                <Settings2Icon size={18} aria-hidden="true" />
+              <span className="kf-row-main">
+                <Tile>
+                  <Settings2Icon size={19} />
+                </Tile>
+                <span className="kf-row-copy">
+                  <span className="kf-row-title">{t("settings.group.advanced")}</span>
+                </span>
               </span>
-              <span className="min-w-0 flex-1 truncate font-medium">{t("settings.group.advanced")}</span>
-              <ChevronRightIcon
-                size={17}
-                aria-hidden="true"
-                className="kin-advanced-chevron shrink-0 text-text-subtle"
-                data-open={open || undefined}
-              />
+              <span className="kf-row-end">
+                <ChevronRightIcon
+                  size={18}
+                  aria-hidden="true"
+                  className="kin-advanced-chevron shrink-0 text-muted"
+                  data-open={open || undefined}
+                />
+              </span>
             </button>
             <div id="kin-advanced-sections-phone" className="kin-advanced" data-open={open || undefined}>
               <div className="kin-advanced-inner" inert={!open || undefined}>
-                <div className="border-t border-line">{advanced.map((section) => row(section, open))}</div>
+                <div className="kf-rows kin-set-phone-sub">{advanced.map((section) => row(section, open))}</div>
               </div>
             </div>
-          </div>
+          </Rows>
         </section>
       )}
     </div>

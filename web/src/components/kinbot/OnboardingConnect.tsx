@@ -2,7 +2,8 @@
 // first bot. It finds the MCP servers already set up in Claude Code, Codex, Claude Desktop and Cursor and offers them to import, none of
 // them ticked: each one opens to show everything it runs (their keys stay where they are: Settings › Connectors copies one only when
 // asked), and the button says how many are ticked. It also offers Executor for Gmail, Calendar, Slack and more. It is never in the way: "Skip this step" is always there, and nothing found is just a line saying so. The crew cheers what is added.
-import { CheckIcon } from "../../icons";
+import { CheckIcon, PlugIcon } from "../../icons";
+import { AppIcon } from "../AppIcon";
 import { STEPS, stepIndex } from "../../../../shared/onboarding.mts";
 import { useEffect, useMemo, useState } from "react";
 import { fmt, t } from "../../lib/i18n";
@@ -18,6 +19,9 @@ import { Card, StepFrame, useStep } from "./OnboardingParts";
 import { Skeleton } from "./Shimmer";
 
 type Row = FoundServer & { from: string };
+
+// i18n-ok (apps' own names, as they write them)
+const PEEK = ["Gmail", "Google Calendar", "Slack"];
 
 export function ConnectStep() {
   // "Try again" starts the step over (a new look at the other apps), so the body is remounted rather than patched.
@@ -188,7 +192,10 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
             </div>
           </Card>
         ) : (
-          <Card data-connect="none">
+          <Card data-connect="none" className="items-center">
+            <Tile>
+              <PlugIcon size={18} />
+            </Tile>
             <div className="card-main text-[13.5px] text-text-subtle">{t("connect.none")}</div>
           </Card>
         )}
@@ -198,7 +205,12 @@ function ConnectBody({ onSearchAgain }: { onSearchAgain: () => void }) {
           </Notice>
         )}
         <Card data-connect="executor" className="items-center">
-          <Tile>E</Tile>
+          {/* The apps it brings peek out, as on Settings › Connectors' "Connect an app". */}
+          <span className="kin-cx-connect-peek kin-ob-peek" aria-hidden="true">
+            {PEEK.map((name) => (
+              <AppIcon key={name} name={name} size={34} />
+            ))}
+          </span>
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("connect.executor")}</p>
             <p className="kin-ob-card-text">{t("connect.executorText")}</p>

@@ -54,7 +54,7 @@ input[type="password"]::-ms-clear {
   border: 1.5px solid var(--control-line);
   border-radius: 6px;
   background: transparent;
-  color: var(--pill-fg);
+  color: var(--on-action);
   transition:
     background-color var(--motion-fast) var(--ease-kin),
     border-color var(--motion-fast) var(--ease-kin),
@@ -70,8 +70,8 @@ input[type="password"]::-ms-clear {
     opacity var(--motion-fast) ease-out;
 }
 .kin-check > input:checked + .kin-check-box {
-  border-color: var(--pill);
-  background: var(--pill);
+  border-color: var(--action);
+  background: var(--action);
 }
 .kin-check > input:checked + .kin-check-box svg {
   stroke-dashoffset: 0;
@@ -82,7 +82,7 @@ input[type="password"]::-ms-clear {
   background: var(--bg-hover);
 }
 .kin-check > input:not(:disabled):checked:hover + .kin-check-box {
-  background: var(--pill);
+  background: var(--action);
   box-shadow: 0 0 0 4px var(--bg-hover);
 }
 .kin-check > input:not(:disabled):active + .kin-check-box {
@@ -108,7 +108,7 @@ input[type="password"]::-ms-clear {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: var(--pill-fg);
+  background: var(--on-action);
   scale: 0;
   transition: scale var(--motion-in) var(--ease-kin);
 }
@@ -131,7 +131,7 @@ input[type="password"]::-ms-clear {
 .kin-select:disabled {
   cursor: not-allowed;
 }
-.kin-select:not(:disabled):hover {
+:where(.kin-select):not(:disabled):hover {
   background-color: var(--bg-hover);
 }
 .kin-select:not(:disabled):active {
@@ -154,14 +154,10 @@ input[type="password"]::-ms-clear {
   /* On a short screen the calendar or the time lists scroll inside the room the placement left. */
   overflow-y: auto;
   overscroll-behavior: contain;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--bg-elevated);
-  box-shadow: var(--shadow-pop);
   color: var(--fg);
 }
 .kin-select-pop {
-  padding: 4px;
+  padding: 5px;
 }
 .kin-select-list {
   /* The popup's room less its padding and border, so the list scrolls and the popup never does. */
@@ -227,7 +223,7 @@ input[type="password"]::-ms-clear {
 .kin-range::-webkit-slider-runnable-track {
   height: var(--kin-track);
   border-radius: 999px;
-  background: linear-gradient(to right, var(--pill) var(--kin-fill), var(--bg-active) var(--kin-fill));
+  background: linear-gradient(to right, var(--action) var(--kin-fill), var(--bg-active) var(--kin-fill));
 }
 .kin-range::-moz-range-track {
   height: var(--kin-track);
@@ -237,14 +233,14 @@ input[type="password"]::-ms-clear {
 .kin-range::-moz-range-progress {
   height: var(--kin-track);
   border-radius: 999px;
-  background: var(--pill);
+  background: var(--action);
 }
 .kin-range::-webkit-slider-thumb {
   appearance: none;
   width: var(--kin-thumb);
   height: var(--kin-thumb);
   margin-top: calc((var(--kin-track) - var(--kin-thumb)) / 2);
-  border: 2px solid var(--pill);
+  border: 2px solid var(--action);
   border-radius: 999px;
   background: var(--bg-elevated);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
@@ -256,7 +252,7 @@ input[type="password"]::-ms-clear {
   box-sizing: border-box;
   width: var(--kin-thumb);
   height: var(--kin-thumb);
-  border: 2px solid var(--pill);
+  border: 2px solid var(--action);
   border-radius: 999px;
   background: var(--bg-elevated);
   box-shadow: 0 1px 3px rgb(0 0 0 / 0.25);
@@ -400,8 +396,8 @@ input[type="password"]::-ms-clear {
   background: var(--bg-hover);
 }
 .kin-time-option[aria-selected="true"] {
-  background: var(--pill);
-  color: var(--pill-fg);
+  background: var(--action);
+  color: var(--on-action);
 }
 .kin-time-done {
   width: 100%;
@@ -481,8 +477,8 @@ input[type="password"]::-ms-clear {
   scale: 0.92;
 }
 .kin-calendar-day[data-selected] {
-  background: var(--pill);
-  color: var(--pill-fg);
+  background: var(--action);
+  color: var(--on-action);
   animation: kin-select-check var(--motion-in) var(--ease-kin);
 }
 .kin-calendar-foot {
@@ -576,13 +572,13 @@ details.kin-disclosure > summary:hover {
   vertical-align: -2px;
 }
 .md input[type="checkbox"]:checked {
-  border-color: var(--pill);
-  background: var(--pill);
+  border-color: var(--action);
+  background: var(--action);
 }
 .md input[type="checkbox"]:checked::after {
   width: 8px;
   height: 4px;
-  border: 2px solid var(--pill-fg);
+  border: 2px solid var(--on-action);
   border-top: 0;
   border-right: 0;
   content: "";

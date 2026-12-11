@@ -121,7 +121,7 @@ function Top({
           {item.title}
         </span>
         <span className="rich-sub flex min-w-0 items-baseline gap-1.5">
-          <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
           <span className={clsx("min-w-0 truncate", metaClass)}>· {item.meta}</span>
         </span>
       </span>
@@ -329,7 +329,7 @@ export function DoneCardView({ item }: { item: DoneCard }) {
       <span className="min-w-0 flex-1">
         <span className="font-display block truncate text-[13.5px] leading-[18px] font-semibold">{item.title}</span>
         <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
-          <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
           <span className={clsx("min-w-0 truncate", failed ? "text-danger-text" : "text-muted")}>· {item.meta}</span>
         </span>
       </span>
@@ -398,15 +398,15 @@ export function BoardSkeleton() {
   return (
     <div role="status" aria-label={t("work.loading")} className="shimmer-container flex flex-col gap-3">
       {[0, 1].map((index) => (
-        <div key={index} className="flex flex-col gap-3 rounded-[20px] bg-card p-4">
-          <div className="flex items-center gap-3">
-            <Skeleton width={40} height={40} radius={20} />
-            <div className="flex flex-col gap-1.5">
-              <Skeleton width={180} height={10} radius={5} />
-              <Skeleton width={120} height={8} radius={4} />
+        <div key={index} className="kf-card flex flex-col gap-5 p-4">
+          <div className="flex items-center gap-3.5">
+            <Skeleton width={46} height={46} radius={23} className="shrink-0" />
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Skeleton width="62%" height={12} radius={6} />
+              <Skeleton width="40%" height={9} radius={5} />
             </div>
           </div>
-          <Skeleton width="100%" height={5} radius={3} />
+          <Skeleton width="100%" height={6} radius={3} />
         </div>
       ))}
     </div>

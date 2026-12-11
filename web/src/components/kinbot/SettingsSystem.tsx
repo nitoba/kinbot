@@ -1,6 +1,6 @@
 // The "System" sections of the Settings page: Usage stats and Beta (Updates has its own file, SettingsUpdates). Usage
 // stats (board "07 · Settings · Usage stats") is the switch, the exact JSON of the next ping, and the install it belongs to.
-import { ExternalLinkIcon } from "../../icons";
+import { ExternalLinkIcon, HashIcon, SendIcon } from "../../icons";
 import { useEffect, useState } from "react";
 import { api, type TelemetryStatus } from "../../lib/api";
 import type { Settings } from "../../lib/types";
@@ -8,9 +8,10 @@ import { changeSettings, toast } from "../../store";
 import { BETA_FEATURES, onOtherProfile } from "../SettingsDialog";
 import { PRIVACY_URL, blockedText } from "../UsageStats";
 import { Pill, Switch } from "../ui";
-import { ListRow, Group, Notice, Panel } from "./SettingsKit";
-import { ShimmerText, Skeleton } from "./Shimmer";
-import { entryOf, Setting, SettingsCard, SwitchSetting, Target } from "./SettingRows";
+import { Bone, BoneFace, BoneRows, BoneText, ErrorNote, Inset, Loading, Row, Rows, Section, Tile } from "./finish";
+import { KinbotMark } from "./KinbotMark";
+import { Hero } from "./SettingsKit";
+import { entryOf, SettingsCard, SwitchSetting, Target } from "./SettingRows";
 import { getLocale, t } from "../../lib/i18n";
 
 export { UpdatesSection } from "./SettingsUpdates";
@@ -31,48 +32,52 @@ function PingPreview() {
     };
   }, []);
   return (
-    <div className="mb-6">
-      <Panel>
-        <div className="px-4 py-3.5">
-          <div className="mb-2 flex items-center gap-3">
-            <h3 className="flex-1 text-[13.5px] font-medium">{t("stats.preview.title")}</h3>
-            <a
-              href={PRIVACY_URL}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[12.5px] text-text-subtle hover:text-fg"
+    <Section
+      title={t("stats.preview.title")}
+      action={
+        <a href={PRIVACY_URL} target="_blank" rel="noopener noreferrer" className="kf-btn" data-pill="ghost">
+          {/* i18n-ok: a file name */}
+          PRIVACY.md <ExternalLinkIcon size={13} aria-hidden="true" />
+        </a>
+      }
+    >
+      {state.kind === "error" ? (
+        <ErrorNote>{t("stats.preview.failed")}</ErrorNote>
+      ) : (
+        <div className="settings-card p-2">
+          <Inset className="kin-code-well scroll-thin">
+            <Loading
+              loading={state.kind === "loading"}
+              label={t("stats.preview.building")}
+              skeleton={<BoneText lines={9} width="62%" />}
             >
-              {/* i18n-ok: a file name */}
-              PRIVACY.md <ExternalLinkIcon size={12} aria-hidden="true" />
-            </a>
-          </div>
-          {state.kind === "loading" && (
-            <div
-              role="status"
-              aria-label={t("stats.preview.building")}
-              className="shimmer-container flex flex-col gap-2 py-1"
-            >
-              <Skeleton width="62%" height={10} radius={4} />
-              <Skeleton width="48%" height={10} radius={4} />
-              <Skeleton width="70%" height={10} radius={4} />
-            </div>
-          )}
-          {state.kind === "error" && (
-            <p role="alert" className="text-[12.5px] text-danger-text">
-              {t("stats.preview.failed")}
-            </p>
-          )}
-          {state.kind === "ready" && (
-            <pre
-              aria-label={t("stats.preview.label")}
-              className="scroll-thin max-h-72 overflow-auto font-mono text-[12px] leading-[1.6] text-fg/90"
-            >
-              {state.json}
-            </pre>
-          )}
+              {state.kind === "ready" && (
+                <pre aria-label={t("stats.preview.label")} className="font-mono text-[12px] leading-[1.7]">
+                  <Json text={state.json} />
+                </pre>
+              )}
+            </Loading>
+          </Inset>
         </div>
-      </Panel>
-    </div>
+      )}
+    </Section>
+  );
+}
+
+/** JSON with its names quiet and its values in colour, so what is sent can be read at a glance. */
+function Json({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/("(?:[^"\\]|\\.)*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?)/).map((part, index) =>
+        index % 2 ? (
+          <span key={index} data-json={part.endsWith(":") ? "name" : part.startsWith('"') ? "text" : "value"}>
+            {part}
+          </span>
+        ) : (
+          part
+        ),
+      )}
+    </>
   );
 }
 
@@ -96,25 +101,41 @@ export function UsageStatsSection() {
   if (error)
     return (
       <Target id="usage-stats.share">
-        <Notice tone="danger">
-          <span role="alert">{t("stats.loadFailed")}</span>
-        </Notice>
+        <ErrorNote>{t("stats.loadFailed")}</ErrorNote>
       </Target>
     );
   if (!status)
     return (
       <Target id="usage-stats.share">
-        <div role="status" aria-label={t("stats.loading")} className="shimmer-container">
-          <Panel>
-            <div className="flex min-h-[66px] items-center gap-4 px-4 py-3">
-              <div className="flex flex-1 flex-col gap-2">
-                <Skeleton width={200} height={11} radius={5} />
-                <Skeleton width={320} height={9} radius={4} />
+        <Loading
+          loading
+          label={t("stats.loading")}
+          skeleton={
+            <>
+              <div className="kf-card kin-hero">
+                <div className="kin-hero-main">
+                  <BoneFace size={64} />
+                  <div className="kin-hero-copy flex flex-col gap-3">
+                    <Bone width={280} height={18} radius={8} className="max-w-full" />
+                    <Bone width={240} height={10} radius={5} className="max-w-full" />
+                  </div>
+                  <Bone width={38} height={22} radius={11} />
+                </div>
               </div>
-              <Skeleton width={38} height={22} radius={11} />
-            </div>
-          </Panel>
-        </div>
+              <div className="mb-3 flex h-9 items-end">
+                <Bone width={150} height={13} radius={6} className="mb-1.5" />
+              </div>
+              <div className="settings-card mb-8 p-2">
+                <Inset className="kin-code-well">
+                  <BoneText lines={9} width="62%" />
+                </Inset>
+              </div>
+              <BoneRows rows={2} end={60} />
+            </>
+          }
+        >
+          {null}
+        </Loading>
       </Target>
     );
   const lastSent = status.lastSentAt ? new Date(status.lastSentAt).toLocaleString(getLocale()) : t("stats.never");
@@ -124,11 +145,15 @@ export function UsageStatsSection() {
       : status.lastError && status.enabled
         ? t("stats.lastFailed")
         : undefined;
+  const entry = entryOf("usage-stats.share");
   return (
     <>
-      <div className="mb-6">
-        <Panel>
-          <Setting id="usage-stats.share">
+      <Target id="usage-stats.share">
+        <Hero
+          tint={status.enabled ? "var(--bot)" : undefined}
+          art={<KinbotMark size={64} mood={status.enabled ? "happy" : "idle"} follow />}
+          title={entry.label}
+          action={
             <Switch
               checked={status.enabled}
               disabled={busy || !!status.blockedBy}
@@ -137,31 +162,41 @@ export function UsageStatsSection() {
               }}
               label={t("stats.share")}
             />
-          </Setting>
-        </Panel>
-        {status.blockedBy && <p className="mt-2 pl-1 text-[12.5px] text-warn-text">{blockedText(status.blockedBy)}</p>}
-      </div>
+          }
+        >
+          {entry.helper}
+          {status.blockedBy && <span className="block text-warn-text">{blockedText(status.blockedBy)}</span>}
+        </Hero>
+      </Target>
       <PingPreview key={status.installId} />
-      <Group title={t("stats.thisInstall")}>
-        <Panel>
-          <ListRow
-            className="min-h-[58px]"
+      <Section title={t("stats.thisInstall")}>
+        <Rows>
+          <Row
+            lead={
+              <Tile>
+                <SendIcon size={19} />
+              </Tile>
+            }
             title={t("stats.lastSent")}
-            sub={lastNote}
-            end={<span className="text-[12.5px] text-text-subtle">{lastSent}</span>}
+            detail={lastNote}
+            end={<span className="tabular-nums">{lastSent}</span>}
           />
-          <ListRow
-            className="min-h-[58px]"
+          <Row
+            lead={
+              <Tile>
+                <HashIcon size={19} />
+              </Tile>
+            }
             title={t("stats.installId")}
-            sub={<span className="font-mono">{status.installId}</span>}
+            detail={<span className="font-mono text-[12px]">{status.installId}</span>}
             end={
-              <Pill variant="soft" disabled={busy} onClick={() => void act(api.resetTelemetryId)}>
-                {busy ? <ShimmerText>{t("stats.resetting")}</ShimmerText> : t("stats.reset")}
+              <Pill variant="soft" loading={busy} onClick={() => void act(api.resetTelemetryId)}>
+                {busy ? t("stats.resetting") : t("stats.reset")}
               </Pill>
             }
           />
-        </Panel>
-      </Group>
+        </Rows>
+      </Section>
     </>
   );
 }

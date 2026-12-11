@@ -9,17 +9,36 @@
  * transform, background and the fold's grid rows move. */
 
 .kin-did {
-  margin-top: 8px;
+  margin-block: 12px;
   animation: kin-did-in 200ms ease-out both;
 }
 .kin-did-indent {
   margin-left: 46px;
 }
+/* The card, with the bot's light in its corner; a step that failed takes the whole edge. */
 .kin-did-card {
+  position: relative;
   overflow: hidden;
-  border: 1px solid var(--border, var(--line));
-  border-radius: 14px;
-  background: var(--fill-1);
+  isolation: isolate;
+  border: 1px solid color-mix(in srgb, var(--bot) 14%, var(--edge));
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  transition: border-color var(--motion-fast) ease-out;
+}
+.kin-did-card::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 auto;
+  height: 180px;
+  background: radial-gradient(62% 100% at 0% 0%, color-mix(in srgb, var(--bot) 11%, transparent), transparent);
+  pointer-events: none;
+}
+@media (hover: hover) {
+  .kin-did-card:has(> .kin-did-head:hover) {
+    border-color: color-mix(in srgb, var(--bot) 34%, var(--edge-hover));
+  }
 }
 .kin-did[data-tone="stopped"] .kin-did-card {
   border-color: color-mix(in srgb, var(--danger-text) 60%, transparent);
@@ -29,10 +48,10 @@
 .kin-did-head {
   display: flex;
   width: 100%;
-  min-height: 40px;
+  min-height: 56px;
   align-items: center;
-  gap: 10px;
-  padding: 0 12px;
+  gap: 12px;
+  padding: 9px 14px 9px 12px;
   text-align: left;
   font-size: 13px;
   color: var(--fg);
@@ -40,32 +59,44 @@
 button.kin-did-head {
   cursor: pointer;
 }
-button.kin-did-head:hover {
-  background: var(--bg-hover);
-}
 button.kin-did-head:focus-visible {
   outline: 2px solid var(--focus);
-  outline-offset: -2px;
+  outline-offset: -3px;
+  border-radius: 18px;
 }
 .kin-did-head-icon {
   flex: none;
+  width: 36px;
+  height: 36px;
+  padding: 9px;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
   color: var(--bot-text, var(--success-text));
 }
+/* The title over the count in words. */
+.kin-did-words {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
 .kin-did-title {
-  flex: none;
+  font-size: 14px;
   font-weight: 600;
+  line-height: 20px;
 }
 .kin-did-summary {
   min-width: 0;
-  flex: 1;
   overflow: hidden;
+  font-size: 12.5px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-subtle);
 }
 .kin-did-caret {
   flex: none;
-  color: var(--fg-faint);
+  color: var(--fg-muted);
   transition: rotate 180ms ease-in;
 }
 .kin-did[data-open] .kin-did-caret {
@@ -123,22 +154,20 @@ button.kin-did-head:focus-visible {
 
 /* ---- The body ---- */
 .kin-did-body {
-  border-top: 1px solid var(--border, var(--line));
+  border-top: 1px solid var(--hairline);
 }
 .kin-did-group {
-  padding: 8px 8px 4px;
+  padding: 10px 8px 6px;
 }
 .kin-did-group + .kin-did-group {
-  border-top: 1px solid var(--border, var(--line));
+  border-top: 1px solid var(--hairline);
 }
 .kin-did-group-title {
   margin: 0;
-  padding: 4px 8px 6px;
-  font-size: 11.5px;
+  padding: 2px 8px 5px;
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .kin-did-rows {
   margin: 0;
@@ -150,22 +179,35 @@ button.kin-did-head:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 10px;
-  min-height: 32px;
-  margin-bottom: 2px;
-  padding: 4px 8px;
-  border-radius: 8px;
+  min-height: 36px;
+  margin-bottom: 1px;
+  padding: 5px 8px;
+  border-radius: 10px;
   font-size: 13.5px;
+  transition: background-color var(--motion-fast) ease-out;
 }
 .kin-did-row-big {
   min-height: 44px;
   padding: 6px 12px;
 }
+@media (hover: hover) {
+  .kin-did-row:not([data-status="fail"], [data-status="warn"]):hover {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+  }
+}
 .kin-did-icon {
   display: grid;
   flex: none;
-  width: 18px;
+  width: 24px;
+  height: 24px;
   place-items: center;
-  color: var(--text-subtle);
+  border-radius: 8px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+}
+.kin-did-row:is([data-status="fail"], [data-status="warn"]) .kin-did-icon {
+  background: none;
+  color: inherit;
 }
 .kin-did-main {
   display: flex;
@@ -220,7 +262,6 @@ button.kin-did-head:focus-visible {
 }
 .kin-did-meta {
   flex: none;
-  font-family: var(--font-mono);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -250,7 +291,9 @@ button.kin-did-head:focus-visible {
   color: var(--text-subtle);
 }
 .kin-did-row[data-status="fail"] {
-  background: var(--danger-bg);
+  margin-bottom: 4px;
+  background: color-mix(in srgb, var(--danger) 10%, transparent);
+  color: var(--danger-text);
 }
 .kin-did-row[data-status="fail"] .kin-did-label,
 .kin-did-row[data-status="fail"] .kin-did-detail {
@@ -259,7 +302,9 @@ button.kin-did-head:focus-visible {
 
 /* A file that is missing: the row is amber, says why, and offers Ask and Redo. */
 .kin-did-row[data-status="warn"] {
-  background: var(--warn-bg);
+  margin-bottom: 4px;
+  background: color-mix(in srgb, var(--warn) 11%, transparent);
+  color: var(--warn-text);
   animation: kin-did-tint 220ms ease-out both;
 }
 .kin-did-row[data-status="warn"] .kin-did-icon,
@@ -281,13 +326,17 @@ button.kin-did-head:focus-visible {
 }
 .kin-did-action {
   display: inline-flex;
-  height: 30px;
+  height: 32px;
   align-items: center;
   gap: 6px;
   padding: 0 12px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 13px;
-  background: var(--fill-2);
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+  background: var(--surface-tile);
   color: var(--fg);
 }
 .kin-did-action:hover {
@@ -303,9 +352,10 @@ button.kin-did-head:focus-visible {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  margin: 0 0 8px 12px;
+  margin: 2px 0 12px 16px;
   font-size: 13px;
-  color: var(--success-text);
+  font-weight: 500;
+  color: var(--bot-text);
 }
 .kin-did-more:hover {
   text-decoration: underline;
@@ -317,8 +367,9 @@ button.kin-did-head:focus-visible {
   flex-wrap: wrap;
   align-items: center;
   gap: 8px 12px;
-  padding: 10px 12px;
-  border-top: 1px solid var(--border, var(--line));
+  padding: 10px 10px 10px 16px;
+  border-top: 1px solid var(--hairline);
+  background: color-mix(in srgb, var(--fg) 1.5%, transparent);
 }
 .kin-did-checked {
   min-width: 0;
@@ -329,23 +380,32 @@ button.kin-did-head:focus-visible {
 .kin-did-secondary,
 .kin-did-primary {
   display: inline-flex;
-  height: 32px;
+  height: 34px;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 0 12px;
-  border-radius: 8px;
-  font-size: 13px;
-  border: 1px solid var(--border, var(--line));
+  gap: 7px;
+  padding: 0 13px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
   color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+:is(.kin-did-secondary, .kin-did-primary, .kin-did-action):not(:disabled):active {
+  scale: 0.965;
 }
 .kin-did-secondary:hover {
-  background: var(--bg-hover);
+  border-color: var(--edge-hover);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 .kin-did-primary {
   border-color: transparent;
-  background: var(--bot, var(--success-text));
-  color: var(--bot-on, #04170d);
+  background: var(--action);
+  color: var(--on-action);
   font-weight: 600;
 }
 .kin-did-primary:disabled,
@@ -373,9 +433,9 @@ button.kin-did-head:focus-visible {
 .kin-did-form {
   margin: 0 8px 8px;
   padding: 12px;
-  border: 1.5px solid var(--bot, var(--success-text));
-  border-radius: 12px;
-  background: var(--bg-chat);
+  border: 1px solid color-mix(in srgb, var(--bot) 50%, var(--edge));
+  border-radius: 14px;
+  background: var(--surface-inset);
   animation: kin-did-unfold 260ms ease-out both;
 }
 .kin-did-form-label {
@@ -390,9 +450,10 @@ button.kin-did-head:focus-visible {
   resize: vertical;
   min-height: 64px;
   padding: 8px 10px;
-  border-radius: 8px;
-  border: 0;
-  background: var(--fill-1);
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface-control);
+  outline: none;
   font-size: 13.5px;
   line-height: 1.45;
   color: var(--fg);
@@ -425,9 +486,9 @@ button.kin-did-head:focus-visible {
   gap: 10px;
   margin-top: 8px;
   padding: 8px 12px;
-  border: 1px solid var(--border, var(--line));
-  border-radius: 12px;
-  background: var(--fill-1);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface-raised);
   font-size: 13px;
   color: var(--text-subtle);
   animation: kin-did-in 200ms ease-out both;
@@ -482,6 +543,9 @@ button.kin-did-head:focus-visible {
   gap: 12px;
   padding: 12px 16px 16px;
 }
+.kin-did-sheet-body .kin-did-foot > .kin-did-wide:only-of-type {
+  grid-column: 1 / -1;
+}
 .kin-did-sheet-body .kin-did-checked {
   grid-column: 1 / -1;
 }
@@ -495,7 +559,7 @@ button.kin-did-head:focus-visible {
     margin-top: 10px;
   }
   .kin-did-head {
-    min-height: 44px;
+    min-height: 56px;
   }
 }
 

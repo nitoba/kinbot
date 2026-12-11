@@ -24,7 +24,7 @@ export const PT_SETTINGS_PAGES: Record<keyof typeof EN_SETTINGS_PAGES, string> =
   "settings.general.group.dictationHint": "Falar em vez de digitar.",
   "settings.general.group.device": "Este aparelho",
   "settings.general.timezone.label": "Fuso horário",
-  "settings.general.timezone.auto": "Definir o fuso horário automaticamente",
+  "settings.general.timezone.automatic": "Automático ({zone})",
   "settings.general.setupStart": "Começar",
   "settings.general.signOut": "Sair",
   "settings.general.signingOut": "Saindo…",

@@ -26,6 +26,7 @@ import { startFakeExecutor } from "./fixture-executor.mts";
 import { seedToolHomes } from "./fixture-tool-homes.mts";
 import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did" checks against the disk
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
+import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
 import { bwrapInvocation, bwrapStatus } from "./sandbox.mts";
@@ -1115,30 +1116,34 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
   let explicitPort: number | undefined;
   let check = false;
   let scenario = "basic";
+  let slow: number | undefined;
   const named = namedFlag(args);
   for (let index = 0; index < named.rest.length; index++) {
     if (named.rest[index] === "--check") check = true;
     else if (named.rest[index] === "--port") explicitPort = Number(named.rest[++index]);
     else if (named.rest[index] === "--scenario") scenario = named.rest[++index];
+    else if (named.rest[index] === "--slow") slow = Number(named.rest[++index]);
     else throw new Error(`Unknown argument: ${named.rest[index]}`);
   }
   // Already behind portless (PORTLESS_URL is set): serve there. Otherwise start portless around this script.
   if (named.on && !process.env.PORTLESS_URL) return runNamed(named.label, named.rest);
   const { port } = listenFrom(explicitPort);
   const fixture = await createFixture({ port, scenario });
+  const door = slow === undefined ? undefined : await startSlowDoor(fixture.url, slow);
   let queue = Promise.resolve();
   let quitting = false;
   const quit = async () => {
     if (quitting) return;
     quitting = true;
     await queue.catch(() => {});
+    await door?.close();
     await fixture.close();
     console.log("Fixture stopped; its temporary directory was removed.");
     input?.close();
@@ -1155,6 +1160,7 @@ async function main() {
     `Isolation: ${fixture.isolation}${fixture.isolation === "macos-sandbox" || fixture.isolation === "linux-sandbox" ? " (real durable Vault writes supported)" : fixture.isolation === "none" ? " (no filesystem or process limit: Bun has no permission model and no sandbox here)" : " (Vault writes unavailable: Node forbids fsync)"}`,
   );
   console.log("Generic disposable data only. No real T3, inference, or device integration.");
+  if (door) console.log(`Slow URL: ${door.url} (every /api answer waits ${slow} ms: the loading states)`);
   if (scenario === "skills")
     console.log(
       `Scenario: skills. Atlas, Finanças, Dev (on Codex), Saúde (on another machine) and Pesquisa. A mirror of GitHub on disk and a fake skills.sh at ${fixture.skills!.origin}; GET /fixture/mode?mode=ok|down|offline changes how it answers, and /fixture/advance?repo=anthropics/skills&skill=xlsx moves a repository on by one commit. Settings → Bots → Skills.`,

@@ -13,11 +13,11 @@ import type { AvatarState } from "../character";
 import type { ThreadShell } from "../types";
 import { useApp } from "../../store";
 import type { FaceStatus } from "./faceBadge";
+import { reducedMotion } from "./reducedMotion.ts";
 
 export const SHAKE_MS = 480;
 
-export const reducedMotion = () =>
-  typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches === true;
+export { reducedMotion };
 
 /** False until T3's first shell snapshot lands; a change read before then is not a change. */
 export const useFaceReady = () => useApp((s) => !s.shellPending);

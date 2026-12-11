@@ -2,60 +2,12 @@
  * Colour comes from tokens, never a literal. Every move is short, eases out on the way in, and sits behind `no-preference`; `reduce` gets a
  * plain fade. What a bot wrote (its brief, its role) is drawn in a quote block of its own, never as the page's own words. */
 
-/* The three-way choice: a track with a thumb that slides to the chosen option. */
-.kin-hb-seg {
-  position: relative;
-  display: inline-grid;
-  grid-template-columns: repeat(3, 1fr);
-  padding: 3px;
-  border-radius: 10px;
-  background: var(--fill-2);
-}
-.kin-hb-seg-thumb {
-  position: absolute;
-  top: 3px;
-  bottom: 3px;
-  left: 3px;
-  width: calc((100% - 6px) / 3);
-  border-radius: 8px;
-  background: var(--bg);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--fg) 14%, transparent);
-  transform: translateX(calc(var(--hb-index, 1) * 100%));
-}
-.kin-hb-seg-option {
-  position: relative;
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  color: var(--text-subtle, var(--fg));
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-}
-.kin-hb-seg-option[aria-checked="true"] {
-  color: var(--fg);
-}
-.kin-hb-seg-option:focus-visible {
-  outline: 2px solid var(--focus, currentColor);
-  outline-offset: 1px;
-}
 .kin-hb-help {
   min-height: 18px;
   max-width: 100%;
   font-size: 12.5px;
   color: var(--text-subtle, var(--fg));
 }
-@media (max-width: 767px) {
-  .kin-hb-seg {
-    display: grid;
-    width: 100%;
-  }
-  .kin-hb-seg-option {
-    min-height: 44px;
-    padding: 0 8px;
-  }
-}
-
 /* The Needs you card. */
 .kin-hb-card {
   border: 1.5px solid var(--warn-text);
@@ -132,12 +84,6 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  .kin-hb-seg-thumb {
-    transition: transform var(--motion-in, 180ms) var(--ease-kin, ease-out);
-  }
-  .kin-hb-seg-option {
-    transition: color var(--motion-in, 180ms) var(--ease-kin, ease-out);
-  }
   .kin-hb-card {
     animation: kin-hb-rise var(--motion-panel-in, 240ms) var(--ease-kin, ease-out) both;
   }

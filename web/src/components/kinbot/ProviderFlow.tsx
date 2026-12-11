@@ -15,9 +15,9 @@ import {
   useProviders,
   useWatchProviders,
 } from "../../lib/kinbot/providers";
-import { isActive, viewOf, whoOf, type FlowKind } from "../../lib/kinbot/providersModel";
-import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
+import { isActive, viewOf, whoOf, type FlowKind, type FlowView } from "../../lib/kinbot/providersModel";
 import { Modal, Pill } from "../ui";
+import { AccountTile } from "./AccountParts";
 import {
   CredentialsStep,
   DeviceStep,
@@ -42,6 +42,7 @@ function ask(providerId: string, kind: FlowKind, fail: (message: string) => void
 export function ProviderFlow({
   providerId,
   kind: first,
+  again = false,
   onDone,
   onClose,
   onKind,
@@ -49,6 +50,8 @@ export function ProviderFlow({
 }: {
   providerId: string;
   kind: FlowKind;
+  /** Sign in again to an account that is signed in: only the sign-in this opens ends it. */
+  again?: boolean;
   /** The flow moved on to another kind (an install ends by offering the sign-in). */
   onKind?: (kind: FlowKind) => void;
   /** The task succeeded (a sign-in ended, or an install that has nothing to sign in to). Called once. */
@@ -69,21 +72,30 @@ export function ProviderFlow({
 
   // Opens by asking for the task, unless this provider's own task of that kind is running or the person is signed in.
   const started = useRef(false);
+  const [begun, setBegun] = useState(!again);
+  const [ended, setEnded] = useState(false);
   const waiting = provider?.task && isActive(provider.task) ? provider.task.kind : null;
   const signedIn = provider?.signedIn ?? false;
   const listed = provider !== undefined;
   useEffect(() => {
     if (started.current || !loaded || !listed) return;
     started.current = true;
-    if (waiting === kind || (kind === "sign-in" && signedIn)) return;
+    setBegun(true);
+    if (waiting === kind || (kind === "sign-in" && signedIn && !again)) return;
     ask(providerId, kind, setError);
-  }, [loaded, listed, waiting, signedIn, kind, providerId]);
+  }, [loaded, listed, waiting, signedIn, kind, providerId, again]);
 
-  const view = viewOf(provider, kind, asked);
+  // Signing in again, "signed in" is how it started, not how it ended; and the task that ended it is gone after a minute.
+  const view: FlowView = !begun
+    ? { step: "idle" }
+    : again && ended
+      ? { step: "connected", who: whoOf(provider?.account) }
+      : viewOf(again && provider ? { ...provider, signedIn: false } : provider, kind, asked);
   const connected = view.step === "connected" || view.step === "installed";
   useEffect(() => {
     if (connected && !done.current) {
       done.current = true;
+      setEnded(true);
       onDone?.();
     }
   }, [connected, onDone]);
@@ -192,7 +204,7 @@ export function ProviderFlow({
           />
         )}
         {view.step === "failed" && <Problem>{view.message}</Problem>}
-        {view.step === "cancelled" && <p className="text-[13.5px] text-text-subtle">{t("provider.flow.cancelled")}</p>}
+        {view.step === "cancelled" && <p className="text-[13.5px] text-muted">{t("provider.flow.cancelled")}</p>}
         {error && view.step !== "failed" && <Problem>{error}</Problem>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -204,7 +216,7 @@ export function ProviderFlow({
         {mode === "next" && (
           <>
             <Pill className={BUTTON} onClick={signInNext}>
-              {t("provider.flow.signInTo", { name })}
+              <span className="block min-w-0 truncate">{t("provider.flow.signInTo", { name })}</span>
             </Pill>
             <Pill variant="soft" className={BUTTON} onClick={onClose}>
               {t("provider.flow.later")}
@@ -240,11 +252,13 @@ export function ProviderFlow({
 export function ProviderFlowDialog({
   providerId,
   kind: first,
+  again,
   onClose,
   onDone,
 }: {
   providerId: string;
   kind: FlowKind;
+  again?: boolean;
   onClose: () => void;
   onDone?: () => void;
 }) {
@@ -263,24 +277,16 @@ export function ProviderFlowDialog({
       title={kind === "install" ? t("provider.flow.installTitle", { name }) : t("provider.flow.signInTo", { name })}
       className="kin-provider-flow w-full sm:w-[480px]"
     >
-      <div className="flex items-center gap-3 px-5 pb-1">
-        {provider && (
-          <span className="kin-model-chip">
-            <ProviderInstanceIcon
-              driver={provider.driver}
-              displayName={provider.name}
-              className="size-4"
-              iconClassName="size-4"
-            />
-          </span>
-        )}
-        <p className="text-[13px] text-text-subtle">
+      <div className="flex items-center gap-3.5 px-5 pb-1">
+        {provider && <AccountTile provider={provider} />}
+        <p className="text-[13.5px] leading-5 text-muted">
           {kind === "install" ? t("provider.flow.installLede", { name }) : t("provider.flow.signInLede", { name })}
         </p>
       </div>
       <ProviderFlow
         providerId={providerId}
         kind={first}
+        again={again}
         onKind={setKind}
         onDone={onDone}
         onClose={onClose}

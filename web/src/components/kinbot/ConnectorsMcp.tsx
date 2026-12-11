@@ -9,9 +9,6 @@
 import { clsx } from "clsx";
 import {
   ChevronRightIcon,
-  DatabaseIcon,
-  FolderIcon,
-  GlobeIcon,
   InfoIcon,
   PlusIcon,
   RefreshCwIcon,
@@ -59,7 +56,7 @@ import { compatNote, connectorBotsApi, applyBots, choiceOf, hasOwnServer } from 
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
-import { BotsOn, GroupHead, Tile } from "./ConnectorParts";
+import { BotsOn, GroupHead, Tile, toolGlyph } from "./ConnectorParts";
 import { BoneRow, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { SettingBlock } from "./SettingRows";
@@ -68,12 +65,7 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /** The glyph's tile: files, a database, search, a web address or a command. */
-function glyphOf(name: string, server: McpServer): ReactNode {
-  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={18} />;
-  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={18} />;
-  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={18} />;
-  return server.command !== undefined ? <TerminalIcon size={18} /> : <GlobeIcon size={18} />;
-}
+const glyphOf = (name: string, server: McpServer) => toolGlyph(name, server);
 
 /** Where a tool runs, in a few words: on this computer, or at a web address (its host only; the whole address is behind the row). */
 function whereLine(server: McpServer): string {

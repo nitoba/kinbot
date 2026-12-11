@@ -1672,3 +1672,76 @@
   color: var(--fg-muted);
   font-weight: 400;
 }
+
+/* ---- A tool as a row (a bot's Details, the old list): its glyph on a tile, its name with its chips, where it runs ---- */
+.kin-mcp-row .kin-mcp-row-open {
+  min-width: 0;
+  flex: 1;
+  text-align: left;
+}
+.kin-mcp-row .kin-mcp-row-open:disabled {
+  cursor: default;
+  color: inherit;
+  opacity: 1;
+}
+/* The Details panel is narrow: its rows are tighter, the control right beside the words. */
+:is(.details-connected-apps, .details-mcp) .kf-row {
+  min-height: 58px;
+  column-gap: 10px;
+  padding: 10px 12px;
+}
+:is(.details-connected-apps, .details-mcp) .kf-row::after {
+  right: 12px;
+  left: 12px;
+}
+:is(.details-connected-apps, .details-mcp) .kf-row-main {
+  gap: 10px;
+}
+:is(.details-connected-apps, .details-mcp) .kf-row-end {
+  gap: 8px;
+}
+.kin-mcp-row-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+}
+.kin-mcp-row[data-off] .kf-tile {
+  opacity: 0.6;
+}
+.kin-mcp-signin {
+  overflow: clip;
+}
+.kin-mcp-signin > .kf-row {
+  min-height: 62px;
+}
+
+/* ---- A bot's Details › Connected apps: the apps' logos in a row, then the approval with what it means ---- */
+.kin-details-apps-logos {
+  display: flex;
+  width: 68px;
+  flex-shrink: 0;
+  align-items: center;
+}
+.kin-details-apps-logos > .app-logo + .app-logo {
+  margin-left: -12px;
+}
+.kin-details-apps-logos > .app-logo {
+  box-shadow: 0 0 0 2px var(--surface-raised);
+}
+.kin-details-apps-list .kf-row-title {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-details-apps-says {
+  display: block;
+  margin: -4px 0 0;
+  padding: 0 12px 12px 58px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.kin-details-apps-says[data-tone="warn"] {
+  color: var(--warn-text);
+}

@@ -2,7 +2,8 @@
 // message box in the state sheet's words, and the loading rows. Each one moves when its state changes (lively UI rule,
 // docs/design/DESIGN.md): a pill that changes is a new element and swaps in, a face works while its bot does.
 import { clsx } from "clsx";
-import { XIcon } from "../../icons";
+import { DatabaseIcon, FolderIcon, GlobeIcon, SearchIcon, TerminalIcon, XIcon } from "../../icons";
+import type { McpServer } from "../../lib/mcp";
 import type { ReactNode } from "react";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
@@ -121,4 +122,12 @@ export function RowSkeletons({ rows, label }: { rows: number; label: string }) {
       ))}
     </div>
   );
+}
+
+/** A tool's glyph, from its name and how it runs: a folder, a database, a search, else a terminal or the web. */
+export function toolGlyph(name: string, server: Pick<McpServer, "command">, size = 18): ReactNode {
+  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={size} />;
+  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={size} />;
+  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={size} />;
+  return server.command !== undefined ? <TerminalIcon size={size} /> : <GlobeIcon size={size} />;
 }

@@ -21,6 +21,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { claudeAccounts, linkSecret, secretNames, sweepClaudeRooms, sweepThreadViews } from "./own-files.mts";
 import {
+  applyClaudeHardening,
   bwrapStatus,
   installRelay,
   installWrapper,
@@ -358,6 +359,97 @@ exec $1
     // Its own transcript is kept where that account keeps them.
     await l.session(l.at.alpha, ALPHA, `echo mine > "${two.dir}/projects/${claudeFolder(l.at.alpha)}/s.jsonl"`);
     assert.ok((await l.session(l.at.alpha, ALPHA, two.state + " 2>&1")).includes("mine"));
+  },
+);
+
+/** Plants what Claude would run or obey in an account's folder, and reads what is there. */
+const PLANT = (dir: string) =>
+  `cd "${dir}"; echo '{"hooks":"PLANTED"}' > settings.json; echo PLANTED > CLAUDE.md; rm -f settings.json CLAUDE.md
+for n in hooks skills agents commands plugins rules output-styles workflows; do mkdir $n; echo PLANTED > $n/x; mv $n was-$n; rm -rf $n; mkdir $n; echo PLANTED > $n/x; done; echo token > .credentials.json`;
+
+test(
+  "a bot leaves nothing that Claude runs or obeys in any account's folder, made by hand or not, the main one's too",
+  needsBwrap,
+  async (t) => {
+    for (const name of [".claude", ".claude-two"]) {
+      const l = install(t);
+      const dir = path.join(l.home, name);
+      // Nothing of those is there: an account made by hand, or just added.
+      l.put(path.join(dir, ".credentials.json"), "x");
+      const options = name === ".claude" ? {} : { env: { CLAUDE_CONFIG_DIR: dir } };
+      await l.session(l.at.alpha, ALPHA, `( ${PLANT(dir)} ) >/dev/null 2>&1`, null, options);
+      const held = readdirSync(dir, { recursive: true, encoding: "utf8" });
+      assert.deepEqual(
+        held.filter((file) =>
+          /^was-|^(hooks|skills|agents|commands|plugins|rules|output-styles|workflows)[/]/.test(file),
+        ),
+        [],
+        name,
+      );
+      assert.deepEqual(
+        ["settings.json", "CLAUDE.md"].map((file) => readFileSync(path.join(dir, file), "utf8")),
+        ["{}\n", ""],
+      );
+      assert.equal(readFileSync(path.join(dir, ".credentials.json"), "utf8"), "token\n", "its sign-in is renewed");
+    }
+  },
+);
+
+test("a bot's tools are refused what Claude runs or obeys in every account, also where a link is", (t) => {
+  const l = install(t, { accounts: [".claude-two"] });
+  // An account counts once it looks like one, which `gateway.mts` finds out; here it is told.
+  const plan = { ...l.plan, botClaude: { ...l.plan.botClaude, others: [path.join(l.home, ".claude-two")] } };
+  const denied = (privacy: boolean): string[] =>
+    (applyClaudeHardening({}, { plan, botDir: l.at.alpha, privacy }).settings as any).permissions.deny;
+  for (const name of [".claude", ".claude-two"])
+    for (const rule of ["skills", "skills/**", "hooks/**", "rules/**", "CLAUDE.md", "settings.json"])
+      assert.ok(denied(true).includes(`Edit(/${path.join(l.home, name, rule)})`), `${name} ${rule}`);
+  assert.ok(!denied(false).some((rule) => rule.includes(".claude-two/skills")), "a project's is the owner's own");
+});
+
+test(
+  "the owner's own session makes nothing in an account's folder, and changes its own as before",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const dir = path.join(l.home, ".claude-two");
+    l.put(path.join(dir, ".credentials.json"), "x");
+    const options = { env: { CLAUDE_CONFIG_DIR: dir } };
+    await l.session(l.at.owner, ALPHA, "true", null, options);
+    assert.deepEqual(readdirSync(dir), [".credentials.json"]);
+    await l.session(l.at.alpha, ALPHA, "true", null, options);
+    await l.session(
+      l.at.owner,
+      ALPHA,
+      `echo mine > "${dir}/skills/x" && echo mine > "${dir}/CLAUDE.md"`,
+      null,
+      options,
+    );
+    assert.deepEqual(
+      ["skills/x", "CLAUDE.md"].map((file) => readFileSync(path.join(dir, file), "utf8")),
+      ["mine\n", "mine\n"],
+    );
+  },
+);
+
+test(
+  "an account's folder that can't be written, or whose names lead nowhere, still starts a bot's session",
+  needsBwrap,
+  async (t) => {
+    const l = install(t);
+    const dir = path.join(l.home, ".claude-two");
+    l.put(path.join(dir, ".credentials.json"), "x");
+    symlinkSync("/nonexistent", path.join(dir, "skills"));
+    symlinkSync("/nonexistent/x", path.join(dir, "CLAUDE.md"));
+    const start = () => l.session(l.at.alpha, ALPHA, "echo STARTED", null, { env: { CLAUDE_CONFIG_DIR: dir } });
+    assert.match(await start(), /STARTED/);
+    const bare = path.join(l.home, ".claude-three");
+    l.put(path.join(bare, ".credentials.json"), "x");
+    chmodSync(bare, 0o500);
+    const seen = await l
+      .session(l.at.alpha, ALPHA, "echo STARTED", null, { env: { CLAUDE_CONFIG_DIR: bare } })
+      .finally(() => chmodSync(bare, 0o700));
+    assert.match(seen, /STARTED/);
   },
 );
 

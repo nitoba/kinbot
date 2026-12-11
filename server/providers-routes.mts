@@ -9,8 +9,13 @@
 //                                                   From beyond this machine, Codex signs in with a device code whatever `method` says.
 //   POST   /api/providers/:id/sign-in/code      { code?, values?, action? } -> 200 { task }  the person's answer
 //   DELETE /api/providers/:id/sign-in           -> 200 { task }  stops the sign-in and the process behind it
+//   POST   /api/providers/:id/sign-out          -> 200 { ok }
+//   POST   /api/providers/:id/turn-on           -> 200 { ok }  a provider that is off in T3
+//   POST   /api/providers                       { driver, name } -> 201 { id }  another account of a provider (provider-accounts.mts)
+//   DELETE /api/providers/:id                   -> 200 { ok }  takes out one that POST made, while it is signed out
 // One task per provider at a time: asking again for the one that runs returns it, asking for the other kind is 409 `busy`.
 import type { IncomingMessage, ServerResponse } from "node:http";
+import type { ProviderAccounts } from "./provider-accounts.mts";
 import type { Providers } from "./providers.mts";
 import { forwardedFromThisMachine, localHost, loopbackPeer, viaLocalProxy } from "./local-names.mts";
 
@@ -34,11 +39,22 @@ export function requestIsRemote(req: IncomingMessage): boolean {
   return !localHost(req.headers.host);
 }
 
-const ROUTE = /^\/api\/providers(?:\/(events)|\/([^/]+)\/(install|sign-in|sign-in\/code))?$/;
+const ROUTE = /^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/;
+/** What can be asked of one provider; a bare method is the provider itself. */
+const ROUTES = new Set([
+  "POST install",
+  "POST sign-in",
+  "POST sign-in/code",
+  "DELETE sign-in",
+  "POST sign-out",
+  "POST turn-on",
+  "DELETE",
+]);
 const HEARTBEAT_MS = 25_000;
 
 export function createProviderRoutes({
   providers,
+  accounts,
   send,
   readBody,
   requireJson,
@@ -47,6 +63,7 @@ export function createProviderRoutes({
   isRemote = requestIsRemote,
 }: {
   providers: Providers;
+  accounts: ProviderAccounts;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -100,6 +117,11 @@ export function createProviderRoutes({
       if (!match) return false;
       const [, events, rawId, action] = match;
       if (!events && !rawId) {
+        if (req.method === "POST") {
+          if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+          requireJson(req);
+          return (send(res, 201, await accounts.add(await readBody(req, 4 << 10)), noStore), true);
+        }
         if (req.method !== "GET") return false;
         send(res, 200, { providers: await providers.list() }, noStore);
         return true;
@@ -116,14 +138,23 @@ export function createProviderRoutes({
         // a bad escape names no provider
         return (send(res, 404, { error: "No such provider.", code: "unknown-provider" }), true);
       }
-      const route = `${req.method} ${action}`;
-      if (!["POST install", "POST sign-in", "POST sign-in/code", "DELETE sign-in"].includes(route)) return false;
+      const route = action ? `${req.method} ${action}` : req.method;
+      if (!route || !ROUTES.has(route)) return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       switch (route) {
         case "POST install":
           return (send(res, 202, { task: await providers.install(id) }, noStore), true);
         case "DELETE sign-in":
           return (send(res, 200, { task: await providers.cancelSignIn(id) }, noStore), true);
+        case "POST sign-out":
+          await providers.signOut(id);
+          return (send(res, 200, { ok: true }, noStore), true);
+        case "POST turn-on":
+          await accounts.turnOn(id);
+          return (send(res, 200, { ok: true }, noStore), true);
+        case "DELETE":
+          await accounts.remove(id);
+          return (send(res, 200, { ok: true }, noStore), true);
         case "POST sign-in": {
           // The body is optional (`method` picks Codex's device login); when there is one it is JSON.
           const hasBody = Number(req.headers["content-length"] ?? 0) > 0 || Boolean(req.headers["transfer-encoding"]);

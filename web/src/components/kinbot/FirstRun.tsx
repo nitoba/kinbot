@@ -4,6 +4,7 @@
 // gateway then says `active`; a boot with no copy already waited for the gateway, so it waits (at most
 // `ONBOARDING_TIMEOUT_MS`) for the one answer that says which of the two to draw. A gateway that doesn't answer, or has no
 // guide, means the shell.
+import { BootScreen } from "./BootScreen";
 import { t } from "../../lib/i18n";
 import { Component, useEffect, type ReactNode } from "react";
 import { Spinner, Pill } from "../ui";
@@ -36,14 +37,7 @@ class GuideBoundary extends Component<{ children: ReactNode; onOpenApp: () => vo
   }
 }
 
-const Waiting = () => (
-  <div className="grid h-full place-items-center bg-app">
-    <div role="status" className="flex items-center gap-2 text-[14px] text-muted">
-      <Spinner size={16} />
-      {t("error.loadingBot")}
-    </div>
-  </div>
-);
+const Waiting = () => <BootScreen words={t("error.loadingBot")} />;
 
 /** A small line for what the gateway couldn't save and the page kept for this session. It never blocks anything. */
 function Note({ text }: { text: string }) {

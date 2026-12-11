@@ -797,10 +797,6 @@
 .kin-nav-tile:active {
   transform: scale(0.97);
 }
-.kin-nav-tile > span:last-of-type:not(.kin-nav-icon, .kin-bubble) {
-  font-size: 13.5px;
-  font-weight: 500;
-}
 .kin-nav-tile > .kin-nav-icon {
   color: var(--fg);
 }
@@ -816,6 +812,11 @@
 .kin-nav-tile > .min-w-0 {
   width: 100%;
   flex: none;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 16px;
+  white-space: normal;
+  text-wrap: balance;
 }
 .mobile-home .pinned-bot {
   border-color: var(--edge);

@@ -233,7 +233,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         >
           <WeekSkeleton />
           {[0, 1, 2].map((n) => (
-            <Skeleton key={n} width="100%" height={68} radius={16} />
+            <Skeleton key={n} width="100%" height={76} radius={20} />
           ))}
         </div>
       ) : empty && !editing ? (

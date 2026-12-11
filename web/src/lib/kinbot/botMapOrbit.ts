@@ -6,15 +6,17 @@ export type OrbitPlace = { x: number; y: number };
 const EDGE = { x: 104, top: 84, bottom: 132 };
 
 export function botMapOrbit(count: number, { w, h }: { w: number; h: number }) {
-  const rx = Math.max(150, Math.min(w / 2 - EDGE.x, 330));
-  const ry = Math.max(120, Math.min((h - EDGE.top - EDGE.bottom) / 2, 210));
+  // A narrow stage (a small window) is taller than wide: the ring follows it, and the names have room one under the other.
+  const tall = w < 620;
+  const rx = Math.max(96, Math.min(w / 2 - (tall ? 78 : EDGE.x), 330));
+  const ry = Math.max(120, Math.min((h - EDGE.top - EDGE.bottom) / 2, tall ? 230 : 210));
   const center = { x: Math.round(w / 2), y: Math.round((h - EDGE.bottom + EDGE.top) / 2) };
   const around = Math.max(0, count - 1);
   const places: OrbitPlace[] = count > 0 ? [center] : [];
   for (let index = 0; index < around; index++) {
     // The gap between the first and the last is at the bottom, under the middle one's name.
     // Two would stand on the middle one's own line: they go a little below it.
-    const degrees = around === 2 ? [160, 20][index]! : 90 + (360 / around) * (index + 0.5);
+    const degrees = around === 2 ? (tall ? [128, 52] : [160, 20])[index]! : 90 + (360 / around) * (index + 0.5);
     const angle = (degrees * Math.PI) / 180;
     places.push({
       x: Math.round(center.x + rx * Math.cos(angle)),

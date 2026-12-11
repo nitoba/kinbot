@@ -923,7 +923,7 @@ function BotRow({
           <span
             className={clsx(
               "bot-row-preview flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[18px]",
-              p.tone === "attention" ? "text-attention" : "text-muted",
+              p.tone === "attention" ? "text-warn-text" : "text-muted",
             )}
           >
             {p.icon && <PreviewIcon>{p.icon}</PreviewIcon>}

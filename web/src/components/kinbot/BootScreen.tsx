@@ -1,5 +1,6 @@
 // What is on screen before the app is: Kinbot on its hill, awake and waiting for the gateway; and, when the gateway doesn't
 // answer, the same place with the way out. The words show only after a moment, so a fast start never flashes them.
+import { useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
 import { Pill } from "../ui";
 import { KinbotMark } from "./KinbotMark";
@@ -10,12 +11,19 @@ const kinbot = (mood: "curious" | "sad") => (
   <KinbotMark size={118} mood={mood} state={mood === "sad" ? "down" : "working"} follow />
 );
 
-export function BootScreen() {
+/** The app opens in two steps (the gateway, then the bot), and Kinbot comes up the hill only for the first. */
+let here = false;
+
+export function BootScreen({ words = t("app.loading") }: { words?: string }) {
+  const [again] = useState(here);
+  useEffect(() => {
+    here = true;
+  }, []);
   return (
-    <div className="kin-boot">
+    <div className="kin-boot" data-again={again ? "" : undefined}>
       <Scene bots={[]} mood="idle" guest={kinbot("curious")} />
       <p role="status" className="kin-boot-words">
-        <ShimmerText>{t("app.loading")}</ShimmerText>
+        <ShimmerText>{words}</ShimmerText>
       </p>
     </div>
   );

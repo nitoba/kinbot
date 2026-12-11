@@ -420,13 +420,13 @@
   text-align: center;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .kin-boot-words {
+  .kin-boot:not([data-again]) .kin-boot-words {
     animation: kf-fade 300ms ease-out 400ms backwards;
   }
   .kin-boot-card {
     animation: kf-rise 260ms var(--ease-kin);
   }
-  .kin-scene-guest {
+  .kin-boot:not([data-again]) .kin-scene-guest {
     animation: kin-scene-up 520ms cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
   }
 }

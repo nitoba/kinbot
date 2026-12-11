@@ -6,12 +6,12 @@ Um bot é uma thread do T3 Code cujo agente é o Claude Code (ou o Codex) na pas
 
 A opção é experimental: vem desligada, a interface a marca como "Experimental", e o endurecimento continua em PRs seguintes. Ela diminui o risco de um bot ler os segredos do Kinbot; não o elimina. Lacunas conhecidas (detalhes em "O que não está coberto" e nas seções citadas):
 
-- **O bot roda como o mesmo usuário do SO.** Tudo o que segue vem daí.
+- **O bot roda como o mesmo usuário do SO.** Tudo o que segue vem daí. Decisão do dono (#157, 2026-12-10): por ora os bots não ganham um usuário do SO próprio; a camada é o sandbox.
 - **Servidores MCP e hooks rodam fora do sandbox do Claude:** alcançam a rede e o loopback, inclusive serviços locais sem autenticação.
 - **As pastas do PATH do usuário** (`~/.bun/bin`, `~/.cargo/bin`, `~/.npm-global` e afins) continuam graváveis de dentro; o shell do usuário roda o que um bot plantar ali.
 - **Sessões que já rodavam guardam as montagens antigas** (ou nenhuma, se abertas com a opção desligada): depois de ligar a opção ou atualizar o Kinbot, o Kinbot lista as que ficaram e as reinicia por um botão ("Reiniciar as sessões que ficaram").
 - **Links são recusados** (`~/.config`, `KINBOT_HOME`/`~/.kinbot`, o `.env` e os outros escondidos): o link fica numa pasta que o bot grava, então segui-lo não é seguro (o bot o apontaria para outro lugar depois). A recusa diz qual link e por quê, e Configurações → Permissões mostra, com um botão Copiar, a mudança exata que resolve: para `KINBOT_HOME`, reinstalar o serviço com o caminho real (a pasta das chaves é a mesma); para o resto, pôr a pasta ou o arquivo de verdade onde o Kinbot procura e deixar um link no lugar antigo, para o repositório de dotfiles continuar achando (#161).
-- **Se a configuração vira link depois de ligar, a API inteira responde 503**: a resposta e a página dizem, em palavras simples, o que mudou, com a correção e `kinbot isolation off` para copiar (#162). O botão de Configurações não desliga nesse estado: a entrada (senha, conta, segredo de sessão) mora na pasta que deixou de ser confiável, então só o terminal desliga.
+- **Se a configuração vira link depois de ligar, a API inteira responde 503**: a resposta e a página dizem, em palavras simples, o que mudou, com a correção e `kinbot isolation off` para copiar (#162). O botão de Configurações não desliga nesse estado: a entrada (senha, conta, segredo de sessão) mora na pasta que deixou de ser confiável, então só o terminal desliga. Essa é a decisão que fecha o #162: abrir a API para desligar seria confiar justo na pasta que mudou.
 - **Bots no Codex não são isolados** e seguem o que bots no Claude deixam em `.botapp`; macOS e Windows não têm camada nenhuma.
 - **O navegador compartilhado e os apps conectados** continuam ao alcance do bot.
 - **Credenciais lidas com a opção desligada** não são trocadas ao ligar sozinhas. O passo "Replace the keys a bot could have copied" (Configurações → Permissões, #165) troca a chave do cofre e os tokens dos bots e do webhook; a senha do Kinbot e o token do T3 ficam com você.
@@ -596,13 +596,13 @@ Toda lacuna listada acima (em "Status: experimental", em "O que não está cober
 
 | Lacuna | O que é | Onde está |
 |---|---|---|
-| `os-user` | Bots run as the same OS user | em issue: #157 |
+| `os-user` | Bots run as the same OS user | fechada: Decision (#157, 2026-12-10): bots don't get an OS user of their own for now; the sandbox is the layer. |
 | `mcp-hooks` | MCP servers and hooks run outside Claude's sandbox | em issue: #158 |
 | `path-folders` | PATH folders stay writable | em issue: #159 |
 | `running-sessions` | Running sessions keep the old mounts | fechada: Done in #160: Kinbot lists them and a button restarts them. |
 | `replaced-files` | A file Kinbot saves shows up in a session already running | fechada: Done in #248: with bots isolated Kinbot writes over these files instead of replacing them. |
 | `config-links` | A config link blocks turning it on | fechada: Done in #161: following the link isn't safe (it sits where a bot writes); the refusal says which link and why, and the page gives the exact change to copy. |
-| `config-changes` | The config folder changes under a running gateway | em issue: #162 |
+| `config-changes` | The config folder changes under a running gateway | fechada: Done in #162: a repaired link keeps what it led to and Health says what was lost; a vault never gets a new key; a folder turned into a link closes the API with the fix to copy, and only the terminal turns isolation off then (the way in lives in that folder). |
 | `codex` | Codex bots aren't isolated | em issue: #163 |
 | `browser` | Shared browser and connected apps; browser profiles not hidden | em issue: #164 |
 | `cookie-ports` | A page a bot serves on another port receives the owner's sign-in cookie | fechada: #245, o cookie sozinho não abre nada |
@@ -630,4 +630,4 @@ Limites do mascaramento de segredos (veja "O que o bot alcança e os segredos ma
 |---|---|---|
 | `mask-streams` | Um segredo cortado entre dois deltas de uma resposta em andamento | fechada: #179, o fim de um item em andamento fica retido enquanto pode ser o começo de um segredo. |
 | `mask-doors` | Salas, histórico de rotinas, busca, push e as outras portas | fechada: #180, cada porta de texto passa pelo mascarador; o que fica de fora é da pessoa (rascunho, nome e mensagens de uma sala). |
-| `mask-binary` | Um segredo dentro de um PDF, de uma planilha, de uma imagem ou da tela do navegador | em issue: #253 |
+| `mask-binary` | Um segredo dentro de um PDF, de uma planilha, de uma imagem ou da tela do navegador | limite conhecido, por decisão do dono (#253): o mascarador só lê texto. |

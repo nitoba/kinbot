@@ -19,8 +19,9 @@ export const GAPS: readonly Gap[] = [
     id: "os-user",
     sources: ["O bot roda como o mesmo usuário"],
     title: "Bots run as the same OS user",
-    status: "tracked",
-    issues: [157],
+    status: "closed",
+    issues: [],
+    note: "Decision (#157, 2026-12-10): bots don't get an OS user of their own for now; the sandbox is the layer.",
   },
   {
     id: "mcp-hooks",
@@ -64,8 +65,9 @@ export const GAPS: readonly Gap[] = [
     id: "config-changes",
     sources: ["Se a configuração vira link", "Link reparado zera", "Mudar a pasta de dados"],
     title: "The config folder changes under a running gateway",
-    status: "tracked",
-    issues: [162],
+    status: "closed",
+    issues: [],
+    note: "Done in #162: a repaired link keeps what it led to and Health says what was lost; a vault never gets a new key; a folder turned into a link closes the API with the fix to copy, and only the terminal turns isolation off then (the way in lives in that folder).",
   },
   {
     id: "codex",
@@ -227,9 +229,14 @@ export const GAPS: readonly Gap[] = [
 ];
 
 /** Limits of the secret mask (#67), tracked beside the gaps. */
-export const MASKING_LIMITS: readonly { id: string; title: string; issue: number }[] = [
+export const MASKING_LIMITS: readonly { id: string; title: string; issue: number; note?: string }[] = [
   // A secret split across streamed deltas (#179) and the other text doors (#180) are closed (docs/design/ISOLATION.md).
-  { id: "mask-binary", title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen", issue: 253 },
+  {
+    id: "mask-binary",
+    title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen",
+    issue: 253,
+    note: "A known limit, by the owner's decision: the mask reads text only.",
+  },
 ];
 
 export type CriterionId = "gaps" | "git-sandbox" | "masking" | "two-weeks" | "macos";

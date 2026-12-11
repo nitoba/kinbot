@@ -46,7 +46,13 @@ async function setup(t: TestContext) {
     },
   });
   const signIns: { remote?: boolean }[] = [];
+  const asked: unknown[] = [];
   const routes = createProviderRoutes({
+    accounts: {
+      add: async (body) => (asked.push(["add", body]), { id: "new" }),
+      remove: async (id) => void asked.push(["remove", id]),
+      turnOn: async (id) => void asked.push(["turnOn", id]),
+    },
     providers: {
       ...providers,
       signIn: (id, body, options) => (signIns.push({ remote: options?.remote }), providers.signIn(id, body, options)),
@@ -98,7 +104,7 @@ async function setup(t: TestContext) {
     });
     return { status: response.status, headers: response.headers, body: await response.json().catch(() => null) };
   };
-  return { call, base, fake, signIns };
+  return { call, base, fake, signIns, asked };
 }
 
 test("GET /api/providers lists every provider and is never cached", async (t) => {
@@ -231,4 +237,37 @@ test("the event stream starts with the list and follows every change of a task",
   fake.providers!.finishSignIn("cursor");
   await read(/"phase":"succeeded"[\s\S]*event: providers\ndata: .*"signedIn":true/);
   await reader.cancel();
+});
+
+test("an account is added, turned on and taken out only from the app's own page", async (t) => {
+  const { call, asked } = await setup(t);
+  const json = { driver: "claudeAgent", name: "Work" };
+  for (const [method, url, body] of [
+    ["POST", "/api/providers", json],
+    ["DELETE", "/api/providers/new", undefined],
+    ["POST", "/api/providers/cursor/turn-on", undefined],
+    ["POST", "/api/providers/codex/sign-out", undefined],
+  ] as const)
+    for (const origin of [null, "https://evil.example"])
+      assert.equal((await call(method, url, { origin, json: body })).status, 403, `${method} ${url}`);
+  assert.deepEqual(asked, []);
+  assert.deepEqual(await call("POST", "/api/providers", { json }).then(({ status, body }) => [status, body]), [
+    201,
+    { id: "new" },
+  ]);
+  assert.equal((await call("POST", "/api/providers/cursor/turn-on")).status, 200);
+  assert.equal((await call("DELETE", "/api/providers/new")).status, 200);
+  // T3 doesn't hold Codex's sign-in in this scenario.
+  assert.equal((await call("POST", "/api/providers/codex/sign-out")).body.code, "cannot-sign-out");
+  assert.deepEqual(asked, [
+    ["add", json],
+    ["turnOn", "cursor"],
+    ["remove", "new"],
+  ]);
+  for (const [method, url] of [
+    ["GET", "/api/providers/codex"],
+    ["PUT", "/api/providers/codex"],
+    ["POST", "/api/providers/codex"],
+  ])
+    assert.equal((await call(method!, url!)).status, 404);
 });

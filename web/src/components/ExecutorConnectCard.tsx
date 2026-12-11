@@ -125,17 +125,21 @@ export function ExecutorConnectCard({ url }: { url: string }) {
   const waits = !!app && (phase === "ready" || phase === "pending");
   useEffect(() => (waits ? holdWaitingCard() : undefined), [waits]);
   const name = dataLine(app?.name, 60) || t("signin.appName");
+  // The chat's bot wears its own colour here, never the theme's accent (a bot's surface is the bot's).
+  const color = useApp((s) => (s.selected ? s.bots[s.selected]?.color : undefined));
   return (
     <RowCard
       data-kin-trusted={app ? "" : undefined} // #118: a theme's CSS never reaches a sign-in card Kinbot drew about a real app
       data-phase={phase}
       tone="bot"
+      color={color}
       tile={
         app ? (
           <AppIcon
             name={app.name}
             src={app.icon}
             domain={app.domain}
+            size={40}
             fallback={<PlugIcon size={18} />}
             badge={summary.confirmed ? <CheckIcon size={10} aria-hidden="true" /> : undefined}
           />

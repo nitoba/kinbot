@@ -14,7 +14,6 @@ import {
 import { toast } from "../../store";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
-import { ShimmerText } from "./Shimmer";
 
 type Restartable = RunningSession & { threadId: string };
 
@@ -77,7 +76,7 @@ export function RunningSessions({
     <section className="kin-rot kin-sess" data-view={warn ? "blocked" : "offer"} data-sessions="" data-kin-trusted="">
       <div className="kin-rot-head">
         <span className="kin-rot-badge" aria-hidden="true">
-          {warn ? <TriangleAlertIcon size={15} /> : <RefreshCwIcon size={15} />}
+          {warn ? <TriangleAlertIcon size={19} /> : <RefreshCwIcon size={19} />}
         </span>
         <div className="min-w-0 flex-1">
           <h3 className="kin-rot-title">
@@ -111,26 +110,25 @@ export function RunningSessions({
               </span>
             </span>
             {launching && canRestart(row) ? (
-              <button
-                type="button"
-                className="kin-acc-action kin-sess-go"
-                disabled={busy.has(row.threadId)}
-                data-busy={busy.has(row.threadId) || undefined}
+              <Pill
+                variant="soft"
+                className="kin-sess-go max-md:h-11"
+                loading={busy.has(row.threadId)}
                 aria-label={t("sessions.restart.one", { bot: row.name, title: row.title || row.name })}
                 onClick={() => ask([row])}
               >
-                <RotateCwIcon size={13} aria-hidden="true" />
-                {busy.has(row.threadId) ? <ShimmerText>{t("sessions.restarting")}</ShimmerText> : t("sessions.restart")}
-              </button>
+                <RotateCwIcon size={14} aria-hidden="true" />
+                {t(busy.has(row.threadId) ? "sessions.restarting" : "sessions.restart")}
+              </Pill>
             ) : null}
           </li>
         ))}
       </ul>
       {able.length > 1 ? (
         <div className="kin-rot-actions">
-          <button type="button" className="kin-rot-go" disabled={busy.size > 0} onClick={() => ask(able)}>
+          <Pill variant="tonal" className="max-md:h-11" disabled={busy.size > 0} onClick={() => ask(able)}>
             {t("sessions.restart.all", { count: able.length })}
-          </button>
+          </Pill>
         </div>
       ) : null}
       {asking ? <Confirm sessions={asking} onClose={() => setAsking(null)} onRun={run} /> : null}

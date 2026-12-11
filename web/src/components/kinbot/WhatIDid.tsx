@@ -358,18 +358,20 @@ function Header({
   if (block.tone === "checking")
     return (
       <div className="kin-did-head kin-did-checking" role="status">
-        <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
+        <ListChecksIcon size={18} aria-hidden="true" className="kin-did-head-icon" />
         <ShimmerText>{t("didUi.checking")}</ShimmerText>
       </div>
     );
   const Icon = BADGE_ICON[block.tone];
   return (
     <button type="button" className="kin-did-head" aria-expanded={open} onClick={onToggle}>
-      <ListChecksIcon size={16} aria-hidden="true" className="kin-did-head-icon" />
-      <span className="kin-did-title">
-        {room ? t("did.didThings", { room, count: block.total }) : t("didUi.title")}
+      <ListChecksIcon size={18} aria-hidden="true" className="kin-did-head-icon" />
+      <span className="kin-did-words">
+        <span className="kin-did-title">
+          {room ? t("did.didThings", { room, count: block.total }) : t("didUi.title")}
+        </span>
+        <span className="kin-did-summary">{room && block.tone !== "stopped" ? block.parts : block.summary}</span>
       </span>
-      <span className="kin-did-summary">{room && block.tone !== "stopped" ? block.parts : block.summary}</span>
       <span className="kin-did-badge" data-tone={block.tone} key={block.badge}>
         <Icon size={13} aria-hidden="true" /> {block.badge}
       </span>

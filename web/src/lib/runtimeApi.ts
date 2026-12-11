@@ -496,8 +496,11 @@ export function runtimeWork(threadId: string) {
   }
   return value;
 }
+const NOTHING = { subscribe: () => () => {}, getSnapshot: () => NO_WORK };
+const NO_WORK = emptyWorkState();
+/** "" while there is no thread yet: nothing is asked of T3. */
 export function useRuntimeWork(threadId: string) {
-  const source = useMemo(() => runtimeWork(threadId), [threadId]);
+  const source = useMemo(() => (threadId ? runtimeWork(threadId) : NOTHING), [threadId]);
   return useSyncExternalStore(source.subscribe, source.getSnapshot, source.getSnapshot);
 }
 export function useRuntimePlan(threadId: string, planId: string) {

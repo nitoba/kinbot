@@ -1,6 +1,5 @@
 // Settings → Permissions → "Isolate bots from Kinbot's secrets". The switch saves like the others; under it a line says
 // what the gateway found (not available here, on, T3 not using it, or why it didn't apply), so a failure is never silent.
-import { clsx } from "clsx";
 import { useEffect, useState } from "react";
 import type { FoundKey } from "../../../../shared/access-keys.mts";
 import { t } from "../../lib/i18n";
@@ -12,16 +11,9 @@ import { CommandBox } from "./account/AccountFields";
 import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";
 import { RunningSessions } from "./RunningSessions";
-import { entryOf, SwitchSetting } from "./SettingRows";
+import { entryOf, SettingsCard, SwitchSetting } from "./SettingRows";
 import { useApp } from "../../store";
 import { KeepKeys } from "./account/KeepKeys";
-
-const TONE = {
-  ok: "text-success-text",
-  warn: "text-text-subtle",
-  error: "text-danger-text",
-  info: "text-text-subtle",
-} as const;
 
 export function IsolationSetting() {
   const [status, setStatus] = useState<IsolationStatus | null>(null);
@@ -75,7 +67,7 @@ export function IsolationSetting() {
   const sessions = useRunningSessions(`${status?.enabled}:${status?.active}`);
   const note = isolationNote(status, loadError);
   return (
-    <>
+    <SettingsCard>
       <SwitchSetting
         id="permissions.isolation"
         label={entryOf("permissions.isolation").label}
@@ -86,13 +78,14 @@ export function IsolationSetting() {
       <p
         role={note.tone === "error" ? "alert" : "status"}
         data-isolation={note.tone}
-        className={clsx("border-t border-line px-4 py-2.5 text-[12.5px] leading-[18px]", TONE[note.tone])}
+        data-tone={note.tone}
+        className="kin-set-note"
       >
         {note.text}
       </p>
       {/* (#161) A link a bot could swap: the one change that makes it work, to copy. */}
       {status?.error && status.fix ? (
-        <div className="px-4 pb-3 text-[12.5px] leading-[18px] text-text-subtle">
+        <div className="px-4 pb-4 text-[12.5px] leading-[18px] text-muted">
           <p className="mb-1.5">{t("isolation.fix")}</p>
           <CommandBox command={status.fix} />
         </div>
@@ -110,6 +103,6 @@ export function IsolationSetting() {
       ) : null}
       {status?.enabled ? <IsolationRotation fresh={justOn} /> : null}
       <IsolationCriteria key={`${status?.enabled}:${status?.active}:${status?.error}`} />
-    </>
+    </SettingsCard>
   );
 }

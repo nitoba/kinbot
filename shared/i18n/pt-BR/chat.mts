@@ -31,7 +31,6 @@ export const PT_CHAT: Record<keyof typeof EN_CHAT, string> = {
   "chat.hint.loading": "Carregando a conversa…",
   "chat.hint.failed": "Responda quando a conversa carregar",
   "chat.hint.message": "Mensagem para {bot}…",
-  "chat.hint.reply": "Responder a {bot}…",
   "call.copy": "Copiar",
   "call.copied": "Copiado",
   "call.copyFailed": "Não copiou",

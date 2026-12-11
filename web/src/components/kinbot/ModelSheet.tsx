@@ -3,6 +3,7 @@
 // holds the chosen model's options (Effort and the like) as a segmented control. Kinbot's picker logic is kept:
 // T3's providers and model order, its search ranking, the stars, writing a T3 model selection, and the confirm step
 // a caller may ask for after a pick (ModelPicker.tsx still owns the trigger and `ModelLabel`).
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import { CheckIcon, SearchIcon, StarIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
@@ -232,7 +233,7 @@ export function ModelSheet({
             />
           </div>
           {providers.length > 0 && (
-            <div className="kin-chips" role="tablist" aria-label={t("model.providers")}>
+            <ScrollStrip className="kin-chips" role="tablist" aria-label={t("model.providers")}>
               {chips.map(({ id, label, icon }) => (
                 <button
                   key={id}
@@ -254,7 +255,7 @@ export function ModelSheet({
                   <span>{label}</span>
                 </button>
               ))}
-            </div>
+            </ScrollStrip>
           )}
           <div className="model-list kin-model-list" role="radiogroup" aria-label={t("model.models")}>
             {items.map(({ model, instanceId, driver, displayName }) => {

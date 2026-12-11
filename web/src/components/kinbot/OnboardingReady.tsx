@@ -69,7 +69,8 @@ function Requests({ bot, finish, onSending }: { bot: Bot; finish: () => void; on
             <b>{t(`onboarding.ready.request.${id}.title`)}</b>
             <span>{t(`onboarding.ready.request.${id}.text`)}</span>
             <em>
-              {t("onboarding.ready.ask", { name: bot.name })} <ArrowRightIcon size={14} aria-hidden="true" />
+              <span className="block min-w-0 truncate">{t("onboarding.ready.ask", { name: bot.name })}</span>{" "}
+              <ArrowRightIcon size={14} aria-hidden="true" />
             </em>
           </button>
         </li>

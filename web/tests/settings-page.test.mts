@@ -588,7 +588,7 @@ test("a search with no result says so, and what to do", async () => {
 
 // ---------- every field saves where it stands ----------
 
-test("a text field saves when it loses focus, not on a keystroke: Saving…, then ✓ Saved", async () => {
+test("a text field saves when it loses focus, not on a keystroke: Saving…, then Saved", async () => {
   await open("account");
   const input = labeled<HTMLInputElement>("Your name")!;
   input.focus();
@@ -610,7 +610,7 @@ test("a text field saves when it loses focus, not on a keystroke: Saving…, the
   assert.ok(!status("account.invite"), "only the field that changed shows it");
   await act(async () => held.open());
   await settle();
-  assert.equal(status("account.name"), "✓ Saved");
+  assert.equal(status("account.name"), "Saved");
   assert.equal(labeled<HTMLInputElement>("Your name")!.value, "Ana María");
   assert.equal(settings.userName, "Ana María");
 });
@@ -632,7 +632,7 @@ test("Enter saves a text field, Escape puts the saved text back, and a value tha
     puts().map((req) => req.body),
     [{ userName: "Nova" }],
   );
-  assert.equal(status("account.name"), "✓ Saved");
+  assert.equal(status("account.name"), "Saved");
 });
 
 test("a save that fails keeps what was typed, says why and offers Try again", async () => {
@@ -652,7 +652,7 @@ test("a save that fails keeps what was typed, says why and offers Try again", as
   handle = defaultHandler;
   await click(button("Try again", row("account.name")));
   await settle();
-  assert.equal(status("account.name"), "✓ Saved");
+  assert.equal(status("account.name"), "Saved");
   assert.equal(settings.userName, "Ana");
   assert.equal(puts().length, 2, "the same write, sent again");
 });
@@ -665,7 +665,7 @@ test("a switch and a select save on change and show their own state", async () =
     puts().map((req) => req.body),
     [{ chatPermissions: false }],
   );
-  assert.equal(status("permissions.chat-permissions"), "✓ Saved");
+  assert.equal(status("permissions.chat-permissions"), "Saved");
   await choose("Approvals", "full");
   await settle();
   assert.equal(puts().length, 1, "Full access asks first");
@@ -676,7 +676,7 @@ test("a switch and a select save on change and show their own state", async () =
     confirmFullAccess: true,
     confirmedBots: ["atlas", "dev"],
   });
-  assert.equal(status("permissions.default"), "✓ Saved");
+  assert.equal(status("permissions.default"), "Saved");
   assert.equal(labeled("Approvals")!.getAttribute("data-value"), "full");
 });
 
@@ -714,11 +714,11 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   assert.match(row("permissions.isolation").textContent!, /doesn't remove it: a bot still runs as your user\./);
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
-  assert.equal(status("permissions.isolation"), "✓ Saved");
+  assert.equal(status("permissions.isolation"), "Saved");
   assert.match(row("permissions.isolation").parentElement!.textContent!, /On\. Claude Code sessions that start now/);
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
-  assert.equal(status("permissions.isolation"), "Couldn't save · T3 said no Try again");
+  assert.equal(status("permissions.isolation"), "Couldn't save · T3 said no");
   const note = $("[data-isolation]")!;
   assert.equal(note.getAttribute("role"), "alert");
 });
@@ -755,7 +755,7 @@ test("with access keys already here, the isolation switch asks about them first"
   await settle();
   await click(button("Keep and continue"));
   await settle();
-  assert.equal(status("permissions.isolation"), "✓ Saved");
+  assert.equal(status("permissions.isolation"), "Saved");
   assert.deepEqual(asked, [undefined, undefined, ["a"]]);
 });
 
@@ -820,7 +820,7 @@ test("a failed default level shows what it really is with Try again, and Try aga
   handle = defaultHandler;
   await click(button("Try again", row("permissions.default")));
   await settle();
-  assert.equal(status("permissions.default"), "✓ Saved");
+  assert.equal(status("permissions.default"), "Saved");
   assert.equal(settings.autoReview, false);
 });
 
@@ -864,8 +864,8 @@ test("two switches flipped in a row are written in that order, and the second ke
     puts().map((req) => req.body),
     [{ beta: { projects: true } }, { beta: { projects: true, settleBotThreads: true } }],
   );
-  assert.equal(status("beta.projects"), "✓ Saved");
-  assert.equal(status("beta.settleBotThreads"), "✓ Saved");
+  assert.equal(status("beta.projects"), "Saved");
+  assert.equal(status("beta.settleBotThreads"), "Saved");
   assert.deepEqual(settings.beta, { projects: true, settleBotThreads: true });
 });
 
@@ -880,8 +880,8 @@ test("a failed write doesn't stop the writes behind it", async () => {
   await click(labeled("Projects board"));
   await click(labeled("User profiles"));
   await settle();
-  assert.equal(status("beta.projects"), "Couldn't save · Nope Try again");
-  assert.equal(status("beta.profiles"), "✓ Saved");
+  assert.equal(status("beta.projects"), "Couldn't save · Nope");
+  assert.equal(status("beta.profiles"), "Saved");
   assert.deepEqual(settings.beta, { projects: false, profiles: true });
 });
 
@@ -901,7 +901,7 @@ test("the remote desktop address is checked before it is saved", async () => {
     puts().map((req) => req.body),
     [{ desktop: { url: "https://desk.example.ts.net:6080/vnc.html", howTo: "" } }],
   );
-  assert.equal(status("computer.desktop"), "✓ Saved");
+  assert.equal(status("computer.desktop"), "Saved");
   // The note is saved with the address it belongs to.
   const how = labeled<HTMLTextAreaElement>("How Bots drive the remote desktop")!;
   how.focus();
@@ -926,21 +926,17 @@ test("a rule is added, kept in order with other saves, and shows its own state",
   assert.deepEqual(puts().at(-1)!.body, {
     rules: { alwaysAsk: ["Ask before buying"], allowWithoutAsking: ["Emails to my team"] },
   });
-  assert.equal(row("permissions.allow").textContent!.includes("✓ Saved"), true);
+  assert.equal(row("permissions.allow").textContent!.includes("Saved"), true);
 });
 
-test("the time zone is one row: automatic by default, a zone when it is turned off", async () => {
+test("the time zone is one list: the computer's own first, then any zone", async () => {
   await open("general");
-  assert.equal(labeled<HTMLElement>("Set Time Zone Automatically")!.getAttribute("aria-checked"), "true");
-  assert.ok(!labeled("Time Zone"), "the zone is text while it follows the computer");
-  await click(labeled("Set Time Zone Automatically"));
-  await settle();
-  assert.equal(puts().at(-1)!.body.timezone, new Intl.DateTimeFormat().resolvedOptions().timeZone);
-  assert.ok(labeled("Time Zone"));
+  assert.equal(labeled<HTMLElement>("Time Zone")!.dataset.value, "");
+  assert.match(labeled<HTMLElement>("Time Zone")!.textContent!, /^Automatic \(.+\)$/);
   await choose("Time Zone", "UTC");
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { timezone: "UTC" });
-  await click(labeled("Set Time Zone Automatically"));
+  await choose("Time Zone", "");
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { timezone: "" });
 });
@@ -962,7 +958,7 @@ test("Appearance saves each pick at once and shows it before the answer", async 
   await act(async () => held.open());
   await settle();
   assert.deepEqual(puts().at(-1)!.body, { theme: "light" });
-  assert.equal(status("appearance.theme"), "✓ Saved");
+  assert.equal(status("appearance.theme"), "Saved");
 });
 
 test("an API key saves only on Save or Enter, never on blur, and is never shown again", async () => {
@@ -1050,6 +1046,19 @@ test("on a phone a search narrows the list and carries its highlights into the s
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "time zone");
 });
 
+test("on a phone a search lists the settings it found, each with its section, and says so when it finds none", async () => {
+  await open(null, true);
+  await type(labeled<HTMLInputElement>("Search settings")!, "time zone");
+  const found = $("[data-result='general.timezone']")!;
+  assert.match(found.textContent!, /Time zone.*General/);
+  await click(found);
+  assert.equal(row("general.timezone").dataset.match, "true", "and it leads there");
+  await act(async () => useApp.setState({ settingsSection: null }));
+  await settle();
+  await type(labeled<HTMLInputElement>("Search settings")!, "zzzz");
+  assert.match($(".kf-empty")!.textContent!, /zzzz/);
+});
+
 // ---------- nothing the modal had is lost ----------
 
 /** The controls of what is on screen, by the name a person or a screen reader gives them. */
@@ -1070,7 +1079,8 @@ const CHANGED: Record<string, string> = {
   Back: "the page's Back is the history step",
   "Export logins (CSV)": "the page offers the exports once the vault has something saved",
   "Export contact info (CSV)": "the page offers the exports once the vault has something saved",
-  Timezone: "General's time zone select is Time Zone, beside the switch that turns it on or off",
+  Timezone: "General's time zone select is Time Zone; its first choice is the automatic one",
+  "Set Time Zone Automatically": "it is the first choice of the Time Zone list",
   Save: "the remote desktop address and note save by themselves, like every other field",
   Skills: "a row of Bots whose name also says what Skills are",
   "Connect appsSearch plugins": "Connect apps is a row of Computer, and its name also says what it is",
@@ -1139,20 +1149,16 @@ test("every control the modal had is on the page, under the same name", async ()
   assert.ok(old.size > 40, `the modal's controls were read (${old.size})`);
 
   const now = new Set<string>();
-  // The time zone select is there once the switch is off.
-  for (const timezone of ["", "UTC"]) {
-    useApp.setState({ settings: { ...settings, timezone } });
-    for (const section of SECTIONS) {
-      await act(async () => root.render(null));
-      await open(section.id);
-      for (const name of controls(document)) now.add(name);
-    }
+  for (const section of SECTIONS) {
+    await act(async () => root.render(null));
+    await open(section.id);
+    for (const name of controls(document)) now.add(name);
   }
   const lost = [...old].filter((name) => !now.has(name) && !(name in CHANGED));
   assert.deepEqual(lost, [], "controls of the modal that the page doesn't have");
 });
 
-// ---------- round 6b: the nav's open section, the content column, "✓ Saved" fading, the offline banner ----------
+// ---------- round 6b: the nav's open section, the content column, "Saved" fading, the offline banner ----------
 
 test("the open section is the one filled pill in the nav, and it moves with the pick", async () => {
   await open("appearance");
@@ -1177,12 +1183,12 @@ test("the open section is the one filled pill in the nav, and it moves with the 
 
 test("on a wide screen the content is one 720 px block centred beside the nav, and a section arrives with a fade", async () => {
   await open("general");
-  const block = $("h1")!.closest(".fade-up")!.parentElement!;
+  const block = $("h1")!.closest(".kf-enter")!.parentElement!;
   assert.ok(block.className.includes("max-w-[880px]") && block.className.includes("px-10"), "880 less 2 x 40 is 800");
   assert.ok(block.className.includes("mx-auto"), "centred, not pushed to a side");
-  const before = $("h1")!.closest(".fade-up");
+  const before = $("h1")!.closest(".kf-enter");
   await click($("[data-section=appearance]"));
-  assert.ok(before !== $("h1")!.closest(".fade-up"), "the new section is a new element: it runs the fade-up");
+  assert.ok(before !== $("h1")!.closest(".kf-enter"), "the new section is a new element: it enters again");
 });
 
 test("Saved arrives, stays a moment, then fades out before it goes", async () => {
@@ -1193,7 +1199,7 @@ test("Saved arrives, stays a moment, then fades out before it goes", async () =>
   await blur(input);
   await settle();
   const saved = row("account.name").querySelector("[role=status]")!;
-  assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "\u2713 Saved");
+  assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "Saved");
   assert.ok(saved.classList.contains("kin-swap"), "it arrives with the small rise");
   assert.ok(saved.querySelector(".kin-count"), "and the check pops");
   assert.ok(!saved.hasAttribute("data-leaving"));

@@ -1,5 +1,6 @@
 // The way back from a theme that makes the app hard to use (issue #118). Opened with `?safe` on the address, the app
 // ignores the chosen theme and its CSS for that load and says so; "Use default" stops using the theme everywhere.
+import { Pill } from "../ui";
 import { useState } from "react";
 import { leaveSafeMode, themeSafeMode } from "../../lib/kinbot/themeLook";
 import { saveSettings, toast, useApp } from "../../store";
@@ -18,16 +19,12 @@ export function ThemeSafeBanner() {
     <div
       role="status"
       data-kin-trusted=""
-      className="kin-swap fixed top-2 left-1/2 z-[80] flex w-max max-w-[calc(100vw-24px)] -translate-x-1/2 items-center gap-3 rounded-xl bg-warn-bg px-3.5 py-2 text-[13px] text-warn-text shadow-[var(--shadow-pop)] backdrop-blur"
+      className="kin-swap kin-notice fixed top-3 left-1/2 z-[80] w-max max-w-[calc(100vw-24px)] -translate-x-1/2 kin-notice-warn text-[13px]"
     >
       <span className="min-w-0">{t("themeSafe.off")}</span>
-      <button
-        type="button"
-        onClick={useDefault}
-        className="shrink-0 rounded-lg bg-fill-2 px-2.5 py-1 font-medium text-fg hover:bg-fill-1"
-      >
+      <Pill variant="soft" onClick={useDefault}>
         {t("themeSafe.useDefault")}
-      </button>
+      </Pill>
     </div>
   );
 }

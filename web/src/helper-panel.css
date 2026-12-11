@@ -404,9 +404,9 @@
   }
   .kin-says {
     max-width: 640px;
-    margin-bottom: 8px;
+    margin: 14px 0 10px;
     padding-left: 12px;
-    border-left: 2px solid var(--border-strong);
+    border-left: 2px solid color-mix(in srgb, var(--bot) 60%, var(--edge));
     font-size: 14px;
     line-height: 20px;
     color: var(--fg);

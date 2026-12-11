@@ -15,14 +15,18 @@
   line-height: 16px;
   font-weight: 500;
   white-space: nowrap;
-  color: var(--text-subtle);
-  background: var(--fill-1);
-  transition-property: background-color, color, padding;
+  margin-left: -10px;
+  color: var(--fg-muted);
+  transition-property: background-color, color, padding, margin;
   transition-duration: var(--motion-in);
   transition-timing-function: var(--ease-kin);
 }
 .kin-listen:where(:hover) {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--fg);
+}
+.kin-listen:is([data-phase="playing"], [data-phase="failed"]) {
+  margin-left: 0;
 }
 .kin-listen[data-phase="playing"] {
   padding-inline: 4px 12px;
@@ -92,13 +96,13 @@
   animation: kin-listen-in var(--motion-in) var(--ease-kin);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .kin-listen-spin {
-    animation: kin-listen-spin 800ms linear infinite !important;
+  .kin-listen[data-phase="loading"] > * {
+    animation: kin-listen-wait 1.2s ease-in-out infinite;
   }
 }
-@keyframes kin-listen-spin {
-  to {
-    rotate: 360deg;
+@keyframes kin-listen-wait {
+  50% {
+    opacity: 0.45;
   }
 }
 /* A failed pill shakes once, as the storyboard's "a problem" does. */
@@ -165,7 +169,6 @@
 }
 /* What goes away fades out (the arrival reversed); reduced motion makes the same leave a plain fade. */
 .kin-reading[data-leaving],
-.kin-dictation[data-leaving],
 .kin-notice[data-leaving] {
   opacity: 0;
   pointer-events: none;
@@ -173,24 +176,6 @@
 }
 
 /* ---- dictation: the live text, the clock, the notices ---- */
-.kin-dictation {
-  margin: 0 auto 8px;
-  max-width: 760px;
-  padding: 10px 12px;
-  border-radius: 14px;
-  border: 1.5px solid color-mix(in srgb, var(--success-text) 70%, transparent);
-  background: var(--fill-1);
-  animation: kin-listen-in var(--motion-in) var(--ease-kin);
-}
-.kin-dictation-text {
-  min-height: 26px;
-  font-size: 14px;
-  line-height: 26px;
-  overflow-wrap: anywhere;
-}
-.kin-dictation-hint {
-  color: var(--text-subtle);
-}
 .kin-term {
   display: inline-block;
   padding: 0 6px;
@@ -206,18 +191,6 @@
     opacity: 0;
     scale: 0.9;
   }
-}
-.kin-dictation-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 6px;
-  font-size: 12.5px;
-  color: var(--text-subtle);
-}
-.kin-dictation-bar > span:nth-child(2) {
-  flex: 1;
-  min-width: 0;
 }
 .kin-rec-dot {
   width: 8px;
@@ -262,8 +235,7 @@
   padding-block: 5px;
 }
 @media (max-width: 767px) {
-  .kin-notice button,
-  .kin-dictation-bar button {
+  .kin-notice button {
     min-height: 44px;
   }
 }
@@ -274,45 +246,57 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px;
-  min-height: 44px;
-  margin: 0 16px 14px;
-  padding: 8px 12px;
-  border-radius: 10px;
+  min-height: 48px;
+  margin: 0 16px 16px;
+  padding: 10px 14px;
+  border-radius: 14px;
+  background: var(--surface-inset);
+  box-shadow: inset 0 0 0 1px var(--hairline);
   font-size: 14px;
-  background: var(--fill-1);
 }
-.kin-radio-row {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  width: 100%;
-  padding: 14px 16px;
-  text-align: left;
+/* Held: the button is live. */
+.kin-hold[aria-pressed="true"] {
+  background: var(--danger);
+  color: #fff;
 }
-.kin-radio-dot {
-  position: relative;
-  flex: none;
-  width: 20px;
-  height: 20px;
-  margin-top: 1px;
-  border-radius: 999px;
-  border: 2px solid var(--border-strong, var(--text-subtle));
-  transition: border-color var(--motion-fast) ease-out;
+/* Five bars that move like a voice. */
+.kin-wave {
+  display: inline-flex;
+  height: 14px;
+  align-items: center;
+  gap: 2px;
 }
-.kin-radio-dot::after {
-  content: "";
-  position: absolute;
-  inset: 3px;
-  border-radius: 999px;
-  background: var(--bot-text);
-  scale: 0;
-  transition: scale var(--motion-fast) var(--ease-kin);
+.kin-wave > i {
+  width: 2.5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+  transform: scaleY(0.4);
 }
-.kin-radio-row[aria-checked="true"] .kin-radio-dot {
-  border-color: var(--bot-text);
+@media (prefers-reduced-motion: no-preference) {
+  .kin-wave > i {
+    animation: kin-wave 820ms ease-in-out infinite alternate;
+  }
+  .kin-wave > i:nth-child(2) {
+    animation-delay: -320ms;
+  }
+  .kin-wave > i:nth-child(3) {
+    animation-delay: -560ms;
+  }
+  .kin-wave > i:nth-child(4) {
+    animation-delay: -180ms;
+  }
+  .kin-wave > i:nth-child(5) {
+    animation-delay: -440ms;
+  }
 }
-.kin-radio-row[aria-checked="true"] .kin-radio-dot::after {
-  scale: 1;
+@keyframes kin-wave {
+  from {
+    transform: scaleY(0.28);
+  }
+  to {
+    transform: scaleY(1);
+  }
 }
 /* Test & save turns into a check, then back to the label. */
 .kin-saved-check {
@@ -324,7 +308,6 @@
   .kin-listen > *,
   .kin-listen-note,
   .kin-reading,
-  .kin-dictation,
   .kin-notice,
   .kin-term,
   .kin-saved-check {
@@ -332,7 +315,6 @@
     transition-duration: 0s;
   }
   .kin-reading[data-leaving],
-  .kin-dictation[data-leaving],
   .kin-notice[data-leaving] {
     transition: opacity 140ms linear;
   }

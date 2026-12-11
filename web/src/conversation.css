@@ -76,19 +76,13 @@
     pointer-events: none;
     animation: kin-ask-ring 320ms ease-out 120ms;
   }
-  .kin-composer-status {
-    animation: kin-swap-in var(--motion-in) var(--ease-kin);
-  }
-  .kin-composer-status[data-leaving] {
-    animation: kin-chip-out var(--motion-out) ease-in forwards;
-  }
   .kin-swap {
     animation: kin-swap-in var(--motion-fast) ease-out;
   }
-  .kin-chip {
+  .kin-fact {
     animation: kin-chip-in var(--motion-fast) var(--ease-kin);
   }
-  .kin-chip[data-leaving] {
+  .kin-fact[data-leaving] {
     animation: kin-chip-out var(--motion-out) ease-in forwards;
   }
   .kin-details-wrap > .bot-details {
@@ -130,7 +124,7 @@
 
 @media (prefers-reduced-motion: reduce) {
   .kin-swap,
-  .kin-chip,
+  .kin-fact,
   .kin-composer-status,
   .kin-approval,
   .kin-approval::after,
@@ -140,14 +134,198 @@
   }
 }
 
-/* ---- The chat column's head ---- */
+/* ---- The chat column: its head, the chats, what the bot remembers ---- */
+.kin-chat-list,
+.kin-conv-head,
+.kin-phone-head {
+  border-color: var(--hairline);
+  background: var(--bg-chat);
+}
+.kin-chat-list {
+  border-right: 1px solid var(--hairline);
+}
+.kin-conv-head,
+.kin-phone-head {
+  border-bottom: 1px solid var(--hairline);
+}
 .kin-list-head .kin-dot {
   transition: background-color var(--motion-fast) ease-out;
 }
-.kin-chat-foot {
+.kin-list-search {
+  display: grid;
+  width: 40px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-tile);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-list-search:active {
+  scale: 0.94;
+}
+.kin-chat-group {
+  padding: 14px 8px 5px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+.kin-chat-item {
+  border: 1px solid transparent;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-chat-item.is-selected {
+  border-color: var(--edge);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
+}
+.kin-chat-item:active {
+  scale: 0.985;
+}
+.kin-chat-icon {
+  border-radius: 9px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
   transition:
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;
+}
+.kin-chat-icon[data-tone="working"] {
+  background: color-mix(in srgb, var(--success) var(--tint-tile), var(--surface-raised));
+  color: var(--success-text);
+}
+.kin-chat-icon:is([data-tone="approval"], [data-tone="question"]) {
+  background: color-mix(in srgb, var(--warn) var(--tint-tile), var(--surface-raised));
+  color: var(--warn-text);
+}
+.kin-chat-icon[data-tone="failed"] {
+  background: color-mix(in srgb, var(--danger) var(--tint-tile), var(--surface-raised));
+  color: var(--danger-text);
+}
+.kin-chat-icon.bg-bot-bg:not([data-tone]) {
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
+}
+.kin-chat-archived {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px;
+  border-radius: 12px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-chat-archived-caret,
+.kin-chat-foot-go {
+  transition: transform 180ms var(--ease-kin);
+}
+.kin-chat-archived[aria-expanded="true"] .kin-chat-archived-caret {
+  transform: rotate(90deg);
+}
+.kin-chat-foot {
+  display: flex;
+  height: 46px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  border-top: 1px solid var(--hairline);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  text-align: left;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+@media (hover: hover) {
+  .kin-chat-item:not(.is-selected):hover {
+    background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+  }
+  .kin-chat-item:hover .kin-chat-icon:not([data-tone], .bg-bot-bg) {
+    color: var(--fg);
+  }
+  .kin-list-search:hover {
+    background: color-mix(in srgb, var(--fg) 13%, var(--surface-raised));
+    color: var(--fg);
+  }
+  .kin-chat-foot:hover {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    color: var(--fg);
+  }
+  .kin-chat-foot:hover .kin-chat-foot-go {
+    transform: translateX(3px);
+  }
+}
+.kin-chat-foot > svg:first-child {
+  color: var(--bot-text);
+}
+
+/* ---- The facts at the top of a conversation: the model, the helpers, how full it is ---- */
+.kin-fact,
+.kin-conv-head .kin-ctx-chip {
+  display: inline-flex;
+  height: 26px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 6px;
+  padding: 0 9px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5.5%, transparent);
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+}
+.kin-fact[data-tone="live"] {
+  background: color-mix(in srgb, var(--success) 13%, transparent);
+  color: var(--success-text);
+}
+.kin-conv-head .kin-ctx-chip {
+  padding: 0 8px;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-conv-head .kin-ctx-chip .kin-ctx-num {
+  min-width: 3ch;
+}
+.kin-head-btn {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-details-toggle {
+  width: 44px;
+  border: 1px solid var(--edge);
+}
+.kin-head-btn:hover {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  color: var(--fg);
+}
+.kin-details-toggle[aria-pressed="true"] {
+  border-color: var(--edge-hover);
+  background: var(--surface-tile);
+  color: var(--fg);
+}
+.kin-head-btn:active {
+  scale: 0.94;
 }
 /* Live work in green. Doubled so it outranks .kin-shimmer-text, which foundations.css declares after this file's import. */
 .kin-shimmer-text.kin-chat-live {
@@ -201,7 +379,19 @@
 }
 @keyframes kin-welcome-face {
   50% {
-    translate: 0 -4px;
+    translate: 0 -8px;
+  }
+}
+@keyframes kin-welcome-floor {
+  50% {
+    opacity: 0.55;
+    scale: 0.82 1;
+  }
+}
+@keyframes kin-welcome-in {
+  from {
+    opacity: 0;
+    scale: 0.7;
   }
 }
 @media (prefers-reduced-motion: no-preference) {
@@ -212,18 +402,26 @@
     animation: kin-swap-in var(--motion-in) var(--ease-kin);
   }
   .kin-starter {
-    animation: kin-step-in var(--motion-in) ease-out backwards;
-    animation-delay: calc(var(--kin-step-i, 0) * 60ms + 120ms);
+    animation: kin-state-in var(--motion-panel-in) var(--ease-kin) backwards;
+    animation-delay: calc(var(--kin-step-i, 0) * 50ms + 120ms);
+  }
+  .kin-welcome-stage {
+    animation: kin-welcome-in 420ms var(--ease-spring) backwards;
   }
   .kin-welcome-face {
-    animation: kin-welcome-face 3200ms ease-in-out infinite;
+    animation: kin-welcome-face 3600ms ease-in-out infinite;
+  }
+  .kin-welcome-floor {
+    animation: kin-welcome-floor 3600ms ease-in-out infinite;
   }
 }
 @media (prefers-reduced-motion: reduce) {
   .kin-state-in,
   .kin-offline-bar,
   .kin-starter,
-  .kin-welcome-face {
+  .kin-welcome-stage,
+  .kin-welcome-face,
+  .kin-welcome-floor {
     animation: none;
   }
 }
@@ -232,26 +430,187 @@
     background-color var(--motion-fast) ease-out,
     scale var(--motion-fast) ease-out;
 }
-
-/* ---- The wide composer: the input on its own row, then + @ / and the mic, the send at the end. ---- */
-.kin-composer-wide {
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: 2px;
+/* What takes the whole page (a chat with nothing in it, one that didn't load) sits in its middle, a little above it. */
+.chat-scroller:has(.kin-chat-state) > .chat-messages {
+  min-height: 100%;
+  justify-content: center;
 }
-.kin-composer-wide > textarea {
-  order: -1;
-  flex: 1 0 100%;
-  padding-inline: 10px;
+.kin-chat-state {
+  padding: 24px 0 48px;
 }
-.kin-composer-wide > .composer-dictate + * {
-  margin-left: auto;
+/* The bot stands in its own light, over its shadow. */
+.kin-welcome-stage {
+  position: relative;
+  display: grid;
+  justify-items: center;
 }
-.kin-composer-tool {
+.kin-welcome-stage::before {
+  content: "";
+  position: absolute;
+  inset: -110px -220px -120px;
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--bot) 20%, transparent),
+    color-mix(in srgb, var(--bot) 7%, transparent) 46%,
+    transparent
+  );
+  pointer-events: none;
+}
+.kin-welcome-face {
+  position: relative;
+}
+.kin-welcome-floor {
+  position: relative;
+  width: 74px;
+  height: 10px;
+  margin-top: 12px;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, rgb(0 0 0 / 0.42), transparent);
+}
+.kin-welcome > :not(.kin-welcome-stage) {
+  position: relative;
+}
+.kin-starter-go {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  color: var(--bot-text);
+  opacity: 0;
+  transform: translate(-5px, 5px);
   transition:
-    background-color var(--motion-fast) ease-out,
-    color var(--motion-fast) ease-out,
-    scale var(--motion-fast) ease-out;
+    opacity 160ms ease-out,
+    transform 180ms var(--ease-kin);
+}
+.kin-starter :is(:hover, :focus-visible) > .kin-starter-go {
+  opacity: 1;
+  transform: none;
+}
+
+/* The page runs out softly above the composer. */
+.kin-conv-head ~ div > .chat-scroller,
+.kin-phone-head ~ div > .chat-scroller {
+  mask-image: linear-gradient(#000 calc(100% - 18px), transparent);
+}
+.chat-view .md .md-link {
+  color: var(--bot-text);
+}
+
+/* ---- Opening a conversation: its shape lies over it until it is there ---- */
+.kin-loading-chat {
+  position: absolute;
+  z-index: 5;
+  inset: 0;
+  overflow: hidden;
+  background: var(--bg-chat);
+  transition: opacity 200ms ease-out;
+}
+.kin-loading-chat[data-phase="waiting"] > * {
+  opacity: 0;
+}
+.kin-loading-chat[data-phase="leaving"] {
+  opacity: 0;
+  pointer-events: none;
+}
+.kin-loading-turns {
+  display: flex;
+  max-width: 752px;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 26px;
+  margin: 0 auto;
+  padding: 24px 16px 4px;
+  transition: opacity 200ms ease-out;
+}
+.kin-loading-turn {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+}
+.kin-loading-turn > div {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 12px;
+  padding-top: 6px;
+}
+.kin-bone-face {
+  flex-shrink: 0;
+  opacity: 0.45;
+  filter: saturate(0.55);
+}
+.kin-bone-face[data-live] {
+  opacity: 1;
+  filter: none;
+}
+.kin-loading-slow {
+  min-height: 18px;
+  margin-left: 46px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  opacity: 0;
+  transition: opacity 240ms ease-out;
+}
+.kin-loading-slow[data-shown] {
+  opacity: 1;
+}
+
+/* A phone's answer runs under the face, at the edge. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-loading-turn {
+    position: relative;
+  }
+  .kin-loading-turn > div {
+    margin-left: -46px;
+    padding-top: 42px;
+  }
+  .kin-loading-turn > div > :first-child {
+    position: absolute;
+    top: 10px;
+    left: 46px;
+  }
+  .kin-loading-slow {
+    margin-left: 0;
+  }
+}
+
+/* ---- T3 can't be reached ---- */
+.kin-offline-bar {
+  border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--warn) 17%, transparent),
+    color-mix(in srgb, var(--warn) 6%, transparent)
+  );
+}
+.kin-offline-retry {
+  height: 32px;
+}
+
+/* ---- The day, and the way back to the last message ---- */
+.kin-day {
+  display: flex;
+  justify-content: center;
+  padding: 12px 0;
+}
+.kin-day > time {
+  padding: 3px 10px;
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--fg) 5.5%, transparent);
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+.kin-jump {
+  border: 1px solid var(--edge);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
+  color: var(--fg);
+}
+.kin-jump:hover {
+  border-color: var(--edge-hover);
 }
 
 /* ---- The messages of a bot's chat (frames 01 and 02): the person writes on a neutral surface, the bot answers in plain
@@ -260,7 +619,8 @@
  * !important over the inline style). Side chats keep Kinbot's bubbles. ---- */
 .kin-conv .bubble[data-message-body="plain"],
 .kin-user-bubble {
-  background: var(--fill-2) !important;
+  background: var(--surface-tile) !important;
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
   color: var(--fg) !important;
 }
 /* The bot's reply is text, not a box: Kinbot's ring (kinbot.css), its 560 px cap (index.css) and its 15 px type are
@@ -269,6 +629,10 @@
  * its code blocks and tables, past the screen (#188). A room's messages (.kin-room-msg,
  * the person's and the bots') read the same. Four classes outrank kinbot.css's `.chat-view .md.bubble` whatever the
  * load order. */
+/* The answer starts beside the face, right under the name. */
+.kin-turn-first {
+  margin-top: -4px;
+}
 .kin-conv .kin-turn [data-message-body="markdown"] > .bubble,
 .chat-view .md.bubble.kin-room-msg,
 .chat-view [data-message-body="plain"].bubble.kin-room-msg {
@@ -285,12 +649,9 @@
 .chat-view .chat-messages {
   max-width: 752px;
 }
-.chat-view .composer-content {
-  max-width: 720px;
-}
 /* The approval card lines up with the reply's text, under the head's 32 px face and its gap (46 px), as on the boards. */
 @media (min-width: 761px) {
-  .kin-conv .kin-ask {
+  .kin-conv :is(.kin-ask, .kin-ht, .uic-card, .uic-drawing, .uic-failed) {
     width: calc(100% - 46px);
     margin-left: 46px;
   }
@@ -337,7 +698,6 @@
   flex-shrink: 4;
 }
 @container kin-conv-head (max-width: 620px) {
-  .kin-conv-head .kin-conv-model,
   .kin-conv-head .kin-ctx-chip,
   .kin-conv-head .kin-conv-status {
     display: none;
@@ -351,7 +711,7 @@
 }
 /* Narrower still the title keeps its room: the team card below says how many are working. */
 @container kin-conv-head (max-width: 320px) {
-  .kin-conv-head .kin-chip[data-tone="live"] {
+  .kin-conv-head .kin-fact[data-tone="live"] {
     display: none;
   }
 }

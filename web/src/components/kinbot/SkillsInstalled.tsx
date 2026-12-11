@@ -142,15 +142,23 @@ export function SkillsInstalled({
               {skill.description}
             </span>
           )}
-          <span className="kin-skill-mono kin-skill-sub">
-            {skill.origin === "store"
-              ? `${skill.repo ?? ""}${skill.commit ? ` · ${skill.commit.slice(0, 7)}` : ""}`
-              : (skill.folders[0] ?? "")}
-          </span>
+          {/* Its third line: that a new version is there (in green, as the state sheet says it), or where it is from. */}
+          {update ? (
+            <span className="kin-skill-sub is-new">{t("skills.installed.updateAvailable")}</span>
+          ) : (
+            <span className="kin-skill-mono kin-skill-sub">
+              {skill.origin === "store" ? (
+                `${skill.repo ?? ""}${skill.commit ? ` · ${skill.commit.slice(0, 7)}` : ""}`
+              ) : (
+                <>
+                  <span className="kin-skill-sub-word">{t("skills.installed.byHand")}</span> · {skill.folders[0] ?? ""}
+                </>
+              )}
+            </span>
+          )}
         </div>
         {skill.origin === "hand" ? (
           <>
-            <span className="kin-skill-badge">{t("skills.installed.byHand")}</span>
             <Pill
               variant="soft"
               onClick={() =>
@@ -174,11 +182,12 @@ export function SkillsInstalled({
                 {t("skills.installed.never")}
               </span>
             )}
-            {update && (
-              <span className="kin-skill-badge is-ok kin-skill-pulse">{t("skills.installed.updateAvailable")}</span>
-            )}
             {skill.modified && <span className="kin-skill-badge is-warn">{t("skills.installed.changedHere")}</span>}
-            {update && <Pill onClick={() => onUpdate(skill, update)}>{t("skills.update")}</Pill>}
+            {update && (
+              <Pill variant="soft" onClick={() => onUpdate(skill, update)}>
+                {t("skills.update")}
+              </Pill>
+            )}
             {skill.modified && !update && (
               <Pill variant="soft" onClick={() => onChanges(skill)}>
                 {t("skills.installed.seeChanges")}

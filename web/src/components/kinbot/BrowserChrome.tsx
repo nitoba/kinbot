@@ -1,6 +1,7 @@
 // The browser's own chrome, as T3 draws it (#119, Guide · Browser view): the tabs, then back, forward, reload, the
 // address with its profile, zoom, the device toolbar, a picture of the page, recording, and More. A button that acts on the
 // page works only while you hold control; zoom, the picture and "open in the system browser" are yours at any time.
+import { ScrollStrip } from "./ScrollStrip";
 import {
   ArrowLeftIcon,
   ArrowRightIcon,
@@ -99,7 +100,7 @@ export function BrowserTabs({
 }) {
   return (
     <div className="kin-bv-tabs">
-      <div role="tablist" aria-label={t("bchrome.tabs")} className="kin-bv-tablist">
+      <ScrollStrip role="tablist" aria-label={t("bchrome.tabs")} outer="kin-bv-strip" className="kin-bv-tablist">
         {tabs.map((entry) => (
           <div key={entry.tabId} className="kin-bv-tab" data-active={entry.tabId === tab?.tabId ? "" : undefined}>
             <button
@@ -134,7 +135,7 @@ export function BrowserTabs({
         >
           <PlusIcon size={14} />
         </button>
-      </div>
+      </ScrollStrip>
       {pill && <Pill label={pill.label} tone={pill.tone} />}
       {actions}
     </div>

@@ -83,39 +83,6 @@
     opacity: 1;
     background: var(--bg-elevated);
   }
-
-  .chat-composer textarea {
-    min-inline-size: 0;
-  }
-
-  .composer-controls > :first-child,
-  .composer-controls > :last-child {
-    flex-shrink: 0;
-  }
-
-  .chat-composer .composer-model {
-    max-inline-size: 45%;
-  }
-
-  .chat-composer .composer-model > button {
-    min-inline-size: 0;
-    flex-shrink: 1;
-    overflow: hidden;
-  }
-
-  .chat-composer .composer-model > button > span {
-    min-inline-size: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .chat-pending-attachment .composer-remove-attachment {
-    display: grid;
-  }
-
-  .chat-attachment-menu > button {
-    min-block-size: 44px;
-  }
 }
 
 .chat-reply-chip {
@@ -163,17 +130,6 @@
 .composer-fresh > span {
   white-space: normal;
 }
-.composer-controls[data-expanded="true"] {
-  flex-wrap: wrap;
-}
-.composer-controls[data-expanded="true"] textarea {
-  order: -1;
-  flex: 1 0 100%;
-  padding-inline: 10px;
-}
-.composer-controls[data-expanded="true"] .composer-dictate {
-  margin-left: auto;
-}
 .chat-voice-call {
   display: flex;
   align-items: center;
@@ -194,23 +150,6 @@
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .chat-attachment-menu {
-    width: 240px;
-    padding: 8px;
-    border-radius: 24px;
-    bottom: 48px;
-  }
-  .chat-attachment-menu > button {
-    height: 48px;
-    min-block-size: 48px;
-    gap: 14px;
-    padding-inline: 12px;
-    font-size: 17px;
-  }
-  .chat-attachment-menu > button > svg {
-    width: 20px;
-    height: 20px;
-  }
   .composer-reply {
     font-size: 15px;
   }
@@ -235,39 +174,6 @@
   .chat-view .bubble {
     font-size: 18px;
     line-height: 24px;
-  }
-  .composer-controls {
-    padding: 5px;
-  }
-  .composer-controls textarea {
-    min-height: 32px;
-    padding-block: 5px;
-  }
-  .composer-controls > button,
-  .composer-controls button[aria-label="Composer actions"] {
-    width: 30px;
-    height: 30px;
-  }
-  .composer-controls button[aria-label="Composer actions"] svg {
-    width: 22px;
-    height: 22px;
-  }
-  .composer-dictate svg {
-    width: 18px;
-    height: 18px;
-  }
-  .composer-controls button[title="Start voice chat"] svg {
-    width: 20px;
-    height: 20px;
-  }
-}
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .composer-controls .composer-stop {
-    flex-shrink: 0;
-  }
-  .composer-controls .composer-stop > button {
-    width: 30px;
-    height: 30px;
   }
 }
 

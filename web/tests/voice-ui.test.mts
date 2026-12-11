@@ -11,7 +11,7 @@ const env = await moduleEnv("voice-ui", (path) =>
     `export { VoiceSection, sortVoices } from ${path("components/kinbot/SettingsVoice.tsx")};`,
     `export { ListenButton } from ${path("components/kinbot/ListenButton.tsx")};`,
     `export { ReadingBar } from ${path("components/kinbot/ReadingBar.tsx")};`,
-    `export { DictationPanel } from ${path("components/kinbot/DictationPanel.tsx")};`,
+    `export { DictationNotes, DictationStatus, HeardWords } from ${path("components/kinbot/composer/ComposerVoice.tsx")};`,
     `export { useDictation } from ${path("lib/kinbot/useDictation.ts")};`,
     `export { createListen, resetListen } from ${path("lib/kinbot/listen.ts")};`,
     `export { saveVoicePrefs, readVoicePrefs, VOICE_PREFS_KEY } from ${path("lib/kinbot/voicePrefs.ts")};`,
@@ -29,7 +29,9 @@ const {
   sortVoices,
   ListenButton,
   ReadingBar,
-  DictationPanel,
+  DictationNotes,
+  DictationStatus,
+  HeardWords,
   useDictation,
   createListen,
   resetListen,
@@ -656,13 +658,10 @@ function Composer() {
     null,
     h("button", { id: "mic", onClick: () => void dictation.toggle() }, dictation.listening ? "stop" : "mic"),
     h("p", { id: "draft" }, value),
-    h(DictationPanel, {
-      live: dictation.live,
-      transcribing: dictation.transcribing,
-      notice: dictation.notice,
-      onDone: () => void dictation.toggle(),
-      onDismiss: dictation.dismissNotice,
-    }),
+    h(DictationNotes, { dictation }),
+    h(HeardWords, { text: value, dictation }),
+    (dictation.listening || dictation.transcribing) && h(DictationStatus, { dictation }),
+    dictation.listening && h("button", { onClick: () => void dictation.toggle() }, "Done"),
   );
 }
 const mic = () => document.getElementById("mic")!;
@@ -677,13 +676,16 @@ test("dictating: the live text has red dot, clock and language; English terms be
   const panel = q('[aria-label="Dictating"]')!;
   assert.ok(panel, "the live panel opens");
   assert.equal(panel.querySelectorAll(".kin-rec-dot").length, 1);
-  assert.match(text(panel), /0:00 · Português \+ English/);
-  assert.match(text(panel), /Listening…/);
+  assert.match(text(panel), /0:00Listening… · Português \+ English/);
   await env.act(async () => {
     FakeRecognition.last!.emit("result", heard(["faz o dê ploi do brenche", "faz o deploy do branch"], ["main"]));
     await flush();
   });
-  assert.deepEqual([...panel.querySelectorAll("[data-term]")].map(text), ["deploy", "branch", "main"]);
+  assert.deepEqual([...document.querySelectorAll(".kin-cmp-heard [data-term]")].map(text), [
+    "deploy",
+    "branch",
+    "main",
+  ]);
   assert.equal(
     text(document.getElementById("draft")),
     "faz o deploy do branch main",

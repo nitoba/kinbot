@@ -38,6 +38,10 @@
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
 @import "./whats-new.css"; /* What's new after an update: the dialog, the sidebar corner and its dot (issue #200) */
 @import "./routines-work.css"; /* the Routines and Work pages: the week, the rows, the editor, the board (issue #209) */
+@import "./finish.css"; /* the finish: depth, the shared pieces, loading and motion (docs/design/FINISH.md) */
+@import "./scene.css"; /* the hill, the sky and the bots of a page with nothing in it */
+@import "./pages.css"; /* the finish of the main pages: their bar, Home, Needs you, All chats, the sidebar, search, the notices */
+@import "./bot-map.css"; /* the Bot map: the sky, the orbit, the sections and the panel */
 @import "./ui-card.css"; /* the cards a bot draws: pieces, choices, charts, steps and their states (issue #204) */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -54,9 +58,11 @@
 /* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
 :root {
   /* Neutrals in the 12-step pattern, mixed from the palette's text and canvas. */
-  --surface-raised: var(--bg-elevated);
+  /* A card: one clear step above the page in every palette (finish.css, "Depth"). What sits in it steps from it. */
+  --surface-raised: color-mix(in oklab, var(--bg-elevated) 15%, color-mix(in srgb, #fff 70%, var(--bg-chat)));
   --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
-  --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  /* Over the card it sits on, not over the page: mixed from the page it came out darker than Midnight's cards. */
+  --fill-2: color-mix(in srgb, var(--fg) 6%, var(--surface-raised));
   --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
   /* 3:1 on a light canvas (docs/design, reading contrast, #118); the dark block keeps 42%. */
@@ -90,11 +96,12 @@
   --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Shimmer: the sweep's base and highlight for skeletons. */
-  --shimmer-base: var(--fill-1);
-  --shimmer-hl: var(--fill-2);
+  --shimmer-base: color-mix(in srgb, var(--fg) 7%, var(--surface-raised));
+  --shimmer-hl: color-mix(in srgb, var(--fg) 12%, var(--surface-raised));
 }
 
 .dark {
+  --surface-raised: color-mix(in oklab, var(--bg-elevated) 55%, color-mix(in srgb, var(--fg) 3.4%, var(--bg-chat)));
   --focus: #5ca8ff;
   --warn: #ffb020;
   --warn-bg: color-mix(in srgb, #ffb020 13%, transparent);
@@ -102,7 +109,7 @@
   --danger-text: #ff7a86;
   --success-text: #3be39a;
   --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
-  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+  --shimmer-hl: color-mix(in srgb, var(--fg) 17%, var(--surface-raised));
 }
 
 /* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/kinbot/botTokens.ts.
@@ -114,6 +121,36 @@
   --bot-text: var(--bot-ink, var(--bot));
   --bot-bg: color-mix(in srgb, var(--bot) 11%, transparent);
   --bot-ring: color-mix(in srgb, var(--bot) 32%, transparent);
+}
+
+/* The ink on a fill: white on a dark one, black on a light one. `y` is the fill's luminance; on either side of 0.18 the ink
+ * picked is at least 4.5:1, whatever the colour (web/tests/fill-ink.test.mts). */
+@supports (color: color(from red xyz-d65 x y z)) {
+  :root,
+  [style*="--bot-fill"] {
+    --on-bot: color(
+      from var(--bot) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
+        calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
+    );
+  }
+  :root,
+  .kin-cx,
+  .kin-cx-dialog,
+  .kin-cx-add,
+  .kin-skills,
+  .skills-add-sheet {
+    --on-success: color(
+      from var(--success) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
+        calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
+    );
+  }
+  .kin-ob,
+  .acc-ob {
+    --on-ob-green: color(
+      from var(--ob-green) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
+        calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
+    );
+  }
 }
 
 .dark,
@@ -202,12 +239,28 @@
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
   min-height: min(640px, 76dvh);
   padding-bottom: max(16px, env(safe-area-inset-bottom));
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-bottom: 0;
   border-radius: 28px 28px 0 0;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
   outline: none;
+}
+/* Beside a mouse it is a dialog: it floats, with all its corners and nothing to drag. */
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-sheet-backdrop:has(> .kin-sheet) {
+    align-items: center;
+  }
+  .kin-sheet {
+    max-height: min(760px, calc(100dvh - 80px));
+    border-bottom: 1px solid var(--edge);
+    border-radius: 24px;
+  }
+  .kin-sheet .kin-sheet-grabber {
+    visibility: hidden;
+    height: 0;
+    margin: 8px auto;
+  }
 }
 .kin-sheet-head {
   flex: none;
@@ -239,10 +292,6 @@
   height: 40px;
   margin-top: 0;
   border-radius: 12px;
-}
-/* The tile of a chat that isn't open is a step darker than the sheet, as on the boards. */
-.kin-sheet .kin-chat-icon:not(.bg-bot-bg) {
-  background: var(--fill-2);
 }
 .kin-sheet .kin-chat-title {
   font-size: 15px;
@@ -321,12 +370,9 @@
   flex: none;
   align-items: flex-start;
   gap: 4px;
-  overflow-x: auto;
   padding: 2px 16px 14px;
   /* Sideways scrolls the faces; a drag down the sheet starts on the grabber, not here. */
   touch-action: pan-x;
-  overscroll-behavior-x: contain;
-  scrollbar-width: none;
 }
 .kin-bot-tile {
   position: relative;
@@ -618,11 +664,11 @@
 }
 .kin-room-panel {
   width: 288px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--hairline);
 }
 .kin-disc-panel {
   width: 380px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--hairline);
 }
 .kin-room-scrim,
 .kin-room-panel-toggle {
@@ -679,42 +725,42 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
   text-align: left;
+  --face-ring-base: var(--surface-raised);
 }
 @media (prefers-reduced-motion: no-preference) {
   .kin-disc-card {
-    transition: background-color 150ms var(--ease-kin);
+    transition:
+      border-color 150ms var(--ease-kin),
+      transform 150ms var(--ease-kin);
   }
 }
 .kin-disc-card:hover {
-  background: var(--bg-hover);
-  --face-ring-tint: var(--bg-hover);
+  border-color: var(--edge-hover);
+}
+.kin-disc-card:hover .kin-disc-chevron {
+  transform: translateX(3px);
+}
+.kin-disc-card:active {
+  transform: scale(0.985);
 }
 .kin-disc-card:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .kin-disc-card-open {
-  border-color: var(--border-strong);
-  background: var(--fill-2);
-  --face-ring-base: var(--fill-2);
+  border-color: var(--edge-hover);
+  background: var(--surface-tile);
+  --face-ring-base: var(--surface-tile);
   --face-ring-tint: transparent;
 }
 .kin-disc-card-needs {
-  border-color: var(--warn);
-  background: var(--warn-bg);
-}
-
-/* The strip on top of the composer: who is at work. */
-.kin-room-activity {
-  display: flex;
-  flex-direction: column;
-  min-height: 33px;
-  justify-content: center;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
+  border-color: color-mix(in srgb, var(--warn) 70%, var(--edge));
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-raised));
 }
 
 /* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
@@ -731,22 +777,8 @@
 .kin-settings .settings-row > :first-child {
   overflow-wrap: anywhere;
 }
-.kin-settings .model-trigger {
-  min-height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding-inline: 12px;
-}
 .kin-settings [data-pill] {
-  height: 36px;
-  max-width: 100%;
   flex-shrink: 0;
-  padding-inline: 14px;
-  font-size: 13px;
-}
-.kin-settings [data-pill="soft"] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .kin-settings .appearance-themes,
 .kin-settings .appearance-palettes,
@@ -763,10 +795,6 @@
   background: var(--warn-bg);
 }
 @media (max-width: 760px) {
-  .kin-settings .kin-set-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
   .kin-settings .appearance-palettes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -775,10 +803,10 @@
 /* ---- Modal shell (delivery 8): every Kinbot modal is ui.tsx's Modal, so this restyles them all. ---- */
 /* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
 .kin-modal {
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
 }
 /* The footer (components/kinbot/ModalFooter.tsx): the canvas colour, a step below the panel, a hairline above it, the actions on
  * the right and an optional note on the left. This is the one footer: boards "Give full access", "Delete forever", "Connect apps". */
@@ -786,14 +814,16 @@
   display: flex;
   flex: none;
   align-items: center;
+  /* No room for the buttons side by side: the next one goes below, none is squeezed. */
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 8px;
   padding: 13px 20px;
   border-top: 1px solid var(--border);
-  background: var(--bg-chat);
+  background: color-mix(in srgb, var(--surface-inset) 70%, transparent);
 }
 .kin-modal-foot > .kin-modal-foot-note {
-  flex: 1;
+  flex: 1 1 140px;
   min-width: 0;
   margin-right: auto;
   color: var(--text-subtle);
@@ -854,16 +884,6 @@
   .kin-modal .dialog-footer [data-pill],
   .kin-modal-foot [data-pill] {
     height: 36px;
-    padding-inline: 14px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .kin-modal > .bot-modal-header [data-pill="soft"],
-  .kin-modal .dialog-footer [data-pill="soft"],
-  .kin-modal-foot [data-pill="soft"] {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 }
 
@@ -1193,11 +1213,6 @@
   flex: none;
   gap: 6px;
   padding: 0 20px 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.kin-chips::-webkit-scrollbar {
-  display: none;
 }
 .kin-chip {
   display: inline-flex;
@@ -1232,13 +1247,13 @@
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 8px;
-  background: var(--fill-1);
+  border-radius: 11px;
+  background: var(--surface-tile);
 }
 .kin-seg-item {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--fg-muted);
   font-size: 12px;
   font-weight: 500;
@@ -1248,7 +1263,7 @@
 }
 .kin-seg-item[aria-checked="true"],
 .kin-seg-item[aria-pressed="true"] {
-  background: var(--fill-2);
+  background: var(--thumb);
   color: var(--fg);
 }
 .kin-seg-item:focus-visible {
@@ -1273,8 +1288,15 @@
   gap: 2px;
   min-height: 0;
   max-height: min(340px, 48dvh);
-  padding: 0 10px 10px;
+  /* The rows' edges are the search field's. */
+  padding: 0 20px 10px;
   overflow-y: auto;
+}
+@media (hover: hover) and (pointer: fine) {
+  .kin-model-list {
+    padding-right: 10px;
+    scrollbar-gutter: stable; /* the thin scrollbar stands in the rest of the 20 */
+  }
 }
 .kin-model-item {
   display: flex;
@@ -1293,10 +1315,15 @@
   border-radius: 8px;
   text-align: left;
 }
-.kin-model-sheet .kin-model-row:hover {
+/* The shade is the whole row's, star included: none of its own for the part that is the radio. */
+.kin-model-sheet .kin-model-row:is(:hover, [aria-checked="true"]) {
+  background: none;
+  box-shadow: none;
+}
+.kin-model-sheet .kin-model-item:hover {
   background: var(--bg-hover);
 }
-.kin-model-sheet .kin-model-row[aria-checked="true"] {
+.kin-model-sheet .kin-model-item:has(> .kin-model-row[aria-checked="true"]) {
   background: var(--bot-bg);
   box-shadow: inset 0 0 0 1px var(--bot-ring);
 }
@@ -1564,8 +1591,6 @@
   gap: 4px;
   padding: 0 20px;
   border-bottom: 1px solid var(--border);
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .kin-know-tab {
   display: flex;
@@ -1742,6 +1767,12 @@
     width: min(760px, 96vw);
     height: min(720px, 90vh);
   }
+  /* An app's page hugs what it says, up to the window. */
+  .connect-apps-sheet.connect-app-detail {
+    width: min(620px, 96vw);
+    height: auto;
+    max-height: min(780px, 90vh);
+  }
   .kin-apps-to {
     display: inline;
   }
@@ -1771,134 +1802,225 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
-    padding: 0 20px 12px;
+    gap: 10px;
+    padding: 2px 20px 14px;
   }
   .kin-apps-bar > .apps-search {
     position: static;
     flex: none;
-    width: 260px;
-    height: 36px;
-    padding-inline: 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--fill-1);
+    width: 264px;
+    height: 38px;
+    padding-inline: 11px 8px;
+    border-radius: 11px;
     box-shadow: none;
   }
   .kin-apps-bar > .apps-search input {
-    font-size: 13px;
+    font-size: 13.5px;
   }
-  .kin-apps-bar > .apps-filters {
+  .kin-apps-bar > .kin-strip {
+    flex: 1;
+  }
+  .kin-apps-bar .apps-filters {
     flex: 1;
     min-width: 0;
+    gap: 6px;
     padding: 0;
   }
-  .kin-apps-bar > .apps-filters button {
-    height: 30px;
-    padding: 0 10px;
-    border-radius: 15px;
+  /* The categories: outlined chips; the chosen one wears the main colour with a check, as the skills store's do (33). */
+  .kin-apps-bar .apps-filters button {
+    display: inline-flex;
+    height: 32px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 12px;
+    border-radius: 16px;
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border);
+    box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--fg-muted);
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 500;
   }
-  .kin-apps-bar > .apps-filters button[aria-selected="true"] {
-    background: var(--fill-2);
-    box-shadow: none;
+  .kin-apps-bar .apps-filters button:hover {
+    box-shadow: inset 0 0 0 1px var(--edge-hover);
+    color: var(--fg);
+  }
+  .kin-apps-bar .apps-filters button:active {
+    transform: scale(0.97);
+  }
+  .kin-apps-bar .apps-filters button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--action) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action) 70%, transparent);
     color: var(--fg);
   }
   .connect-apps-sheet .apps-catalog {
-    padding: 0 20px 16px;
+    padding: 2px 20px 20px;
   }
-  .connect-apps-sheet .apps-section {
+  .connect-apps-sheet :is(.apps-section, .apps-shape-section) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 12px;
+    margin-bottom: 22px;
   }
   .connect-apps-sheet .apps-section > :not(.apps-row) {
     grid-column: 1 / -1;
   }
+  .connect-apps-sheet .apps-section > .apps-shape-in .apps-shape-section {
+    margin-bottom: 0;
+  }
+  .connect-apps-sheet .apps-shape-title {
+    grid-column: 1 / -1;
+    padding: 6px 0 0;
+  }
   .connect-apps-sheet .apps-section-title {
-    padding: 4px 0;
-    color: var(--fg-muted);
-    font-size: 12.5px;
+    gap: 4px;
+    padding: 4px 0 0;
+    color: var(--fg);
+    font-size: 14px;
     font-weight: 600;
   }
-  .connect-apps-sheet .apps-row {
+  .connect-apps-sheet button.apps-section-title > svg {
+    color: var(--fg-muted);
+  }
+  .connect-apps-sheet button.apps-section-title:hover > svg {
+    transform: translateX(2px);
+  }
+  .connect-apps-sheet .apps-section-title > span {
+    font-size: 12.5px;
+  }
+  /* An app: a card a step above the dialog, its logo on a white tile, a quiet line, and its one button at the foot. */
+  .connect-apps-sheet :is(.apps-row, .apps-shape-card) {
+    position: relative;
+    display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    min-height: 0;
-    padding: 14px;
-    border-radius: 12px;
-    background: var(--bg-chat);
-    box-shadow: inset 0 0 0 1px var(--border);
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 128px;
+    padding: 16px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--sheen), var(--surface-control);
+    box-shadow: var(--shine), var(--lift);
   }
-  .connect-apps-sheet .apps-row[data-tone="connected"] {
-    box-shadow: inset 0 0 0 1px var(--bot-ring);
+  .connect-apps-sheet .apps-row {
+    --tint: var(--fg-muted);
+    isolation: isolate;
+    overflow: clip;
   }
+  .connect-apps-sheet .apps-row[data-glow]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: radial-gradient(
+      100% 140% at 0% 0%,
+      color-mix(in srgb, var(--tint) 15%, transparent),
+      color-mix(in srgb, var(--tint) 4%, transparent) 42%,
+      transparent 70%
+    );
+    transform-origin: 0 0;
+    pointer-events: none;
+  }
+  .connect-apps-sheet .apps-row:hover {
+    transform: translateY(-2px);
+    border-color: var(--edge-hover);
+    box-shadow: var(--shine), var(--lift-hover);
+  }
+  .connect-apps-sheet .apps-row[data-glow]:hover {
+    border-color: color-mix(in srgb, var(--tint) 40%, var(--edge-hover));
+  }
+  .connect-apps-sheet .apps-row:hover::before {
+    transform: scale(1.14);
+  }
+  .connect-apps-sheet .apps-row:active {
+    transform: scale(0.985);
+  }
+  /* Connected: its line is green; a sign-in that ran out waits for the person, so the whole edge is amber. */
   .connect-apps-sheet .apps-row[data-tone="reconnect"] {
-    box-shadow: inset 0 0 0 1px var(--danger);
+    border-color: color-mix(in srgb, var(--warn) 75%, var(--edge));
   }
   .connect-apps-sheet .apps-row-main {
     flex: none;
-    gap: 10px;
+    align-items: flex-start;
+    gap: 12px;
     padding: 0;
   }
+  .connect-apps-sheet .apps-row-main::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
   .connect-apps-sheet .apps-row-main > span:first-child {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  }
+  .connect-apps-sheet .apps-row-copy {
+    padding-top: 1px;
   }
   .connect-apps-sheet .apps-row-copy > span {
     overflow: hidden;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 19px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .connect-apps-sheet .apps-row-copy small {
-    -webkit-line-clamp: 1;
-    margin-top: 1px;
-    font-size: 12px;
-    line-height: 16px;
+    -webkit-line-clamp: 2;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 17px;
+    overflow-wrap: anywhere;
   }
   .connect-apps-sheet .apps-row[data-tone="connected"] small {
+    -webkit-line-clamp: 1;
     color: var(--success-text);
+    word-break: break-all;
+  }
+  .connect-apps-sheet .apps-section:has(.apps-empty) {
+    display: flex;
+    flex-direction: column;
   }
   .connect-apps-sheet .apps-row[data-tone="reconnect"] small {
-    color: var(--danger-text);
+    color: var(--warn-text);
   }
   .connect-apps-sheet .apps-row > button:last-child {
+    position: relative;
+    z-index: 1;
     align-self: flex-start;
-    height: 30px;
-    padding: 0 14px;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
-    color: var(--fg);
-    font-size: 13px;
-    font-weight: 500;
+    gap: 5px;
   }
-  .connect-apps-sheet .apps-row > button:last-child:hover {
-    background: var(--bg-hover);
+  .connect-apps-sheet .apps-section > .apps-empty,
+  .connect-apps-sheet .apps-catalog > .apps-empty {
+    grid-column: 1 / -1;
+    padding: 40px 16px;
   }
-  .connect-apps-sheet .apps-row[data-tone="idle"] > button:last-child {
-    background: var(--bot);
-    box-shadow: none;
-    color: var(--on-bot);
-    font-weight: 600;
-  }
-  .connect-apps-sheet .apps-row[data-tone="reconnect"] > button:last-child {
-    background: var(--fill-1);
-    box-shadow: none;
-  }
-  .connect-apps-sheet .apps-row > button:disabled {
-    opacity: 0.5;
-    color: inherit;
+}
+@media (prefers-reduced-motion: no-preference) {
+  @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+    .kin-apps-bar .apps-filters button {
+      transition:
+        background-color var(--motion-fast) ease-out,
+        box-shadow var(--motion-fast) ease-out,
+        color var(--motion-fast) ease-out,
+        transform var(--motion-fast) var(--ease-kin);
+    }
+    .connect-apps-sheet button.apps-section-title > svg {
+      transition: transform var(--motion-fast) var(--ease-kin);
+    }
+    .connect-apps-sheet .apps-row {
+      transition:
+        transform 160ms var(--ease-kin),
+        border-color var(--motion-fast) ease-out,
+        box-shadow var(--motion-fast) ease-out;
+      animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+    }
+    .connect-apps-sheet .apps-row[data-glow]::before {
+      transition: transform 220ms var(--ease-kin);
+    }
   }
 }
 
@@ -1918,9 +2040,9 @@
   flex: none;
   align-items: center;
   gap: 12px;
-  min-height: 52px;
-  padding: 0 10px;
-  border-radius: 8px;
+  min-height: 60px;
+  padding: 0 12px;
+  border-radius: 14px;
   text-align: left;
 }
 .kin-adopt-project:hover {
@@ -1939,11 +2061,11 @@
   display: grid;
   flex: none;
   place-items: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
-  background: var(--fill-1);
-  color: var(--fg-muted);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--surface-tile);
+  color: var(--fg);
 }
 .kin-adopt-text {
   display: flex;
@@ -1957,19 +2079,19 @@
   align-items: baseline;
   gap: 8px;
   overflow: hidden;
-  font-size: 13.5px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .kin-adopt-tag {
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
   font-weight: 400;
 }
 .kin-adopt-path {
   overflow: hidden;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-family: var(--font-mono);
   font-size: 12px;
   text-overflow: ellipsis;
@@ -1986,7 +2108,7 @@
   color: var(--fg-muted);
 }
 .kin-adopt-why {
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
   line-height: 1.35;
   white-space: normal;
@@ -2004,7 +2126,7 @@
 }
 .kin-adopt-count {
   flex: none;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
 }
 .kin-adopt-state {
@@ -2013,7 +2135,7 @@
   align-items: center;
   gap: 12px;
   padding: 28px 20px 32px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 13.5px;
   text-align: center;
 }
@@ -2038,9 +2160,10 @@
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 12px;
-  border-radius: 8px;
-  box-shadow: inset 0 0 0 1px var(--border);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--edge);
   text-align: left;
 }
 .kin-adopt-choice:hover {
@@ -2053,13 +2176,13 @@
 }
 .kin-adopt-radio {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   border-radius: 50%;
   box-shadow: inset 0 0 0 1.5px var(--border-strong);
 }
 [aria-checked="true"] > .kin-adopt-radio {
-  box-shadow: inset 0 0 0 4px var(--bot);
+  box-shadow: inset 0 0 0 5.5px var(--bot);
 }
 .kin-adopt-other {
   padding-left: 36px;
@@ -2070,7 +2193,7 @@
 }
 .kin-adopt-choice-detail {
   overflow: hidden;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2094,7 +2217,7 @@
 }
 .kin-adopt-keeps {
   padding: 0 20px 16px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12.5px;
   line-height: 1.45;
 }

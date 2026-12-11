@@ -14,5 +14,5 @@
     "verbatimModuleSyntax": true,
     "noUnusedLocals": true
   },
-  "include": ["vite.config.ts", "plugins"]
+  "include": ["vite.config.ts", "vite.pieces.config.ts", "plugins"]
 }

@@ -7,7 +7,7 @@
 //   4. the browser's own recognition, set up for the chosen mode (lib/kinbot/dictation.ts).
 // Tapping again stops; typing or sending while it listens wins, so it never overwrites the draft. While it runs the hook
 // reports `live` (the words heard so far, the terms marked, the clock) and `notice` (no microphone, a fallback, an error)
-// for DictationPanel to draw above the composer.
+// for the composer to show.
 import { useEffect, useRef, useState } from "react";
 import type { DictationMode, Segment } from "../../../../shared/voice.mts";
 import { cloudTranscription, PROVIDER_LABELS, transcribeInCloud } from "../cloudSpeech";
@@ -37,6 +37,7 @@ import {
   setupRecognition,
   type DictationNotice,
 } from "./dictation";
+import { hearBesideRecognition } from "./micLevel";
 import { replyTerms } from "./replyContext";
 import { readVoicePrefs, useVoicePrefs } from "./voicePrefs";
 import { fixTerms } from "../../../../shared/voice.mts";
@@ -49,7 +50,8 @@ import {
 } from "./voiceService";
 import { t } from "../i18n.ts";
 
-type Handle = { stop: () => void; abort: () => void };
+/** `undo`: the draft as it was before the words that were dictated. `close`: what else the microphone opened. */
+type Handle = { stop: () => void; abort: () => void; undo?: () => void; close?: () => void };
 type Setup = ReturnType<typeof dictationSetup>;
 export type DictationLive = {
   engine: "device" | "service" | "cloud" | "t3";
@@ -126,6 +128,7 @@ export function useDictation({
   const hear = (text: string, mode: DictationMode, context: readonly string[]) =>
     mounted.current && setLive((now) => (now ? { ...now, text, segments: liveSegments(text, mode, context) } : now));
   const done = (handle: Handle) => {
+    handle.close?.();
     if (active.current === handle) active.current = null;
     stopClock();
     if (mounted.current) {
@@ -198,6 +201,7 @@ export function useDictation({
         session?.stop();
       },
       abort: () => session?.cancel(),
+      undo: () => latest.current.getText() === written && latest.current.setText(base),
     };
     try {
       session = await startLiveDictation({
@@ -294,7 +298,17 @@ export function useDictation({
     if (problem) return say(micNotice(problem));
     if (!mounted.current) return;
     const recognition = new Recognition();
-    const handle: Handle = { stop: () => recognition.stop?.(), abort: () => recognition.abort?.() };
+    let closed = false;
+    let deaf: (() => void) | null = null;
+    const handle: Handle = {
+      stop: () => recognition.stop?.(),
+      abort: () => recognition.abort?.(),
+      undo: () => latest.current.getText() === written && latest.current.setText(base),
+      close: () => {
+        closed = true;
+        deaf?.();
+      },
+    };
     active.current = handle;
     setupRecognition(recognition, { lang, mode, context });
     const base = latest.current.getText();
@@ -331,6 +345,10 @@ export function useDictation({
     onRecognition(recognition, "end", () => done(handle));
     setListening(true);
     openLive("device", setup.label);
+    void hearBesideRecognition().then((stop) => {
+      deaf = stop;
+      if (closed) stop();
+    });
     try {
       recognition.start();
     } catch (error) {
@@ -358,7 +376,16 @@ export function useDictation({
     }
   };
 
+  /** Stop listening and take back what was dictated: the draft is as it was before. */
+  const cancel = () => {
+    const handle = active.current;
+    if (!handle) return;
+    handle.abort();
+    handle.undo?.();
+    done(handle);
+  };
+
   /** What the microphone listens in, for the button's name: "Português + English". */
   const label = dictationSetup(prefs.dictation, voiceSettings.lang, navigator.language).label;
-  return { listening, transcribing, toggle, live, notice, label, dismissNotice: () => say(null) };
+  return { listening, transcribing, toggle, cancel, live, notice, label, dismissNotice: () => say(null) };
 }

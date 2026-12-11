@@ -246,7 +246,7 @@ test("an empty composer has no attachment strip", async () => {
 
 test("a file can be sent on its own, and the room message carries its metadata", async () => {
   await mount();
-  assert.equal(send(), null, "no send button while there is nothing to send");
+  assert.equal(send().disabled, true, "Send is there, quiet, while there is nothing to send");
   await choose();
   assert.equal(pending().length, 1, "the chip shows while it uploads");
   assert.equal(send().disabled, true, "an unfinished upload cannot be sent");
@@ -338,7 +338,7 @@ test("a removed file is not sent, and text alone still sends", async () => {
   await finishUpload();
   await click(host.querySelector(".chat-pending-attachment button"));
   assert.equal(pending().length, 0);
-  assert.equal(send(), null);
+  assert.equal(send().disabled, true);
   await type("Hola");
   await click(send());
   assert.equal(requests.length, 1);

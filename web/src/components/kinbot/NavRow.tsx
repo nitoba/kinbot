@@ -28,8 +28,8 @@ export function NavRow({
   /** What a screen reader hears besides the name ("6 waiting for you"). */
   description?: string;
 }) {
-  // Amber icon on the desktop row only: the rail has its badge and the phone its own design.
-  const amber = warn && !large && !compact;
+  // Amber icon beside a label; the rail has its badge.
+  const amber = warn && !compact;
   const shown = count && count.value > 0 ? count : null;
   // The rail keeps only what is waiting: a neutral total would be noise on a 36 px tile.
   const badge = compact && shown?.tone !== "warn" ? null : shown;
@@ -45,9 +45,9 @@ export function NavRow({
         "kin-nav-row relative flex min-w-0 items-center text-left",
         // The rail's tile and the phone's tall row keep their own sizes; the desktop row is the design board's (38 px).
         compact && "size-9 justify-center rounded-[10px]",
-        large && !compact && "col-span-full w-full gap-3 rounded-[10px] px-2.5 py-[9px]",
+        large && !compact && "kin-nav-tile",
         !large && !compact && "col-span-full h-[38px] w-full gap-3.5 rounded-xl pr-2.5 pl-4",
-        current ? "bg-active" : "hover:bg-hover",
+        !(large && !compact) && (current ? "bg-active" : "hover:bg-hover"),
         // The desktop label is muted until the row is current or hovered; the phone's rows keep their colour.
         !large && !compact && (current ? "text-fg" : "text-muted hover:text-fg"),
       )}
@@ -57,7 +57,7 @@ export function NavRow({
       <span
         className={clsx(
           "kin-nav-icon grid shrink-0 place-items-center",
-          large ? "size-11 rounded-[12px]" : compact ? "size-9 rounded-[12px]" : "size-6 rounded-[8px]",
+          large && !compact ? "kf-tile" : compact ? "size-9 rounded-[12px]" : "size-6 rounded-[8px]",
           amber ? "text-warn-text" : current ? "text-fg" : "text-muted",
         )}
       >
@@ -72,7 +72,7 @@ export function NavRow({
           className={clsx(
             "kin-count kin-bubble tabular",
             compact && "absolute -top-1.5 -right-1.5",
-            !compact && !large && "kin-nav-count",
+            !compact && "kin-nav-count",
           )}
           data-tone={badge.tone === "warn" ? "waiting" : "unread"}
           aria-hidden="true"

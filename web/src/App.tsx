@@ -36,6 +36,7 @@ import { AllChatsPage } from "./components/kinbot/AllChats";
 import { RoutinesPage } from "./components/kinbot/Routines";
 import { MemoryPage } from "./components/kinbot/MemoryPage"; // (#66) What a bot knows about you
 import { MemoryToaster } from "./components/kinbot/MemoryToast"; // (#66) The Undo toast
+import { BootFailed, BootScreen } from "./components/kinbot/BootScreen";
 import { HomePage } from "./components/kinbot/Home";
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
@@ -59,7 +60,7 @@ import {
 import { NeedsTitleBadge } from "./components/kinbot/NeedsTitleBadge"; // (#89) The title and badge count what Needs you counts
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
-import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
+import { MOBILE_LAYOUT_QUERY, TIGHT_LAYOUT_QUERY } from "./lib/layout";
 import { navigationFor, navigationUrl, readNavigation, restoreNavigation } from "./lib/navigation";
 import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
@@ -77,6 +78,9 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { botTokens } from "./lib/kinbot/botTokens";
+import { ModalFooter } from "./components/kinbot/ModalFooter";
+import { leadColor, useLead } from "./lib/kinbot/lead";
 import { reloadSignedIn, withTicket } from "./lib/pageKey";
 import { t as tr } from "./lib/i18n";
 
@@ -117,6 +121,13 @@ function useTheme() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [theme, palette, themeId, corners, font, uiScale, themes]);
+}
+
+/** The main button of the whole app wears the main bot's colour (lib/kinbot/lead.ts). */
+function useAccent() {
+  const bots = useApp((s) => s.bots);
+  const accent = useApp((s) => s.settings?.accent);
+  useLead(useMemo(() => leadColor(bots, accent), [bots, accent]));
 }
 
 function useShortcuts() {
@@ -160,42 +171,14 @@ export default function App() {
   const picture = useApp((s) => (s.selected ? s.bots[s.selected]?.avatarImage : null));
   useFavicon(withTicket(picture)); // The tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
+  useAccent();
   useShortcuts();
   const browserWindow = useMemo(() => parseWindowHash(location.hash), []);
   useEffect(() => {
     boot();
   }, []);
-  if (auth === "unknown" || auth === "loading")
-    return (
-      <div className="grid h-full place-items-center bg-app">
-        <div role="status" className="flex items-center gap-2 text-[14px] text-muted">
-          <Spinner size={16} />
-          {tr("app.loading")}
-        </div>
-      </div>
-    );
-  if (auth === "error")
-    return (
-      <div className="grid h-full place-items-center bg-app">
-        <div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center">
-          <h1 className="text-[22px] font-medium">{tr("app.loadFailed")}</h1>
-          <p role="alert" className="mt-2 text-[13.5px] text-muted">
-            {tr("app.checkConnection")}
-          </p>
-          <Pill
-            className="mt-5 h-10 w-full text-[14px]"
-            onClick={() => {
-              void boot();
-            }}
-          >
-            {tr("words.tryAgain")}
-          </Pill>
-          <a href={`${location.pathname}${location.search}`} className="mt-3 text-[13.5px] text-muted underline">
-            {tr("app.reload")}
-          </a>
-        </div>
-      </div>
-    );
+  if (auth === "unknown" || auth === "loading") return <BootScreen />;
+  if (auth === "error") return <BootFailed onRetry={() => void boot()} />;
   if (auth === "access") return <AccessLogin />;
   if (auth === "password") return <AccountGate legacy={<Login />} />;
   if (auth === "unreadable") return <UnreadableAccount />;
@@ -281,6 +264,19 @@ function WorkScope({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
+/** Folds the sidebar to its rail while the window is too small for both, and puts it back as it was; nothing is saved. */
+function useTightSidebar() {
+  useEffect(() => {
+    const media = window.matchMedia?.(TIGHT_LAYOUT_QUERY);
+    if (!media) return;
+    const follow = () =>
+      useApp.setState({ sidebarCompact: media.matches || localStorage.getItem("bot.sidebar.compact") === "1" });
+    if (media.matches) follow();
+    media.addEventListener?.("change", follow);
+    return () => media.removeEventListener?.("change", follow);
+  }, []);
+}
+
 function Shell() {
   const bots = useApp((s) => s.bots);
   const selected = useApp((s) => s.selected);
@@ -312,6 +308,7 @@ function Shell() {
   });
   const narrow = useNarrow();
   useNavigationHistory(narrow);
+  useTightSidebar();
 
   useEffect(() => {
     if (settings && !projectsOn && useApp.getState().page === "projects")
@@ -576,10 +573,7 @@ function Dialogs() {
       <WhatsNewHost />
       <UpdateNotice />
       {toastMsg && (
-        <div
-          className="pop-in fixed bottom-6 left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl bg-pill px-4 py-2 text-[13px] text-pill-fg shadow-[var(--shadow-pop)]"
-          role="status"
-        >
+        <div key={toastMsg} className="pop-in kf-toast" role="status">
           {toastMsg}
           {toastLink && (
             <>
@@ -640,8 +634,8 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
   };
   return (
     <Modal title={tr("app.choosePrimary")} onClose={close} className="w-[440px] max-w-full">
-      <div className="min-h-0 overflow-y-auto p-4">
-        <p className="mb-3 text-[13.5px] text-muted">
+      <div className="min-h-0 overflow-y-auto px-5 pt-1 pb-5">
+        <p className="mb-4 text-[13.5px] leading-5 text-pretty text-muted">
           {intent.kind === "replace"
             ? tr("mainBot.replace", { name: main?.name ?? tr("mainBot.yourMain") })
             : tr(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
@@ -657,18 +651,26 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
           disabled={busy}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="mb-3 h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[16px] outline-none focus:border-line-strong"
+          className="kf-input mb-3 w-full"
         />
         {candidates.length ? (
-          <div role="radiogroup" aria-label={tr("words.mainBot")} className="space-y-1">
+          <div role="radiogroup" aria-label={tr("words.mainBot")} className="space-y-2">
             {matches.map((bot) => (
               <label
                 key={bot.slug}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left focus-within:border-line-strong ${choice === bot.slug ? "border-line-strong bg-active" : "border-transparent hover:bg-hover"}`}
+                className="dlg-row"
+                data-picked={choice === bot.slug ? "" : undefined}
+                style={botTokens(bot.color)}
               >
-                <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
+                <Avatar
+                  shape={bot.shape}
+                  color={bot.color}
+                  picture={bot.avatarImage}
+                  size={38}
+                  state={choice === bot.slug ? "happy" : "idle"}
+                />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px]">{bot.name}</span>
+                  <span className="block truncate text-[14px] font-medium">{bot.name}</span>
                   {bot.hidden && <span className="text-[12px] text-muted">{tr("app.hiddenShown")}</span>}
                 </span>
                 <Radio
@@ -695,7 +697,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
           </p>
         )}
       </div>
-      <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
+      <ModalFooter>
         <Pill variant="soft" disabled={busy} onClick={close}>
           {tr("words.cancel")}
         </Pill>
@@ -704,10 +706,10 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
             {tr("words.createBot")}
           </Pill>
         )}
-        <Pill disabled={busy || !choice || !bots[choice] || bots[choice].primary} onClick={replace}>
-          {busy && <Spinner />} {tr("words.confirm")}
+        <Pill loading={busy} disabled={!choice || !bots[choice] || bots[choice].primary} onClick={replace}>
+          {tr("words.confirm")}
         </Pill>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
@@ -759,7 +761,7 @@ function Login() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={tr("words.password")}
-          className="mt-6 h-10 w-full rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-line-strong"
+          className="kf-input mt-6 w-full px-4"
         />
         {error && <div className="mt-2 text-[12.5px] text-danger">{error}</div>}
         <Pill type="submit" className="mt-3 h-10 w-full text-[14px]">

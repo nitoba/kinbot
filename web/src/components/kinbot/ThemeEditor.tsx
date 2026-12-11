@@ -306,7 +306,7 @@ export function ThemeEditor({
               />
             </div>
           )}
-          <div className="kin-editor-body scroll-thin" key={tab}>
+          <div className="kin-editor-body kf-narrow scroll-thin" key={tab}>
             {tab !== "shape" && lacks && (
               <p className="kin-simple-note">
                 {tr("themeEditor.noFace", { mode })}{" "}
@@ -322,7 +322,7 @@ export function ThemeEditor({
             {tab === "shape" && (
               <div className="kin-shape">
                 <p className="kin-simple-note">{tr("themeEditorUi.kept")}</p>
-                <div className="settings-card overflow-hidden rounded-[14px]">
+                <div className="kf-rows settings-card">
                   <ShapeRows settings={settings} />
                 </div>
               </div>

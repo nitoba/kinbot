@@ -5,6 +5,7 @@
 import { clsx } from "clsx";
 import { ArrowLeftIcon, WifiOffIcon } from "../../icons";
 import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import { useHomeModel } from "../../lib/kinbot/useHome";
 import { openAllChats, openBotMap, openDialog, select, selectThread, useApp } from "../../store";
 import { resumeGatewayEvents } from "../../store/events";
@@ -17,6 +18,7 @@ import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
 import { TodayPanel } from "./HomeToday";
 import { AccountUsage } from "./HomeUsage";
 import { Strip } from "./Strip";
+import { Pill } from "../ui";
 
 export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const { model, bots } = useHomeModel();
@@ -41,24 +43,26 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
       <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
         <div
           className={clsx(
-            narrow ? "flex flex-col gap-7 px-4 py-5" : "mx-auto flex w-full max-w-[960px] flex-col gap-7 p-10",
-            // "Meet your first bot" sits in the middle of the page, as in the frame.
-            firstTime && "min-h-full justify-center",
+            "home-flow kf-enter",
+            narrow ? "flex flex-col gap-7 px-4 py-5" : "mx-auto flex w-full flex-col gap-6 px-10 py-9",
+            !narrow && !firstTime && "max-w-[960px]",
+            // "Meet your first bot" has the whole page: its scene reaches the foot of it.
+            firstTime && "home-flow-first min-h-full",
           )}
         >
-          <AccountInvitation />
+          <AccountInvitation quiet={firstTime} />
           {firstTime && paused && <FinishSetup />}
           {firstTime ? (
             <FirstTime onCreate={() => openDialog("new-bot")} />
           ) : (
             <>
-              <div className="flex items-center gap-[22px] max-md:gap-3.5">
+              <div className="home-hero" style={botTokens(model.crew[0]?.bot.color)}>
                 <Crew crew={model.crew} narrow={narrow} />
                 <div className="flex min-w-0 flex-col gap-1">
-                  <h1 className="font-display text-[34px] leading-tight font-semibold max-md:text-[22px]">
-                    {model.greeting.text}
-                  </h1>
-                  <p className="text-[15px] text-muted max-md:text-[14px]">{model.greeting.summary}</p>
+                  <h1 className="home-greeting">{model.greeting.text}</h1>
+                  <p key={model.greeting.summary} className="kin-swap home-summary">
+                    {model.greeting.summary}
+                  </p>
                 </div>
               </div>
               <HomeAsk bots={bots} narrow={narrow} />
@@ -69,9 +73,9 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                   role="status"
                   icon={<WifiOffIcon size={14} />}
                   action={
-                    <button type="button" className="home-row-action" onClick={() => resumeGatewayEvents()}>
+                    <Pill variant="soft" onClick={() => resumeGatewayEvents()}>
                       {t("needs.retry")}
-                    </button>
+                    </Pill>
                   }
                 >
                   {t("home.offline")}

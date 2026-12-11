@@ -362,6 +362,7 @@ import { createSkillRecords } from "./skills-records.mts";
 import { createSkillsRoutes } from "./skills-routes.mts";
 import { flowRegistry, startCli } from "./providers-cli.mts";
 import { createProviders } from "./providers.mts";
+import { createProviderAccounts } from "./provider-accounts.mts";
 import { createProviderRoutes, requestIsRemote } from "./providers-routes.mts";
 import { createGatewayHealth, t3DirFor } from "./health-wire.mts"; // The Health page (issues #69 and #70)
 import { createMemoryWire } from "./memory-wire.mts"; // Bot memory on Kinbot's own ai-memory (issue #112)
@@ -3992,9 +3993,11 @@ void providerFlows
   .then(
     (stopped) => stopped && console.log(`providers: stopped ${stopped} sign-in or install left by the last gateway`),
   );
+const t3Here = () => t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() }) !== null;
 const providers = createProviders({
   rpc: t3rpc,
   cli: (action) => startCli(action, { home: homedir(), registry: providerFlows }),
+  t3Here,
   log: (line) => console.log(line),
 });
 const routineModelRoutes = createRoutineModelRoutes({
@@ -4032,6 +4035,17 @@ const onboardingRoutes = createOnboardingRoutes({
 });
 const providerRoutes = createProviderRoutes({
   providers,
+  accounts: createProviderAccounts({
+    rpc: t3rpc,
+    providers,
+    home: homedir(),
+    here: t3Here,
+    isolation: {
+      exclusive: (change) => isolation.exclusive(change),
+      cover: (id, folder) => isolation.cover(id, folder),
+      forget: (id) => isolation.forget(id),
+    },
+  }),
   send,
   readBody,
   requireJson,

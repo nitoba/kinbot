@@ -226,10 +226,11 @@ test("closing the attachment menu leaves all native inputs mounted for picker re
   }
 });
 
-test("desktop keeps one unrestricted multiple-file picker", () => {
+test("desktop has an unrestricted multiple-file picker and one for photos and videos, and no camera", () => {
   const markup = picker(false);
-  assert.equal((markup.match(/<input/g) ?? []).length, 1);
-  assert.doesNotMatch(markup, /capture=|accept=|Photo library|Take photo/);
+  assert.equal((markup.match(/<input/g) ?? []).length, 2);
+  assert.doesNotMatch(markup, /capture=|Take photo/);
+  assert.doesNotMatch(input(markup, "Files"), /accept=/);
   assert.match(input(markup, "Files"), /multiple=""/);
 });
 

@@ -22,7 +22,7 @@ export const EN_SETTINGS_PAGES = {
   "settings.general.group.dictationHint": "Talk instead of typing.",
   "settings.general.group.device": "This device",
   "settings.general.timezone.label": "Time Zone",
-  "settings.general.timezone.auto": "Set Time Zone Automatically",
+  "settings.general.timezone.automatic": "Automatic ({zone})",
   "settings.general.setupStart": "Set up again",
   "settings.general.signOut": "Sign Out",
   "settings.general.signingOut": "Signing out…",

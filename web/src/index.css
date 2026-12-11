@@ -38,14 +38,14 @@
   --pill-soft: #1b183014;
   --overlay: #00000080;
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
-  --file-card-bg: #f1f1ef;
-  --file-card-border: rgb(19 17 34 / 0.05);
-  --file-card-tile: #d6d6d3;
-  --file-card-line: #a9a9a6;
-  --file-card-grid: #bfbfbc;
-  --file-card-tile-edge: rgb(19 17 34 / 0.08);
-  --file-card-wave: #cfcfcc;
-  --file-card-pill: rgb(19 17 34 / 0.06);
+  --file-card-bg: var(--surface-raised);
+  --file-card-border: var(--edge);
+  --file-card-tile: var(--surface-tile);
+  --file-card-line: color-mix(in srgb, var(--fg) 34%, var(--surface-raised));
+  --file-card-grid: color-mix(in srgb, var(--fg) 22%, var(--surface-raised));
+  --file-card-tile-edge: var(--hairline);
+  --file-card-wave: color-mix(in srgb, var(--fg) 14%, var(--surface-raised));
+  --file-card-pill: var(--surface-tile);
   color-scheme: light;
 }
 
@@ -75,14 +75,6 @@
   --overlay: #000000b2;
   --shadow-pop: 0 0 0 0.5px #f2f0fb21;
   --merged: #a371f7;
-  --file-card-bg: #252525;
-  --file-card-border: #2e2e2e;
-  --file-card-tile: #343434;
-  --file-card-line: #626262;
-  --file-card-grid: #535353;
-  --file-card-tile-edge: #464646;
-  --file-card-wave: #363636;
-  --file-card-pill: #393939;
   color-scheme: dark;
 }
 
@@ -111,9 +103,10 @@
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-merged: var(--merged);
-  --color-pill: var(--pill);
-  --color-pill-fg: var(--pill-fg);
-  --color-pill-soft: var(--pill-soft);
+  /* The app's one main button and its quiet neighbour (finish.css): never a third colour beside the accent's. */
+  --color-pill: var(--action);
+  --color-pill-fg: var(--on-action);
+  --color-pill-soft: var(--surface-tile);
   --color-file-card-bg: var(--file-card-bg);
   --color-file-card-border: var(--file-card-border);
   --color-file-card-tile: var(--file-card-tile);
@@ -179,43 +172,32 @@ button {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-/* The Details panel is 280–480px wide, so its tabs adapt to the panel, not the viewport.
-   At narrow widths every destination stays visible: inactive tabs show their icon, the
-   selected tab keeps its label. No hidden carousel and no wrapped second row. */
 .details-content {
   container-type: inline-size;
 }
-.details-tab-icon {
-  display: none;
-}
-@container (max-width: 440px) {
-  .details-tabs {
-    gap: 3px;
-  }
-  .details-tab {
-    min-width: 30px;
-    min-height: 32px;
-    gap: 0;
-    padding: 6px 7px;
-    justify-content: center;
-  }
-  .details-tab-icon {
-    display: inline-flex;
-    width: 15px;
-    height: 15px;
-  }
-  .details-tab-label {
-    display: none;
-  }
-  .details-tab[aria-selected="true"] {
-    gap: 5px;
-    padding-inline: 8px;
-  }
-  .details-tab[aria-selected="true"] .details-tab-label {
-    display: inline;
-  }
-}
 
+/* A button is one line, whatever the language or the name in it, and its icon keeps its size: a label with no room takes an
+ * ellipsis (a span with `truncate`) or the buttons go below each other. Cards and rows that are buttons (a column, text on the
+ * left) aren't these. */
+@layer base {
+  :where(button, a, [role="button"]):where(.items-center:not(.flex-col, .text-left), .kin-state-btn, [data-pill]) {
+    max-width: 100%;
+    white-space: nowrap;
+  }
+  :where(button, a, summary, [role="tab"], [role="option"], [role="menuitem"]) > :where(svg) {
+    flex-shrink: 0;
+  }
+}
+/* Every scrollbar is the app's own thin one, never the browser's; a box that hides or restyles its own still does. */
+@layer base {
+  :where(*) {
+    scrollbar-width: thin;
+  }
+  /* The colour is inherited, so a theme's own still reaches what is inside. */
+  :where(:root) {
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -314,18 +296,18 @@ button {
 .md code {
   font-family: var(--font-mono);
   font-size: 0.93em;
-  background: var(--bg-active);
-  border-radius: 4px;
-  padding: 0 4px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-radius: 6px;
+  padding: 1px 5px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 .md pre {
-  background: var(--bg-card-inner);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
+  padding: 12px 14px;
+  font-size: 12.5px;
   line-height: 20px;
   overflow-x: auto;
   margin: 0;
@@ -341,41 +323,57 @@ button {
   min-width: 0;
   max-width: 100%;
 }
-.md-code-block[data-code-language]:not([data-code-language=""]) pre {
-  border-radius: 12px;
-  padding: 6px 10px;
-  font-size: 12px;
+/* A block in a language says which, on a line of its own over the code; the copy button is at its end. */
+.md-code-block[data-code-language]:not([data-code-language=""])::before {
+  content: attr(data-code-language);
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 18px;
+  pointer-events: none;
+}
+.md-code-block[data-code-language]:not([data-code-language=""]) pre {
+  padding-top: 36px;
 }
 .code-copy-button {
   position: absolute;
   top: 6px;
   right: 6px;
   display: grid;
-  place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  place-items: center;
+  border-radius: 8px;
   color: var(--fg-muted);
-  background: var(--bg-elevated);
+  background: var(--surface-inset);
   opacity: 0;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
-.md-code-block[data-code-language]:not([data-code-language=""]) .code-copy-button {
-  top: 4px;
-  right: 4px;
+.code-copy-button:active {
+  scale: 0.9;
+}
+.md-code-block[data-copy-state="copied"] .code-copy-button {
+  color: var(--success-text);
 }
 .md-code-block:is(:hover, :focus-within) .code-copy-button,
+.md-code-block[data-code-language]:not([data-code-language=""]) .code-copy-button,
 .md-code-block[data-copy-state]:not([data-copy-state="idle"]) .code-copy-button {
   opacity: 1;
 }
 .code-copy-button:hover {
   color: var(--fg);
-  background: var(--bg-active);
+  background: var(--surface-tile);
 }
 .code-copy-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 .code-copy-error {
   display: block;
@@ -385,12 +383,12 @@ button {
   color: var(--fg-muted);
 }
 @media (hover: none) {
-  .md-code-block pre {
-    min-height: 48px;
+  .md-code-block:is(:not([data-code-language]), [data-code-language=""]) pre {
+    padding-right: 48px;
   }
   .code-copy-button {
     width: 40px;
-    height: 40px;
+    height: 34px;
     top: 4px;
     right: 4px;
     opacity: 1;
@@ -805,34 +803,6 @@ button {
   .chat-view .stack-left {
     gap: 7px;
   }
-  .chat-composer {
-    padding: 8px 16px 16px;
-  }
-  .composer-shell {
-    border-radius: 28px;
-    background: var(--bg-elevated);
-    border-color: var(--border-strong);
-  }
-  .composer-controls {
-    align-items: flex-end;
-    gap: 4px;
-    padding: 3px;
-  }
-  .composer-controls textarea {
-    min-height: 34px;
-    padding: 6px;
-    line-height: 22px;
-  }
-  .composer-controls > button,
-  .composer-controls button[aria-label="Composer actions"] {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-  .composer-controls > button[title="Start voice input"][aria-pressed="false"] {
-    background: var(--bg-hover);
-    color: var(--fg-muted);
-  }
   .composer-settings-model {
     flex-wrap: wrap;
     gap: 8px;
@@ -843,9 +813,6 @@ button {
   .chat-pending-attachment .composer-remove-attachment {
     width: 32px;
     height: 32px;
-  }
-  .chat-composer textarea {
-    font-size: 17px !important;
   }
   .bot-details {
     width: 100%;
@@ -874,27 +841,13 @@ button {
   .details-content {
     padding: 0 16px 32px;
   }
-  .details-profile {
-    padding: 12px 0 24px;
-  }
   .details-profile-mobile-hidden {
     display: none;
-  }
-  .details-profile > button:nth-child(2) {
-    margin-top: 18px;
-    font-size: 23px;
-    font-weight: 600;
   }
   .details-profile .profile-edit {
     display: inline-flex;
     height: 38px;
     font-size: 16px;
-  }
-  .details-tabs {
-    display: none;
-  }
-  .profile-actions {
-    display: block;
   }
   .profile-routines .routine-section {
     display: none;
@@ -954,22 +907,6 @@ button {
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .notifications-setting > div > div:first-child {
-    display: none;
-  }
-  .notifications-setting .notifications-label {
-    display: block;
-  }
-  .notifications-setting .notifications-inline {
-    display: none;
-  }
-  .notifications-setting .notifications-below {
-    display: block;
-    margin: 10px 16px 0;
-    font-size: 15px;
-    line-height: 21px;
-    color: var(--fg-faint);
-  }
   .search-dialog {
     position: fixed;
     inset: 0;
@@ -1008,12 +945,12 @@ button {
   .search-results > button > span:nth-child(2) > span:last-child {
     font-size: 15px;
   }
-  .search-filters {
+  .search-strip {
     order: 2;
-    flex: none;
+  }
+  .search-filters {
     gap: 8px;
     padding: 8px 16px;
-    scrollbar-width: none;
   }
   .search-filters > button {
     padding: 7px 14px;
@@ -1136,31 +1073,6 @@ button {
   .chat-messages .bubble {
     padding-inline: 12px;
   }
-  .chat-composer {
-    padding-inline: 16px;
-    padding-bottom: 16px;
-  }
-  .composer-content {
-    max-width: 960px;
-  }
-  .composer-controls {
-    padding: 5px;
-  }
-  .composer-controls textarea {
-    min-height: 32px;
-    padding-block: 5px;
-  }
-  .composer-controls > button,
-  .composer-controls button[aria-label="Composer actions"] {
-    width: 32px;
-    height: 32px;
-  }
-  .bot-details .details-profile {
-    padding-top: 14px;
-  }
-  .bot-details .details-profile > button:nth-child(2) {
-    margin-top: 18px;
-  }
   .bot-details .profile-edit {
     display: none;
   }
@@ -1168,10 +1080,6 @@ button {
 
 /* Touch targets: a 44px hit area without changing the visual size of the control. */
 @media (pointer: coarse) {
-  .composer-controls button[aria-label="Composer actions"] {
-    position: relative;
-  }
-  .composer-controls button[aria-label="Composer actions"]::after,
   .chat-pending-attachment .composer-remove-attachment::after {
     content: "";
     position: absolute;
@@ -1200,10 +1108,7 @@ button {
 .apps-filters {
   display: flex;
   gap: 8px;
-  overflow-x: auto;
   padding: 12px 20px 8px;
-  flex-shrink: 0;
-  scrollbar-width: none;
 }
 .apps-filters button {
   flex-shrink: 0;
@@ -1311,11 +1216,8 @@ button {
   gap: 8px;
   height: 44px;
   padding-inline: 14px;
-  border: 1px solid var(--border-strong);
   border-radius: 30px;
-  background: var(--bg-card);
-  box-shadow: 0 0 0 8px var(--bg-elevated);
-  color: var(--fg-muted);
+  box-shadow: 0 0 0 8px var(--surface-raised);
 }
 .apps-search input {
   background: transparent;
@@ -1323,56 +1225,6 @@ button {
   min-width: 0;
   flex: 1;
   font-size: 15px;
-}
-.apps-detail {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  padding: 16px 22px 28px;
-  min-height: 0;
-}
-.apps-detail > span:first-child {
-  width: 60px;
-  height: 60px;
-  border-radius: 14px;
-}
-.apps-detail > span:first-child img {
-  width: 42px;
-  height: 42px;
-}
-.apps-detail h2 {
-  font-size: 23px;
-  font-weight: 600;
-  margin: 12px 0;
-}
-.apps-detail > p {
-  font-size: 15px;
-  color: var(--fg-muted);
-  line-height: 23px;
-  text-align: center;
-  width: 100%;
-}
-.apps-detail-action {
-  margin-top: auto;
-  padding-top: 28px;
-}
-.apps-detail-action button {
-  background: var(--pill);
-  color: var(--pill-fg);
-  height: 46px;
-  padding-inline: 24px;
-  font-size: 16px;
-}
-.apps-account-detail > h3 {
-  align-self: start;
-  margin: 28px 0 8px;
-  color: var(--fg-muted);
-  font-size: 14px;
-}
-.apps-account-detail fieldset {
-  width: 100%;
-  margin-top: 16px;
 }
 .connected-count {
   white-space: nowrap;
@@ -1463,10 +1315,6 @@ button {
   line-height: 19px;
   font-size: 13px;
 }
-.settings-card {
-  background-color: color-mix(in srgb, var(--fg) 5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
-}
 .settings-modal .settings-row {
   column-gap: 16px;
   row-gap: 8px;
@@ -1495,64 +1343,21 @@ button {
   border-radius: 12px;
   padding-inline: 12px;
 }
-.settings-select,
-.settings-input {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background-color: transparent;
-  color: var(--fg);
-  font-size: 14px;
-  outline: none;
-}
 .settings-select {
-  appearance: none;
-  field-sizing: content;
-  height: 34px;
-  max-width: 100%;
-  padding: 0 30px 0 12px;
   text-overflow: ellipsis;
 }
 .settings-input {
   padding-inline: 12px;
 }
-input.settings-input {
-  height: 34px;
-}
-.settings-select:focus-visible,
-.settings-input:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-:where(.settings-modal, .vault-sheet) [data-pill] {
+.settings-modal [data-pill] {
   height: 34px;
   max-width: 100%;
   flex-shrink: 0;
   padding-inline: 16px;
   font-size: 14px;
 }
-:where(.settings-modal, .vault-sheet) [data-pill="soft"] {
-  border: 1px solid var(--border);
-  background-color: var(--bg-card);
-}
-:where(.settings-modal, .vault-sheet) [data-pill="soft"]:hover {
+.settings-modal [data-pill="soft"]:hover {
   background-color: var(--bg-hover);
-}
-:where(.settings-modal, .vault-edit-sheet) .switch {
-  height: 24px;
-  width: 40px;
-  transition-duration: 150ms;
-}
-:where(.settings-modal, .vault-edit-sheet) .switch[aria-checked="true"] {
-  background-color: #1a73e8;
-}
-.dark :where(.settings-modal, .vault-edit-sheet) .switch[aria-checked="true"] {
-  background-color: #126dd3;
-}
-:where(.settings-modal, .vault-edit-sheet) .switch > span {
-  width: 18px;
-  height: 18px;
-  background-color: white;
 }
 .settings-modal .settings-content {
   container-type: inline-size;
@@ -1574,183 +1379,187 @@ input.settings-input {
 }
 /* Settings → Usage (docs/designs/bot-usage.md): limits cards and the Bot usage card. */
 :root {
-  --usage-warn: #c27400;
   --usage-s1: #2a78d6;
   --usage-s2: #eda100;
   --usage-s3: #1baf7a;
   --usage-s4: #eb6834;
 }
 .dark {
-  --usage-warn: #f0a63a;
   --usage-s1: #3987e5;
   --usage-s2: #c98500;
   --usage-s3: #199e70;
   --usage-s4: #d95926;
 }
-.usage-page {
-  max-width: 760px;
-}
 .usage-label {
+  margin: 24px 0 10px;
   color: var(--fg-muted);
-  font-size: 14px;
-  margin: 22px 2px 10px;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 18px;
 }
 .usage-panel .usage-label:first-child {
   margin-top: 0;
 }
 .usage-cards {
   display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 300px), 1fr));
+  align-items: start;
   gap: 12px;
 }
-.usage-card {
-  background: var(--bg-card);
-  border: 1px solid var(--border);
-  border-radius: 18px;
+.usage-card,
+.usage-limits {
   padding: 18px;
 }
-.usage-card h3 {
-  font-size: 15px;
-  font-weight: 450;
-  margin: 0 0 12px;
+.usage-limits h3 {
+  margin: 0 0 14px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
 }
 .usage-prov {
-  display: grid;
-  grid-template-columns: 26px 150px minmax(0, 1fr) 44px;
-  gap: 12px;
+  display: flex;
   align-items: center;
-  padding: 9px 0;
+  gap: 12px;
 }
 .usage-prov + .usage-prov {
-  border-top: 1px solid var(--border);
-}
-.usage-tile {
-  width: 26px;
-  height: 26px;
-  border-radius: 7px;
-  background: var(--bg-active);
-  display: grid;
-  place-items: center;
-  color: var(--fg);
-}
-.usage-who {
-  min-width: 0;
+  margin-top: 18px;
 }
 .usage-name {
-  font-size: 14px;
-  white-space: nowrap;
   overflow: hidden;
+  min-width: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 18px;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-pct {
-  text-align: right;
-  font-size: 14px;
+  font-size: 13.5px;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.usage-pct[data-warn] {
+  color: var(--warn-text);
 }
 .usage-bar {
-  height: 4px;
-  background: var(--bg-active);
-  border-radius: 2px;
-  overflow: hidden;
-}
-.usage-bar i {
-  display: block;
-  height: 100%;
-  min-width: 3px;
-  border-radius: 2px;
-  background: var(--accent);
-}
-.usage-bar-warn i {
-  background: var(--usage-warn);
+  margin: 7px 0 5px;
 }
 .usage-reset {
+  overflow: hidden;
   color: var(--fg-muted);
   font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
+  line-height: 16px;
   text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .usage-top {
   display: flex;
-  justify-content: space-between;
-  align-items: flex-start;
-  gap: 14px;
   flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px 18px;
+}
+.usage-words {
+  min-width: 0;
+  flex: 1 1 260px;
 }
 .usage-big {
-  font-size: 26px;
-  font-weight: 400;
-  letter-spacing: -0.02em;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 32px;
   font-variant-numeric: tabular-nums;
-  line-height: 1.1;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 38px;
 }
 .usage-sub {
+  margin-top: 3px;
   color: var(--fg-muted);
-  margin-top: 4px;
-  font-size: 13.5px;
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
 }
 .usage-segs {
   display: flex;
-  gap: 8px;
   flex-wrap: wrap;
-}
-.usage-seg {
-  display: inline-flex;
-  background: var(--pill-soft);
-  border-radius: 999px;
-  padding: 4px;
-}
-.usage-seg button {
-  border: 0;
-  background: transparent;
-  color: var(--fg-muted);
-  font: inherit;
-  font-size: 13px;
-  padding: 5px 12px;
-  border-radius: 999px;
-  cursor: pointer;
-}
-.usage-seg button[aria-pressed="true"] {
-  background: var(--bg-active);
-  color: var(--fg);
+  gap: 8px;
 }
 .usage-stack {
   display: flex;
-  gap: 2px;
-  height: 8px;
-  margin: 20px 0 16px;
+  height: 12px;
+  gap: 3px;
+  margin: 20px 0 18px;
 }
 .usage-stack i {
   display: block;
+  min-width: 6px;
   height: 100%;
-  border-radius: 4px;
+  border-radius: 999px;
 }
 .usage-legend {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 12px 24px;
+  gap: 12px;
 }
 .usage-legend > div {
   display: grid;
-  grid-template-columns: 12px 1fr;
-  column-gap: 10px;
+  grid-template-columns: 30px minmax(120px, 1fr) minmax(60px, 1.4fr) 64px;
+  align-items: center;
+  gap: 14px;
 }
 .usage-sq {
-  width: 10px;
-  height: 10px;
-  border-radius: 2px;
-  margin-top: 5px;
-}
-.usage-legend .usage-name {
-  color: var(--fg-muted);
+  width: 12px;
+  height: 12px;
+  margin-inline: auto;
+  border-radius: 4px;
 }
 .usage-legend .usage-vals {
-  grid-column: 2;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.usage-total {
   font-size: 13.5px;
   font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .usage-legend > div {
+    grid-template-columns: 30px minmax(0, 1fr) 64px;
+  }
+  .usage-share {
+    display: none;
+  }
+}
+.usage-acct {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 84px;
+  align-items: baseline;
+  gap: 16px;
+  padding: 9px 0;
+  font-size: 13.5px;
+}
+.usage-acct:first-child {
+  padding-top: 0;
+}
+.usage-acct + .usage-acct {
+  border-top: 1px solid var(--hairline);
+}
+.usage-acct .usage-vals {
+  color: var(--fg-muted);
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.usage-acct .usage-vals:last-child {
+  color: var(--fg);
+  font-weight: 600;
 }
 .usage-chart {
   position: relative;
-  margin-top: 24px;
+  margin-top: 26px;
 }
 .usage-chart svg {
   display: block;
@@ -1760,41 +1569,51 @@ input.settings-input {
 }
 .usage-chart text {
   fill: var(--fg-muted);
-  font-size: 12px;
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
 }
 .usage-chart .usage-grid {
-  stroke: var(--border);
+  stroke: var(--hairline);
+}
+.usage-chart .usage-area {
+  opacity: 0.1;
+}
+.usage-chart .usage-cursor {
+  stroke: color-mix(in srgb, var(--fg) 34%, transparent);
 }
 .usage-tip {
   position: absolute;
-  pointer-events: none;
-  background: var(--bg-card-inner);
-  border: 1px solid var(--border);
-  box-shadow: 0 6px 20px rgb(0 0 0 / 0.18);
+  z-index: 1;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--bg-elevated);
+  box-shadow: var(--float);
   color: var(--fg);
   font-size: 12.5px;
-  border-radius: 10px;
-  padding: 8px 10px;
-  white-space: nowrap;
+  line-height: 19px;
+  pointer-events: none;
   transform: translateX(-50%);
-  z-index: 1;
+  white-space: nowrap;
 }
 .usage-tiprow {
   display: flex;
-  gap: 8px;
   align-items: center;
   justify-content: space-between;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
 }
 .usage-tiprow span:first-child {
   display: inline-flex;
-  gap: 6px;
   align-items: center;
+  gap: 7px;
   color: var(--fg-muted);
 }
 .usage-tip .usage-sq {
-  width: 8px;
-  height: 8px;
-  margin-top: 0;
+  width: 9px;
+  height: 9px;
+  margin: 0;
+  border-radius: 3px;
 }
 .usage-empty {
   color: var(--fg-muted);
@@ -1903,18 +1722,29 @@ input.settings-input {
 }
 .library-filters {
   min-width: 0;
-  flex-wrap: wrap;
 }
-.library-view [role="tab"] {
-  padding: 8px 12px;
+.library-filter {
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--fg-muted);
   font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
-.library-list {
-  border-radius: 18px;
+.library-filter:hover {
+  color: var(--fg);
 }
-.library-row {
-  min-height: 66px;
-  padding: 12px 16px;
+.library-filter:active {
+  scale: 0.95;
+}
+.library-filter[aria-selected="true"] {
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
 }
 /* Rows touch the card's clipped edges, so their focus ring is drawn inside. */
 .library-row:focus-visible {
@@ -1950,11 +1780,8 @@ input.settings-input {
   line-height: 21px;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .bot-modal-backdrop > .connect-apps-sheet {
-    background: #131122;
-  }
   .connect-apps-sheet .apps-search {
-    box-shadow: 0 0 0 8px #131122;
+    box-shadow: 0 0 0 8px var(--surface-raised);
   }
   .connect-apps-sheet .bot-modal-header {
     padding-inline: 18px;
@@ -2151,9 +1978,7 @@ input.settings-input {
 }
 .office-sheet-tabs {
   display: flex;
-  flex-shrink: 0;
   gap: 4px;
-  overflow-x: auto;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
@@ -2397,34 +2222,6 @@ input.settings-input {
   }
 }
 
-.apps-detail > p {
-  text-align: left;
-}
-.apps-account-detail fieldset {
-  background: var(--bg-card);
-  border: 0;
-  padding: 0 16px 12px;
-  border-radius: 18px;
-}
-.apps-account-detail fieldset legend {
-  font-size: 12px;
-  padding-top: 8px;
-}
-.apps-account-detail fieldset > p {
-  font-size: 12px;
-  margin-block: 10px;
-}
-.apps-account-detail fieldset > div {
-  min-height: 52px;
-  border-top: 1px solid var(--border);
-  margin: 0;
-}
-.apps-account-detail fieldset > button:last-child {
-  margin-top: 8px;
-  background: transparent;
-  color: var(--accent);
-}
-
 .vault-contact-caption {
   color: var(--fg-muted);
   font-size: 13px;
@@ -2618,9 +2415,6 @@ input.settings-input {
   }
 }
 
-.dark .bot-details:has(.library-view) {
-  --bg-card: var(--bg-elevated);
-}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .dark .bot-modal-backdrop > [data-bot-modal].connect-app-detail {
     background: var(--bg-details);
@@ -2632,10 +2426,8 @@ input.settings-input {
   /* One swipeable row on a phone; the 3px inset keeps a focused filter's ring inside the scroller. */
   .library-filters {
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
     padding: 3px;
-    margin: -3px -3px 17px;
+    margin: -3px;
   }
 }
 
@@ -2739,57 +2531,13 @@ input.settings-input {
     font-size: 18px !important;
   }
 }
+/* A desktop: the header, then the bar, then the list, then the foot (foundations.css draws the rest). */
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
-  .connect-apps-sheet {
-    width: min(900px, calc(100vw - 64px));
-  }
   .connect-apps-sheet > .bot-modal-header {
     order: 0;
   }
-  .connect-apps-sheet .connected-count {
-    height: 28px;
-    padding-inline: 10px;
-    font-size: 12px;
-  }
-  .connect-apps-sheet .apps-search {
-    position: static;
-    order: 1;
-    flex-shrink: 0;
-    height: 36px;
-    margin: 16px 24px 12px;
-    box-shadow: none;
-  }
-  .connect-apps-sheet .apps-filters {
-    order: 2;
-    padding: 0 24px 12px;
-  }
   .connect-apps-sheet .apps-catalog {
     order: 3;
-    padding: 0 24px 24px;
-  }
-  .connect-apps-sheet .apps-section {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-  .connect-apps-sheet .apps-section-title,
-  .connect-apps-sheet .apps-notice {
-    grid-column: 1 / -1;
-  }
-  .connect-apps-sheet .apps-row {
-    min-height: 56px;
-  }
-  .connect-apps-sheet .apps-row-copy > span {
-    font-size: 14px;
-  }
-  .connect-apps-sheet .apps-row-copy small {
-    font-size: 12px;
-  }
-  .connect-apps-sheet .apps-row > button:last-child {
-    height: 28px;
-  }
-  .connect-apps-sheet .apps-section:has(.apps-empty) {
-    display: flex;
   }
 }
 
@@ -3107,18 +2855,12 @@ input.settings-input {
 }
 
 /* Rich transcript comparison: native code leading and bordered table overflow. */
-.md-code-block[data-code-language]:not([data-code-language=""]) pre {
-  line-height: 21px;
-}
 .md-table table {
   font-size: 14px;
   line-height: 21px;
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .md-code-block[data-code-language]:not([data-code-language=""]) pre {
-    font-size: 14px;
-  }
   .md table {
     font-size: 17px;
     line-height: 24px;
@@ -3129,10 +2871,6 @@ input.settings-input {
   }
 }
 
-.dark .md-code-block pre {
-  background: var(--bg-elevated);
-  border-color: transparent;
-}
 .chat-view .md.bubble:has(> .md-table:only-child) {
   padding: 0;
   background: transparent;
@@ -3496,18 +3234,14 @@ input.settings-input {
 .instructions-section-meta {
   min-width: 0;
   overflow: hidden;
-  color: var(--fg-faint);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 15px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .instructions-edit-button {
   flex-shrink: 0;
-  height: 32px;
-  padding-inline: 11px;
-  font-size: 12.5px;
 }
 .instructions-empty {
   margin-top: 0;
@@ -3517,7 +3251,7 @@ input.settings-input {
 }
 
 .instructions-how {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
   padding-top: 12px;
 }
 

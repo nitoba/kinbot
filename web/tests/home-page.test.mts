@@ -1086,8 +1086,7 @@ test("first time: no bot yet, and the way to make one", async () => {
   assert.match(page().textContent, /Meet your first bot/);
   // The frame (kIEHC) centres the welcome, in the middle of the page.
   const welcome = page().querySelector("h1")!.parentElement!;
-  assert.ok(welcome.className.includes("items-center") && welcome.className.includes("text-center"), "centred");
-  assert.ok(welcome.parentElement!.className.includes("justify-center"), "in the middle of the page");
+  assert.ok(welcome.parentElement!.classList.contains("kin-scene-page"), "over the scene that fills the page");
   assert.equal(page().querySelector("textarea"), null);
   await click(buttons(page()).find((el) => el.textContent!.includes("Create my bot")));
   assert.equal(useApp.getState().dialog, "new-bot");

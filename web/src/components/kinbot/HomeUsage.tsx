@@ -5,6 +5,7 @@ import { useEffect, useState } from "react";
 import { fmt, getLocale, t } from "../../lib/i18n";
 import { clock } from "../../lib/kinbot/home";
 import { QUOTA_WARN_PERCENT, type QuotaRing, type QuotaRow } from "../../lib/kinbot/quota";
+import { BoneMeter, Loading, useRemembered } from "./finish";
 import { Panel } from "./HomeParts";
 import { useQuotaRows } from "./QuotaRings";
 
@@ -116,7 +117,7 @@ function NoData({ row }: { row: QuotaRow }) {
   );
 }
 
-/** The panel, or nothing until T3 has answered, so the page doesn't jump. */
+/** The panel, and its shapes until T3 has answered. */
 export function AccountUsage() {
   const { rows, failed } = useQuotaRows();
   const [now, setNow] = useState(Date.now);
@@ -124,42 +125,58 @@ export function AccountUsage() {
     const timer = window.setInterval(() => setNow(Date.now()), 30_000);
     return () => window.clearInterval(timer);
   }, []);
-  if (!rows && !failed) return null;
+  // As many bars as last time, so the panel comes at its size and nothing moves.
+  const bars = useRemembered(
+    "home.usage",
+    rows?.reduce((sum, row) => sum + Math.max(row.rings.length, 1), 0),
+    2,
+  );
   return (
-    <Panel title={t("home.usage.title")} className="min-w-0" data-home-usage="">
-      {!rows ? (
-        <p role="status" className="text-[13px] text-muted">
-          {t("home.usage.failed")}
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="text-[13px] text-muted">{t("home.usage.none")}</p>
-      ) : (
-        <ul className="home-usage flex flex-col gap-4">
-          {rows.flatMap((row) =>
-            row.noData
-              ? [<NoData key={row.id} row={row} />]
-              : [
-                  ...row.rings.map((ring, index) => (
-                    <Window
-                      key={`${row.id}:${ring.id}`}
-                      row={row}
-                      ring={ring}
-                      many={row.rings.length > 1}
-                      now={now}
-                      first={index === 0}
-                    />
-                  )),
-                  ...(row.note
-                    ? [
-                        <li key={`${row.id}:note`} className="-mt-2 text-[12px] leading-4 text-muted">
-                          {t("home.usage.claudeNote")}
-                        </li>,
-                      ]
-                    : []),
-                ],
-          )}
-        </ul>
-      )}
+    <Panel title={t("home.usage.title")} className="min-w-0" data-home-usage={rows ? "" : undefined}>
+      <Loading
+        loading={!rows && !failed}
+        skeleton={
+          <div className="home-usage flex flex-col gap-5">
+            {Array.from({ length: bars }, (_, index) => (
+              <BoneMeter key={index} />
+            ))}
+          </div>
+        }
+      >
+        {!rows ? (
+          <p role="status" className="text-[13px] text-muted">
+            {t("home.usage.failed")}
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="text-[13px] text-muted">{t("home.usage.none")}</p>
+        ) : (
+          <ul className="home-usage flex flex-col gap-4">
+            {rows.flatMap((row) =>
+              row.noData
+                ? [<NoData key={row.id} row={row} />]
+                : [
+                    ...row.rings.map((ring, index) => (
+                      <Window
+                        key={`${row.id}:${ring.id}`}
+                        row={row}
+                        ring={ring}
+                        many={row.rings.length > 1}
+                        now={now}
+                        first={index === 0}
+                      />
+                    )),
+                    ...(row.note
+                      ? [
+                          <li key={`${row.id}:note`} className="-mt-2 text-[12px] leading-4 text-muted">
+                            {t("home.usage.claudeNote")}
+                          </li>,
+                        ]
+                      : []),
+                  ],
+            )}
+          </ul>
+        )}
+      </Loading>
     </Panel>
   );
 }

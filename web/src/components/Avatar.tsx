@@ -46,6 +46,7 @@ export function Avatar({
   badgeSilent = false,
   badgeLabel,
   glow = true,
+  gaze,
 }: {
   shape?: string;
   color?: string;
@@ -68,6 +69,8 @@ export function Avatar({
   badgeLabel?: string;
   /** The halo and inner shading (faces of 24 px and up). */
   glow?: boolean;
+  /** Where the face looks, instead of at the pointer. Read on every frame, so it has to be cheap. */
+  gaze?: () => { x: number; y: number } | null;
 }) {
   const photo = usePicture(address);
   const picture = photo.src; // null while it can't be shown: the face is drawn instead
@@ -79,7 +82,7 @@ export function Avatar({
   const pose = engineState(state); // Waiting glances, failed sits sad
   const ready = useFaceReady(); // What the page shows before T3's snapshot is not a change
   const shaking = useShake(state, ready); // One shake as a face fails
-  const props = { shape: engineShape, fill: botColor(color), size, state: pose };
+  const props = { shape: engineShape, fill: botColor(color), size, state: pose, gaze };
   const wearing = badge === true ? badgeForState(state) : badge || null;
   const star = Math.max(12, size * 0.32); // The role mark's size, to lift it when a badge owns the corner
   const raised = !!wearing && badgeDiameter(size) > 0;
@@ -97,8 +100,8 @@ export function Avatar({
   }, [picture, !object]);
 
   useLayoutEffect(() => {
-    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose });
-  }, [engineShape, color, size, pose, picture]);
+    player.current?.update({ shape: engineShape, fill: botColor(color), size, state: pose, gaze });
+  }, [engineShape, color, size, pose, picture, gaze]);
 
   return (
     <span
@@ -137,7 +140,7 @@ export function Avatar({
           role="img"
           title={roleName(role)}
           aria-label={roleName(role)}
-          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
+          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-[var(--pill)] text-[var(--pill-fg)] ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
           data-raised={raised ? "" : undefined}
           style={{
             width: star,

@@ -61,7 +61,7 @@ function RouteOption({
       <span
         aria-hidden="true"
         className={clsx(
-          "mt-0.5 size-3.5 shrink-0 rounded-full",
+          "mt-0.5 size-4 shrink-0 rounded-full",
           active ? "border-[4px] border-bot bg-surface-raised" : "border-[1.5px] border-line-strong",
         )}
       />
@@ -78,7 +78,7 @@ function RouteOption({
       </span>
     </>
   );
-  const shape = "flex items-start gap-2.5 rounded-lg border px-3 py-2.5";
+  const shape = "flex items-start gap-3 rounded-2xl border px-4 py-3";
   return active ? (
     <div data-route={route} aria-current="true" className={clsx(shape, "border-bot bg-bot-bg")}>
       {body}
@@ -118,7 +118,7 @@ function Routes({ state, link }: { state: AccessState; link: MobileLink }) {
 
 function Address({ url }: { url: string }) {
   return (
-    <div className="flex h-[34px] min-w-0 items-center gap-2 rounded-lg bg-fill-1 pr-1.5 pl-2.5">
+    <div className="flex h-[38px] min-w-0 items-center gap-2 rounded-[11px] bg-fill-1 pr-1.5 pl-2.5">
       <a
         href={url}
         target="_blank"

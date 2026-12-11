@@ -5,7 +5,6 @@ import { clsx } from "clsx";
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  ArrowLeftIcon,
   ExternalLinkIcon,
   MessagesSquareIcon,
   PencilIcon,
@@ -41,7 +40,9 @@ import { useAllChats } from "../../lib/kinbot/useAllChats";
 import { useChatSearch } from "../../lib/kinbot/useChatSearch";
 import type { Bot } from "../../lib/types";
 import { navigateSearchHit, selectThread, toast } from "../../store";
-import { Menu, type MenuItem } from "../ui";
+import { Menu, Pill, type MenuItem } from "../ui";
+import { Loading } from "./finish";
+import { PageBar } from "./PageBar";
 import { WorkspaceResourceViewer } from "../WorkspaceResource";
 import { AllChatRowItem, FoundLines, type RowAction } from "./AllChatRowItem";
 import { AllChatsFilters } from "./AllChatsFilters";
@@ -359,36 +360,19 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       : null,
   );
   const header = (
-    <header className="shrink-0">
-      <div className="flex items-center gap-3 px-4 pt-3 pb-2 md:px-5">
-        {narrow ? (
-          <button
-            type="button"
-            aria-label={t("words.back")}
-            onClick={onBack}
-            className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-          >
-            <ArrowLeftIcon size={20} aria-hidden="true" />
-          </button>
-        ) : (
-          <span className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted">
-            <MessagesSquareIcon size={18} aria-hidden="true" />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.allChats")}</h1>
-          <p className="truncate text-[12.5px] text-muted" aria-live="polite">
-            {sweep === "loading" && rows.length === 0 ? t("words.loadingChats") : subline}
-          </p>
-        </div>
-        {!narrow && <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={false} />}
-      </div>
-      {narrow && (
-        <div className="px-4 pb-1">
-          <SearchBox text={text} onChange={changeText} ref={searchBox} narrow />
-        </div>
-      )}
-    </header>
+    <PageBar
+      icon={MessagesSquareIcon}
+      title={t("words.allChats")}
+      sub={
+        <span className="truncate">{sweep === "loading" && rows.length === 0 ? t("words.loadingChats") : subline}</span>
+      }
+      live
+      narrow={narrow}
+      onBack={onBack}
+      className="all-bar"
+    >
+      <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={narrow} />
+    </PageBar>
   );
 
   const rowFor = (row: AllChatRow, item?: ReturnType<typeof searchRows>[number]) => {
@@ -446,18 +430,16 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       }}
       onPointerLeave={() => setFrozen(null)}
       // The bar of selected chats floats over the last rows; a search's files follow its chats closely.
-      className={clsx("px-2 md:px-3", searching && !selecting ? "pb-3" : "pb-24")}
+      className={clsx("px-3 md:px-5", searching && !selecting ? "pb-3" : "pb-24")}
     >
       {found
-        ? found.length > 0 && (
-            <ul className="flex flex-col gap-0.5 pt-1">{found.map((item) => rowFor(item.row, item))}</ul>
-          )
+        ? found.length > 0 && <ul className="all-group mt-2">{found.map((item) => rowFor(item.row, item))}</ul>
         : shownGroups.map((group) => (
             <section key={group.id} aria-label={group.label}>
-              <h2 className="flex items-baseline gap-2 px-2.5 pt-3 pb-1.5 text-[11.5px] font-semibold text-muted md:sticky md:top-0 md:z-10 md:bg-chat">
-                {group.label} <span className="tabular font-normal text-text-subtle">{group.rows.length}</span>
+              <h2 className="all-group-title">
+                {group.label} <span className="tabular font-normal">{group.rows.length}</span>
               </h2>
-              <ul className="flex flex-col gap-px">{group.rows.map((row) => rowFor(row))}</ul>
+              <ul className="all-group">{group.rows.map((row) => rowFor(row))}</ul>
             </section>
           ))}
     </div>
@@ -514,9 +496,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         </Notice>
       ))}
       {!searching && onlyMains && filters.state === "open" && (
-        <FirstTime bots={bots.length} onNewChat={() => void startChat()} busy={starting} />
+        <FirstTime bots={bots} onNewChat={() => void startChat()} busy={starting} />
       )}
-      {sweep === "loading" && rows.length === 0 ? <ListSkeleton /> : list}
+      <Loading loading={sweep === "loading" && rows.length === 0} skeleton={<ListSkeleton />}>
+        {list}
+      </Loading>
       {searching && search.loading && (
         <p role="status" className="px-4 py-2 text-[12.5px] text-muted">
           <span className="kin-shimmer-text shimmer">{t("allPage.searching")}</span>
@@ -527,13 +511,13 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       {!searching && filtered.length > shown && (
         <div className="grid place-items-center gap-1 px-4 pb-24 text-[12.5px] text-muted">
           <p className="tabular">{t("words.showingOf", { shown, total: filtered.length })}</p>
-          <button
-            type="button"
+          <Pill
+            variant="soft"
             onClick={() => setPages({ key: pageKey, count: shown + PAGE })}
-            className="min-h-9 rounded-lg border border-line px-3.5 font-medium text-fg hover:bg-hover max-md:min-h-11"
+            className="max-md:min-h-11"
           >
             {t("words.loadMore")}
-          </button>
+          </Pill>
         </div>
       )}
     </div>
@@ -558,7 +542,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   return (
     <section
       aria-label={t("words.allChats")}
-      className="flex min-w-0 flex-1 flex-col bg-chat"
+      className="all-page flex min-w-0 flex-1 flex-col bg-chat"
       style={botTokens((previewBot ?? starter)?.color)}
     >
       {header}
@@ -579,7 +563,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {preview}
       </div>
       {!narrow && !selecting && order.length > 0 && (
-        <p className="tabular shrink-0 border-t border-line px-5 py-2 text-[11.5px] text-muted" aria-hidden="true">
+        <p className="all-keys tabular" aria-hidden="true">
           {t("allPage.keys", {
             count: searching
               ? t("allChats.chats", { count: order.length })
@@ -640,13 +624,8 @@ function SearchBox({
   narrow: boolean;
 }) {
   return (
-    <label
-      className={clsx(
-        "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-3 focus-within:border-focus",
-        narrow ? "h-11 w-full" : "h-9 w-[380px] max-w-[40vw]",
-      )}
-    >
-      <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-muted" />
+    <label className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[38vw]")}>
+      <SearchIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
       <input
         ref={ref}
         type="text"
@@ -676,7 +655,7 @@ function SearchBox({
           <XIcon size={14} aria-hidden="true" />
         </button>
       ) : (
-        !narrow && <kbd className="rounded border border-line px-1.5 font-mono text-[10.5px] text-text-subtle">/</kbd>
+        !narrow && <kbd className="kin-kbd">/</kbd>
       )}
     </label>
   );

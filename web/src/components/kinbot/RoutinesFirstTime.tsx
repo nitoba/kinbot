@@ -5,8 +5,10 @@ import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { ROUTINE_IDEAS, type RoutineIdea } from "../../lib/kinbot/routineDraft";
 import type { Bot } from "../../lib/types";
-import { Avatar } from "../Avatar";
-import { OptionRow } from "./OptionRow";
+import { botColor } from "../../lib/character";
+import { Pill } from "../ui";
+import { Card } from "./finish";
+import { SceneFace, ScenePage } from "./Scene";
 
 export function RoutinesFirstTime({
   bots,
@@ -19,62 +21,46 @@ export function RoutinesFirstTime({
 }) {
   const first = bots[0];
   return (
-    <div className="scroll-thin flex min-h-0 flex-1 flex-col items-center justify-center overflow-y-auto px-5 py-10 text-center">
-      {first && (
-        <span style={botTokens(first.color)}>
-          <Avatar
-            shape={first.shape}
-            color={first.color}
-            material={first.material}
-            picture={first.avatarImage}
-            size={80}
-            state="happy"
-          />
-        </span>
-      )}
-      <h2 className="font-display mt-5 text-[24px] leading-8 font-semibold">{t("routines.first.title")}</h2>
-      <p className="mt-2 max-w-[520px] text-[14px] leading-[1.5] text-muted">{t("routines.first.body")}</p>
-      {first ? (
-        <>
-          <div className="mt-6 flex w-full max-w-[560px] flex-col gap-2 text-left">
-            {ROUTINE_IDEAS.map((idea, index) => {
-              const bot = bots[index % bots.length];
-              return (
-                <span key={idea.id} style={botTokens(bot.color)} className="rich-tokens block">
-                  <OptionRow
-                    lead={
-                      <Avatar
-                        shape={bot.shape}
-                        color={bot.color}
-                        material={bot.material}
-                        picture={bot.avatarImage}
-                        size={24}
-                        still
-                      />
-                    }
-                    title={idea.label}
-                    description={`${bot.name} · ${idea.when}`}
-                    trailing={<PlusIcon size={16} aria-hidden="true" />}
+    <div className="scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto">
+      <ScenePage
+        bots={bots}
+        mood="happy"
+        title={t("routines.first.title")}
+        text={t("routines.first.body")}
+        action={first ? undefined : <p className="text-[13px] text-muted">{t("routines.needBot")}</p>}
+      >
+        {first && (
+          <>
+            <div className="routine-ideas">
+              {ROUTINE_IDEAS.map((idea, index) => {
+                const bot = bots[index % bots.length]!;
+                return (
+                  <Card
+                    key={idea.id}
+                    tint={botColor(bot.color)}
+                    style={botTokens(bot.color)}
                     onClick={() => onIdea(idea, bot)}
                     className="routine-idea"
-                  />
-                </span>
-              );
-            })}
-          </div>
-          <button
-            type="button"
-            onClick={onNew}
-            style={botTokens(first.color)}
-            className="routines-new routines-new-solid mt-6"
-          >
-            <PlusIcon size={17} aria-hidden="true" />
-            {t("routines.first.blank")}
-          </button>
-        </>
-      ) : (
-        <p className="mt-6 text-[13px] text-muted">{t("routines.needBot")}</p>
-      )}
+                  >
+                    <SceneFace bot={bot} mood="idle" size={40} />
+                    <span className="min-w-0 flex-1">
+                      <span className="block text-[14px] leading-5 font-medium text-pretty">{idea.label}</span>
+                      <span className="mt-0.5 block truncate text-[12.5px] leading-[18px] text-muted">
+                        <span className="font-display font-semibold text-bot-text">{bot.name}</span> · {idea.when}
+                      </span>
+                    </span>
+                    <PlusIcon size={16} aria-hidden="true" className="routine-idea-plus" />
+                  </Card>
+                );
+              })}
+            </div>
+            <Pill onClick={onNew} className="mt-5">
+              <PlusIcon size={16} aria-hidden="true" />
+              {t("routines.first.blank")}
+            </Pill>
+          </>
+        )}
+      </ScenePage>
     </div>
   );
 }

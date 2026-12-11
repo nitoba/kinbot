@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import clsx from "clsx";
-import { ChevronDownIcon, TrashIcon } from "../icons";
+import { CheckIcon, ChevronDownIcon, TrashIcon } from "../icons";
+import { botTokens } from "../lib/kinbot/botTokens";
+import { ModalFooter } from "./kinbot/ModalFooter";
 import { Avatar } from "./Avatar";
 import { Modal, Pill, Spinner, Switch } from "./ui";
 import { createRoom, openDialog, removeRoom, saveRoom, saveSettings, showRoom, toast, useApp } from "../store";
@@ -219,7 +221,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
       title={editing ? t("words.roomNamed", { name: initial.name }) : t("words.newRoomTitle")}
       className="w-[620px] max-w-full"
     >
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4 pb-6 scroll-thin">
+      <div className="dlg-fields scroll-thin min-h-0 flex-1 overflow-y-auto">
         <Field label={t("words.name")} hint={t("roomDialog.shownSidebar")}>
           <input
             autoFocus={!editing && !touch}
@@ -227,36 +229,37 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             disabled={busy}
             onChange={(e) => setName(e.target.value)}
             aria-label={t("roomDialog.roomName")}
-            className="h-10 w-full rounded-xl border border-line bg-elevated px-3 text-[14px] outline-none focus:border-line-strong"
+            className="kf-input w-full"
           />
         </Field>
 
         <Field label={t("words.bots")} hint={t("roomDialog.membersHint")}>
-          <div
-            role="group"
-            aria-label={t("roomDialog.roomBots")}
-            className="grid max-h-[200px] gap-1 overflow-y-auto rounded-xl border border-line p-1 scroll-thin"
-          >
+          <div role="group" aria-label={t("roomDialog.roomBots")} className="dlg-bots">
             {candidates.map((bot) => {
               const checked = members.includes(bot.slug);
               return (
                 <label
                   key={bot.slug}
-                  className={clsx(
-                    "flex cursor-pointer items-center gap-2.5 rounded-lg px-2 py-1.5 text-[13px]",
-                    checked ? "bg-active" : "hover:bg-hover",
-                  )}
+                  className="dlg-bot"
+                  data-picked={checked ? "" : undefined}
+                  style={botTokens(bot.color)}
                 >
-                  <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={24} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {bot.name}
-                    {bot.label && <span className="ml-1 text-[12px] text-muted">{bot.label}</span>}
-                  </span>
-                  <Checkbox
-                    checked={checked}
-                    disabled={busy || (!checked && members.length >= 8)}
-                    onChange={() => toggleMember(bot.slug)}
+                  <Avatar
+                    shape={bot.shape}
+                    color={bot.color}
+                    picture={bot.avatarImage}
+                    size={48}
+                    state={checked ? "happy" : "idle"}
                   />
+                  <span className="dlg-bot-name">{bot.name}</span>
+                  {bot.label && <span className="dlg-bot-note">{bot.label}</span>}
+                  <span className="dlg-bot-mark">
+                    <Checkbox
+                      checked={checked}
+                      disabled={busy || (!checked && members.length >= 8)}
+                      onChange={() => toggleMember(bot.slug)}
+                    />
+                  </span>
                 </label>
               );
             })}
@@ -265,18 +268,16 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             )}
           </div>
           <span
-            className={clsx(
-              "text-right text-[11px]",
-              members.length >= 2 && members.length <= 8 ? "text-faint" : "text-danger",
-            )}
+            // Nobody picked yet is where it starts, not a mistake.
+            className={clsx("dlg-count", (members.length === 1 || members.length > 8) && "!text-warn-text")}
           >
             {t("roomDialog.count", { count: members.length })}
           </span>
         </Field>
 
         <div>
-          <span className="text-[13px] font-medium">{t("roomDialog.mode")}</span>
-          <div role="radiogroup" aria-label={t("roomDialog.roomMode")} className="mt-1.5 grid gap-2 sm:grid-cols-2">
+          <span className="dlg-label">{t("roomDialog.mode")}</span>
+          <div role="radiogroup" aria-label={t("roomDialog.roomMode")} className="dlg-gap grid gap-2.5 sm:grid-cols-2">
             <ModeCard
               selected={settings.mode === "panel"}
               disabled={busy}
@@ -294,19 +295,19 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
               onSelect={() => update({ mode: "roundtable" })}
             />
           </div>
-          <p className="mt-1.5 text-[12px] text-muted">
+          <p className="dlg-hint mt-2">
             {settings.mode === "panel"
               ? t("roomDialog.allAtOnce")
               : t("roomDialog.upTo", { rounds: settings.maxWaves, replies: settings.maxReplies })}
           </p>
           {settings.mode === "roundtable" && settings.defaultResponder === "lead" && (
-            <p className="mt-1 text-[12px] text-faint">{t("roomDialog.tip", { lead: leadName })}</p>
+            <p className="dlg-hint mt-1">{t("roomDialog.tip", { lead: leadName })}</p>
           )}
         </div>
 
         <div>
-          <span className="text-[13px] font-medium">{t("roomDialog.nobodyMentioned")}</span>
-          <div className="mt-1.5 flex flex-wrap gap-1.5">
+          <span className="dlg-label">{t("roomDialog.nobodyMentioned")}</span>
+          <div className="dlg-gap flex flex-wrap gap-2">
             {(
               [
                 ["lead", t("roomDialog.onlyLead")],
@@ -327,7 +328,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
               </Choice>
             ))}
           </div>
-          <p className="mt-1.5 text-[12px] text-muted">
+          <p className="dlg-hint mt-2">
             {settings.defaultResponder === "lead"
               ? t("roomDialog.leadAnswers", { name: leadName })
               : settings.defaultResponder === "router"
@@ -335,7 +336,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                 : settings.defaultResponder === "everyone"
                   ? t("roomDialog.everyAnswers")
                   : t("roomDialog.nobodyAnswers")}{" "}
-            <span className="text-faint">{t("roomDialog.mentionHelp")}</span>
+            {t("roomDialog.mentionHelp")}
           </p>
         </div>
 
@@ -373,35 +374,36 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             rows={3}
             onChange={(e) => setGuidance(e.target.value)}
             aria-label={t("roomDialog.guidance")}
-            className="scroll-thin w-full resize-y rounded-xl border border-line bg-elevated px-3 py-2 text-[14px] outline-none focus:border-line-strong"
+            className="kf-input !h-auto px-3 scroll-thin w-full resize-y py-2"
           />
-          <span className="text-right text-[11px] text-faint">{guidance.length}/2000</span>
+          <span className="dlg-count">{guidance.length}/2000</span>
         </Field>
 
         <button
           type="button"
           onClick={() => setAdvanced((value) => !value)}
           aria-expanded={advanced}
-          className="flex w-full items-center justify-between rounded-xl border border-line bg-elevated px-3 py-2 text-[13px] hover:bg-hover"
+          className="kf-card flex w-full items-center justify-between px-4 py-3 text-[13.5px] font-medium"
+          data-press=""
         >
           <span>{t("words.advanced")}</span>
           <ChevronDownIcon size={16} className={clsx("transition-transform", advanced && "rotate-180")} />
         </button>
 
         {advanced && (
-          <div className="space-y-4 rounded-xl border border-line p-3">
+          <div className="kf-card space-y-5 p-4">
             <Field label={t("words.description")} hint={t("roomDialog.descriptionHint")}>
               <input
                 value={description}
                 disabled={busy}
                 onChange={(e) => setDescription(e.target.value)}
                 aria-label={t("roomDialog.roomDescription")}
-                className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] outline-none focus:border-line-strong"
+                className="kf-input w-full"
               />
             </Field>
 
             <Field label={t("words.model")} hint={t("roomDialog.modelHint")}>
-              <div className="flex items-center justify-between gap-2 rounded-xl border border-line px-2 py-1.5">
+              <div className="kf-inset flex items-center justify-between gap-2">
                 <span className="text-[12.5px] text-muted">{t("roomDialog.ownModel")}</span>
                 <Switch
                   checked={settings.model === "inherit"}
@@ -411,7 +413,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                 />
               </div>
               {settings.model !== "inherit" && (
-                <div className="rounded-xl bg-card p-1.5">
+                <div className="details-model-card kf-card mt-2 !rounded-2xl">
                   <ModelPicker value={settings.model} onChange={(selection) => update({ model: selection })} />
                 </div>
               )}
@@ -517,7 +519,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                       onChange={(event) => setNewSection(event.target.value)}
                       aria-label={t("roomDialog.newSectionName")}
                       placeholder={t("words.sectionName")}
-                      className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] text-fg outline-none focus:border-line-strong"
+                      className="kf-input w-full"
                     />
                   )}
                 </div>
@@ -568,23 +570,23 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
         )}
       </div>
 
-      <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
+      <ModalFooter>
         <Pill variant="soft" disabled={busy} onClick={onClose}>
           {t("words.cancel")}
         </Pill>
-        <Pill disabled={busy || !name.trim()} onClick={() => void save()}>
-          {busy && <Spinner />} {editing ? t("words.save") : t("roomDialog.createRoom")}
+        <Pill loading={busy} disabled={!name.trim()} onClick={() => void save()}>
+          {editing ? t("words.save") : t("roomDialog.createRoom")}
         </Pill>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
 
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1">
-      <div className="text-[13px] font-medium">{label}</div>
-      {hint && <p className="text-[12px] text-muted">{hint}</p>}
+    <div className="dlg-field">
+      <div className="dlg-label">{label}</div>
+      {hint && <p className="dlg-hint">{hint}</p>}
       {children}
     </div>
   );
@@ -614,7 +616,7 @@ function Select({
       placeholder={placeholder}
       onChange={onChange}
       options={options.map(([id, label]) => ({ value: id, label }))}
-      className="h-9 w-full rounded-xl border border-line bg-elevated px-3 text-[13px] text-fg"
+      className="settings-select w-full"
     />
   );
 }
@@ -642,25 +644,20 @@ function ModeCard({
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={clsx(
-        "rounded-xl border p-2.5 text-left transition-colors",
-        selected ? "border-accent bg-active" : "border-line hover:bg-hover",
-        disabled && "opacity-50",
-      )}
+      className={clsx("kf-card p-3.5 text-left", disabled && "opacity-50")}
+      data-press=""
+      data-selected={selected ? "" : undefined}
     >
-      <span className="flex items-center gap-2">
-        <span
-          className={clsx(
-            "grid size-4 shrink-0 place-items-center rounded-full border",
-            selected ? "border-accent" : "border-line-strong",
-          )}
-        >
-          {selected && <span className="size-2 rounded-full bg-accent" />}
+      <span className="flex items-start gap-3">
+        <span className="min-w-0 flex-1">
+          <span className="block text-[14px] leading-5 font-medium">{title}</span>
+          <span className="block text-[12.5px] leading-[18px] text-muted">{tagline}</span>
         </span>
-        <span className="text-[13px] font-medium">{title}</span>
+        <span className="kin-access-mark" data-on={selected ? "" : undefined}>
+          {selected && <CheckIcon size={12} aria-hidden="true" />}
+        </span>
       </span>
-      <span className="mt-0.5 block text-[11px] text-muted">{tagline}</span>
-      <span className="mt-1 block text-[12px] leading-[17px] text-muted">{body}</span>
+      <span className="mt-2 block text-[12.5px] leading-[18px] text-pretty text-muted">{body}</span>
     </button>
   );
 }
@@ -681,13 +678,10 @@ function Choice({
     <button
       type="button"
       aria-pressed={selected}
+      data-pill="soft"
       disabled={disabled}
       onClick={onSelect}
-      className={clsx(
-        "rounded-full border px-3 py-1.5 text-[12.5px] transition-colors",
-        selected ? "border-accent bg-active text-fg" : "border-line text-muted hover:bg-hover",
-        disabled && "opacity-50",
-      )}
+      className={clsx("kf-btn", selected && "!border-bot !bg-bot-bg", disabled && "opacity-50")}
     >
       {children}
     </button>
@@ -749,7 +743,7 @@ function NumberInput({
       onKeyDown={(event) => {
         if (event.key === "Enter") event.currentTarget.blur();
       }}
-      className="h-9 w-full rounded-xl border border-line bg-elevated px-2 text-[13px] text-fg outline-none focus:border-line-strong disabled:opacity-50"
+      className="kf-input w-full disabled:opacity-50"
     />
   );
 }

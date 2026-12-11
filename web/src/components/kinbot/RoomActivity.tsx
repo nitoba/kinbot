@@ -1,6 +1,12 @@
-// The strip on top of the composer: who is at work and on what, with how long. With two or more bots at work
-// it is a row each (so a bot in a discussion and one in the channel are both seen); otherwise one sentence.
-import { useMemo } from "react";
+// The tab that rises beside the bots from behind a room's composer: who is at work and on what, with how long; while someone
+// writes, to whom it goes. With two or more bots at work it is a row each (so a bot in a discussion and one in the channel are
+// both seen); otherwise one sentence. `inline` is the same line inside the composer, while a question stands behind it.
+// With nobody at work and nothing being written there is nothing to show: the sentence is only for screen readers.
+import { useEffect, useMemo, type ReactNode } from "react";
+import { SquareIcon } from "../../icons";
+import { t } from "../../lib/i18n";
+import type { ComposerTone } from "../../lib/kinbot/useComposerLife";
+import { usePresence } from "../../lib/kinbot/presence";
 import { StatusFace } from "./StatusFace";
 import { useApp } from "../../store";
 import { activityRows, activityText, elapsed, presenceLine } from "../../lib/kinbot/roomDiscussions";
@@ -8,7 +14,25 @@ import type { RoomView } from "../../lib/rooms";
 import { useNow } from "./useNeedsYou";
 import { usePickPhase } from "../../lib/kinbot/routerMotion";
 
-export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "members"> }) {
+const TAB_LEAVE_MS = 260;
+
+export function RoomActivity({
+  room,
+  toWhom = null,
+  onStop,
+  stopping = false,
+  inline = false,
+  onTone,
+}: {
+  room: Pick<RoomView, "id" | "name" | "members">;
+  /** Who gets what is being written. */
+  toWhom?: ReactNode;
+  /** Stop, where the composer's own button can't be it (there is something written). */
+  onStop?: () => void;
+  stopping?: boolean;
+  inline?: boolean;
+  onTone?: (tone: ComposerTone) => void;
+}) {
   const summary = useApp((s) => s.rooms[room.id]);
   const threads = useApp((s) => s.threads);
   const bots = useApp((s) => s.bots);
@@ -36,9 +60,24 @@ export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "m
   const faceOf = (slug: string) => bots[slug] ?? room.members.find((member) => member.slug === slug);
   const nameOf = (slug: string) =>
     room.members.find((member) => member.slug === slug)?.name ?? bots[slug]?.name ?? slug;
+  const atWork = rows.length > 0 || phase !== null;
+  const tone: ComposerTone = !atWork
+    ? null
+    : rows.some((row) => row.state === "working") || phase
+      ? "working"
+      : "waiting";
+  const { leaving, mounted } = usePresence(atWork || !!toWhom, inline ? undefined : TAB_LEAVE_MS);
+  useEffect(() => {
+    onTone?.(inline ? null : tone);
+    return () => onTone?.(null);
+  }, [onTone, inline, tone]);
   return (
     <div
       data-room-activity=""
+      data-quiet={mounted ? undefined : ""}
+      data-leaving={leaving ? "" : undefined}
+      data-inline={inline ? "" : undefined}
+      data-tone={tone ?? undefined}
       data-pick={phase ?? undefined}
       className={onRouter ? "kin-room-activity kin-room-activity-router" : "kin-room-activity"}
       role="status"
@@ -89,14 +128,22 @@ export function RoomActivity({ room }: { room: Pick<RoomView, "id" | "name" | "m
             );
           })}
         </ul>
+      ) : toWhom && !atWork ? (
+        <span className="kin-cmp-whom">{toWhom}</span>
       ) : (
-        <span className="truncate text-[12px] text-muted">
+        <span className="min-w-0 flex-1 truncate text-[12px] text-muted">
           {presenceLine(
             room.members.map((member) => ({ slug: member.slug, name: member.name })),
             rows,
             room.name,
           )}
         </span>
+      )}
+      {toWhom && atWork && <span className="kin-cmp-whom">{toWhom}</span>}
+      {onStop && (
+        <button type="button" className="kin-stop" disabled={stopping} onClick={onStop} aria-label={t("chat.stop")}>
+          <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
+        </button>
       )}
     </div>
   );

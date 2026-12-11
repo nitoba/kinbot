@@ -1,0 +1,100 @@
+/* A room: the channel's head, the column in the light of its bots, the welcome and a discussion's reply (the layout is in
+ * foundations.css, "Rooms with discussions"). */
+
+/* The channel's head, as a chat's. */
+.kin-room-head {
+  container: kin-room-head / inline-size;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg-chat);
+}
+.kin-room-head .kin-fact {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-room-head button.kin-fact:hover {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--fg);
+}
+.kin-room-faces {
+  padding-left: 4px;
+}
+@container kin-room-head (max-width: 640px) {
+  .kin-room-head :is(.kin-room-kind, .kin-ctx-chip, .kin-room-faces > :last-child) {
+    display: none;
+  }
+}
+/* The room's column starts in the light of its bots. */
+.kin-room-top {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px 14px;
+}
+.kin-room-top::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -40px;
+  background:
+    radial-gradient(150px 110px at 8% 0%, color-mix(in srgb, var(--room-a, transparent) 24%, transparent), transparent),
+    radial-gradient(
+      170px 100px at 52% 0%,
+      color-mix(in srgb, var(--room-b, transparent) 18%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      170px 110px at 100% 0%,
+      color-mix(in srgb, var(--room-c, transparent) 20%, transparent),
+      transparent
+    );
+  pointer-events: none;
+}
+.kin-room-tile {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--sheen), var(--surface-tile);
+  box-shadow: var(--shine);
+  color: var(--fg);
+}
+/* The bots of a room, meeting. */
+.kin-room-crew {
+  position: relative;
+  display: flex;
+  padding: 0 12px;
+}
+.kin-room-crew > span {
+  position: relative;
+  margin-inline: -5px;
+}
+.kin-room-crew > span:nth-child(even) {
+  top: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-room-crew > span {
+    animation: kin-room-crew-in 460ms var(--ease-spring) calc(var(--i, 0) * 70ms) backwards;
+  }
+}
+@keyframes kin-room-crew-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.6);
+  }
+}
+.kin-disc-reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 7px 7px 7px 14px;
+  border-radius: 17px;
+}
+.kin-disc-chevron {
+  transition: transform 180ms var(--ease-kin);
+}

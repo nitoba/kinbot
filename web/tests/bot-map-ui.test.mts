@@ -259,6 +259,23 @@ const week = () => {
   ];
 };
 
+test("with no sections the crew stands around the main bot, and Edit sections brings the chart back", async () => {
+  useApp.setState({ settings: { ...useApp.getState().settings, sections: [] } });
+  const bots = roster();
+  for (const bot of Object.values(bots)) bot.section = undefined;
+  useApp.setState({ bots });
+  week();
+  await render();
+  assert.equal(host.querySelector("[data-layout]")!.getAttribute("data-layout"), "orbit");
+  assert.equal(host.querySelectorAll("button[data-bot]").length, Object.keys(bots).length, "everyone is there");
+  assert.ok(host.querySelector('[data-center] button[data-bot="atlas"]'), "the main bot in the middle");
+  assert.deepEqual(chips(), { "atlas|dev": "⇆ 3", "dev|pesquisa": "⇆ 1" }, "who talked with whom, as in the chart");
+  await click(node("dev"));
+  assert.match(panel()!.getAttribute("aria-label")!, /^Dev/);
+  await click(byText("Edit sections"));
+  assert.equal(host.querySelector("[data-layout]")!.getAttribute("data-layout"), "wide");
+});
+
 test("the lead is on top, the teams below in their sections, and bots with no team in their own strip", async () => {
   await render();
   const leads = host.querySelector('[data-row="leads"]');
@@ -404,7 +421,7 @@ test("the panel starts on the lead and follows the bot that is clicked, listing 
   await click(panel()!.querySelector('[data-other="pesquisa"]'));
   assert.equal(panel()!.querySelector("h2")!.textContent, "Pesquisa");
   // "Open Pesquisa" opens its chat.
-  await click(byText("Open Pesquisa", panel()!));
+  await click(panel()!.querySelector('[aria-label="Open Pesquisa"]'));
   assert.equal(useApp.getState().selected, "pesquisa");
   assert.equal(useApp.getState().page, null);
 });
@@ -662,7 +679,7 @@ test("when the exchanges can't be read the chart still draws and says so, with a
   await render();
   assert.equal(
     host.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, " "),
-    "Couldn't load exchanges · Retry",
+    "Couldn't load exchangesRetry",
   );
   assert.deepEqual(
     buttonsOf(team("Work")!).map((el) => el.dataset.bot),
@@ -697,7 +714,7 @@ test("an answer without the messages list counts as a failed source, not a crash
   await render();
   assert.equal(
     host.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, " "),
-    "Couldn't load exchanges · Retry",
+    "Couldn't load exchangesRetry",
   );
   assert.deepEqual(
     lines().map(([, kind]) => kind),

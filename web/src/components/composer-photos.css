@@ -1,22 +1,6 @@
 /* Photos in the composer (issue #73, boards `21 · Share · Camera composer` and `State sheet`). Theme tokens only. */
 
-/* A picture on its way: the card the board draws, with a thin bar along the bottom of the thumbnail. */
-.chat-pending-attachment.chat-pending-card {
-  display: flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 12px;
-}
-.chat-pending-card .chat-pending-thumb {
-  flex: none;
-}
-.chat-pending-card .chat-pending-thumb > img {
-  width: 64px;
-  height: 64px;
-}
-.chat-pending-thumb {
-  overflow: visible;
-}
+/* A picture on its way: a thin bar along the bottom of its thumbnail. The card is composer.css. */
 .chat-pending-bar {
   position: absolute;
   right: 0;
@@ -33,11 +17,6 @@
   background: var(--success);
   transform-origin: left center;
   transition: transform 120ms linear;
-}
-.chat-pending-words {
-  display: flex;
-  flex-direction: column;
-  gap: 1px;
 }
 .chat-pending-vision.is-sees {
   color: var(--success-text);
@@ -93,23 +72,12 @@
 }
 
 @media (prefers-reduced-motion: no-preference) {
-  /* Camera: the photo drops into the composer (200 ms) and the bar fills along its bottom. */
-  .chat-pending-attachment[data-uploading] .chat-pending-thumb > img,
-  .chat-pending-card .chat-pending-thumb > img {
-    animation: composer-photo-drop 200ms var(--ease-kin) backwards;
-  }
   /* A problem: the notice slides in, and the one the person must answer shakes once (180 ms). */
   .composer-note {
     animation: composer-note-in 180ms var(--ease-kin) backwards;
   }
   .composer-note[data-asked] {
     animation: composer-note-shake 180ms ease-in-out;
-  }
-}
-@keyframes composer-photo-drop {
-  from {
-    opacity: 0;
-    transform: translateY(-14px) scale(0.92);
   }
 }
 @keyframes composer-note-in {

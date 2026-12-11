@@ -17,7 +17,10 @@ import {
 import { setRouterView, useRouterView } from "../../lib/kinbot/routerStore";
 import { MAX_LIMIT, MIN_LIMIT } from "../../../../shared/router.mts";
 import { Pill } from "../ui";
-import { CardSkeleton, Group } from "./SettingsKit";
+import { useApp } from "../../store";
+import { Avatar } from "../Avatar";
+import { BoneCard, Loading, Rows, Tile } from "./finish";
+import { Group, Hero } from "./SettingsKit";
 import { Setting } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 import { KeptNote, ProviderCard, TestNotice } from "./RouterParts";
@@ -31,33 +34,61 @@ function FirstTime({ onAdd }: { onAdd: () => void }) {
     [ShieldIcon, t("router.line.safe")],
   ] as const;
   return (
-    <div data-router-first className="settings-card rounded-[16px] p-4">
-      <div className="flex items-center gap-3">
-        <span
-          aria-hidden="true"
-          className="grid size-10 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle"
-        >
-          <SplitIcon size={17} />
-        </span>
-        <div className="min-w-0">
-          <div className="text-[14px] font-semibold">
-            {t("router.smarter")} <span className="text-text-subtle">{t("router.optional")}</span>
-          </div>
-          <div className="text-[12.5px] text-text-subtle">{t("router.without")}</div>
-        </div>
-      </div>
-      <ul className="m-0 mt-3 flex list-none flex-col gap-2.5 p-0">
-        {lines.map(([Icon, text]) => (
-          <li key={text} className="flex items-center gap-2.5 text-[12.5px] text-text-subtle">
-            <Icon size={13} aria-hidden="true" className="shrink-0" />
-            {text}
-          </li>
-        ))}
-      </ul>
-      <Pill variant="soft" onClick={onAdd} className="mt-3.5 max-md:h-11 max-md:w-full">
-        <PlusIcon size={14} aria-hidden="true" /> {t("router.add")}
-      </Pill>
+    <div data-router-first>
+      <Hero
+        tint="var(--bot)"
+        art={<RoomArt />}
+        title={
+          <>
+            {t("router.smarter")} <span className="font-normal text-muted">{t("router.optional")}</span>
+          </>
+        }
+        below={
+          <>
+            <ul className="kin-router-lines">
+              {lines.map(([Icon, text]) => (
+                <li key={text}>
+                  <Tile size={30}>
+                    <Icon size={16} />
+                  </Tile>
+                  {text}
+                </li>
+              ))}
+            </ul>
+            <div className="px-6 pb-6 max-sm:px-[18px]">
+              <Pill onClick={onAdd} className="max-md:h-11 max-md:w-full">
+                <PlusIcon size={14} aria-hidden="true" /> {t("router.add")}
+              </Pill>
+            </div>
+          </>
+        }
+      >
+        {t("router.without")}
+      </Hero>
     </div>
+  );
+}
+
+/** A room deciding: your bots look up, and one of them steps forward. */
+function RoomArt() {
+  const bots = useApp((state) => state.bots);
+  const shown = Object.values(bots)
+    .filter((bot) => !bot.hidden)
+    .slice(0, 3);
+  if (!shown.length)
+    return (
+      <Tile size={56} tint="bot">
+        <SplitIcon size={26} />
+      </Tile>
+    );
+  return (
+    <span aria-hidden="true" className="kin-room-art" style={{ "--n": shown.length } as React.CSSProperties}>
+      {shown.map((bot, index) => (
+        <span key={bot.slug} style={{ "--i": index } as React.CSSProperties}>
+          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={46} state="idle" />
+        </span>
+      ))}
+    </span>
   );
 }
 
@@ -98,9 +129,9 @@ function LimitRow({ view, inputRef }: { view: RouterView; inputRef: React.Ref<HT
           onChange={(event) => setDraft(event.target.value.replace(/[^0-9]/g, ""))}
           onBlur={commit}
           onKeyDown={(event) => event.key === "Enter" && commit()}
-          className="settings-input h-8 w-20 text-right font-mono text-[12.5px]"
+          className="settings-input w-24 text-right tabular-nums"
         />
-        <span className="font-mono text-[12px] text-text-subtle max-md:hidden">{t("router.decisions")}</span>
+        <span className="text-[13px] text-muted max-md:hidden">{t("router.decisions")}</span>
       </span>
     </Setting>
   );
@@ -127,10 +158,11 @@ function RemoveConfirm({ view, onKeep, onRemoved }: { view: RouterView; onKeep: 
       data-kin-trusted
       role="alertdialog"
       aria-label={text.title}
-      className="settings-card rounded-[16px] p-4"
+      data-tone="danger"
+      className="kf-card kin-swap p-4"
     >
-      <div className="text-[14px] font-semibold">{text.title}</div>
-      <p className="mt-1 text-[12.5px] text-text-subtle">{text.body}</p>
+      <div className="text-[15px] font-semibold">{text.title}</div>
+      <p className="mt-1 text-[13px] leading-[19px] text-muted">{text.body}</p>
       {problem && (
         <p role="alert" className="mt-2 text-[12.5px] text-danger-text">
           {problem}
@@ -140,7 +172,7 @@ function RemoveConfirm({ view, onKeep, onRemoved }: { view: RouterView; onKeep: 
         <Pill variant="soft" onClick={onKeep} disabled={busy} className="max-md:h-11">
           {t("router.keep")}
         </Pill>
-        <Pill variant="soft" onClick={() => void remove()} loading={busy} className="text-danger-text max-md:h-11">
+        <Pill variant="danger" onClick={() => void remove()} loading={busy} className="max-md:h-11">
           {t("router.remove")}
         </Pill>
       </div>
@@ -203,7 +235,12 @@ export function RouterSection() {
     setMode({ kind: "view" });
   };
 
-  if (!loaded) return <CardSkeleton label={t("router.loading")} />;
+  if (!loaded)
+    return (
+      <Loading loading label={t("router.loading")} skeleton={<BoneCard height={118} meter={false} />}>
+        {null}
+      </Loading>
+    );
 
   if (mode.kind === "add" || (mode.kind === "edit" && provider))
     return (
@@ -256,9 +293,9 @@ export function RouterSection() {
         </Group>
       </div>
       <Group title={t("router.limits")}>
-        <div className="settings-card overflow-hidden rounded-[16px]">
+        <Rows>
           <LimitRow view={view} inputRef={limit} />
-        </div>
+        </Rows>
       </Group>
       <KeptNote />
     </>

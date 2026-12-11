@@ -91,11 +91,9 @@ test("selected never changes the font weight, so a row's width does not shift", 
   ]) {
     assert.doesNotMatch(read(file), weightInState, file);
   }
-  assert.match(
-    read("components/kinbot/SettingsNav.tsx"),
-    /text-left text-\[14px\] font-medium( [^"]*)?"/,
-    "the weight is on the base",
-  );
+  const nav = [...read("settings.css").matchAll(/([^{}]*\.kin-set-nav-item[^{}]*)\{([^{}]*)\}/g)];
+  const weighed = nav.filter(([, , body]) => body.includes("font-weight")).map(([, selector]) => selector.trim());
+  assert.deepEqual(weighed, [".kin-set-nav-item"], "the weight is on the base");
 });
 
 test("sidebar: a 72 px rail that animates to 264 px in 240 ms and back in 180 ms on the guide's easing", () => {

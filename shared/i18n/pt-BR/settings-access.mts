@@ -10,6 +10,12 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "vault.searchCount": "{count, plural, =0 {Buscar no cofre} one {Buscar em # item} other {Buscar em # itens}}",
   "vault.exception":
     "Uma exceção ao “só usar”: os tokens de API marcados como legíveis e os dados de contato ficam disponíveis para os seus bots.",
+  "settings.moreText": "Ver tudo",
+  "settings.lessText": "Ver menos",
+  "vault.kind.home": "Casa",
+  "vault.kind.work": "Trabalho",
+  "vault.kind.other": "Outro",
+  "vault.emptyTitle": "Seu cofre está vazio",
   "vault.empty": "Nada guardado ainda. Adicione um login ou dados de contato em Adicionar item.",
   "vault.exportContact": "Exportar dados de contato (CSV)",
   "vault.exportFailed": "Não deu para exportar. Tente de novo.",

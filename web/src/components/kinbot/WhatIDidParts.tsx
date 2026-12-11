@@ -145,7 +145,8 @@ export function EvidenceRowView({
       {warn && onAsk && onRedo && (
         <span className="kin-did-actions">
           <button type="button" className="kin-did-action" onClick={() => onAsk(row)}>
-            <MessageSquareTextIcon size={14} aria-hidden="true" /> {t("didParts.ask", { name: botName })}
+            <MessageSquareTextIcon size={14} aria-hidden="true" />{" "}
+            <span className="block min-w-0 truncate">{t("didParts.ask", { name: botName })}</span>
           </button>
           <button type="button" className="kin-did-action" onClick={onRedo}>
             <RotateCcwIcon size={14} aria-hidden="true" /> {t("words.redo")}

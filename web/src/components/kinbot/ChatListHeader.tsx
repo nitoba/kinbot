@@ -16,9 +16,8 @@ import { pausedLine } from "../../lib/kinbot/spend";
 import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
 import type { BotChats } from "../../lib/kinbot/useBotChats";
 import type { Bot } from "../../lib/types";
-import { Menu, type MenuItem } from "../ui";
+import { Menu, Pill, type MenuItem } from "../ui";
 import { StatusFace } from "./StatusFace";
-import { Spinner } from "./Shimmer";
 import { t } from "../../lib/i18n";
 
 const DOT = {
@@ -55,10 +54,10 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   ];
   return (
     <header className="kin-list-head kin-lit flex flex-col gap-3 px-3 pt-3 pb-2">
-      <div className="flex items-start gap-3">
+      <div className="relative flex items-start gap-3">
         <StatusFace bot={bot} status={botFace(chats.lives)} size={52} badgeSilent />
         <div className="min-w-0 flex-1 pt-0.5">
-          <h2 className="font-display truncate text-[18px] leading-6 font-semibold text-fg">{bot.name}</h2>
+          <h2 className="font-display truncate pr-9 text-[19px] leading-6 font-semibold text-fg">{bot.name}</h2>
           <p
             role="status"
             aria-live="polite"
@@ -80,26 +79,26 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
             const box = event.currentTarget.getBoundingClientRect();
             setMenu(menu ? null : { x: box.left, y: box.bottom + 4 });
           }}
-          className="grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
+          className="absolute top-0 right-0 grid size-8 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg"
         >
           <EllipsisIcon size={16} aria-hidden="true" />
         </button>
       </div>
       <div className="flex items-center gap-2">
-        <button
-          type="button"
+        <Pill
           onClick={() => void chats.startChat()}
-          disabled={chats.creating || !chats.canCreate}
-          className="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot px-3 text-[13px] font-semibold text-on-bot disabled:opacity-50"
+          loading={chats.creating}
+          disabled={!chats.canCreate}
+          className="min-w-0 flex-1"
         >
-          {chats.creating ? <Spinner size={13} /> : <SquarePenIcon size={14} aria-hidden="true" />} {t("words.newChat")}
-        </button>
+          <SquarePenIcon size={15} aria-hidden="true" /> <span className="truncate">{t("words.newChat")}</span>
+        </Pill>
         <button
           type="button"
           aria-label={t("words.searchChats")}
           title={t("words.searchChats")}
           onClick={() => openDialog("search")}
-          className="grid size-9 shrink-0 place-items-center rounded-lg bg-fill-1 text-muted hover:bg-hover hover:text-fg"
+          className="kin-list-search"
         >
           <SearchIcon size={15} aria-hidden="true" />
         </button>

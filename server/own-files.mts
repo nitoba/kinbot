@@ -57,6 +57,19 @@ const FRESH = [
 /** Files that read as empty: what was typed in every session, and how much each was used. */
 const EMPTY = ["history.jsonl", "stats-cache.json"];
 
+/**
+ * What Claude reads from an account's folder in every session on it, the owner's too: programs (`hooks`, `plugins`, `settings.json`) and
+ * text it obeys. A bot's session has them read-only. bubblewrap needs something there to hold, so one that isn't there is made, empty.
+ */
+const LOCKED_DIRS = ["hooks", "skills", "agents", "commands", "plugins", "rules", "output-styles", "workflows"];
+/** The rules that keep a bot's tools from writing them, in every account: also where one is a link, which no mount can hold. */
+export const claudeLockedPaths = ({ dir, others }: ClaudePaths) => ({
+  dirs: [dir, ...others].flatMap((one) => LOCKED_DIRS.map((name) => path.join(one, name))),
+  files: [dir, ...others].flatMap((one) =>
+    ["CLAUDE.md", "settings.json", "settings.local.json", "remote-settings.json"].map((name) => path.join(one, name)),
+  ),
+});
+
 /** What an account's folder lends a session that runs on another one, whose own may link here. The rest of it is not there. */
 const LENT = [
   "settings.local.json",
@@ -142,7 +155,7 @@ const copies = (word: string) =>
  * session might start signed out.
  *
  * An account the session runs on keeps its `.credentials.json` (renewed by any session, so never a copy), and its settings, skills and
- * plugins, read-only. Its `.claude.json` is the bot's own copy, with the owner's sign-in and MCP servers put in it by the relay
+ * plugins, read-only (`LOCKED_DIRS`), also the ones it doesn't have yet. Its `.claude.json` is the bot's own copy, with the owner's sign-in and MCP servers put in it by the relay
  * (`seedClaudeConfig`). For `~/.claude` that copy is `~/.claude/.claude.json`, where `CLAUDE_CONFIG_DIR` makes Claude look and the owner's
  * Claude, which keeps its own in the home folder, never writes: nothing undoes the mount. With a script of the owner's it isn't
  * copied: a script may write that file, which a mount would stop, and the session with it.
@@ -163,7 +176,8 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     // Another account's.
     `case "$N$O" in *"$N$a$N"*) ;; *) holds "$a" || case "$N$CLAUDE$N$(readlink -f -- "$CLAUDE")" in *"$N$a"/*) ;; *) false ;; esac || { [ "$a" = "$M" ] && for f in ${LENT.map((name) => `"$a/${name}"`).join(" ")} "$a"/*.md; do [ -e "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; continue; }; ${empty('"$a/.credentials.json"')} ;; esac;`,
     // The session's own (or one that can't be hidden whole).
-    `[ "$a" = "$M" ] || { for n in hooks skills agents commands plugins CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@"; };`,
+    `holds "$a" || { for n in ${LOCKED_DIRS.join(" ")}; do mkdir -m 700 -- "$a/$n" 2>/dev/null; done; ( umask 077; set -C; printf "" > "$a/CLAUDE.md"; echo "{}" > "$a/settings.json" ) 2>/dev/null; };`,
+    `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@";`,
     `p=$(readlink -f -- "$a/projects") && [ -d "$p" ] && ! holds "$p" && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
     `for n in ${[...KEPT, ...FRESH].join(" ")}; do mkdir -p -m 700 -- "$a/$n" 2>/dev/null; p=$(readlink -f -- "$a/$n") && [ -d "$p" ] && ! holds "$p" || continue; `,
     `case "$n" in ${KEPT.join(" | ")}) [ -n "$g" ] && room "$g/$n" && { set -- --bind "$g/$n" "$p" "$@"; continue; } ;; esac; set -- --tmpfs "$p" "$@"; done;`,

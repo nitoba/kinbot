@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { ChevronDownIcon, ChevronUpIcon } from "../icons";
 import type { DocBlock, DocParagraph, DocRun, DocumentData, Workbook } from "../lib/office";
@@ -195,7 +196,7 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
           )}
         </button>
       </div>
-      <div role="tablist" aria-label={t("office.sheets")} className="office-sheet-tabs scroll-thin">
+      <ScrollStrip role="tablist" aria-label={t("office.sheets")} className="office-sheet-tabs">
         {workbook.sheets.map((item, i) => (
           <button
             key={i}
@@ -210,7 +211,7 @@ function SheetView({ workbook, onRows }: { workbook: Workbook; onRows?: (count: 
             {item.name}
           </button>
         ))}
-      </div>
+      </ScrollStrip>
       <div className="office-grid scroll-thin">
         {sheet.rows.length ? (
           <table role="grid" tabIndex={0} aria-label={sheet.name} onKeyDown={onKeyDown}>

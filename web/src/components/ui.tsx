@@ -33,7 +33,7 @@ export function IconButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
+        "grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
         className,
       )}
     >
@@ -52,7 +52,7 @@ export function RoundButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
+        "grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
         className,
       )} // a disabled piece has no hover
     >
@@ -73,28 +73,19 @@ export function Pill({
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   ref?: Ref<HTMLButtonElement>;
-  variant?: "primary" | "soft" | "ghost" | "danger";
+  /** primary: THE action of the view, one per view. soft: secondary, an outline. tonal: secondary, filled, where there is no
+   * card around it (a section's heading). ghost: quiet. danger: red. (docs/design/FINISH.md, "Buttons") */
+  variant?: "primary" | "soft" | "tonal" | "ghost" | "danger";
   loading?: boolean;
 }) {
   const busy = usePillLoading({ loading, onClick, ref });
-  const enabled = !loading && !rest.disabled;
   return (
     <button
       type="button"
       {...rest}
       {...busy}
       data-pill={variant}
-      className={clsx(
-        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40", // 36 px, radius 8 as on the boards (was 32 px round)
-        variant === "primary" && "bg-pill text-pill-fg",
-        variant === "soft" && "bg-pill-soft text-fg",
-        variant === "ghost" && "text-fg",
-        variant === "danger" && "bg-danger text-white",
-        enabled && (variant === "primary" || variant === "danger") && "hover:opacity-90",
-        enabled && variant === "soft" && "hover:bg-active",
-        enabled && variant === "ghost" && "hover:bg-hover",
-        className,
-      )}
+      className={clsx("kf-btn", className)} // 36 px, radius 10, one look per variant (finish.css, "Buttons")
     >
       {children}
     </button>
@@ -133,14 +124,13 @@ export function Switch({
         onChange(!checked);
       }}
       className={clsx(
-        "switch relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
-        checked ? "bg-pill" : "bg-active",
+        "switch relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
       )}
     >
       <span
         className={clsx(
-          "absolute top-[3px] left-0 size-4 rounded-full shadow transition-transform",
-          checked ? "translate-x-[19px] bg-pill-fg" : "translate-x-[3px] bg-white",
+          "absolute top-[3px] left-0 size-4 rounded-full shadow",
+          checked ? "translate-x-[19px]" : "translate-x-[3px]",
         )}
       />
     </button>
@@ -377,6 +367,7 @@ export function Menu({
   const [placement, setPlacement] = useState({ left: x, top: y });
   useTopLayer(ref); // nothing around the menu covers or clips it
   const shown = submenu?.items ?? items;
+  const icons = shown.some((item) => item !== "divider" && item.icon); // none: no empty column for them
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
@@ -415,7 +406,7 @@ export function Menu({
       <div
         ref={ref}
         role="menu"
-        className="app-menu pop-in fixed z-[60] w-max min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+        className="app-menu pop-in fixed z-[60] w-max max-w-[calc(100vw-16px)] min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
         style={placement}
       >
         {submenu && (
@@ -460,7 +451,7 @@ export function Menu({
                 it.danger && "text-danger",
               )}
             >
-              <span className="grid w-4 place-items-center opacity-80">{it.icon}</span>
+              {icons && <span className="grid w-4 place-items-center opacity-80">{it.icon}</span>}
               <span className={clsx("min-w-0 truncate", it.detail ? "shrink-0" : "flex-1")}>{it.label}</span>
               {it.detail && <span className="min-w-0 flex-1 truncate text-right text-muted">{it.detail}</span>}
               {(it.items || it.chevron) && <ChevronRightIcon size={14} className="shrink-0 opacity-60" />}

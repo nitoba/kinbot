@@ -36,6 +36,40 @@
   }
 }
 
+/* The surfaces: the hero is a card in the bot's light; what it remembers, a step quieter. */
+.kin-mr .kf-card[data-glow] {
+  --tint: var(--bot);
+}
+.kin-mr-soft {
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-raised);
+}
+@media (hover: hover) {
+  .kin-mr-row:hover {
+    border-color: var(--edge-hover);
+  }
+}
+.kin-mr-hair,
+.kin-mr-hairs > li + li {
+  border-top: 1px solid var(--hairline);
+}
+.kin-mr-hairline {
+  background: var(--hairline);
+}
+.kin-mr-empty-art {
+  display: grid;
+  width: 68px;
+  height: 68px;
+  place-items: center;
+  border-radius: 22px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  box-shadow:
+    inset 0 1px 0 color-mix(in srgb, var(--fg) 8%, transparent),
+    0 14px 34px -14px color-mix(in srgb, var(--bot) 60%, transparent);
+  color: var(--bot-text);
+}
+
 /* A row moves with a finger sideways (swipe to forget); up and down still scroll. */
 .kin-mr-row {
   touch-action: pan-y;
@@ -139,6 +173,9 @@
   .kin-mr-empty {
     animation: kin-mr-in 220ms var(--ease-kin, ease-out) both;
   }
+  .kin-mr-empty-art {
+    animation: kin-mr-float 3600ms ease-in-out infinite;
+  }
   .kin-mr-clear {
     animation: kin-mr-pop 160ms var(--ease-kin, ease-out) both;
   }
@@ -165,6 +202,11 @@
   }
 }
 
+@keyframes kin-mr-float {
+  50% {
+    transform: translateY(-5px);
+  }
+}
 @keyframes kin-mr-in {
   from {
     opacity: 0;

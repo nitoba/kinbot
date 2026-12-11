@@ -21,50 +21,67 @@
 
 /* A section: the small title, then rows. */
 .kin-acc-sec {
-  margin-bottom: 12px;
+  margin-bottom: 18px;
 }
 .kin-acc-title {
-  margin: 0 0 6px;
-  padding: 0 4px;
-  font-size: 11.5px;
+  margin: 0 0 8px;
+  font-size: 12.5px;
   font-weight: 600;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
   color: var(--fg-muted);
 }
+/* One card; its rows are parted by a hairline. */
 .kin-acc-rows {
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.kin-acc-rows > :not(:first-child) {
+  border-top: 1px solid var(--hairline);
 }
 
 /* A row: icon, text, tag. */
 .kin-acc-row {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: 12px;
-  background: var(--fill-1);
+  min-height: 52px;
+  padding: 9px 12px;
   color: var(--fg);
   font-size: 13px;
   text-align: left;
   box-shadow: inset 0 0 0 1.5px transparent;
 }
+button.kin-acc-row {
+  transition: background-color var(--motion-fast) ease-out;
+}
 button.kin-acc-row:hover {
-  background: var(--fill-2);
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
+button.kin-acc-row:focus-visible {
+  outline-offset: -3px;
+  border-radius: 16px;
 }
 .kin-acc-icon {
-  display: inline-flex;
+  display: grid;
+  width: 32px;
+  height: 32px;
   flex: none;
-  color: var(--fg-muted);
+  place-items: center;
+  border-radius: 10px;
+  background: var(--surface-tile);
+  color: var(--fg);
 }
 .kin-acc-icon[data-tone="never"] {
+  background: color-mix(in srgb, var(--danger) var(--tint-tile), var(--surface-raised));
   color: var(--danger-text);
 }
 .kin-acc-icon[data-tone="always"] {
+  background: color-mix(in srgb, var(--success) var(--tint-tile), var(--surface-raised));
   color: var(--success-text);
 }
 .kin-acc-text {
@@ -80,29 +97,39 @@ button.kin-acc-row:hover {
 .kin-acc-tag {
   flex: none;
   padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--fill-2);
+  border-radius: 7px;
+  background: var(--surface-tile);
   color: var(--fg-muted);
-  font-size: 11px;
-  font-weight: 600;
+  font-size: 11.5px;
+  font-weight: 500;
   white-space: nowrap;
 }
 
 /* The state card: green in its sandbox, amber when it runs as you, quiet for another computer. */
 .kin-acc-card {
   display: flex;
-  gap: 10px;
-  padding: 12px;
+  --state: var(--fg-muted);
+  gap: 12px;
+  padding: 14px;
   margin-bottom: 8px;
-  border-radius: 14px;
-  background: var(--fill-1);
+  overflow: hidden;
+  border: 1px solid color-mix(in srgb, var(--state) 38%, var(--edge));
+  border-radius: 18px;
+  background:
+    radial-gradient(90% 130% at 0% 0%, color-mix(in srgb, var(--state) 20%, transparent), transparent 72%),
+    var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .kin-acc-card[data-tone="ok"] {
-  background: var(--success-bg);
-  color: var(--success-text);
+  --state: var(--success);
 }
 .kin-acc-card[data-tone="warn"] {
-  background: var(--warn-bg);
+  --state: var(--warn);
+}
+.kin-acc-card[data-tone="ok"] .kin-acc-draw {
+  color: var(--success-text);
+}
+.kin-acc-card[data-tone="warn"] .kin-acc-draw {
   color: var(--warn-text);
 }
 .kin-acc-card-title {
@@ -112,46 +139,53 @@ button.kin-acc-row:hover {
   line-height: 1.3;
 }
 .kin-acc-card-text {
-  margin: 2px 0 0;
+  margin: 3px 0 0;
+  color: var(--fg-muted);
   font-size: 12.5px;
-  line-height: 1.45;
-  opacity: 0.92;
+  line-height: 18px;
+  overflow-wrap: anywhere;
+  text-wrap: pretty;
 }
 .kin-acc-card[data-tone="plain"] .kin-acc-card-text {
   color: var(--fg-muted);
 }
 .kin-acc-draw {
-  display: inline-flex;
+  display: grid;
+  width: 38px;
+  height: 38px;
   flex: none;
-  margin-top: 1px;
+  place-items: center;
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--state) var(--tint-tile), var(--surface-raised));
 }
 .kin-acc-action {
   display: inline-flex;
   align-items: center;
   gap: 6px;
   margin-top: 10px;
-  min-height: 32px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--fill-2);
+  min-height: 34px;
+  padding: 0 13px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
   color: var(--fg);
   font-size: 13px;
   font-weight: 500;
 }
 .kin-acc-action:hover {
-  background: var(--border-strong);
+  border-color: var(--edge-hover);
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
 }
 
 /* A row that opens in place. */
-.kin-acc-fold {
-  border-radius: 12px;
-  background: var(--fill-1);
-}
-.kin-acc-foldhead {
-  background: transparent;
-}
+
 .kin-acc-fold[data-pending] {
   opacity: 0.6;
+}
+.kin-acc-miniature > .kin-acc-icon {
+  width: 22px;
+  height: 22px;
+  background: none;
+  color: var(--fg-muted);
 }
 .kin-acc-chevron {
   flex: none;
@@ -182,9 +216,9 @@ button.kin-acc-row:hover {
   gap: 8px;
   min-height: 32px;
   padding: 4px 8px;
-  border-radius: 8px;
+  border-radius: 10px;
   font-size: 12.5px;
-  background: var(--fill-1);
+  background: var(--surface-inset);
   margin-top: 4px;
 }
 .kin-acc-fold[data-open] .kin-acc-chevron {
@@ -243,14 +277,13 @@ button.kin-acc-row:hover {
 
 /* When it turns on by default: Settings › Permissions, under the isolation switch. */
 .kin-crit {
-  padding: 12px 16px 14px;
-  border-top: 1px solid var(--border);
+  padding: 14px 16px 16px;
+  border-top: 1px solid var(--hairline);
 }
 .kin-crit-title {
-  margin: 0 0 8px;
-  font-size: 12.5px;
+  margin: 0 0 10px;
+  font-size: 13.5px;
   font-weight: 600;
-  color: var(--fg-muted);
 }
 .kin-crit-rows {
   display: flex;
@@ -263,10 +296,10 @@ button.kin-acc-row:hover {
 .kin-crit-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  background: var(--fill-1);
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-inset);
 }
 .kin-crit-mark {
   display: inline-flex;
@@ -277,7 +310,7 @@ button.kin-acc-row:hover {
   height: 20px;
   margin-top: 1px;
   border-radius: 999px;
-  background: var(--fill-2);
+  background: var(--surface-tile);
   color: var(--fg-muted);
 }
 .kin-crit-row[data-state="met"] .kin-crit-mark {
@@ -286,13 +319,13 @@ button.kin-acc-row:hover {
 }
 .kin-crit-label {
   display: block;
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 13.5px;
+  line-height: 19px;
 }
 .kin-crit-detail {
   display: block;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--fg-muted);
 }
 .kin-crit-foot {
@@ -414,8 +447,8 @@ button.kin-acc-row:hover {
    (data-view): offer, running, done, failed, rolled-back (and stuck). */
 .kin-rot {
   position: relative;
-  padding: 14px 16px 16px;
-  border-top: 1px solid var(--border);
+  padding: 16px;
+  border-top: 1px solid var(--hairline);
   overflow: hidden;
 }
 .kin-rot[data-new] {
@@ -427,19 +460,19 @@ button.kin-acc-row:hover {
 }
 .kin-rot-head {
   display: flex;
-  align-items: flex-start;
-  gap: 10px;
+  align-items: center;
+  gap: 14px;
 }
 .kin-rot-badge {
   display: inline-flex;
   flex: none;
   align-items: center;
   justify-content: center;
-  width: 28px;
-  height: 28px;
-  border-radius: 999px;
-  background: var(--fill-2);
-  color: var(--fg-muted);
+  width: 38px;
+  height: 38px;
+  border-radius: 11px;
+  background: var(--surface-tile);
+  color: var(--fg);
 }
 .kin-rot[data-view="done"] .kin-rot-badge {
   background: var(--success-bg);
@@ -457,9 +490,9 @@ button.kin-acc-row:hover {
 }
 .kin-rot-title {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 14px;
   font-weight: 600;
-  line-height: 1.35;
+  line-height: 20px;
 }
 .kin-rot-lead {
   margin: 2px 0 0;
@@ -478,10 +511,10 @@ button.kin-acc-row:hover {
 .kin-rot-row {
   display: flex;
   align-items: flex-start;
-  gap: 10px;
-  padding: 7px 10px;
-  border-radius: 10px;
-  background: var(--fill-1);
+  gap: 12px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-inset);
 }
 .kin-rot-mark {
   display: inline-flex;
@@ -492,7 +525,7 @@ button.kin-acc-row:hover {
   height: 20px;
   margin-top: 1px;
   border-radius: 999px;
-  background: var(--fill-2);
+  background: var(--surface-tile);
   color: var(--fg-muted);
 }
 .kin-rot-row[data-state="done"] .kin-rot-mark,
@@ -517,13 +550,13 @@ button.kin-acc-row:hover {
 }
 .kin-rot-label {
   display: block;
-  font-size: 13px;
-  line-height: 1.35;
+  font-size: 13.5px;
+  line-height: 19px;
 }
 .kin-rot-detail {
   display: block;
-  font-size: 12px;
-  line-height: 1.4;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--fg-muted);
 }
 .kin-rot-reveal,
@@ -582,21 +615,6 @@ button.kin-acc-row:hover {
 }
 .kin-rot-actions .kin-acc-action {
   margin-top: 0;
-}
-.kin-rot-go {
-  min-height: 32px;
-  padding: 0 14px;
-  border-radius: 8px;
-  background: var(--pill);
-  color: var(--pill-fg);
-  font-size: 13px;
-  font-weight: 500;
-}
-.kin-rot-go:hover:not(:disabled) {
-  opacity: 0.88;
-}
-.kin-rot-go:disabled {
-  opacity: 0.6;
 }
 /* Running: a bar sweeps along the top edge of the card. */
 /* (#160) A bot's session with the isolation it started with: the row's button goes under its words on a narrow card. */
@@ -678,9 +696,6 @@ button.kin-acc-row:hover {
   .kin-rot-pulse {
     animation: kin-rot-breathe 1.2s ease-in-out infinite;
     animation-delay: calc(var(--i, 0) * 160ms);
-  }
-  .kin-rot-go[data-busy] {
-    animation: kin-rot-breathe 1.2s ease-in-out infinite;
   }
   /* 7. The key's copy button swaps its word with a rise (160 ms), and the new key lands highlighted. */
   .kin-rot-swap {

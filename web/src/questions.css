@@ -18,12 +18,7 @@
     transition-timing-function: var(--qd-in);
   }
   /* the composer above the card: its own shadow over the card, and a small nudge when the question arrives */
-  .kin-qd ~ .composer-shell {
-    position: relative;
-    z-index: 2;
-    box-shadow:
-      0 -6px 18px rgb(0 0 0 / 0.22),
-      0 8px 24px rgb(0 0 0 / 0.16);
+  .kin-qd ~ .kin-cmp > .composer-shell {
     animation: kin-qd-nudge 300ms var(--qd-out);
   }
   @keyframes kin-qd-nudge {
@@ -32,9 +27,6 @@
     }
   }
 
-  .kin-jump {
-    transition: margin-bottom 460ms var(--qd-out, ease-out);
-  }
   .kin-qd-card {
     position: absolute;
     inset: 0 0 auto 0;
@@ -432,19 +424,12 @@
   @media (prefers-reduced-motion: reduce) {
     .kin-qd,
     .kin-qd *,
-    .kin-jump,
     .kin-qd-card::after,
-    .kin-qd ~ .composer-shell,
+    .kin-qd ~ .kin-cmp > .composer-shell,
     .kin-qd-hint,
     .kin-qd-pill {
       animation: none !important;
       transition: none !important;
     }
   }
-}
-
-/* The send button while its text is an answer wears the asking bot's colour (unlayered: it beats the button's own). */
-.composer-controls button[data-answer]:not(:disabled) {
-  background: var(--bot);
-  color: var(--on-bot, #0b0d10);
 }

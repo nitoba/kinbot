@@ -170,10 +170,24 @@
     margin-top: 2px;
     flex-shrink: 0;
   }
+  /* A phone: who at the top, the switch beside it, the words and the button across. */
   @media (max-width: 520px) {
     .kin-hero-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
       gap: 14px 16px;
       padding: 18px;
+    }
+    .kin-hero-art {
+      justify-self: start;
+    }
+    .kin-hero-main > .switch {
+      grid-area: 1 / 2;
+    }
+    .kin-hero-copy,
+    .kin-hero-main > .kf-btn,
+    .kin-hero-main > :last-child:not(.switch) {
+      grid-column: 1 / -1;
     }
     .kin-hero-main > .kf-btn {
       width: 100%;
@@ -287,12 +301,28 @@
   font-family: var(--font-mono, ui-monospace, monospace);
   font-size: 12.5px;
 }
+@media (max-width: 520px) {
+  .kin-address {
+    flex-basis: 100%;
+  }
+  .kin-address ~ .kf-btn {
+    flex: 1;
+  }
+}
 .kin-qr {
   display: block;
   flex-shrink: 0;
   padding: 10px;
   border-radius: 16px;
   background: #fff;
+}
+
+/* Voice: three languages with long names, one under the other on a phone. */
+@media (max-width: 520px) {
+  [data-setting="voice.language"] .kin-segmented {
+    width: 100%;
+    flex-direction: column;
+  }
 }
 
 /* Vault: a row opens its item, wherever it is pressed. */
@@ -583,9 +613,11 @@
 
 /* The profile card: your colour is a glow in its corner, the way the Home cards wear a bot's. */
 .kin-profile-card {
+  border: 1px solid color-mix(in srgb, var(--bot) 18%, var(--edge));
   background:
-    radial-gradient(120% 160% at 0% 0%, color-mix(in srgb, var(--bot) 16%, transparent) 0%, transparent 62%),
-    var(--surface-raised);
+    radial-gradient(90% 160% at 0% 0%, color-mix(in srgb, var(--bot) 22%, transparent) 0%, transparent 62%),
+    var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 button.kin-profile-card {
   transition:
@@ -599,8 +631,126 @@ button.kin-profile-card:active {
   box-shadow: 0 6px 18px -6px color-mix(in srgb, var(--bot) 70%, transparent);
 }
 
+/* Appearance: a small Kinbot in the colours the page wears right now. */
 .kin-look {
-  transition: background-color 200ms ease;
+  display: flex;
+  min-height: 232px;
+  margin-bottom: 14px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--bg-chat);
+  box-shadow: var(--lift);
+}
+.kin-look-rail {
+  display: flex;
+  width: 176px;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px 10px;
+  border-right: 1px solid var(--hairline);
+  background: var(--bg-sidebar);
+}
+.kin-look-bot {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 11px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  color: var(--fg-muted);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.kin-look-bot[data-on] {
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  color: var(--fg);
+}
+.kin-look-chat {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 18px;
+  padding: 22px 24px;
+}
+.kin-look-bubble {
+  align-self: flex-end;
+  padding: 10px 16px;
+  border-radius: 18px 18px 6px 18px;
+  background: var(--surface-tile);
+  font-size: 14px;
+  line-height: 20px;
+}
+.kin-look-bars {
+  display: flex;
+  max-width: 300px;
+  height: 8px;
+  gap: 4px;
+  margin: 10px 0 14px;
+}
+.kin-look-bars > span {
+  border-radius: 999px;
+}
+@media (max-width: 640px) {
+  .kin-look {
+    min-height: 0;
+  }
+  .kin-look-rail {
+    display: none;
+  }
+  .kin-look-chat {
+    padding: 18px;
+  }
+}
+
+/* Room router: your bots in a room; one after the other steps forward. */
+.kin-room-art {
+  display: flex;
+  padding-inline: 4px;
+}
+.kin-room-art > span + span {
+  margin-left: -6px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-room-art > span {
+    animation: kin-room-step calc(var(--n) * 1.6s) var(--ease-kin) infinite;
+    animation-delay: calc(var(--i) * 1.6s);
+  }
+}
+@keyframes kin-room-step {
+  0%,
+  22%,
+  100% {
+    transform: none;
+  }
+  7%,
+  16% {
+    z-index: 1;
+    transform: translateY(-8px) scale(1.12);
+  }
+}
+.kin-router-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0 24px 20px;
+  list-style: none;
+}
+.kin-router-lines > li {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13.5px;
+  line-height: 19px;
+}
+@media (max-width: 520px) {
+  .kin-router-lines {
+    padding-inline: 18px;
+  }
 }
 
 /* Buttons that give under the finger. */
@@ -629,24 +779,66 @@ button.kin-profile-card:active {
     min-height: 0;
   }
 }
-/* A card opens its account, and a row of "Add account" what it connects: both light up in the account's colour. */
+/* A row of "Add account": what it connects, in its colour. */
 .kin-account-pick {
-  min-height: 68px;
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  gap: 14px;
+  padding: 12px 16px 12px 14px;
+  border-radius: 18px;
 }
-.kin-account-row {
-  min-height: 0;
+.kin-account-go {
+  flex-shrink: 0;
+  color: var(--fg-muted);
 }
-.kin-account-pick:focus-visible {
-  border-color: color-mix(in srgb, var(--tint) 46%, var(--border));
+/* The steps of a sign-in: a number in a ring, what to do, and what to do it with. */
+.kin-flow-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  margin: 0;
+  padding: 0;
+  counter-reset: step;
+  list-style: none;
 }
-@media (hover: hover) {
-  .kin-account-pick:hover {
-    border-color: color-mix(in srgb, var(--tint) 46%, var(--border));
-    box-shadow: 0 8px 26px -14px color-mix(in srgb, var(--tint) 60%, transparent);
-  }
+.kin-flow-steps > li {
+  position: relative;
+  display: flex;
+  min-height: 26px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 10px;
+  padding-left: 40px;
+  font-size: 14px;
+  line-height: 20px;
+  counter-increment: step;
 }
-.kin-account-howto {
-  background: var(--surface-raised);
+.kin-flow-steps > li::before {
+  content: counter(step);
+  position: absolute;
+  top: 0;
+  left: 0;
+  display: grid;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface-tile);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.kin-flow-steps > li:not(:last-child)::after {
+  content: "";
+  position: absolute;
+  top: 32px;
+  bottom: -12px;
+  left: 12px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--hairline);
 }
 .kin-account-card[data-new] {
   border-color: color-mix(in srgb, var(--success) 70%, transparent);
@@ -667,15 +859,6 @@ button.kin-profile-card:active {
   animation: acc-confetti 1.5s var(--ease-kin, ease-out) forwards;
 }
 @media (prefers-reduced-motion: no-preference) {
-  .kin-account-pick {
-    transition:
-      border-color var(--motion-fast, 140ms) ease,
-      box-shadow var(--motion-fast, 140ms) ease,
-      transform var(--motion-fast, 140ms) ease;
-  }
-  .kin-account-pick:active {
-    transform: scale(0.985);
-  }
   .kin-account-pick {
     animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
   }
@@ -1009,8 +1192,8 @@ button.kin-profile-card:active {
 
 /* Colours, as the board's strip of small cards: the swatch, the name, and the check on the one you wear. */
 .kin-settings .kin-gallery-grid {
-  grid-template-columns: repeat(auto-fill, minmax(122px, 1fr));
-  gap: 10px;
+  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  gap: 12px;
 }
 .kin-settings .kin-gallery-grid .kin-thumb {
   aspect-ratio: 160 / 84;

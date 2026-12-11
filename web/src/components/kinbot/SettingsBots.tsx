@@ -207,7 +207,7 @@ export function PermissionsSection({ settings, narrow }: { settings: Settings; n
         </div>
       </Section>
       <ApprovalRulesPerBot />
-      <p className="permissions-boundary kf-section-note mb-8!">{t("rules.boundary")}</p>
+      <p className="kf-section-note mb-8">{t("rules.boundary")}</p>
       <SettingsCard>
         <SwitchSetting
           id="permissions.chat-permissions"

@@ -538,6 +538,14 @@
     .kin-health-strip {
       padding: 0 18px 18px;
     }
+    .kf-rows > .kf-row.kin-health-row {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 10px;
+    }
+    .kin-health-row > .kf-row-end {
+      justify-self: start;
+      margin-left: 52px;
+    }
   }
   @media (pointer: coarse), (max-width: 639px) {
     .kin-health-toggle {

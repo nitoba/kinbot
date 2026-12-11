@@ -15,6 +15,7 @@ import { saveSettings, useApp } from "../../store";
 import { Select } from "../SettingsParts";
 import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
+import { Bone } from "./finish";
 import { Pill } from "../ui";
 import { onboard } from "../../lib/kinbot/onboarding";
 import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
@@ -146,7 +147,12 @@ function CloudTranscriptionSettings() {
         <span className="text-[12.5px] text-danger-text">{t("settings.general.cloud.loadFailed")}</span>
       </Setting>
     );
-  if (!state) return null;
+  if (!state)
+    return (
+      <Setting id="general.cloud-transcription">
+        <Bone width={172} height={38} radius={11} />
+      </Setting>
+    );
   const chosen = picked === undefined ? state.provider : picked;
   // A secret saves only when asked to: blur and leaving the page drop what was typed.
   const saveKey = () => {

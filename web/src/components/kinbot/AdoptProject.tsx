@@ -28,8 +28,8 @@ import { Select } from "./Select";
 import { ModalFooter } from "./ModalFooter";
 import { t } from "../../lib/i18n";
 
-const primary =
-  "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
+// i18n-ok: class names
+const primary = "kf-btn max-md:h-11";
 const closeDialog = () => openDialog(null);
 
 function ProjectRow({
@@ -258,6 +258,7 @@ export function AdoptProjectDialog() {
         </Pill>
         <button
           type="button"
+          data-pill="primary"
           className={primary}
           disabled={!picked || threadId === undefined}
           onClick={() => setFace(true)}
@@ -356,7 +357,7 @@ function FaceDialog({
           <Pill variant="soft" disabled={busy} onClick={onBack}>
             {t("words.back")}
           </Pill>
-          <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
+          <button type="button" data-pill="primary" className={primary} disabled={busy} onClick={() => void create()}>
             {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
             <span className="block min-w-0 truncate">{t("adoptUi.make", { name: name || "bot" })}</span>
           </button>

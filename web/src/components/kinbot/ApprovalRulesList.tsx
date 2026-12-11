@@ -136,11 +136,10 @@ function AddButton({ bot, short, onClick }: { bot: Bot; short: boolean; onClick:
     <Pill
       variant="ghost"
       onClick={onClick}
-      aria-label={t("rules.addFor", { bot: bot.name })}
       className={clsx("text-muted hover:text-fg max-sm:min-h-11", !short && "mt-2 -ml-2")}
     >
       <PlusIcon size={14} aria-hidden="true" />
-      <span className="block min-w-0 truncate">{short ? t("rules.add") : t("rules.addFor", { bot: bot.name })}</span>
+      <span className="block min-w-0 truncate">{t("rules.addFor", { bot: bot.name })}</span>
     </Pill>
   );
 }

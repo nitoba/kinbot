@@ -1,7 +1,7 @@
 // Settings › Computer (board "07 · Settings · Computer"): what the bots' desktop is, its address and how bots drive it,
 // and this computer's details. The address and the note are rows here so they save the way every other field does. The
 // Vault, Machines and Remote access have their own files (SettingsVault, SettingsMachines, SettingsRemote).
-import { BlocksIcon, MousePointerIcon, PlugIcon } from "../../icons";
+import { BlocksIcon, CpuIcon, FolderIcon, MousePointerIcon, PlugIcon, ServerIcon } from "../../icons";
 import { useState } from "react";
 import type { Settings } from "../../lib/types";
 import { changeSettings, saveSettings, useApp } from "../../store";
@@ -9,7 +9,7 @@ import { ConnectApps } from "../ConnectApps";
 import { EnvironmentError, useEnvironment } from "../SettingsDialog";
 import { Pill } from "../ui";
 import { ActionRow, FieldStatus, Setting, SettingsCard, TextSetting } from "./SettingRows";
-import { Bone, Chip, Row } from "./finish";
+import { Bone, Chip, Row, Tile } from "./finish";
 import { Hero } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
@@ -56,16 +56,31 @@ function ComputerCard() {
           </Chip>
         </Setting>
         <Row
+          lead={
+            <Tile>
+              <ServerIcon size={19} />
+            </Tile>
+          }
           title={state.kind === "ready" ? state.value.label : t("computer.server")}
           end={t("computer.thisComputer")}
         />
         <Row
+          lead={
+            <Tile>
+              <FolderIcon size={19} />
+            </Tile>
+          }
           title={t("computer.botsFolder")}
           end={
             botsRoot ? <span className="kin-path font-mono text-[12.5px]">{botsRoot}</span> : t("computer.notReported")
           }
         />
         <Row
+          lead={
+            <Tile>
+              <CpuIcon size={19} />
+            </Tile>
+          }
           title={t("computer.runtime")}
           end={
             state.kind === "loading" ? (

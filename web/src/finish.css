@@ -387,12 +387,19 @@
     .kf-row {
       padding-block: 13px;
     }
+    .kf-row,
     .kf-rows > .kf-row {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(44%, 1fr) auto;
     }
-    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])),
+    .kf-row:has(
+      > .kf-row-end
+        :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
+    ),
     .kf-rows
-      > .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
+      > .kf-row:has(
+        > .kf-row-end
+          :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
+      ) {
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
     }
@@ -410,12 +417,19 @@
     .kf-row {
       padding-block: 13px;
     }
+    .kf-row,
     .kf-rows > .kf-row {
-      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-columns: minmax(44%, 1fr) auto;
     }
-    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])),
+    .kf-row:has(
+      > .kf-row-end
+        :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
+    ),
     .kf-rows
-      > .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
+      > .kf-row:has(
+        > .kf-row-end
+          :is(.kin-select, .model-trigger, .settings-input, .kin-range, .kin-cap-input, textarea, [role="radiogroup"])
+      ) {
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
     }

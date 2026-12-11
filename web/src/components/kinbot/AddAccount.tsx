@@ -24,7 +24,8 @@ import {
   type ProviderInfo,
 } from "../../lib/kinbot/providersModel";
 import { Modal, Pill } from "../ui";
-import { AccountTile, InT3, Paper, plainLine, tintOf } from "./AccountParts";
+import { accountTint, AccountTile, InT3, Paper, plainLine } from "./AccountParts";
+import { Card, Chip } from "./finish";
 import { ProviderFlow } from "./ProviderFlow";
 import { Problem, Waiting } from "./ProviderFlowParts";
 
@@ -141,11 +142,11 @@ export function AddAccount({
           )}
           {step.at === "flow" && provider && (
             <div className="flex flex-col gap-4">
-              <div className="flex items-center gap-3" style={tintOf(provider.driver)}>
+              <div className="flex items-center gap-3.5">
                 <span className={clsx("inline-flex", party && "kin-account-hop")}>
                   <AccountTile provider={provider} />
                 </span>
-                <p className="min-w-0 flex-1 text-[13px] leading-[18px] text-text-subtle">
+                <p className="min-w-0 flex-1 text-[13.5px] leading-5 text-muted">
                   {party
                     ? t("accounts.done")
                     : step.fresh
@@ -189,8 +190,8 @@ const groupName = (groups: ReturnType<typeof byDriver>, provider: ProviderInfo) 
 function Pick({ groups, onPick }: { groups: ReturnType<typeof byDriver>; onPick: (accounts: ProviderInfo[]) => void }) {
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-[13.5px] leading-5 text-text-subtle">{t("accounts.add.lede")}</p>
-      <ul className="flex flex-col gap-2">
+      <p className="text-[14px] leading-5 text-muted">{t("accounts.add.lede")}</p>
+      <ul className="flex flex-col gap-2.5">
         {groups.map(({ driver, accounts }, index) => {
           const on = accounts.filter(canRun);
           const main = accounts[0];
@@ -203,29 +204,28 @@ function Pick({ groups, onPick }: { groups: ReturnType<typeof byDriver>; onPick:
               : (row.action?.label ?? t(row.status === "off" ? "accounts.turnOn" : "accounts.see"));
           return (
             <li key={driver + main.id}>
-              <button
-                type="button"
+              <Card
+                tint={accountTint(driver)}
                 data-pick={main.id}
-                style={{ ...tintOf(driver), animationDelay: `${index * 40}ms` }}
-                className="kin-account kin-account-pick flex min-h-[68px] w-full items-center gap-3 rounded-[18px] border border-line p-3 text-left"
+                style={{ animationDelay: `${index * 35}ms` }}
+                className="kin-account-pick"
                 onClick={() => onPick(busy ? [busy] : accounts)}
               >
                 <AccountTile provider={main} />
-                <span className="min-w-0 flex-1">
+                <span className="kf-row-copy">
                   <span className="block truncate text-[14.5px] leading-5 font-semibold">{main.name}</span>
-                  <span className="block text-[12.5px] leading-[17px] text-text-subtle">{plainLine(driver)}</span>
+                  <span className="kf-row-detail block">{plainLine(driver)}</span>
                 </span>
-                <span
-                  className={clsx(
-                    "flex max-w-[40%] shrink-0 items-center gap-1 text-right text-[12.5px] font-medium",
-                    on.length > 0 && !busy ? "text-success-text" : "text-fg",
-                  )}
-                >
-                  {on.length > 0 && !busy && <CircleCheckIcon size={15} aria-hidden="true" />}
-                  {state}
-                </span>
-                <ChevronRightIcon size={16} aria-hidden="true" className="kin-account-go shrink-0 text-text-subtle" />
-              </button>
+                {on.length > 0 && !busy ? (
+                  <Chip tone="ok" className="max-w-[40%]">
+                    <CircleCheckIcon size={14} aria-hidden="true" className="shrink-0" />
+                    <span className="truncate">{state}</span>
+                  </Chip>
+                ) : (
+                  <span className="max-w-[40%] shrink-0 truncate text-[13px] font-medium">{state}</span>
+                )}
+                <ChevronRightIcon size={18} aria-hidden="true" className="kin-account-go" />
+              </Card>
             </li>
           );
         })}
@@ -263,25 +263,27 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
   };
   return (
     <div className="flex flex-col gap-4">
-      <ul className="flex flex-col gap-2" aria-label={t("accounts.have.list")}>
+      <ul className="kf-rows settings-card" aria-label={t("accounts.have.list")}>
         {accounts.map((account) => (
-          <li
-            key={account.id}
-            style={tintOf(account.driver)}
-            className="kin-account kin-account-row flex items-center gap-3 rounded-[18px] border border-line p-3"
-          >
-            <AccountTile provider={account} size={40} />
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[14px] leading-5 font-semibold">{account.name}</span>
-              <span className="block truncate text-[12.5px] text-text-subtle">
-                {whoOf(account.account) ?? t("provider.status.connected")}
+          <li key={account.id} className="kf-row">
+            <span className="kf-row-main">
+              <AccountTile provider={account} size={38} />
+              <span className="kf-row-copy">
+                <span className="kf-row-title">
+                  <span className="truncate">{account.name}</span>
+                </span>
+                <span className="kf-row-detail block truncate">
+                  {whoOf(account.account) ?? t("provider.status.connected")}
+                </span>
               </span>
             </span>
-            <CircleCheckIcon
-              size={17}
-              className="shrink-0 text-success-text"
-              aria-label={t("provider.status.connected")}
-            />
+            <span className="kf-row-end">
+              <CircleCheckIcon
+                size={19}
+                className="shrink-0 text-success-text"
+                aria-label={t("provider.status.connected")}
+              />
+            </span>
           </li>
         ))}
       </ul>
@@ -292,7 +294,7 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
               <PlusIcon size={14} aria-hidden="true" />
               {t("accounts.another", { name: first.name })}
             </span>
-            <span className="text-[13px] leading-[18px] text-text-subtle">{t("accounts.another.hint")}</span>
+            <span className="text-[13px] leading-[18px] text-muted">{t("accounts.another.hint")}</span>
             <input
               value={name}
               onChange={(event) => setName(event.target.value)}
@@ -301,7 +303,7 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
               placeholder={t("accounts.name.example")}
               aria-label={t("accounts.name")}
               autoComplete="off"
-              className="mt-1 h-11 w-full min-w-0 rounded-xl border border-line bg-card px-3 text-[16px] outline-none placeholder:text-faint focus:border-fg/40 disabled:opacity-50 md:text-[14px]"
+              className="kf-input mt-1.5 h-11! w-full text-[16px] disabled:opacity-50 md:text-[14px]"
             />
           </label>
           {error && <Problem>{error}</Problem>}
@@ -309,7 +311,7 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
             <Waiting>{t("accounts.making")}</Waiting>
           ) : (
             <div>
-              <Pill type="submit" className="h-10 px-4 max-md:h-11" disabled={!name.trim()}>
+              <Pill type="submit" className="max-md:h-11" disabled={!name.trim()}>
                 {t("provider.flow.continue")}
               </Pill>
             </div>

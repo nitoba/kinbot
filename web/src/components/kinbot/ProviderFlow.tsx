@@ -16,8 +16,8 @@ import {
   useWatchProviders,
 } from "../../lib/kinbot/providers";
 import { isActive, viewOf, whoOf, type FlowKind, type FlowView } from "../../lib/kinbot/providersModel";
-import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Modal, Pill } from "../ui";
+import { AccountTile } from "./AccountParts";
 import {
   CredentialsStep,
   DeviceStep,
@@ -204,7 +204,7 @@ export function ProviderFlow({
           />
         )}
         {view.step === "failed" && <Problem>{view.message}</Problem>}
-        {view.step === "cancelled" && <p className="text-[13.5px] text-text-subtle">{t("provider.flow.cancelled")}</p>}
+        {view.step === "cancelled" && <p className="text-[13.5px] text-muted">{t("provider.flow.cancelled")}</p>}
         {error && view.step !== "failed" && <Problem>{error}</Problem>}
       </div>
       <div className="flex flex-wrap items-center gap-2">
@@ -277,18 +277,9 @@ export function ProviderFlowDialog({
       title={kind === "install" ? t("provider.flow.installTitle", { name }) : t("provider.flow.signInTo", { name })}
       className="kin-provider-flow w-full sm:w-[480px]"
     >
-      <div className="flex items-center gap-3 px-5 pb-1">
-        {provider && (
-          <span className="kin-model-chip">
-            <ProviderInstanceIcon
-              driver={provider.driver}
-              displayName={provider.name}
-              className="size-4"
-              iconClassName="size-4"
-            />
-          </span>
-        )}
-        <p className="text-[13px] text-text-subtle">
+      <div className="flex items-center gap-3.5 px-5 pb-1">
+        {provider && <AccountTile provider={provider} />}
+        <p className="text-[13.5px] leading-5 text-muted">
           {kind === "install" ? t("provider.flow.installLede", { name }) : t("provider.flow.signInLede", { name })}
         </p>
       </div>

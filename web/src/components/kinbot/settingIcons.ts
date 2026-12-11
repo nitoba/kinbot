@@ -82,6 +82,7 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "room-router.limit": GaugeIcon,
   "machines.linked": NetworkIcon,
   "machines.work": ServerIcon,
+  "computer.info": MonitorIcon,
   "computer.desktop": MonitorIcon,
   "computer.desktop-how": MousePointerIcon,
   "computer.connect-apps": PlugIcon,

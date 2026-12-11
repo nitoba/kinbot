@@ -287,7 +287,7 @@ export function VaultSection() {
           </ErrorNote>
         </div>
       )}
-      {!none && !(error && !items) && (
+      {!(error && !items) && (
         <div className="mb-6 flex items-center gap-2.5">
           <label className="kf-search min-w-0 flex-1 max-md:h-11">
             <SearchIcon size={15} aria-hidden="true" />
@@ -322,7 +322,7 @@ export function VaultSection() {
       )}
       {none && (
         <Card tint="var(--bot)" role="status">
-          <Empty art={<VaultArt />} title={t("vault.emptyTitle")} action={<AddMenu onPick={setSheet} />}>
+          <Empty art={<VaultArt />} title={t("vault.emptyTitle")}>
             {t("vault.empty")}
           </Empty>
         </Card>
@@ -412,7 +412,7 @@ export function VaultSection() {
                 detail={contactSummary(item) || t("vault.contact")}
                 end={
                   <>
-                    {item.kind && <Chip className="capitalize">{item.kind}</Chip>}
+                    {item.kind && <Chip>{t(`vault.kind.${item.kind}`)}</Chip>}
                     <MoreMenu
                       label={t("vault.optionsOf", { title: item.title })}
                       items={[

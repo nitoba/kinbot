@@ -37,7 +37,7 @@ import { loadDetails, refreshAccountState, setDetails, useAccount } from "../../
 import { signOutOrSay } from "../../../lib/kinbot/account/sessionActions";
 import type { Settings } from "../../../lib/types";
 import { useApp } from "../../../store";
-import { CardSkeleton } from "../SettingsKit";
+import { Bone, BoneFace, Loading } from "../finish";
 import { Target } from "../SettingRows";
 import { NameCard } from "../SettingsProfile";
 import { Alert, ColorDots, GoButton } from "./AccountFields";
@@ -75,7 +75,38 @@ export function AccountSection({ narrow = false }: { settings?: Settings; narrow
         {t("account.settings.loadFailed")}
       </Alert>
     );
-  return <CardSkeleton label={t("account.settings.devices.loading")} />;
+  return <AccountShapes />;
+}
+
+/** The page's own shapes while the account is read: the person, how well it is protected, how they sign in. */
+function AccountShapes() {
+  return (
+    <Loading
+      loading
+      label={t("account.settings.devices.loading")}
+      skeleton={
+        <div className="acc-set">
+          <div className="kf-card flex min-h-[136px] items-center gap-5 p-6">
+            <BoneFace size={88} />
+            <div className="flex flex-1 flex-col gap-3">
+              <Bone width={150} height={20} radius={8} />
+              <Bone width={210} height={11} radius={6} className="max-w-full" />
+            </div>
+          </div>
+          <div className="kf-card flex min-h-[162px] items-center gap-6 p-6">
+            <BoneFace size={108} />
+            <div className="flex flex-1 flex-col gap-3">
+              <Bone width={170} height={18} radius={8} />
+              <Bone width={220} height={11} radius={6} className="max-w-full" />
+              <Bone width={190} height={11} radius={6} className="max-w-full" />
+            </div>
+          </div>
+        </div>
+      }
+    >
+      {null}
+    </Loading>
+  );
 }
 
 // ---------- no account yet ----------
@@ -164,7 +195,7 @@ function ReadyAccount({ narrow }: { narrow: boolean }) {
         </Alert>
       </div>
     ) : (
-      <CardSkeleton label={t("account.settings.devices.loading")} />
+      <AccountShapes />
     );
   return (
     <div className="acc-set" data-narrow={narrow || undefined} style={botTokens(details.person.color ?? "green")}>

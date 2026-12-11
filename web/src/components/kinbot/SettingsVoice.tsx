@@ -377,7 +377,7 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
       {problem && (
         <div data-voice-problem className="mt-3">
           <ErrorNote onRetry={() => void testAndSave()} retry={t("voice.tryAgain")}>
-            {problem} {t("voice.nothingSaved")}
+            {problem} {t("voice.nothingSaved")}{" "}
           </ErrorNote>
         </div>
       )}

@@ -37,7 +37,7 @@ const report = (operation: Promise<unknown>) =>
 const focusLater = (selector: string) =>
   requestAnimationFrame(() => document.querySelector<HTMLElement>(selector)?.focus({ preventScroll: true }));
 
-const focusMenu = (slug: string) => focusLater(`[data-bot="${slug}"] [aria-haspopup="menu"]`);
+const focusMenu = (slug: string) => focusLater(`[data-bot="${slug}"]:not([data-ghost]) [aria-haspopup="menu"]`);
 
 /** One of the page's actions, marked so a search for its words lights it up. */
 function Action({

@@ -14,7 +14,7 @@ export function UpdateOutcome({ last, running }: { last: LastUpdate | null | und
     <Note
       tone="warn"
       icon={<Icon size={17} />}
-      title={`${outcome.title}.`}
+      title={`${outcome.title}. `}
       className="mb-4"
       data-testid="update-outcome"
       data-kind={outcome.kind}

@@ -5,6 +5,7 @@ import { CheckIcon, LockIcon, SplitIcon } from "../../icons";
 import type { ReactNode } from "react";
 import { cardLine, cardState, cardTitle, type RouterView, type TestResult } from "../../lib/kinbot/router";
 import { Pill } from "../ui";
+import { Chip, Tile } from "./finish";
 import { Checking, Notice } from "./ConnectorParts";
 import { t } from "../../lib/i18n";
 
@@ -60,51 +61,35 @@ export function ProviderCard({
     <div
       data-router-card
       data-state={view.status}
-      className="settings-card flex flex-wrap items-center gap-x-3 gap-y-3 rounded-[16px] px-4 py-3.5"
+      className="kf-card flex flex-wrap items-center gap-x-3.5 gap-y-3 p-4"
+      data-tone={state.tone === "warn" ? "warn" : state.tone === "bad" ? "danger" : undefined}
     >
-      <span
-        aria-hidden="true"
-        className="grid size-9 shrink-0 place-items-center rounded-[10px] bg-fill-2 text-text-subtle"
-      >
-        <SplitIcon size={16} />
-      </span>
+      <Tile size={44} tint={state.tone === "good" ? "success" : undefined}>
+        <SplitIcon size={21} />
+      </Tile>
       <div className="min-w-0 flex-1 basis-[240px]">
-        <div className="truncate text-[14px] font-semibold">{cardTitle(provider)}</div>
+        <div className="truncate text-[15px] leading-5 font-semibold">{cardTitle(provider)}</div>
         <div
-          className={clsx(
-            "truncate font-mono text-[12px] text-text-subtle",
-            !(stopped && state.count) && "max-md:hidden",
-          )}
+          className={clsx("truncate font-mono text-[12px] text-muted", !(stopped && state.count) && "max-md:hidden")}
         >
           {stopped && state.count ? state.count : cardLine(provider)}
         </div>
         {/* On a phone the state is a line under the name, as the phone board draws it. */}
         <div
           data-status-line
-          className={clsx(
-            "mt-0.5 text-[12.5px] md:hidden",
-            state.tone === "good" ? "text-success-text" : "text-text-subtle",
-          )}
+          className={clsx("mt-0.5 text-[12.5px] md:hidden", state.tone === "good" ? "text-success-text" : "text-muted")}
         >
           {state.pill}
         </div>
       </div>
-      <span
-        key={state.pill}
-        data-status-tone={state.tone}
-        className={clsx(
-          "kin-swap inline-flex h-6 shrink-0 items-center gap-1 rounded-full px-2.5 text-[11.5px] font-medium max-md:hidden",
-          state.tone === "good" && "bg-success-bg text-success-text",
-          state.tone === "warn" && "bg-warn-bg text-warn-text",
-          state.tone === "bad" && "bg-danger-bg text-danger-text",
-          state.tone === "quiet" && "bg-fill-2 text-text-subtle",
-        )}
-      >
-        {state.tone === "good" && <CheckIcon size={12} aria-hidden="true" className="kin-count" />}
-        {state.pill}
+      <span key={state.pill} data-status-tone={state.tone} className="kin-swap max-md:hidden">
+        <Chip tone={state.tone === "good" ? "ok" : state.tone === "quiet" ? undefined : state.tone}>
+          {state.tone === "good" && <CheckIcon size={13} aria-hidden="true" className="kin-count" />}
+          {state.pill}
+        </Chip>
       </span>
       {state.note && (
-        <p data-card-note className="basis-full pl-12 text-[12.5px] leading-[18px] text-text-subtle max-md:pl-0">
+        <p data-card-note className="basis-full pl-[58px] text-[12.5px] leading-[18px] text-muted max-md:pl-0">
           {state.note}
         </p>
       )}
@@ -136,11 +121,8 @@ export function ProviderCard({
 /** Under the page: where the key lives and what the router reads. On a phone too: what is sent is not something to hide. */
 export function KeptNote() {
   return (
-    <p
-      data-router-note
-      className="flex items-start gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12px] leading-[18px] text-text-subtle"
-    >
-      <LockIcon size={13} aria-hidden="true" className="mt-[3px] shrink-0" />
+    <p data-router-note className="kf-inset flex items-start gap-2.5 text-[12.5px] leading-[19px] text-muted">
+      <LockIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />
       {t("routerParts.keyKept")}
     </p>
   );

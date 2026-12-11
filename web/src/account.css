@@ -1733,7 +1733,7 @@
 /* ---------- Settings › Your account ---------- */
 .acc-set {
   display: grid;
-  gap: 18px;
+  gap: 14px;
   color: var(--fg);
 }
 .acc-set > * {
@@ -1747,11 +1747,12 @@
   justify-content: space-between;
   gap: 16px 24px;
   padding: 24px;
-  border: 1px solid color-mix(in srgb, var(--bot) 28%, var(--border-strong));
+  border: 1px solid color-mix(in srgb, var(--bot) 18%, var(--edge));
   border-radius: 24px;
   background:
-    radial-gradient(90% 160% at 0 0, color-mix(in srgb, var(--bot) 17%, transparent), transparent 62%),
-    var(--bg-elevated);
+    radial-gradient(90% 160% at 0 0, color-mix(in srgb, var(--bot) 22%, transparent), transparent 62%), var(--sheen),
+    var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .acc-hero-main {
   position: relative;
@@ -1771,7 +1772,7 @@
   place-items: center;
   border: 2px solid var(--bot);
   border-radius: 50%;
-  background: var(--bg-elevated);
+  background: var(--surface-raised);
   color: var(--bot-text);
 }
 .acc-hero-text {
@@ -1788,7 +1789,7 @@
 }
 .acc-hero-input {
   width: min(320px, 100%);
-  height: 44px;
+  height: 42px;
   padding: 0 12px;
   border: 1px solid var(--bot);
   border-radius: 12px;
@@ -1820,7 +1821,7 @@
   gap: 6px;
   padding: 5px 11px;
   border-radius: 9px;
-  background: var(--fill-1);
+  background: var(--surface-tile);
   font-size: 12.5px;
   color: var(--fg-muted);
 }
@@ -1876,12 +1877,13 @@
   align-items: center;
   justify-content: center;
   gap: 6px;
-  height: 38px;
-  padding: 0 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
+  height: 36px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
   color: var(--fg);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 500;
   transition:
     background 0.15s,
@@ -1889,8 +1891,8 @@
     border-color 0.15s;
 }
 .acc-ghost:hover:not(:disabled) {
-  background: var(--bg-hover);
-  border-color: color-mix(in srgb, var(--fg) 28%, transparent);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  border-color: var(--edge-hover);
 }
 .acc-ghost:active:not(:disabled) {
   transform: scale(0.96);
@@ -1899,19 +1901,19 @@
   color: var(--bot-text);
 }
 .acc-danger {
-  height: 38px;
-  padding: 0 18px;
-  border-radius: 12px;
-  background: var(--danger-bg);
+  height: 36px;
+  padding: 0 16px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger-text);
-  font-size: 13.5px;
+  font-size: 13px;
   font-weight: 600;
   transition:
     transform 0.15s,
     background 0.15s;
 }
 .acc-danger:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--danger) 18%, transparent);
+  background: color-mix(in srgb, var(--danger) 22%, transparent);
 }
 .acc-danger:active:not(:disabled) {
   transform: scale(0.96);
@@ -1926,11 +1928,10 @@
   align-items: center;
   gap: 24px;
   padding: 22px 28px 22px 22px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge);
   border-radius: 24px;
-  background:
-    radial-gradient(70% 140% at 100% 0, color-mix(in srgb, var(--bot) 9%, transparent), transparent 60%),
-    var(--bg-elevated);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .acc-ring {
   position: relative;
@@ -1945,7 +1946,7 @@
 }
 .acc-ring-track {
   fill: none;
-  stroke: var(--fill-2);
+  stroke: color-mix(in srgb, var(--fg) 9%, transparent);
   stroke-width: 9;
 }
 .acc-ring-fill {
@@ -2014,19 +2015,21 @@
   justify-items: center;
   gap: 8px;
   font-size: 13px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-protect-act .acc-go {
   width: auto;
-  min-width: 150px;
-  height: 46px;
-  padding: 0 22px;
-  border-radius: 13px;
+  min-width: 132px;
+  height: 42px;
+  padding: 0 20px;
+  border-radius: 12px;
+  font-size: 14px;
 }
 
 .acc-block {
   display: grid;
-  gap: 10px;
+  gap: 12px;
+  margin-top: 18px;
 }
 .acc-block-head {
   display: flex;
@@ -2035,34 +2038,33 @@
   gap: 14px;
 }
 .acc-block-title {
-  font-family: var(--font-display);
-  font-size: 18px;
+  font-size: 16px;
   font-weight: 600;
+  letter-spacing: -0.005em;
+  line-height: 24px;
 }
 .acc-block-sub {
-  margin-top: 2px;
-  font-size: 13.5px;
+  font-size: 13px;
+  line-height: 19px;
   color: var(--fg-muted);
 }
 .acc-panel {
   overflow: hidden;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge);
   border-radius: 22px;
-  background: var(--bg-elevated);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
-.acc-row-target {
-  border-bottom: 1px solid var(--border);
-}
-.acc-row-target:last-child {
-  border-bottom: 0;
+.acc-row-target + .acc-row-target {
+  box-shadow: inset 0 1px 0 var(--hairline);
 }
 .acc-row {
   display: flex;
   width: 100%;
-  min-height: 70px;
+  min-height: 66px;
   align-items: center;
-  gap: 16px;
-  padding: 12px 18px;
+  gap: 14px;
+  padding: 12px 16px;
   text-align: left;
 }
 button.acc-row {
@@ -2074,15 +2076,16 @@ button.acc-row:hover {
 .acc-tile {
   display: grid;
   flex: none;
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   place-items: center;
-  border-radius: 12px;
-  background: var(--fill-2);
-  color: var(--fg-muted);
+  border-radius: 11px;
+  background: var(--surface-tile);
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
+  color: var(--fg);
 }
 .acc-tile[data-tone="on"] {
-  background: color-mix(in srgb, var(--bot) 15%, transparent);
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
   color: var(--bot-text);
 }
 .acc-tile[data-tone="warn"] {
@@ -2096,12 +2099,14 @@ button.acc-row:hover {
   gap: 1px;
 }
 .acc-row-text b {
-  font-size: 15px;
+  font-size: 14px;
   font-weight: 500;
+  line-height: 20px;
 }
 .acc-row-text span {
   overflow: hidden;
-  font-size: 13px;
+  font-size: 12.5px;
+  line-height: 18px;
   color: var(--fg-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -2111,10 +2116,11 @@ button.acc-row:hover {
   flex: none;
   align-items: center;
   height: 36px;
-  padding: 0 16px;
-  border: 1px solid var(--border-strong);
-  border-radius: 11px;
-  font-size: 13.5px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+  font-size: 13px;
   font-weight: 500;
   transition:
     background 0.15s,
@@ -2138,12 +2144,12 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-chev {
   flex: none;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-devices {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
-  gap: 14px;
+  gap: 12px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -2153,24 +2159,25 @@ button.acc-row:active .acc-pillbtn {
   display: grid;
   gap: 18px;
   align-content: space-between;
-  min-height: 150px;
-  padding: 18px;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--bg-elevated);
+  min-height: 142px;
+  padding: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
   transition:
     transform 0.2s var(--acc-out, ease-out),
     border-color 0.2s;
 }
 .acc-device:hover {
   transform: translateY(-2px);
-  border-color: color-mix(in srgb, var(--fg) 24%, transparent);
+  border-color: var(--edge-hover);
 }
 .acc-device[data-current] {
-  border-color: color-mix(in srgb, var(--bot) 45%, transparent);
+  border-color: color-mix(in srgb, var(--bot) 45%, var(--edge));
   background:
-    radial-gradient(100% 100% at 0 0, color-mix(in srgb, var(--bot) 11%, transparent), transparent 70%),
-    var(--bg-elevated);
+    radial-gradient(100% 100% at 0 0, color-mix(in srgb, var(--bot) var(--glow), transparent), transparent 70%),
+    var(--sheen), var(--surface-raised);
 }
 .acc-device-text {
   display: grid;
@@ -2179,13 +2186,13 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-device-text b {
   overflow: hidden;
-  font-size: 15.5px;
+  font-size: 14.5px;
   font-weight: 500;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .acc-device-text > span {
-  font-size: 13px;
+  font-size: 12.5px;
   color: var(--fg-muted);
 }
 .acc-here {
@@ -2204,24 +2211,30 @@ button.acc-row:active .acc-pillbtn {
   position: absolute;
   top: 14px;
   right: 14px;
-  height: 34px;
-  padding: 0 14px;
+}
+.acc-block > .acc-devices-empty {
+  padding: 18px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 22px;
+  text-align: center;
 }
 .acc-devices-empty {
   grid-column: 1 / -1;
   padding: 6px 2px;
   font-size: 13px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-row-card {
   display: flex;
   align-items: center;
-  gap: 16px;
-  min-height: 74px;
-  padding: 14px 18px;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--bg-elevated);
+  gap: 14px;
+  min-height: 68px;
+  margin-top: 18px;
+  padding: 13px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .acc-invite {
   display: flex;
@@ -2229,11 +2242,12 @@ button.acc-row:active .acc-pillbtn {
   align-items: center;
   gap: 16px;
   padding: 22px;
-  border: 1px solid color-mix(in srgb, var(--bot) 35%, var(--border-strong));
-  border-radius: 22px;
+  border: 1px solid color-mix(in srgb, var(--bot) 35%, var(--edge));
+  border-radius: 24px;
   background:
-    radial-gradient(80% 160% at 0 0, color-mix(in srgb, var(--bot) 15%, transparent), transparent 65%),
-    var(--bg-elevated);
+    radial-gradient(80% 160% at 0 0, color-mix(in srgb, var(--bot) 18%, transparent), transparent 65%), var(--sheen),
+    var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .acc-invite-icon {
   display: grid;
@@ -2260,8 +2274,10 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-invite .acc-go {
   width: auto;
-  height: 44px;
-  padding: 0 22px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 11px;
+  font-size: 13.5px;
 }
 .acc-wide {
   width: 100%;
@@ -2306,7 +2322,7 @@ button.acc-row:active .acc-pillbtn {
   gap: 14px;
   padding: 12px 16px;
   border: 0;
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   border-radius: 0;
   background: none;
 }
@@ -2357,7 +2373,7 @@ button.acc-row:active .acc-pillbtn {
   align-items: center;
   gap: 14px;
   padding: 10px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-radius: 16px;
   background: color-mix(in srgb, var(--bot) 5%, transparent);
   font-size: 14px;
@@ -2374,7 +2390,7 @@ button.acc-row:active .acc-pillbtn {
   font-size: 11px;
   letter-spacing: 0.14em;
   text-transform: uppercase;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-dialog-title {
   font-family: var(--font-display);
@@ -2397,7 +2413,7 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-dialog-note {
   font-size: 12.5px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-dialog-actions {
   display: flex;
@@ -2409,13 +2425,14 @@ button.acc-row:active .acc-pillbtn {
 .acc-dialog-actions .acc-go {
   width: auto;
   min-width: 120px;
-  height: 42px;
-  padding: 0 22px;
-  border-radius: 13px;
-  font-size: 14px;
+  height: 40px;
+  padding: 0 18px;
+  border-radius: 11px;
+  font-size: 13.5px;
 }
 .acc-dialog .acc-ghost {
-  height: 42px;
+  height: 40px;
+  border-radius: 11px;
 }
 .acc-center {
   justify-self: center;
@@ -2457,7 +2474,7 @@ button.acc-row:active .acc-pillbtn {
 }
 .acc-secret span {
   font-size: 12px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-secret code {
   font-family: var(--font-mono);
@@ -2476,15 +2493,12 @@ button.acc-row:active .acc-pillbtn {
   gap: 10px 18px;
   margin: 0;
   padding: 16px 20px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge);
   border-radius: 14px;
-  background: color-mix(in srgb, var(--fg) 4%, var(--bg-elevated));
+  background: var(--surface-inset);
   list-style: none;
   font-family: var(--font-mono);
   font-size: 14.5px;
-}
-.dark .acc-code-list {
-  background: var(--bg-chat);
 }
 .acc-code-list li {
   animation: acc-letter 0.3s var(--acc-spring, ease) both;
@@ -2501,7 +2515,7 @@ button.acc-row:active .acc-pillbtn {
   display: block;
   width: 100%;
   padding: 14px 16px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge);
   border-radius: 14px;
   text-align: left;
   transition:
@@ -2523,7 +2537,7 @@ button.acc-row:active .acc-pillbtn {
   display: block;
   margin-top: 1px;
   font-size: 12.5px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
 }
 .acc-choice[data-danger] b {
   color: var(--danger-text);

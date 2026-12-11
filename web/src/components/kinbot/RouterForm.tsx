@@ -27,6 +27,8 @@ import {
   type TestResult,
 } from "../../lib/kinbot/router";
 import { Pill } from "../ui";
+import { Card } from "./finish";
+import { useThumb } from "./finish/useThumb";
 import { Segmented as Choice } from "./SettingsKit";
 import { TestNotice } from "./RouterParts";
 import { t } from "../../lib/i18n";
@@ -35,7 +37,7 @@ const PROTOCOLS = (Object.keys(PROTOCOL_LABELS) as Protocol[]).map((id) => [id, 
 
 function Label({ htmlFor, children }: { htmlFor?: string; children: ReactNode }) {
   return (
-    <label htmlFor={htmlFor} className="mb-1.5 block text-[12.5px] text-text-subtle">
+    <label htmlFor={htmlFor} className="mb-2 block text-[13px] leading-[18px] font-medium">
       {children}
     </label>
   );
@@ -43,26 +45,23 @@ function Label({ htmlFor, children }: { htmlFor?: string; children: ReactNode })
 
 /** The three ways to add a decision model: a tablist with the way and, under it, how much it asks of the person. */
 function Tabs({ value, onChange }: { value: Tab; onChange: (tab: Tab) => void }) {
+  const row = useRef<HTMLDivElement>(null);
+  const thumb = useThumb(row, value, TABS.length);
   return (
-    <div
-      role="tablist"
-      aria-label={t("routerForm.kind")}
-      className="grid grid-cols-3 gap-0.5 rounded-lg bg-fill-1 p-[3px]"
-    >
+    <div ref={row} role="tablist" aria-label={t("routerForm.kind")} className="kf-seg grid! grid-cols-3">
+      {thumb && <span aria-hidden="true" className="kf-seg-thumb" style={thumb} />}
       {TABS.map((tab) => (
         <button
           key={tab.id}
           type="button"
           role="tab"
+          data-id={tab.id}
           aria-selected={value === tab.id}
           onClick={() => onChange(tab.id)}
-          className={clsx(
-            "flex min-h-11 flex-col items-center justify-center rounded-md px-2 py-1.5 text-center",
-            value === tab.id ? "bg-fill-2 text-fg" : "text-text-subtle hover:text-fg",
-          )}
+          className="kf-seg-item h-[52px]! flex-col gap-0! px-2"
         >
-          <span className="text-[13px] font-medium">{tab.label}</span>
-          <span className="text-[11px] text-text-subtle max-sm:hidden">{tab.hint}</span>
+          <span>{tab.label}</span>
+          <span className="text-[11.5px] font-normal text-muted max-sm:hidden">{tab.hint}</span>
         </button>
       ))}
     </div>
@@ -75,21 +74,18 @@ function BuiltIn({ form, set }: { form: FormState; set: (next: FormState) => voi
     <>
       <div role="radiogroup" aria-label={t("words.provider")} className="grid grid-cols-2 gap-2 md:grid-cols-4">
         {VENDOR_LIST.map((vendor) => (
-          <button
+          <Card
             key={vendor.id}
-            type="button"
             role="radio"
             aria-checked={form.vendor === vendor.id}
+            selected={form.vendor === vendor.id}
             data-vendor={vendor.id}
             onClick={() => set(pickVendor(form, vendor.id))}
-            className={clsx(
-              "flex min-h-[62px] flex-col justify-center rounded-xl border bg-fill-1 px-3 py-2 text-left",
-              form.vendor === vendor.id ? "border-accent border-2" : "border-line hover:bg-hover",
-            )}
+            className="flex min-h-[64px] flex-col justify-center rounded-[14px]! px-3.5 py-2"
           >
-            <span className="text-[13px] font-medium">{vendor.label}</span>
-            <span className="truncate text-[12px] text-text-subtle">{vendor.tagline}</span>
-          </button>
+            <span className="text-[13.5px] font-medium">{vendor.label}</span>
+            <span className="truncate text-[12px] text-muted">{vendor.tagline}</span>
+          </Card>
         ))}
       </div>
       <div>
@@ -103,8 +99,10 @@ function BuiltIn({ form, set }: { form: FormState; set: (next: FormState) => voi
               aria-checked={form.model === model}
               onClick={() => set({ ...form, model })}
               className={clsx(
-                "h-8 rounded-md px-2.5 font-mono text-[12px]",
-                form.model === model ? "bg-fill-2 text-fg" : "bg-fill-1 text-text-subtle hover:text-fg",
+                "h-9 rounded-[10px] border px-3 font-mono text-[12px] transition-colors max-md:h-11",
+                form.model === model
+                  ? "border-bot bg-bot-bg text-fg"
+                  : "border-line bg-fill-1 text-muted hover:border-line-strong hover:text-fg",
               )}
             >
               {model}
@@ -138,7 +136,7 @@ function Custom({
           placeholder="https://decide.mycompany.dev/v1/systemone" // i18n-ok
           value={form.url}
           onChange={(event) => set({ ...form, url: event.target.value })}
-          className="settings-input h-9 w-full font-mono text-[12.5px]"
+          className="settings-input w-full font-mono text-[12.5px]"
         />
       </div>
       <Speaks form={form} set={set} />
@@ -169,7 +167,7 @@ function Speaks({ form, set }: { form: FormState; set: (next: FormState) => void
           placeholder={form.protocol === "chat-json" ? t("routerForm.modelName") : t("routerForm.leaveIt")}
           value={form.model}
           onChange={(event) => set({ ...form, model: event.target.value })}
-          className="settings-input h-9 w-full font-mono text-[12.5px]"
+          className="settings-input w-full font-mono text-[12.5px]"
         />
       </div>
     </>
@@ -201,7 +199,7 @@ function KeyPlace({ form, set }: { form: FormState; set: (next: FormState) => vo
           spellCheck={false}
           value={form.name}
           onChange={(event) => set({ ...form, name: event.target.value })}
-          className="settings-input h-9 w-full font-mono text-[12.5px]"
+          className="settings-input w-full font-mono text-[12.5px]"
         />
       </div>
       {form.where === "header" && (
@@ -231,7 +229,7 @@ function KeyPlace({ form, set }: { form: FormState; set: (next: FormState) => vo
             placeholder="Api-Key" // i18n-ok
             value={form.prefix}
             onChange={(event) => set({ ...form, prefix: event.target.value })}
-            className="settings-input h-9 w-full font-mono text-[12.5px]"
+            className="settings-input w-full font-mono text-[12.5px]"
           />
         </div>
       )}
@@ -339,13 +337,13 @@ export function RouterForm({
   ) : undefined;
 
   return (
-    <div data-router-form data-kin-trusted className="settings-card flex flex-col gap-4 rounded-[16px] p-4">
+    <div data-router-form data-kin-trusted className="kf-card flex flex-col gap-5 p-5">
       <Tabs value={form.tab} onChange={changeTab} />
       {form.tab === "builtin" && <BuiltIn form={form} set={set} />}
       {form.tab === "custom" && <Custom form={form} set={set} address={address} />}
       {form.tab === "local" && (
         <>
-          <p className="flex items-center gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12.5px] text-text-subtle">
+          <p className="kf-inset flex items-center gap-2.5 text-[12.5px] text-muted">
             <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
             {t("routerForm.localHint")}
           </p>
@@ -359,7 +357,7 @@ export function RouterForm({
               spellCheck={false}
               value={form.url}
               onChange={(event) => set({ ...form, url: event.target.value })}
-              className="settings-input h-9 w-full font-mono text-[12.5px]"
+              className="settings-input w-full font-mono text-[12.5px]"
             />
           </div>
           <Speaks form={form} set={set} />
@@ -383,7 +381,7 @@ export function RouterForm({
             }
             value={form.key}
             onChange={(event) => set({ ...form, key: event.target.value })}
-            className="settings-input h-9 w-full font-mono text-[12.5px]"
+            className="settings-input w-full font-mono text-[12.5px]"
           />
         </div>
       )}
@@ -391,13 +389,13 @@ export function RouterForm({
       <pre
         data-router-preview
         aria-label={t("routerForm.willSend")}
-        className="m-0 overflow-x-auto rounded-xl bg-fill-1 px-3.5 py-3 font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-all"
+        className="kf-inset m-0 overflow-x-auto font-mono text-[12px] leading-[18px] whitespace-pre-wrap break-all"
       >
-        <span className="block text-[11px] font-sans text-text-subtle">{t("routerForm.willSend")}</span>
+        <span className="mb-1 block font-sans text-[12px] text-muted">{t("routerForm.willSend")}</span>
         {previewOf(form, saved).join("\n")}
       </pre>
       {form.tab === "custom" && form.where === "query" && (
-        <p className="flex items-center gap-2 text-[12px] text-text-subtle">
+        <p className="flex items-center gap-2 text-[12px] text-muted">
           <ShieldAlertIcon size={13} aria-hidden="true" className="shrink-0" />
           {t("routerForm.keyInUrl")}
         </p>

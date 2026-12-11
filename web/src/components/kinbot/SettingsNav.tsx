@@ -26,13 +26,7 @@ import {
   type IconComponent,
 } from "../../icons";
 import { useEffect, useRef, useState, type Ref } from "react";
-import {
-  GROUPS,
-  sectionOf,
-  type SectionId,
-  type SettingRow,
-  type SettingsSection,
-} from "../../lib/kinbot/settingsModel";
+import { GROUPS, type SectionId, type SettingRow, type SettingsSection } from "../../lib/kinbot/settingsModel";
 import { SETTINGS_SEARCH_EVENT } from "../../lib/kinbot/settingsShortcut";
 import { t } from "../../lib/i18n";
 import { useUpdateNotice } from "../RemoteAccess";
@@ -317,7 +311,7 @@ function Results({
               </Tile>
             }
             title={<Highlight text={entry?.label ?? section.label} query={query} />}
-            detail={entry ? section.label : sectionOf(section.id)?.subtitle}
+            detail={entry ? section.label : undefined}
           />
         );
       })}

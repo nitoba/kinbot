@@ -11,11 +11,17 @@ import { MACHINE_STATUS } from "../MachineBadge";
 import { CodingWorkRows, PairRow, ROUTE, ago } from "../MachinesPane";
 import { Pill } from "../ui";
 import { FieldStatus, Target } from "./SettingRows";
-import { Group, IconTile, ListRow, Notice, Panel, RowsSkeleton, StatusPill, type PillTone } from "./SettingsKit";
+import { BoneRows, Chip, Loading, Note, Row, Tile, useRemembered, type ChipTone } from "./finish";
+import { Group, Panel } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
 
-const TONE: Record<Machine["status"], PillTone> = { online: "ok", asleep: "warn", unreachable: "off", expired: "off" };
+const TONE: Record<Machine["status"], ChipTone | undefined> = {
+  online: "ok",
+  asleep: "warn",
+  unreachable: undefined,
+  expired: undefined,
+};
 
 function MachineRow({ machine }: { machine: Machine }) {
   const Icon = machine.laptop ? LaptopIcon : ServerIcon;
@@ -34,25 +40,21 @@ function MachineRow({ machine }: { machine: Machine }) {
     .join(" · ");
   const route = machine.local ? null : ROUTE[machine.route];
   return (
-    <ListRow
+    <Row
       data-machine={machine.environmentId}
       data-machine-status={machine.status}
       lead={
-        <IconTile className={machine.status === "online" ? undefined : "opacity-70"}>
-          <Icon size={17} />
-        </IconTile>
+        <Tile tint={machine.status === "online" ? "success" : undefined}>
+          <Icon size={19} />
+        </Tile>
       }
       title={
         <>
           <span className="truncate">{machine.label}</span>
-          {machine.local && (
-            <span className="rounded-md bg-fill-2 px-1.5 py-px text-[11.5px] font-normal text-text-subtle">
-              {t("machines.runs")}
-            </span>
-          )}
+          {machine.local && <Chip className="h-5 px-2 text-[11.5px]">{t("machines.runs")}</Chip>}
         </>
       }
-      sub={
+      detail={
         <>
           {details}
           {route && <span className="block">{route}</span>}
@@ -61,9 +63,9 @@ function MachineRow({ machine }: { machine: Machine }) {
       end={
         <>
           {!machine.local && <PairRow machine={machine} />}
-          <StatusPill tone={TONE[machine.status]} dot>
+          <Chip tone={TONE[machine.status]} dot>
             {MACHINE_STATUS[machine.status]}
-          </StatusPill>
+          </Chip>
         </>
       }
     />
@@ -164,16 +166,16 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
     <Group title={t("machines.syncTitle")} hint={t("machines.syncText")}>
       <Panel>
         {cluster.peers.map((peer) => (
-          <ListRow
+          <Row
             key={peer.url}
             lead={
-              <IconTile>
-                <ServerIcon size={17} />
-              </IconTile>
+              <Tile>
+                <ServerIcon size={19} />
+              </Tile>
             }
             title={peer.label}
-            sub={
-              <span className="font-mono text-[11.5px]">
+            detail={
+              <span className="font-mono text-[12px]">
                 {peer.url} ·{" "}
                 {peer.lastError
                   ? peer.lastError
@@ -187,7 +189,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
                   aria-label={t("machines.removeAsk", { name: peer.label })}
                   className="flex items-center gap-2"
                 >
-                  <span className="text-[12.5px] text-text-subtle">{t("machines.stops")}</span>
+                  <span className="text-[12.5px] text-muted">{t("machines.stops")}</span>
                   <Pill variant="ghost" autoFocus onClick={() => setRemoving(null)}>
                     {t("machines.cancel")}
                   </Pill>
@@ -204,14 +206,14 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
           />
         ))}
         {joinCode && (
-          <div className="border-b border-line px-4 py-3 text-[12.5px]">
-            <div className="text-text-subtle">{t("machines.enterCode")}</div>
-            <div className="mt-1.5 font-mono text-[14px] font-medium select-all">{joinCode.code}</div>
+          <div className="kin-swap px-4 pt-3.5 text-[12.5px]">
+            <div className="text-muted">{t("machines.enterCode")}</div>
+            <div className="kf-inset mt-2 font-mono text-[15px] font-medium select-all">{joinCode.code}</div>
           </div>
         )}
         {joining && (
           <form
-            className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-3"
+            className="kin-swap flex flex-wrap items-center gap-2 px-4 pt-3.5"
             onSubmit={(event) => {
               event.preventDefault();
               void submitJoin();
@@ -233,7 +235,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
               placeholder="TB-XXXXXX-..."
               className="settings-input w-44 font-mono"
             />
-            <Pill type="submit" disabled={busy || !address.trim() || !codeInput.trim()}>
+            <Pill type="submit" loading={busy} disabled={!address.trim() || !codeInput.trim()}>
               {busy ? t("machines.joining") : t("machines.join")}
             </Pill>
             <Pill variant="ghost" type="button" onClick={() => setJoining(false)}>
@@ -241,7 +243,7 @@ function ClusterSync({ machines }: { machines: Machine[] }) {
             </Pill>
           </form>
         )}
-        <div className="flex flex-wrap items-center gap-2 px-4 py-3">
+        <div className="flex flex-wrap items-center gap-2 p-4">
           <Pill variant="soft" disabled={busy} onClick={() => void makeCode()}>
             {t("machines.generate")}
           </Pill>
@@ -274,35 +276,45 @@ export function MachinesSection() {
     );
   }, []);
   const list = machines ?? [];
+  const count = useRemembered("machines.list", machines?.length, 1);
   return (
     <>
       {!state.loading && !state.linksSupported && (
-        <Notice title={t("machines.noShare")}>{t("machines.needs019")}</Notice>
+        <Note tone="warn" title={t("machines.noShare")} className="mb-6">
+          {t("machines.needs019")}
+        </Note>
       )}
       <Target id="machines.linked">
         <Group
           title={t("machines.linked")}
           action={
-            <Pill variant="soft" aria-expanded={linking} onClick={() => setLinking((value) => !value)}>
-              <PlusIcon size={15} aria-hidden="true" /> {t("machines.link")}
+            <Pill
+              variant="tonal"
+              aria-expanded={linking}
+              onClick={() => setLinking((value) => !value)}
+              className="max-md:h-11"
+            >
+              <PlusIcon size={14} aria-hidden="true" /> {t("machines.link")}
             </Pill>
           }
         >
           {linking && (
-            <div className="kin-swap mb-3 rounded-[14px] bg-fill-1 px-4 py-3 text-[12.5px] leading-5 text-text-subtle">
+            <div className="kin-swap kf-inset mb-3 text-[13px] leading-5 text-muted">
               {t("machines.linkBefore")} <code>t3 auth pairing create</code> {t("machines.linkAfter")}
             </div>
           )}
-          {machines === null ? (
-            <RowsSkeleton rows={2} label={t("machines.loading")} />
-          ) : (
+          <Loading
+            loading={machines === null}
+            label={t("machines.loading")}
+            skeleton={<BoneRows rows={count} end={72} />}
+          >
             <Panel>
               {list.map((machine) => (
                 <MachineRow key={machine.environmentId} machine={machine} />
               ))}
-              {list.length === 1 && <p className="px-4 py-3.5 text-[12.5px] text-text-subtle">{t("machines.none")}</p>}
+              {list.length === 1 && <p className="kin-set-note">{t("machines.none")}</p>}
             </Panel>
-          )}
+          </Loading>
         </Group>
       </Target>
       <Target id="machines.work">

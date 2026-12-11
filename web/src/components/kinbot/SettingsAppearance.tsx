@@ -11,7 +11,7 @@ import { useThemeUi } from "../../lib/kinbot/themeUi";
 import { useNarrow } from "../../lib/kinbot/useNarrow";
 import type { Settings } from "../../lib/types";
 import { saveSettings, setSidebarCompact, useApp } from "../../store";
-import { CheckIcon, MonitorIcon, MoonIcon, SunIcon, type IconComponent } from "../../icons";
+import { MonitorIcon, MoonIcon, SunIcon, type IconComponent } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { Avatar } from "../Avatar";
@@ -25,7 +25,7 @@ import {
   useRowMatch,
 } from "./SettingRows";
 import { Highlight } from "./Highlight";
-import { IconTile } from "./SettingsKit";
+import { Choice } from "./SettingsKit";
 import { KinbotMark } from "./KinbotMark";
 import { ThemeEditor } from "./ThemeEditor";
 import { ThemeExport } from "./ThemeExport";
@@ -56,43 +56,35 @@ function AppearancePreview() {
     .slice(0, 3);
   const lead = shown[0];
   return (
-    <div
-      role="img"
-      aria-label={t("settings.appearance.preview")}
-      data-appearance-preview
-      className="kin-look mb-5 flex overflow-hidden rounded-[20px] border border-line bg-surface-raised"
-    >
-      <div className="kin-look-rail flex w-[148px] shrink-0 flex-col gap-3 border-r border-line p-4 max-sm:hidden">
+    <div role="img" aria-label={t("settings.appearance.preview")} data-appearance-preview className="kin-look">
+      <div className="kin-look-rail">
         {shown.length === 0 && <KinbotMark size={28} />}
-        {shown.map((bot) => (
-          <div key={bot.slug} className="flex items-center gap-2.5 text-[13px] font-medium">
-            <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={22} state="idle" />
+        {shown.map((bot, index) => (
+          <div key={bot.slug} data-on={index === 0 || undefined} className="kin-look-bot">
+            <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
             <span className="truncate">{bot.name}</span>
           </div>
         ))}
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-3.5 p-4">
-        <span className="kin-look-bubble self-end rounded-2xl bg-fill-2 px-4 py-2.5 text-[13px]">
-          {t("settings.appearance.preview.question")}
-        </span>
-        <div className="flex items-start gap-3">
-          {lead && <Avatar shape={lead.shape} color={lead.color} picture={lead.avatarImage} size={28} state="idle" />}
+      <div className="kin-look-chat">
+        <span className="kin-look-bubble">{t("settings.appearance.preview.question")}</span>
+        <div className="flex items-start gap-3.5">
+          {lead && <Avatar shape={lead.shape} color={lead.color} picture={lead.avatarImage} size={34} state="happy" />}
           <div className="min-w-0 flex-1">
-            <p className="text-[13px]">{t("settings.appearance.preview.answer")}</p>
-            <div className="mt-2 flex h-1.5 max-w-[240px] gap-1 overflow-hidden rounded-full">
+            <p className="text-[14px] leading-5">{t("settings.appearance.preview.answer")}</p>
+            <div className="kin-look-bars">
               {(shown.length ? shown : [null, null, null]).map((bot, index) => (
                 <span
                   key={bot?.slug ?? index}
-                  className="h-full flex-1 rounded-full"
-                  style={{ background: bot ? botTokens(bot.color)["--bot-fill"] : "var(--bot)" }}
+                  style={{ flex: 3 - index, background: bot ? botTokens(bot.color)["--bot-fill"] : "var(--bot)" }}
                 />
               ))}
             </div>
-            <div className="mt-3 flex gap-2">
-              <span className="kin-look-primary inline-flex h-8 items-center rounded-lg bg-bot px-3 text-[12.5px] font-semibold text-on-bot">
+            <div className="flex flex-wrap gap-2">
+              <span className="kin-look-primary kf-btn" data-pill="primary">
                 {t("settings.appearance.preview.primary")}
               </span>
-              <span className="inline-flex h-8 items-center rounded-lg border border-line-strong px-3 text-[12.5px]">
+              <span className="kf-btn" data-pill="soft">
                 {t("settings.appearance.preview.quiet")}
               </span>
             </div>
@@ -203,42 +195,33 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         data-setting="appearance.theme"
         data-match={modeHit || undefined}
         aria-label={entryOf("appearance.theme").label}
-        className={modeHit ? "mb-7 rounded-[16px] bg-bot-bg p-2.5" : "mb-7"}
+        className={modeHit ? "-m-2.5 mb-[22px] rounded-[22px] bg-bot-bg p-2.5" : "mb-8"}
       >
         {/* The three cards speak for themselves; the row's name shows when a search lands on it. */}
         <div className={modeHit ? "mb-2 pl-1" : "sr-only"}>
-          <h3 className="text-[15.5px] leading-6 font-semibold">
+          <h3 className="kf-section-title">
             <Highlight text={entryOf("appearance.theme").label} query={modeHit ? query : null} />
           </h3>
-          <p className="text-[12.5px] text-text-subtle">
+          <p className="kf-section-hint">
             <Highlight text={entryOf("appearance.theme").helper} query={modeHit ? query : null} />
           </p>
         </div>
         <Tiles
           label={entryOf("appearance.theme").label}
-          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3"
+          className="kin-choices"
           value={settings.theme}
           save={(theme) => saveSettings({ theme })}
         >
           {(pick, shown) =>
             themes().map(([theme, label, Icon]) => (
-              <button
+              <Choice
                 key={theme}
-                type="button"
-                role="radio"
-                aria-checked={shown === theme}
                 data-picked={shown === theme}
-                onClick={() => pick(theme)}
-                className="kin-mode-card flex min-h-14 items-center gap-3 rounded-2xl border border-line bg-surface-raised px-3.5 text-left"
-              >
-                <IconTile>
-                  <Icon size={18} />
-                </IconTile>
-                <span className="min-w-0 flex-1 truncate text-[14px] font-medium">{label}</span>
-                <span className="kin-mode-radio" aria-hidden="true">
-                  {shown === theme && <CheckIcon size={13} />}
-                </span>
-              </button>
+                icon={<Icon size={19} />}
+                title={label}
+                checked={shown === theme}
+                onSelect={() => pick(theme)}
+              />
             ))
           }
         </Tiles>
@@ -255,10 +238,10 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
       />
       {narrow ? (
         <>
-          <section aria-label={t("settings.appearance.details")} className="mb-7">
+          <section aria-label={t("settings.appearance.details")} className="mb-8">
             <details className="kin-disclosure kin-shape-details">
               <summary>{t("settings.appearance.details.phone")}</summary>
-              <div className="settings-card mt-2 overflow-hidden rounded-[16px]">
+              <div className="kf-rows settings-card mt-2">
                 <ShapeRows settings={settings} />
               </div>
             </details>

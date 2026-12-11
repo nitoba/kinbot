@@ -2,14 +2,15 @@
 // what can be done with it (sign in again, sign out, another account, take it out).
 import { clsx } from "clsx";
 import { useState, type ReactNode } from "react";
-import { LogInIcon, LogOutIcon, TrashIcon, UserPlusIcon } from "../../icons";
+import { ChevronRightIcon, LogInIcon, LogOutIcon, TrashIcon, UserPlusIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { removeAccount, signOutAccount, useProviders } from "../../lib/kinbot/providers";
 import { canRun, isActive, rowOf, type FlowKind, type ProviderInfo } from "../../lib/kinbot/providersModel";
 import type { QuotaRow } from "../../lib/kinbot/quota";
 import { useApp } from "../../store";
 import { Modal, Pill } from "../ui";
-import { AccountTile, InT3, plainLine } from "./AccountParts";
+import { accountTint, AccountTile, InT3, plainLine } from "./AccountParts";
+import { Card, Chip, Note, Tile } from "./finish";
 import { PlanMeter } from "./PlanMeter";
 import { Problem, Waiting } from "./ProviderFlowParts";
 
@@ -74,32 +75,35 @@ export function AccountDetails({
   return (
     <Modal onClose={onClose} title={provider.name} className="kin-account-details w-full sm:w-[480px]">
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-5 pt-1 pb-5" data-account-details={provider.id}>
-        <div className="flex items-center gap-3.5">
+        <Card tint={accountTint(provider.driver)} className="flex items-center gap-4 p-4">
           <AccountTile provider={provider} size={56} />
-          <div className="min-w-0 flex-1 text-[13px] leading-[19px] text-text-subtle">
-            <div className={clsx("font-medium", usable && !why ? "text-success-text" : "text-warn-text")}>
+          <div className="min-w-0 flex-1">
+            <Chip tone={usable && !why ? "ok" : "warn"} dot>
               {usable ? t(`provider.status.${row.status}`) : row.label}
+            </Chip>
+            <div className="mt-2 text-[13.5px] leading-[19px]">
+              {(who.length > 0 ? who : [plainLine(provider.driver)]).map((line, index) => (
+                <div key={line} className={clsx("wrap-anywhere", index === 0 ? "font-medium" : "text-muted")}>
+                  {line}
+                </div>
+              ))}
             </div>
-            {(who.length > 0 ? who : [plainLine(provider.driver)]).map((line) => (
-              <div key={line} className="wrap-anywhere">
-                {line}
-              </div>
-            ))}
           </div>
-        </div>
+        </Card>
 
         {why && (
-          <div className="rounded-2xl bg-warn-bg px-4 py-3 text-[13.5px] leading-5 text-warn-text" data-why>
-            <div className="font-semibold">{t("accounts.why")}</div>
-            <div className="wrap-anywhere">{why}</div>
+          <div data-why>
+            <Note tone="warn" title={t("accounts.why")}>
+              {why}
+            </Note>
           </div>
         )}
 
         {usable && quota && quota.rings.length > 0 && (
-          <div className="flex flex-col gap-3" style={{ ["--bot" as string]: "var(--success)" }}>
+          <div className="kf-inset flex flex-col gap-4 p-4">
             {quota.rings.map((ring) => (
               <div key={ring.id}>
-                <div className="mb-1 text-[12.5px] text-text-subtle">{ring.label}</div>
+                <div className="mb-1.5 text-[12.5px] text-muted">{ring.label}</div>
                 <PlanMeter name={`${provider.name}, ${ring.label}`} percent={ring.percent} resetsAt={ring.resetsAt} />
               </div>
             ))}
@@ -108,15 +112,17 @@ export function AccountDetails({
 
         {usable && models.length > 0 && (
           <div>
-            <div className="mb-2 text-[13px] font-semibold">{t("models.count", { count: models.length })}</div>
+            <div className="mb-2.5 text-[14px] font-semibold">{t("models.count", { count: models.length })}</div>
             <ul className="flex flex-wrap gap-1.5">
               {models.slice(0, MODELS_SHOWN).map((model) => (
-                <li key={model.slug} className="max-w-full truncate rounded-lg bg-fill-2 px-2.5 py-1 text-[12.5px]">
-                  {model.name}
+                <li key={model.slug} className="max-w-full">
+                  <Chip className="max-w-full text-fg">
+                    <span className="truncate">{model.name}</span>
+                  </Chip>
                 </li>
               ))}
               {models.length > MODELS_SHOWN && (
-                <li className="px-1.5 py-1 text-[12.5px] text-text-subtle">
+                <li className="px-1.5 py-1 text-[12.5px] text-muted">
                   {t("accounts.more", { count: models.length - MODELS_SHOWN })}
                 </li>
               )}
@@ -127,8 +133,8 @@ export function AccountDetails({
         {error && <Problem>{error}</Problem>}
 
         {asking ? (
-          <div className="kin-swap flex flex-col gap-3 rounded-2xl border border-line p-4" data-asking={asking}>
-            <p className="text-[13.5px] leading-5">
+          <Card tone="danger" className="kin-swap flex flex-col gap-3.5 p-4" data-asking={asking}>
+            <p className="text-[14px] leading-[21px]">
               {asking === "remove"
                 ? t("accounts.remove.ask", { name: provider.name })
                 : t(last ? "accounts.signOut.askLast" : "accounts.signOut.ask", { name: provider.name })}
@@ -153,17 +159,17 @@ export function AccountDetails({
                 </Pill>
               </div>
             )}
-          </div>
+          </Card>
         ) : (
-          <div className="-mx-2 flex flex-col">
+          <div className="kf-rows settings-card empty:hidden">
             {row.action && (
-              <Action icon={<LogInIcon size={17} />} onClick={() => onFlow(row.action!.kind, false)}>
+              <Action icon={<LogInIcon size={19} />} onClick={() => onFlow(row.action!.kind, false)}>
                 {row.action.label}
               </Action>
             )}
             {!row.action && usable && provider.signIn !== "none" && (
               <Action
-                icon={<LogInIcon size={17} />}
+                icon={<LogInIcon size={19} />}
                 onClick={() => onFlow("sign-in", provider.signedIn)}
                 hint={t("accounts.again.hint")}
               >
@@ -171,17 +177,17 @@ export function AccountDetails({
               </Action>
             )}
             {usable && provider.canAddAnother && (
-              <Action icon={<UserPlusIcon size={17} />} onClick={onAnother}>
+              <Action icon={<UserPlusIcon size={19} />} onClick={onAnother}>
                 {t("accounts.another", { name: provider.name })}
               </Action>
             )}
             {provider.canSignOut && !isActive(provider.task) && (
-              <Action icon={<LogOutIcon size={17} />} onClick={() => setAsking("sign-out")}>
+              <Action icon={<LogOutIcon size={19} />} onClick={() => setAsking("sign-out")}>
                 {t("accounts.signOut")}
               </Action>
             )}
             {provider.canRemove && !provider.signedIn && (
-              <Action icon={<TrashIcon size={17} />} onClick={() => setAsking("remove")} danger>
+              <Action icon={<TrashIcon size={19} />} onClick={() => setAsking("remove")} danger>
                 {t("accounts.remove")}
               </Action>
             )}
@@ -210,20 +216,16 @@ function Action({
   onClick: () => void;
 }) {
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      className={clsx(
-        "kin-press flex min-h-11 items-center gap-3 rounded-xl px-2 py-2 text-left text-[14px] hover:bg-hover",
-        danger && "text-danger-text",
-      )}
-    >
-      <span className="grid size-8 shrink-0 place-items-center rounded-[10px] bg-fill-2" aria-hidden="true">
-        {icon}
+    <button type="button" onClick={onClick} data-press="" className="kf-row">
+      <span className="kf-row-main">
+        <Tile tint={danger ? "danger" : undefined}>{icon}</Tile>
+        <span className="kf-row-copy">
+          <span className={clsx("kf-row-title", danger && "text-danger-text")}>{children}</span>
+          {hint && <span className="kf-row-detail block">{hint}</span>}
+        </span>
       </span>
-      <span className="min-w-0 flex-1">
-        <span className="block font-medium">{children}</span>
-        {hint && <span className="block text-[12.5px] leading-[17px] text-text-subtle">{hint}</span>}
+      <span className="kf-row-end">
+        <ChevronRightIcon size={18} aria-hidden="true" className="kf-row-chevron" />
       </span>
     </button>
   );

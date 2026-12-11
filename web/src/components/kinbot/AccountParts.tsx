@@ -48,16 +48,11 @@ export function plainLine(driver: string): string {
 export function InT3({ children }: { children: ReactNode }) {
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
   return (
-    <div className="kin-account-howto flex flex-col gap-3 rounded-2xl border border-line p-4" data-in-t3>
-      <div className="text-[13.5px] leading-5 text-text-subtle">{children}</div>
-      <ol className="flex flex-col gap-2 text-[13.5px] leading-5">
-        {[t("accounts.t3.step1"), t("accounts.t3.step2"), t("accounts.t3.step3")].map((step, index) => (
-          <li key={step} className="flex gap-2.5">
-            <span className="grid size-5 shrink-0 place-items-center rounded-full bg-fill-2 text-[11.5px] font-semibold">
-              {index + 1}
-            </span>
-            <span className="min-w-0">{step}</span>
-          </li>
+    <div className="kf-inset flex flex-col gap-4 p-4" data-in-t3>
+      <div className="text-[13.5px] leading-5 text-muted">{children}</div>
+      <ol className="kin-flow-steps">
+        {[t("accounts.t3.step1"), t("accounts.t3.step2"), t("accounts.t3.step3")].map((step) => (
+          <li key={step}>{step}</li>
         ))}
       </ol>
       <div>
@@ -65,7 +60,8 @@ export function InT3({ children }: { children: ReactNode }) {
           href={t3ProvidersLink(coarse)}
           target={coarse ? "_blank" : undefined}
           rel="noreferrer"
-          className="kin-press inline-flex h-10 items-center gap-2 rounded-xl bg-fill-2 px-3.5 text-[13.5px] font-medium hover:bg-hover max-md:h-11"
+          data-pill="primary"
+          className="kf-btn max-md:h-11"
         >
           {t("accounts.t3.open")}
           <ExternalLinkIcon size={14} aria-hidden="true" />

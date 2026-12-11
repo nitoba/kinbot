@@ -130,7 +130,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.unhardened":
     "O sandbox do próprio Claude não está ativo neste bot: o .claude/settings.local.json dele é rastreado pelo git ou não é JSON. Os comandos dele ainda gravam na sua pasta pessoal e podem criar um arquivo de inicialização, como ~/.zlogin, ou um servidor em ~/.claude.json que roda depois como você.",
   "access.profilesElsewhere":
-    "Os perfis de navegadores e apps ficam escondidos onde costumam ficar; um guardado em outro lugar (--user-data-dir) continua legível",
+    "Os perfis de navegadores e apps ficam escondidos onde costumam ficar; um guardado em outro lugar (--user-data-dir) ou a mais de duas pastas de profundidade continua legível",
   "access.containers": "Podman e Docker",
   "access.containers.off": "Escondidos deste bot.",
   "access.containers.on":

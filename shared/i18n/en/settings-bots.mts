@@ -124,7 +124,7 @@ export const EN_SETTINGS_BOTS = {
   "access.unhardened":
     "Claude's own sandbox isn't set up for this bot: its .claude/settings.local.json is tracked by git or isn't JSON. Its commands can still write your home folder, and make a start-up file such as ~/.zlogin or a server in ~/.claude.json that runs later as you.",
   "access.profilesElsewhere":
-    "Browser and app profiles are hidden where they usually are; one kept somewhere else (--user-data-dir) stays readable",
+    "Browser and app profiles are hidden where they usually are; one kept somewhere else (--user-data-dir) or more than two folders deep stays readable",
   "access.containers": "Podman and Docker",
   "access.containers.off": "Hidden from this bot.",
   "access.containers.on":

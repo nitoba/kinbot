@@ -254,7 +254,7 @@ test("#167, #164: a bot whose settings Kinbot couldn't harden says so, and the p
   await render(h(AccessTab, { bot }));
   await settle();
   assert.doesNotMatch(text(), /Claude's own sandbox isn't set up/);
-  assert.match(text(), /one kept somewhere else \(--user-data-dir\) stays readable/);
+  assert.match(text(), /one kept somewhere else \(--user-data-dir\) or more than two folders deep stays readable/);
   await act(async () => root.unmount());
   root = createRoot(host);
   answers = [view({ hardened: false })];

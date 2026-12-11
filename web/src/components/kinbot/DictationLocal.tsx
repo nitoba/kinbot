@@ -36,7 +36,17 @@ function focusTry() {
   button?.focus({ preventScroll: true });
 }
 
-function Hero({ model, now, language, onChange }: { model: VoiceModel; now: VoiceModelsState; language: string; onChange: () => void }) {
+function Hero({
+  model,
+  now,
+  language,
+  onChange,
+}: {
+  model: VoiceModel;
+  now: VoiceModelsState;
+  language: string;
+  onChange: () => void;
+}) {
   const locale = getLocale();
   const score = scoreOf(model, language);
   const seconds = secondsOf(model, tierOf(now.status));
@@ -54,7 +64,11 @@ function Hero({ model, now, language, onChange }: { model: VoiceModel; now: Voic
           </h3>
           <p className="kin-dm-hero-text">
             {score
-              ? t("dm.heroText", { grade: score.grade, language: languageWord(language), description: model.description ?? "" })
+              ? t("dm.heroText", {
+                  grade: score.grade,
+                  language: languageWord(language),
+                  description: model.description ?? "",
+                })
               : model.description}
           </p>
         </div>
@@ -211,7 +225,8 @@ export function LocalModelPanel({ language }: { language: string }) {
       >
         <div className="flex flex-col gap-3">
           {main}
-          {now.problem === null && bars.map((model) => <DownloadBar key={model.id} model={model} now={now} language={language} />)}
+          {now.problem === null &&
+            bars.map((model) => <DownloadBar key={model.id} model={model} now={now} language={language} />)}
         </div>
       </Loading>
       {open && <DictationModels language={language} onClose={() => setOpen(false)} />}

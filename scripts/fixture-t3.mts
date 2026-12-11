@@ -732,7 +732,9 @@ export async function startFakeT3(
   }
   const runs = new Map<string, FixtureRun[]>(threads.map((thread) => [thread.id, []]));
   const latest =
-    scenario === "latest-t3" || scenario === "dictation" ? seedLatestT3({ threads, items, runs, projects, model: MODEL, stamp: STAMP }) : null;
+    scenario === "latest-t3" || scenario === "dictation"
+      ? seedLatestT3({ threads, items, runs, projects, model: MODEL, stamp: STAMP })
+      : null;
   // T3 0.1.16's speech models, downloads and all (scripts/fixture-voice-models.mts).
   const voiceModels = scenario === "dictation" ? createVoiceModelsFixture() : null;
   const avatars = scenario === "avatars" ? seedAvatars({ threads, items, runs, model: MODEL }) : null;

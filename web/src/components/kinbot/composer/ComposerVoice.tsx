@@ -82,7 +82,11 @@ export function DictationStatus({ dictation }: { dictation: Dictation }) {
   if (dictation.transcribing)
     return (
       <span className="kin-cmp-rec" role="status">
-        <ShimmerText>{!dictation.live || dictation.live.engine === "t3" || dictation.live.engine === "local" ? t("dm.mic.writing") : t("words.transcribingMore")}</ShimmerText>
+        <ShimmerText>
+          {!dictation.live || dictation.live.engine === "t3" || dictation.live.engine === "local"
+            ? t("dm.mic.writing")
+            : t("words.transcribingMore")}
+        </ShimmerText>
       </span>
     );
   if (dictation.preparing)
@@ -94,7 +98,8 @@ export function DictationStatus({ dictation }: { dictation: Dictation }) {
   const live = dictation.live;
   // Some ways of dictating write as they hear; the others only when it is over, and say so.
   const writes = live?.engine === "device" || live?.engine === "cloud";
-  const words = live?.engine === "local" ? t("dm.mic.listening") : writes ? t("composer.hearing") : t("dictation.recording");
+  const words =
+    live?.engine === "local" ? t("dm.mic.listening") : writes ? t("composer.hearing") : t("dictation.recording");
   return (
     <span className="kin-cmp-rec" role="group" aria-label={t("dictation.dictating")}>
       <i className="kin-rec-dot" aria-hidden="true" />

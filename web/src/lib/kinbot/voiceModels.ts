@@ -118,17 +118,15 @@ export function sortModels(models: readonly VoiceModel[], by: SortBy, language: 
     size: (a: VoiceModel, b: VoiceModel) => a.size - b.size || error(a) - error(b),
   }[by];
   return models.toSorted(
-    (a, b) => Number(!speaks(a, language)) - Number(!speaks(b, language)) || order(a, b) || a.name.localeCompare(b.name),
+    (a, b) =>
+      Number(!speaks(a, language)) - Number(!speaks(b, language)) || order(a, b) || a.name.localeCompare(b.name),
   );
 }
 
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
 /** Finds a model by its name, id or what it is good at, ignoring case and accents. */
 export function matchesModel(model: VoiceModel, query: string) {
-  const fold = (text: string) =>
-    text
-      .normalize("NFD")
-      .replace(/\p{M}/gu, "")
-      .toLowerCase();
   const words = fold(query).split(/\s+/).filter(Boolean);
   const haystack = fold(`${model.name} ${model.id} ${model.description ?? ""}`);
   return words.every((word) => haystack.includes(word));
@@ -222,7 +220,8 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const body: any = await res.json().catch(() => null);
   if (!res.ok) {
     const reason = typeof body?.reason === "string" ? body.reason : null;
-    const message = typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : "";
+    const message =
+      typeof body?.error === "string" ? body.error : typeof body?.message === "string" ? body.message : "";
     throw new VoiceModelsError(message || t("dm.err.http", { status: res.status }), res.status, reason);
   }
   return body as T;

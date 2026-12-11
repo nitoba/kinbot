@@ -98,16 +98,51 @@ function catalog(): Model[] {
     model("whisper-large-v3", "Whisper Large v3", "Preciso em quase todos os idiomas.", 1700, MANY(100), 3.9, 15),
     model("whisper-large-v3-turbo", "Whisper Large v3 Turbo", "Preciso em muitos idiomas.", 886, MANY(99), 4.6, 9.7),
     model("canary-1b-v2", "Canary 1B v2", "Pequeno e preciso, para idiomas da Europa.", 1100, EUROPE, 4.8, 2.1),
-    model("nemotron-streaming-3.5", "Nemotron Streaming 3.5", "Mostra o texto enquanto você fala.", 751, EUROPE, 8.9, 1.8, {
-      supportsStreaming: true,
-    }),
-    model("voxtral-mini-3b", "Voxtral Mini 3B", "Muito preciso, mas pede um computador forte.", 5000, MANY(8), 3.5, 27.6),
+    model(
+      "nemotron-streaming-3.5",
+      "Nemotron Streaming 3.5",
+      "Mostra o texto enquanto você fala.",
+      751,
+      EUROPE,
+      8.9,
+      1.8,
+      {
+        supportsStreaming: true,
+      },
+    ),
+    model(
+      "voxtral-mini-3b",
+      "Voxtral Mini 3B",
+      "Muito preciso, mas pede um computador forte.",
+      5000,
+      MANY(8),
+      3.5,
+      27.6,
+    ),
     model("whisper-medium", "Whisper Medium", "Um meio-termo entre o Small e o Large.", 1500, MANY(99), 5.6, 8.4),
     model("whisper-base", "Whisper Base", "Leve, para um computador antigo.", 142, MANY(99), 12.6, 0.9),
     model("whisper-tiny", "Whisper Tiny", "O menor de todos; erra bastante.", 75, MANY(99), 19.4, 0.5),
     model("moonshine-base", "Moonshine Base", "Só inglês, muito rápido.", 60, ["en"], null, 0.4),
-    model("granite-speech-8b", "Granite Speech 8B", "Grande; não foi medido neste tipo de computador.", 8200, EUROPE, 3.8, null),
+    model(
+      "granite-speech-8b",
+      "Granite Speech 8B",
+      "Grande; não foi medido neste tipo de computador.",
+      8200,
+      EUROPE,
+      3.8,
+      null,
+    ),
   ];
+}
+
+async function readJson(req: http.IncomingMessage) {
+  let text = "";
+  for await (const chunk of req) text += chunk;
+  try {
+    return JSON.parse(text || "{}") as Record<string, unknown>;
+  } catch {
+    return {};
+  }
 }
 
 type Pending = { resolve: (status: number, body: unknown) => void; failAt?: number; fail?: "network" | "no-space" };
@@ -166,7 +201,7 @@ export function createVoiceModelsFixture() {
   };
 
   const preset = (name: string) => {
-    for (const id of [...pending.keys()]) finish(id, 200, { cancelled: true });
+    for (const id of pending.keys()) finish(id, 200, { cancelled: true });
     models = catalog();
     perSecond = 140 * MB;
     next = null;
@@ -199,23 +234,9 @@ export function createVoiceModelsFixture() {
     };
   };
 
-  const readJson = async (req: http.IncomingMessage) => {
-    let text = "";
-    for await (const chunk of req) text += chunk;
-    try {
-      return JSON.parse(text || "{}") as Record<string, unknown>;
-    } catch {
-      return {};
-    }
-  };
-
   return {
     /** Handles the request when it is one of these routes; false lets the fake T3 go on. */
-    async http(
-      req: http.IncomingMessage,
-      url: URL,
-      json: (status: number, body: unknown) => void,
-    ): Promise<boolean> {
+    async http(req: http.IncomingMessage, url: URL, json: (status: number, body: unknown) => void): Promise<boolean> {
       const route = url.pathname;
       if (route.startsWith("/fixture/voice/") && req.method === "POST") {
         const body = await readJson(req);
@@ -283,8 +304,8 @@ export function createVoiceModelsFixture() {
           pending.set(model.id, {
             fail,
             failAt: fail ? Math.max(model.downloaded ?? 0, model.size * 0.4) : undefined,
-            resolve: (status, answer) => {
-              json(status, answer);
+            resolve: (code, answer) => {
+              json(code, answer);
               done();
             },
           });
@@ -317,7 +338,7 @@ export function createVoiceModelsFixture() {
       return false;
     },
     close() {
-      for (const id of [...pending.keys()]) finish(id, 200, { cancelled: true });
+      for (const id of pending.keys()) finish(id, 200, { cancelled: true });
       for (const timer of timers.values()) clearTimeout(timer);
     },
   };

@@ -453,7 +453,14 @@ function WhoWritesCard() {
   const way: Way = service ? "service" : local && (voice.t3 || !voice.chosen) ? "local" : "browser";
   const ways: { id: Way; icon: ReactNode; title: string; text: string }[] = [
     ...(local
-      ? [{ id: "local" as const, icon: <MonitorIcon size={19} />, title: t("dm.way.local"), text: t("dm.way.localText") }]
+      ? [
+          {
+            id: "local" as const,
+            icon: <MonitorIcon size={19} />,
+            title: t("dm.way.local"),
+            text: t("dm.way.localText"),
+          },
+        ]
       : []),
     { id: "browser", icon: <GlobeIcon size={19} />, title: t("dm.way.browser"), text: t("dm.way.browserText") },
     { id: "service", icon: <CloudIcon size={19} />, title: t("dm.way.service"), text: t("dm.way.serviceText") },

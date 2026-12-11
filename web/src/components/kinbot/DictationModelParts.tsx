@@ -4,14 +4,7 @@
 // asks before deleting. The ring and the tape are the finish's (finish/Grade.tsx).
 import { clsx } from "clsx";
 import { useState } from "react";
-import {
-  CheckIcon,
-  DownloadIcon,
-  RefreshCwIcon,
-  SparklesIcon,
-  SquareIcon,
-  TrashIcon,
-} from "../../icons";
+import { CheckIcon, DownloadIcon, RefreshCwIcon, SparklesIcon, SquareIcon, TrashIcon } from "../../icons";
 import { getLocale, t } from "../../lib/i18n";
 import {
   formatAccuracy,
@@ -26,13 +19,7 @@ import {
   type Tier,
   type VoiceModel,
 } from "../../lib/kinbot/voiceModels";
-import {
-  download,
-  remove,
-  select,
-  stopDownload,
-  type VoiceModelsState,
-} from "../../lib/kinbot/useVoiceModels";
+import { download, remove, select, stopDownload, type VoiceModelsState } from "../../lib/kinbot/useVoiceModels";
 import { Modal, Pill } from "../ui";
 import { useVoiceSettings } from "../VoiceDock";
 import { dictationSetup } from "../../lib/kinbot/dictation";
@@ -42,16 +29,7 @@ import { Card, Chip, GradeRing, SpeedTape, type RingState } from "./finish";
 import { ModalFooter } from "./ModalFooter";
 
 export type ModelAction =
-  | "download"
-  | "stop"
-  | "continue"
-  | "retry"
-  | "check-again"
-  | "use"
-  | "in-use"
-  | "switching"
-  | "removing"
-  | "checking";
+  "download" | "stop" | "continue" | "retry" | "check-again" | "use" | "in-use" | "switching" | "removing" | "checking";
 
 export type ModelView = {
   ring: RingState;
@@ -97,23 +75,23 @@ export function viewOf(model: VoiceModel, now: VoiceModelsState, language: strin
   const score = scoreOf(model, language);
   const grade: RingState = { kind: "grade", grade: score?.grade ?? null };
   const gradeLabel = score ? t("dm.ringGrade", { grade: score.grade, language: languageWord(language) }) : model.name;
-  const download = now.downloads[model.id];
+  const running = now.downloads[model.id];
   const pending = now.pending[model.id];
   const pct = Math.floor(progressOf(model));
   const base = { bad: false, progress: null, deletable: false, active: false, ringLabel: gradeLabel };
   const description = model.description ?? "";
-  if (download?.phase === "downloading")
+  if (running?.phase === "downloading")
     return {
       ...base,
       ring: { kind: "progress", value: pct },
       ringLabel: t("dm.ringProgress", { pct }),
-      line: progressWords(model, download.rate),
+      line: progressWords(model, running.rate),
       progress: pct,
       action: "stop",
     };
-  if (download?.phase === "verifying")
+  if (running?.phase === "verifying")
     return { ...base, ring: { kind: "verifying" }, line: t("dm.verifying"), action: "checking" };
-  if (download?.phase === "paused")
+  if (running?.phase === "paused")
     return {
       ...base,
       ring: { kind: "progress", value: pct, paused: true },
@@ -121,13 +99,13 @@ export function viewOf(model: VoiceModel, now: VoiceModelsState, language: strin
       line: t("dm.paused", { pct }),
       action: "continue",
     };
-  if (download?.phase === "failed")
+  if (running?.phase === "failed")
     return { ...base, ring: { kind: "error" }, line: t("dm.failed"), bad: true, action: "retry" };
-  if (download?.phase === "no-space")
+  if (running?.phase === "no-space")
     return {
       ...base,
       ring: { kind: "error" },
-      line: download.short ? t("dm.noSpace", { size: size(download.short) }) : t("dm.noSpaceUnknown"),
+      line: running.short ? t("dm.noSpace", { size: size(running.short) }) : t("dm.noSpaceUnknown"),
       bad: true,
       action: "check-again",
     };

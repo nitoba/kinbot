@@ -4,13 +4,7 @@
 import { useSyncExternalStore } from "react";
 import { toast } from "../../store";
 import { t } from "../i18n.ts";
-import {
-  noSpace,
-  voiceModelsApi,
-  VoiceModelsError,
-  type VoiceModel,
-  type VoiceStatus,
-} from "./voiceModels.ts";
+import { noSpace, voiceModelsApi, VoiceModelsError, type VoiceModel, type VoiceStatus } from "./voiceModels.ts";
 
 /** What a download is doing. `paused`: stopped by the person (or left half-done), it goes on from there. */
 export type DownloadPhase = "downloading" | "verifying" | "paused" | "failed" | "no-space";
@@ -97,7 +91,9 @@ function absorb(status: VoiceStatus, models: VoiceModel[], free: number | null) 
       const last = seen.get(model.id);
       const bytes = model.downloaded ?? 0;
       const rate =
-        last && now > last.at && bytes > last.bytes ? ((bytes - last.bytes) * 1000) / (now - last.at) : (own?.rate ?? null);
+        last && now > last.at && bytes > last.bytes
+          ? ((bytes - last.bytes) * 1000) / (now - last.at)
+          : (own?.rate ?? null);
       // A smooth rate: the last read counts for a third.
       const smooth = own?.rate && rate ? own.rate * 0.67 + rate * 0.33 : rate;
       seen.set(model.id, { bytes, at: now });
@@ -111,7 +107,9 @@ function absorb(status: VoiceStatus, models: VoiceModel[], free: number | null) 
     }
   }
   const lost =
-    before && !models.some((model) => model.id === before.id && model.state === "installed") && !state.pending[before.id]
+    before &&
+    !models.some((model) => model.id === before.id && model.state === "installed") &&
+    !state.pending[before.id]
       ? before
       : state.lostActive;
   set({ loading: false, problem: null, status, models, downloads, free, lostActive: lost ?? null });
@@ -158,7 +156,8 @@ export async function download(id: string) {
     toast(t("dm.toast.ready", { name: named(id) }));
   } catch (error) {
     const model = state.models?.find((item) => item.id === id);
-    const short = model && state.free !== null ? Math.max(0, model.size - (model.downloaded ?? 0) - state.free) : undefined;
+    const short =
+      model && state.free !== null ? Math.max(0, model.size - (model.downloaded ?? 0) - state.free) : undefined;
     patchDownload(id, noSpace(error) ? { phase: "no-space", rate: null, short } : { phase: "failed", rate: null });
   } finally {
     seen.delete(id);
@@ -210,7 +209,16 @@ export function forgetVoiceModels() {
   if (poll) clearTimeout(poll);
   poll = null;
   seen.clear();
-  set({ loading: true, problem: null, status: null, models: null, downloads: {}, pending: {}, free: null, lostActive: null });
+  set({
+    loading: true,
+    problem: null,
+    status: null,
+    models: null,
+    downloads: {},
+    pending: {},
+    free: null,
+    lostActive: null,
+  });
 }
 
 /** Loads the active model, so the first words don't wait for it. Never fails. */

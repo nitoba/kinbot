@@ -72,7 +72,8 @@ function speechHints(context: readonly string[]) {
   const hints: string[] = [];
   for (const word of [...bots, ...context]) {
     const clean = word.trim();
-    if (clean && clean.length <= 40 && !hints.some((known) => known.toLowerCase() === clean.toLowerCase())) hints.push(clean);
+    if (clean && clean.length <= 40 && !hints.some((known) => known.toLowerCase() === clean.toLowerCase()))
+      hints.push(clean);
     if (hints.length >= MAX_SPEECH_HINTS) break;
   }
   return hints;

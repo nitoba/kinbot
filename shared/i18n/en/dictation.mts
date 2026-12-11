@@ -89,7 +89,8 @@ export const EN_DICTATION = {
   "dm.lost.title": "The model was deleted in T3",
   "dm.lost.text": "Dictation uses the browser until you download another.",
   "dm.lost.download": "Download again · {size}",
-  "dm.unsupported": "Update T3 Code to choose and download dictation models here. Until then, T3 transcribes with its own.",
+  "dm.unsupported":
+    "Update T3 Code to choose and download dictation models here. Until then, T3 transcribes with its own.",
   "dm.offer.title": "Want better dictation?",
   "dm.offer.text": "I download a model and understand you right here, without sending your voice to the internet.",
   "dm.offer.browser": "Use the browser",

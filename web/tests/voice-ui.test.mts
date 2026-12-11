@@ -221,14 +221,8 @@ test("three cards, as the board draws them, with the copy of each row", async ()
     /Read new replies aloud.*Only while the chat is open and the phone isn't on silent\./,
   );
   assert.match(text(row("voice.preview")), /Preview.*Listen to a sample/);
-  assert.match(
-    text(q('[data-setting="voice.browser"]')),
-    /Browser.*May use the internet\./,
-  );
-  assert.match(
-    text(q('[data-setting="voice.service"]')),
-    /External service.*With your own key\./,
-  );
+  assert.match(text(q('[data-setting="voice.browser"]')), /Browser.*May use the internet\./);
+  assert.match(text(q('[data-setting="voice.service"]')), /External service.*With your own key\./);
 });
 
 test("Language is a segmented control: Português + English terms first for a Portuguese browser, and a pick is remembered on this device", async () => {

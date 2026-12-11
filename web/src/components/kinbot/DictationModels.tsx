@@ -53,12 +53,13 @@ export function DictationScene({
   );
 }
 
+const cap = (word: string) => word.charAt(0).toLocaleUpperCase(getLocale()) + word.slice(1);
+
 /** The languages the models were measured in, the dictation's first. */
 function languagesOf(models: readonly VoiceModel[], first: string) {
   const all = new Set<string>([first]);
   for (const model of models) for (const code of Object.keys(model.benchmark?.accuracy ?? {})) all.add(code);
   const named = [...all].filter((code) => code !== "auto").map((code) => [code, languageWord(code)] as const);
-  const cap = (word: string) => word.charAt(0).toLocaleUpperCase(getLocale()) + word.slice(1);
   return named
     .toSorted(([a, x], [b, y]) => Number(b === first) - Number(a === first) || x.localeCompare(y))
     .map(([code, word]) => [code, cap(word)] as const);
@@ -123,11 +124,7 @@ export function DictationModels({ language: initial, onClose }: { language: stri
             mood="sleeping"
             title={t("dm.loadFailed")}
             text={t("dm.loadFailedText")}
-            action={
-              <Pill onClick={() => void refresh()}>
-                {t("dm.retry")}
-              </Pill>
-            }
+            action={<Pill onClick={() => void refresh()}>{t("dm.retry")}</Pill>}
           />
         ) : (
           <Loading

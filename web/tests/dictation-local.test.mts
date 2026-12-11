@@ -286,6 +286,31 @@ test("a download with no room says how much is missing and offers to check again
   assert.equal(posts("select").length, 0);
 });
 
+test("a download whose request is lost (a long one the gateway gave up on) is followed to its end by the reads", async () => {
+  downloadAnswer = () => {
+    Object.assign(models[0], { state: "downloading", downloaded: 300 * MB });
+    return json(502, { error: "upstream timed out" });
+  };
+  await section();
+  await click(buttonNamed("Download the recommended · 740 MB"));
+  await settle();
+  assert.equal(
+    q('[data-dm-download="parakeet"]')?.getAttribute("data-dm-state"),
+    "stop",
+    "still downloading, not failed",
+  );
+  assert.equal(posts("select").length, 0);
+  Object.assign(models[0], { state: "installed", downloaded: undefined });
+  await env.act(() => new Promise((resolve) => setTimeout(resolve, 900)));
+  await settle();
+  assert.deepEqual(
+    posts("select").map((call) => call.body),
+    [{ modelId: "parakeet" }],
+    "the first one is used by itself",
+  );
+  assert.match(text(q("[data-dm-hero]")), /Parakeet.*In use/);
+});
+
 test("a T3 without local models (older than 0.1.16) says to update it, and nothing breaks", async () => {
   modelsStatus = 404;
   await section();

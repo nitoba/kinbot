@@ -56,6 +56,9 @@ const subscribe = (listener: () => void) => {
   return () => listeners.delete(listener);
 };
 
+/** Downloads seen running. Their end is noticed by whichever comes first: T3's answer to the download, or a read that finds
+ * the model installed (the answer can be lost: a reload, the gateway giving up on a long request). */
+const running = new Set<string>();
 /** Bytes on disk at the last two reads, per model being downloaded: the rate. */
 const seen = new Map<string, { bytes: number; at: number }>();
 let reading: Promise<void> | null = null;
@@ -85,6 +88,7 @@ function absorb(status: VoiceStatus, models: VoiceModel[], free: number | null) 
   const before = state.models?.find((model) => model.active && model.state === "installed");
   const now = Date.now();
   const downloads = { ...state.downloads };
+  const finished: string[] = [];
   for (const model of models) {
     const own = downloads[model.id];
     if (model.state === "downloading" || model.state === "verifying") {
@@ -98,9 +102,11 @@ function absorb(status: VoiceStatus, models: VoiceModel[], free: number | null) 
       const smooth = own?.rate && rate ? own.rate * 0.67 + rate * 0.33 : rate;
       seen.set(model.id, { bytes, at: now });
       downloads[model.id] = { phase: model.state, rate: smooth };
+      running.add(model.id);
     } else if (model.state === "installed") {
       delete downloads[model.id];
       seen.delete(model.id);
+      if (running.delete(model.id)) finished.push(model.id);
     } else if ((model.downloaded ?? 0) > 0 && (!own || own.phase === "downloading" || own.phase === "verifying")) {
       // Half on disk and nothing running: it stopped, and goes on from there.
       downloads[model.id] = { phase: "paused", rate: null };
@@ -113,8 +119,14 @@ function absorb(status: VoiceStatus, models: VoiceModel[], free: number | null) 
       ? before
       : state.lostActive;
   set({ loading: false, problem: null, status, models, downloads, free, lostActive: lost ?? null });
-  const running = models.some((model) => model.state === "downloading" || model.state === "verifying");
-  if (running) schedule();
+  if (models.some((model) => model.state === "downloading" || model.state === "verifying")) schedule();
+  for (const id of finished) void completed(id);
+}
+
+/** A download ended well: say so, and with no model in use yet (the very first one) it becomes the one in use. */
+async function completed(id: string) {
+  toast(t("dm.toast.ready", { name: named(id) }));
+  if (!state.models?.some((model) => model.active && model.state === "installed")) await select(id, { quiet: true });
 }
 
 function schedule() {
@@ -141,21 +153,22 @@ const patchPending = (id: string, next: Pending | null) => {
 
 /** Downloads a model (or goes on with one that stopped). The very first one becomes the one in use by itself. */
 export async function download(id: string) {
-  const firstEver = !state.models?.some((model) => model.state === "installed");
   patchDownload(id, { phase: "downloading", rate: null });
   set({ lostActive: null });
+  running.add(id);
   schedule();
   try {
     const answer = await voiceModelsApi.download(id);
     if (answer && answer.cancelled) {
+      running.delete(id);
       patchDownload(id, { phase: "paused", rate: null });
-      return;
     }
-    patchDownload(id, null);
-    if (firstEver) await select(id, { quiet: true });
-    toast(t("dm.toast.ready", { name: named(id) }));
   } catch (error) {
+    await refresh();
     const model = state.models?.find((item) => item.id === id);
+    // The request ended, but T3 goes on (a long download outlives one request): the reads follow it to its end.
+    if (model?.state === "downloading" || model?.state === "verifying") return;
+    running.delete(id);
     const short =
       model && state.free !== null ? Math.max(0, model.size - (model.downloaded ?? 0) - state.free) : undefined;
     patchDownload(id, noSpace(error) ? { phase: "no-space", rate: null, short } : { phase: "failed", rate: null });
@@ -167,6 +180,7 @@ export async function download(id: string) {
 
 /** Stops a download; what is on disk stays for "Continue". */
 export async function stopDownload(id: string) {
+  running.delete(id);
   patchDownload(id, { phase: "paused", rate: null });
   await voiceModelsApi.cancel(id).catch(() => undefined);
   await refresh();
@@ -209,6 +223,7 @@ export function forgetVoiceModels() {
   if (poll) clearTimeout(poll);
   poll = null;
   seen.clear();
+  running.clear();
   set({
     loading: true,
     problem: null,

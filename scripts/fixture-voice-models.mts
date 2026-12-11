@@ -252,9 +252,11 @@ export function createVoiceModelsFixture() {
       const model = find(body.modelId);
       const action = route.slice("/api/voice/models/".length);
       if (action === "prepare") {
-        if (active()) {
+        // T3 answers once the model is loaded.
+        if (active() && loaded !== "loaded") {
           loaded = "busy";
-          setTimeout(() => (loaded = "loaded"), 1500);
+          await new Promise((done) => setTimeout(done, 1500));
+          loaded = "loaded";
         }
         json(200, status());
         return true;

@@ -101,6 +101,7 @@ export const EN_DICTATION = {
   "dm.offer.talk": "Talk",
   "dm.offer.close": "Close",
   "dm.mic.preparing": "Getting the model ready… you can talk already",
+  "dm.mic.listening": "Listening…",
   "dm.mic.writing": "Writing what you said…",
   "dm.mic.discards": "discards",
   "dm.mic.noSpeech": "Didn't hear anything",

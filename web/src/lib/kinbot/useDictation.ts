@@ -59,7 +59,7 @@ import { getLocale, t } from "../i18n.ts";
 type Handle = { stop: () => void; abort: () => void; undo?: () => void; close?: () => void };
 type Setup = ReturnType<typeof dictationSetup>;
 export type DictationLive = {
-  engine: "device" | "service" | "cloud" | "t3";
+  engine: "device" | "service" | "cloud" | "t3" | "local";
   seconds: number;
   text: string;
   segments: Segment[];
@@ -328,7 +328,7 @@ export function useDictation({
           }
           return recorded(
             setup,
-            "t3",
+            "local",
             async (pcm) => {
               const text = await transcribe(pcm, language, hints);
               return mode === "mixed" ? fixTerms(text, context) : text;

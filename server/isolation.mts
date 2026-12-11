@@ -23,6 +23,7 @@ import path from "node:path";
 import type { HiddenGroupId } from "../shared/access-view.mts";
 import { keysRootOf } from "./app-keys.mts";
 import { findBinary } from "./binaries.mts";
+import { linkFix, withFix, type FixableError } from "./link-fix.mts";
 import {
   accountsStep,
   BOT_SESSIONS_DIR,
@@ -1388,12 +1389,24 @@ const linkedSecretMessage = (file: string) =>
 
 /** A hidden file the gateway reads that is a link a bot could swap (`noLinkFiles`), as a sentence, or null. */
 export function linkedSecret(plan: IsolationPlan, writable: (dir: string) => boolean = canWrite): string | null {
+  return linkedSecretError(plan, writable)?.message ?? null;
+}
+
+/** `linkedSecret` as an error, with the command that fixes it (`fix`, #161). */
+export function linkedSecretError(
+  plan: IsolationPlan,
+  writable: (dir: string) => boolean = canWrite,
+): FixableError | null {
   for (const file of plan.noLinkFiles) {
     let link = false;
     try {
       link = lstatSync(file).isSymbolicLink();
     } catch {}
-    if (link && writable(path.dirname(file))) return linkedSecretMessage(file);
+    if (link && writable(path.dirname(file)))
+      return withFix(
+        linkedSecretMessage(file),
+        linkFix(file, { kinbotHome: plan.noSwappableLinks[0]! }) /* KINBOT_HOME comes first */,
+      );
   }
   return null;
 }

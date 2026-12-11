@@ -61,6 +61,8 @@ export const EN_SETTINGS_BOTS = {
   "isolation.notApplied": "Not applied: {reason}",
   "isolation.needsPassword":
     "Needs a Kinbot password first. Set one in Settings → Remote access → Password: while bots are isolated, Kinbot asks for it on this computer too.",
+  "isolation.fix":
+    "This change makes it work. Run it in a terminal on the computer where Kinbot runs, then turn the switch on again.",
   "isolation.off": "Off. Bots run Claude Code as you, with access to Kinbot's files.",
   "isolation.noAnswer": "On. T3 Code isn't answering, so Kinbot can't confirm it is using the sandbox.",
   "isolation.notLaunching": "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it.",

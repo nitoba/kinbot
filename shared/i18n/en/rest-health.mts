@@ -3,6 +3,7 @@ export const EN_REST_HEALTH = {
   "hl.srcService": "The background service",
   "hl.srcAddress": "The address",
   "hl.srcAway": "Away from this computer",
+  "hl.srcFolders": "Kinbot's folders",
   "hl.byHandYes": "Started by hand: yes",
   "hl.byHandNo": "Started by hand: no",
   "hl.showMe": "Show me how",

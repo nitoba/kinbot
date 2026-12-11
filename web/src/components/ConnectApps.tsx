@@ -425,7 +425,7 @@ export function ConnectApps({
         </button>
         <Pill
           variant="soft"
-          disabled={busy !== null && busy !== `install:${entry.id}`}
+          disabled={busy !== null}
           loading={busy === `install:${entry.id}`}
           onClick={() => (app ? showApp(app) : addApp(entry))}
           aria-label={t(connected ? "apps.connectedTo" : "apps.connectNamed", { name: entry.name })}

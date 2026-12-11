@@ -14,6 +14,7 @@ import { SearchField } from "./SkillsParts";
 import { Segmented } from "./Segmented";
 import { Skeleton } from "./Shimmer";
 import { SkillCard } from "./SkillCard";
+import { Tile } from "./finish";
 
 /** The store's categories: the id skills.sh knows, and the person's word for it. */
 export const categories = () =>
@@ -90,7 +91,8 @@ export function SkillsStore({
           {t("skills.store.offlineStale", { time: clockOf(search.stale!.at) })}
         </p>
       )}
-      {down && (
+      {/* With something to show, a line over it; with nothing, the state fills the place of the cards (state sheet 33). */}
+      {down && search.status !== "failed" && (
         <div className="kin-skill-banner is-warn" role="alert">
           <CloudOffIcon size={14} aria-hidden="true" />
           <span>{t("skills.store.down")}</span>
@@ -102,11 +104,20 @@ export function SkillsStore({
           </span>
         </div>
       )}
-      {search.status === "failed" && search.failure === "offline" && (
-        <p className="kin-skill-banner" role="status">
-          <WifiOffIcon size={14} aria-hidden="true" />
-          {t("skills.store.offlineEmpty")}
-        </p>
+      {search.status === "failed" && (
+        <div className="kin-skill-banner is-empty" role={down ? "alert" : "status"}>
+          <Tile size={52} tint={down ? "warn" : undefined}>
+            {down ? <CloudOffIcon size={24} /> : <WifiOffIcon size={24} />}
+          </Tile>
+          <strong>{down ? t("skills.store.downTitle") : t("skills.store.offlineTitle")}</strong>
+          <span>{down ? t("skills.store.down") : t("skills.store.offlineEmpty")}</span>
+          <span className="kin-skill-banner-actions">
+            <Pill variant="soft" onClick={search.retry}>
+              {t("skills.tryAgain")}
+            </Pill>
+            {down && <Pill onClick={onLink}>{t("skills.store.addByLinkShort")}</Pill>}
+          </span>
+        </div>
       )}
 
       {search.status === "loading" && (
@@ -133,7 +144,9 @@ export function SkillsStore({
       )}
       {search.status === "ready" && search.hits.length === 0 && (
         <div className="kin-skill-none" role="status">
-          <SearchXIcon size={20} aria-hidden="true" />
+          <Tile size={52}>
+            <SearchXIcon size={24} />
+          </Tile>
           <strong>
             {query.trim() ? t("skills.store.noneFor", { query: query.trim() }) : t("skills.store.noneYet")}
           </strong>

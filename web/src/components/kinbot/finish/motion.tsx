@@ -44,7 +44,7 @@ function leave(box: HTMLElement, seen: Seen) {
     duration: 140,
     easing: "ease-in",
   });
-  run.onfinish = run.oncancel = () => ghost.remove();
+  for (const end of ["finish", "cancel"]) run.addEventListener(end, () => ghost.remove());
 }
 
 /**

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PencilIcon, RefreshCwIcon } from "../icons";
-import { Pill, Spinner } from "./ui";
+import { Pill } from "./ui";
+import { Skeleton } from "./kinbot/Shimmer";
 import { RichMarkdown } from "./RichMarkdown";
 import { KnowledgeDialog } from "./kinbot/Knowledge"; // The editor is Kinbot's "What <bot> knows" dialog (delivery 8)
 import { openDialog, toast, useApp } from "../store";
@@ -157,8 +158,10 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
 
   if (!file && !error)
     return (
-      <div className="grid h-32 place-items-center text-muted">
-        <Spinner />
+      <div className="shimmer-container flex flex-col gap-3" role="status" aria-label={t("words.loadingLabel")}>
+        <Skeleton width="60%" height={18} radius={8} />
+        <Skeleton width="92%" height={11} radius={5} />
+        <Skeleton width="100%" height={220} radius={18} className="mt-2" />
       </div>
     );
   if (!file)
@@ -189,13 +192,13 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
     <>
       <div className="instructions-pane">
         <div className="mb-1 flex items-center gap-2">
-          <h2 className="pane-title instructions-title text-[18px] font-medium">{t("words.instructions")}</h2>
+          <h2 className="pane-title instructions-title text-[16px] leading-6 font-semibold">{t("words.instructions")}</h2>
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
             <PencilIcon size={13} /> {hasInstructions ? t("words.edit") : t("words.write")}
           </Pill>
           <Pill
             variant="soft"
-            className="instructions-refresh h-8"
+            className="instructions-refresh"
             onClick={() => void load()}
             aria-label={t("instructionsUi.refresh")}
             title={t("words.refresh")}
@@ -203,7 +206,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
             <RefreshCwIcon size={13} />
           </Pill>
         </div>
-        <p className="instructions-intro mb-4 text-[12.5px] leading-relaxed text-muted">
+        <p className="instructions-intro mb-4 text-[12.5px] leading-[18px] text-muted">
           {t("instructionsUi.how", { name: bot.name })}
         </p>
 
@@ -218,14 +221,15 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
           )}
 
           {hasInstructions ? (
-            <div className="instructions-preview memory-view md rounded-xl border border-line bg-card px-3.5 py-3 text-[13.5px] leading-[21px] break-words">
+            <div className="instructions-preview memory-view md kf-card px-4 py-3.5 text-[13.5px] leading-[21px] break-words">
               <RichMarkdown>{file.text}</RichMarkdown>
             </div>
           ) : (
-            <div className="instructions-empty rounded-xl border border-dashed border-line px-4 py-4 text-[13px] leading-relaxed text-muted">
-              <p className="text-fg">{t("instructionsUi.none")}</p>
+            <div className="instructions-empty kf-card p-4 text-[13px] leading-5 text-muted"
+              data-dashed="">
+              <p className="text-[14px] font-medium text-fg">{t("instructionsUi.none")}</p>
               <p className="mt-1 mb-3">{t("instructionsUi.say", { name: bot.name })}</p>
-              <pre className="instructions-example whitespace-pre-wrap font-mono text-[12.5px] leading-[19px] text-muted">
+              <pre className="instructions-example kf-inset font-sans text-[12.5px] leading-[19px] whitespace-pre-wrap text-muted">
                 {instructionsExample()}
               </pre>
             </div>

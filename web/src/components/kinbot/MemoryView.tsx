@@ -66,13 +66,13 @@ function Empty({
   children?: React.ReactNode;
 }) {
   return (
-    <div className="kin-mr-empty flex flex-col items-center px-6 py-10 text-center">
-      <span className="mb-3 grid size-12 place-items-center rounded-full bg-success-bg text-success-text">
-        <Icon size={22} aria-hidden="true" />
+    <div className="kin-mr-empty kf-card flex flex-col items-center px-6 pt-8 pb-7 text-center" data-glow="">
+      <span className="kin-mr-empty-art">
+        <Icon size={30} aria-hidden="true" />
       </span>
-      <h3 className="text-[15px] font-semibold">{title}</h3>
-      <p className="mt-1 max-w-[34ch] text-[13px] leading-5 text-muted">{body}</p>
-      {children && <div className="mt-3">{children}</div>}
+      <h3 className="mt-4 text-[16px] leading-6 font-semibold text-balance">{title}</h3>
+      <p className="mt-1 max-w-[36ch] text-[13px] leading-5 text-balance text-muted">{body}</p>
+      {children && <div className="mt-4">{children}</div>}
     </div>
   );
 }
@@ -81,7 +81,7 @@ function Loading() {
   return (
     <div className="shimmer-container flex flex-col gap-2" aria-busy="true" aria-label={t("memView.loading")}>
       {[70, 90, 56].map((width) => (
-        <div key={width} className="flex items-center gap-3 rounded-xl border border-line bg-card px-3 py-3">
+        <div key={width} className="kin-mr-soft flex items-center gap-3 px-3.5 py-3">
           <Skeleton width={32} height={32} radius={16} />
           <div className="flex min-w-0 flex-1 flex-col gap-2">
             <Skeleton width={`${width}%`} height={12} />
@@ -369,7 +369,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
     <div ref={root} className={clsx("kin-mr", narrow && "kin-mr-narrow")} data-narrow={narrow ? "" : undefined}>
       <div className="kin-mr-toolbar mb-3 flex flex-wrap items-center gap-2">
         {toolbarStart && <div className="mr-auto min-w-0 max-[640px]:basis-full">{toolbarStart}</div>}
-        <label className="kin-mr-field flex h-10 min-w-0 flex-1 basis-[220px] items-center gap-2 rounded-xl border border-line bg-card px-3 focus-within:border-line-strong max-w-[360px]">
+        <label className="kin-mr-field kf-search min-w-0 flex-1 basis-[200px] max-w-[360px]">
           <SearchIcon size={15} aria-hidden="true" className="kin-mr-glass shrink-0 text-muted" />
           <input
             ref={search}
@@ -391,14 +391,14 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
               <XIcon size={13} />
             </button>
           ) : (
-            <kbd aria-hidden="true" className="rounded border border-line px-1.5 text-[11px] text-text-subtle">
+            <kbd aria-hidden="true" className="kf-kbd">
               /
             </kbd>
           )}
         </label>
         <Pill
           variant="soft"
-          className="h-10 gap-1.5 px-3.5 text-[13.5px]"
+          className="h-[38px]"
           onClick={() => setAdding((value) => !value)}
           aria-expanded={adding}
           aria-label={t("words.addMemory")}
@@ -409,7 +409,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
 
       {adding && (
         <form
-          className="kin-mr-add mb-3 rounded-2xl border border-line bg-card p-3"
+          className="kin-mr-add kf-card mb-3 p-3.5"
           onSubmit={(event) => {
             event.preventDefault();
             void addMemory();

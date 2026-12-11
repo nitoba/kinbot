@@ -180,41 +180,8 @@ button {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-/* The Details panel is 280–480px wide, so its tabs adapt to the panel, not the viewport.
-   At narrow widths every destination stays visible: inactive tabs show their icon, the
-   selected tab keeps its label. No hidden carousel and no wrapped second row. */
 .details-content {
   container-type: inline-size;
-}
-.details-tab-icon {
-  display: none;
-}
-@container (max-width: 440px) {
-  .details-tabs {
-    gap: 3px;
-  }
-  .details-tab {
-    min-width: 30px;
-    min-height: 32px;
-    gap: 0;
-    padding: 6px 7px;
-    justify-content: center;
-  }
-  .details-tab-icon {
-    display: inline-flex;
-    width: 15px;
-    height: 15px;
-  }
-  .details-tab-label {
-    display: none;
-  }
-  .details-tab[aria-selected="true"] {
-    gap: 5px;
-    padding-inline: 8px;
-  }
-  .details-tab[aria-selected="true"] .details-tab-label {
-    display: inline;
-  }
 }
 
 /* A button is one line, whatever the language or the name in it, and its icon keeps its size: a label with no room takes an
@@ -882,27 +849,13 @@ button {
   .details-content {
     padding: 0 16px 32px;
   }
-  .details-profile {
-    padding: 12px 0 24px;
-  }
   .details-profile-mobile-hidden {
     display: none;
-  }
-  .details-profile > button:nth-child(2) {
-    margin-top: 18px;
-    font-size: 23px;
-    font-weight: 600;
   }
   .details-profile .profile-edit {
     display: inline-flex;
     height: 38px;
     font-size: 16px;
-  }
-  .details-tabs {
-    display: none;
-  }
-  .profile-actions {
-    display: block;
   }
   .profile-routines .routine-section {
     display: none;
@@ -962,22 +915,6 @@ button {
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .notifications-setting > div > div:first-child {
-    display: none;
-  }
-  .notifications-setting .notifications-label {
-    display: block;
-  }
-  .notifications-setting .notifications-inline {
-    display: none;
-  }
-  .notifications-setting .notifications-below {
-    display: block;
-    margin: 10px 16px 0;
-    font-size: 15px;
-    line-height: 21px;
-    color: var(--fg-faint);
-  }
   .search-dialog {
     position: fixed;
     inset: 0;
@@ -1143,12 +1080,6 @@ button {
   }
   .chat-messages .bubble {
     padding-inline: 12px;
-  }
-  .bot-details .details-profile {
-    padding-top: 14px;
-  }
-  .bot-details .details-profile > button:nth-child(2) {
-    margin-top: 18px;
   }
   .bot-details .profile-edit {
     display: none;
@@ -1838,18 +1769,29 @@ button {
 }
 .library-filters {
   min-width: 0;
-  flex-wrap: wrap;
 }
-.library-view [role="tab"] {
-  padding: 8px 12px;
+.library-filter {
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--fg-muted);
   font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
-.library-list {
-  border-radius: 18px;
+.library-filter:hover {
+  color: var(--fg);
 }
-.library-row {
-  min-height: 66px;
-  padding: 12px 16px;
+.library-filter:active {
+  scale: 0.95;
+}
+.library-filter[aria-selected="true"] {
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
 }
 /* Rows touch the card's clipped edges, so their focus ring is drawn inside. */
 .library-row:focus-visible {
@@ -2551,9 +2493,6 @@ button {
   }
 }
 
-.dark .bot-details:has(.library-view) {
-  --bg-card: var(--bg-elevated);
-}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .dark .bot-modal-backdrop > [data-bot-modal].connect-app-detail {
     background: var(--bg-details);
@@ -3417,18 +3356,14 @@ button {
 .instructions-section-meta {
   min-width: 0;
   overflow: hidden;
-  color: var(--fg-faint);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 15px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .instructions-edit-button {
   flex-shrink: 0;
-  height: 32px;
-  padding-inline: 11px;
-  font-size: 12.5px;
 }
 .instructions-empty {
   margin-top: 0;
@@ -3438,7 +3373,7 @@ button {
 }
 
 .instructions-how {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
   padding-top: 12px;
 }
 

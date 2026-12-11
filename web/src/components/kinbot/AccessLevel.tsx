@@ -31,6 +31,7 @@ import { needsConfirmation, setAccessLevel, setDefaultAccess } from "../../lib/k
 import { botOfProject, needsFullAccessConfirm } from "../../lib/kinbot/access";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
+import { Tile } from "./finish";
 import { Modal, Pill } from "../ui";
 import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
 import { useRuleActions } from "./ruleActions";
@@ -101,15 +102,15 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
 export function AccessSection({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
   return (
-    <div data-kin-trusted="" className="kin-access mb-5">
-      <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
+    <div data-kin-trusted="" className="kin-access details-section">
+      <div className="details-section-head gap-2">
         {t("access.heading")}
         {access.effective === "full-access" && <FullAccessBadge />}
       </div>
       <div
         role="radiogroup"
         aria-label={t("access.of", { bot: bot.name })}
-        className="flex flex-col gap-0.5 rounded-2xl bg-card p-1"
+        className="kin-access-options"
       >
         {ACCESS_LEVELS.map((level) => {
           const Icon = ICON[level];
@@ -122,17 +123,21 @@ export function AccessSection({ bot }: { bot: Bot }) {
               aria-checked={selected}
               disabled={access.busy}
               onClick={() => access.choose(level)}
-              className={clsx(
-                "flex min-h-11 items-start gap-2.5 rounded-xl px-2.5 py-2 text-left hover:bg-hover disabled:opacity-60",
-                selected && "bg-active",
-              )}
+              data-selected={selected ? "" : undefined}
+              data-tone={LEVEL_TONE[level]}
+              className="kin-access-option kf-card"
+              data-press=""
             >
-              <Icon size={16} aria-hidden="true" className="mt-0.5 shrink-0 text-muted" />
+              <Tile tint={LEVEL_TONE[level]}>
+                <Icon size={18} />
+              </Tile>
               <span className="min-w-0 flex-1">
-                <span className="block text-[13.5px] leading-5">{accessLabel(level)}</span>
-                <span className="block text-[12.5px] leading-[18px] text-muted">{accessDescription(level)}</span>
+                <span className="block text-[14px] leading-5 font-medium">{accessLabel(level)}</span>
+                <span className="block text-[12.5px] leading-[18px] text-pretty text-muted">
+                  {accessDescription(level)}
+                </span>
               </span>
-              {selected && <CheckIcon size={15} aria-hidden="true" className="mt-0.5 shrink-0" />}
+              <span className="kin-access-mark">{selected && <CheckIcon size={12} aria-hidden="true" />}</span>
             </button>
           );
         })}

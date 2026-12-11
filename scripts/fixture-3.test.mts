@@ -397,7 +397,13 @@ test(
       );
       assert.ok(!JSON.stringify(detail).includes("overnight email"), "no prompt or reply is kept");
       // The push for it went through the owner and the routine's failure alert, once, as the gateway started.
-      assert.equal((fixture.logs.match(/push: missed \S+ routine-digest/g) ?? []).length, 1, fixture.logs.slice(-2000));
+      // The history saves the run before it asks for the push, which reads the bots and their pictures first: on a busy
+      // computer the page sees the run a moment sooner. One more second would show a second push.
+      const pushes = () => (fixture.logs.match(/push: missed \S+ routine-digest/g) ?? []).length;
+      const deadline = Date.now() + 15_000;
+      while (!pushes() && Date.now() < deadline) await new Promise((resolve) => setTimeout(resolve, 50));
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      assert.equal(pushes(), 1, fixture.logs.slice(-2000));
       assert.ok(!/push: missed \S+ routine-brief/.test(fixture.logs), "a routine that ran on time is not announced");
     } finally {
       await fixture.close();

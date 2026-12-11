@@ -1722,5 +1722,9 @@ test("(#204) a message can answer a card a member drew: the turn keeps which car
     answersCard: { threadId: "thread-alpha", itemId: "item-8" },
   });
   assert.equal(next.turn.answersCard?.itemId, "item-8");
+  // Answered to the end: a turn left waiting keeps asking T3 until the member's time is up, and this file running with it.
+  await waitFor(() => runtime.dispatched.length === 2, "the second dispatch");
+  runtime.complete("thread-alpha", "Feito.");
+  await waitFor(async () => (await rooms.get(room.id))!.turns[1].status === "done", "the second turn to finish");
   await done();
 });

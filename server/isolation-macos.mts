@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import {
   BOT_LOCKED_FILES,
@@ -83,6 +83,8 @@ const ok = (file: string) => path.isAbsolute(file) && !/[\0\r\n]/.test(file);
 const unique = (list: string[]) => [...new Set(list.filter(ok))];
 const literal = (file: string) => `(literal ${str(file)})`;
 const subpath = (dir: string) => `(subpath ${str(dir)})`;
+/** An `(if ... (begin` block, its lines indented and closed. */
+const block = (head: string, lines: string[]) => [head, ...lines.filter(Boolean).map((line) => `  ${line}`), `))`];
 const rule = (head: string, filters: string[]) => (filters.length ? `(${head}\n  ${filters.join("\n  ")})` : "");
 
 /**
@@ -192,6 +194,34 @@ export const macHiddenExtras = (home: string): { browsers: string[]; credentials
 /** Every app's data folder whose cookies and site storage read as denied in every session, as `APP_PROFILE_STORES` on Linux. */
 const MAC_APP_STORES = ["Cookies", "Cookies-journal", "Network", "Local Storage", "Session Storage", "IndexedDB"];
 
+/**
+ * (#78) What macOS starts or loads by itself from the home folder, read-only in every session as `~/.config` is on Linux: launchd's
+ * agents (loaded at the next login), login and background items, preferences (Terminal's and iTerm's run a command when they open),
+ * folder actions, services and the plug-in folders apps load from. launchd refuses `submit` and `bootstrap` from a sandboxed process.
+ */
+export const MAC_AUTOSTART = [
+  "Library/LaunchAgents",
+  "Library/LaunchDaemons",
+  "Library/StartupItems",
+  "Library/Preferences",
+  "Library/Application Support/com.apple.backgroundtaskmanagementagent",
+  "Library/Application Support/iTerm2",
+  "Library/Workflows",
+  "Library/Scripts",
+  "Library/Services",
+  "Library/Frameworks",
+  "Library/ScriptingAdditions",
+  "Library/Input Methods",
+  "Library/Spotlight",
+  "Library/QuickLook",
+  "Library/PreferencePanes",
+  "Library/Screen Savers",
+  "Library/Internet Plug-Ins",
+  "Library/Audio/Plug-Ins",
+  "Library/Mail/Bundles",
+  ".hammerspoon",
+];
+
 /** Where the user's PATH tools keep what they install (`~/.bun`, `~/.cargo`...): read-only for a bot's session, like Linux's `botPathDirs`. */
 const darwinDockerSocket = "/private/var/run/docker.sock";
 
@@ -207,7 +237,8 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   const claude = canonicalPath(plan.botClaude.dir);
   const hideFiles = unique([...c.hideFiles]);
   const hideDirs = unique([...c.hideDirs]);
-  const readOnlyDirs = unique([...c.readOnlyDirs, ...c.readOnlyDirs.flatMap((dir) => linkTargets(dir, h))]);
+  const locked = [...c.readOnlyDirs, ...MAC_AUTOSTART.map(inHome)];
+  const readOnlyDirs = unique([...locked, ...locked.flatMap((dir) => linkTargets(dir, h))]);
   const readOnlyFiles = unique(c.readOnlyFiles);
   const pins = unique(
     [...hideFiles, ...hideDirs, ...c.required, ...readOnlyDirs, ...readOnlyFiles].flatMap((file) => {
@@ -264,16 +295,70 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   const sub = (name: string) => `(subpath ${param(name)})`;
   const under = (name: string, rest: string) => `(subpath (string-append ${param(name)} ${str(rest)}))`;
   const at = (name: string, rest: string) => `(literal (string-append ${param(name)} ${str(rest)}))`;
-  // `.git` itself, so it can't be renamed away and replaced by a file that points T3's git at a folder of the bot's.
+  // The session's folder itself and `.git`, so neither can be renamed away and replaced: by a file that points T3's git at a folder of the
+  // bot's, or by a link (to the home folder) that the next session would take as its folder. `.claude`, `.codex` and `.pi` the same, or
+  // renaming one would take the hardening (and its deny list for T3's tools) with it, and the bot could write its own.
   const lockedOwn = (name: string) => [
+    `(literal ${param(name)})`,
     ...BOT_LOCKED_FILES.map((file) => at(name, `/${file}`)),
-    at(name, "/.claude/settings.json"),
-    at(name, "/.claude/settings.local.json"),
-    at(name, "/.git"),
+    ...OWN_LOCKED.map((file) => at(name, `/${file}`)),
     under(name, "/.vscode"),
     under(name, "/.idea"),
   ];
   const otherBots = `(regex #"^${rx(c.botsRoot)}/[^/]+/(${[...BOT_LOCKED_FILES, ...BOT_SECRET_FILES].map(rx).join("|")})$")`;
+  const unixSockets = (dirs: string[]) => dirs.map((dir) => `(remote unix-socket (subpath ${str(dir)}))`);
+
+  // Each part is written once and put in twice: in SBPL the last rule that matches wins, and a session's own folders are allowed after
+  // these, so they come again at the end. A project a bot was made from may hold `~/.config`, `~/.kinbot/bin` or the whole home folder.
+  const everyDenies = [
+    rule("deny file-read* file-write*", [...hideFiles.map(literal), ...hideDirs.map(subpath)]),
+    rule(
+      "deny file-read* file-write*",
+      c.hideChildFiles.map((dir) => `(require-all (regex #"^${rx(dir)}/[^/]+$") (vnode-type REGULAR-FILE))`),
+    ),
+    rule(
+      "deny file-read*",
+      appStores.map((file) => (/\/(Cookies|Cookies-journal)$/.test(file) ? literal(file) : subpath(file))),
+    ),
+    rule("deny file-write*", [...readOnlyDirs.map(subpath), ...readOnlyFiles.map(literal), ...pins.map(literal)]),
+  ];
+  const sharedDenies = [
+    rule("deny file-read* file-write*", sharedHidden.map(subpath)),
+    rule("deny network-outbound", unixSockets(sharedHidden)),
+    `(allow file-read-metadata ${literal(inHome(".ssh"))})`,
+    rule("allow file-read*", [literal(inHome(".ssh/known_hosts")), literal(inHome(".ssh/config"))]),
+    rule("allow file-write*", [literal(inHome(".ssh/known_hosts"))]),
+    `;; The other bots' tool config holds their bearers.`,
+    `(deny file-read* ${otherBots})`,
+  ];
+  // What runs outside the sandbox from the session's folders: T3's git there, and the gateway's servers in .mcp.json.
+  const ownDenies = [
+    rule("deny file-write*", [
+      ...lockedOwn("BOT"),
+      ...lockedOwn("WORK"),
+      `(literal ${param("GITDIR")})`,
+      `(regex (param "GITRX"))`,
+    ]),
+  ];
+  // Podman and Docker: their sockets start containers outside the sandbox, unless the owner let this bot use them.
+  const containerDenies = [
+    `(if (not (string=? (param "CONTAINERS") "1")) (begin`,
+    rule("deny file-read* file-write*", [...containerDirs.map(subpath), literal(darwinDockerSocket)]),
+    rule("deny network-outbound", [
+      ...unixSockets(containerDirs),
+      `(remote unix-socket (path-literal ${str(darwinDockerSocket)}))`,
+    ]),
+    `))`,
+  ];
+  const botDenies = [
+    rule("deny file-read* file-write*", botHidden.map(subpath)),
+    rule("deny network-outbound", unixSockets(botHidden)),
+    `;; What was typed in every session: Claude adds to it, and doesn't read it back here.`,
+    rule(
+      "allow file-write-data",
+      CLAUDE_APPEND_ONLY.map((name) => literal(path.join(claude, name))),
+    ),
+  ];
 
   return [
     `(version 1)`,
@@ -282,90 +367,82 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
     `(define (kind? name) (string=? (param "KIND") name))`,
     `(define (shared?) (or (kind? "bot") (kind? "project")))`,
     ``,
-    `;; Every session: Kinbot's keys and tokens are not there, and what would undo the sandbox is read-only.`,
-    rule("deny file-read* file-write*", [...hideFiles.map(literal), ...hideDirs.map(subpath)]),
-    c.hideChildFiles.length
-      ? rule(
-          "deny file-read* file-write*",
-          c.hideChildFiles.map((dir) => `(require-all (regex #"^${rx(dir)}/[^/]+$") (vnode-type REGULAR-FILE))`),
-        )
-      : "",
-    rule(
-      "deny file-read*",
-      appStores.map((file) => (/\/(Cookies|Cookies-journal)$/.test(file) ? literal(file) : subpath(file))),
-    ),
-    rule("deny file-write*", [...readOnlyDirs.map(subpath), ...readOnlyFiles.map(literal), ...pins.map(literal)]),
+    `;; Every session: Kinbot's keys and tokens are not there, what would undo the sandbox or start at the next login is read-only,`,
+    `;; and nothing opens an app, sends an Apple Event or writes preferences (launchd itself refuses jobs from a sandboxed process).`,
+    ...everyDenies,
+    `(deny lsopen)`,
+    `(deny appleevent-send)`,
+    `(deny user-preference-write)`,
     rule("allow file-write*", c.writableDirs.map(subpath)),
     ``,
-    `;; A bot's session, and one in a project a bot was made from: no daemon that acts for it, no app it opens, no process but its own.`,
-    `(if (shared?) (begin`,
-    `  (deny mach-lookup)`,
-    `  ${rule(
-      "allow mach-lookup",
-      MAC_DAEMONS.map((name) => `(global-name ${str(name)})`),
-    )}`,
-    `  (deny lsopen)`,
-    `  (deny appleevent-send)`,
-    `  (deny user-preference-write)`,
-    `  (deny signal (target others))`,
-    // Its process group is T3's too (T3 and every other session): measured, `others` alone lets a session kill them.
-    `  (deny signal (target pgrp))`,
-    `  (allow signal (target same-sandbox))`,
-    `  ${rule("deny file-read* file-write*", sharedHidden.map(subpath))}`,
-    `  ${rule(
-      "deny network-outbound",
-      sharedHidden.map((dir) => `(remote unix-socket (subpath ${str(dir)}))`),
-    )}`,
-    `  (allow file-read-metadata ${literal(inHome(".ssh"))})`,
-    `  ${rule("allow file-read*", [literal(inHome(".ssh/known_hosts")), literal(inHome(".ssh/config"))])}`,
-    `  ;; The other bots' tool config holds their bearers.`,
-    `  (deny file-read* ${otherBots})`,
-    `  ;; Writes: only the session's own folders, its temp folder and the Claude files that run nothing.`,
-    `  (deny file-write* (subpath "/"))`,
-    `  ${rule("allow file-write*", [
-      sub("BOT"),
-      sub("WORK"),
-      sub("TMP"),
-      sub("TRANSCRIPT"),
-      sub("CACHE"),
-      ...devices,
-      ...CLAUDE_WRITABLE.map((name) => subpath(path.join(claude, name))),
-      literal(inHome(".ssh/known_hosts")),
-      subpath(inHome(".local/state/claude/locks")),
-    ])}`,
-    `  ;; What runs outside the sandbox from the session's folders: T3's git there, and the gateway's servers in .mcp.json.`,
-    `  ${rule("deny file-write*", [...lockedOwn("BOT"), ...lockedOwn("WORK"), `(regex (param "GITRX"))`])}`,
-    `  ;; Podman and Docker: their sockets start containers outside the sandbox, unless the owner let this bot use them.`,
-    `  (if (not (string=? (param "CONTAINERS") "1")) (begin`,
-    `    ${rule("deny file-read* file-write*", [...containerDirs.map(subpath), literal(darwinDockerSocket)])}`,
-    `    ${rule("deny network-outbound", [...containerDirs.map((dir) => `(remote unix-socket (subpath ${str(dir)}))`), `(remote unix-socket (path-literal ${str(darwinDockerSocket)}))`])}))`,
-    `))`,
+    `;; A bot's session, and one in a project a bot was made from: no daemon that acts for it, no process but its own.`,
+    ...block(`(if (shared?) (begin`, [
+      `(deny mach-lookup)`,
+      rule(
+        "allow mach-lookup",
+        MAC_DAEMONS.map((name) => `(global-name ${str(name)})`),
+      ),
+      `(deny signal (target others))`,
+      // Its process group is T3's too (T3 and every other session): measured, `others` alone lets a session kill them.
+      `(deny signal (target pgrp))`,
+      `(allow signal (target same-sandbox))`,
+      ...sharedDenies,
+      `;; Writes: only the session's own folders, its temp folder and the Claude files that run nothing.`,
+      `(deny file-write* (subpath "/"))`,
+      rule("allow file-write*", [
+        sub("BOT"),
+        sub("WORK"),
+        sub("GITDIR"),
+        sub("TMP"),
+        sub("TRANSCRIPT"),
+        sub("CACHE"),
+        ...devices,
+        ...CLAUDE_WRITABLE.map((name) => subpath(path.join(claude, name))),
+        literal(inHome(".ssh/known_hosts")),
+        subpath(inHome(".local/state/claude/locks")),
+      ]),
+      ...ownDenies,
+      ...containerDenies,
+    ]),
     ``,
     `;; A bot's session: the bots' folder holds only its own and Kinbot's shared memory (read-only), and none of the other sessions'.`,
-    `(if (kind? "bot") (begin`,
-    `  ${rule("deny file-read* file-write*", [...botHidden.map(subpath), subpath(c.botsRoot), subpath(path.join(claude, "projects"))])}`,
-    `  ${rule(
-      "deny network-outbound",
-      botHidden.map((dir) => `(remote unix-socket (subpath ${str(dir)}))`),
-    )}`,
-    `  ${rule("allow file-read-metadata", [literal(c.botsRoot), literal(c.appDir), literal(path.join(claude, "projects"))])}`,
-    `  ${rule("allow file-read* file-write*", [sub("BOT"), sub("TRANSCRIPT")])}`,
-    `  ${rule("allow file-read*", c.botAppFiles.map(literal))}`,
-    `  ;; What was typed in every session: Claude adds to it, and doesn't read it back here.`,
-    `  ${rule(
-      "allow file-write-data",
-      CLAUDE_APPEND_ONLY.map((name) => literal(path.join(claude, name))),
-    )}`,
-    `  ${rule("deny file-write*", [...lockedOwn("BOT"), `(regex (param "GITRX"))`])}`,
-    `))`,
+    ...block(`(if (kind? "bot") (begin`, [
+      rule("deny file-read* file-write*", [subpath(c.botsRoot), subpath(path.join(claude, "projects"))]),
+      ...botDenies,
+      rule("allow file-read-metadata", [
+        literal(c.botsRoot),
+        literal(c.appDir),
+        literal(path.join(claude, "projects")),
+      ]),
+      rule("allow file-read* file-write*", [sub("BOT"), sub("TRANSCRIPT")]),
+      rule("allow file-read*", c.botAppFiles.map(literal)),
+      ...ownDenies,
+    ]),
     ``,
     `;; A project's session: Kinbot's shared folder is read-only there.`,
     `(if (kind? "project") (deny file-write* ${subpath(c.appDir)}))`,
     ``,
+    `;; Last: what no session's own folder opens again.`,
+    ...everyDenies,
+    `(if (not (shared?)) ${rule("allow file-write*", c.writableDirs.map(subpath)) || "(begin)"})`,
+    ...block(`(if (shared?) (begin`, [...sharedDenies, ...ownDenies, ...containerDenies]),
+    ...block(`(if (kind? "bot") (begin`, [...botDenies, ...ownDenies]),
+    ``,
   ]
-    .filter((line) => line !== "  " && line !== "    ")
+    .filter((line, i, all) => line !== "" || all[i - 1] !== "")
     .join("\n");
 }
+
+/** Under a session's own folder (`BOT`, `WORK`), the names it can't write, rename or make. */
+export const OWN_LOCKED = [
+  ".git",
+  ".claude",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".codex",
+  ".pi",
+  ...BOT_SECRET_FILES,
+];
 
 // --- The wrapper ---------------------------------------------------------------------------------------------------------------
 
@@ -392,13 +469,16 @@ export function renderMacWrapper(
   profileText: string = macProfile(plan),
 ): string {
   const c = canonicalPlan(plan);
-  const { inBot, projectSession } = sessionKindSteps(c);
+  const { inBot, projectSession } = sessionKindSteps(c, { strict: true });
   const { swappable, links, checks } = safetyChecks(c);
   const claudeDir = canonicalPath(plan.botClaude.dir);
   const caches = path.join(canonicalPath(plan.home), "Library/Caches/claude-cli-nodejs");
   const attachments = c.botKeepDirs.find(({ view }) => view === "attachments")?.dir;
-  // (#159) A bot's own installs and caches go to its folder: everything else in the home folder is read-only for it.
-  const own = `td=; if [ -n "$k" ]; then td=\${o:-$v}; elif [ -n "$q" ]; then td=$xj; fi; T=${NONE}; if [ -n "$td" ]; then tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; for f in "$tb" "$tt" "$tt/bin" "$tb/tmp" "$tb/cache"; do [ -L "$f" ] && fail "$f is a link, so this session has no folder of its own to write in."; done; mkdir -p -m 700 -- "$tt/bin" "$tb/tmp" "$tb/cache" 2>/dev/null; [ -d "$tb/tmp" ] && T=$(readlink -f -- "$tb/tmp"); export TMPDIR="$T/" CLAUDE_CODE_TMPDIR="$T" TMPPREFIX="$T/zsh" XDG_CACHE_HOME="$tb/cache" BUN_INSTALL_CACHE_DIR="$tb/cache/bun" npm_config_cache="$tb/cache/npm" YARN_CACHE_FOLDER="$tb/cache/yarn" PIP_CACHE_DIR="$tb/cache/pip" GOCACHE="$tb/cache/go-build" GOPATH="$tt/go" CARGO_HOME="$tt/cargo" BUN_INSTALL_BIN="$tt/bin" BUN_INSTALL_GLOBAL_DIR="$tt/bun" CARGO_INSTALL_ROOT="$tt" GOBIN="$tt/bin" DENO_INSTALL_ROOT="$tt" UV_TOOL_DIR="$tt/uv" UV_TOOL_BIN_DIR="$tt/bin" PIPX_HOME="$tt/pipx" PIPX_BIN_DIR="$tt/bin" PIPX_MAN_DIR="$tt/man" PATH="$tt/bin:\${PATH:-/usr/bin:/bin}"; { [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ]; } || export NPM_CONFIG_PREFIX="$tt"; fi`;
+  // (#159) A bot's own installs and caches go to its folder: everything else in the home folder is read-only for it. The bot can swap
+  // any of these for a link at any time, so none is resolved into the profile (`T` is the path as written, and the profile compares real
+  // paths: through a link it matches nothing) and they are made inside a sandbox that writes only the session's folder, so a link swapped
+  // in between the test and the `mkdir` makes nothing elsewhere.
+  const own = `td=; if [ -n "$k" ]; then td=\${o:-$v}; elif [ -n "$q" ]; then td=\${xj:-$xt}; fi; T=${NONE}; if [ -n "$td" ]; then tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; for f in "$tb" "$tt" "$tt/bin" "$tb/tmp" "$tb/cache"; do [ -L "$f" ] && fail "$f is a link, so this session has no folder of its own to write in."; done; "$SANDBOX" -p ${quote(MKDIR_PROFILE)} -D DIR="$td" /bin/mkdir -p -m 700 -- "$tt/bin" "$tb/tmp" "$tb/cache" 2>/dev/null; [ -d "$tb/tmp" ] && [ ! -L "$tb/tmp" ] && T=$tb/tmp; export TMPDIR="$T/" CLAUDE_CODE_TMPDIR="$T" TMPPREFIX="$T/zsh" XDG_CACHE_HOME="$tb/cache" BUN_INSTALL_CACHE_DIR="$tb/cache/bun" npm_config_cache="$tb/cache/npm" YARN_CACHE_FOLDER="$tb/cache/yarn" PIP_CACHE_DIR="$tb/cache/pip" GOCACHE="$tb/cache/go-build" GOPATH="$tt/go" CARGO_HOME="$tt/cargo" BUN_INSTALL_BIN="$tt/bin" BUN_INSTALL_GLOBAL_DIR="$tt/bun" CARGO_INSTALL_ROOT="$tt" GOBIN="$tt/bin" DENO_INSTALL_ROOT="$tt" UV_TOOL_DIR="$tt/uv" UV_TOOL_BIN_DIR="$tt/bin" PIPX_HOME="$tt/pipx" PIPX_BIN_DIR="$tt/bin" PIPX_MAN_DIR="$tt/man" PATH="$tt/bin:\${PATH:-/usr/bin:/bin}"; { [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ]; } || export NPM_CONFIG_PREFIX="$tt"; fi`;
   // (#168) The bots the owner let use Podman and Docker (`CONTAINER_BOTS_NAME`): one line each, a bot's folder or a project's.
   const containers = `A=; if [ -n "$k$q" ] && [ -f ${quote(plan.containers.allowed)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) if [ -n "$k" ]; then [ "$o" = "$l" ] && A=1; else case "$w/" in "$l"/*) A=1 ;; esac; fi ;; esac; done < ${quote(plan.containers.allowed)}; fi; [ -n "$k$q" ] && [ -z "$A" ] && unset DOCKER_HOST CONTAINER_HOST`;
   const script = (claudeBinary: string, setup: string) => `#!/bin/sh
@@ -421,7 +501,7 @@ ${links.join("\n")}
 ${checks.join("\n")}
 "$SANDBOX" -p '(version 1)(allow default)' /usr/bin/true >/dev/null 2>&1 \\
   || fail "sandbox-exec cannot start here (is Kinbot itself in a sandbox?). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
-k=; o=; v=; q=; xw=; xj=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} }
+k=; o=; v=; q=; xw=; xj=; xt=; xg=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} }
 K=owner; [ -n "$q" ] && K=project; [ -n "$k" ] && K=bot
 ${claudeFolderStep(relay, MAC_TIMEOUT)}
 X=${NONE}; Y=${NONE}; [ -n "$k$q" ] && [ -n "$e" ] && { X=${quote(path.join(claudeDir, "projects"))}/$e; Y=${quote(caches)}/$e; mkdir -p -m 700 -- "$X" "$Y" 2>/dev/null; }
@@ -429,10 +509,11 @@ ${own}
 ${containers}
 # T3's git runs outside the sandbox in the folder a session starts in: its config, hooks and the files that point at another git folder.
 rx() { printf %s "$1" | sed 's/[][\\.^$*+?(){}|]/\\\\&/g'; }
-G="^($(rx "\${o:-${NONE}}")|$(rx "\${v:-\${xj:-${NONE}}}"))/\\.git(/(config|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree))$"
+W=\${v:-\${xj:-\${xt:-${NONE}}}}
+G="^(($(rx "\${o:-${NONE}}")|$(rx "$W"))/\\.git|$(rx "\${xg:-${NONE}}"))(/(config|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree))$"
 ${relay && attachments ? relayStep(relay, attachments, { timeout: MAC_TIMEOUT, mark: "export KINBOT_T3_TOOLS=1" }) : ""}
 export KINBOT_ISOLATED=1 ${SETUP_MARK}="$SETUP/\${k:+bot}\${q:+project}/\${A:-hidden}"
-exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="\${v:-\${xj:-${NONE}}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" "$CLAUDE" "$@"
+exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" "$CLAUDE" "$@"
 `;
   const text = [
     script("", ""),
@@ -441,6 +522,10 @@ exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="\${v
   ];
   return script(claude, createHash("sha256").update(text.join("\0")).digest("hex").slice(0, 16));
 }
+
+/** The one `mkdir` of the wrapper's that writes in a bot's folder: inside a sandbox that writes nowhere else (`-D DIR`). */
+const MKDIR_PROFILE =
+  '(version 1)(allow default)(deny file-write* (subpath "/"))(allow file-write* (subpath (param "DIR")))';
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
@@ -465,13 +550,21 @@ export function macHelperProfile({
   reads: binds,
   tmp,
   home = homedir(),
+  userTmp = tmpdir(),
 }: {
   botDir: string;
   reads: string[];
   tmp: string;
   home?: string;
+  /** The user's own temp folder (`$TMPDIR`), where the helper's `tmp` is made. */
+  userTmp?: string;
 }): string {
   const h = canonicalPath(home);
+  // Besides the home folder, what other programs of the user's leave for anyone: the shared temp folders and `/Users/Shared`. The
+  // user's `$TMPDIR` whole, with its `C` (caches) beside it when it is the per-user `T` of `/var/folders`.
+  const t = canonicalPath(userTmp);
+  const userTemp = path.basename(t) === "T" && t.startsWith("/private/var/folders/") ? path.dirname(t) : t;
+  const shared = unique([h, "/private/tmp", "/private/var/tmp", "/Users/Shared", userTemp]);
   const reads = unique([botDir, ...binds].map(canonicalPath));
   const parents = unique(
     reads.flatMap((file) => {
@@ -495,7 +588,7 @@ export function macHelperProfile({
     `(deny signal (target others))`,
     `(deny signal (target pgrp))`,
     `(allow signal (target same-sandbox))`,
-    `(deny file-read* ${subpath(h)})`,
+    rule("deny file-read*", shared.map(subpath)),
     rule("allow file-read*", [...reads.map(subpath), subpath(canonicalPath(tmp))]),
     rule("allow file-read-metadata", parents.map(literal)),
     `(deny file-write* (subpath "/"))`,

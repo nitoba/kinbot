@@ -492,7 +492,7 @@ test("the Access tab on a Mac says what the profile does: no attachments, and ~/
   assert.ok(mac.hidden.find((group) => group.id === "browsers")!.paths.includes("~/Library/Safari"));
 });
 
-test("the Access tab counts a Mac bot as hardened when Claude's own sandbox is off, as the hardening leaves it there", async (t) => {
+test("the Access tab counts a Mac bot as hardened when Claude's own sandbox is off and T3 starts the wrapper for it", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "isolation-mac-hardening-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const kinbotHome = path.join(root, ".kinbot");
@@ -510,8 +510,11 @@ test("the Access tab counts a Mac bot as hardened when Claude's own sandbox is o
   const file = hardeningRecordFile(kinbotHome, botDir);
   mkdirSync(path.dirname(file), { recursive: true });
   writeFileSync(file, JSON.stringify(record));
-  assert.equal(await hardeningActive(kinbotHome, botDir, "darwin"), true);
+  assert.equal(await hardeningActive(kinbotHome, botDir, "darwin", async () => true), true);
   assert.equal(await hardeningActive(kinbotHome, botDir, "linux"), false);
+  // (#78 review) Off alone says nothing: with the Binary path changed T3 starts Claude with no sandbox at all.
+  assert.equal(await hardeningActive(kinbotHome, botDir, "darwin", async () => false), false);
+  assert.equal(await hardeningActive(kinbotHome, botDir, "darwin"), false);
 });
 
 test(

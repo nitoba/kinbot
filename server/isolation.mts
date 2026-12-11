@@ -389,6 +389,8 @@ export type HiddenGroup = { id: HiddenGroupId; paths: string[]; botFolderOnly?: 
 export const BOT_LOCKED_FILES = [".mcp.json"];
 /** (#101) The other files in a bot's folder that hold its bearer: no other bot reads them. */
 export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
+/** (#78 review) In the folder a bot's or a project's session starts in: the folders held in place, so none can be renamed away. */
+const OWN_HELD_DIRS = [".claude", ".codex", ".pi"];
 /** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
 export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
@@ -1197,14 +1199,28 @@ export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
  * Who a session is, from where it starts (`$w`) and the bots' folder (`$d`): `k` a bot's (its folder `o`, the worktree `v` it starts in),
  * `q` one in a project a bot was made from (`xj` that project). Shell for both wrappers; it uses the wrapper's `holds` and `$N`.
  */
-export function sessionKindSteps(c: IsolationPlan): { inBot: string; projectSession: string } {
+export function sessionKindSteps(
+  c: IsolationPlan,
+  {
+    strict = false,
+  }: {
+    /**
+     * (#78) For the macOS wrapper, whose profile turns these folders into rules: a project is its path as written when the wrapper was
+     * (`c` is canonical), never what it resolves to now, and a session in a project that has since become a link stops (a bot that
+     * swapped one for a link to the home folder would have the whole of it). A worktree of a project also gets its folder (`xt`: the
+     * gateway's list, or the one whose `.git` file leads into the project's) and the project's `.git` (`xg`), so it can commit.
+     */
+    strict?: boolean;
+  } = {},
+): { inBot: string; projectSession: string } {
   // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
   // so only what no session of theirs needs is held back. A git worktree of the project is the same: the gateway's list says so, and,
   // until it does, its `.git` (`xw`, from `inBot`).
   const projectSession = c.adoptedProjects
-    .map(
-      (dir) =>
-        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$xw/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
+    .map((dir) =>
+      strict
+        ? `p=${quote(dir)}; r=$(readlink -f -- "$p") && [ "$r" != "$p" ] && case "$w/" in "$r"/*) fail "$p, a project a bot was made from, now leads to $r, so it is not clear what this session may write. Make it a real folder again, or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings." ;; esac; case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; case "$xw/" in "$p"/.git/worktrees/?*/) [ -z "$k" ] && q=1 && xt=\${xt:-$g} && xg=$p/.git ;; esac;`
+        : `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$xw/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
     )
     .join(" ");
   // (#205) a worktree whose `.git` leads to no git folder (`u`; a bot can write that file) fails closed: a bot's session with no bot
@@ -1219,7 +1235,7 @@ export function sessionKindSteps(c: IsolationPlan): { inBot: string; projectSess
     .join(" ");
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
-    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1; else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1;${strict ? " xt=$m;" : ""} else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
     `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; xw=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; xw=$(readlink -f -- "$l") && case "$xw/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$xw" ] && [ -e "$xw/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
   ].join("; ");
   return { inBot, projectSession };
@@ -1445,8 +1461,17 @@ export function renderWrapper({
     `PJ=; if [ -n "$A" ]; then ( probe full && exit 0; probe simple && exit 1; [ -n "$HL" ] || exit 4; HL=; probe full && exit 2; probe simple && exit 3; exit 4 ) </dev/null & PJ=$!; elif [ -n "$HL" ]; then ( probe "" && exit 5; exit 6 ) </dev/null & PJ=$!; fi;`,
   ].join(" ");
   const probed = `if [ -n "$PJ" ]; then wait "$PJ"; case $? in 0) S=full ;; 1) S=simple ;; 2) S=full; HL= ;; 3) S=simple; HL= ;; 5) ;; 6) HL= ;; *) S=; HL= ;; esac; [ -n "$A" ] && [ -z "$S" ] && echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; [ -n "$k" ] && [ -z "$HL" ] && echo "kinbot-claude: files made at the top of your home folder couldn't be kept out of it in this session." >&2; fi`;
+  // (#78 review) Where the session starts (Claude reads its project settings there) and its own worktree: `.claude`, `.codex` and `.pi`
+  // held in place (a folder that is a mount point can't be renamed; one holding a mounted file can). Without it `mv .claude .c2` took the
+  // hardening, and its deny list for T3's tools, out of the next session. What is in them stays writable, as before: Claude and the
+  // gateway write there, and Claude's own sandbox and the `Edit` rules hold the hardening. Applied last (it goes in first), over the bot's
+  // folder bound again; not in a folder locked read-only, which a bind would open again.
+  const ownHold = `rv=$v; [ "$rv" = "$w" ] && rv=; [ -n "$k$q" ] && for r in "$w" "$rv"; do [ -n "$r" ] && [ -d "$r" ] || continue; case "$r/" in ${
+    [...c.readOnlyDirs, ...c.botLockedDirs, ...c.botPathDirs].map((dir) => `${quote(dir)}/*`).join(" | ") ||
+    "/nonexistent/*"
+  }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; done; done;`;
   const botOnly = [
-    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} ${ownHold} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -2070,8 +2095,11 @@ export async function hardeningActive(
   kinbotHome: string,
   botDir: string,
   platform: NodeJS.Platform = process.platform,
+  /** (#78) Whether T3 starts the wrapper for this bot: on macOS the bot is hardened only then. */
+  wrapped?: () => Promise<boolean>,
 ): Promise<boolean> {
-  // (#78) On macOS the hardening turns Claude's own sandbox off (the wrapper's profile is the sandbox there).
+  // (#78) On macOS the hardening turns Claude's own sandbox off (the wrapper's profile is the sandbox there), so that alone says nothing:
+  // a bot whose Claude T3 starts without the wrapper (its Binary path changed) would have no sandbox at all.
   const want = platform !== "darwin";
   try {
     const record = JSON.parse(await fs.readFile(hardeningRecordFile(kinbotHome, botDir), "utf8")) as HardeningRecord;
@@ -2079,7 +2107,8 @@ export async function hardeningActive(
     const settings: unknown = JSON.parse(
       await fs.readFile(path.join(botDir, ".claude", "settings.local.json"), "utf8"),
     );
-    return isRecord(settings) && isRecord(settings.sandbox) && settings.sandbox.enabled === want;
+    if (!(isRecord(settings) && isRecord(settings.sandbox) && settings.sandbox.enabled === want)) return false;
+    return want || ((await wrapped?.()) ?? false);
   } catch {
     return false;
   }

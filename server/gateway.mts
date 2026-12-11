@@ -4556,7 +4556,13 @@ const accessViewRoutes = createAccessViewRoutes({
   },
   executorFor: (slug) => connectorBots.executorFor(slug),
   containersFor: (slug) => containerAccess.allowed(slug),
-  hardenedFor: (bot) => hardeningActive(dataRoot, bot.workspaceRoot),
+  hardenedFor: (bot) =>
+    hardeningActive(
+      dataRoot,
+      bot.workspaceRoot,
+      process.platform,
+      async () => (await isolation.status()).active === true && (await uncoveredInstance(bot)) === null,
+    ),
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });

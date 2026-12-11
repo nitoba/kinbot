@@ -38,9 +38,9 @@ export function ComposerTools({
         title={t("composerExtra.mention")}
         aria-label={t("composerExtra.mention")}
         onClick={onAt}
-        className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+        className="kin-composer-tool"
       >
-        <AtSignIcon size={16} aria-hidden="true" />
+        <AtSignIcon size={18} aria-hidden="true" />
       </button>
       {items.length > 0 && (
         <button
@@ -54,9 +54,9 @@ export function ComposerTools({
             const box = trigger.current?.getBoundingClientRect();
             if (box) setMenu(menu ? null : { x: box.left, y: Math.max(8, box.top - 8 - items.length * 52) });
           }}
-          className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
+          className="kin-composer-tool"
         >
-          <SlashIcon size={16} aria-hidden="true" />
+          <SlashIcon size={18} aria-hidden="true" />
         </button>
       )}
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

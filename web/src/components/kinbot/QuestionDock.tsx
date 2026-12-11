@@ -30,8 +30,6 @@ import { Pill } from "../ui";
 
 /** Closing is faster than opening (board 38): the question goes back behind the composer in about 260 ms. */
 const OUT_MS = 270;
-/** The composer's height "Scroll to latest" already makes room for; a taller one pushes it up. */
-const COMPOSER_PX = 84;
 
 type Shown = { key: string; kind: "card" | "offer" };
 
@@ -340,35 +338,21 @@ export function QuestionDock({ dock }: { dock: QuestionDockApi }) {
     setSaid(arrival);
   }, [arrival]);
   const folded = !!drawn && "card" in drawn && !dock.expanded && drawn.card.key === dock.card?.key;
-  // The wrapper is as tall as the card (or its first line, folded) and follows it when it grows (a failed send, a tall
-  // list); the chat view learns the height too, so what floats above the composer (Scroll to latest) rides over the card.
+  // The wrapper is as tall as the card (or its first line, folded) and follows it when it grows (a failed send, a tall list).
   useLayoutEffect(() => {
     const element = wrap.current;
     const card = element?.firstElementChild as HTMLElement | null;
-    const view = element?.closest<HTMLElement>(".chat-view");
-    const shell = element?.parentElement?.querySelector<HTMLElement>(".composer-shell");
     if (!element || !card) return;
     const apply = () => {
-      const px = leaving ? 0 : card.offsetHeight;
-      element.style.height = `${px}px`;
-      // The composer may be taller than usual too (the draft's note, its status line)
-      const over = leaving || !shell ? 0 : Math.max(0, shell.offsetHeight - COMPOSER_PX);
-      view?.style.setProperty("--kin-qd-h", `${px + over}px`);
+      element.style.height = `${leaving ? 0 : card.offsetHeight}px`;
     };
     apply();
     if (leaving || typeof ResizeObserver === "undefined") return;
     const watch = new ResizeObserver(apply);
     watch.observe(card);
-    if (shell) watch.observe(shell);
     return () => watch.disconnect();
     // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- follows the card that is drawn, folded or leaving
   }, [drawn?.shown.key, folded, leaving]);
-  useLayoutEffect(
-    () => () => {
-      wrap.current?.closest<HTMLElement>(".chat-view")?.style.removeProperty("--kin-qd-h");
-    },
-    [],
-  );
   return (
     <>
       <span className="sr-only" role="status">

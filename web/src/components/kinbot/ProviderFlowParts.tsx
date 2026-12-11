@@ -8,12 +8,13 @@ import { CheckIcon, CircleAlertIcon, CopyIcon, ExternalLinkIcon } from "../../ic
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { safeUrl } from "../../lib/kinbot/providersModel";
 import { Pill } from "../ui";
+import { Note } from "./finish";
 import { ShimmerText, Spinner } from "./Shimmer";
 
 /** A phone's buttons are 44 px tall (DESIGN.md "Restrições"). */
 const BUTTON = "max-md:h-11 max-md:px-4";
-const INPUT =
-  "h-10 w-full min-w-0 rounded-xl border border-line bg-card px-3 text-[16px] outline-none placeholder:text-faint focus:border-fg/40 md:text-[14px] max-md:h-11 disabled:opacity-50";
+// i18n-ok: class names
+const INPUT = "kf-input h-11! w-full text-[16px] md:text-[14px] disabled:opacity-50";
 
 const hostOf = (url: string) => {
   try {
@@ -61,16 +62,7 @@ export function OpenLink({ url, children }: { url: string; children: ReactNode }
   const href = safeUrl(url);
   if (!href) return null;
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      data-pill="primary"
-      className={clsx(
-        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-pill px-4 text-[13px] font-medium text-pill-fg hover:opacity-90",
-        BUTTON,
-      )}
-    >
+    <a href={href} target="_blank" rel="noopener noreferrer" data-pill="primary" className={clsx("kf-btn", BUTTON)}>
       {children}
       <ExternalLinkIcon size={14} aria-hidden="true" />
     </a>
@@ -80,7 +72,7 @@ export function OpenLink({ url, children }: { url: string; children: ReactNode }
 /** Wait line: a spinner and a shimmering sentence. A live region, so a screen reader hears the step change. */
 export function Waiting({ children }: { children: ReactNode }) {
   return (
-    <p role="status" className="flex items-center gap-2 text-[13px] text-text-subtle">
+    <p role="status" className="flex items-center gap-2 text-[13px] text-muted">
       <Spinner size={13} />
       <ShimmerText>{children}</ShimmerText>
     </p>
@@ -89,13 +81,9 @@ export function Waiting({ children }: { children: ReactNode }) {
 
 export function Problem({ children }: { children: ReactNode }) {
   return (
-    <p
-      role="alert"
-      className="kin-swap flex items-start gap-2 rounded-xl bg-danger-bg px-3 py-2.5 text-[13px] break-words text-danger-text"
-    >
-      <CircleAlertIcon size={15} className="mt-0.5 shrink-0" aria-hidden="true" />
-      <span className="min-w-0">{children}</span>
-    </p>
+    <Note tone="danger" icon={<CircleAlertIcon size={17} />}>
+      {children}
+    </Note>
   );
 }
 
@@ -136,22 +124,18 @@ export function LinkStep({
   const host = hostOf(url);
   return (
     <div className="flex flex-col gap-4">
-      <ol className="flex flex-col gap-3.5 text-[13.5px]">
-        <li className="flex flex-col items-start gap-2">
-          <span>
-            <b className="font-medium">1.</b> {t("provider.flow.step1", { name })}
-          </span>
+      <ol className="kin-flow-steps">
+        <li>
+          <span>{t("provider.flow.step1", { name })}</span>
           <span className="flex flex-wrap items-center gap-2">
             <OpenLink url={url}>{t("provider.flow.openPage")}</OpenLink>
             <CopyButton text={url} label={t("provider.flow.copyLink")} />
           </span>
-          {host && <span className="font-mono text-[12px] text-text-subtle">{host}</span>}
+          {host && <span className="font-mono text-[12px] text-muted">{host}</span>}
         </li>
         {acceptsCode && (
-          <li className="flex flex-col gap-2">
-            <span>
-              <b className="font-medium">2.</b> {t("provider.flow.step2")}
-            </span>
+          <li>
+            <span>{t("provider.flow.step2")}</span>
             <CodeField busy={busy} onSubmit={onCode} />
           </li>
         )}
@@ -170,7 +154,7 @@ function CodeField({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string)
     if (code.trim() && !busy) onSubmit(code.trim());
   };
   return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2">
+    <form onSubmit={submit} className="flex w-full flex-wrap items-center gap-2">
       <input
         aria-label={t("provider.flow.codeLabel")}
         value={code}
@@ -183,7 +167,7 @@ function CodeField({ busy, onSubmit }: { busy: boolean; onSubmit: (code: string)
         spellCheck={false}
         className={clsx(INPUT, "min-w-[12rem] flex-1 font-mono")}
       />
-      <Pill type="submit" className={BUTTON} loading={busy} disabled={!code.trim()}>
+      <Pill type="submit" variant="soft" className="h-11" loading={busy} disabled={!code.trim()}>
         {t("provider.flow.continue")}
       </Pill>
     </form>
@@ -194,13 +178,11 @@ export function DeviceStep({ url, userCode }: { url: string; userCode: string })
   const host = hostOf(url);
   return (
     <div className="flex flex-col gap-4">
-      <p className="text-[13.5px]">
-        <b className="font-medium">1.</b> {t("provider.flow.openAndCode", { host: host ? ` ${host}` : "" })}
-      </p>
+      <p className="text-[14px] leading-5">{t("provider.flow.openAndCode", { host: host ? ` ${host}` : "" })}</p>
       <div className="flex flex-wrap items-center gap-2.5">
         <span
           aria-label={t("provider.flow.codeValue", { code: userCode })}
-          className="kin-swap rounded-xl bg-fill-1 px-4 py-2.5 font-mono text-[22px] font-semibold tracking-[0.18em] select-all"
+          className="kin-swap kf-inset px-5 font-mono text-[24px] font-semibold tracking-[0.18em] select-all"
         >
           {userCode}
         </span>
@@ -224,7 +206,7 @@ export function TerminalStep({ output }: { output: string }) {
         }}
         tabIndex={0}
         aria-label={t("provider.flow.outputLabel")}
-        className="max-h-56 overflow-auto rounded-xl bg-fill-1 p-3 font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap"
+        className="max-h-56 overflow-auto kf-inset font-mono text-[12px] leading-relaxed break-words whitespace-pre-wrap"
       >
         {output.trim() || t("provider.flow.starting2")}
       </pre>
@@ -253,7 +235,7 @@ export function CredentialsStep({
   return (
     <form onSubmit={submit} className="flex flex-col gap-3">
       {fields.map((field) => (
-        <label key={field.name} className="flex flex-col gap-1.5 text-[12.5px] text-muted">
+        <label key={field.name} className="flex flex-col gap-2 text-[13px] font-medium">
           {field.label}
           <input
             type={field.secret ? "password" : "text"}
@@ -286,7 +268,7 @@ export function InstallStep({ label, percent }: { label: string; percent: number
           <Spinner size={13} />
           <ShimmerText>{label}</ShimmerText>
         </span>
-        {percent !== null && <span className="font-mono text-[12px] text-text-subtle">{percent}%</span>}
+        {percent !== null && <span className="font-mono text-[12px] text-muted">{percent}%</span>}
       </p>
       <div
         role="progressbar"
@@ -294,15 +276,9 @@ export function InstallStep({ label, percent }: { label: string; percent: number
         aria-valuemin={0}
         aria-valuemax={100}
         {...(percent !== null ? { "aria-valuenow": percent } : {})}
-        className="h-1.5 overflow-hidden rounded-full bg-fill-2"
+        className={percent === null ? "kin-update-bar" : "kf-meter"}
       >
-        <div
-          className={clsx(
-            "h-full rounded-full bg-fg/70 transition-[width] duration-300 ease-out",
-            percent === null && "w-1/3 animate-pulse",
-          )}
-          style={percent !== null ? { width: `${percent}%` } : undefined}
-        />
+        <span style={percent !== null ? { ["--value" as string]: percent } : undefined} />
       </div>
     </div>
   );
@@ -311,12 +287,12 @@ export function InstallStep({ label, percent }: { label: string; percent: number
 export function Success({ title, detail }: { title: string; detail?: string | null }) {
   return (
     <div className="flex items-center gap-3">
-      <span className="kin-count grid size-10 shrink-0 place-items-center rounded-full bg-success-bg text-success-text">
+      <span className="kin-count grid size-11 shrink-0 place-items-center rounded-full bg-success-bg text-success-text">
         <CheckIcon size={20} aria-hidden="true" />
       </span>
       <div role="status" className="min-w-0">
-        <div className="text-[14px] font-medium">{title}</div>
-        {detail && <div className="truncate text-[12.5px] text-text-subtle">{detail}</div>}
+        <div className="text-[15px] font-semibold">{title}</div>
+        {detail && <div className="truncate text-[12.5px] text-muted">{detail}</div>}
       </div>
     </div>
   );

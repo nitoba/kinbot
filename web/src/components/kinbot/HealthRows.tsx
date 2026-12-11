@@ -8,16 +8,17 @@ import { formatBytes, type HealthAction, type HealthCheck, type HealthState } fr
 import { dismissNote, recheck, runHealthAction, useHealth } from "../../lib/kinbot/health";
 import { openSettings } from "../../store";
 import { Modal, Pill } from "../ui";
+import { Slot, Tile } from "./finish";
+import { ModalFooter } from "./ModalFooter";
 import { Skeleton } from "./Shimmer";
 import { ProviderFlowDialog } from "./ProviderFlow";
 import { getLocale, t } from "../../lib/i18n";
 
-const TONE: Record<HealthState | "checking", string> = {
-  ok: "bg-success-bg text-success-text",
-  optional: "bg-fill-2 text-text-subtle",
-  warn: "bg-warn-bg text-warn-text",
-  problem: "bg-danger-bg text-danger-text",
-  checking: "bg-fill-2 text-text-subtle",
+const TINT: Record<HealthState, "success" | "warn" | "danger" | undefined> = {
+  ok: "success",
+  optional: undefined,
+  warn: "warn",
+  problem: "danger",
 };
 
 const STATE_WORD: Record<HealthState | "checking", string> = {
@@ -39,7 +40,7 @@ const STATE_WORD: Record<HealthState | "checking", string> = {
 };
 
 /** The round state mark at a row's left. It pops when the state changes, and spins while the row is being asked again. */
-export function StateMark({ state, size = 36 }: { state: HealthState | "checking"; size?: number }) {
+export function StateMark({ state, size = 38 }: { state: HealthState | "checking"; size?: number }) {
   // Waiting is the design system's shimmer, in the mark's own shape, never a spinner.
   if (state === "checking")
     return (
@@ -49,23 +50,18 @@ export function StateMark({ state, size = 36 }: { state: HealthState | "checking
         aria-label={STATE_WORD.checking}
         data-state="checking"
         style={{ width: size, height: size }}
-        className="shrink-0 overflow-hidden rounded-xl"
+        className="shimmer-container shrink-0 overflow-hidden rounded-[11px]"
       >
-        <Skeleton width="100%" height={size} radius={12} />
+        <Skeleton width="100%" height={size} radius={11} />
       </span>
     );
   const Icon =
     state === "ok" ? CheckIcon : state === "optional" ? CircleDashedIcon : state === "warn" ? TriangleAlertIcon : XIcon;
   return (
-    <span
-      key={state}
-      role="img"
-      aria-label={STATE_WORD[state]}
-      data-state={state}
-      style={{ width: size, height: size }}
-      className={clsx("kin-count kin-health-mark grid shrink-0 place-items-center rounded-xl", TONE[state])}
-    >
-      <Icon size={Math.round(size * 0.46)} aria-hidden="true" />
+    <span key={state} role="img" aria-label={STATE_WORD[state]} data-state={state} className="kin-count shrink-0">
+      <Tile size={size} tint={TINT[state]}>
+        <Icon size={Math.round(size * 0.48)} />
+      </Tile>
     </span>
   );
 }
@@ -85,18 +81,12 @@ export function Meter({ check }: { check: HealthCheck }) {
         aria-valuemax={meter.problem}
         aria-valuenow={Math.min(meter.value, meter.problem)}
         aria-valuetext={words}
-        className="relative h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-fill-2"
+        data-tone={check.state === "ok" ? "success" : check.state === "warn" ? "warn" : "danger"}
+        className="kf-meter kin-health-meter relative min-w-0 flex-1"
       >
-        <span
-          className={clsx(
-            "kin-health-fill absolute inset-y-0 left-0 rounded-full",
-            check.state === "ok" ? "bg-success" : check.state === "warn" ? "bg-warn" : "bg-danger",
-          )}
-          style={{ width: `${Math.max(2, Math.round(share * 100))}%` }}
-        />
-        <span
+        <span style={{ ["--value" as string]: Math.max(2, Math.round(share * 100)) }} />
+        <i
           aria-hidden="true"
-          className="absolute inset-y-0 w-px bg-line-strong"
           style={{
             left: `${meter.problem > 0 ? Math.max(0, Math.min(100, Math.round((meter.warn / meter.problem) * 100))) : 0}%`,
           }}
@@ -119,18 +109,17 @@ function Confirm({
   onGo: () => void;
 }) {
   return (
-    <Modal onClose={onClose} label={action.label} className="w-[420px] max-w-full">
-      <div className="flex flex-col gap-3 px-[22px] pt-[22px] pb-[18px]">
-        <h2 className="font-display text-[17px] leading-6 font-semibold">{action.label}?</h2>
-        <p className="text-[13.5px] leading-5 text-muted">{action.confirm}</p>
-        <p className="text-[12.5px] text-text-subtle">{check.title}</p>
+    <Modal onClose={onClose} title={`${action.label}?`} className="w-[440px] max-w-full">
+      <div className="flex flex-col gap-2 px-5 pb-5">
+        <p className="text-[14px] leading-[21px]">{action.confirm}</p>
+        <p className="text-[12.5px] text-muted">{check.title}</p>
       </div>
-      <div className="flex justify-end gap-2 border-t border-line px-[22px] py-3">
+      <ModalFooter>
         <Pill variant="ghost" onClick={onClose}>
           {t("words.cancel")}
         </Pill>
         <Pill onClick={onGo}>{action.label}</Pill>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
@@ -242,68 +231,65 @@ export function RowNote({ id }: { id: string }) {
 
 /** The technical part and the steps of a guide, under the row. */
 export function Details({ check, open }: { check: HealthCheck; open: boolean }) {
-  if (!open || (!check.detail && !check.guide?.length)) return null;
+  if (!check.detail && !check.guide?.length) return null;
   return (
-    <div className="kin-swap mt-2 flex flex-col gap-2 rounded-lg bg-fill-1 px-3 py-2.5 text-[12.5px] leading-[18px]">
-      {check.guide && (
-        <ol className="list-decimal pl-4 text-muted">
-          {check.guide.map((step) => (
-            <li key={step} className="py-0.5">
-              {step}
-            </li>
-          ))}
-        </ol>
-      )}
-      {check.detail && (
-        <pre className="font-mono text-[11.5px] leading-[17px] break-words whitespace-pre-wrap text-text-subtle">
-          {check.detail}
-        </pre>
-      )}
-    </div>
+    <Slot open={open} className="kin-health-more">
+      <div className="kf-inset mt-2 flex flex-col gap-2 text-[12.5px] leading-[19px]">
+        {check.guide && (
+          <ol className="list-decimal pl-4 text-muted">
+            {check.guide.map((step) => (
+              <li key={step} className="py-0.5">
+                {step}
+              </li>
+            ))}
+          </ol>
+        )}
+        {check.detail && (
+          <pre className="font-mono text-[12px] leading-[18px] break-words whitespace-pre-wrap text-muted">
+            {check.detail}
+          </pre>
+        )}
+      </div>
+    </Slot>
   );
 }
 
-/** One row of the page. */
-export function HealthRow({ check }: { check: HealthCheck }) {
+/** One row of the page. `main`: its button is the page's main one. */
+export function HealthRow({ check, main }: { check: HealthCheck; main?: boolean }) {
   const asking = useHealth((s) => !!s.checkingRows[check.id]);
   const [open, setOpen] = useState(false);
   const shown = asking ? "checking" : check.state;
   const hasMore = !!check.detail || !!check.guide?.length;
   const guideAction = check.action?.id === "guide";
   return (
-    <div
-      data-check={check.id}
-      data-state={shown}
-      className="kin-health-row flex flex-wrap items-start gap-x-3.5 gap-y-2 border-b border-line px-4 py-3.5 last:border-b-0"
-    >
-      <StateMark state={shown} />
-      <div className="min-w-0 flex-1 basis-[220px]">
-        <div className="text-[13.5px] font-medium">{check.title}</div>
-        <p className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">{check.message}</p>
-        <Meter check={check} />
-        <RowNote id={check.id} />
-        {hasMore && (
-          <button
-            type="button"
-            aria-expanded={open}
-            onClick={() => setOpen((value) => !value)}
-            className="mt-1.5 inline-flex items-center gap-1 rounded text-[12px] text-text-subtle hover:text-fg"
-          >
-            {t("words.details")}
-            <ChevronDownIcon
-              size={12}
-              aria-hidden="true"
-              className={clsx("kin-health-chevron", open && "rotate-180")}
-            />
-          </button>
-        )}
-        <Details check={check} open={open} />
+    <div data-check={check.id} data-state={shown} className="kf-row kin-health-row">
+      <div className="kf-row-main items-start">
+        <StateMark state={shown} />
+        <div className="kf-row-copy">
+          <div className="kf-row-title">{check.title}</div>
+          <p className="kf-row-detail">{check.message}</p>
+          <Meter check={check} />
+          <RowNote id={check.id} />
+          {hasMore && (
+            <button
+              type="button"
+              aria-expanded={open}
+              onClick={() => setOpen((value) => !value)}
+              className="kin-health-toggle"
+            >
+              {t("words.details")}
+              <ChevronDownIcon size={13} aria-hidden="true" data-open={open || undefined} />
+            </button>
+          )}
+          <Details check={check} open={open} />
+        </div>
       </div>
       {check.action && (
-        <div className="flex shrink-0 items-center self-center max-md:ml-[50px] max-md:self-start">
+        <div className="kf-row-end">
           <HealthButton
             check={check}
             action={check.action}
+            variant={main ? "primary" : "soft"}
             onGuide={guideAction ? () => setOpen((value) => !value) : undefined}
           />
         </div>

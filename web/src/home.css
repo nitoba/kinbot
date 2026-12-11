@@ -61,9 +61,10 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 14px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-radius: 22px;
-  background: var(--fill-1);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .home-panel-head {
   display: flex;
@@ -86,6 +87,7 @@
     border: 0;
     border-radius: 0;
     background: none;
+    box-shadow: none;
   }
   .home-panel-head,
   .home-panel > p,
@@ -135,6 +137,7 @@
   border-radius: 8px;
   color: var(--fg-muted);
   font-size: 13.5px;
+  white-space: nowrap;
   transition:
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;
@@ -171,11 +174,15 @@
   align-items: center;
   gap: 4px;
   border-radius: 16px;
-  background: var(--rich-fill, color-mix(in srgb, var(--fg) 5%, transparent));
-  transition: background-color var(--motion-fast) ease-out;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    box-shadow var(--motion-fast) ease-out;
 }
 .home-row:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  background: var(--surface-control-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bot, var(--fg)) 26%, var(--hairline));
 }
 .home-row-main {
   display: flex;
@@ -216,18 +223,8 @@
   transform: scale(0.96);
 }
 .home-row-tile {
-  display: grid;
-  width: 36px;
-  height: 36px;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 12px;
-  background: var(--warn-bg);
-  color: var(--warn-text);
-}
-.home-row-tile[data-tone="success"] {
-  background: var(--success-bg);
-  color: var(--success-text);
+  width: 38px;
+  height: 38px;
 }
 .home-more {
   align-self: flex-start;
@@ -270,42 +267,48 @@
   margin-block: 0;
 }
 
-/* A panel with nothing in it: a face and two lines, in the middle. */
-.home-empty {
-  display: flex;
-  flex-direction: column;
-  flex: 1;
-  align-items: center;
-  justify-content: center;
-  gap: 2px;
-  padding: 26px 12px 22px;
-  text-align: center;
-}
-.home-empty-tight {
-  flex: none;
-  padding: 10px 12px 8px;
-}
-.home-resting {
-  margin-bottom: 8px;
-}
-
 /* ---- Working now ---- */
 .home-work {
+  position: relative;
+  isolation: isolate;
   display: flex;
+  overflow: clip;
   width: 100%;
-  min-height: 64px;
+  min-height: 66px;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px 12px;
   padding: 12px 14px;
   border-radius: 16px;
-  background: var(--rich-fill, color-mix(in srgb, var(--fg) 5%, transparent));
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bot) 16%, var(--hairline));
   text-align: left;
   transition:
     background-color var(--motion-fast) ease-out,
+    box-shadow var(--motion-fast) ease-out,
     transform var(--motion-fast) var(--ease-kin);
 }
+.home-work::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    80% 150% at 0% 0%,
+    color-mix(in srgb, var(--bot) var(--glow), transparent),
+    transparent 68%
+  );
+}
+.home-work-progress {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 100%;
+  flex-direction: column;
+  gap: 6px;
+}
 .home-work:hover {
-  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  background: var(--surface-control-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--bot) 40%, var(--hairline));
 }
 .home-work:active {
   transform: scale(0.992);
@@ -344,38 +347,68 @@
 
 /* ---- Your bots: each card glows in its own colour ---- */
 .home-bot {
+  position: relative;
+  isolation: isolate;
   display: flex;
+  overflow: clip;
   width: 100%;
   height: 100%;
-  min-height: 140px;
+  min-height: 148px;
   min-width: 0;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  padding: 18px 12px 16px;
-  border: 1px solid var(--border);
+  gap: 5px;
+  padding: 20px 12px 16px;
+  border: 1px solid color-mix(in srgb, var(--bot, var(--fg)) 16%, var(--edge));
   border-radius: 22px;
-  background:
-    radial-gradient(110% 80% at 50% 0%, color-mix(in srgb, var(--bot, var(--fg)) 13%, transparent) 0%, transparent 72%),
-    var(--fill-1);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
   text-align: center;
   transition:
     border-color var(--motion-fast) ease-out,
     box-shadow var(--motion-in) ease-out,
-    transform var(--motion-fast) var(--ease-kin);
+    translate var(--motion-fast) var(--ease-kin),
+    transform 180ms var(--ease-kin);
+}
+/* The bot's own light from above, and the ground it stands on. */
+.home-bot::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    96% 84% at 50% 0%,
+    color-mix(in srgb, var(--bot, var(--fg)) calc(var(--glow) + 4%), transparent),
+    transparent 74%
+  );
+  transform-origin: 50% 0;
+  transition: transform 260ms var(--ease-kin);
+}
+.home-bot > .kin-face {
+  transition: transform 260ms var(--ease-spring);
 }
 .home-bot:hover {
-  border-color: color-mix(in srgb, var(--bot, var(--fg)) 32%, var(--border));
-  box-shadow: 0 6px 28px -10px color-mix(in srgb, var(--bot, var(--fg)) 60%, transparent);
+  border-color: color-mix(in srgb, var(--bot, var(--fg)) 48%, var(--edge));
+  box-shadow: var(--shine), var(--lift-hover);
+}
+.home-bot:hover::before {
+  transform: scale(1.2);
+}
+.home-bot:hover > .kin-face {
+  transform: translateY(-4px) scale(1.05);
 }
 .home-bot:active {
   transform: scale(0.985);
 }
 .home-bot-new {
   border-style: dashed;
-  border-color: var(--border-strong);
-  background: var(--fill-1);
+  border-color: var(--edge-hover);
+  background: transparent;
+  box-shadow: none;
+}
+.home-bot-new::before {
+  content: none;
 }
 .home-bot-new:hover {
   border-color: var(--fg-muted);
@@ -415,41 +448,12 @@
   }
 }
 
-/* ---- The first time ---- */
-.home-primary {
-  display: inline-flex;
-  min-height: 44px;
-  align-items: center;
-  gap: 8px;
-  padding: 0 20px;
-  border-radius: 12px;
-  background: var(--success-text);
-  color: var(--on-bot);
-  font-size: 14.5px;
-  font-weight: 600;
-  transition:
-    opacity var(--motion-fast) ease-out,
-    transform var(--motion-fast) var(--ease-kin);
-}
-.home-primary:hover {
-  opacity: 0.9;
-}
-.home-primary:active {
-  transform: scale(0.97);
-}
-.home-primary:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-}
-
 /* ---- Today: the day's routines on a line ---- */
 .home-tl {
   display: flex;
   align-items: flex-start;
   margin: 0;
   padding: 4px 0 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
   list-style: none;
 }
 .home-tl > [data-routine] {
@@ -518,13 +522,25 @@
   transform: scale(1.08);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .home-tl-dot[data-status="running"] svg {
-    animation: home-turn 2.4s linear infinite;
+  .home-tl-dot[data-status="running"] {
+    animation: home-pulse 1.8s ease-in-out infinite;
+  }
+  .home-tl-now-pill {
+    animation: home-now 2.6s ease-out infinite;
   }
 }
-@keyframes home-turn {
+@keyframes home-pulse {
+  50% {
+    transform: scale(1.1);
+  }
+}
+@keyframes home-now {
+  from {
+    box-shadow: 0 0 0 0 color-mix(in srgb, var(--fg) 34%, transparent);
+  }
+  60%,
   to {
-    transform: rotate(360deg);
+    box-shadow: 0 0 0 9px transparent;
   }
 }
 .home-tl-time {
@@ -682,20 +698,20 @@
 }
 .home-bar {
   display: block;
-  height: 8px;
+  height: 6px;
   overflow: hidden;
   border-radius: 999px;
-  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
 }
 .home-bar-fill {
   display: block;
   width: 100%;
   height: 100%;
   border-radius: 999px;
-  background: var(--success-text);
+  background: var(--action);
   transform-origin: left center;
   transition:
-    transform var(--motion-in) var(--ease-kin),
+    transform 620ms var(--ease-kin),
     background-color var(--motion-in) ease-out;
 }
 .home-bar[data-warn] .home-bar-fill {

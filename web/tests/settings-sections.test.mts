@@ -790,6 +790,29 @@ test("Updates: up to date, Check now asks again; an update that was undone says 
   assert.equal(calls.filter((call) => call.url === "/api/system?check=1").length, 1);
 });
 
+test("Updates: the version that is running is in the list once, with the day it was installed", async () => {
+  const release = { version: "0.2.1", url: "https://example.invalid", notes: "- a", publishedAt: null };
+  routes["GET /api/system"] = () =>
+    SYSTEM({
+      version: "0.2.1",
+      updateAvailable: false,
+      latest: release,
+      current: release,
+      lastUpdate: {
+        phase: "done",
+        from: "0.2.0",
+        to: "0.2.1",
+        at: "2026-12-09T12:00:00Z",
+        reason: null,
+        restored: null,
+      },
+    });
+  await section("UpdatesSection");
+  const rows = $$(".kf-row").filter((row) => row.textContent!.startsWith("0.2.1"));
+  assert.equal(rows.length, 1);
+  assert.match(rows[0].textContent!, /Running now · Dec 9, installed/);
+});
+
 test("Updates: while the check runs there's a shimmer card, and a failure can be asked again", async () => {
   globalThis.fetch = (async () => new Promise(() => {})) as typeof fetch;
   await section("UpdatesSection");

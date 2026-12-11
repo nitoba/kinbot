@@ -191,7 +191,9 @@ export function NewBot() {
                 className={primary}
               >
                 {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-                {created ? t("newBotUi.setAccess") : t("words.createNamed", { name })}
+                <span className="block min-w-0 truncate">
+                  {created ? t("newBotUi.setAccess") : t("words.createNamed", { name })}
+                </span>
                 <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-sans text-[10.5px]" aria-hidden="true">
                   ↵
                 </kbd>

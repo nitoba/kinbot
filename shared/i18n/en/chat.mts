@@ -29,7 +29,6 @@ export const EN_CHAT = {
   "chat.hint.loading": "Loading chat…",
   "chat.hint.failed": "Reply when the chat loads",
   "chat.hint.message": "Message {bot}…",
-  "chat.hint.reply": "Reply to {bot}…",
   // An opened step: a command and its output, a change to a file, a tool's arguments and result
   "call.copy": "Copy",
   "call.copied": "Copied",

@@ -320,7 +320,7 @@ test("the desktop rows are the design board's size: 38 px rows, a 24 px icon box
   assert.equal(navButton("Routines").querySelector("svg")!.getAttribute("data-icon"), "calendar-clock");
 });
 
-test("the phone's tall rows and the rail's tiles keep their own sizes", async () => {
+test("the phone's tiles and the rail's keep their own sizes", async () => {
   await env.mount(nav([], { compact: true }));
   const tile = navButton("Home");
   assert.equal(tile.className.split(/\s+/).includes("size-9"), true);
@@ -328,8 +328,8 @@ test("the phone's tall rows and the rail's tiles keep their own sizes", async ()
   await env.unmount();
   await env.mount(h(mod.WorkRows.Provider, { value: [] }, h(mod.HomeRow, { large: true, current: false })));
   const tall = navButton("Home");
-  assert.equal(tall.className.split(/\s+/).includes("py-[9px]"), true);
-  assert.equal(tall.querySelector(".kin-nav-icon")!.className.split(/\s+/).includes("size-11"), true);
+  assert.ok(tall.classList.contains("kin-nav-tile"));
+  assert.ok(tall.querySelector(".kin-nav-icon")!.classList.contains("kf-tile"));
 });
 
 test("the counts are what the pages hold: waiting, open chats, routines, work running", async () => {

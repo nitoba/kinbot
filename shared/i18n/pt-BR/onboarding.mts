@@ -390,6 +390,7 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "provider.flow.cancelled": "O login foi cancelado.",
   "provider.flow.done": "Concluir",
   "provider.flow.signInTo": "Entrar em {name}",
+  "provider.flow.expired": "O login demorou demais e foi interrompido. Tente de novo para receber um link novo.",
   "provider.flow.later": "Depois",
   "provider.flow.installTitle": "Instalar {name}",
   "provider.flow.installLede": "O Kinbot instala {name} para você.",

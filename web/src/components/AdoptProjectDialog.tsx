@@ -224,7 +224,7 @@ function AdoptProjectForm({ project, onBack }: { project: AdoptableProject; onBa
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()}
             placeholder="Name your Bot"
-            className="mt-3 h-10 w-full rounded-xl border border-line bg-transparent text-center text-[14px] outline-none placeholder:text-faint focus:border-line-strong"
+            className="kf-input mt-3 w-full text-center"
           />
           <p className="mt-2 flex max-w-full min-w-0 items-center gap-2">
             <span className="truncate font-mono text-[12px] text-muted" title={project.workspaceRoot}>

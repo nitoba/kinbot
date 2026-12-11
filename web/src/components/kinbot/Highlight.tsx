@@ -4,8 +4,9 @@ import { highlight } from "../../lib/kinbot/chatSearch";
 
 export function Highlight({ text, query }: { text: string; query: string | null }) {
   if (!query) return <>{text}</>;
+  // One element, so a flexible row doesn't set the parts of a word apart.
   return (
-    <>
+    <span>
       {highlight(text, query).map((part, index) =>
         part.match ? (
           <mark key={index} className="kin-mark">
@@ -15,6 +16,6 @@ export function Highlight({ text, query }: { text: string; query: string | null 
           part.text
         ),
       )}
-    </>
+    </span>
   );
 }

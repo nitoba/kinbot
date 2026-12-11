@@ -1,94 +1,124 @@
-// The pieces the designed Settings pages share (issue #92, front 4): a heading with its action, a segmented
-// control, an icon tile, a status pill, a list row, and the skeleton a section shows while it waits for the gateway.
+// The pieces the designed Settings pages share (issue #92, front 4), on top of the finish's (finish/): the card a page opens
+// with, a choice as a card, a group and its card, a segmented control and a menu.
 // `SettingRows.tsx` has the rows that read their words from `lib/kinbot/settingsModel.ts`; these are the layouts around them.
 import { clsx } from "clsx";
 import { EllipsisIcon } from "../../icons";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { Card, Section, Tile, type CardTone } from "./finish";
+import { DrawnCheck } from "./OptionRow";
+import { useThumb } from "./finish/useThumb";
 import { Popup } from "./Popup";
-import { Skeleton } from "./Shimmer";
-import { t } from "../../lib/i18n";
 
 /** A group's heading (and the one line under it) with an optional action on the right, then the group. */
-export function Group({
-  title,
-  hint,
-  action,
-  children,
-  className,
-}: {
-  title?: string;
-  hint?: string;
-  action?: ReactNode;
-  children: ReactNode;
-  className?: string;
-}) {
-  return (
-    <section aria-label={title} className={clsx("mb-7", className)}>
-      {(title || action) && (
-        <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
-          <div className="min-w-0 flex-1">
-            {title && <h3 className="text-[15.5px] leading-6 font-semibold">{title}</h3>}
-            {hint && <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>}
-          </div>
-          {action}
-        </div>
-      )}
-      {children}
-    </section>
-  );
-}
+export const Group = Section;
 
 /** A card: the surface every group of rows sits on. */
-export function Panel({
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={clsx("kin-panel kf-rows settings-card", className)}>{children}</div>;
+}
+
+/** The card a section opens with: a face or a drawing, what is going on in the display face, one line, one action. */
+export function Hero({
+  art,
+  title,
   children,
-  className,
+  action,
+  tint,
   tone,
+  on,
+  below,
+  foot,
+  className,
+  ...rest
 }: {
-  children: ReactNode;
-  className?: string;
-  tone?: "on" | "warn";
-}) {
+  art?: ReactNode;
+  title: ReactNode;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** The corner glows in it. */
+  tint?: string;
+  tone?: CardTone;
+  /** It is on, ready: the whole card wears its colour. */
+  on?: boolean;
+  /** Under the head, in the card. */
+  below?: ReactNode;
+  /** The line at its foot, with its icon first. */
+  foot?: ReactNode;
+} & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
   return (
-    <div data-tone={tone} className={clsx("kin-panel settings-card overflow-hidden rounded-[16px]", className)}>
-      {children}
-    </div>
+    <Card
+      {...rest}
+      tint={tint}
+      tone={tone}
+      selected={on}
+      data-on={on || undefined}
+      className={clsx("kin-hero", className)}
+    >
+      <div className="kin-hero-main">
+        {art && <div className="kin-hero-art">{art}</div>}
+        <div className="kin-hero-copy">
+          <h3 className="kin-hero-title">{title}</h3>
+          {children && <div className="kin-hero-text">{children}</div>}
+        </div>
+        {action}
+      </div>
+      {below}
+      {foot && <div className="kin-hero-foot">{foot}</div>}
+    </Card>
   );
 }
 
-/** A line of the amber note (the blocked banner, the warning under Remote access). */
-export function Notice({
+/** The ring at the end of a choice; chosen, it fills and the check draws itself. */
+export function RadioMark({ on }: { on: boolean }) {
+  return (
+    <span className="kin-radio" data-on={on ? "" : undefined} aria-hidden="true">
+      {on && <DrawnCheck size={13} />}
+    </span>
+  );
+}
+
+/** One of a few ways to do something: a card that is a radio. It goes inside an element with `role="radiogroup"`. */
+export function Choice({
   icon,
   title,
   children,
-  tone = "warn",
+  checked,
+  onSelect,
+  badge,
+  className,
+  ...rest
 }: {
-  icon?: ReactNode;
-  title?: string;
+  icon: ReactNode;
+  title: ReactNode;
   children?: ReactNode;
-  tone?: "warn" | "danger";
-}) {
+  checked: boolean;
+  onSelect: () => void;
+  badge?: ReactNode;
+  className?: string;
+} & Omit<React.HTMLAttributes<HTMLElement>, "title" | "onSelect">) {
   return (
-    <div
-      role="status"
-      className={clsx(
-        "mb-6 flex items-start gap-3 rounded-[14px] px-4 py-3.5 text-[13px] leading-[18px]",
-        tone === "warn" ? "bg-warn-bg text-warn-text" : "bg-danger-bg text-danger-text",
-      )}
+    <Card
+      {...rest}
+      role="radio"
+      aria-checked={checked}
+      selected={checked}
+      onClick={onSelect}
+      className={clsx("kin-choice", className)}
     >
-      {icon && (
-        <span aria-hidden="true" className="mt-px shrink-0">
-          {icon}
+      <Tile tint={checked ? "bot" : undefined}>{icon}</Tile>
+      <span className="kin-choice-copy">
+        <span className="kin-choice-title">
+          {title}
+          {badge}
         </span>
-      )}
-      <div className="min-w-0 flex-1">
-        {title && <div className="font-semibold">{title}</div>}
-        {children && <div className={clsx(title && "opacity-90")}>{children}</div>}
-      </div>
-    </div>
+        {children && <span className="kin-choice-text block">{children}</span>}
+      </span>
+      <RadioMark on={checked} />
+    </Card>
   );
 }
 
-/** A small set of text choices that is one answer (Bot colour / Neutral, Stable / Beta). */
+/** A small set of text choices that is one answer (Bot colour / Neutral, Stable / Beta). Its thumb slides to the chosen one. */
 export function Segmented<T extends string>({
   label,
   value,
@@ -102,157 +132,42 @@ export function Segmented<T extends string>({
   onChange: (value: T) => void;
   disabled?: boolean;
 }) {
+  const row = useRef<HTMLDivElement>(null);
+  const thumb = useThumb(row, value, options.length);
   return (
     <div
+      ref={row}
       role="radiogroup"
       aria-label={label}
-      className="kin-segmented inline-flex gap-0.5 rounded-lg bg-fill-1 p-[3px]"
+      className="kin-segmented kf-seg flex-wrap"
+      onKeyDown={(event) => {
+        const step = event.key === "ArrowRight" ? 1 : event.key === "ArrowLeft" ? -1 : 0;
+        if (!step || disabled) return;
+        event.preventDefault();
+        const at = options.findIndex(([id]) => id === value);
+        const next = options[(at + step + options.length) % options.length][0];
+        onChange(next);
+        for (const option of row.current?.querySelectorAll<HTMLElement>("[data-id]") ?? [])
+          if (option.dataset.id === next) option.focus();
+      }}
     >
+      {thumb && <span aria-hidden="true" className="kf-seg-thumb" style={thumb} />}
       {options.map(([id, text]) => (
         <button
           key={id}
           type="button"
           role="radio"
+          data-id={id}
           aria-checked={value === id}
           disabled={disabled}
           onClick={() => onChange(id)}
-          className={clsx(
-            "h-8 rounded-md px-3 text-[13px] font-medium transition-colors disabled:opacity-50",
-            value === id ? "bg-fill-2 text-fg" : "text-text-subtle hover:text-fg",
-          )}
+          className="kf-seg-item"
         >
           {text}
         </button>
       ))}
     </div>
   );
-}
-
-/** The rounded square behind an icon at the start of a row. */
-export function IconTile({
-  children,
-  size = 36,
-  tone,
-  className,
-}: {
-  children: ReactNode;
-  size?: number;
-  tone?: "on" | "off";
-  className?: string;
-}) {
-  return (
-    <span
-      aria-hidden="true"
-      data-tone={tone}
-      style={{ width: size, height: size }}
-      className={clsx(
-        "kin-icon-tile grid shrink-0 place-items-center rounded-[10px]",
-        tone === "on" ? "bg-bot-bg text-bot-text" : "bg-fill-2 text-text-subtle",
-        className,
-      )}
-    >
-      {children}
-    </span>
-  );
-}
-
-export type PillTone = "ok" | "warn" | "off" | "wait" | "bad";
-
-const PILL_TONE: Record<PillTone, string> = {
-  ok: "bg-success-bg text-success-text",
-  warn: "bg-warn-bg text-warn-text",
-  off: "bg-fill-2 text-text-subtle",
-  wait: "bg-fill-2 text-text-subtle",
-  bad: "bg-danger-bg text-danger-text",
-};
-
-/** "● Online", "Waiting…": the state of a thing, in a pill. `dot` draws the leading dot. */
-export function StatusPill({ tone, dot, children }: { tone: PillTone; dot?: boolean; children: ReactNode }) {
-  return (
-    <span
-      data-tone={tone}
-      className={clsx(
-        "inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md px-2 text-[12px] font-medium whitespace-nowrap",
-        PILL_TONE[tone],
-      )}
-    >
-      {dot && <span aria-hidden="true" className="size-1.5 rounded-full bg-current" />}
-      {children}
-    </span>
-  );
-}
-
-/** A row of a list card: an icon or avatar, two lines, and whatever goes on the right. */
-export function ListRow({
-  lead,
-  title,
-  sub,
-  end,
-  className,
-  ...rest
-}: {
-  lead?: ReactNode;
-  title: ReactNode;
-  sub?: ReactNode;
-  end?: ReactNode;
-  className?: string;
-} & Omit<React.HTMLAttributes<HTMLDivElement>, "title">) {
-  return (
-    <div
-      {...rest}
-      className={clsx(
-        "flex min-h-[66px] items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0",
-        className,
-      )}
-    >
-      {lead}
-      <div className="min-w-0 flex-1">
-        <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-[13.5px] leading-5 font-medium">
-          {title}
-        </div>
-        {sub && (
-          <div className="mt-px text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">{sub}</div>
-        )}
-      </div>
-      {end && <div className="flex shrink-0 items-center gap-2">{end}</div>}
-    </div>
-  );
-}
-
-/** What a card shows while its data is on the way: rows in the final layout, sweeping together. */
-export function RowsSkeleton({
-  rows = 3,
-  tile = true,
-  label = t("words.loadingLabel"),
-}: {
-  rows?: number;
-  tile?: boolean;
-  label?: string;
-}) {
-  return (
-    <div role="status" aria-label={label} className="shimmer-container">
-      <Panel>
-        {Array.from({ length: rows }, (_, index) => (
-          <div
-            key={index}
-            className="flex min-h-[66px] items-center gap-3.5 border-b border-line px-4 py-3 last:border-b-0"
-          >
-            {tile && <Skeleton width={36} height={36} radius={10} />}
-            <div className="flex flex-1 flex-col gap-2">
-              <Skeleton width={index % 2 ? 140 : 180} height={11} radius={5} />
-              <Skeleton width={index % 2 ? 230 : 280} height={9} radius={4} />
-            </div>
-            <Skeleton width={56} height={22} radius={7} />
-          </div>
-        ))}
-      </Panel>
-    </div>
-  );
-}
-
-/** The same, for a section that is one card of rows with no leading tile (Usage stats, Updates). */
-export function CardSkeleton({ label = t("words.loadingLabel") }: { label?: string }) {
-  return <RowsSkeleton rows={2} tile={false} label={label} />;
 }
 
 export type MenuItem = {
@@ -290,7 +205,7 @@ export function MenuPopup({
       role="menu"
       label={label}
       autoFocus
-      className="min-w-[190px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+      className="min-w-[190px] p-[5px]"
       onKeyDown={(event) => {
         // i18n-ok: key names
         const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
@@ -320,7 +235,7 @@ export function MenuPopup({
               item.onSelect();
             }}
             className={clsx(
-              "flex h-9 w-full items-center gap-2.5 rounded-lg px-2.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover",
+              "flex h-9 w-full items-center gap-2.5 rounded-[9px] px-2.5 text-left text-[13px] hover:bg-hover focus-visible:bg-hover",
               item.danger && "text-danger-text",
             )}
           >
@@ -356,7 +271,7 @@ export function MoreMenu({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-50"
+        className="kf-icon-btn"
       >
         <EllipsisIcon size={16} aria-hidden="true" />
       </button>

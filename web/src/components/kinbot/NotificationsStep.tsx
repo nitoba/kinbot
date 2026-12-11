@@ -139,9 +139,7 @@ export function NotificationsStep({
       data-notify-stage={stage}
       className={clsx(
         "flex items-start gap-3.5",
-        flat
-          ? "kin-swap w-full max-w-[440px]"
-          : clsx("rounded-[16px] border border-line bg-surface-raised", compact ? "p-3.5" : "p-4"),
+        flat ? "kin-swap w-full max-w-[440px]" : clsx("kf-card", compact ? "p-4" : "p-[18px]"),
       )}
     >
       <span
@@ -150,7 +148,7 @@ export function NotificationsStep({
         data-ring={stage === "on" ? (test?.ok ? "test" : "on") : undefined}
         key={`${stage}-${test?.ok ? "test" : ""}`}
         className={clsx(
-          "kin-bell grid size-10 shrink-0 place-items-center rounded-full",
+          "kin-bell grid size-11 shrink-0 place-items-center rounded-[13px]",
           stage === "on"
             ? "bg-success-bg text-success-text"
             : stage === "off"
@@ -163,11 +161,17 @@ export function NotificationsStep({
       <div className="flex min-w-0 flex-1 flex-col gap-2.5">
         <div key={stage} className="kin-swap flex flex-col gap-1">
           <h3 className="text-[14.5px] font-semibold">{copy.title}</h3>
-          <p className="text-[13px] leading-5 text-text-subtle">{copy.text}</p>
+          <p className="text-[13px] leading-5 text-muted">{copy.text}</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {stage === "off" && (
-            <Pill loading={busy === "on"} disabled={busy !== null} onClick={() => void setup.turnOn()}>
+            // On Home the main button is another: this is an offer.
+            <Pill
+              variant={compact ? "soft" : "primary"}
+              loading={busy === "on"}
+              disabled={busy !== null}
+              onClick={() => void setup.turnOn()}
+            >
               {t("notify.turnOn")}
             </Pill>
           )}
@@ -193,7 +197,7 @@ export function NotificationsStep({
               {t("notify.checkAgain")}
             </Pill>
           )}
-          {stage === "off" && <span className="text-[12px] text-text-subtle">{t("notify.askOnce")}</span>}
+          {stage === "off" && <span className="text-[12px] text-muted">{t("notify.askOnce")}</span>}
         </div>
         {test && (
           <p

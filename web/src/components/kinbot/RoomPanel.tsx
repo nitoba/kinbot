@@ -1,6 +1,6 @@
 // The room's left panel: its name and topic, who is in it and what each is doing, "+ Add bot", the discussions
 // grouped Needs you / Active / Resolved, and "New discussion". The channel's own list is the sidebar; this is the room.
-import { useMemo, useState } from "react";
+import { useMemo, useState, type CSSProperties } from "react";
 import { clsx } from "clsx";
 import { BellOffIcon, EllipsisIcon, HashIcon, MessageSquareIcon, PlusIcon } from "../../icons";
 import { StatusFace } from "./StatusFace";
@@ -22,9 +22,20 @@ import {
 import type { RoomView } from "../../lib/rooms";
 import { Faces, YouMark } from "./DiscussionParts";
 import { useRoomMenu } from "../Rooms";
+import { botColor } from "../../lib/character";
+import { chatIconKey } from "../../lib/kinbot/chatSheet";
+import { Pill } from "../ui";
+import { CHAT_ICONS } from "./chatIcons";
+import { Tile } from "./finish";
 import { NewDiscussion } from "./NewDiscussion";
 import { useNow } from "./useNeedsYou";
 import { t } from "../../lib/i18n";
+
+/** The light over a room's column is its bots' colours, side by side. */
+function roomLight(members: readonly { color: string }[]) {
+  const [a, b = a, c = b] = members.map((member) => botColor(member.color));
+  return { "--room-a": a, "--room-b": b, "--room-c": c } as CSSProperties;
+}
 
 export function RoomPanel({ room }: { room: RoomView }) {
   const summary = useApp((s) => s.rooms[room.id]);
@@ -42,13 +53,10 @@ export function RoomPanel({ room }: { room: RoomView }) {
   );
   return (
     <aside data-room-panel="" aria-label={t("roomPanel.label", { name: room.name })} className="kin-room-panel">
-      <div className="flex flex-col gap-3 px-4 pt-[18px] pb-3.5">
-        <div className="flex items-center gap-2.5">
-          <span
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
-            aria-hidden="true"
-          >
-            <HashIcon size={20} />
+      <div className="kin-room-top" style={roomLight(room.members)}>
+        <div className="flex items-center gap-3">
+          <span className="kin-room-tile" aria-hidden="true">
+            <HashIcon size={22} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
             <h2 className="truncate font-display text-[20px] leading-6 font-semibold">{room.name}</h2>
@@ -125,12 +133,9 @@ export function RoomPanel({ room }: { room: RoomView }) {
             className="m-auto flex max-w-[232px] flex-col items-center gap-2 px-3.5 text-center"
             data-discussions-empty=""
           >
-            <span
-              className="grid size-10 place-items-center rounded-xl bg-[var(--fill-2)] text-muted"
-              aria-hidden="true"
-            >
-              <MessageSquareIcon size={18} />
-            </span>
+            <Tile size={44}>
+              <MessageSquareIcon size={21} />
+            </Tile>
             <p className="text-[13.5px] font-semibold">{t("roomPanel.noDiscussions")}</p>
             <p className="text-[12.5px] leading-[18px] text-muted">{t("roomPanel.noDiscussionsHint")}</p>
           </div>
@@ -141,7 +146,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
                 <h3
                   className={clsx(
                     "text-[11.5px] font-semibold",
-                    group === "needs-you" ? "text-[var(--warn-text)]" : "text-muted",
+                    group === "needs-you" ? "text-warn-text" : "text-muted",
                   )}
                 >
                   {GROUP_LABEL[group]}
@@ -163,13 +168,9 @@ export function RoomPanel({ room }: { room: RoomView }) {
       </div>
 
       <div className="shrink-0 px-3 py-2.5">
-        <button
-          type="button"
-          onClick={() => setCreating(true)}
-          className="flex h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--fill-2)] text-[13px] font-medium hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
-        >
+        <Pill variant="tonal" onClick={() => setCreating(true)} className="w-full">
           <PlusIcon size={14} aria-hidden="true" /> {t("words.newDiscussion")}
-        </button>
+        </Pill>
       </div>
       {creating && <NewDiscussion room={room} onClose={() => setCreating(false)} />}
       {roomMenu}
@@ -189,6 +190,7 @@ function DiscussionRowItem({
   now: number;
 }) {
   const { discussion, group, waiting } = row;
+  const Icon = CHAT_ICONS[chatIconKey({ title: discussion.title, main: false, archived: false })];
   const meta = waiting
     ? t("words.waitingForYou")
     : discussion.state.state === "resolved"
@@ -204,16 +206,17 @@ function DiscussionRowItem({
       aria-current={selected ? "true" : undefined}
       onClick={() => openDiscussionPanel(roomId, discussion.id)}
       className={clsx(
-        "flex w-full items-start gap-2.5 rounded-xl px-2.5 py-[9px] text-left transition-colors hover:bg-hover focus-visible:outline-2 focus-visible:outline-[var(--focus)]",
-        selected && "bg-active",
+        "kin-chat-item flex w-full items-start gap-2.5 rounded-xl px-2 py-2 text-left",
+        selected && "is-selected",
         group === "resolved" && "opacity-60",
       )}
     >
       <span
-        className="mt-px grid size-6 shrink-0 place-items-center rounded-[7px] bg-[var(--fill-2)] text-muted"
+        className="kin-chat-icon mt-0.5 grid size-7 shrink-0 place-items-center"
+        data-tone={waiting ? "approval" : discussion.running ? "working" : undefined}
         aria-hidden="true"
       >
-        <MessageSquareIcon size={13} />
+        <Icon size={15} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span className="flex items-center gap-1.5">

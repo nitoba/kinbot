@@ -5,6 +5,7 @@
 // {"type":"error", message}, then closes once the last phrase is written.
 import { socketProtocols } from "./pageKey.ts";
 import { t } from "./i18n.ts";
+import { hearStream } from "./kinbot/micLevel.ts";
 
 export const LIVE_RATE = 24_000;
 /** A recording left on stops itself; the gateway enforces the same cap. */
@@ -92,6 +93,7 @@ export async function startLiveDictation({
   const source = context.createMediaStreamSource(stream);
   // ScriptProcessor is deprecated but runs everywhere without a separate worklet file; 4096 frames is ~85 ms.
   const processor = context.createScriptProcessor(4096, 1, 1);
+  const deaf = hearStream(stream); // the composer's wave
   const socket = new WebSocket(
     `${location.protocol === "https:" ? "wss" : "ws"}://${location.host}/api/voice/cloud/live?lang=${encodeURIComponent(lang)}`,
     socketProtocols(),
@@ -104,6 +106,7 @@ export async function startLiveDictation({
   let failed = false;
 
   const releaseAudio = () => {
+    deaf();
     processor.onaudioprocess = null;
     try {
       source.disconnect();

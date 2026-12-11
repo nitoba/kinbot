@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import clsx from "clsx";
 import { CloudDownloadIcon, DownloadIcon, FileTextIcon, XIcon } from "../icons";
 import { assetUrl, type Attachment } from "../store";
@@ -9,6 +9,7 @@ import { workspaceFileKind } from "../lib/workspaceLinks";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import { useOpenImage } from "./ImageViewer";
 import { Spinner } from "./ui";
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import "./composer-photos.css";
 import { t } from "../lib/i18n"; // #73
 
@@ -337,10 +338,11 @@ export function PendingAttachments({
   // still carried its top padding and left a blank band over the text field.
   if (items.length === 0) return null;
   return (
-    <div className="composer-pending flex flex-wrap gap-2 px-3 pt-3">
-      {items.map(({ attachment: a, state, progress }) => (
+    <ScrollStrip outer="composer-pending-strip" className="composer-pending">
+      {items.map(({ attachment: a, state, progress }, index) => (
         <PendingAttachment
           key={a.id}
+          index={index}
           attachment={a}
           state={state}
           progress={progress}
@@ -348,17 +350,19 @@ export function PendingAttachments({
           vision={vision}
         />
       ))}
-    </div>
+    </ScrollStrip>
   );
 }
 
 function PendingAttachment({
+  index,
   attachment: a,
   state,
   progress,
   onRemove,
   vision,
 }: {
+  index: number;
   attachment: Attachment;
   state: "uploading" | "ready";
   progress?: number;
@@ -384,36 +388,21 @@ function PendingAttachment({
   const percent = state === "uploading" && progress !== undefined ? Math.round(progress * 100) : null;
   // The card with words beside the picture is the phone's (and any Bot composer's) photo: it says how the upload is going and what the model will do with it.
   const card = !!vision && a.type === "image";
-  const remove = (
-    <button
-      onClick={() => onRemove(a.id)}
-      className="composer-remove-attachment absolute -top-1.5 -right-1.5 grid size-5 place-items-center rounded-full bg-pill text-pill-fg"
-      aria-label={t("words.removeNamed", { name: a.name })}
-      title={t("words.removeNamed", { name: a.name })}
-    >
-      <XIcon size={11} />
-    </button>
-  );
+  const size = formatSize(a.sizeBytes) ?? "";
+  const kind = fileGlyphKind(a.name);
   return (
     <div
-      className={clsx("chat-pending-attachment group relative", card && "chat-pending-card")}
+      className={clsx("chat-pending-attachment", card && "chat-pending-card")}
       data-uploading={state === "uploading" || undefined}
+      style={{ "--i": Math.min(index, 6) } as CSSProperties}
     >
-      <div className="chat-pending-thumb relative">
+      <div className="chat-pending-thumb">
         {preview ? (
-          <img
-            src={preview}
-            alt={a.name}
-            onError={() => setSigned(null)}
-            className={clsx(
-              "size-14 rounded-xl object-cover",
-              state === "uploading" && percent === null && "opacity-50",
-            )}
-          />
+          <img src={preview} alt={a.name} onError={() => setSigned(null)} />
         ) : (
-          <div className="flex h-14 items-center gap-2 rounded-xl bg-card px-3 text-[12.5px]">
-            <FileTextIcon size={14} /> <span className="max-w-[140px] truncate">{a.name}</span>
-          </div>
+          <span className="chat-pending-type" data-kind={kind}>
+            {typeMark(a.name)}
+          </span>
         )}
         {state === "uploading" && percent === null && (
           <span className="absolute inset-0 grid place-items-center">
@@ -432,23 +421,35 @@ function PendingAttachment({
             <span style={{ transform: `scaleX(${percent / 100})` }} />
           </span>
         )}
-        {remove}
       </div>
-      {card && (
-        <div className="chat-pending-words min-w-0">
-          <p className="truncate text-[13px] text-fg">{t("attach.photo", { size: formatSize(a.sizeBytes) ?? "" })}</p>
-          {percent !== null && (
-            <p role="status" className="text-[12px] text-muted">
-              {t("attach.uploadingPercent", { percent })}
-            </p>
-          )}
-          <p className={clsx("chat-pending-vision text-[12px]", vision.sees ? "is-sees" : "is-blind")}>
+      <div className="chat-pending-words">
+        <p className="chat-pending-name">{card ? t("attach.photo", { size }) : a.name}</p>
+        {percent !== null ? (
+          <p role="status" className="chat-pending-detail">
+            {t("attach.uploadingPercent", { percent })}
+          </p>
+        ) : (
+          !card && size && <p className="chat-pending-detail">{size}</p>
+        )}
+        {card && (
+          <p className={clsx("chat-pending-vision", vision.sees ? "is-sees" : "is-blind")}>
             {vision.sees
               ? t("attach.canSee", { name: vision.botName })
               : t("attach.cantSee", { model: vision.modelName ? ` · ${vision.modelName}` : "" })}
           </p>
-        </div>
-      )}
+        )}
+      </div>
+      <button
+        onClick={() => onRemove(a.id)}
+        className="composer-remove-attachment"
+        aria-label={t("words.removeNamed", { name: a.name })}
+        title={t("words.removeNamed", { name: a.name })}
+      >
+        <XIcon size={11} />
+      </button>
     </div>
   );
 }
+
+/** The letters on a file's tile: its own ending, "PDF", "XLSX". */
+const typeMark = (name: string) => /\.([a-z\d]{1,4})$/i.exec(name)?.[1]?.toUpperCase() ?? <FileTextIcon size={17} />;

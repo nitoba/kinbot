@@ -1,6 +1,9 @@
 // "New discussion": the user opens one themselves, with a title, who takes part, and optionally the first message.
 import { useId, useState } from "react";
-import { Modal, Pill, Spinner } from "../ui";
+import { Modal, Pill } from "../ui";
+import { Avatar } from "../Avatar";
+import { ModalFooter } from "./ModalFooter";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import { loadRooms } from "../../store";
 import { openDiscussionPanel } from "../../lib/kinbot/discussionPanel";
 import { openDiscussion } from "../../lib/kinbot/roomDiscussionsApi";
@@ -43,66 +46,86 @@ export function NewDiscussion({
     }
   };
   return (
-    <Modal onClose={onClose} title={t("newDiscussion.title", { room: room.name })} className="w-[440px] max-w-full">
+    <Modal onClose={onClose} title={t("newDiscussion.title", { room: room.name })} className="w-[480px] max-w-full">
       <form
-        className="flex flex-col gap-3 p-4"
+        className="flex min-h-0 flex-col"
         onSubmit={(event) => {
           event.preventDefault();
           void submit();
         }}
       >
-        <label className="flex flex-col gap-1 text-[12.5px] text-muted" htmlFor={`${ids}-title`}>
-          {t("words.title")}
-          <input
-            id={`${ids}-title`}
-            autoFocus
-            value={title}
-            maxLength={MAX_TITLE}
-            onChange={(event) => setTitle(event.target.value)}
-            placeholder={t("newDiscussion.about")}
-            className="h-9 rounded-lg border border-line bg-card px-3 text-[14px] text-fg outline-none focus:border-line-strong"
-          />
-        </label>
-        <fieldset className="flex flex-col gap-1.5 text-[12.5px] text-muted">
-          <legend className="mb-1">{t("newDiscussion.who")}</legend>
-          {room.members.map((member) => (
-            <label key={member.slug} className="flex items-center gap-2 text-[13px] text-fg">
-              <Checkbox
-                checked={chosen.includes(member.slug)}
-                onChange={(event) =>
-                  setChosen((current) =>
-                    event.target.checked ? [...current, member.slug] : current.filter((slug) => slug !== member.slug),
-                  )
-                }
-              />
-              {member.name}
-            </label>
-          ))}
-        </fieldset>
-        <label className="flex flex-col gap-1 text-[12.5px] text-muted" htmlFor={`${ids}-text`}>
-          {t("newDiscussion.first")}
-          <textarea
-            id={`${ids}-text`}
-            value={text}
-            rows={3}
-            onChange={(event) => setText(event.target.value)}
-            placeholder={t("newDiscussion.firstHint")}
-            className="scroll-thin resize-none rounded-lg border border-line bg-card px-3 py-2 text-[14px] leading-[20px] text-fg outline-none focus:border-line-strong"
-          />
-        </label>
-        {error && (
-          <p role="alert" className="text-[12.5px] text-danger">
-            {error}
-          </p>
-        )}
-        <div className="flex justify-end gap-2">
-          <Pill variant="ghost" onClick={onClose}>
+        <div className="dlg-fields scroll-thin min-h-0 overflow-y-auto">
+          <label className="dlg-field" htmlFor={`${ids}-title`}>
+            <span className="dlg-label mb-1.5">{t("words.title")}</span>
+            <input
+              id={`${ids}-title`}
+              autoFocus
+              value={title}
+              maxLength={MAX_TITLE}
+              onChange={(event) => setTitle(event.target.value)}
+              placeholder={t("newDiscussion.about")}
+              className="kf-input"
+            />
+          </label>
+          <fieldset>
+            <legend className="dlg-label mb-2">{t("newDiscussion.who")}</legend>
+            <div className="dlg-bots">
+              {room.members.map((member) => (
+                <label
+                  key={member.slug}
+                  className="dlg-bot"
+                  data-picked={chosen.includes(member.slug) ? "" : undefined}
+                  style={botTokens(member.color)}
+                >
+                  <Avatar
+                    shape={member.shape}
+                    color={member.color}
+                    picture={member.avatarImage}
+                    size={44}
+                    state={chosen.includes(member.slug) ? "happy" : "idle"}
+                  />
+                  <span className="dlg-bot-name">{member.name}</span>
+                  <span className="dlg-bot-mark">
+                    <Checkbox
+                      checked={chosen.includes(member.slug)}
+                      onChange={(event) =>
+                        setChosen((current) =>
+                          event.target.checked
+                            ? [...current, member.slug]
+                            : current.filter((slug) => slug !== member.slug),
+                        )
+                      }
+                    />
+                  </span>
+                </label>
+              ))}
+            </div>
+          </fieldset>
+          <label className="dlg-field" htmlFor={`${ids}-text`}>
+            <span className="dlg-label mb-1.5">{t("newDiscussion.first")}</span>
+            <textarea
+              id={`${ids}-text`}
+              value={text}
+              rows={3}
+              onChange={(event) => setText(event.target.value)}
+              placeholder={t("newDiscussion.firstHint")}
+              className="kf-input !h-auto px-3 scroll-thin resize-none py-2"
+            />
+          </label>
+          {error && (
+            <p role="alert" className="text-[12.5px] text-danger">
+              {error}
+            </p>
+          )}
+        </div>
+        <ModalFooter>
+          <Pill variant="soft" onClick={onClose}>
             {t("words.cancel")}
           </Pill>
-          <Pill type="submit" disabled={!ready}>
-            {busy && <Spinner />} {t("newDiscussion.open")}
+          <Pill type="submit" loading={busy} disabled={!ready && !busy}>
+            {t("newDiscussion.open")}
           </Pill>
-        </div>
+        </ModalFooter>
       </form>
     </Modal>
   );

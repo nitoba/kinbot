@@ -4,7 +4,7 @@
 // show it, and what it says it can do is only what Kinbot found by reading that copy: it never says a skill is safe. The author's text
 // is untrusted: it is drawn as plain text, in the author's language. The card's mark flies to this header when a card opens (skills.css).
 import {
-  ArrowLeftIcon,
+  ChevronLeftIcon,
   BadgeCheckIcon,
   GlobeIcon,
   HandIcon,
@@ -119,7 +119,7 @@ export function SkillDetail({
   return (
     <div className="kin-skill-detail" style={botTokens(botColor)}>
       <button type="button" className="kin-skill-back" onClick={onBack}>
-        <ArrowLeftIcon size={14} aria-hidden="true" />
+        <ChevronLeftIcon size={15} aria-hidden="true" />
         {t("skills.shell.store")}
       </button>
       <header className="kin-skill-detail-head" data-subject={iconKey(hit.skill)}>
@@ -142,7 +142,7 @@ export function SkillDetail({
           onClick={() => detail && onAdd(detail)}
         >
           <PlusIcon size={14} aria-hidden="true" />
-          {t("skills.detail.addTo", { name: botName })}
+          <span className="block min-w-0 truncate">{t("skills.detail.addTo", { name: botName })}</span>
         </Pill>
       </header>
 

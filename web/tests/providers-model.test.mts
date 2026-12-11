@@ -266,7 +266,7 @@ test("the dialog's ends: connected, failed, cancelled, and waiting for the task 
     ),
     {
       step: "failed",
-      message: "The sign-in took too long and was stopped.",
+      message: "The sign-in took too long and was stopped. Try again to get a new link.",
     },
   );
   assert.equal(viewOf({ ...signedOut, task: task({ phase: "cancelled" }) }, "sign-in", true).step, "cancelled");

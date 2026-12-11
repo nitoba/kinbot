@@ -1,9 +1,10 @@
 // The rows of a bot's chat list (grouped chats, the empty hint, the archived part), drawn once for the desktop
 // column and the phone's bottom sheet. The column adds the long-press menu and renaming; the sheet only opens a chat.
 import { clsx } from "clsx";
-import { ArchiveIcon, ChevronDownIcon, ChevronRightIcon, MessageSquareIcon, PinIcon } from "../../icons";
+import { ArchiveIcon, ChevronRightIcon } from "../../icons";
 import { useMemo, type ReactNode } from "react";
 import type { BotChats } from "../../lib/kinbot/useBotChats";
+import { chatIconKey } from "../../lib/kinbot/chatSheet";
 import type { ChatRow } from "../../lib/kinbot/chats";
 import { timeAgo } from "../../lib/projects";
 import { useApp } from "../../store";
@@ -13,6 +14,8 @@ import { ShimmerText } from "./Shimmer";
 import type { Bot, Run } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
 import { enterOnce } from "../../lib/kinbot/enter";
+import { CHAT_ICONS } from "./chatIcons";
+import { useListMotion } from "./finish";
 import { t } from "../../lib/i18n";
 
 export type ChatItemsProps = {
@@ -30,7 +33,7 @@ export type ChatItemsProps = {
 export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRename, empty }: ChatItemsProps) {
   const { groups, open, archived, selected, lives, showArchived, toggleArchived } = chats;
   const item = (chat: ChatRow, isRenaming: boolean) => (
-    <li key={chat.threadId}>
+    <li key={chat.threadId} data-key={chat.threadId}>
       <ChatItem
         chat={chat}
         live={lives[chat.threadId]}
@@ -46,8 +49,8 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
     <>
       {groups.map((group) => (
         <section key={group.id} aria-label={group.label}>
-          <h3 className="px-2 pt-3 pb-1 text-[11.5px] font-semibold text-text-subtle">{group.label}</h3>
-          <ul className="flex flex-col gap-0.5">{group.chats.map((chat) => item(chat, renaming === chat.threadId))}</ul>
+          <h3 className="kin-chat-group">{group.label}</h3>
+          <ChatRows>{group.chats.map((chat) => item(chat, renaming === chat.threadId))}</ChatRows>
         </section>
       ))}
       {open.length === 0 &&
@@ -65,22 +68,26 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
             aria-expanded={showArchived}
             ref={enterOnce}
             onClick={toggleArchived}
-            className="kin-chat-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-muted hover:bg-hover"
+            className="kin-chat-item kin-chat-archived"
           >
             <ArchiveIcon size={13} aria-hidden="true" /> <span className="flex-1 text-left">{t("words.archived")}</span>{" "}
             <span className="tabular text-text-subtle">{archived.length}</span>
-            {showArchived ? (
-              <ChevronDownIcon size={13} aria-hidden="true" />
-            ) : (
-              <ChevronRightIcon size={13} aria-hidden="true" />
-            )}
+            <ChevronRightIcon size={13} aria-hidden="true" className="kin-chat-archived-caret" />
           </button>
-          {showArchived && (
-            <ul className="mt-0.5 flex flex-col gap-0.5">{archived.map((chat) => item(chat, false))}</ul>
-          )}
+          {showArchived && <ChatRows>{archived.map((chat) => item(chat, false))}</ChatRows>}
         </section>
       )}
     </>
+  );
+}
+
+/** A group's rows: one that comes, goes or changes place moves there. */
+function ChatRows({ children }: { children: ReactNode }) {
+  const list = useListMotion<HTMLUListElement>();
+  return (
+    <ul ref={list} className="relative flex flex-col gap-0.5">
+      {children}
+    </ul>
   );
 }
 
@@ -167,7 +174,8 @@ function ChatItem({
   onMenu?: (point: MenuPoint) => void;
   onRename: (title: string) => void;
 }) {
-  const Icon = chat.main ? PinIcon : chat.archived ? ArchiveIcon : MessageSquareIcon;
+  const Icon = CHAT_ICONS[chatIconKey(chat)];
+  const tone = chat.archived ? undefined : live?.kind;
   if (renaming)
     return (
       <form
@@ -193,17 +201,15 @@ function ChatItem({
     );
   const className = clsx(
     "kin-chat-item flex w-full items-start gap-2.5 rounded-xl px-2 py-2 text-left",
-    selected ? "bg-active" : "hover:bg-hover",
+    selected && "is-selected",
   );
   const body: ReactNode = (
     <>
       <span
-        className={clsx(
-          "kin-chat-icon mt-0.5 grid size-6 shrink-0 place-items-center rounded-md",
-          selected ? "bg-bot-bg text-bot-text" : "bg-fill-1 text-text-subtle",
-        )}
+        className={clsx("kin-chat-icon mt-0.5 grid size-7 shrink-0 place-items-center", selected && "bg-bot-bg")}
+        data-tone={tone}
       >
-        <Icon size={13} aria-hidden="true" />
+        <Icon size={15} aria-hidden="true" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">

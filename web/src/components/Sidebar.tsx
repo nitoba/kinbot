@@ -7,7 +7,6 @@ import {
   ArrowUpIcon,
   BotIcon,
   CircleUserIcon,
-  BriefcaseBusinessIcon,
   CheckIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -29,7 +28,6 @@ import {
   ListChecksIcon,
   LogOutIcon,
   MailOpenIcon,
-  MapIcon,
   PanelLeftCloseIcon,
   PaperclipIcon,
   PencilIcon,
@@ -73,8 +71,6 @@ import {
   useApp,
   useProjectsOn,
   type BotStatus,
-  openBotMap,
-  openWork,
 } from "../store"; // Section saves go through lib/kinbot/botMapActions
 import { followBoard, isOpenTask, useBoard } from "../lib/projects";
 import { copyText } from "../lib/t3";
@@ -96,6 +92,8 @@ import type { Bot, ThreadShell } from "../lib/types";
 import { BotsSection, NewBotRail, RailBots, roleName } from "./kinbot/SidebarBots";
 import { RailBrand } from "./kinbot/SidebarBrand";
 import { RailScroll } from "./kinbot/RailScroll";
+import { BotMapRow } from "./kinbot/BotMapRow";
+import { WorkRow } from "./kinbot/WorkRow";
 import { SidebarNav } from "./kinbot/SidebarNav";
 import { SidebarBrand } from "./kinbot/SidebarBrand";
 import { SidebarFooter } from "./kinbot/SidebarFooter";
@@ -105,7 +103,7 @@ import { useUpdateRun } from "../lib/kinbot/systemInfo";
 import { WhatsNewIconButton } from "./kinbot/WhatsNewBadge"; // What's new's corner (#200)
 import { PRODUCT_NAME } from "../../../shared/brand.mts";
 import { RoomsRail, RoomsSection as RoomsList } from "./kinbot/SidebarRooms";
-import { useHealthMenuItem, useNeedsCount } from "./kinbot/useNeedsYou";
+import { useHealthMenuItem } from "./kinbot/useNeedsYou";
 import { NeedsYouRow } from "./kinbot/NeedsYouRow";
 import { AllChatsRow } from "./kinbot/AllChatsRow";
 import { RoutinesRow } from "./kinbot/RoutinesRow";
@@ -618,15 +616,15 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         className="bot-list scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
         {wide ? (
-          <div className={clsx("mb-1 grid gap-1", projectsOn && "grid-cols-2")}>
+          <nav aria-label={t("sidebar.navigation")} className="kin-nav-tiles">
             <HomeRow large={wide} current={page === "home"} />
             {projectsOn && <ProjectsRow large={wide} current={page === "projects"} short />}
-            <MapRow large={wide} current={page === "map"} />
             <NeedsYouRow large={wide} current={page === "needs"} />
             <AllChatsRow large={wide} current={page === "chats"} />
             <RoutinesRow large={wide} current={page === "routines"} />
             <WorkRow large={wide} current={page === "work"} />
-          </div>
+            <BotMapRow large={wide} current={page === "map"} />
+          </nav>
         ) : (
           <SidebarNav extra={projectsOn && <ProjectsRow large={false} current={page === "projects"} short />} />
         )}
@@ -864,81 +862,6 @@ function ProjectsRow({ large, current, short = false }: { large: boolean; curren
   );
 }
 
-function WorkRow({ large, compact, current }: { large?: boolean; compact?: boolean; current: boolean }) {
-  const count = useNeedsCount(); // The Needs you page's own count, failures and budget pauses included
-  return (
-    <button
-      type="button"
-      onClick={openWork}
-      aria-label={t("sidebar.work")}
-      aria-description={count ? t("sidebar.waitingForYou", { count }) : undefined}
-      title={compact ? t("sidebar.work") : undefined}
-      aria-current={current ? "page" : undefined}
-      className={clsx(
-        "relative flex min-w-0 items-center rounded-[10px] text-left transition-colors",
-        compact ? "mt-2 size-[54px] justify-center" : "col-span-full w-full gap-3 px-2",
-        !compact && (large ? "py-[9px]" : "py-[7px]"),
-        current ? "bg-active" : "hover:bg-hover",
-      )}
-    >
-      <span
-        className={clsx(
-          "grid shrink-0 place-items-center rounded-[12px] text-muted",
-          !compact && "border border-line",
-          large ? "size-11" : "size-9",
-        )}
-      >
-        <BriefcaseBusinessIcon size={large ? 20 : 17} aria-hidden="true" />
-      </span>
-      {!compact && <span className="min-w-0 flex-1 text-[13.5px]">{t("sidebar.work")}</span>}
-      {count > 0 && (
-        <span
-          key={count}
-          className={clsx(
-            "kin-count min-w-5 rounded-full bg-attention px-1 py-0.5 text-center text-[11px] font-semibold leading-4 text-app",
-            compact && "absolute top-0 right-0",
-          )}
-          aria-hidden="true"
-        >
-          {count}
-        </span>
-      )}
-      {/* Key + kin-count pop when the number changes */}
-    </button>
-  );
-}
-
-function MapRow({ large, current }: { large: boolean; current: boolean }) {
-  const count = useApp((s) => Object.values(s.bots).filter((bot) => !bot.hidden).length);
-  return (
-    <button
-      type="button"
-      onClick={openBotMap}
-      aria-current={current ? "page" : undefined}
-      className={clsx(
-        "projects-nav flex w-full min-w-0 items-center gap-3 rounded-[10px] px-2 text-left transition-colors",
-        large ? "py-[9px]" : "py-[7px]",
-        current ? "bg-active" : "hover:bg-hover",
-      )}
-    >
-      <span
-        className={clsx(
-          "grid shrink-0 place-items-center rounded-[12px] border border-line text-muted",
-          large ? "size-11" : "size-9",
-        )}
-      >
-        <MapIcon size={large ? 20 : 17} aria-hidden="true" />
-      </span>
-      <span className="min-w-0 flex-1">
-        <span className="block truncate text-[13.5px] leading-5">{t("sidebar.map")}</span>
-        <span className="block truncate text-[12.5px] leading-[18px] text-muted">
-          {t("sidebar.botCount", { count })}
-        </span>
-      </span>
-    </button>
-  );
-}
-
 function BotRow({
   bot,
   selected,
@@ -1000,7 +923,7 @@ function BotRow({
           <span
             className={clsx(
               "bot-row-preview flex min-w-0 items-center gap-1.5 text-[12.5px] leading-[18px]",
-              p.tone === "attention" ? "text-attention" : "text-muted",
+              p.tone === "attention" ? "text-warn-text" : "text-muted",
             )}
           >
             {p.icon && <PreviewIcon>{p.icon}</PreviewIcon>}

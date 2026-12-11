@@ -125,7 +125,8 @@ export function DevServersRow({ bot }: { bot: Bot }) {
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex min-h-11 w-full items-center justify-between gap-3 rounded-2xl bg-card px-3.5 py-3 text-left text-[13px] hover:bg-hover"
+        className="flex min-h-11 w-full items-center justify-between gap-3 kf-card px-4 py-3 text-left text-[13.5px] font-medium"
+        data-press=""
       >
         <span>{t("dev.title")}</span>
         <span className="flex items-center gap-2 text-muted">

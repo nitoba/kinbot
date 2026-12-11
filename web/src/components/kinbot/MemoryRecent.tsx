@@ -48,7 +48,7 @@ function Disc({ entry }: { entry: MemoryEntry }) {
   const { kind } = entry.source;
   const tone =
     kind === "chat"
-      ? "bg-success-bg text-success-text"
+      ? "bg-bot-bg text-bot-text"
       : kind === "routine"
         ? "bg-[color-mix(in_srgb,var(--merged)_18%,transparent)] text-merged"
         : kind === "outside" || kind === "unknown"
@@ -57,7 +57,7 @@ function Disc({ entry }: { entry: MemoryEntry }) {
   return (
     <span
       key={kind}
-      className={clsx("kin-mr-disc mt-0.5 grid size-8 shrink-0 place-items-center rounded-full", tone)}
+      className={clsx("kin-mr-disc mt-0.5 grid size-9 shrink-0 place-items-center rounded-[11px]", tone)}
       aria-hidden="true"
     >
       {kind === "chat" ? (
@@ -87,7 +87,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
   const showChat =
     !!source.threadId && (source.kind === "chat" || source.kind === "routine" || source.kind === "outside");
   return (
-    <div className="kin-mr-evidence mt-2 rounded-xl border border-line bg-fill-1 px-3 py-2.5 text-[13px]">
+    <div className="kin-mr-evidence kf-inset mt-2.5 text-[13px]">
       {source.quote && source.kind === "chat" && (
         <p className="leading-5 text-muted [overflow-wrap:anywhere]">“{source.quote}”</p>
       )}
@@ -124,7 +124,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
           <button
             type="button"
             onClick={onOpenChat}
-            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
+            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-bot-text hover:underline"
           >
             {t("words.openChat")} <ExternalLinkIcon size={11} aria-hidden="true" />
           </button>
@@ -134,7 +134,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             href={href}
             target="_blank"
             rel="noopener noreferrer"
-            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
+            className="inline-flex min-h-6 items-center gap-0.5 font-medium text-bot-text hover:underline"
           >
             {t("memRecent.openPage")} <ExternalLinkIcon size={11} aria-hidden="true" />
           </a>
@@ -195,7 +195,7 @@ function EditField({
             void save();
           }
         }}
-        className="block w-full resize-none rounded-lg border border-line bg-fill-1 px-3 py-2 text-[15px] leading-6 outline-none"
+        className="kf-input block w-full resize-none px-3 py-2 !text-[15px] leading-6"
       />
       {error && (
         <p role="alert" className="mt-1 text-[12.5px] text-danger">
@@ -336,7 +336,7 @@ function Row({
         data-changed={changed ? "" : undefined}
         data-open={open ? "" : undefined}
         className={clsx(
-          "kin-mr-row group relative flex gap-3 rounded-xl border border-line bg-card px-3 py-2.5",
+          "kin-mr-row kin-mr-soft group relative flex gap-3 px-3.5 py-3",
           swipe.dx === 0 && "kin-mr-settle",
         )}
       >
@@ -405,7 +405,7 @@ function Row({
                 type="button"
                 aria-label={t("words.more")}
                 aria-haspopup="menu"
-                className="grid size-8 place-items-center rounded-full bg-fill-2 hover:bg-hover"
+                className="grid size-8 place-items-center rounded-[10px] text-muted hover:bg-hover hover:text-fg"
                 onClick={(event) => {
                   const box = event.currentTarget.getBoundingClientRect();
                   setMenu({ x: box.right, y: box.bottom + 4 });
@@ -444,7 +444,7 @@ function GhostRow({
   if (ghost.state === "failed") {
     return (
       <li className="kin-mr-ghost list-none">
-        <div className="flex items-center gap-3 rounded-xl border border-danger bg-card px-3 py-2.5" role="alert">
+        <div className="kin-mr-soft flex items-center gap-3 !border-danger px-3.5 py-3" role="alert">
           <Disc entry={ghost.entry} />
           <div className="min-w-0 flex-1">
             <p className="text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">{ghost.entry.text}</p>
@@ -459,7 +459,7 @@ function GhostRow({
   }
   return (
     <li className="kin-mr-ghost list-none">
-      <div className="flex items-center gap-3 rounded-xl border border-line bg-card px-3 py-2.5 opacity-60">
+      <div className="kin-mr-soft flex items-center gap-3 px-3.5 py-3 opacity-60">
         <Disc entry={ghost.entry} />
         <div className="min-w-0 flex-1">
           <p className="text-[15px] leading-[22px] font-medium line-through decoration-muted [overflow-wrap:anywhere]">
@@ -468,7 +468,7 @@ function GhostRow({
           <p className="text-[12.5px] text-muted">{t("memRecent.forgottenNow")}</p>
         </div>
       </div>
-      <div className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-line bg-card py-1 pr-1 pl-3 text-[12.5px] text-muted">
+      <div className="mt-1.5 kin-mr-soft inline-flex items-center gap-1 py-1 pr-1 pl-3 text-[12.5px] text-muted">
         <Undo2Icon size={13} aria-hidden="true" /> {t("words.forgotten")}
         <Pill
           variant="soft"
@@ -534,9 +534,9 @@ export function MemoryRecent({
     <div>
       {days.map(({ day, items }) => (
         <section key={day} aria-label={day}>
-          <h4 className="kin-mr-day flex items-center gap-3 pt-3 pb-2 text-[11.5px] font-medium tracking-wide text-text-subtle uppercase">
+          <h4 className="kin-mr-day flex items-center gap-3 pt-3 pb-2 text-[12px] font-semibold text-muted">
             {day}
-            <span aria-hidden="true" className="h-px flex-1 bg-line" />
+            <span aria-hidden="true" className="kin-mr-hairline h-px flex-1" />
           </h4>
           <ul className="flex flex-col gap-2">
             {items.map(({ entry, ghost }) =>
@@ -569,7 +569,7 @@ export function MemoryRecent({
         <button
           type="button"
           onClick={() => setMore((value) => value + 20)}
-          className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-success-text hover:underline"
+          className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-bot-text hover:underline"
         >
           {t("memRecent.showOlder", { count: older })} <ChevronDownIcon size={14} aria-hidden="true" />
         </button>

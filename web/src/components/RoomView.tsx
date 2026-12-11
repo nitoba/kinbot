@@ -1,5 +1,5 @@
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
-import { ArrowUpIcon, ChevronLeftIcon, MicIcon, RefreshCwIcon, SquareIcon, UsersIcon, XIcon } from "../icons";
+import { Fragment, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ChevronLeftIcon, RefreshCwIcon, UsersIcon, XIcon } from "../icons";
 import { Avatar, GroupAvatar } from "./Avatar";
 import { RoomBotLink } from "./kinbot/RoomBotLink"; // "@Name" as text in a room
 import { ApprovalCard, DateSep, MessageTime, QuestionCard, SecretCard } from "./Cards";
@@ -38,12 +38,18 @@ import { JoinLine } from "./kinbot/JoinLine";
 import { RoomActivity } from "./kinbot/RoomActivity";
 import { RoomMentionMenu } from "./kinbot/RoomMentionMenu";
 import { ComposerTools } from "./kinbot/ComposerTools"; // The @ and / buttons
-import { ComposerQuestionBar, ComposerQuestionNotes, QuestionDock } from "./kinbot/QuestionDock"; // (#227)
+import { ComposerQuestionBar, ComposerQuestionNotes } from "./kinbot/QuestionDock"; // (#227)
 import { roomScope } from "../lib/kinbot/composerField";
 import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
 import { useDictation } from "../lib/kinbot/useDictation"; // The mic
 import { rememberReplies } from "../lib/kinbot/replyContext";
-import { DictationPanel } from "./kinbot/DictationPanel";
+import { ComposerShell, FIELD_MAX, fadeField, fitField } from "./kinbot/composer/ComposerShell";
+import { ComposerSend } from "./kinbot/composer/ComposerSend";
+import { DictateButton, DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
+import { useComposerLife } from "../lib/kinbot/useComposerLife";
+import { answering as whoAnswers, isAtWork } from "../lib/kinbot/roomAnswering";
+import { botTokens } from "../lib/kinbot/botTokens";
+import { noteSent } from "../lib/kinbot/justSent";
 import { RoomChannelHeader } from "./kinbot/RoomChannelHeader"; // The channel header
 import { NewSinceDivider, RoomUserMessage } from "./kinbot/RoomUserMessage"; // a channel, not a 1:1 chat
 import { useRoomVisit } from "./kinbot/useRoomVisit";
@@ -318,11 +324,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               <h2 className="text-[16px] font-medium">{t("roomView.gone")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.goneHint")}</p>
               {onBack && (
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
-                >
+                <button type="button" onClick={onBack} className="kf-btn mt-4" data-pill="primary">
                   {t("words.goBack")}
                 </button>
               )}
@@ -338,11 +340,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center">
               <h2 className="text-[16px] font-medium">{t("roomView.loadFailed")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.tryMoment")}</p>
-              <button
-                type="button"
-                onClick={() => void loadRoom(roomId)}
-                className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
-              >
+              <button type="button" onClick={() => void loadRoom(roomId)} className="kf-btn mt-4" data-pill="primary">
                 {t("words.tryAgain")}
               </button>
               <details className="kin-disclosure mt-3 w-full text-left">
@@ -760,8 +758,6 @@ function RoomComposer({
     toast(interrupted === 1 ? t("roomView.oneFile") : t("roomView.manyFiles", { count: interrupted }));
   }, [initialDraft]);
 
-  // The wide composer's @, / and mic (frame 03), as the chat's
-  const wide = !mobile;
   const textNow = useRef(text);
   useEffect(() => {
     textNow.current = text;
@@ -861,13 +857,35 @@ function RoomComposer({
       setOutsidePicks((current) => [...current.filter((bot) => bot.slug !== picked.slug), picked]);
   };
 
-  useEffect(() => {
-    const element = ta.current;
-    if (!element) return;
-    element.style.height = "auto";
-    element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
-    element.style.overflowY = element.scrollHeight > 120 ? "auto" : "hidden";
+  useLayoutEffect(() => {
+    fitField(ta.current, FIELD_MAX);
   }, [text]);
+
+  // Who will answer stands behind the composer: the bots named here, or the ones at work, or whoever the room gives it to.
+  const questionUp = dock.mode === "open" || !!dock.offer;
+  const dictating = dictation.listening || dictation.transcribing;
+  const hasDraft = !!text.trim() || attachments.items.length > 0;
+  const threads = useApp((s) => s.threads);
+  const faces = useMemo(
+    () =>
+      whoAnswers({
+        members,
+        named: addressed.map((item) => item.key),
+        working: members.filter((member) => isAtWork(member.threadId ? threads[member.threadId] : undefined)),
+        responder: defaultResponder,
+        lead,
+        outside: pickedOutside,
+      }),
+    [members, addressed, threads, defaultResponder, lead, pickedOutside],
+  );
+  const life = useComposerLife({
+    field: ta,
+    written: hasDraft,
+    dictating,
+    working: running,
+    question: questionUp,
+    onFiles: (files) => void attachments.addFiles(files),
+  });
 
   const submit = async () => {
     // Enter reaches this too, so the offline guard belongs here and not only on the Send button.
@@ -891,6 +909,8 @@ function RoomComposer({
     );
     setSending(true);
     setError("");
+    noteSent(`room:${roomId}`);
+    life.sent();
     try {
       await sendRoomMessage(roomId, trimmed, mentions, null, attachments.ready);
       setText("");
@@ -936,97 +956,212 @@ function RoomComposer({
     if (confirmReset) resetGroup.current?.querySelector<HTMLButtonElement>("button")?.focus();
   }, [confirmReset]);
 
+  // To whom it goes: with nobody named, what the room does with it; the names, each with its ×.
+  const toWhom =
+    addressed.length > 0 ? (
+      <>
+        <span className="text-faint">{t("roomView.to")}</span>
+        {addressed.map((item) => (
+          <button
+            key={item.key}
+            type="button"
+            onClick={() => removeMention(item.name)}
+            title={t("roomView.removeMention", { name: item.name })}
+            aria-label={t("roomView.removeMention", { name: item.name })}
+            className="kin-cmp-to"
+          >
+            {item.member ? (
+              <Avatar shape={item.member.shape} color={item.member.color} picture={item.member.avatarImage} size={13} />
+            ) : (
+              <UsersIcon size={12} className="text-muted" />
+            )}
+            <span style={item.member ? { color: botTextColor(item.member.color) } : undefined}>{item.name}</span>
+            <XIcon size={11} className="text-faint" />
+          </button>
+        ))}
+      </>
+    ) : (
+      <span className="min-w-0 truncate">{responderHint}</span>
+    );
+  const saysWhom = (addressed.length > 0 || focused) && !dock.answering;
+
   return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
-      <div className="composer-content mx-auto w-full max-w-[720px]">
-        {/* The boards' 720 px column */}
-        {error && (
+    <ComposerShell
+      life={life}
+      dock={dock}
+      faces={faces}
+      dictating={dictating}
+      working={running}
+      compact={mobile || questionUp}
+      style={faces.length ? botTokens(faces[0].color) : undefined}
+      above={
+        error && (
           <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">
             {error}
           </p>
-        )}
-        <DictationPanel
-          live={dictation.live}
-          transcribing={dictation.transcribing}
-          notice={dictation.notice}
-          onDone={() => void dictation.toggle()}
-          onDismiss={dictation.dismissNotice}
+        )
+      }
+      tab={
+        !questionUp && (
+          <RoomActivity
+            room={{ id: roomId, name: roomName, members }}
+            toWhom={saysWhom ? toWhom : null}
+            onStop={running && hasDraft ? onStop : undefined}
+            stopping={stopping}
+            onTone={life.setTab}
+          />
+        )
+      }
+      menu={
+        mention &&
+        sections &&
+        suggestions.length > 0 && (
+          <RoomMentionMenu
+            id={listId}
+            roomId={roomId}
+            roomName={roomName}
+            members={members}
+            sections={sections}
+            activeIndex={mention.index}
+            onPick={pick}
+            onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
+          />
+        )
+      }
+    >
+      <DictationNotes dictation={dictation} />
+      <ComposerQuestionNotes dock={dock} />
+      {questionUp && (
+        <RoomActivity
+          room={{ id: roomId, name: roomName, members }}
+          inline
+          onStop={running ? onStop : undefined}
+          stopping={stopping}
         />
-        <QuestionDock dock={dock} />
+      )}
+      {questionUp && saysWhom && <div className="kin-cmp-whom">{toWhom}</div>}
+      {confirmReset && (
         <div
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
+          ref={resetGroup}
+          role="group"
+          aria-label={t("words.startOver")}
+          className="flex flex-wrap items-center gap-2 px-3 pt-3 text-[12.5px]"
         >
-          <ComposerQuestionNotes dock={dock} />
-          {mention && sections && suggestions.length > 0 && (
-            <RoomMentionMenu
-              id={listId}
-              roomId={roomId}
-              roomName={roomName}
-              members={members}
-              sections={sections}
-              activeIndex={mention.index}
-              onPick={pick}
-              onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
-            />
+          <span className="mr-auto text-muted">{t("roomView.startOverAsk")}</span>
+          <Pill variant="ghost" disabled={resetting} onClick={cancelReset}>
+            {t("words.cancel")}
+          </Pill>
+          <Pill variant="danger" disabled={resetting} onClick={() => void startOver()}>
+            {resetting && <Spinner />} {t("words.startOver")}
+          </Pill>
+        </div>
+      )}
+      <PendingAttachments items={attachments.items} onRemove={attachments.remove} />
+      {offline && <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
+      <div className="composer-controls kin-composer-wide">
+        <div className="kin-cmp-field" data-words={text ? "" : undefined}>
+          <textarea
+            ref={ta}
+            value={text}
+            rows={1}
+            placeholder={dock.placeholder ?? t("roomView.placeholder", { room: roomName })}
+            aria-label={t("roomView.messageRoom")}
+            aria-autocomplete="list"
+            aria-controls={mention ? listId : undefined}
+            aria-expanded={mention ? true : undefined}
+            aria-activedescendant={mention && suggestions.length > 0 ? `${listId}-opt-${mention.index}` : undefined}
+            enterKeyHint={mobile ? "enter" : undefined}
+            className="kin-composer-input scroll-thin"
+            onPointerDown={life.engage}
+            onScroll={(event) => fadeField(event.currentTarget)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => {
+              setFocused(false);
+              setMention(null);
+            }}
+            onChange={(event) => {
+              dock.typed();
+              life.engage();
+              dismissed.current = null;
+              const target = event.currentTarget;
+              const value = target.value;
+              setText(value);
+              recompute(value, mentionCursor(target, isComposing.current));
+            }}
+            onSelect={(event) =>
+              recompute(event.currentTarget.value, mentionCursor(event.currentTarget, isComposing.current))
+            }
+            onCompositionStart={() => {
+              isComposing.current = true;
+              composingData.current = "";
+            }}
+            onCompositionUpdate={(event) => {
+              composingData.current = event.data ?? "";
+              const target = event.currentTarget;
+              recompute(target.value, mentionCursor(target, true));
+            }}
+            onCompositionEnd={(event) => {
+              isComposing.current = false;
+              composingData.current = "";
+              recompute(event.currentTarget.value, mentionCursor(event.currentTarget, false));
+            }}
+            onKeyDown={(event) => {
+              // Keys typed into an IME composition belong to the IME, not to sending or the menu.
+              if (isComposing.current || event.nativeEvent.isComposing) return;
+              if (mention && suggestions.length > 0) {
+                if (event.key === "ArrowDown") {
+                  event.preventDefault();
+                  setMention((current) =>
+                    current ? { ...current, index: (current.index + 1) % suggestions.length } : null,
+                  );
+                  return;
+                }
+                if (event.key === "ArrowUp") {
+                  event.preventDefault();
+                  setMention((current) =>
+                    current
+                      ? { ...current, index: (current.index - 1 + suggestions.length) % suggestions.length }
+                      : null,
+                  );
+                  return;
+                }
+                if (event.key === "Enter" || event.key === "Tab") {
+                  event.preventDefault();
+                  const picked = suggestions[mention.index];
+                  if (picked) pick(picked);
+                  return;
+                }
+                if (event.key === "Escape") {
+                  event.preventDefault();
+                  dismissed.current = event.currentTarget.value;
+                  setMention(null);
+                  return;
+                }
+              }
+              // Esc gives up the dictation, and takes nothing else with it.
+              if (dictation.listening && event.key === "Escape") {
+                event.preventDefault();
+                dictation.cancel();
+                return;
+              }
+              if (dock.escape(event)) return; // (#227) Esc folds the question
+              // On a phone Enter is the newline key; the send button is the only way to send.
+              if (!mobile && event.key === "Enter" && !event.shiftKey) {
+                event.preventDefault();
+                void submit();
+              }
+            }}
+          />
+          {dictating && (
+            <>
+              <HeardWords text={text} dictation={dictation} />
+              <Wave />
+            </>
           )}
-          <RoomActivity room={{ id: roomId, name: roomName, members }} />
-          {/* Who is at work, and on what */}
-          {(addressed.length > 0 || focused) && !dock.answering && (
-            <div className="flex min-h-[24px] flex-wrap items-center gap-1.5 px-3 pt-2 text-[11.5px]">
-              {addressed.length > 0 ? (
-                <>
-                  <span className="text-faint">{t("roomView.to")}</span>
-                  {addressed.map((item) => (
-                    <button
-                      key={item.key}
-                      type="button"
-                      onClick={() => removeMention(item.name)}
-                      title={t("roomView.removeMention", { name: item.name })}
-                      aria-label={t("roomView.removeMention", { name: item.name })}
-                      className="inline-flex items-center gap-1 rounded-full border border-line bg-card px-1.5 py-0.5 hover:bg-hover"
-                    >
-                      {item.member ? (
-                        <Avatar
-                          shape={item.member.shape}
-                          color={item.member.color}
-                          picture={item.member.avatarImage}
-                          size={13}
-                        />
-                      ) : (
-                        <UsersIcon size={12} className="text-muted" />
-                      )}
-                      <span style={item.member ? { color: botTextColor(item.member.color) } : undefined}>
-                        {item.name}
-                      </span>
-                      <XIcon size={11} className="text-faint" />
-                    </button>
-                  ))}
-                </>
-              ) : (
-                <span className="text-faint">{responderHint}</span>
-              )}
-            </div>
-          )}
-          {confirmReset && (
-            <div
-              ref={resetGroup}
-              role="group"
-              aria-label={t("words.startOver")}
-              className="flex flex-wrap items-center gap-2 px-3 pt-3 text-[12.5px]"
-            >
-              <span className="mr-auto text-muted">{t("roomView.startOverAsk")}</span>
-              <Pill variant="ghost" disabled={resetting} onClick={cancelReset}>
-                {t("words.cancel")}
-              </Pill>
-              <Pill variant="danger" disabled={resetting} onClick={() => void startOver()}>
-                {resetting && <Spinner />} {t("words.startOver")}
-              </Pill>
-            </div>
-          )}
-          <PendingAttachments items={attachments.items} onRemove={attachments.remove} />
-          {offline && <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
-          <div className={`composer-controls flex items-end gap-1.5 p-1.5${wide ? " kin-composer-wide" : ""}`}>
+        </div>
+        <div className="kin-cmp-tray">
+          {dictating && <DictationStatus dictation={dictation} />}
+          <div className="kin-cmp-tools" hidden={dictating}>
             <ComposerActions
               mobile={mobile}
               onFiles={attachments.addFiles}
@@ -1041,7 +1176,7 @@ function RoomComposer({
                 },
               ]}
             />
-            {wide && !dock.answering && (
+            {!dock.answering && (
               <ComposerTools
                 onAt={insertAt}
                 sideChat={false}
@@ -1056,139 +1191,35 @@ function RoomComposer({
                 ]}
               />
             )}
-            <textarea
-              ref={ta}
-              value={text}
-              rows={1}
-              placeholder={dock.placeholder ?? t("roomView.placeholder", { room: roomName })}
-              aria-label={t("roomView.messageRoom")}
-              aria-autocomplete="list"
-              aria-controls={mention ? listId : undefined}
-              aria-expanded={mention ? true : undefined}
-              aria-activedescendant={mention && suggestions.length > 0 ? `${listId}-opt-${mention.index}` : undefined}
-              enterKeyHint={mobile ? "enter" : undefined}
-              className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
-              onFocus={() => setFocused(true)}
-              onBlur={() => {
-                setFocused(false);
-                setMention(null);
-              }}
-              onChange={(event) => {
-                dock.typed();
-                dismissed.current = null;
-                const target = event.currentTarget;
-                const value = target.value;
-                setText(value);
-                recompute(value, mentionCursor(target, isComposing.current));
-              }}
-              onSelect={(event) =>
-                recompute(event.currentTarget.value, mentionCursor(event.currentTarget, isComposing.current))
-              }
-              onCompositionStart={() => {
-                isComposing.current = true;
-                composingData.current = "";
-              }}
-              onCompositionUpdate={(event) => {
-                composingData.current = event.data ?? "";
-                const target = event.currentTarget;
-                recompute(target.value, mentionCursor(target, true));
-              }}
-              onCompositionEnd={(event) => {
-                isComposing.current = false;
-                composingData.current = "";
-                recompute(event.currentTarget.value, mentionCursor(event.currentTarget, false));
-              }}
-              onKeyDown={(event) => {
-                // Keys typed into an IME composition belong to the IME, not to sending or the menu.
-                if (isComposing.current || event.nativeEvent.isComposing) return;
-                if (mention && suggestions.length > 0) {
-                  if (event.key === "ArrowDown") {
-                    event.preventDefault();
-                    setMention((current) =>
-                      current ? { ...current, index: (current.index + 1) % suggestions.length } : null,
-                    );
-                    return;
-                  }
-                  if (event.key === "ArrowUp") {
-                    event.preventDefault();
-                    setMention((current) =>
-                      current
-                        ? { ...current, index: (current.index - 1 + suggestions.length) % suggestions.length }
-                        : null,
-                    );
-                    return;
-                  }
-                  if (event.key === "Enter" || event.key === "Tab") {
-                    event.preventDefault();
-                    const picked = suggestions[mention.index];
-                    if (picked) pick(picked);
-                    return;
-                  }
-                  if (event.key === "Escape") {
-                    event.preventDefault();
-                    dismissed.current = event.currentTarget.value;
-                    setMention(null);
-                    return;
-                  }
-                }
-                if (dock.escape(event)) return; // (#227) Esc folds the question
-                // On a phone Enter is the newline key; the send button is the only way to send.
-                if (!mobile && event.key === "Enter" && !event.shiftKey) {
-                  event.preventDefault();
-                  void submit();
-                }
-              }}
-            />
-            {wide && (
-              <IconButton
-                onClick={() => void dictation.toggle()}
-                aria-pressed={dictation.listening}
-                aria-busy={dictation.transcribing}
-                disabled={dictation.transcribing}
-                className={`composer-dictate size-9 ${dictation.listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted"}`}
-                title={dictation.transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
-                aria-label={dictation.transcribing ? t("composer.transcribing") : t("composer.voiceInput")}
-              >
-                {dictation.transcribing ? <Spinner /> : <MicIcon size={16} />}
-              </IconButton>
-            )}
-            <ComposerQuestionBar dock={dock} />
-            {running && (
-              <IconButton
-                onClick={onStop}
-                disabled={stopping}
-                className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                title={t("words.stop")}
-                aria-label={t("words.stop")}
-              >
-                {stopping ? <Spinner /> : <SquareIcon size={13} className="kin-icon-solid" />}
-              </IconButton>
-            )}
-            {(!dock.primary || (!dock.answering && !!text.trim())) &&
-              (wide || text.trim().length > 0 || attachments.items.length > 0 || sending) && (
-                <IconButton
-                  onClick={() => void submit()}
-                  style={dock.answering && text.trim() ? dock.tint : undefined}
-                  data-answer={dock.answering && text.trim() ? "" : undefined}
-                  disabled={
-                    dock.held ||
-                    offline ||
-                    savedCopy ||
-                    sending ||
-                    resetting ||
-                    attachments.busy ||
-                    (!text.trim() && attachments.ready.length === 0)
-                  }
-                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                  title={offline ? t("composer.offlineSend") : t("words.send")}
-                  aria-label={offline ? t("composer.offlineSend") : t("words.send")}
-                >
-                  {sending ? <Spinner /> : <ArrowUpIcon size={17} />}
-                </IconButton>
-              )}
           </div>
+          <DictateButton dictation={dictation} />
+          <ComposerQuestionBar dock={dock} />
+          {(!dock.primary || (!dock.answering && !!text.trim())) && (
+            <ComposerSend
+              stop={running && !hasDraft && dock.mode !== "open"}
+              onStop={onStop}
+              stopDisabled={stopping}
+              ready={hasDraft}
+              busy={sending || stopping}
+              sends={life.hops}
+              onSend={() => void submit()}
+              style={dock.answering && text.trim() ? dock.tint : undefined}
+              answer={dock.answering && !!text.trim()}
+              disabled={
+                dock.held ||
+                offline ||
+                savedCopy ||
+                sending ||
+                resetting ||
+                attachments.busy ||
+                (!text.trim() && attachments.ready.length === 0)
+              }
+              title={offline ? t("composer.offlineSend") : t("words.send")}
+              label={offline ? t("composer.offlineSend") : t("words.send")}
+            />
+          )}
         </div>
       </div>
-    </div>
+    </ComposerShell>
   );
 }

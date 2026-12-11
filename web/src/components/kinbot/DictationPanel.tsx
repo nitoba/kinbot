@@ -1,13 +1,9 @@
-// (#75) What dictation shows above the composer (board "23 · State sheet"): the live text with the English terms
-// as chips, the red dot that breathes while the microphone is open, the clock and the language, Done; and the notices:
-// no microphone permission (with "How to allow"), the service not used (a note) and an error.
-import { CheckIcon, CircleHelpIcon, InfoIcon, MicOffIcon, TriangleAlertIcon, XIcon } from "../../icons";
+// (#75) The pieces dictation says things with (board "23 · State sheet"): the English terms as chips in the words being heard,
+// and the notices: no microphone permission (with "How to allow"), the service not used (a note) and an error. The wave, the
+// clock, Cancel and Done are in the composer (composer/ComposerVoice.tsx).
+import { CircleHelpIcon, InfoIcon, MicOffIcon, TriangleAlertIcon, XIcon } from "../../icons";
 import { useState } from "react";
-import type { DictationLive } from "../../lib/kinbot/useDictation";
 import { howToAllow, type DictationNotice } from "../../lib/kinbot/dictation";
-import { clock } from "../../lib/kinbot/listen";
-import { useExit } from "../../lib/kinbot/useExit";
-import { Spinner } from "../ui";
 import { t } from "../../lib/i18n";
 
 export function Chips({ segments }: { segments: readonly { text: string; term: boolean }[] }) {
@@ -64,70 +60,5 @@ export function DictationNoticeBar({
         <XIcon size={14} aria-hidden="true" />
       </button>
     </div>
-  );
-}
-
-export function DictationPanel({
-  live,
-  transcribing,
-  notice,
-  onDone,
-  onDismiss,
-}: {
-  live: DictationLive | null;
-  transcribing: boolean;
-  notice: DictationNotice | null;
-  onDone: () => void;
-  onDismiss: () => void;
-}) {
-  // What goes away fades out before it is gone (reduced motion: a fade too).
-  const note = useExit(notice);
-  const words = useExit(live);
-  const busy = useExit(transcribing ? true : null);
-  return (
-    <>
-      {note.shown && <DictationNoticeBar notice={note.shown} onDismiss={onDismiss} leaving={note.leaving} />}
-      {words.shown && (
-        <div
-          className="kin-dictation"
-          role="group"
-          aria-label={t("dictation.dictating")}
-          data-leaving={words.leaving || undefined}
-        >
-          <p className="kin-dictation-text" aria-live="off">
-            <Chips segments={words.shown.segments} />
-            <span className="kin-dictation-hint">
-              {words.shown.text
-                ? " …"
-                : words.shown.engine === "device" || words.shown.engine === "cloud"
-                  ? t("words.listening")
-                  : t("dictation.recording")}
-            </span>
-          </p>
-          <div className="kin-dictation-bar">
-            <span className="kin-rec-dot" aria-hidden="true" />
-            <span>
-              <span className="font-mono tabular-nums">{clock(words.shown.seconds)}</span> · {words.shown.label}
-            </span>
-            <button
-              type="button"
-              onClick={onDone}
-              disabled={words.leaving}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg"
-            >
-              <CheckIcon size={13} aria-hidden="true" />
-              {t("words.done")}
-            </button>
-          </div>
-        </div>
-      )}
-      {!words.shown && busy.shown && (
-        <div className="kin-dictation" role="status" data-leaving={busy.leaving || undefined}>
-          <p className="kin-dictation-text flex items-center gap-2">
-            <Spinner /> {t("words.transcribingMore")}
-          </p>
-        </div>
-      )}
-    </>
   );
 }

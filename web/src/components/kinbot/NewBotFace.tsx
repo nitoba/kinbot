@@ -132,7 +132,7 @@ export function FaceStep({
           aria-invalid={error ? true : undefined}
           aria-describedby="kin-new-bot-name-help"
           onChange={(event) => setDraft({ name: event.target.value })}
-          className="h-10 w-full rounded-xl border border-line bg-card px-3 text-[14px] outline-none placeholder:text-faint focus:border-bot aria-invalid:border-danger"
+          className="kf-input w-full"
         />
         <p
           id="kin-new-bot-name-help"

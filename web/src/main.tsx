@@ -5,7 +5,12 @@ import App from "./App";
 import "./kinbot.css";
 import "./foundations.css"; // Kinbot's foundations, after Kinbot's styles
 import "./icons.css"; // The icon tones (src/icons)
+import "./details.css"; // The Details panel beside a conversation
+import "./dialogs.css"; // The dialogs around a conversation
+import "./rooms.css";
+import "./composer.css"; // The composer: the place to write, its tools and Send
 import "./questions.css"; // The bot's question that rises from behind the composer (#227)
+import "./scroll-strip.css";
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
 import { watchAppUpdate } from "./lib/kinbot/appUpdate"; // "New version · Reload"

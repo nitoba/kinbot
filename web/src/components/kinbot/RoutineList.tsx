@@ -79,9 +79,9 @@ function Row({
       style={botTokens(bot.color)}
       data-selected={selected ? "" : undefined}
       className={clsx(
-        "kin-routine-row routine-row flex items-center gap-3 rounded-2xl border px-3.5 py-3",
+        "kin-routine-row routine-row",
+        selected && "border-bot",
         // The routine open in the editor is marked in its bot's colour; a state is the colour of the last column's words.
-        selected ? "border-bot" : "border-line",
         !view.enabled && !selected && "opacity-90",
       )}
     >
@@ -112,7 +112,7 @@ function Row({
           </span>
           {(!stacked || !phone) && (
             <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px]">
-              <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+              <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
               <span aria-hidden="true" className="text-text-placeholder">
                 ·
               </span>

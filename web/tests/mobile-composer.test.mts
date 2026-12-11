@@ -225,12 +225,11 @@ const finishUpload = async (index = 0) => runtime.act(async () => uploads[index]
 const actions = () => host.querySelector('[aria-label="Composer actions"]');
 const menuItems = () => [...host.querySelectorAll('[role="menuitem"]')].map((element) => element.textContent.trim());
 
-test("the mobile writing row has no model controls and keeps the raw draft across remounts", async () => {
+test("the mobile composer keeps the raw draft across remounts", async () => {
   await render();
-  assert.equal(textarea().placeholder, "Ask Example");
+  assert.equal(textarea().placeholder, "Message Example…");
   assert.equal(textarea().getAttribute("rows"), "1");
-  assert.equal(host.querySelector('.composer-controls [aria-label="Opus 5.5"]'), null);
-  assert.ok(host.querySelector('[title="Start voice input"]'));
+  assert.ok(host.querySelector('[title="Dictate"]'));
   assert.equal(host.querySelector('[title="Voice call"]'), null);
   await type("  Keep my draft\nwhile choosing  ");
   await click(actions());
@@ -257,7 +256,7 @@ test("compact controls still send the draft and stop all thread work", async () 
   await render({ working: true });
   const stop = host.querySelector('[title="Stop"]');
   assert.ok(stop);
-  assert.equal(send().disabled, true); // ↑ stays in place, disabled with no draft (0412176)
+  assert.equal(host.querySelectorAll(".kin-send").length, 1, "Stop takes Send's place while nothing is written");
   await click(stop);
   assert.equal(typeof sends[1].command.commandId, "string");
   const { commandId: _id, ...stopCommand } = sends[1].command;
@@ -306,10 +305,11 @@ test("the mobile mic starts real dictation only on an explicit tap", async () =>
   await runtime.act(async () =>
     window.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true })),
   );
-  await click(host.querySelector('[title="Start voice input"]'));
+  await click(host.querySelector('[title="Dictate"]'));
   assert.equal(recognitions.length, 1);
   assert.equal(recognitions[0].started, true);
-  assert.equal(host.querySelector('[title="Start voice input"]').getAttribute("aria-pressed"), "true");
+  assert.equal(host.querySelector(".composer-dictate").getAttribute("aria-pressed"), "true");
+  assert.ok(host.querySelector('[title="Finish dictating"]'), "the microphone is Done while it listens");
   await runtime.act(async () => {
     recognitions[0].onresult({ results: [[{ transcript: "A spoken draft" }]] });
     recognitions[0].onend();
@@ -556,13 +556,11 @@ test("a T3 Code without a speech model leaves the browser's dictation in place",
   }
 });
 
-test("desktop has no model controls in the writing row either", async () => {
+test("desktop attaches files, or photos and videos", async () => {
   window.happyDOM.setWindowSize({ width: 1200, height: 900 });
   await render({ key: "desktop" });
-  assert.equal(host.querySelector('.composer-controls [aria-label="Opus 5.5"]'), null);
-  assert.equal(host.querySelector('.composer-controls [aria-label="Effort: Medium"]'), null);
   await click(actions());
-  assert.deepEqual(menuItems(), ["Attach files"]);
+  assert.deepEqual(menuItems(), ["Attach files", "Photo or Video"]);
 });
 
 test("full Chat keeps ordinary input and Stop while waiting, after acknowledgement, and during generation", async () => {
@@ -590,7 +588,7 @@ test("full Chat keeps ordinary input and Stop while waiting, after acknowledgeme
   runtime.useApp.setState({ threads: { child: shell }, threadData: { child: data } });
   await runtime.act(async () => root.render(runtime.createElement(runtime.Chat, { bot, threadId: "child" })));
   assert.equal(Boolean(host.querySelector('[title="Stop"]')), true, "waiting work remains stoppable");
-  assert.ok(host.querySelector('[title="Start voice input"]'));
+  assert.ok(host.querySelector('[title="Dictate"]'));
   await type("A message while the question is pending");
   await click(send());
   assert.equal(sends.length, 1);
@@ -609,7 +607,7 @@ test("full Chat keeps ordinary input and Stop while waiting, after acknowledgeme
     }),
   );
   assert.ok(host.querySelector('[title="Stop"]'), "active generation remains interruptible");
-  assert.ok(host.querySelector('[title="Start voice input"]'), "dictation stays available, as in the native composer");
+  assert.ok(host.querySelector('[title="Dictate"]'), "dictation stays available, as in the native composer");
   await click(host.querySelector('[title="Stop"]'));
   assert.equal(typeof sends[1].command.commandId, "string");
   const { commandId: _id, ...stopCommand } = sends[1].command;

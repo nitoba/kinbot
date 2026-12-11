@@ -1,10 +1,9 @@
 // The Health page (issues #69 and #70). It says in plain words what is wrong with Kinbot's service, T3 Code, each AI
 // provider, notifications, access, the disk and memory, and gives each problem one action. It is built from the app's own
-// parts (the Settings card, the Pill, the modal) and keeps to itself: Settings is being rebuilt, and this page must not
-// depend on it. Rows arrive as the gateway answers, and each is bounded to five seconds there, so a slow one never holds
+// parts (the Settings card and its opening card, the Pill, the modal). Rows arrive as the gateway answers, and each is bounded to five seconds there, so a slow one never holds
 // the rest. The rows are `HealthRows.tsx`; the numbers and limits are `shared/health.mts`.
-import { ArrowLeftIcon, HeartPulseIcon, RefreshCwIcon, WifiOffIcon } from "../../icons";
-import { useMemo } from "react";
+import { ArrowLeftIcon, RefreshCwIcon, WifiOffIcon } from "../../icons";
+import { useMemo, type CSSProperties } from "react";
 import {
   GROUPS,
   groupTitle,
@@ -18,8 +17,13 @@ import { loadHealth, useHealth, useWatchHealth } from "../../lib/kinbot/health";
 import { useApp } from "../../store";
 import { Pill } from "../ui";
 import { HealthRow, StateMark } from "./HealthRows";
+import type { KinbotMood } from "../../lib/kinbot/kinbotMood";
+import type { MarkState } from "../../lib/kinbot/markState";
+import { ErrorNote, Note } from "./finish";
+import { KinbotMark } from "./KinbotMark";
 import { ShimmerText } from "./Shimmer";
 import { SettingsCard } from "./SettingRows";
+import { Hero } from "./SettingsKit";
 import { t, fmt, getLocale } from "../../lib/i18n";
 
 /** The rows the page draws as "checking" while the gateway hasn't answered yet, so the first paint is never empty. */
@@ -97,12 +101,13 @@ const PLACEHOLDERS: Pick<HealthCheck, "id" | "group" | "title">[] = [
   },
 ];
 
-const TILE: Record<HealthState | "checking", string> = {
-  ok: "bg-success-bg text-success-text",
-  optional: "bg-fill-2 text-text-subtle",
-  warn: "bg-warn-bg text-warn-text",
-  problem: "bg-danger-bg text-danger-text",
-  checking: "bg-fill-2 text-text-subtle",
+/** Kinbot's face and its bulb say how things are before the words do. */
+const FACE: Record<HealthState | "checking", { mood: KinbotMood; lamp: MarkState; tint?: string }> = {
+  ok: { mood: "happy", lamp: "ok", tint: "var(--success)" },
+  optional: { mood: "happy", lamp: "ok", tint: "var(--success)" },
+  warn: { mood: "oops", lamp: "reconnecting", tint: "var(--warn)" },
+  problem: { mood: "sad", lamp: "reconnecting", tint: "var(--danger)" },
+  checking: { mood: "thinking", lamp: "working" },
 };
 
 function Header({
@@ -110,54 +115,64 @@ function Header({
   onBack,
   state,
   line,
+  checks,
 }: {
   narrow: boolean;
   onBack: () => void;
   state: HealthState | "checking";
   line: string;
+  checks: readonly HealthCheck[] | undefined;
 }) {
   const checking = useHealth((s) => s.checking);
   const restarting = useHealth((s) => s.restarting);
+  const face = FACE[restarting ? "checking" : state];
   return (
-    <header className="shrink-0 px-4 pt-3 pb-3">
-      <div className="mx-auto flex w-full max-w-[720px] items-center gap-3">
+    <header>
+      <div className="kf-page-head items-center max-md:mb-4">
         {narrow && (
-          <button
-            type="button"
-            className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label={t("words.back")}
-            onClick={onBack}
-          >
+          <button type="button" className="kf-icon-btn -ml-2" aria-label={t("words.back")} onClick={onBack}>
             <ArrowLeftIcon size={20} aria-hidden="true" />
           </button>
         )}
-        <span
-          key={state}
-          aria-hidden="true"
-          className={`kin-count grid size-10 shrink-0 place-items-center rounded-xl ${TILE[state]}`}
-        >
-          <HeartPulseIcon size={20} />
-        </span>
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.health")}</h1>
-          <p key={line} className="kin-swap text-[12.5px] text-muted" aria-live="polite">
-            {restarting ? t("healthPage.restarting") : line}
-          </p>
-        </div>
-        <Pill
-          variant="soft"
-          loading={checking}
-          onClick={() => void loadHealth({ fresh: true })}
-          className="max-md:size-11 max-md:px-0"
-          aria-label={checking ? t("words.checking") : t("words.checkAgain")}
-        >
-          <RefreshCwIcon size={13} aria-hidden="true" />
-          <span className="max-md:sr-only">
-            {checking ? <ShimmerText>{t("words.checkingMore")}</ShimmerText> : t("words.checkAgain")}
-          </span>
-        </Pill>
+        <h1 className="kf-page-title">{t("words.health")}</h1>
       </div>
+      <Hero
+        tint={face.tint}
+        art={<KinbotMark size={72} mood={face.mood} state={face.lamp} follow />}
+        title={
+          <span key={line} className="kin-swap inline-block" aria-live="polite">
+            {restarting ? t("healthPage.restarting") : line}
+          </span>
+        }
+        action={
+          <Pill
+            variant="soft"
+            loading={checking}
+            onClick={() => void loadHealth({ fresh: true })}
+            className="max-md:h-11"
+            aria-label={checking ? t("words.checking") : t("words.checkAgain")}
+          >
+            <RefreshCwIcon size={14} aria-hidden="true" />
+            {checking ? t("words.checkingMore") : t("words.checkAgain")}
+          </Pill>
+        }
+        below={<Strip checks={checks} />}
+      >
+        <Footnote />
+      </Hero>
     </header>
+  );
+}
+
+/** One bar for each thing that was looked at, in its state's colour: how much is fine, at a glance. */
+function Strip({ checks }: { checks: readonly HealthCheck[] | undefined }) {
+  const bars = checks ?? PLACEHOLDERS.map((row) => ({ id: row.id, title: row.title, state: "checking" as const }));
+  return (
+    <div aria-hidden="true" className="kin-health-strip">
+      {bars.map((check, index) => (
+        <i key={check.id} title={check.title} data-tone={check.state} style={{ "--i": index } as CSSProperties} />
+      ))}
+    </div>
   );
 }
 
@@ -167,7 +182,7 @@ function Footnote() {
   const last = report?.checkpoints.at(-1);
   if (!report) return null;
   return (
-    <p className="mt-1 pl-1 text-[12px] leading-5 text-text-subtle">
+    <>
       {t("healthPage.checked", { time: fmt.date(new Date(report.at), "time") })}
       {last && (
         <>
@@ -181,7 +196,7 @@ function Footnote() {
             : t("healthPage.foldedFailed", { time: fmt.date(new Date(last.at), "dateTime") })}
         </>
       )}
-    </p>
+    </>
   );
 }
 
@@ -192,6 +207,8 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   const connection = useApp((s) => s.connection);
   const checks = report?.checks;
   const state = checks ? worstState(checks) : "checking";
+  // One main button on the page: the first thing that needs fixing. The others' are quieter.
+  const first = checks?.find((check) => check.state === "problem" && check.action)?.id;
   const groups = useMemo(
     () =>
       GROUPS.map((group) => ({
@@ -204,47 +221,49 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   );
   return (
     <div data-page="health" className="kin-health flex min-w-0 flex-1 flex-col bg-chat">
-      <Header narrow={narrow} onBack={onBack} state={state} line={summaryLine(report, getLocale())} />
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
-        <div className="mx-auto w-full max-w-[720px]">
+      <div className="kf-narrow scroll-thin min-h-0 flex-1 overflow-y-auto">
+        <div className="kf-enter mx-auto w-full max-w-[880px] px-10 pt-10 pb-14 max-md:px-4 max-md:pt-3 max-md:pb-10">
+          <Header
+            narrow={narrow}
+            onBack={onBack}
+            state={state}
+            line={summaryLine(report, getLocale())}
+            checks={checks}
+          />
           {connection !== "open" && (
-            <div
-              role="status"
-              className="kin-swap mb-5 flex items-center gap-2 rounded-lg bg-warn-bg px-3.5 py-2.5 text-[13px] text-warn-text"
-            >
-              <WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />
-              {t("healthPage.unreachable")}
+            <div className="kin-late">
+              <div>
+                <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
+                  {t("healthPage.unreachable")}
+                </Note>
+              </div>
             </div>
           )}
           {error && !report && (
-            <div role="alert" className="mb-5 rounded-lg bg-danger-bg px-3.5 py-2.5 text-[13px] text-danger-text">
-              {t("healthPage.errorAgain", { error })}
+            <div className="mb-5">
+              <ErrorNote>{t("healthPage.errorAgain", { error })}</ErrorNote>
             </div>
           )}
           {groups.map((group) => (
             <SettingsCard key={group.id} title={group.title}>
               {group.rows.map((check) => (
-                <HealthRow key={check.id} check={check} />
+                <HealthRow key={check.id} check={check} main={check.id === first} />
               ))}
               {group.pending.map((row) => (
-                <div
-                  key={row.id}
-                  data-check={row.id}
-                  data-state="checking"
-                  className="kin-health-row flex items-center gap-3.5 border-b border-line px-4 py-3.5 last:border-b-0"
-                >
-                  <StateMark state="checking" />
-                  <div className="min-w-0 flex-1">
-                    <div className="text-[13.5px] font-medium">{row.title}</div>
-                    <p className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
-                      <ShimmerText>{t("words.checkingMore")}</ShimmerText>
-                    </p>
+                <div key={row.id} data-check={row.id} data-state="checking" className="kf-row">
+                  <div className="kf-row-main">
+                    <StateMark state="checking" />
+                    <div className="kf-row-copy">
+                      <div className="kf-row-title">{row.title}</div>
+                      <p className="kf-row-detail">
+                        <ShimmerText>{t("words.checkingMore")}</ShimmerText>
+                      </p>
+                    </div>
                   </div>
                 </div>
               ))}
             </SettingsCard>
           ))}
-          <Footnote />
         </div>
       </div>
     </div>

@@ -14,7 +14,7 @@
     --tint-text: var(--bot-text);
     --tint-ink: var(--on-bot);
     --rich-fill: color-mix(in srgb, var(--fg) 5%, transparent);
-    --rich-inset: var(--fill-1);
+    --rich-inset: var(--surface-inset);
   }
   .rich-card {
     position: relative;
@@ -23,9 +23,10 @@
     min-width: 0;
     margin-block: 6px;
     overflow: hidden;
-    border: 1px solid var(--border-strong);
-    border-radius: 20px;
-    background: var(--surface-raised);
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
     color: var(--fg);
   }
   /* A card that turns into its receipt sits in a Settle box that animates its height with overflow hidden: the margin has to
@@ -35,10 +36,6 @@
   }
   [data-settle] > .rich-card {
     margin-block: 0;
-  }
-  .dark .rich-card,
-  .dark .rich-tokens {
-    --rich-inset: color-mix(in srgb, #000 42%, var(--surface-raised));
   }
   .rich-card[data-tone="warn"],
   .rich-tokens[data-tone="warn"] {
@@ -56,7 +53,9 @@
   }
   .rich-card[data-waiting] {
     border-color: var(--tint);
-    box-shadow: 0 0 0 0.5px var(--tint);
+    box-shadow:
+      inset 0 0 0 0.5px var(--tint),
+      var(--lift);
   }
 
   /* ---- Header ---- */
@@ -65,7 +64,11 @@
     align-items: center;
     gap: 12px;
     padding: 16px 18px;
-    background: radial-gradient(120% 170% at 0% 0%, var(--tint-bg) 0%, transparent 62%);
+    background: radial-gradient(
+      120% 170% at 0% 0%,
+      color-mix(in srgb, var(--tint) var(--glow), transparent) 0%,
+      transparent 62%
+    );
   }
   .rich-head-text {
     min-width: 0;
@@ -98,7 +101,7 @@
     flex-shrink: 0;
     place-items: center;
     border-radius: 12px;
-    background: color-mix(in srgb, var(--tint) 16%, transparent);
+    background: color-mix(in srgb, var(--tint) var(--tint-tile), transparent);
     color: var(--tint-text);
   }
   .rich-tile[data-tint="success"] {
@@ -110,8 +113,8 @@
     color: var(--danger-text);
   }
   .rich-tile[data-tint="neutral"] {
-    background: var(--rich-fill);
-    color: var(--fg-muted);
+    background: var(--surface-tile);
+    color: var(--fg);
   }
   .rich-tile[data-bare] {
     background: none;
@@ -401,7 +404,7 @@
     gap: 8px 12px;
     padding: 12px 14px 12px 18px;
     border-top: 1px solid var(--border);
-    background: var(--surface-raised);
+    background: color-mix(in srgb, var(--surface-inset) 70%, transparent);
   }
   .rich-foot-hint {
     display: flex;
@@ -456,17 +459,17 @@
 .rich-primary:hover:not(:disabled, [aria-busy="true"]) {
   filter: brightness(1.08);
 }
-/* The way out of a problem (Try again, Run now, Continue anyway) is green whatever colour its card wears. */
+/* The way out of a problem (Try again, Run now, Continue anyway) is the app's main button, whatever colour its card wears. */
 .rich-go {
-  background: var(--success-text);
-  color: var(--bg-chat);
+  background: var(--action);
+  color: var(--on-action);
   font-weight: 600;
 }
 .rich-go:hover:not(:disabled, [aria-busy="true"]) {
   filter: brightness(1.08);
 }
 .rich-outline {
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--edge);
   background: transparent;
   color: var(--fg);
 }

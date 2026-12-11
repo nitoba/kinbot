@@ -1,13 +1,17 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import clsx from "clsx";
-import { ArrowUpIcon, AudioLinesIcon, EraserIcon, MessageCircleIcon, MicIcon, XIcon } from "../icons";
+import { AudioLinesIcon, EraserIcon, MessageCircleIcon, XIcon } from "../icons";
 import { PendingAttachments } from "./ChatAttachments";
 import { BlindModelNotice, CameraBlockedNotice, CameraButton } from "./ComposerPhotos"; // #73
 import { useBotVision } from "../lib/useBotVision"; // #73
 import { ComposerActions, type ComposerAction } from "./ComposerActions";
 import { useDictation } from "../lib/kinbot/useDictation";
-import { DictationPanel } from "./kinbot/DictationPanel";
-import { IconButton, Spinner } from "./ui";
+import { ComposerIdeas, ComposerShell, FIELD_MAX, fadeField, fitField } from "./kinbot/composer/ComposerShell";
+import { ComposerModel } from "./kinbot/composer/ComposerModel";
+import { ComposerSend } from "./kinbot/composer/ComposerSend";
+import { DictateButton, DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
+import { useComposerLife } from "../lib/kinbot/useComposerLife";
+import { noteSent } from "../lib/kinbot/justSent";
 import { useReportLocalActivity } from "./ActivityAvatar";
 import { canStartFresh, startSideChat, toast, useApp } from "../store";
 import { canStartSideChat, parseSideCommand } from "../lib/sideChats";
@@ -17,11 +21,12 @@ import { useMobileChat } from "../lib/useMobileChat";
 import { chatDraft } from "../lib/chatDrafts";
 import { citation, parseReply, replyLabel, replyText, withReply } from "../lib/reply";
 import { messageCommand, useWorkCommand } from "../lib/runtimeApi";
-import { StopAllButton, useThreadRunning } from "./RunControls";
+import { StopFeedback, useStopAll } from "./RunControls";
+import { canTalk } from "./VoiceDock";
 import { WorkFeedback } from "./QueuedWork";
 import { MentionMenu } from "./MentionMenu";
 import { ComposerStatus } from "./kinbot/ComposerStatus"; // The line above the input
-import { ComposerQuestionBar, ComposerQuestionNotes, QuestionDock } from "./kinbot/QuestionDock"; // (#227) The bot's question, from behind the composer
+import { ComposerQuestionBar, ComposerQuestionNotes } from "./kinbot/QuestionDock"; // (#227) The bot's question, from behind the composer
 import { useQuestionDock } from "../lib/kinbot/useQuestionDock";
 import { chatScope } from "../lib/kinbot/composerField";
 import { t } from "../lib/i18n";
@@ -33,7 +38,8 @@ import { ComposerChatRefs, ConversationOptions } from "./kinbot/ChatRefs";
 import { activeMentionQuery, mentionCaret, mentionEdit, mentionSuggestions, type MentionBot } from "../lib/mentionMenu";
 import "../mobile-chat.css";
 
-// `placeholder`, the hint of a bot's chat (useConversationFrame)
+// `placeholder`, the hint of a bot's chat (useConversationFrame). `unstarted`: nothing has been said in it yet, so the hint offers
+// a few things to ask.
 export function ChatComposer({
   bot,
   threadId,
@@ -45,8 +51,10 @@ export function ChatComposer({
   onVoiceChat,
   availableBots,
   placeholder,
+  unstarted = false,
 }: {
   placeholder?: string;
+  unstarted?: boolean;
   bot: Bot;
   threadId: string | null;
   citeTo?: { current: ((quote: string) => void) | null };
@@ -117,6 +125,9 @@ export function ChatComposer({
   };
   // The screen's own lines in the composer's menu; the files belong to the shared component.
   const composerActions: ComposerAction[] = [
+    ...(threadId && !embedded && !inVoiceChat && canTalk()
+      ? [{ key: "talk", label: t("composer.voiceChat"), icon: AudioLinesIcon, lit: true, onSelect: onVoiceChat }]
+      : []),
     ...(sideChatsOn
       ? [
           {
@@ -161,7 +172,14 @@ export function ChatComposer({
         ? void submitSide(side.prompt)
         : /^\/goal(?:\s|$)/.test(text.trim()) && !atts.length && !refs.length
           ? void submitGoal()
-          : draft.submit();
+          : sendMessage();
+  };
+  const sendMessage = () => {
+    const going = !sending && (!!text.trim() || atts.length > 0) && !atts.some((item) => item.state === "uploading");
+    draft.submit();
+    if (!going) return;
+    if (threadId) noteSent(threadId);
+    life.sent();
   };
   // (#75) Dictation is the shared hook (lib/kinbot/useDictation.ts): the mode, the service, the terms, the notices
   const dictation = useDictation({ getText: () => draft.getSnapshot().text, setText, threadId });
@@ -178,7 +196,6 @@ export function ChatComposer({
   );
   const ta = useRef<HTMLTextAreaElement>(null);
   const mobile = useMobileChat();
-  const shellRef = useRef<HTMLDivElement>(null);
   // (#227) A question the bot stops to ask rises from behind this composer; what is written here is then the answer.
   const dock = useQuestionDock({
     scope: chatScope(bot.slug, threadId),
@@ -198,6 +215,18 @@ export function ChatComposer({
     mobile,
   });
   const focus = useMemo(() => composerFocusBehavior(mobile), [mobile]);
+  const stopAll = useStopAll(threadId ?? "", working);
+  const running = !!threadId && stopAll.running;
+  const questionUp = dock.mode === "open" || !!dock.offer;
+  const hasDraft = !!text.trim() || atts.length > 0;
+  const life = useComposerLife({
+    field: ta,
+    written: hasDraft,
+    dictating: listening || transcribing,
+    working: running,
+    question: questionUp,
+    onFiles: addFiles,
+  });
   // Mentions: `@` opens the list of visible Bots and picking one inserts plain text.
   const allBots = useApp((s) => s.bots);
   const mentionCandidates: MentionBot[] = useMemo(() => {
@@ -289,9 +318,10 @@ export function ChatComposer({
     },
     [applyMention, addRef],
   );
+  const { quietly } = life;
   useEffect(() => {
-    focus.onEntry(ta.current);
-  }, [draft, focus]);
+    quietly(() => focus.onEntry(ta.current));
+  }, [draft, focus, quietly]);
   const replying = !!replyTo;
   useEffect(() => {
     if (!citeTo) return;
@@ -314,173 +344,296 @@ export function ChatComposer({
     focus.onPointerDown(ta.current);
     ta.current.focus({ preventScroll: true });
   }, [replying, focus]);
-  useEffect(() => {
-    const el = ta.current;
-    if (el) {
-      el.style.height = "0px";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
-    }
+  useLayoutEffect(() => {
+    fitField(ta.current, FIELD_MAX);
   }, [text, draft]);
 
-  // The "@" and "/" buttons of the wide composer (frame 01); the text commands they stand for are parsed above
-  const wideComposer = !mobile && !embedded && !archived;
+  // The "@" and "/" buttons (frame 01); the text commands they stand for are parsed above
+  const wideComposer = !embedded && !archived;
   const insertAt = () => {
     const el = ta.current;
     if (!el) return;
+    focus.onPointerDown(el); // a phone's keyboard opens only for a field that was asked for
     el.focus({ preventScroll: true });
     const at = el.selectionStart;
     replaceText(el, { from: at, to: at, insert: "@" }, setText);
     recomputeMention(el.value, el.selectionStart);
   };
 
+  const hint =
+    dock.placeholder ?? (embedded ? t("composer.askSide") : (placeholder ?? t("composer.askBot", { name: bot.name })));
+  const ideas = unstarted && !dock.placeholder && !text && !listening && !transcribing;
+  const withStatus = !!threadId && !embedded && !archived && dock.stopOutside;
+  const dictating = listening || transcribing;
+
   return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
-      <div
-        className="composer-content mx-auto w-full max-w-[720px]" /* The boards' 720 px column */
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          if (e.dataTransfer.files.length) addFiles(e.dataTransfer.files);
-        }}
-      >
-        <DictationPanel
-          live={dictation.live}
-          transcribing={dictation.transcribing}
-          notice={dictation.notice}
-          onDone={() => void dictation.toggle()}
-          onDismiss={dictation.dismissNotice}
-        />
-        {/* (#75) The live words with the English terms as chips, the clock, the notices */}
-        <QuestionDock dock={dock} />
-        <div
-          ref={shellRef}
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
-        >
-          {mention && !archived && optionCount > 0 && (
-            <MentionMenu
-              id={mentionListId}
-              bots={suggestions}
-              query={mention.query}
-              activeIndex={mention.index}
-              onPick={pickMention}
-              onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
-              extra={
-                <ConversationOptions
-                  chats={chatSuggestions}
-                  offset={suggestions.length}
-                  activeIndex={mention.index}
-                  id={mentionListId}
-                  onPick={pickChat}
-                  onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
-                />
-              }
-            />
-          )}
-          {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}
-          {threadId && !embedded && !archived && dock.stopOutside && (
-            <ComposerStatus bot={bot} threadId={threadId} working={working} escStops={dock.mode !== "open"} />
-          )}
-          <div className="px-3">
-            <WorkFeedback action={specialSend} />
-          </div>
-          {sending && (
-            <p role="status" className="px-3 text-[12px] text-muted">
-              {t("words.sending")}
-            </p>
-          )}
-          {failed.map((message) => (
-            <div
-              key={message.id}
-              role="group"
-              aria-label={t("composer.unsent")}
-              className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]"
-            >
-              <p className="text-danger">{t("composer.notConfirmed")}</p>
-              <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
-                {parseReply(parseChatRefs(message.text).text).text}
-              </p>
-              {message.attachments.map((attachment) => (
-                <p key={attachment.id} className="truncate">
-                  {attachment.name}
-                </p>
-              ))}
-              <div className="flex flex-wrap gap-3 pt-1">
-                <button
-                  disabled={sending}
-                  onClick={() => draft.retry(message.id)}
-                  aria-label={t("composer.retryLabel")}
-                  className="hover:underline disabled:opacity-50"
-                >
-                  {t("words.retry")}
-                </button>
-                <button
-                  disabled={sending || !!text || atts.length > 0 || refs.length > 0}
-                  onClick={() => draft.restore(message.id)}
-                  aria-label={t("composer.editLabel")}
-                  className="hover:underline disabled:opacity-50"
-                >
-                  {t("composer.edit", {
-                    hint: text || atts.length > 0 || refs.length > 0 ? t("composer.clearFirst") : "",
-                  })}
-                </button>
-                <button
-                  onClick={() => draft.discard(message.id)}
-                  aria-label={t("composer.discardLabel")}
-                  className="text-muted hover:underline"
-                >
-                  {t("words.discard")}
-                </button>
-              </div>
-            </div>
-          ))}
-          <ComposerQuestionNotes dock={dock} />
-          <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />
-          {cameraBlocked && <CameraBlockedNotice onDismiss={() => setCameraBlocked(false)} />}
-          {/* #73 */}
-          <PendingAttachments
-            items={atts}
-            onRemove={draft.removeAttachment}
-            vision={{ botName: bot.name, sees: vision.sees, modelName: vision.modelName }}
+    <ComposerShell
+      life={life}
+      dock={dock}
+      faces={[bot]}
+      dictating={dictating}
+      working={running}
+      compact={mobile || embedded || questionUp}
+      tab={
+        withStatus &&
+        !questionUp && <ComposerStatus bot={bot} threadId={threadId} working={working} onTone={life.setTab} />
+      }
+      menu={
+        mention &&
+        !archived &&
+        optionCount > 0 && (
+          <MentionMenu
+            id={mentionListId}
+            bots={suggestions}
+            query={mention.query}
+            activeIndex={mention.index}
+            onPick={pickMention}
+            onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
+            extra={
+              <ConversationOptions
+                chats={chatSuggestions}
+                offset={suggestions.length}
+                activeIndex={mention.index}
+                id={mentionListId}
+                onPick={pickChat}
+                onHover={(index) => setMention((current) => (current ? { ...current, index } : null))}
+              />
+            }
           />
-          {blind && (
-            <BlindModelNotice
-              botName={bot.name}
-              vision={vision}
-              asked={blindAsked}
-              onSendAnyway={() => {
-                setBlindAsked(false);
-                submit(true);
-              }}
-            />
-          )}
-          {/* #73 */}
-          {fresh && freshOn && (
-            <div className="composer-reply composer-fresh" role="status">
-              <span>{t("composer.freshNote", { name: bot.name })}</span>
-              <button
-                type="button"
-                aria-label={t("composer.keepSession")}
-                title={t("composer.keepSession")}
-                onClick={() => setFresh(false)}
-              >
-                <XIcon size={16} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {replyTo && (
-            <div className="composer-reply">
-              <span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span>
-              <button type="button" aria-label={t("composer.cancelReply")} onClick={() => setReply(null)}>
-                <XIcon size={16} aria-hidden="true" />
-              </button>
-            </div>
-          )}
-          {offline && <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
-          <div
-            className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide")}
-            data-expanded={replying}
+        )
+      }
+    >
+      <DictationNotes dictation={dictation} />
+      {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}
+      {withStatus && questionUp && (
+        <ComposerStatus bot={bot} threadId={threadId} working={working} escStops={dock.mode !== "open"} inline />
+      )}
+      <div className="px-3">
+        <WorkFeedback action={specialSend} />
+      </div>
+      {/* Said, not shown: a line here pushed the conversation up and down at every message */}
+      <p role="status" className="sr-only">
+        {sending ? t("words.sending") : ""}
+      </p>
+      {failed.map((message) => (
+        <div
+          key={message.id}
+          role="group"
+          aria-label={t("composer.unsent")}
+          className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]"
+        >
+          <p className="text-danger">{t("composer.notConfirmed")}</p>
+          <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
+            {parseReply(parseChatRefs(message.text).text).text}
+          </p>
+          {message.attachments.map((attachment) => (
+            <p key={attachment.id} className="truncate">
+              {attachment.name}
+            </p>
+          ))}
+          <div className="flex flex-wrap gap-3 pt-1">
+            <button
+              disabled={sending}
+              onClick={() => draft.retry(message.id)}
+              aria-label={t("composer.retryLabel")}
+              className="hover:underline disabled:opacity-50"
+            >
+              {t("words.retry")}
+            </button>
+            <button
+              disabled={sending || !!text || atts.length > 0 || refs.length > 0}
+              onClick={() => draft.restore(message.id)}
+              aria-label={t("composer.editLabel")}
+              className="hover:underline disabled:opacity-50"
+            >
+              {t("composer.edit", {
+                hint: text || atts.length > 0 || refs.length > 0 ? t("composer.clearFirst") : "",
+              })}
+            </button>
+            <button
+              onClick={() => draft.discard(message.id)}
+              aria-label={t("composer.discardLabel")}
+              className="text-muted hover:underline"
+            >
+              {t("words.discard")}
+            </button>
+          </div>
+        </div>
+      ))}
+      <ComposerQuestionNotes dock={dock} />
+      <ComposerChatRefs bot={bot} refs={refs} onRemove={removeRef} />
+      {cameraBlocked && <CameraBlockedNotice onDismiss={() => setCameraBlocked(false)} />}
+      {/* #73 */}
+      <PendingAttachments
+        items={atts}
+        onRemove={draft.removeAttachment}
+        vision={{ botName: bot.name, sees: vision.sees, modelName: vision.modelName }}
+      />
+      {blind && (
+        <BlindModelNotice
+          botName={bot.name}
+          vision={vision}
+          asked={blindAsked}
+          onSendAnyway={() => {
+            setBlindAsked(false);
+            submit(true);
+          }}
+        />
+      )}
+      {/* #73 */}
+      {fresh && freshOn && (
+        <div className="composer-reply composer-fresh" role="status">
+          <span>{t("composer.freshNote", { name: bot.name })}</span>
+          <button
+            type="button"
+            aria-label={t("composer.keepSession")}
+            title={t("composer.keepSession")}
+            onClick={() => setFresh(false)}
           >
+            <XIcon size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {replyTo && (
+        <div className="composer-reply">
+          <span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span>
+          <button type="button" aria-label={t("composer.cancelReply")} onClick={() => setReply(null)}>
+            <XIcon size={16} aria-hidden="true" />
+          </button>
+        </div>
+      )}
+      {offline && <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
+      <div className={clsx("composer-controls", wideComposer && "kin-composer-wide")} data-expanded={replying}>
+        <div className="kin-cmp-field" data-words={text ? "" : undefined} data-ideas={ideas ? "" : undefined}>
+          <textarea
+            ref={ta}
+            readOnly={mobile}
+            enterKeyHint={mobile ? "enter" : undefined}
+            aria-autocomplete="list"
+            aria-controls={mention && optionCount > 0 ? mentionListId : undefined}
+            aria-expanded={mention && optionCount > 0 ? true : undefined}
+            aria-activedescendant={mention && optionCount > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
+            onPointerDown={(e) => {
+              focus.onPointerDown(e.currentTarget);
+              life.engage();
+            }}
+            onPointerCancel={(e) => focus.onPointerCancel(e.currentTarget)}
+            onClick={(e) => focus.onClick(e.currentTarget)}
+            onFocus={(e) => focus.onFocus(e.currentTarget)}
+            onBlur={(e) => {
+              focus.onBlur(e.currentTarget);
+              setMention(null);
+            }}
+            value={text}
+            rows={1}
+            onCompositionStart={() => {
+              isComposing.current = true;
+              composingData.current = "";
+            }}
+            onCompositionUpdate={(e) => {
+              composingData.current = e.data ?? "";
+              const target = e.currentTarget;
+              recomputeMention(target.value, mentionCursor(target, true));
+            }}
+            onCompositionEnd={(e) => {
+              isComposing.current = false;
+              composingData.current = "";
+              recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, false));
+            }}
+            onSelect={(e) =>
+              recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, isComposing.current))
+            }
+            onChange={(e) => {
+              dock.typed();
+              life.engage();
+              const target = e.currentTarget;
+              // Typing ends the Escape dismissal.
+              mentionDismissed.current = null;
+              setText(target.value);
+              recomputeMention(target.value, mentionCursor(target, isComposing.current));
+            }}
+            onPaste={(e) => {
+              const files = Array.from(e.clipboardData.files);
+              if (files.length) {
+                e.preventDefault();
+                addFiles(files);
+              }
+            }}
+            onKeyDown={(e) => {
+              // Keys typed into an IME composition belong to the IME, not to sending or the menu.
+              if (isComposing.current || e.nativeEvent.isComposing) return;
+              if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+                e.preventDefault();
+                submit();
+                return;
+              }
+              if (mention && optionCount > 0) {
+                if (e.key === "ArrowDown") {
+                  e.preventDefault();
+                  setMention((current) => (current ? { ...current, index: (current.index + 1) % optionCount } : null));
+                  return;
+                }
+                if (e.key === "ArrowUp") {
+                  e.preventDefault();
+                  setMention((current) =>
+                    current ? { ...current, index: (current.index - 1 + optionCount) % optionCount } : null,
+                  );
+                  return;
+                }
+                if (e.key === "Enter" || e.key === "Tab") {
+                  e.preventDefault();
+                  const picked = suggestions[mention.index],
+                    chat = chatSuggestions[mention.index - suggestions.length];
+                  if (picked) pickMention(picked);
+                  else if (chat) pickChat(chat);
+                  return;
+                }
+                if (e.key === "Escape") {
+                  e.preventDefault();
+                  mentionDismissed.current = e.currentTarget.value;
+                  setMention(null);
+                  return;
+                }
+              }
+              // Esc gives up the dictation, and takes nothing else with it.
+              if (listening && e.key === "Escape") {
+                e.preventDefault();
+                dictation.cancel();
+                return;
+              }
+              // (#227) Esc folds a question that is up (it never stops the run: Stop is on the question)
+              if (dock.escape(e)) return;
+              // A new line in a list item continues the list: Shift+Enter on desktop, Enter on mobile.
+              if (e.key === "Enter" && (mobile || e.shiftKey)) {
+                const el = e.currentTarget;
+                const edit = listNewline(el.value, el.selectionStart, el.selectionEnd);
+                if (edit) {
+                  e.preventDefault();
+                  replaceText(el, edit, setText);
+                  return;
+                }
+              }
+              if (!mobile && e.key === "Enter" && !e.shiftKey) {
+                e.preventDefault();
+                submit();
+              }
+            }}
+            placeholder={hint}
+            // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
+            className="kin-composer-input scroll-thin"
+            onScroll={(e) => fadeField(e.currentTarget)}
+          />
+          {ideas && <ComposerIdeas first={hint} ideas={ideasFor(bot.name)} />}
+          {dictating && (
+            <>
+              <HeardWords text={text} dictation={dictation} />
+              <Wave />
+            </>
+          )}
+        </div>
+        <div className="kin-cmp-tray">
+          {dictating && <DictationStatus dictation={dictation} />}
+          <div className="kin-cmp-tools" hidden={dictating}>
             <ComposerActions
               mobile={mobile}
               onFiles={addFiles}
@@ -490,222 +643,66 @@ export function ChatComposer({
             {mobile && !archived && <CameraButton onFiles={addFiles} onBlocked={() => setCameraBlocked(true)} />}
             {/* #73 */}
             {wideComposer && !dock.answering && (
-              <ComposerTools
-                onAt={insertAt}
-                sideChat={sideChatsOn}
-                onFresh={freshOn && !fresh ? startFresh : null}
-                onPrefix={(prefix) => {
-                  setText(prefix + text);
-                  ta.current?.focus({ preventScroll: true });
-                }}
-              />
+              <>
+                <ComposerTools
+                  onAt={insertAt}
+                  sideChat={sideChatsOn}
+                  onFresh={freshOn && !fresh ? startFresh : null}
+                  onPrefix={(prefix) => {
+                    setText(prefix + text);
+                    ta.current?.focus({ preventScroll: true });
+                  }}
+                />
+                <span className="kin-cmp-sep" aria-hidden="true" />
+                <ComposerModel bot={bot} threadId={threadId} />
+              </>
             )}
-            <textarea
-              ref={ta}
-              readOnly={mobile}
-              enterKeyHint={mobile ? "enter" : undefined}
-              aria-autocomplete="list"
-              aria-controls={mention && optionCount > 0 ? mentionListId : undefined}
-              aria-expanded={mention && optionCount > 0 ? true : undefined}
-              aria-activedescendant={mention && optionCount > 0 ? `${mentionListId}-opt-${mention.index}` : undefined}
-              onPointerDown={(e) => focus.onPointerDown(e.currentTarget)}
-              onPointerCancel={(e) => focus.onPointerCancel(e.currentTarget)}
-              onClick={(e) => focus.onClick(e.currentTarget)}
-              onFocus={(e) => focus.onFocus(e.currentTarget)}
-              onBlur={(e) => {
-                focus.onBlur(e.currentTarget);
-                setMention(null);
-              }}
-              value={text}
-              rows={1}
-              onCompositionStart={() => {
-                isComposing.current = true;
-                composingData.current = "";
-              }}
-              onCompositionUpdate={(e) => {
-                composingData.current = e.data ?? "";
-                const target = e.currentTarget;
-                recomputeMention(target.value, mentionCursor(target, true));
-              }}
-              onCompositionEnd={(e) => {
-                isComposing.current = false;
-                composingData.current = "";
-                recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, false));
-              }}
-              onSelect={(e) =>
-                recomputeMention(e.currentTarget.value, mentionCursor(e.currentTarget, isComposing.current))
-              }
-              onChange={(e) => {
-                dock.typed();
-                const target = e.currentTarget;
-                // Typing ends the Escape dismissal.
-                mentionDismissed.current = null;
-                setText(target.value);
-                recomputeMention(target.value, mentionCursor(target, isComposing.current));
-              }}
-              onPaste={(e) => {
-                const files = Array.from(e.clipboardData.files);
-                if (files.length) {
-                  e.preventDefault();
-                  addFiles(files);
-                }
-              }}
-              onKeyDown={(e) => {
-                // Keys typed into an IME composition belong to the IME, not to sending or the menu.
-                if (isComposing.current || e.nativeEvent.isComposing) return;
-                if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
-                  e.preventDefault();
-                  submit();
-                  return;
-                }
-                if (mention && optionCount > 0) {
-                  if (e.key === "ArrowDown") {
-                    e.preventDefault();
-                    setMention((current) =>
-                      current ? { ...current, index: (current.index + 1) % optionCount } : null,
-                    );
-                    return;
-                  }
-                  if (e.key === "ArrowUp") {
-                    e.preventDefault();
-                    setMention((current) =>
-                      current ? { ...current, index: (current.index - 1 + optionCount) % optionCount } : null,
-                    );
-                    return;
-                  }
-                  if (e.key === "Enter" || e.key === "Tab") {
-                    e.preventDefault();
-                    const picked = suggestions[mention.index],
-                      chat = chatSuggestions[mention.index - suggestions.length];
-                    if (picked) pickMention(picked);
-                    else if (chat) pickChat(chat);
-                    return;
-                  }
-                  if (e.key === "Escape") {
-                    e.preventDefault();
-                    mentionDismissed.current = e.currentTarget.value;
-                    setMention(null);
-                    return;
-                  }
-                }
-                // (#227) Esc folds a question that is up (it never stops the run: Stop is on the question)
-                if (dock.escape(e)) return;
-                // A new line in a list item continues the list: Shift+Enter on desktop, Enter on mobile.
-                if (e.key === "Enter" && (mobile || e.shiftKey)) {
-                  const el = e.currentTarget;
-                  const edit = listNewline(el.value, el.selectionStart, el.selectionEnd);
-                  if (edit) {
-                    e.preventDefault();
-                    replaceText(el, edit, setText);
-                    return;
-                  }
-                }
-                if (!mobile && e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  submit();
-                }
-              }}
-              placeholder={
-                dock.placeholder ??
-                (embedded ? t("composer.askSide") : (placeholder ?? t("composer.askBot", { name: bot.name })))
-              }
-              // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
-              className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
-            />
-            {!inVoiceChat && (
-              <IconButton
-                onClick={() => void dictation.toggle()}
-                aria-pressed={listening}
-                aria-busy={transcribing}
-                disabled={transcribing}
-                className={clsx(
-                  "composer-dictate size-9",
-                  listening
-                    ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse"
-                    : "bg-hover text-muted",
-                )}
-                title={transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
-                aria-label={
-                  transcribing ? t("composer.transcribing") : t("composer.voiceInputWith", { label: dictation.label })
-                }
-              >
-                {transcribing ? <Spinner /> : <MicIcon size={16} />}
-              </IconButton>
-            )}
-            <ComposerQuestionBar dock={dock} />
-            {threadId && (
-              <ComposerRunAction
-                threadId={threadId}
-                working={working}
-                hasDraft={!!text.trim() || atts.length > 0}
-                inVoiceChat={inVoiceChat || embedded}
-                onVoiceChat={onVoiceChat}
-                stopInStatus={!embedded && !archived}
-              />
-            )}
-            {(!dock.primary || (!dock.answering && (!!text.trim() || atts.length > 0))) &&
-              (text.trim() ||
-                atts.length > 0 ||
-                !embedded) /* The frames keep ↑ in place, disabled while there is nothing to send */ && (
-                <IconButton
-                  onClick={() => submit()}
-                  style={dock.answering && text.trim() ? dock.tint : undefined}
-                  data-answer={dock.answering && text.trim() ? "" : undefined}
-                  aria-label={dock.answering && text.trim() ? t("qd.answerSend") : t("words.send")}
-                  disabled={
-                    dock.held ||
-                    !(text.trim() || atts.length > 0) ||
-                    offline ||
-                    sending ||
-                    specialSend.disabled ||
-                    atts.some((item) => item.state === "uploading")
-                  }
-                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-                  title={
-                    offline
-                      ? t("composer.offlineSend")
-                      : dock.answering && text.trim()
-                        ? t("qd.answerSend")
-                        : t("words.send")
-                  }
-                >
-                  <ArrowUpIcon size={17} />
-                </IconButton>
-              )}
           </div>
+          {!inVoiceChat && (
+            <DictateButton dictation={dictation} label={t("composer.voiceInputWith", { label: dictation.label })} />
+          )}
+          <ComposerQuestionBar dock={dock} />
+          {threadId && running && (
+            <StopFeedback threadId={threadId} stopAll={stopAll} escTwice={embedded || archived} />
+          )}
+          {(!dock.primary || (!dock.answering && hasDraft)) && (
+            <ComposerSend
+              stop={running && !hasDraft && dock.mode !== "open"}
+              onStop={stopAll.stop}
+              stopDisabled={stopAll.action.disabled}
+              ready={hasDraft}
+              sends={life.hops}
+              busy={sending}
+              onSend={() => submit()}
+              style={dock.answering && text.trim() ? dock.tint : undefined}
+              answer={dock.answering && !!text.trim()}
+              label={dock.answering && text.trim() ? t("qd.answerSend") : t("words.send")}
+              title={
+                offline
+                  ? t("composer.offlineSend")
+                  : dock.answering && text.trim()
+                    ? t("qd.answerSend")
+                    : t("words.send")
+              }
+              disabled={
+                dock.held ||
+                !hasDraft ||
+                offline ||
+                sending ||
+                specialSend.disabled ||
+                atts.some((item) => item.state === "uploading")
+              }
+            />
+          )}
         </div>
       </div>
-    </div>
+    </ComposerShell>
   );
 }
 
-/** A receipt clears the draft, but only work state decides whether Stop disappears. */
-// `stopInStatus`, Stop is in the composer's status line
-function ComposerRunAction({
-  threadId,
-  working,
-  hasDraft,
-  inVoiceChat,
-  onVoiceChat,
-  stopInStatus,
-}: {
-  threadId: string;
-  working: boolean;
-  hasDraft: boolean;
-  inVoiceChat: boolean;
-  onVoiceChat: () => void;
-  stopInStatus: boolean;
-}) {
-  const running = useThreadRunning(threadId, working);
-  if (running) return stopInStatus ? null : <StopAllButton threadId={threadId} working={working} />; // Stop lives in the composer's status line
-  if (hasDraft || inVoiceChat) return null;
-  return (
-    <IconButton
-      onClick={onVoiceChat}
-      className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-      title={t("composer.voiceChat")}
-    >
-      <AudioLinesIcon size={17} />
-    </IconButton>
-  );
-}
+/** A few things to ask a bot nobody has written to yet. */
+const ideasFor = (name: string) => [
+  t("composer.ideaCan", { name }),
+  t("composer.ideaFile", { name }),
+  t("composer.ideaTask"),
+];

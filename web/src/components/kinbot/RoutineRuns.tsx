@@ -26,6 +26,7 @@ import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
 import { spendLine } from "../../lib/kinbot/spend";
 import { useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
+import { BoneList } from "./finish";
 import { RoutineHealth } from "./RoutineHealth";
 import { ShimmerText } from "./Shimmer";
 
@@ -147,9 +148,9 @@ export function RoutineRuns({
           {error}
         </p>
       ) : !result ? (
-        <p role="status" className="text-[13px] text-muted">
-          {t("routines.history.loading")}
-        </p>
+        <div role="status" aria-label={t("routines.history.loading")} className="shimmer-container">
+          <BoneList rows={4} />
+        </div>
       ) : (
         <>
           {!result.observing && (

@@ -32,7 +32,7 @@ export function CameraButton({ onFiles, onBlocked }: { onFiles: (files: File[]) 
   };
   return (
     <>
-      <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label={t("photos.take")}>
+      <IconButton onClick={() => void open()} className="composer-camera" aria-label={t("photos.take")}>
         <CameraIcon size={18} />
       </IconButton>
       <input
@@ -118,7 +118,7 @@ export function BlindModelNotice({
       {vision.offer && (
         <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
           {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-          {t("photos.useModel", { model: vision.offer.name })}
+          <span className="block min-w-0 truncate">{t("photos.useModel", { model: vision.offer.name })}</span>
         </Pill>
       )}
       {asked && (

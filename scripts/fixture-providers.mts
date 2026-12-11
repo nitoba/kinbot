@@ -111,36 +111,37 @@ const limits = (session: number, week: number) => ({
 });
 
 /**
- * Every state an account's card can be in: a plan with room (Claude), one nearly used up and a second account of the same
- * provider (Codex), and two signed out (Antigravity and Grok Build, whose sign-in `fail-sign-in` turns down).
+ * Every state an account's card can be in: a plan with room (Claude, which another account can be added of), one nearly used up and a second
+ * account of the same provider (Codex), one signed out (Antigravity, whose sign-in `fail-sign-in` turns down), and what waits behind "Add
+ * account": one T3 has off (Grok Build) and one not installed (OpenCode).
  */
 const accountsSeed = (): Raw[] => {
-  const [claude, codex, cursor, antigravity] = seed();
+  const [claude, codex, cursor, antigravity, opencode] = seed();
+  const own = { canAuthenticate: true, canInstall: false };
   return [
     {
+      ...codex,
+      setup: own,
+      usageLimits: limits(82, 40),
+    },
+    {
       ...claude,
+      setup: own,
       status: "ready",
       message: undefined,
       auth: { status: "authenticated", type: "claude", label: "Claude Max", email: "sample@example.invalid" },
       usageLimits: limits(38, 21),
     },
-    { ...codex, usageLimits: limits(82, 40) },
     {
       ...codex,
+      setup: own,
       instanceId: "codex_work",
-      displayName: "Codex",
+      displayName: "ChatGPT work",
       auth: { status: "authenticated", type: "chatgpt", label: "ChatGPT Pro", email: "work@example.invalid" },
     },
     { ...antigravity, installed: true, version: "1.5.25", auth: { status: "unauthenticated" } },
-    {
-      ...cursor,
-      enabled: true,
-      installed: true,
-      version: "1.0.0",
-      status: "warning",
-      message: undefined,
-      auth: { status: "unauthenticated" },
-    },
+    { ...cursor, installed: true, version: "1.0.0" },
+    { ...opencode, installed: false, version: null, status: "warning", auth: { status: "unknown" } },
   ] as Raw[];
 };
 
@@ -165,6 +166,8 @@ const setupError = (id: string, operation: string, detail: string) => ({
 
 export function createProviderFixture(scenario: string = PROVIDERS_SCENARIO) {
   const providers = scenario === ACCOUNTS_SCENARIO ? accountsSeed() : seed();
+  /** T3's own settings of its instances (`providerInstances`): the accounts a person added, and what they changed. */
+  const instances: Record<string, Raw> = {};
   const auth = new Map<string, AuthState>();
   const install = new Map<string, InstallState>();
   const watchers = new Set<{ key: string; send: (value: unknown) => void }>();
@@ -204,6 +207,40 @@ export function createProviderFixture(scenario: string = PROVIDERS_SCENARIO) {
 
   /** Handles one provider RPC; false when the tag isn't one of theirs. */
   function handle(tag: string, payload: any, io: Io): boolean {
+    if (tag === "server.getSettings") return (io.exit({ providerInstances: instances }), true);
+    const mutation = tag === "server.updateSettings" ? payload?.providerInstanceMutation : undefined;
+    if (mutation) {
+      calls.push({ tag, payload });
+      const { operation, instanceId, instance } = mutation;
+      if (operation === "create" && (instances[instanceId] || provider(instanceId)))
+        return (io.fail(setupError(instanceId, "create", "That provider instance exists.")), true);
+      if (operation === "remove") {
+        delete instances[instanceId];
+        const at = providers.findIndex((entry) => entry.instanceId === instanceId);
+        if (at >= 0) providers.splice(at, 1);
+      } else {
+        instances[instanceId] = instance;
+        const known = provider(instanceId);
+        const main = provider(instance.driver);
+        if (known) {
+          Object.assign(known, {
+            enabled: instance.enabled !== false,
+            status: known.installed ? "error" : "warning",
+            message: undefined,
+            auth: { status: "unauthenticated" },
+          });
+        } else
+          providers.push({
+            ...main,
+            instanceId,
+            displayName: instance.displayName,
+            status: "error",
+            auth: { status: "unauthenticated" },
+            usageLimits: undefined,
+          });
+      }
+      return (io.exit({ providerInstances: instances }), true);
+    }
     if (!tag.startsWith("provider.auth.") && !tag.startsWith("provider.install.") && tag !== "server.refreshProviders")
       return false;
     calls.push({ tag, payload });
@@ -243,6 +280,10 @@ export function createProviderFixture(scenario: string = PROVIDERS_SCENARIO) {
           ),
           true
         );
+      }
+      if (tag === "provider.auth.logout") {
+        Object.assign(entry, { status: "error", auth: { status: "unauthenticated" }, usageLimits: undefined });
+        return (io.exit(setAuth(id, { phase: "idle", flowId: null, interaction: null, message: "Signed out." })), true);
       }
       const state = authOf(id);
       if (payload.flowId !== state.flowId)
@@ -310,6 +351,8 @@ export function createProviderFixture(scenario: string = PROVIDERS_SCENARIO) {
     /** The entries `server.getConfig` lists (live: a finished flow changes them). */
     config: () => providers,
     calls,
+    /** T3's settings of its instances, by id. */
+    instances,
     handle,
     watch(key: string, send: (value: unknown) => void) {
       const watcher = { key, send };

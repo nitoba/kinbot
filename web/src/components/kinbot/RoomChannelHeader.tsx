@@ -34,7 +34,7 @@ export function RoomChannelHeader({
   return (
     <header
       data-room-header=""
-      className="chat-header kin-room-head pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[52px] items-center gap-2 bg-gradient-to-b from-[var(--bg-chat)] from-50% to-transparent px-4"
+      className="chat-header kin-room-head pointer-events-none absolute inset-x-0 top-0 z-10 flex h-[54px] items-center gap-2 px-5"
     >
       {onBack && (
         <IconButton onClick={onBack} className="chat-back pointer-events-auto -ml-2" aria-label={t("words.back")}>
@@ -44,7 +44,7 @@ export function RoomChannelHeader({
       <h1 className="pointer-events-auto flex min-w-0 items-baseline gap-1.5 text-[14px] leading-5">
         <HashIcon size={15} aria-hidden="true" className="shrink-0 self-center text-muted" />
         <span className="truncate font-display font-semibold">{room.name}</span>
-        <span className="shrink-0 text-[13px] text-muted">{t("channelHead.channel")}</span>
+        <span className="kin-room-kind shrink-0 text-[13px] text-muted">{t("channelHead.channel")}</span>
         {note && <span className="shrink-0 text-[12px] text-text-subtle">· {note}</span>}
       </h1>
       <div className="pointer-events-auto ml-auto flex shrink-0 items-center gap-2">
@@ -54,7 +54,7 @@ export function RoomChannelHeader({
           onClick={onMembers}
           title={t("channelHead.detailsTitle", { mode })}
           aria-label={t("channelHead.detailsLabel", { count, noun: count === 1 ? "bot" : "bots" })}
-          className="kin-room-faces flex h-8 items-center gap-2 rounded-full pr-2.5 pl-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
+          className="kin-room-faces kin-fact"
         >
           <FaceStack
             overlap={6}
@@ -75,7 +75,7 @@ export function RoomChannelHeader({
           aria-label={t("words.search")}
           title={t("words.search")}
           onClick={() => openDialog("search")}
-          className="grid size-8 place-items-center rounded-full border border-line bg-chat/80 text-muted backdrop-blur hover:bg-hover hover:text-fg"
+          className="kin-head-btn"
         >
           <SearchIcon size={15} aria-hidden="true" />
         </button>

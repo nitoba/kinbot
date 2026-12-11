@@ -49,48 +49,55 @@ html {
   }
 }
 
-/* ---- Buttons of the theme screens: 28 px, soft fill, one primary ---- */
+/* ---- Buttons of the theme screens: the app's own (finish.css, "Buttons"), one main one ---- */
 .kin-gbtn {
   display: inline-flex;
-  height: 30px;
+  height: 36px;
   align-items: center;
-  gap: 6px;
-  padding: 0 11px;
-  border-radius: 8px;
-  background: var(--fill-2); /* secondary buttons are fill-2 (Guide · Components) */
+  justify-content: center;
+  gap: 7px;
+  padding: 0 14px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
   color: var(--fg);
-  font-size: 12.5px;
+  font-size: 13px;
   font-weight: 500;
   white-space: nowrap;
   transition:
-    background var(--motion-fast) var(--ease-kin),
-    opacity var(--motion-fast);
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    filter var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
 .kin-gbtn:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--fg) 8%, var(--fill-2));
+  border-color: var(--edge-hover);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+.kin-gbtn:active:not(:disabled) {
+  scale: 0.965;
 }
 .kin-gbtn:disabled {
-  opacity: 0.45;
+  opacity: 0.42;
 }
 .kin-gbtn[data-primary] {
-  background: var(--pill);
-  color: var(--pill-fg);
+  border-color: transparent;
+  background: var(--action);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.18),
+    0 1px 2px rgb(0 0 0 / 0.16);
+  color: var(--on-action);
+  font-weight: 600;
 }
-.kin-gbtn[data-primary]:hover {
-  background: var(--pill);
-  opacity: 0.9;
+.kin-gbtn[data-primary]:hover:not(:disabled) {
+  border-color: transparent;
+  background: var(--action);
+  filter: brightness(1.06);
 }
 .kin-gbtn[data-danger] {
-  background: var(--danger-bg);
+  border-color: transparent;
+  background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger-text);
-}
-.kin-desktop-only {
-  display: none;
-}
-@media (min-width: 761px) {
-  .kin-desktop-only {
-    display: inline-flex;
-  }
 }
 .kin-link {
   color: var(--bot-text, var(--fg));
@@ -99,9 +106,8 @@ html {
 }
 @media (max-width: 760px) {
   .kin-gbtn {
-    height: 36px;
-    min-width: 36px;
-    justify-content: center;
+    height: 44px;
+    min-width: 44px;
   }
 }
 
@@ -196,8 +202,9 @@ html {
 /* ---- The gallery ---- */
 .kin-gallery-head {
   margin: 20px 0 10px;
-  color: var(--text-subtle);
-  font-size: 12.5px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
 }
 .kin-gallery-grid {
   display: grid;
@@ -219,55 +226,73 @@ html {
   min-width: 0;
 }
 /* A colour: one card with the swatch and its name inside. The one you wear has the accent's edge and a tint of it. */
-.kin-gcard {
-  display: flex;
-  width: 100%;
-  height: 100%;
-  min-width: 0;
-  flex-direction: column;
-  border: 1.5px solid var(--border);
-  border-radius: 16px;
-  background: var(--surface-raised);
-  padding: 8px;
-  transition:
-    border-color var(--motion-fast) ease,
-    background-color var(--motion-fast) ease;
-}
-.kin-gcard:hover {
-  border-color: var(--border-strong);
-}
-.kin-gcard-foot {
-  display: flex;
-  min-width: 0;
-  flex: 1;
-  align-items: center;
-  gap: 6px;
-  padding: 8px 4px 2px;
-}
-.kin-gcard-label {
-  display: block;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 18px;
-  overflow-wrap: anywhere;
-}
-.kin-gcard-note {
-  display: block;
-  color: var(--text-subtle);
-  font-size: 11.5px;
-  line-height: 16px;
-}
-.kin-gcard-check {
-  flex: none;
-  color: var(--bot-text, var(--accent));
-}
-.kin-gcard[data-picked="true"] {
-  border-color: var(--bot, var(--accent));
-  background: color-mix(in srgb, var(--bot, var(--accent)) 12%, var(--surface-raised));
-}
-.kin-gcard:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
+@layer components {
+  .kin-gcard {
+    display: flex;
+    width: 100%;
+    height: 100%;
+    min-width: 0;
+    flex-direction: column;
+    padding: 8px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
+    text-align: left;
+    transition:
+      transform 160ms var(--ease-kin),
+      border-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  .kin-gcard-foot {
+    display: flex;
+    min-width: 0;
+    min-height: 38px;
+    flex: 1;
+    align-items: center;
+    gap: 6px;
+    padding: 7px 5px 1px;
+  }
+  .kin-gcard-label {
+    display: block;
+    overflow-wrap: anywhere;
+    font-size: 13px;
+    font-weight: 500;
+    line-height: 17px;
+  }
+  .kin-gcard-note {
+    display: block;
+    color: var(--fg-muted);
+    font-size: 11.5px;
+    line-height: 15px;
+  }
+  .kin-gcard-check {
+    flex: none;
+    color: var(--bot-text, var(--accent));
+  }
+  .kin-gcard[data-picked="true"] {
+    border-color: var(--bot, var(--accent));
+    background: color-mix(in srgb, var(--bot, var(--accent)) var(--tint-fill), var(--surface-raised));
+    box-shadow:
+      inset 0 0 0 0.5px var(--bot, var(--accent)),
+      var(--lift);
+  }
+  @media (hover: hover) {
+    .kin-gcard:hover {
+      box-shadow: var(--shine), var(--lift-hover);
+      transform: translateY(-2px);
+    }
+    .kin-gcard:not([data-picked="true"]):hover {
+      border-color: var(--edge-hover);
+    }
+  }
+  .kin-gcard:active {
+    transform: scale(0.97);
+  }
+  .kin-gcard:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
 }
 .kin-gcard-menu {
   position: absolute;
@@ -306,23 +331,31 @@ html {
 }
 .kin-gnew {
   display: flex;
-  min-height: 104px;
+  min-height: 112px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  border: 1px dashed var(--border-strong);
-  border-radius: 14px;
-  color: var(--text-subtle);
-  font-size: 12.5px;
+  gap: 8px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 18px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
   transition:
     background var(--motion-fast),
     color var(--motion-fast),
     border-color var(--motion-fast);
 }
+.kin-gnew > svg {
+  transition: rotate 220ms var(--ease-kin);
+}
 .kin-gnew:hover {
-  background: var(--fill-1);
+  border-color: var(--bot, var(--accent));
+  background: color-mix(in srgb, var(--bot, var(--accent)) 6%, transparent);
   color: var(--fg);
+}
+.kin-gnew:hover > svg {
+  rotate: 90deg;
 }
 .kin-gallery-sync {
   display: flex;
@@ -359,11 +392,13 @@ html {
   text-align: right;
 }
 .kin-shape-details > summary {
-  min-height: 36px;
-  padding: 0 12px;
-  border-radius: 12px;
-  background: var(--fill-1);
-  font-size: 13.5px;
+  min-height: 60px;
+  padding: 0 16px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 /* Hover a card: the thumbnail lifts 2 px and its accent bar slides a little right (140 ms). */
@@ -386,22 +421,22 @@ html {
 /* ---- Import and export ---- */
 .kin-import,
 .kin-export {
-  padding: 14px 16px 16px;
+  padding: 4px 20px 20px;
 }
 .kin-drop {
   position: relative;
   display: flex;
-  height: 150px;
+  height: 172px;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4px;
   overflow: hidden;
-  border: 1px dashed var(--border-strong);
-  border-radius: 14px;
-  background: var(--fill-1);
-  color: var(--text-subtle);
-  font-size: 12px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 18px;
+  background: var(--surface-inset);
+  color: var(--fg-muted);
+  font-size: 12.5px;
   text-align: center;
   transition:
     background var(--motion-fast),
@@ -410,16 +445,22 @@ html {
 }
 .kin-drop b {
   color: var(--fg);
-  font-size: 13px;
+  font-size: 14px;
   font-weight: 600;
 }
 .kin-drop-icon {
   display: grid;
-  width: 28px;
-  height: 28px;
+  width: 44px;
+  height: 44px;
   place-items: center;
-  margin-bottom: 4px;
-  color: var(--text-subtle);
+  margin-bottom: 8px;
+  border-radius: 13px;
+  background: var(--surface-tile);
+  color: var(--fg);
+  transition: transform 200ms var(--ease-spring);
+}
+.kin-drop[data-state="drag"] .kin-drop-icon {
+  transform: translateY(-4px) scale(1.08);
 }
 .kin-drop[data-state="drag"] {
   border: 1.5px solid var(--bot, var(--accent));
@@ -451,9 +492,9 @@ html {
   height: 150px;
   resize: none;
   padding: 10px 12px;
-  border: 1px solid var(--border-strong);
-  border-radius: 12px;
-  background: var(--fill-1);
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--surface-control);
   font-family: var(--font-mono);
   font-size: 12px;
 }
@@ -542,31 +583,43 @@ html {
 .kin-export-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
+  gap: 14px;
+  min-height: 66px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--surface-control);
   text-align: left;
   transition:
-    background var(--motion-fast),
+    background-color var(--motion-fast),
+    border-color var(--motion-fast),
     transform var(--motion-fast) var(--ease-kin);
 }
 .kin-export-row:hover {
-  background: var(--fill-1);
+  border-color: var(--edge-hover);
+  background: var(--surface-control-hover);
+}
+.kin-export-row:active {
+  transform: scale(0.985);
 }
 .kin-export-row b {
   display: block;
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
 }
 .kin-export-row span > span {
-  color: var(--text-subtle);
-  font-size: 12px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
 }
 .kin-export-icon {
   display: grid;
-  width: 28px;
+  width: 38px;
+  height: 38px;
   place-items: center;
-  color: var(--fg-muted);
+  border-radius: 11px;
+  background: var(--surface-tile);
+  color: var(--fg);
 }
 .kin-export-copied {
   display: flex;
@@ -582,11 +635,6 @@ html {
   .kin-ready {
     grid-template-columns: 110px minmax(0, 1fr);
   }
-  .kin-export-row {
-    min-height: 52px;
-    background: var(--fill-1);
-    border-color: transparent;
-  }
 }
 
 /* ---- The preview and the drawings that are painted from --tp-* ---- */
@@ -600,9 +648,16 @@ html {
 .kin-preview-note {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
-  color: var(--text-subtle);
-  font-size: 11.5px;
+  flex-wrap: wrap;
+  gap: 2px 16px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  white-space: nowrap;
+}
+.kin-preview-note > * {
+  overflow: hidden;
+  min-width: 0;
+  text-overflow: ellipsis;
 }
 .kin-preview-live {
   display: inline-block;
@@ -752,7 +807,7 @@ html {
   align-items: center;
   gap: 8px;
   margin-bottom: 14px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 13px;
 }
 .kin-editor-crumb b {
@@ -761,23 +816,24 @@ html {
 }
 .kin-editor-grid {
   display: grid;
-  grid-template-columns: 400px minmax(0, 1fr);
+  grid-template-columns: minmax(320px, 400px) minmax(0, 1fr);
   align-items: start;
   gap: 18px;
 }
 .kin-editor-stage .kin-preview {
-  height: min(780px, calc(100dvh - 130px));
-  min-height: 560px;
+  height: min(780px, calc(100dvh - 176px));
+  min-height: 520px;
 }
 .kin-editor-panel {
   position: relative;
   display: flex;
-  height: min(780px, calc(100dvh - 130px));
-  min-height: 560px;
+  height: min(780px, calc(100dvh - 176px));
+  min-height: 520px;
   flex-direction: column;
-  border: 1px solid var(--border);
-  border-radius: 16px;
-  background: var(--bg-card);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .kin-editor-stage {
   position: sticky;
@@ -788,7 +844,7 @@ html {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 14px 14px 8px;
+  padding: 14px 14px 10px 10px;
 }
 .kin-name {
   position: relative;
@@ -800,30 +856,39 @@ html {
 .kin-name input {
   width: 100%;
   color: var(--fg);
-  height: 34px;
-  padding: 0 32px 0 12px;
+  height: 40px;
+  padding: 0 32px 0 10px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  background: var(--fill-1);
-  font-size: 14px;
-  font-weight: 500;
+  border-radius: 11px;
+  background: transparent;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 19px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.kin-name input:hover {
+  background: var(--surface-control);
 }
 .kin-name input:focus {
-  border-color: var(--border-strong);
+  border-color: color-mix(in srgb, var(--action) 62%, var(--edge));
+  background: var(--surface-control);
 }
 .kin-name svg {
   position: absolute;
   right: 11px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   pointer-events: none;
 }
 .kin-x {
   display: grid;
-  width: 32px;
-  height: 32px;
+  width: 34px;
+  height: 34px;
   place-items: center;
-  border-radius: 8px;
-  color: var(--text-subtle);
+  border-radius: 10px;
+  color: var(--fg-muted);
 }
 .kin-x:hover {
   background: var(--bg-hover);
@@ -837,7 +902,7 @@ html {
   align-items: center;
   gap: 10px;
   padding: 10px 14px 4px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
 }
 .kin-editor-mode > div {
@@ -853,8 +918,10 @@ html {
   display: flex;
   align-items: center;
   gap: 8px;
-  padding: 12px 14px;
-  border-top: 1px solid var(--border);
+  padding: 13px 14px;
+  border-top: 1px solid var(--hairline);
+  border-radius: 0 0 22px 22px;
+  background: color-mix(in srgb, var(--surface-inset) 60%, transparent);
 }
 .kin-editor[data-tab="advanced"] .kin-foot-label {
   display: none;
@@ -885,26 +952,33 @@ html {
 }
 .kin-save:disabled:not([data-state="saved"]) {
   background: var(--fill-2);
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   opacity: 1;
 }
 .kin-simple-note {
   margin: 8px 0;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12.5px;
   line-height: 18px;
 }
 .kin-simple-head {
   margin: 16px 0 8px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
   font-weight: 500;
 }
 .kin-seed {
-  margin-bottom: 8px;
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--bg-details);
+  margin-bottom: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-control);
+  transition: border-color var(--motion-fast) ease-out;
+}
+.kin-seed:hover {
+  border-color: var(--edge-hover);
+}
+.kin-seed[data-open] {
+  border-color: var(--bot, var(--accent));
 }
 .kin-seed-head {
   display: flex;
@@ -915,11 +989,12 @@ html {
   text-align: left;
 }
 .kin-seed-swatch {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   flex-shrink: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 10px;
+  border: 1px solid var(--edge-hover);
+  border-radius: 13px;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.12);
 }
 .kin-seed-text {
   min-width: 0;
@@ -927,13 +1002,15 @@ html {
 }
 .kin-seed-text b {
   display: block;
-  font-size: 13.5px;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
 }
 .kin-seed-text span {
   display: block;
-  color: var(--text-subtle);
-  font-size: 12px;
-  line-height: 16px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 17px;
 }
 .kin-seed-head code,
 .kin-role-value {
@@ -949,21 +1026,25 @@ html {
   gap: 6px;
 }
 .kin-swatch {
-  height: 26px;
+  height: 30px;
   flex: 1;
   border: 1px solid color-mix(in srgb, var(--fg) 12%, transparent);
-  border-radius: 7px;
+  border-radius: 9px;
+  transition: transform 160ms var(--ease-kin);
+}
+.kin-swatch:hover {
+  transform: translateY(-3px);
 }
 .kin-ok {
   display: flex;
   align-items: center;
   gap: 8px;
   margin-top: 12px;
-  padding: 10px 12px;
-  border-radius: 10px;
+  padding: 12px 14px;
+  border-radius: 14px;
   background: var(--success-bg);
   color: var(--success-text);
-  font-size: 12.5px;
+  font-size: 13px;
 }
 .kin-ok[data-level="warn"] {
   background: var(--warn-bg);
@@ -983,9 +1064,9 @@ html {
 }
 .kin-picker-area {
   position: relative;
-  height: 112px;
+  height: 132px;
   overflow: hidden;
-  border-radius: 10px;
+  border-radius: 13px;
   cursor: crosshair;
   touch-action: none;
 }
@@ -1065,15 +1146,16 @@ html {
 }
 .kin-adv-find {
   display: flex;
-  height: 32px;
+  height: 36px;
   min-width: 0;
   flex: 1;
   align-items: center;
   gap: 8px;
-  padding: 0 10px;
-  border-radius: 8px;
-  background: var(--fill-1);
-  color: var(--text-subtle);
+  padding: 0 11px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface-control);
+  color: var(--fg-muted);
 }
 .kin-adv-find input {
   min-width: 0;
@@ -1084,15 +1166,13 @@ html {
 }
 .kin-adv-group h4 {
   margin: 12px 0 4px;
-  color: var(--text-subtle);
-  font-size: 10.5px;
-  font-weight: 600;
-  letter-spacing: 0.07em;
-  text-transform: uppercase;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
 }
 .kin-adv-empty {
   padding: 24px 0;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12.5px;
   text-align: center;
 }
@@ -1100,8 +1180,11 @@ html {
   border-radius: 12px;
   transition: background var(--motion-fast);
 }
+.kin-role:hover {
+  background: color-mix(in srgb, var(--fg) 4%, transparent);
+}
 .kin-role[data-open] {
-  background: var(--fill-1);
+  background: var(--surface-control);
 }
 .kin-role-head {
   display: flex;
@@ -1119,11 +1202,11 @@ html {
   text-align: left;
 }
 .kin-role-swatch {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   flex-shrink: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 8px;
+  border: 1px solid var(--edge-hover);
+  border-radius: 9px;
   transition: background-color var(--motion-out) linear;
 }
 .kin-role-text {
@@ -1147,7 +1230,7 @@ html {
 .kin-role-hint {
   display: block;
   overflow: hidden;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 11.5px;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1159,7 +1242,7 @@ html {
   gap: 6px;
   padding: 4px 8px;
   border-radius: 6px;
-  color: var(--text-subtle);
+  color: var(--fg-muted);
   font-size: 12px;
 }
 .kin-role-reset:hover {
@@ -1202,7 +1285,7 @@ html {
   gap: 4px;
   padding: 0 8px;
   border-radius: 7px;
-  background: var(--fill-2);
+  background: var(--surface-tile);
   color: var(--fg-muted);
   font-family: var(--font-mono);
   font-size: 11px;
@@ -1221,11 +1304,11 @@ html {
   color: var(--danger-text);
 }
 .kin-fixbtn {
-  height: 24px;
-  padding: 0 10px;
-  border-radius: 7px;
-  background: var(--pill);
-  color: var(--pill-fg);
+  height: 26px;
+  padding: 0 11px;
+  border-radius: 8px;
+  background: var(--action);
+  color: var(--on-action);
   font-size: 12px;
   font-weight: 600;
 }
@@ -1537,7 +1620,7 @@ html {
   :where([data-kin-trusted]) {
     color: var(--fg);
     caret-color: auto;
-    scrollbar-color: auto;
+    scrollbar-color: var(--border-strong) transparent;
     fill: initial;
   }
 }

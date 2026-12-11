@@ -1,7 +1,8 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { FileTextIcon, GlobeIcon, ImageIcon, LibraryIcon, PanelsTopLeftIcon, VideoIcon } from "../icons";
-import clsx from "clsx";
 import { useApp, watchThread } from "../store";
+import { BoneRows, Tile } from "./kinbot/finish";
 import {
   botLibraryDir,
   conversationLibrary,
@@ -111,7 +112,7 @@ export function Library({ bot }: { bot: Bot }) {
   };
   return (
     <div className="library-view">
-      <div className="library-filters mb-5 flex gap-2" role="tablist" aria-label={t("library.filters")}>
+      <ScrollStrip outer="mb-4" className="library-filters gap-0.5" role="tablist" aria-label={t("library.filters")}>
         {LIBRARY_FILTERS.map((name, index) => (
           <button
             key={name}
@@ -123,15 +124,12 @@ export function Library({ bot }: { bot: Bot }) {
             tabIndex={filter === name ? 0 : -1}
             onClick={() => setFilter(name)}
             onKeyDown={(event) => onFilterKeyDown(event, index)}
-            className={clsx(
-              "shrink-0 rounded-full px-3 py-2 text-[14px]",
-              filter === name ? "bg-pill text-pill-fg" : "bg-active text-fg",
-            )}
+            className="library-filter"
           >
             {t(FILTER_LABELS[name] ?? "library.filter.All")}
           </button>
         ))}
-      </div>
+      </ScrollStrip>
       <div
         role="tabpanel"
         id={`${ids}-panel`}
@@ -140,26 +138,26 @@ export function Library({ bot }: { bot: Bot }) {
       >
         {libraryGroups(visible).map((group) => (
           <section key={group.label} className="library-time-group">
-            {group.label && <h3 className="mb-2 px-4 text-[14px] font-normal text-faint">{group.label}</h3>}
-            <div className="library-list overflow-hidden rounded-[20px] bg-card">
+            {group.label && <h3 className="details-section-head">{group.label}</h3>}
+            <div className="library-list kf-rows settings-card">
               {group.entries.map((item) => {
                 const age = libraryAge(item.at);
                 const content = (
                   <>
-                    <span className="grid size-6 shrink-0 place-items-center text-muted">
+                    <Tile>
                       {isLibraryPage(item) ? (
-                        <PanelsTopLeftIcon size={20} />
+                        <PanelsTopLeftIcon size={19} />
                       ) : item.kind === "link" ? (
-                        <GlobeIcon size={20} />
+                        <GlobeIcon size={19} />
                       ) : item.kind === "media" ? (
                         <LibraryThumbnail item={item} threadId={bot.mainThreadId} />
                       ) : (
-                        <FileTextIcon size={20} />
+                        <FileTextIcon size={19} />
                       )}
-                    </span>
+                    </Tile>
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-[14px]">{item.title}</span>
-                      <span className="mt-1 block truncate text-[12px] text-muted">
+                      <span className="block truncate text-[14px] leading-5 font-medium">{item.title}</span>
+                      <span className="block truncate text-[12.5px] leading-[18px] text-muted">
                         {isLibraryPage(item) ? (
                           <>
                             <span>{t("library.canvas")}</span>
@@ -174,14 +172,13 @@ export function Library({ bot }: { bot: Bot }) {
                     </span>
                   </>
                 );
-                const row =
-                  "library-row flex w-full items-center gap-3 border-b border-line px-4 py-4 text-left transition-colors last:border-0 hover:bg-hover";
+                const row = "library-row kf-row !flex gap-3.5";
                 return item.kind === "link" ? (
-                  <a key={item.id} className={row} href={item.href} target="_blank" rel="noreferrer">
+                  <a key={item.id} className={row} data-press="" href={item.href} target="_blank" rel="noreferrer">
                     {content}
                   </a>
                 ) : (
-                  <button key={item.id} className={row} onClick={() => setOpened(item)}>
+                  <button key={item.id} className={row} data-press="" onClick={() => setOpened(item)}>
                     {content}
                   </button>
                 );
@@ -190,10 +187,14 @@ export function Library({ bot }: { bot: Bot }) {
           </section>
         ))}
         {files === null ? (
-          <div className="py-6 text-center text-[13px] text-muted">{t("library.loading")}</div>
+          <div role="status" aria-label={t("library.loading")} className="shimmer-container">
+            <BoneRows rows={4} />
+          </div>
         ) : !visible.length ? (
-          <div className="rounded-2xl bg-card px-5 py-10 text-center text-[14px] text-muted">
-            <LibraryIcon size={26} className="mx-auto mb-3" />
+          <div className="kf-card details-empty">
+            <Tile size={44}>
+              <LibraryIcon size={22} />
+            </Tile>
             {EMPTY_LABELS[filter] ? t(EMPTY_LABELS[filter]) : t("library.emptyAll", { name: bot.name })}
           </div>
         ) : null}
@@ -246,7 +247,7 @@ function LibraryThumbnail({
     };
   }, [resourceKey, threadId]);
   if (!url || failed) return video ? <VideoIcon size={20} /> : <ImageIcon size={20} />;
-  const props = { src: url, className: "size-6 rounded-md object-cover", onError: () => setFailed(true) };
+  const props = { src: url, className: "size-full object-cover", onError: () => setFailed(true) };
   return video ? (
     <video {...props} muted playsInline preload="metadata" aria-hidden="true" />
   ) : (

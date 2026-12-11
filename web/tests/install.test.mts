@@ -7,7 +7,7 @@ import { moduleEnv } from "./harness.mts";
 
 const env = await moduleEnv("install", (path) =>
   [
-    `export { createInstallStore, isFirefoxOnLinux, isInstalledWindow, watchInstall, ACCEPTED_MS } from ${path("lib/kinbot/install.ts")};`,
+    `export { createInstallStore, isFirefoxOnLinux, isSafariOnMac, isInstalledWindow, watchInstall, ACCEPTED_MS } from ${path("lib/kinbot/install.ts")};`,
     `export { InstallApp, InstallView, firefoxNote } from ${path("components/kinbot/InstallApp.tsx")};`,
   ].join("\n"),
 );
@@ -15,6 +15,7 @@ const { h, click, mount, unmount, buttonNamed, flush, act } = env;
 const {
   createInstallStore,
   isFirefoxOnLinux,
+  isSafariOnMac,
   isInstalledWindow,
   watchInstall,
   ACCEPTED_MS,
@@ -108,11 +109,30 @@ test("Firefox on Linux can't install: it gets a note, other Firefox and other br
   const store = createInstallStore(page(FIREFOX));
   assert.ok(store.get().kind === "firefox");
   store.stop();
-  const safari = createInstallStore(
-    page("Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/605.1.15 Version/17.0 Safari/605.1.15"),
-  );
-  assert.ok(safari.get().kind === "none");
+});
+
+const SAFARI =
+  "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Safari/605.1.15";
+test("Safari on a Mac installs from its menu: 17 or newer, and neither Chrome, an iPad nor an iPhone", () => {
+  assert.ok(isSafariOnMac({ userAgent: SAFARI }));
+  assert.ok(!isSafariOnMac({ userAgent: SAFARI.replace("17.0", "16.6") }), "before Add to Dock");
+  assert.ok(!isSafariOnMac({ userAgent: SAFARI, maxTouchPoints: 5 }), "an iPad");
+  assert.ok(!isSafariOnMac({ userAgent: CHROME }));
+  const chromeOnMac = SAFARI.replace("Version/17.0", "Chrome/143.0.0.0");
+  assert.ok(!isSafariOnMac({ userAgent: chromeOnMac }));
+  const safari = createInstallStore(page(SAFARI));
+  assert.ok(safari.get().kind === "safari");
   safari.stop();
+});
+
+test("Safari's row says where its menu has it, and the rail shows nothing", async () => {
+  await mount(h(InstallView, { variant: "row", kind: "safari", step: "idle", onInstall: () => {} }));
+  await click(buttonNamed(/^Install app/));
+  assert.ok(/File, then Add to Dock/.test(document.querySelector("[role=note]")?.textContent ?? ""));
+  await env.render(h(InstallView, { variant: "rail", kind: "safari", step: "idle", onInstall: () => {} }));
+  await act(async () => void (await new Promise((resolve) => setTimeout(resolve, 200))));
+  assert.ok(!document.querySelector("button"));
+  await unmount();
 });
 
 test("installing: the browser's dialog opens once, accepted waits for the app, dismissed starts over", async () => {

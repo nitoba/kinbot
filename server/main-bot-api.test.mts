@@ -15,6 +15,7 @@ import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { appKeysDir } from "./app-keys.mts";
 import type { Bot } from "./main-bot.mts";
 import { tokenForBot } from "./bot-token.mts";
+import { later } from "./test-cleanup.mts";
 
 async function seedBots(root: string, withProjects = false) {
   const botsRoot = path.join(root, "bots");
@@ -138,7 +139,7 @@ async function gateway(root: string, t3Url = "http://127.0.0.1:1", allowGlobalCo
 // It never reads real credentials, connects to a real T3, or changes a user's Bots.
 test("gateway main-Bot endpoints persist replacement and reject unsafe hides/deletes", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "main-bot-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root);
   await mkdir(path.join(botsRoot, "alpha", "memory"), { recursive: true });
   await writeFile(
@@ -354,7 +355,7 @@ test("gateway main-Bot endpoints persist replacement and reject unsafe hides/del
 
 test("gateway keeps healthy Bots available and preserves an unreadable saved Main Bot selection", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "malformed-bot-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root);
   const selectedProfile = path.join(botsRoot, "alpha/.bot/bot.json");
   await writeFile(selectedProfile, "{");
@@ -391,7 +392,7 @@ test("gateway keeps healthy Bots available and preserves an unreadable saved Mai
 
 test("settings saves serialize concurrent updates", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "settings-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root);
   const settingsFile = path.join(botsRoot, ".botapp", "settings.json");
   await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -420,7 +421,7 @@ test("settings saves serialize concurrent updates", async (t) => {
 
 test("an invalid settings file survives startup and is not replaced by defaults", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "settings-invalid-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root);
   const settingsFile = path.join(botsRoot, ".botapp", "settings.json");
   await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -499,7 +500,7 @@ test("an invalid settings file survives startup and is not replaced by defaults"
 
 test("an unreadable settings file stops Bot writes before they change anything", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "settings-writes-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root);
   const settingsFile = path.join(botsRoot, ".botapp", "settings.json");
   await mkdir(path.dirname(settingsFile), { recursive: true });
@@ -566,7 +567,7 @@ test("gateway shares one archived-project fetch between roster reads and retries
   await once(t3, "listening");
   const { port } = t3.address() as net.AddressInfo;
   const app = await gateway(root, `http://127.0.0.1:${port}`);
-  t.after(async () => {
+  later(t, async () => {
     await app.stop();
     await new Promise<void>((resolve) => {
       t3.close(() => resolve());
@@ -594,15 +595,15 @@ test("gateway shares one archived-project fetch between roster reads and retries
 
 test("Bot Map endpoint rebuilds counts from a bad state file", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "bot-map-api-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const botsRoot = await seedBots(root, true);
   const appDir = path.join(botsRoot, ".botapp");
   await mkdir(appDir, { recursive: true });
   const file = path.join(appDir, "bot-map.json");
   const t3 = await startFakeT3(root, 0, { scenario: "interactions" });
-  t.after(t3.close);
+  later(t, t3.close);
   const app = await gateway(root, `http://127.0.0.1:${t3.port}`);
-  t.after(app.stop);
+  later(t, app.stop);
   for (const badState of ["{", '{"receivers":{"thread-alpha":{"sequence":1,"messages":null}},"senders":{}}']) {
     await writeFile(file, badState);
     await app.start();
@@ -641,7 +642,7 @@ test(
     const root = await mkdtemp(path.join(tmpdir(), "bot-archive-api-"));
     let app: Awaited<ReturnType<typeof gateway>> | undefined;
     let t3: Awaited<ReturnType<typeof startFakeT3>> | undefined;
-    t.after(async () => {
+    later(t, async () => {
       try {
         await app?.stop();
       } finally {

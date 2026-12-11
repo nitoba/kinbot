@@ -66,6 +66,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.notApplied": "Não aplicado: {reason}",
   "isolation.needsPassword":
     "Antes, é preciso ter uma senha do Kinbot. Crie em Configurações → Acesso remoto → Senha: com os bots isolados, o Kinbot pede a senha neste computador também.",
+  "isolation.fix": "Esta mudança resolve. Rode num terminal do computador onde o Kinbot roda e ligue a opção de novo.",
   "isolation.off": "Desligado. Os bots executam o Claude Code como você, com acesso aos arquivos do Kinbot.",
   "isolation.noAnswer":
     "Ligado. O T3 Code não está respondendo, então o Kinbot não consegue confirmar que ele está usando o sandbox.",
@@ -128,6 +129,10 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.sshKeys": "Este bot pode ler suas chaves SSH (~/.ssh)",
   "access.project.yours":
     "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
+  "access.unhardened":
+    "O sandbox do próprio Claude não está ativo neste bot: o .claude/settings.local.json dele é rastreado pelo git ou não é JSON. Os comandos dele ainda gravam na sua pasta pessoal e podem criar um arquivo de inicialização, como ~/.zlogin, ou um servidor em ~/.claude.json que roda depois como você.",
+  "access.profilesElsewhere":
+    "Os perfis de navegadores e apps ficam escondidos onde costumam ficar; um guardado em outro lugar (--user-data-dir) ou a mais de duas pastas de profundidade continua legível",
   "access.containers": "Podman e Docker",
   "access.containers.off": "Escondidos deste bot.",
   "access.containers.on":
@@ -161,6 +166,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.short.history": "histórico do Claude e do Codex",
   "access.hidden.short.owner-memory": "suas notas",
   "access.hidden.short.session": "sockets da sessão",
+  "access.hidden.short.desktop": "sua tela e seu chaveiro",
   "access.hidden.short.containers": "Podman e Docker",
   "access.hidden.kinbot-keys": "Chaves e configurações do Kinbot",
   "access.hidden.kinbot-data": "Banco de dados, registros e bots apagados do Kinbot",
@@ -171,6 +177,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "access.hidden.history": "O seu histórico do Claude e do Codex",
   "access.hidden.owner-memory": "Suas notas do ai-memory",
   "access.hidden.session": "Sockets de controle da sessão do computador",
+  "access.hidden.desktop": "Sua tela, o som, o chaveiro e o barramento do sistema",
   "access.hidden.containers": "Podman e Docker",
   "rules.yours": "Suas regras",
   "rules.yours.hint":

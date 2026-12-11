@@ -165,7 +165,7 @@ for (const [name, respond] of strangers) {
 
 test(
   "`kinbot up` with our service installed but stopped, and a stranger on the port, enables nothing",
-  { timeout: 90_000 },
+  { timeout: 90_000, skip: process.platform !== "linux" && "its fake service is systemd's" },
   async () => {
     for (const respond of [
       undefined,
@@ -186,7 +186,7 @@ test(
 
 test(
   "`kinbot up` over a Kinbot that already runs (an older gateway, with no product) goes on: the service is its own",
-  { timeout: 90_000 },
+  { timeout: 90_000, skip: process.platform !== "linux" && "its fake service is systemd's" },
   async () => {
     const holder = await holdPort((_req, res) =>
       res.end(JSON.stringify({ ok: true, version: "0.2.0", runtime: "bun" })),

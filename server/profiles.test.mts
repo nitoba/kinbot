@@ -20,6 +20,7 @@ import {
   removeProfile,
   startProfileGateways,
 } from "./profiles.mts";
+import { later } from "./test-cleanup.mts";
 
 const cli = fileURLToPath(new URL("./cli.mjs", import.meta.url));
 
@@ -38,6 +39,11 @@ async function stop(child: ChildProcess | undefined) {
   child.kill();
   await closed;
 }
+
+// Bounds that tell a hung gateway from a slow one: the whole gate runs beside this test, and a gateway's start or a request
+// then takes seconds (2 s per request, 5 s per start were each seen to fail with nothing wrong).
+const REQUEST_MS = 10_000;
+const WAIT_MS = 20_000;
 
 /** (#245) The key each session's page keeps, sent with its cookie as the page does. */
 const pageKeys = new Map<string, string>();
@@ -75,13 +81,16 @@ function http(url: string, method = "GET", body?: object, headers: Record<string
       },
     );
     req.on("error", reject);
-    req.setTimeout(2000, () => req.destroy(new Error("Gateway request timed out")));
+    // A gateway on a loaded machine can take seconds to answer; one that never does is named, with what was asked.
+    req.setTimeout(REQUEST_MS, () => req.destroy(new Error(`Gateway request timed out: ${method} ${url}`)));
     req.end(body ? JSON.stringify(body) : undefined);
   });
 }
 
+/** Waits for `check` by the clock, not by a count of tries: a slow answer on a loaded machine uses up no attempts. */
 async function waitFor(check: () => Promise<boolean>, message: string) {
-  for (let attempt = 0; attempt < 50; attempt++) {
+  const deadline = Date.now() + WAIT_MS;
+  while (Date.now() < deadline) {
     if (await check().catch(() => false)) return;
     await delay(100);
   }
@@ -90,7 +99,7 @@ async function waitFor(check: () => Promise<boolean>, message: string) {
 
 test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 connections, and login", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-profiles-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   // Personal's token is its own, so any request carrying it to another environment is a leak.
   const PERSONAL_TOKEN = "fixture-personal";
   const seenByOthers: string[] = [];
@@ -721,12 +730,12 @@ test("profile CLI and managed gateways isolate settings, bots, rooms, Vault, T3 
 
 test("editProfile updates t3Token alongside name, supports t3Url changes, and enforces secrets isolation", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-edit-token-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
 
   const t3Primary = await startFakeT3(root, 0, { environmentId: "env-p", tokens: ["tok-p"] });
   const t3Work = await startFakeT3(root, 0, { environmentId: "env-w", tokens: ["tok-old", "tok-new"] });
   const t3Alt = await startFakeT3(root, 0, { environmentId: "env-alt", tokens: ["tok-alt"] });
-  t.after(async () => {
+  later(t, async () => {
     await Promise.all([t3Primary.close(), t3Work.close(), t3Alt.close()]);
   });
 
@@ -781,7 +790,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
       if (request.authorization) seenByNext.push(request.authorization);
     },
   });
-  t.after(() => t3Next.close());
+  later(t, () => t3Next.close());
   const nextUrl = `http://127.0.0.1:${t3Next.port}`;
   const edit = { primaryT3Url: `http://127.0.0.1:${t3Primary.port}`, primaryToken: "tok-p" };
   await assert.rejects(
@@ -828,7 +837,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
       if (request.authorization) seenByAlt.push(request.authorization);
     },
   });
-  t.after(() => t3AltWatched.close());
+  later(t, () => t3AltWatched.close());
   await assert.rejects(
     editProfile(
       root,
@@ -860,7 +869,7 @@ test("editProfile updates t3Token alongside name, supports t3Url changes, and en
 
 test("startProfileGateways records backoff crash diagnostics, supports restart, and resolves stopAndWait cleanly", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-gw-diag-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
 
   const portRes = await reservePort();
   const primaryPort = portRes.port;
@@ -890,7 +899,7 @@ test("startProfileGateways records backoff crash diagnostics, supports restart, 
     primaryT3Url: sameT3Url,
     staticDir: root,
   });
-  t.after(() => mgr.stop());
+  later(t, () => mgr.stop());
 
   await waitFor(async () => Boolean(mgr.status().broken?.gatewayError), "Gateway diagnostic error was not recorded");
   const diag = mgr.status().broken;

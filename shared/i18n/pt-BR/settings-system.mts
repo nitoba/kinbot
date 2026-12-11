@@ -130,4 +130,35 @@ export const PT_SETTINGS_SYSTEM: Record<keyof typeof EN_SETTINGS_SYSTEM, string>
   "health.backup.data": "Seus dados: {folder}",
   "health.backup.keys": "As chaves: {folder}",
   "health.backup.why": "Sem as chaves, um backup restaurado não abre as senhas que você guardou.",
+  // ---------- a pasta das chaves que recomeçou (#162), e cópias de pastas escondidas (#175) ----------
+  "health.keys.title": "As chaves do Kinbot",
+  "health.keys.repaired":
+    "Em {date} havia um link onde o Kinbot guarda as chaves, e o Kinbot fez uma pasta de verdade ali. Parte do que havia nela não pôde ser mantida.",
+  "health.keys.moved":
+    "Em {date} o Kinbot achou os dados num lugar novo, e nenhuma pasta das chaves que abra o cofre deles. Começou sem as chaves que tinha.",
+  "health.keys.show": "O que se perdeu",
+  "health.keys.allGone": "Tudo o que havia na pasta das chaves antiga falta aqui:",
+  "health.keys.someGone": "Isto não pôde ser mantido:",
+  "health.keys.what.access": "a senha definida no app, e as rotas do Tailscale e do túnel",
+  "health.keys.what.push": "as inscrições de notificação: cada celular liga as notificações de novo",
+  "health.keys.what.account": "a sua conta: o Kinbot pede para criá-la de novo",
+  "health.keys.what.sessions": "todas as entradas: cada aparelho entra de novo",
+  "health.keys.what.rules": "as regras de aprovação",
+  "health.keys.what.bots": "o modelo e a aprovação de apps de cada bot",
+  "health.keys.what.containers": "quais bots podem usar o Podman e o Docker",
+  "health.keys.what.router": "a chave do roteador das salas",
+  "health.keys.what.voice": "a chave do serviço de transcrição",
+  "health.keys.what.vault": "a chave do cofre: o cofre fica trancado até ela voltar",
+  "health.keys.what.secrets": "os segredos que saíram do .env",
+  "health.keys.from":
+    "Se {folder} ainda existe, pare o Kinbot, copie o que há nela para {keys} e inicie o Kinbot de novo.",
+  "health.keys.back":
+    "Se você tem a pasta antiga (em ~/.config/kinbot/keys, ou num backup), pare o Kinbot, copie o que há nela para {keys} e inicie o Kinbot de novo.",
+  "health.keys.done": "Esta linha some quando você apagar {file}.",
+  "health.copies.title": "Cópias de pastas escondidas",
+  "health.copies.message":
+    "{count, plural, one {Uma cópia de uma pasta que o Kinbot esconde dos bots ainda está onde os bots leem.} other {# cópias de pastas que o Kinbot esconde dos bots ainda estão onde os bots leem.}}",
+  "health.copies.show": "Quais",
+  "health.copies.how":
+    "Foram renomeadas antes de o isolamento ser ligado, então o sandbox não as esconde. Apague-as, ou tire-as da pasta do Kinbot.",
 };

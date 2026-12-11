@@ -5,6 +5,7 @@ export const PT_REST_HEALTH: Record<keyof typeof EN_REST_HEALTH, string> = {
   "hl.srcService": "O serviço em segundo plano",
   "hl.srcAddress": "O endereço",
   "hl.srcAway": "Longe deste computador",
+  "hl.srcFolders": "As pastas do Kinbot",
   "hl.byHandYes": "Aberto à mão: sim",
   "hl.byHandNo": "Aberto à mão: não",
   "hl.showMe": "Mostrar como",

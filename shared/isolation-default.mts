@@ -19,8 +19,9 @@ export const GAPS: readonly Gap[] = [
     id: "os-user",
     sources: ["O bot roda como o mesmo usuário"],
     title: "Bots run as the same OS user",
-    status: "tracked",
-    issues: [157],
+    status: "closed",
+    issues: [],
+    note: "Decision (#157, 2026-12-10): bots don't get an OS user of their own for now; the sandbox is the layer.",
   },
   {
     id: "mcp-hooks",
@@ -31,10 +32,11 @@ export const GAPS: readonly Gap[] = [
   },
   {
     id: "path-folders",
-    sources: ["As pastas do PATH", "Outras pastas no PATH"],
+    sources: ["Outras pastas no PATH"],
     title: "PATH folders stay writable",
-    status: "tracked",
-    issues: [159],
+    status: "closed",
+    issues: [],
+    note: "Done in #159: read-only in a bot's session, and its own global installs go to its folder. What a link's target loads, deeper in a package, stays as it was in ~/.local/bin.",
   },
   {
     id: "running-sessions",
@@ -56,15 +58,17 @@ export const GAPS: readonly Gap[] = [
     id: "config-links",
     sources: ["Links são recusados", "`~/.config` ou `KINBOT_HOME` por link"],
     title: "A config link blocks turning it on",
-    status: "tracked",
-    issues: [161],
+    status: "closed",
+    issues: [],
+    note: "Done in #161: following the link isn't safe (it sits where a bot writes); the refusal says which link and why, and the page gives the exact change to copy.",
   },
   {
     id: "config-changes",
     sources: ["Se a configuração vira link", "Link reparado zera", "Mudar a pasta de dados"],
     title: "The config folder changes under a running gateway",
-    status: "tracked",
-    issues: [162],
+    status: "closed",
+    issues: [],
+    note: "Done in #162: a repaired link keeps what it led to and Health says what was lost; a vault never gets a new key; a folder turned into a link closes the API with the fix to copy, and only the terminal turns isolation off then (the way in lives in that folder).",
   },
   {
     id: "codex",
@@ -77,8 +81,9 @@ export const GAPS: readonly Gap[] = [
     id: "browser",
     sources: ["O navegador"],
     title: "Shared browser and connected apps; browser profiles not hidden",
-    status: "tracked",
-    issues: [164],
+    status: "closed",
+    issues: [],
+    note: "Profiles done in #164: every one the sandbox can find reads empty in a bot's session, and the Access tab names the one it can't (--user-data-dir). The shared browser, T3's preview tools and Executor's apps are what a bot works with, by design.",
   },
   {
     id: "cookie-ports",
@@ -104,15 +109,17 @@ export const GAPS: readonly Gap[] = [
       "Fechar os pontos de persistência restantes",
     ],
     title: "Places a bot can plant something that runs later",
-    status: "tracked",
-    issues: [167, 168],
+    status: "closed",
+    issues: [],
+    note: "Done in #167 and #168: start-up files, ~/.ssh, the desktop's launchers and bus services, what a shell or an editor loads, the version managers' programs, your T3 projects' .git and the desktop's sockets are held in a bot's session. The SSH agent stays by the owner's choice (#166), and a bot with no hardening shows a warning on its Access tab. Caches a program of yours reads again (~/.npm/_npx, ~/.cache) stay writable.",
   },
   {
     id: "login-limit",
     sources: ["O limite de login"],
     title: "One bot can use up the login limit",
-    status: "tracked",
-    issues: [173],
+    status: "closed",
+    issues: [],
+    note: "Done in #173: the kernel tells a proxy no bot can be (another user's, or the cloudflared Kinbot started) from a bot; each of its clients has its own count.",
   },
   {
     id: "executor-token",
@@ -126,8 +133,9 @@ export const GAPS: readonly Gap[] = [
     id: "locked-links",
     sources: ["`.mcp.json` que já é um link", "Uma pasta renomeada antes", "Links de nome fixo"],
     title: "Links the wrapper can't lock",
-    status: "tracked",
-    issues: [175],
+    status: "closed",
+    issues: [],
+    note: "Done in #175: fixed-name files and the database are never opened through a link while bots are isolated, and Health lists renamed copies. A `.mcp.json` link stays unlocked by design (nothing is written through it).",
   },
   {
     id: "command-mcp",
@@ -224,9 +232,14 @@ export const GAPS: readonly Gap[] = [
 ];
 
 /** Limits of the secret mask (#67), tracked beside the gaps. */
-export const MASKING_LIMITS: readonly { id: string; title: string; issue: number }[] = [
+export const MASKING_LIMITS: readonly { id: string; title: string; issue: number; note?: string }[] = [
   // A secret split across streamed deltas (#179) and the other text doors (#180) are closed (docs/design/ISOLATION.md).
-  { id: "mask-binary", title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen", issue: 253 },
+  {
+    id: "mask-binary",
+    title: "A secret inside a PDF, a spreadsheet, a picture or the browser screen",
+    issue: 253,
+    note: "A known limit, by the owner's decision: the mask reads text only.",
+  },
 ];
 
 export type CriterionId = "gaps" | "git-sandbox" | "masking" | "two-weeks" | "macos";

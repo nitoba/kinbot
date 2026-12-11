@@ -123,6 +123,7 @@ export const EN_ONBOARDING = {
   "onboarding.t3.restart": "T3 Code runs as a background service. To restart it, run this in a terminal:",
   "onboarding.t3.missing": "If the service is missing,",
   "onboarding.t3.missingAfter": "sets it up again.",
+  "onboarding.t3.desktop": "If you use the T3 Code app, open it instead.",
   "onboarding.t3.again": "Checking again in {seconds} s",
   "onboarding.continue": "Continue",
   "onboarding.providers.skip": "Skip this step",
@@ -143,6 +144,9 @@ export const EN_ONBOARDING = {
   "onboarding.app.install": "Install",
   "onboarding.app.firefox": "Firefox can't install apps on Linux",
   "onboarding.app.firefoxText": "Open Kinbot in Chromium, Edge or Brave to install it, or keep this tab pinned.",
+  "onboarding.app.safari": "Add Kinbot to your Dock",
+  "onboarding.app.safariText":
+    "In Safari's menu bar, choose File, then Add to Dock. Kinbot gets its own window and icon.",
   "onboarding.app.phone": "Add Kinbot to your Home Screen",
   "onboarding.app.phoneText": "iPhone: tap Share, then Add to Home Screen. Android: tap the menu ⋮, then Install app.",
   "onboarding.app.none": "This browser can't install Kinbot from here",
@@ -170,6 +174,7 @@ export const EN_ONBOARDING = {
   "onboarding.ready.summary": "What is set up",
   "install.firefoxNote":
     "Firefox can't install apps on Linux. Open Kinbot in Chromium, Edge or Brave to install it, or keep this tab pinned.",
+  "install.safariNote": "In Safari's menu bar, choose File, then Add to Dock.",
   "install.title": "Install app",
   "install.waiting": "Waiting for your browser…",
   "install.installing": "Installing…",

@@ -204,7 +204,7 @@ exit 0
 `;
 
 /** Runs the planter under the wrapper on a fresh home; `prepare` makes the folders first, as the gateway does when isolation goes on. */
-async function plant(t: TestContext, prepare: boolean) {
+async function plant(t: TestContext, prepare: boolean, where?: (home: string) => string) {
   const l = layout(t, { fresh: true });
   if (prepare) await makeHiddenPaths(l.paths);
   const plan = isolationPlan(l.paths);
@@ -219,8 +219,10 @@ async function plant(t: TestContext, prepare: boolean) {
     path.join(l.kinbotHome, "bin", "isolation-state.json"),
     '{"enabled":true,"previous":{},"wrappers":{},"error":null}\n',
   );
+  const cwd = where ? where(l.home) : path.join(l.kinbotHome, "bots", "alpha");
+  mkdirSync(cwd, { recursive: true });
   const result = spawnSync(wrapper, [], {
-    cwd: path.join(l.kinbotHome, "bots", "alpha"),
+    cwd,
     encoding: "utf8",
     env: {
       PATH: process.env.PATH!,
@@ -243,7 +245,11 @@ test(
   "CONTROL: on a fresh home with no folders made first, a bot plants a CA, the proxy's program and a bunfig.toml on the host",
   needsBwrap,
   async (t) => {
-    const { l, seen } = await plant(t, false);
+    // (#167) A session in a bot's folder keeps what it makes at the top of the home folder to itself, so the attack is shown from a
+    // session that has no such hold (one in a project a bot was made from is one).
+    const bot = await plant(t, false);
+    assert.equal(existsSync(path.join(bot.l.home, ".portless", "ca.pem")), false, "not from a bot's folder");
+    const { l, seen } = await plant(t, false, (home) => path.join(home, "work"));
     assert.equal(seen["plant-ca"], "ok");
     assert.equal(
       readFileSync(path.join(l.home, ".portless", "ca.pem"), "utf8"),

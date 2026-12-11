@@ -28,6 +28,7 @@ import {
   writeBotWorktrees,
   type IsolationPaths,
 } from "./isolation.mts";
+import { later } from "./test-cleanup.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -48,7 +49,7 @@ const cat = (files: string[]) => `cat ${files.map((file) => `'${file}'`).join(" 
 /** A temp HOME with a bot `alpha`, a project a bot was made from, a folder of the owner's, and their SSH key. */
 function install(t: TestContext, paths: Partial<IsolationPaths> = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "cred-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const kinbotHome = path.join(home, ".kinbot");
   const l = {
@@ -372,7 +373,7 @@ test("gpg-agent's sockets are out of reach, but for the one SSH goes through", n
   const sockets = ["S.gpg-agent", "S.gpg-agent.extra", "S.keyboxd", "S.gpg-agent.ssh", "d.x/S.gpg-agent.ssh"];
   for (const name of sockets) {
     const server = net.createServer();
-    t.after(() => server.close());
+    later(t, () => server.close());
     await new Promise<void>((resolve) => server.listen(path.join(dir, name), resolve));
   }
   const probe = sockets.map((name) => `[ -S '${path.join(dir, name)}' ] && echo ${name}`).join("\n") + "\ntrue";
@@ -387,9 +388,18 @@ test("gpg-agent's sockets are out of reach, but for the one SSH goes through", n
 // The whole thing with a real key: `git commit -S` works for the owner, and for a bot it stops with gpg's own reason and no commit.
 // `/run/user` is an empty folder of the test's (an outer bubblewrap), so gpg never meets the real agent.
 const hasGpg = spawnSync("gpg", ["--version"]).status === 0;
+/** Why the wrapper's bubblewrap can't start inside the test's own here, or "" when it can (GitHub's Ubuntu runners refuse it). */
+const nesting = (): string => {
+  if (!bwrap.ok) return bwrap.reason;
+  const inner = ["--die-with-parent", "--dev-bind", "/", "/", "--unshare-pid", "--proc", "/proc", "--", "true"];
+  const run = spawnSync(bwrap.bwrap, [...inner.slice(0, -1), bwrap.bwrap, ...inner], { encoding: "utf8" });
+  return run.status === 0
+    ? ""
+    : `bubblewrap can't start inside another one here (${(run.stderr || `exit ${run.status}`).trim()})`;
+};
 test(
   "signing a commit with GPG works in the owner's session and fails clearly in a bot's",
-  { skip: needsBwrap.skip || (!hasGpg && "gpg is not installed") },
+  { skip: needsBwrap.skip || (!hasGpg && "gpg is not installed") || nesting() || false },
   (t) => {
     const runtimeDir = `/run/user/${process.getuid!()}`;
     const l = install(t, { runtimeDir });

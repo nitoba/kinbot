@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { MessageChannel } from "node:worker_threads";
@@ -91,16 +91,22 @@ after(async () => {
   await rm(testDir, { recursive: true });
 });
 
+// The plan is built with the host's own paths, as the gateway builds it (`\` on Windows), so the page shows `~\.kinbot` there.
+const HOME = resolve("/home/sam");
+const under = (...parts: string[]) => join(HOME, ...parts);
+/** `~/a/b` as the page shows it on this host, escaped for a pattern. */
+const tilde = (rest: string) => ("~" + rest.split("/").join(sep)).replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const SEP = sep === "/" ? "/" : "\\\\";
 const plan = isolationPlan({
-  home: "/home/sam",
-  kinbotHome: "/home/sam/.kinbot",
-  botsRoot: "/home/sam/.kinbot/bots",
-  vaultFile: "/home/sam/.kinbot/vault.enc",
-  vaultKeyFile: "/home/sam/.kinbot/.vault-key",
-  t3TokenFile: "/home/sam/.kinbot/t3-token",
-  runtimeDir: "/run/user/1000",
+  home: HOME,
+  kinbotHome: under(".kinbot"),
+  botsRoot: under(".kinbot", "bots"),
+  vaultFile: under(".kinbot", "vault.enc"),
+  vaultKeyFile: under(".kinbot", ".vault-key"),
+  t3TokenFile: under(".kinbot", "t3-token"),
+  runtimeDir: resolve("/run/user/1000"),
 });
-const bot = { slug: "atlas", name: "Atlas", workspaceRoot: "/home/sam/.kinbot/bots/atlas" };
+const bot = { slug: "atlas", name: "Atlas", workspaceRoot: under(".kinbot", "bots", "atlas") };
 const facts = { enabled: true, supported: true, active: true, error: null };
 const view = (over = {}) =>
   buildAccessView({
@@ -177,7 +183,7 @@ afterEach(async () => {
 const render = (element) => act(async () => root.render(element));
 const settle = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((done) => setTimeout(done, 20));
   });
 const text = () => host.textContent.replace(/​/g, "");
 const button = (label: string) =>
@@ -200,12 +206,16 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /It can still read the rest of your files/);
   assert.doesNotMatch(t, /reaches only|its own folder/i, "no promise of 'only'");
   assert.match(t, /Reads: the rest of your files, except what's hidden/);
-  assert.match(t, /~\/\.kinbot\/bots\/atlas/);
-  assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
-  assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
+  assert.match(t, new RegExp(tilde("/.kinbot/bots/atlas")));
+  assert.match(
+    t,
+    new RegExp(tilde("/.kinbot/bots/.botapp")),
+    "the one shared folder in the bots' folder, not the folder itself",
+  );
+  assert.doesNotMatch(t, new RegExp(`${tilde("/.kinbot/bots")}(?!${SEP})`));
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 1);
-  assert.match(t, /Hidden: your keys, T3's data, other bots, and 7 more/);
-  assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots, and 8 more/);
+  assert.match(t, new RegExp(`This bot can read your SSH keys \\(${tilde("/.ssh")}\\)`));
   assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
@@ -215,7 +225,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /Auto-review: asks before risky things/);
   assert.match(t, /Never: rm -rf/);
   assert.match(t, /Always: git status/);
-  assert.ok(!t.includes("/home/sam"), "no absolute home path reaches the page");
+  assert.ok(!t.includes(HOME), "no absolute home path reaches the page");
 });
 
 test("the hidden line opens in place into the groups the plan makes, and closes again", async () => {
@@ -243,10 +253,24 @@ test("the hidden line opens in place into the groups the plan makes, and closes 
 });
 
 test("a bot made from a project: the owner's own sessions there lose the GPG keys and the AWS sign-in too, and the tab says so", async () => {
-  answers = [view({ bot: { ...bot, workspaceRoot: "/home/sam/site", adopted: true } })];
+  answers = [view({ bot: { ...bot, workspaceRoot: under("site"), adopted: true } })];
   await render(h(AccessTab, { bot }));
   await settle();
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
+});
+
+test("#167, #164: a bot whose settings Kinbot couldn't harden says so, and the profiles kept elsewhere are named", async () => {
+  answers = [view()];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.doesNotMatch(text(), /Claude's own sandbox isn't set up/);
+  assert.match(text(), /one kept somewhere else \(--user-data-dir\) or more than two folders deep stays readable/);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  answers = [view({ hardened: false })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Claude's own sandbox isn't set up for this bot/);
 });
 
 const sent = () =>
@@ -401,8 +425,8 @@ test("before the first answer the tab shows placeholders, and a read that fails 
   const held: { release: (value: Response) => void } = { release: () => {} };
   globalThis.fetch = (url) =>
     url === "/api/bots/atlas/access"
-      ? new Promise<Response>((resolve) => {
-          held.release = resolve;
+      ? new Promise<Response>((answer) => {
+          held.release = answer;
         })
       : Promise.resolve(Response.json({ rules: {} }));
   await render(h(AccessTab, { bot }));
@@ -413,7 +437,7 @@ test("before the first answer the tab shows placeholders, and a read that fails 
 });
 
 test("a folder that appeared elsewhere comes in marked new on the next read, and an unchanged read marks nothing", async () => {
-  answers = [view(), view({ plan: { ...plan, writableDirs: [...plan.writableDirs, "/home/sam/Documents/clientes"] } })];
+  answers = [view(), view({ plan: { ...plan, writableDirs: [...plan.writableDirs, under("Documents", "clientes")] } })];
   await render(h(AccessTab, { bot }));
   await settle();
   assert.equal(host.querySelectorAll("[data-new]").length, 0, "the first read marks nothing");

@@ -19,7 +19,7 @@ import { createServer as createNetServer, type AddressInfo, type Server as NetSe
 import type { Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
-import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, unlinkSync, watch } from "node:fs";
+import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, watch } from "node:fs";
 import { homedir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -100,9 +100,11 @@ import {
   createBotHomeStore,
   prepareBotHomes,
   remakeBotHomes,
+  threadFromShell,
   twoAtATime,
   type HomeProject,
   type HomeT3,
+  type HomeThread,
 } from "./bot-homes.mts";
 import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
@@ -119,9 +121,10 @@ import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
-import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
+import { createVault, firstSealed, loadOrCreateKey, refuseNewKeys } from "./vault.mts"; // loadOrCreateKey
 import {
   findMovedVaultKey,
+  keyOpensVault,
   keyPlaces,
   moveEnvSecrets,
   oldCopies,
@@ -180,6 +183,7 @@ import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
 import { localName } from "./local-names.mts"; // The name a request came through (issue #88)
 import { createProfileNames } from "./profile-names.mts";
 import {
+  checkFoldersBelow,
   createFileOnce,
   finishSaves,
   holdsFolder,
@@ -187,6 +191,7 @@ import {
   unreadableFolder,
   replaceFile,
   replaceFileSync,
+  unlinkedDatabase,
   writeInside,
   writeUserFile,
 } from "./safe-write.mts";
@@ -400,13 +405,16 @@ import {
   SETUP_MARK,
   setupOf,
   isolationPlan,
-  linkedSecret,
+  linkedSecretError,
   makeHiddenPaths,
   ownerCredentials,
   syncClaudeHardening,
   writeBotWorktrees,
   type IsolationPaths,
   writeContainerBots,
+  writeOwnerRepos,
+  hardeningActive,
+  pathFolders,
 } from "./isolation.mts";
 import {
   codexServersToTurnOff,
@@ -419,7 +427,11 @@ import {
 } from "./owner-memory.mts";
 import { ownerToolShapesNow, writeMemoryOffFiles } from "./owner-memory-files.mts";
 import { guardBinaries, lockedOf } from "./binaries.mts";
-import { assertAppKeys, isolationTrustProblem, prepareAppKeys } from "./app-keys.mts";
+import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.mts";
+import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
+import { readStartedEmpty } from "./keys-kept.mts";
+import { findLeftovers } from "./leftovers.mts";
+import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
@@ -580,34 +592,43 @@ async function configuredRoutes() {
 }
 const firstStart = !existsSync(appDir); // a new install updates itself (auto-update.mts seedNewInstall)
 /**
- * With bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
- * would read can be trusted: it says why in the log and answers every request 503 until it is fixed and restarted.
+ * With bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway would read can
+ * be trusted, a sign-in included (the password and the session keys are among those files): it says why in the log and on
+ * every page, with the change that fixes it and `kinbot isolation off` to copy (#162), and answers 503 until it restarts.
  */
 async function holdClosed(error: unknown): Promise<never> {
+  const found = error instanceof Error ? error.message : String(error);
+  const fix = fixOf(error);
   console.error(
-    `[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`,
+    `[isolation] ${found} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${ISOLATION_OFF}\` turns isolation off.${fix ? ` The fix: ${fix}` : ""}`,
   );
-  return answerClosed((_req, res) =>
-    send(res, 503, {
-      error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
+  const title = translate("en", "closed.untrusted.title");
+  return answerClosed((req, res) =>
+    answerClosedPage(req, res, {
+      title: "closed.untrusted.title",
+      text: "closed.untrusted.text",
+      how: "closed.untrusted.how",
+      found,
+      commands: [
+        ...(fix ? [{ lead: "closed.untrusted.fix" as const, command: fix }] : []),
+        { lead: "closed.untrusted.off", command: ISOLATION_OFF },
+      ],
+      json: { error: `${title}: ${found}`, code: "isolation-untrusted", found, fix, off: ISOLATION_OFF },
     }),
   );
 }
 /** (#170) The secrets that moved to the keys' folder can't be read: nothing opens, and every page says so. */
 function holdClosedForSecrets(problem: string): Promise<never> {
   console.error(`[keys] ${problem}`);
-  return answerClosed((req, res) => {
-    if (!/^\/(api|t3|mcp)(\/|$)/.test(req.url ?? "/") && req.headers.accept?.includes("text/html")) {
-      const locale = resolveLocale(null, req.headers["accept-language"]?.split(",")[0]);
-      const line = (key: MessageKey) => translate(locale, key);
-      res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
-      return void res.end(
-        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${PRODUCT_NAME}</title><body style="font:16px/1.5 system-ui;max-width:34em;margin:15vh auto;padding:0 20px;color-scheme:light dark"><h1 style="font-size:22px">${line("account.secrets.title")}</h1><p>${line("account.secrets.text")}<p>${line("account.secrets.how")}`,
-      );
-    }
-    const error = translate("en", "account.secrets.title");
-    send(res, 503, { error, code: "account-unreadable", status: "unreadable", reason: "secrets" });
-  });
+  const error = translate("en", "account.secrets.title");
+  return answerClosed((req, res) =>
+    answerClosedPage(req, res, {
+      title: "account.secrets.title",
+      text: "account.secrets.text",
+      how: "account.secrets.how",
+      json: { error, code: "account-unreadable", status: "unreadable", reason: "secrets" },
+    }),
+  );
 }
 /** Answers everything with `answer`, and goes no further. */
 function answerClosed(answer: http.RequestListener): Promise<never> {
@@ -620,11 +641,16 @@ function answerClosed(answer: http.RequestListener): Promise<never> {
 // The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
 // T3 can start a wrapped session, which hides the folder whole.
 const isolatedAtStart = isolationEnabled(dataRoot);
+// (#175) While bots are isolated, the gateway's fixed-name files below KINBOT_HOME, the bots' folder and `.botapp` never land
+// through a link (each may be a link itself: the person's, to another disk).
+checkFoldersBelow([dataRoot, cfg.botsRoot, appDir], () => isolationEnabled(dataRoot));
 const keysDir = await prepareAppKeys({
   home: homedir(),
   kinbotHome: dataRoot,
   appDir,
   isolated: isolatedAtStart,
+  // (#162) A data folder that moved takes the keys of the folder whose vault key opens this vault.
+  ownVault: (other) => keyOpensVault(path.join(other, "vault-key"), cfg.vaultFile),
 }).catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** Every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
@@ -633,6 +659,20 @@ const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(data
 // (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
 const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
 cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
+// (#162) The vault key gone while something sealed with it is there (the vault, the transcription, router or voice keys): a
+// new key would lock those for good, so none is made.
+const sealedWithVaultKey = () =>
+  firstSealed([
+    cfg.vaultFile,
+    path.join(keyPlacesNow.legacyDir, "transcription.json"),
+    path.join(keysDir, "router.json"),
+    path.join(keysDir, "voice-service.json"),
+  ]);
+refuseNewKeys((keyFile) =>
+  path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) && sealedWithVaultKey()
+    ? `The vault key (${cfg.vaultKeyFile}) is missing while ${sealedWithVaultKey()} is there, so ${PRODUCT_NAME} won't make a new one: it would lock that file for good. Put the key back (Health and \`${CLI_NAME} doctor\` say where it was), then restart ${PRODUCT_NAME}.`
+    : null,
+);
 const secretsLost = secondaryProfile ? null : secretsProblem(keyPlacesNow, process.env);
 if (secretsLost) await holdClosedForSecrets(secretsLost);
 /** Looked at again before each time the files are settled: an update or a rollback may have started since. */
@@ -962,6 +1002,7 @@ const isolationPaths: IsolationPaths = {
   ownerMemoryDirs: ownerMemoryDirs(homedir()),
   credentials: ownerCredentials(homedir()),
   containers: { sockets: containerSocketsOf(process.env) },
+  pathDirs: pathFolders(homedir()),
   t3ToolsInfo: path.join(keysDir, "t3-tools.json"),
 };
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
@@ -973,11 +1014,12 @@ useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => find
  * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
  */
 async function prepareHidden() {
-  const linked = linkedSecret(isolationPlan(isolationPaths));
-  if (linked) throw new Error(linked);
+  const linked = linkedSecretError(isolationPlan(isolationPaths));
+  if (linked) throw linked;
   await makeHiddenPaths(isolationPaths);
-  // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
-  if (!existsSync(cfg.vaultFile)) {
+  // Only where nothing is sealed yet: a vault (or a sealed key file) whose key is gone must stay as it is (vault.mts says so
+  // when opened).
+  if (!existsSync(cfg.vaultFile) && !sealedWithVaultKey()) {
     await loadOrCreateKey(cfg.vaultKeyFile);
     await settleKeysAgain();
   }
@@ -1145,6 +1187,8 @@ for (const level of ["log", "info", "warn", "error", "debug"] as const) {
       }),
     );
 }
+// (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
+if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {
@@ -2403,6 +2447,25 @@ function refreshBotWorktrees() {
     );
   return botWorktreesRun;
 }
+/**
+ * (#167) Your T3 projects' folders, for the wrapper: a bot's session can't write their `.git` (`writeOwnerRepos`). From T3's own list,
+ * which no bot writes; when T3 doesn't answer, the last list stays.
+ */
+function refreshOwnerRepos() {
+  if (remoteOnly) return Promise.resolve();
+  return t3Projects(12_000)
+    .then((projects) =>
+      writeOwnerRepos(
+        isolationPlan(isolationPaths),
+        projects.map((project) => project.workspaceRoot!),
+      ),
+    )
+    .catch((error) =>
+      console.warn("[isolation] couldn't list your T3 projects:", error instanceof Error ? error.message : error),
+    );
+}
+setTimeout(() => void refreshOwnerRepos(), 2_000).unref();
+setInterval(() => void refreshOwnerRepos(), mcpPollMs).unref();
 setTimeout(() => void refreshBotWorktrees(), 2_000).unref();
 setInterval(() => void refreshBotWorktrees(), mcpPollMs).unref();
 // T3 makes a bot's worktrees, never the gateway, so the list is refreshed as soon as one appears (and again while T3 records its thread)
@@ -3618,16 +3681,22 @@ function homeT3(): HomeT3 {
       if (!list) lists.set(environmentId, (list = read(environmentId)));
       return list;
     },
-    thread: async (threadId, environmentId) => {
-      const client = await withTimeout(accessClient(environmentId), 15_000, "T3 timed out");
-      const projection = await client
-        .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
-        .catch((error: unknown) => {
-          if (threadNotFound(error)) return null;
-          throw error;
-        });
-      return projection?.thread ?? null;
-    },
+    // (#244) The shell list has what the check needs; a whole conversation could take longer than the limit every time.
+    thread: threadFromShell(
+      // T3's shell threads carry their whole lineage, side chat and workflow step included; BotThread names only what it reads.
+      (environmentId) =>
+        withTimeout(shellThreads(false, environmentId ?? "local"), 15_000, "T3 timed out") as Promise<HomeThread[]>,
+      async (threadId, environmentId) => {
+        const client = await withTimeout(accessClient(environmentId), 15_000, "T3 timed out");
+        const projection = await client
+          .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
+          .catch((error: unknown) => {
+            if (threadNotFound(error)) return null;
+            throw error;
+          });
+        return projection?.thread ?? null;
+      },
+    ),
   };
 }
 let settlingHomes: Promise<void> | null = null;
@@ -4009,6 +4078,12 @@ const gatewayHealth = createGatewayHealth({
           folders: [dataRoot, keysDir],
           soon: oldCopiesNow.state === "waiting" && oldCopiesHeld(keyPlacesNow) ? oldCopiesNow.until : null,
         },
+  // (#162) What the keys' folder lost when it started again; (#175) copies of hidden folders a bot can read.
+  folders: () => ({
+    keysDir,
+    lost: readStartedEmpty(keysDir),
+    leftovers: isolationEnabled(dataRoot) ? findLeftovers(isolationPlan(isolationPaths)) : [],
+  }),
   send,
   readBody,
   requireJson,
@@ -4153,8 +4228,8 @@ const isolation = createIsolation({
   onChange: refreshAllAgentsMd,
   // a link a bot could swap on the way to the keys or KINBOT_HOME refuses the switch (app-keys.mts)
   check: async () => {
-    const problem = isolationTrustProblem(homedir(), dataRoot);
-    if (problem) throw new Error(problem);
+    const problem = isolationTrustError(homedir(), dataRoot);
+    if (problem) throw problem;
     assertAppKeys(keysDir, { isolated: true });
     await prepareHidden(); // a linked `.env` refuses the switch; absent hidden files are made first
   },
@@ -4480,6 +4555,7 @@ const accessViewRoutes = createAccessViewRoutes({
   },
   executorFor: (slug) => connectorBots.executorFor(slug),
   containersFor: (slug) => containerAccess.allowed(slug),
+  hardenedFor: (bot) => hardeningActive(dataRoot, bot.workspaceRoot),
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
 });

@@ -8,7 +8,7 @@
 //
 // Never log or return passwords from here except through get(id, {reveal:true}) and exportCsv().
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, promises as fs } from "node:fs";
+import { existsSync, promises as fs, statSync } from "node:fs";
 import path from "node:path";
 
 const FORMAT = "bot-vault";
@@ -95,6 +95,19 @@ function httpError(status: number, message: string) {
 }
 
 // ---------- key ----------
+/**
+ * (#162) Says why no new key may be made at `keyFile` (a vault that is already there, sealed with the key that went
+ * missing), or null. Set once by the gateway: a new key would lock that vault for good and look like nothing happened.
+ */
+let newKeyRefused: (keyFile: string) => string | null = () => null;
+export function refuseNewKeys(why: (keyFile: string) => string | null) {
+  newKeyRefused = why;
+}
+
+/** The first of `files` with something in it: something sealed with the vault key, which a new key would lock for good. */
+export const firstSealed = (files: string[]): string | null =>
+  files.find((file) => (statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 0) ?? null;
+
 export async function loadOrCreateKey(keyFile: string, { create = true }: { create?: boolean } = {}): Promise<Buffer> {
   try {
     const key = await fs.readFile(keyFile);
@@ -105,6 +118,8 @@ export async function loadOrCreateKey(keyFile: string, { create = true }: { crea
   }
   if (!create)
     throw httpError(500, "The vault key file is missing, so the vault can't be opened. Restore it (VAULT_KEY_FILE).");
+  const refused = newKeyRefused(keyFile);
+  if (refused) throw httpError(503, refused);
   await fs.mkdir(path.dirname(keyFile), { recursive: true, mode: 0o700 });
   const key = randomBytes(32);
   try {

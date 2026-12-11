@@ -57,14 +57,20 @@ test(
         await writeFile(path.join(bin, "isolation-state.json"), JSON.stringify(state));
       };
       let cookie = "";
+      let key = ""; // (#245) The key the session's page keeps, sent with its cookie as the page does.
       const ask = async (route: string, method = "GET", body?: unknown) => {
         const response = await fetch(fixture.url + route, {
           method,
           signal: AbortSignal.timeout(30_000),
-          headers: { "content-type": "application/json", ...(cookie ? { cookie } : {}) },
+          headers: {
+            "content-type": "application/json",
+            ...(cookie ? { cookie } : {}),
+            ...(key ? { "x-kinbot-key": key } : {}),
+          },
           body: body === undefined ? undefined : JSON.stringify(body),
         });
         cookie = response.headers.get("set-cookie")?.split(";")[0] ?? cookie;
+        key = response.headers.get("x-kinbot-key") ?? key;
         return { status: response.status, body: (await response.json()) as any };
       };
       const listed = async () => {

@@ -11,6 +11,7 @@ import {
   localhostChecks,
   backupChecks,
   createHealth,
+  foldersChecks,
   providerChecks,
   pushChecks,
   remoteChecks,
@@ -19,6 +20,7 @@ import {
   unanswered,
   type AccessReport,
   type BackupReport,
+  type FoldersReport,
   type ServiceReport,
   type Source,
   type SourceDeps,
@@ -89,6 +91,7 @@ export function createGatewayHealth({
   address,
   localhost,
   backup,
+  folders,
   send,
   readBody,
   requireJson,
@@ -120,6 +123,8 @@ export function createGatewayHealth({
   localhost?: SourceDeps["localhost"];
   /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
   backup?: () => BackupReport | null;
+  /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
+  folders?: () => FoldersReport | null;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -252,6 +257,18 @@ export function createGatewayHealth({
             () => tr("health.backup.title"),
             async () => backupChecks(backup()),
           ),
+        ]
+      : []),
+    ...(folders
+      ? [
+          {
+            owns: (id: string) => id === "keys-lost" || id === "hidden-copies",
+            get title() {
+              return tr("hl.srcFolders");
+            },
+            run: async () => foldersChecks(folders()),
+            fallback: () => [],
+          } satisfies Source,
         ]
       : []),
     {

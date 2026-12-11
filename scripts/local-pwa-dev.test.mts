@@ -107,6 +107,8 @@ test(
     }
     await assert.rejects(access(loop.fixture.root), { code: "ENOENT" });
     await assert.rejects(fetch(loop.hmrUrl, { signal: AbortSignal.timeout(1000) }));
+    const otherLoopback = loop.hmrUrl.replace("127.0.0.1", "[::1]"); // The dev server holds both (#245)
+    await assert.rejects(fetch(otherLoopback, { signal: AbortSignal.timeout(1000) }));
     await assert.rejects(fetch(loop.pwaUrl, { signal: AbortSignal.timeout(1000) }));
   },
 );

@@ -35,6 +35,7 @@ import {
 } from "../shared/approval-rules.mts";
 import { createApprovalEnforcer, findApproval, type ShellThread } from "./approval-enforcer.mts";
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts";
+import { later } from "./test-cleanup.mts";
 
 const rule = (
   effect: "allow" | "never",
@@ -245,7 +246,7 @@ test("a Never rule moves the bot to the mode where T3 asks; nothing else does", 
 
 function tempDir(t: TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "approval-rules-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 const scopeA: RuleScope = { type: "command", prefix: "git status" };
@@ -387,7 +388,7 @@ async function serve(
     });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const call = async (method: string, url: string, body?: unknown) => {
     const response = await fetch(base + url, {

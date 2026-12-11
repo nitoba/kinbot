@@ -62,6 +62,8 @@ export const EN_SETTINGS_BOTS = {
   "isolation.notApplied": "Not applied: {reason}",
   "isolation.needsPassword":
     "Needs a Kinbot password first. Set one in Settings → Remote access → Password: while bots are isolated, Kinbot asks for it on this computer too.",
+  "isolation.fix":
+    "This change makes it work. Run it in a terminal on the computer where Kinbot runs, then turn the switch on again.",
   "isolation.off": "Off. Bots run Claude Code as you, with access to Kinbot's files.",
   "isolation.noAnswer": "On. T3 Code isn't answering, so Kinbot can't confirm it is using the sandbox.",
   "isolation.notLaunching": "On, but T3 Code isn't launching the sandbox. Turn it off and on again to apply it.",
@@ -122,6 +124,10 @@ export const EN_SETTINGS_BOTS = {
   // Details › Access
   "access.sshKeys": "This bot can read your SSH keys (~/.ssh)",
   "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
+  "access.unhardened":
+    "Claude's own sandbox isn't set up for this bot: its .claude/settings.local.json is tracked by git or isn't JSON. Its commands can still write your home folder, and make a start-up file such as ~/.zlogin or a server in ~/.claude.json that runs later as you.",
+  "access.profilesElsewhere":
+    "Browser and app profiles are hidden where they usually are; one kept somewhere else (--user-data-dir) or more than two folders deep stays readable",
   "access.containers": "Podman and Docker",
   "access.containers.off": "Hidden from this bot.",
   "access.containers.on":
@@ -154,6 +160,7 @@ export const EN_SETTINGS_BOTS = {
   "access.hidden.short.history": "Claude and Codex history",
   "access.hidden.short.owner-memory": "your notes",
   "access.hidden.short.session": "session sockets",
+  "access.hidden.short.desktop": "your screen and keyring",
   "access.hidden.short.containers": "Podman and Docker",
   "access.hidden.kinbot-keys": "Kinbot's keys and settings",
   "access.hidden.kinbot-data": "Kinbot's database, logs and deleted bots",
@@ -164,6 +171,7 @@ export const EN_SETTINGS_BOTS = {
   "access.hidden.history": "Your own Claude and Codex history",
   "access.hidden.owner-memory": "Your ai-memory notes",
   "access.hidden.session": "The desktop session's control sockets",
+  "access.hidden.desktop": "Your screen, sound, keyring and the system bus",
   "access.hidden.containers": "Podman and Docker",
   "rules.yours": "Your rules",
   "rules.yours.hint":

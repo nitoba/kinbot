@@ -18,6 +18,7 @@ import {
   pruneDismissed,
 } from "../shared/needs-dismissed.mts";
 import { createDismissedRoutes, createDismissedStore } from "./needs-dismissed.mts";
+import { later } from "./test-cleanup.mts";
 
 const NOW = Date.parse("2026-12-07T12:00:00Z");
 const DAY = 86_400_000;
@@ -85,7 +86,7 @@ test("a damaged file is an empty list and keeps only what is a thread and a time
 
 function tempFile(t: TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "kin-dismissed-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return path.join(dir, "app", "needs-dismissed.json");
 }
 const onDisk = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -192,7 +193,7 @@ async function serve(t: TestContext, origin = true) {
       .catch((error) => send(res, error.status ?? 500, { error: error.message }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
     fetch(`${base}/api/needs/dismissed`, {

@@ -742,6 +742,13 @@ button {
 .app-menu {
   max-width: calc(100vw - 16px);
 }
+/* In the top layer (lib/kinbot/useTopLayer.ts): without what the browser gives a popover. Its place is inline. */
+.app-menu[popover] {
+  inset: auto;
+  margin: 0;
+  overflow: visible;
+  color: var(--fg);
+}
 .app-menu-item > span:first-child {
   flex: none;
 }

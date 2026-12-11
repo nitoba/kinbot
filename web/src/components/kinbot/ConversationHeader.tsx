@@ -29,7 +29,7 @@ import { ActivityAvatar } from "../ActivityAvatar";
 import { ChatSwitcher } from "./ChatSwitcher";
 import { ChatContextMeter } from "./ContextMeter"; // #65
 import { DevServerChip } from "./DevServerChip"; // #89
-import { ShimmerText, Spinner } from "./Shimmer";
+import { Spinner } from "./Shimmer";
 
 /** A chip that arrives and leaves with the thread's facts; `children` change in place when its text does. */
 function Chip({
@@ -119,7 +119,8 @@ export function ConversationHeader({
             key={live ? "live" : statusText}
             className="kin-swap kin-conv-status truncate pl-1 text-[12px] text-muted"
           >
-            {live ? <ShimmerText className="kin-chat-live">{t("chat.line.working")}</ShimmerText> : statusText}
+            {/* Still: the one loading line is the conversation's */}
+            {live ? <span className="text-success-text">{t("chat.line.working")}</span> : statusText}
           </span>
         )}
       </nav>

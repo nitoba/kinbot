@@ -6,6 +6,7 @@ import { loadRooms, openDialog, selectRoom, useApp } from "../../store";
 import type { MemberView, RoomSummary } from "../../lib/rooms";
 import { enterOnce } from "../../lib/kinbot/enter";
 import { Avatar } from "../Avatar";
+import { FaceStack } from "./FaceStack";
 import { useRoomMenu } from "../Rooms";
 import { HoldButton } from "../ui";
 import { Fold, SectionHeader, useFolded } from "./SidebarBots";
@@ -55,9 +56,13 @@ export function MemberFaces({
   const shown = here.slice(0, max);
   const more = here.length - shown.length;
   return (
-    <span className="kin-member-faces flex shrink-0 items-center" aria-hidden="true">
-      {shown.map((member, index) => (
-        <span key={member.slug} className="kin-member-face" style={{ marginLeft: index ? -overlap : 0 }}>
+    <FaceStack
+      className="kin-member-faces"
+      surface="sidebar"
+      overlap={overlap}
+      faces={shown.map((member) => ({
+        key: member.slug,
+        face: (
           <Avatar
             shape={member.shape}
             color={member.color}
@@ -66,10 +71,11 @@ export function MemberFaces({
             still
             glow={false}
           />
-        </span>
-      ))}
+        ),
+      }))}
+    >
       {more > 0 && <span className="kin-member-more tabular ml-1 text-[10.5px] text-text-subtle">+{more}</span>}
-    </span>
+    </FaceStack>
   );
 }
 

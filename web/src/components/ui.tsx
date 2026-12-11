@@ -18,6 +18,7 @@ import { modalShape } from "../lib/kinbot/modalShape"; // a phone shows most mod
 import { modalPanels } from "../lib/kinbot/overlayExit"; // a dialog fading out is not the top dialog
 import { usePillLoading } from "../lib/kinbot/pillLoading"; // Pill's `loading`
 import { t } from "../lib/i18n";
+import { useTopLayer } from "../lib/kinbot/useTopLayer"; // Menu
 import { openingFocus } from "../lib/kinbot/modalFocus"; // Where a dialog puts focus when it opens
 
 export function IconButton({
@@ -364,6 +365,7 @@ export function Menu({
   const hover = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hover.current), []);
   const [placement, setPlacement] = useState({ left: x, top: y });
+  useTopLayer(ref); // nothing around the menu covers or clips it
   const shown = submenu?.items ?? items;
   useLayoutEffect(() => {
     const box = ref.current;

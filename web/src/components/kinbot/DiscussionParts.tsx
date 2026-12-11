@@ -1,5 +1,6 @@
 // The small pieces the room panel, the channel and the discussion panel share.
 import { Avatar } from "../Avatar";
+import { FaceStack } from "./FaceStack";
 import { useApp } from "../../store";
 import { KeyRoundIcon } from "../../icons";
 
@@ -15,25 +16,24 @@ export function Faces({
 }) {
   const bots = useApp((s) => s.bots);
   return (
-    <span className="inline-flex shrink-0 items-center" aria-hidden="true">
-      {slugs.slice(0, 4).map((slug, index) => {
+    <FaceStack
+      overlap={overlap}
+      ring={1.5}
+      faces={slugs.slice(0, 4).map((slug) => {
         const bot = bots[slug];
-        return (
-          <span
-            key={slug}
-            className="rounded-full"
-            style={{ marginLeft: index === 0 ? 0 : -overlap, boxShadow: "0 0 0 1.5px var(--bg-chat)" }}
-          >
+        return {
+          key: slug,
+          face: (
             <Avatar
               shape={bot?.shape ?? "sphere"}
               color={bot?.color ?? "gray"}
               picture={bot?.avatarImage}
               size={size}
             />
-          </span>
-        );
+          ),
+        };
       })}
-    </span>
+    />
   );
 }
 

@@ -58,6 +58,7 @@ export function installOverlayExit(win: Window & typeof globalThis = window): ()
           // A node React only moved is connected again by now; one that is already leaving is not left twice.
           if (overlay.isConnected || overlay.hasAttribute("data-exiting")) continue;
           overlay.setAttribute("data-exiting", kindOf(overlay));
+          overlay.removeAttribute("popover"); // a closed popover is `display: none`: there would be nothing to fade
           overlay.setAttribute("inert", "");
           overlay.setAttribute("aria-hidden", "true");
           overlay.classList.add("kin-exit");

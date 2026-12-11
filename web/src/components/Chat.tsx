@@ -26,7 +26,7 @@ import {
 import { Avatar } from "./Avatar";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
-import { BotTurn, LiveWork, RunSteps, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
+import { BotTurn, LiveWork, RunSteps, WorkingLine, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
 import { RedoMark, WhatIDid } from "./kinbot/WhatIDid"; // (#64) "What I did" under a turn that did something, and the line a redo leaves
 import {
   ArchivedBar,
@@ -805,7 +805,8 @@ export function Chat({
                   </div>
                 )}
                 {/* The Browser card of a run that has not written yet goes under its steps (#119) */}
-                {working && (embedded || frame.runHasMessage) && (
+                {working && frame.runHasMessage && <WorkingLine runId={activeRun?.id ?? null} phrase={phrase} indent />}
+                {working && embedded && !frame.runHasMessage && (
                   <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
                     <ActivityAvatar
                       threadId={threadId}

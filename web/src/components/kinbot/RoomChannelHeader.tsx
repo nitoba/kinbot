@@ -3,11 +3,11 @@
 // (Kinbot's `RoomMembers`, still the way to a member's thread); the panel toggle is for screens too narrow for the
 // room panel beside the channel. The mode (Panel or Roundtable) is in the faces' tooltip.
 import { ChevronLeftIcon, HashIcon, SearchIcon } from "../../icons";
-import { botTextColor } from "../../lib/character";
 import type { RoomView } from "../../lib/rooms";
 import { openDialog } from "../../store";
 import { Avatar } from "../Avatar";
 import { IconButton } from "../ui";
+import { FaceStack } from "./FaceStack";
 import { RoomPanelToggle } from "./RoomWorkspace";
 import { RoomContextMeter, type RoomMemberRow } from "./ContextMeter"; // #65
 import { useMemberContexts } from "../../lib/kinbot/useChatContext";
@@ -56,21 +56,14 @@ export function RoomChannelHeader({
           aria-label={t("channelHead.detailsLabel", { count, noun: count === 1 ? "bot" : "bots" })}
           className="kin-room-faces flex h-8 items-center gap-2 rounded-full pr-2.5 pl-1 text-[12.5px] text-muted hover:bg-hover hover:text-fg"
         >
-          <span aria-hidden="true" className="inline-flex items-center">
-            {room.members.slice(0, 4).map((member, index) => (
-              <span
-                key={member.slug}
-                className="rounded-full"
-                style={{
-                  marginLeft: index === 0 ? 0 : -6,
-                  boxShadow: "0 0 0 1.5px var(--bg-chat)",
-                  color: botTextColor(member.color),
-                }}
-              >
-                <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={22} />
-              </span>
-            ))}
-          </span>
+          <FaceStack
+            overlap={6}
+            ring={1.5}
+            faces={room.members.slice(0, 4).map((member) => ({
+              key: member.slug,
+              face: <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={22} />,
+            }))}
+          />
           <span className="max-sm:hidden">
             {count} {count === 1 ? "bot" : "bots"}
           </span>

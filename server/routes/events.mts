@@ -14,11 +14,15 @@ export type GatewayEventName =
   | "memory"
   | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (memory-review.mts, #66); Always allow and Never rules (approval-rules.mts); the first-run guide (onboarding.mts); failures dismissed from Needs you (needs-dismissed.mts); a routine's runs changed (routine-history.mts)
 
+/** Whether an event is for a stream that may not see everything (an access key's). */
+export type EventFilter = (event: GatewayEventName) => Promise<boolean>;
+
 export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: number } = {}) {
-  const streams = new Set<ServerResponse>();
+  /** Each open stream, and (for one an access key opened) whether an event is for it. */
+  const streams = new Map<ServerResponse, EventFilter | null>();
   const closers = new Map<ServerResponse, () => void>();
 
-  function handle(req: IncomingMessage, res: ServerResponse) {
+  function handle(req: IncomingMessage, res: ServerResponse, filter: EventFilter | null = null) {
     res.writeHead(200, {
       "content-type": "text/event-stream; charset=utf-8",
       "cache-control": "no-store, no-transform",
@@ -27,7 +31,7 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
       "x-content-type-options": "nosniff",
     });
     res.write("retry: 3000\n\n");
-    streams.add(res);
+    streams.set(res, filter);
     const beat = setInterval(() => {
       try {
         res.write(": keep-alive\n\n");
@@ -57,12 +61,19 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
   function emit(event: GatewayEventName, data: unknown = {}) {
     if (!streams.size) return;
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
-    for (const res of streams) {
-      try {
-        res.write(payload);
-      } catch {
-        /* stream closing */
-      }
+    for (const [res, filter] of streams) {
+      const write = () => {
+        try {
+          if (streams.has(res)) res.write(payload);
+        } catch {
+          /* stream closing */
+        }
+      };
+      if (!filter) write();
+      else
+        void filter(event)
+          .then((wanted) => wanted && write())
+          .catch(() => {}); // not known to be for it: not sent
     }
   }
 

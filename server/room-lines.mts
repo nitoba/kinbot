@@ -2,8 +2,11 @@
 // which turn item is the reply. Shared with the web the same way mention-rules.mts is, so the
 // composer, the view and the engine agree on what `@Name` means.
 import { mentionsInText } from "./mention-rules.mts";
+import { programLines, programSaid } from "./room-preamble.mts";
 
-export type RoomAuthor = { kind: "user" } | { kind: "bot"; slug: string; name: string };
+/** `program`: one of the owner's programs, by the name of the access key it wrote with. Its words aren't the owner's. */
+export type RoomAuthor =
+  { kind: "user" } | { kind: "program"; name: string } | { kind: "bot"; slug: string; name: string };
 
 export type RoomLine = {
   at: string;
@@ -46,6 +49,8 @@ export function isPass(text: string): boolean {
 
 /** One line of the transcript as the room and the prompt show it. */
 export function formatRoomLine(line: RoomLine): string {
+  if (line.author.kind === "program")
+    return `${programSaid(line.author.name)}\n${programLines(clip(line.text, 1_200))}`;
   const who = line.author.kind === "user" ? "User" : line.author.name;
   const quote = line.replyToName ? `[replying to ${line.replyToName}] ` : "";
   return `${who}: ${quote}${clip(line.text, 1_200)}`;

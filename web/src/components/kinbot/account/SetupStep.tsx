@@ -5,6 +5,7 @@
 // twice, says how strong it is and which rules it meets, and the button wakes up only when all of it is right.
 import { reloadSignedIn } from "../../../lib/pageKey";
 import { clsx } from "clsx";
+import type { FoundKey } from "../../../../../shared/access-keys.mts";
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowRightIcon, CrownIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
 import { botTokens } from "../../../lib/kinbot/botTokens";
@@ -26,6 +27,7 @@ import {
   rulesOf,
   type BadgeColor,
 } from "../../../lib/kinbot/account/accountModel";
+import { KeepKeys } from "./KeepKeys";
 import { KinbotMark } from "../KinbotMark";
 import { OnboardingCrew } from "../OnboardingCrew";
 import { Rail, segmentsOf, TopBar } from "../OnboardingRail";
@@ -153,6 +155,7 @@ export function SetupStep({
   const [phase, setPhase] = useState<"form" | "busy" | "done">("form");
   const [problem, setProblem] = useState<Problem | null>(null);
   const [failed, setFailed] = useState(false);
+  const [found, setFound] = useState<FoundKey[] | null>(null);
   const form = useRef<HTMLFormElement>(null);
 
   const mail = emailCheck(email);
@@ -176,14 +179,23 @@ export function SetupStep({
   useEffect(() => keepDraft({ name, email, color }), [name, email, color]);
 
   const submit = useCallback(
-    async (event?: FormEvent) => {
+    async (event?: FormEvent, keys?: string[]) => {
       event?.preventDefault();
       if (!valid || phase !== "form") return;
       setPhase("busy");
       setProblem(null);
       setFailed(false);
       try {
-        await accountApi.create({ token, name: name.trim(), email: email.trim(), password, color, remember: true });
+        await accountApi.create({
+          token,
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          color,
+          remember: true,
+          ...(keys ? { keys } : {}),
+        });
+        setFound(null);
         spendLink();
         setPhase("done");
         send({
@@ -197,6 +209,8 @@ export function SetupStep({
       } catch (cause) {
         setPhase("form");
         const code = cause instanceof AccountError ? cause.code : "unknown";
+        if (cause instanceof AccountError && code === "keys-found") return setFound(cause.keys);
+        setFound(null);
         if (code === "bad-link" || code === "not-set-up") return onBadLink();
         if (code === "exists") return onDone();
         send({ type: "failed" });
@@ -363,6 +377,19 @@ export function SetupStep({
           <div className="kin-ob-swap acc-swap">{body}</div>
         </div>
       </main>
+      {found && (
+        <KeepKeys
+          keys={found}
+          busy={busy}
+          onKeep={() =>
+            void submit(
+              undefined,
+              found.map((key) => key.id),
+            )
+          }
+          onClose={() => setFound(null)}
+        />
+      )}
       {done && !reduced && <Confetti />}
       <div className="acc-next" data-on={done || undefined} role="status">
         {done && (

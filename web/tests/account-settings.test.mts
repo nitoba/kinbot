@@ -80,6 +80,7 @@ beforeEach(async () => {
   routes = {
     "GET /api/account": () => json(200, account()),
     "GET /api/account/me": () => json(200, details),
+    "GET /api/account/keys": () => json(200, { keys: [] }),
   };
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const call: Call = {
@@ -377,6 +378,72 @@ test("with no account the name stays where it was, and an invitation offers to m
   assert.ok(!q('[data-testid="account-protection"]'));
 });
 
+const accessKey = (over: Record<string, unknown> = {}) => ({
+  id: "0123456789ab",
+  name: "discord",
+  scope: { room: "r1" },
+  createdAt: new Date().toISOString(),
+  lastUsedAt: null,
+  ...over,
+});
+const KEY = `kk_0123456789ab_${"x".repeat(43)}`;
+const keyRows = () => all('[data-testid="access-key"]').map((el) => el.querySelector(".acc-row-text")?.textContent);
+
+const make = () => all(".acc-dialog .acc-go").at(-1);
+
+test("a new access key asks for the password, starts on one room, and is shown once", async () => {
+  m.useApp.setState({ rooms: { r1: { id: "r1", name: "casa" }, r2: { id: "r2", name: "obra" } } });
+  routes["POST /api/account/keys"] = ({ body }) =>
+    body.password === "correct horse"
+      ? json(201, { key: KEY, keys: [accessKey()] })
+      : json(401, { error: "no", code: "wrong" });
+  await open();
+  assert.match(text(), /No key yet/);
+  await click(buttonNamed("New key"));
+  assert.ok(disabled(make()));
+  await typeInto(q("#acc-key-name") as HTMLInputElement, "discord");
+  await typeInto(q("#acc-key-password") as HTMLInputElement, "nope");
+  await click(make()!);
+  assert.match(q("#acc-key-password-note")?.textContent ?? "", /doesn't match/);
+  await typeInto(q("#acc-key-password") as HTMLInputElement, "correct horse");
+  await click(make()!);
+  assert.deepEqual(calls.filter((call) => call.method === "POST").at(-1)?.body, {
+    name: "discord",
+    room: "r1",
+    password: "correct horse",
+  });
+  assert.equal(q(".acc-secret code")?.textContent, KEY);
+  await click(buttonNamed("I've kept it"));
+  assert.ok(!text().includes(KEY));
+  assert.deepEqual(keyRows(), ["discord#casa · Never used"]);
+});
+
+test("an access key is removed after asking", async () => {
+  m.useApp.setState({ rooms: {} });
+  const keys = [accessKey(), accessKey({ id: "0123456789ac", name: "cron", scope: { rooms: "all" } })];
+  routes["GET /api/account/keys"] = () => json(200, { keys });
+  routes["DELETE /api/account/keys/0123456789ac"] = () => json(200, { keys: keys.slice(0, 1) });
+  await open(true);
+  assert.deepEqual(keyRows(), ["discordA room that no longer exists · Never used", "cronAll rooms · Never used"]);
+  await click(q('[aria-label="Remove: cron"]'));
+  assert.match(q(".acc-dialog-title")?.textContent ?? "", /Remove “cron”/);
+  await click(q(".acc-dialog .acc-go"));
+  assert.equal(keyRows().length, 1);
+});
+
+test("with no account a key is made with no password", async () => {
+  routes["GET /api/account"] = () =>
+    json(200, account({ status: "none", signedIn: true, known: null, person: null, canCreate: true }));
+  routes["POST /api/account/keys"] = () => json(201, { key: KEY, keys: [accessKey()] });
+  m.useApp.setState({ rooms: {} });
+  await open();
+  await click(buttonNamed("New key"));
+  assert.ok(!q("#acc-key-password"));
+  await typeInto(q("#acc-key-name") as HTMLInputElement, "discord");
+  await click(all(".acc-dialog .acc-go").at(-1)!);
+  assert.deepEqual(sent("POST", "/api/account/keys")?.body, { name: "discord", rooms: "all" });
+});
+
 test("the invitation on Home is a notice, goes away for a week on Not now, and is gone once there is an account", async () => {
   routes["GET /api/account"] = () =>
     json(200, account({ status: "none", signedIn: false, needs: null, person: null, canCreate: true }));
@@ -428,6 +495,35 @@ test("making the access on an install with a password confirms it, keeps it, and
     appPassword: "a senha de hoje",
   });
   assert.equal(reloads, 1, "then the page goes to the door");
+});
+
+test("making the access with keys already here shows each and asks, then sends that they stay", async () => {
+  const none = account({ status: "none", signedIn: false, person: null, canCreate: true, appPassword: true });
+  const key = { id: "0123456789ab", name: "discord", scope: { room: "r" }, createdAt: "2026-12-01T10:00:00.000Z" };
+  routes["GET /api/account"] = () => json(200, none);
+  routes["POST /api/account"] = ({ body }) =>
+    body.keys
+      ? json(201, { signedIn: true, needs: null })
+      : json(409, { error: "x", code: "keys-found", keys: [{ ...key, lastUsedAt: null, roomName: "casa" }] });
+  m.useAccount.setState({ state: none as never });
+  await mount(h(m.AccountInvitation));
+  await click(buttonNamed("Create access", q('[data-testid="account-invite"]')!));
+  await act(async () => {
+    await wait(10);
+  });
+  await typeInto(q("#acc-create-name"), "Nitoba");
+  await typeInto(q("#acc-create-email"), "nitoba@exemplo.com");
+  await typeInto(q("#acc-create-today"), "a senha de hoje");
+  await click(buttonNamed("Create access", q('[role="dialog"]')!));
+  assert.match(q('[role="dialog"]')!.textContent ?? "", /Keep these access keys\?/);
+  assert.equal(q('[data-testid="found-key"]')?.textContent, "discord#casa · Never used");
+  await click(buttonNamed("Cancel", q('[role="dialog"]')!));
+  assert.equal((q("#acc-create-name") as HTMLInputElement).value, "Nitoba", "what was typed is still there");
+  assert.equal(reloads, 0);
+  await click(buttonNamed("Create access", q('[role="dialog"]')!));
+  await click(buttonNamed("Keep and continue", q('[role="dialog"]')!));
+  assert.deepEqual(calls.findLast((call) => call.method === "POST")?.body.keys, ["0123456789ab"]);
+  assert.equal(reloads, 1);
 });
 
 test("an install with no password at all must choose one", async () => {

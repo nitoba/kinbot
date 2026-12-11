@@ -4,6 +4,7 @@
 import { useEffect, useMemo } from "react";
 import { t } from "../../lib/i18n.ts";
 import { isBotChat } from "../../lib/kinbot/chats";
+import { wroteSomething } from "../../lib/kinbot/workLog.ts";
 import { claimLoadError, hasMessages } from "../../lib/kinbot/loadError";
 import type { ThreadData } from "../../store/context";
 import type { Bot, ThreadShell } from "../../lib/types";
@@ -32,8 +33,7 @@ export function useConversationFrame({
     const list = Object.values(items ?? {});
     return {
       loaded: hasMessages({ items: items ?? {} }),
-      runHasMessage:
-        !!activeRunId && list.some((item) => item.type === "assistant_message" && item.runId === activeRunId),
+      runHasMessage: !!activeRunId && list.some((item) => item.runId === activeRunId && wroteSomething(item)),
     };
   }, [items, activeRunId]);
   /** T3 failed to open it and there is nothing to show: "Couldn't load this chat" takes the page. */

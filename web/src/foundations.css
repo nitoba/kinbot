@@ -690,6 +690,7 @@
 }
 .kin-disc-card:hover {
   background: var(--bg-hover);
+  --face-ring-tint: var(--bg-hover);
 }
 .kin-disc-card:focus-visible {
   outline: 2px solid var(--focus);
@@ -698,6 +699,8 @@
 .kin-disc-card-open {
   border-color: var(--border-strong);
   background: var(--fill-2);
+  --face-ring-base: var(--fill-2);
+  --face-ring-tint: transparent;
 }
 .kin-disc-card-needs {
   border-color: var(--warn);

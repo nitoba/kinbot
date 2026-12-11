@@ -1,0 +1,67 @@
+{
+  "important": true,
+  "date": "2026-12-11",
+  "items": [
+    {
+      "icon": "languages",
+      "title": { "en": "Kinbot in Portuguese", "pt-BR": "Kinbot em português" },
+      "text": {
+        "en": "The whole app now speaks Brazilian Portuguese too, error messages included. Pick the language in Settings.",
+        "pt-BR": "O app inteiro agora fala português, até nas mensagens de erro. Escolha o idioma em Configurações."
+      },
+      "try": { "go": "settings/general", "label": { "en": "Choose the language", "pt-BR": "Escolher o idioma" } }
+    },
+    {
+      "icon": "key-round",
+      "title": { "en": "Your own account", "pt-BR": "Sua conta" },
+      "text": {
+        "en": "Create an account with a password, add a code from your phone, see the devices signed in and end any of them. Only you get into your Kinbot.",
+        "pt-BR": "Crie uma conta com senha, ligue o código pelo celular, veja os aparelhos conectados e encerre qualquer um. Só você entra no seu Kinbot."
+      },
+      "try": { "go": "settings/account", "label": { "en": "Create my account", "pt-BR": "Criar minha conta" } }
+    },
+    {
+      "icon": "sparkles",
+      "title": { "en": "A new look", "pt-BR": "Cara nova" },
+      "text": {
+        "en": "Home, Needs you, Routines, Work, Connectors, Skills and Settings were redesigned, with icons of Kinbot's own and bots that show what they are doing.",
+        "pt-BR": "Início, Precisa de você, Rotinas, Trabalho, Conectores, Skills e Configurações foram redesenhados, com ícones próprios e bots que mostram o que estão fazendo."
+      },
+      "try": { "go": "home", "label": { "en": "Go to Home", "pt-BR": "Ir para o Início" } }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": { "en": "Answers you can see and use", "pt-BR": "Respostas para ver e usar" },
+      "text": {
+        "en": "Bots draw cards in the chat, like lists, charts and forms. When a bot needs to ask you something, the question rises from behind the message box.",
+        "pt-BR": "Os bots desenham cartões na conversa, como listas, gráficos e formulários. Quando um bot precisa perguntar algo, a pergunta sobe de trás da caixa de mensagem."
+      }
+    },
+    {
+      "icon": "bot",
+      "title": { "en": "Follow a bot's helpers", "pt-BR": "Acompanhe os ajudantes" },
+      "text": {
+        "en": "When a bot calls helpers, they show as a team in the chat. Open one to follow its work in a panel beside the conversation.",
+        "pt-BR": "Quando um bot chama ajudantes, eles aparecem como uma turma na conversa. Abra um para acompanhar o trabalho num painel ao lado."
+      }
+    },
+    {
+      "icon": "folder-lock",
+      "title": { "en": "Bots that keep to their own things", "pt-BR": "Cada bot só com o que é dele" },
+      "text": {
+        "en": "With isolation on, a bot reads only its own files and conversations. Your keys, your other bots and your Podman or Docker stay out of reach, and you choose what to allow.",
+        "pt-BR": "Com o isolamento ligado, um bot só lê os próprios arquivos e conversas. Suas chaves, os outros bots e o Podman ou Docker ficam fora do alcance, e você escolhe o que liberar."
+      },
+      "try": { "go": "settings/permissions", "label": { "en": "See permissions", "pt-BR": "Ver permissões" } }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Safer passwords and keys", "pt-BR": "Senhas e chaves mais seguras" },
+      "text": {
+        "en": "Passwords stay masked in more places, even while an answer is being written. A backup of Kinbot now needs two folders: Health tells you which.",
+        "pt-BR": "As senhas ficam escondidas em mais lugares, até enquanto a resposta aparece. O backup do Kinbot agora precisa de duas pastas: a Saúde diz quais."
+      }
+    }
+  ],
+  "moreFixes": 30
+}

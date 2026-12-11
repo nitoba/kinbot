@@ -482,7 +482,6 @@ export function useDictation({
     offer,
     useBrowser,
     talk,
-    closeOffer: () => setOffer(false),
     dismissNotice: () => say(null),
     /** A notice's way on ("Try again", "I allowed it"): it goes, and the microphone starts again. */
     retry: () => {

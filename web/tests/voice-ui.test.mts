@@ -210,8 +210,8 @@ test("three cards, as the board draws them, with the copy of each row", async ()
   await section();
   assert.deepEqual([...document.querySelectorAll("h3")].map(text), [
     "Dictation",
+    "Who writes what you say",
     "Reading replies aloud",
-    "Transcription",
   ]);
   assert.match(text(row("voice.language")), /Language.*How the microphone listens\./);
   assert.match(text(row("voice.try")), /Try it.*Say something with English words in it\..*Hold to talk/);
@@ -222,12 +222,12 @@ test("three cards, as the board draws them, with the copy of each row", async ()
   );
   assert.match(text(row("voice.preview")), /Preview.*Listen to a sample/);
   assert.match(
-    text(q('[data-setting="voice.device"]')),
-    /This device.*Free, private, works offline\. Good for most people\./,
+    text(q('[data-setting="voice.browser"]')),
+    /Browser.*May use the internet\./,
   );
   assert.match(
     text(q('[data-setting="voice.service"]')),
-    /An OpenAI-compatible service.*Your audio goes to that service\./,
+    /External service.*With your own key\./,
   );
 });
 
@@ -381,15 +381,15 @@ test("the preview reads a sample in the chosen voice's language and Stop ends it
   assert.ok(buttonNamed("Listen to a sample"));
 });
 
-// ── Transcription ────────────────────────────────────────────────────────────────────────────────────────────────
+// ── Who writes what you say ────────────────────────────────────────────────────────────────────────────────────────────────
 
-test("This device is the default and shows no form; the service reveals Address, Key and Model", async () => {
+test("The browser is the default where T3 has no local models, and shows no form; the service reveals Address, Key and Model", async () => {
   await section();
-  assert.equal(radio("This device").getAttribute("aria-checked"), "true");
-  assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "false");
+  assert.equal(radio("Browser").getAttribute("aria-checked"), "true");
+  assert.equal(radio("External service").getAttribute("aria-checked"), "false");
   assert.ok(!q("[data-voice-service-form]"));
-  await click(radio("An OpenAI-compatible service"));
-  assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "true");
+  await click(radio("External service"));
+  assert.equal(radio("External service").getAttribute("aria-checked"), "true");
   const form = q("[data-voice-service-form]")!;
   assert.deepEqual(
     [...form.querySelectorAll("label")].map((el) => text(el).replace(/\s+/g, " ")),
@@ -403,7 +403,7 @@ test("This device is the default and shows no form; the service reveals Address,
 
 test("Test & save needs a key unless the address is on this computer or the home network (the gateway's rule); the hint line is there", async () => {
   await section();
-  await click(radio("An OpenAI-compatible service"));
+  await click(radio("External service"));
   const [address] = [...document.querySelectorAll<HTMLInputElement>("[data-voice-service-form] input")];
   assert.match(
     text(q("[data-voice-hint]")),
@@ -423,7 +423,7 @@ test("Test & save needs a key unless the address is on this computer or the home
 
 test("Test & save: a refused key says so in plain words and saves nothing; a good one saves, and the key is never on the page again", async () => {
   await section();
-  await click(radio("An OpenAI-compatible service"));
+  await click(radio("External service"));
   const [address, key, model] = [...document.querySelectorAll<HTMLInputElement>("[data-voice-service-form] input")];
   await typeInto(address!, "https://api.groq.com/openai/v1");
   await typeInto(key!, "sk-the-wrong-key-0000");
@@ -458,7 +458,7 @@ test("Test & save: a refused key says so in plain words and saves nothing; a goo
     "the key is nowhere on the page",
   );
   assert.equal(window.localStorage.getItem("bot.voice")?.includes("sk-"), undefined, "nor in the browser's storage");
-  assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "true");
+  assert.equal(radio("External service").getAttribute("aria-checked"), "true");
 });
 
 test("editing keeps the saved key unless a new one is typed: the request has none", async () => {
@@ -472,7 +472,7 @@ test("editing keeps the saved key unless a new one is typed: the request has non
     lastTest: { ms: 300, at: "x" },
   };
   await section();
-  assert.equal(radio("An OpenAI-compatible service").getAttribute("aria-checked"), "true");
+  assert.equal(radio("External service").getAttribute("aria-checked"), "true");
   const [, key, model] = [...document.querySelectorAll<HTMLInputElement>("[data-voice-service-form] input")];
   assert.equal(key!.value, "••••••••••••3f9a");
   await typeInto(model!, "whisper-1");
@@ -482,7 +482,7 @@ test("editing keeps the saved key unless a new one is typed: the request has non
   assert.equal(service.model, "whisper-1");
 });
 
-test("This device switches the service off and keeps its setup; the service comes back with one tap", async () => {
+test("The browser switches the service off and keeps its setup; the service comes back with one tap", async () => {
   service = {
     configured: true,
     enabled: true,
@@ -493,13 +493,13 @@ test("This device switches the service off and keeps its setup; the service come
     lastTest: null,
   };
   await section();
-  await click(radio("This device"));
+  await click(radio("Browser"));
   await settle();
   assert.deepEqual(calls.find((c) => c.method === "PATCH")!.body, { enabled: false });
   assert.equal(service.keyLast4, "3f9a");
-  assert.equal(radio("This device").getAttribute("aria-checked"), "true");
+  assert.equal(radio("Browser").getAttribute("aria-checked"), "true");
   assert.ok(!q("[data-voice-service-form]"));
-  await click(radio("An OpenAI-compatible service"));
+  await click(radio("External service"));
   await settle();
   assert.deepEqual(calls.filter((c) => c.method === "PATCH").at(-1)!.body, { enabled: true });
   assert.ok(q("[data-voice-service-form]"));
@@ -522,7 +522,7 @@ test("Remove takes the setup away", async () => {
     calls.some((c) => c.method === "DELETE"),
     true,
   );
-  assert.equal(radio("This device").getAttribute("aria-checked"), "true");
+  assert.equal(radio("Browser").getAttribute("aria-checked"), "true");
 });
 
 // ── Listen ───────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -724,7 +724,7 @@ test("typing while it listens wins: the draft is never overwritten", async () =>
   assert.equal(text(document.getElementById("draft")), "faz o deploy do branch");
 });
 
-test("no microphone permission: a notice with How to allow, not a toast, and nothing starts", async () => {
+test("no microphone permission: a card that says so with I allowed it, not a toast, and nothing starts", async () => {
   Object.defineProperty(globalThis.navigator, "permissions", {
     configurable: true,
     value: { query: async () => ({ state: "denied" }) },
@@ -734,18 +734,13 @@ test("no microphone permission: a notice with How to allow, not a toast, and not
     await startDictation();
     assert.equal(FakeRecognition.started, 0);
     const notice = q('[data-kind="no-mic"]')!;
-    assert.equal(
-      text(notice)
-        .replace(/\s+/g, " ")
-        .replace(/How to allow.*$/, ""),
-      "Kinbot can't use the microphone. Allow it for this site in the browser's settings.",
-    );
-    assert.doesNotMatch(text(notice), /Site settings/, "the steps wait for the button");
-    await click(buttonNamed("How to allow"));
-    assert.match(text(q('[data-kind="no-mic"]')), /Microphone to Allow/);
-    await click(q('[data-kind="no-mic"] [aria-label="Dismiss"]'));
-    await leave();
-    assert.ok(!q('[data-kind="no-mic"]'));
+    assert.equal(notice.getAttribute("role"), "alert");
+    assert.match(text(notice), /The microphone is blocked.*Allow it in the padlock next to this page's address\./);
+    // "I allowed it" tries again: still blocked, so the card stays and nothing starts.
+    await click(buttonNamed("I allowed it"));
+    await settle();
+    assert.equal(FakeRecognition.started, 0);
+    assert.ok(q('[data-kind="no-mic"]'));
   } finally {
     delete (globalThis.navigator as any).permissions;
   }

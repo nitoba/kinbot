@@ -101,7 +101,6 @@ export const PT_DICTATION: Record<keyof typeof EN_DICTATION, string> = {
   "dm.offer.ready": "Pronto, pode falar!",
   "dm.offer.readyText": "Toque no microfone e fale. Eu escrevo.",
   "dm.offer.talk": "Falar",
-  "dm.offer.close": "Fechar",
   "dm.mic.preparing": "Preparando o modelo… já pode falar",
   "dm.mic.listening": "Estou ouvindo…",
   "dm.mic.writing": "Escrevendo o que você falou…",

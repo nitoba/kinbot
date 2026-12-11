@@ -99,7 +99,6 @@ export const EN_DICTATION = {
   "dm.offer.ready": "Ready, go ahead and talk!",
   "dm.offer.readyText": "Tap the microphone and talk. I'll write.",
   "dm.offer.talk": "Talk",
-  "dm.offer.close": "Close",
   "dm.mic.preparing": "Getting the model ready… you can talk already",
   "dm.mic.listening": "Listening…",
   "dm.mic.writing": "Writing what you said…",

@@ -69,3 +69,17 @@ export function appDoes(name: string, described?: string): string | undefined {
   const key = DOES.find(([pattern]) => pattern.test(name))?.[1];
   return key ? t(key) : undefined;
 }
+
+/** The popular tools in the add dialog: the site a brand's logo comes from, and the colour its card glows in. The tools
+ * that are Kinbot's own kind of thing (a folder, a memory, a page fetched) keep a glyph, tinted by what they do. */
+export const PRESET_LOOK: Record<string, { domain?: string; tint?: string }> = {
+  github: { domain: "github.com" },
+  slack: { domain: "slack.com", tint: "#c25be0" },
+  linear: { domain: "linear.app", tint: "#5b8cff" },
+  "brave-search": { domain: "brave.com", tint: "#fb542b" },
+  context7: { domain: "context7.com", tint: "#1fb86a" },
+  playwright: { domain: "playwright.dev", tint: "#2ead33" },
+  filesystem: { tint: "#f5a524" },
+  memory: { tint: "#a78bfa" },
+  fetch: { tint: "#38bdf8" },
+};

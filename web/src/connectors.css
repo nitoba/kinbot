@@ -1537,3 +1537,47 @@
     display: none;
   }
 }
+
+/* Popular tools: a brand's card glows in its colour; under it, only what it asks for (a key in amber, a folder, a sign-in). */
+.kin-cx-preset[data-glow] {
+  isolation: isolate;
+  overflow: clip;
+}
+.kin-cx-preset[data-glow]::before {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    110% 130% at 0% 0%,
+    color-mix(in srgb, var(--tint) var(--glow), transparent),
+    transparent 64%
+  );
+  content: "";
+  pointer-events: none;
+  transform-origin: 0 0;
+  transition: transform 220ms var(--ease-kin);
+}
+@media (hover: hover) {
+  .kin-cx-preset[data-glow]:not(:disabled):hover::before {
+    transform: scale(1.14);
+  }
+  .kin-cx-preset[data-glow]:not(:disabled, [aria-pressed="true"]):hover {
+    border-color: color-mix(in srgb, var(--tint) 40%, var(--edge-hover));
+  }
+}
+.kin-cx-preset-need {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+.kin-cx-preset-need[data-need="key"] {
+  color: var(--warn-text);
+}
+.kin-cx-preset-need[data-need="there"] {
+  color: var(--fg-muted);
+  font-weight: 400;
+}

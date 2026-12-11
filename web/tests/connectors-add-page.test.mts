@@ -544,7 +544,11 @@ test("Popular is a gallery that says what each needs, and a preset that needs no
   assert.match(text($("[data-preset=linear]")!), /Linear Issues and projects Sign in with Linear/);
   assert.match(text($("[data-preset=filesystem]")!), /Pick a folder/);
   assert.match(text($("[data-preset=brave-search]")!), /Needs an API key/);
-  assert.match(text($("[data-preset=playwright]")!), /Nothing to set up/);
+  assert.doesNotMatch(
+    text($("[data-preset=playwright]")!),
+    /Nothing to set up/,
+    "only what asks for something is said",
+  );
   assert.equal($<HTMLButtonElement>("[data-preset=github]")!.disabled, true, "github is already there");
   assert.match(text($("[data-preset=github]")!), /Already added/);
   await type(labeled("Search tools"), "browser");
@@ -553,7 +557,7 @@ test("Popular is a gallery that says what each needs, and a preset that needs no
     ["playwright"],
   );
   await click($("[data-preset=playwright]"));
-  assert.match(text(dialog()), /Playwright selected · nothing to set up/);
+  assert.match(text($("[data-preset-form]")!), /Nothing to set up/, "said once, in the chosen tool's settings");
   await click(button("Add Playwright"));
   assert.deepEqual(calls("POST", "/api/mcp/verify")[0].body, {
     name: "playwright",

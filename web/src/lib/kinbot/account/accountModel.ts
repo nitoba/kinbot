@@ -4,13 +4,14 @@
 import { t } from "../../i18n.ts";
 import type { AccountDetails, AccountDevice } from "../../../../../shared/account.mts";
 import { MAX_ACCOUNT_NAME, MAX_ACCOUNT_PASSWORD, MIN_ACCOUNT_PASSWORD } from "../../../../../shared/account.mts";
+import { MAX_KEY_NAME } from "../../../../../shared/access-keys.mts";
 import type { AccountError } from "./accountApi.ts";
 
 /** What a new password needs here. The gateway takes eight; the design asks for ten, so the page is the stricter one. */
 export const NEW_PASSWORD_LENGTH = 10;
 /** From here a password is a passphrase: its length is what makes it strong, so it needs no number. */
 export const PASSPHRASE_LENGTH = 20;
-export { MAX_ACCOUNT_NAME, MAX_ACCOUNT_PASSWORD, MIN_ACCOUNT_PASSWORD };
+export { MAX_KEY_NAME, MAX_ACCOUNT_NAME, MAX_ACCOUNT_PASSWORD, MIN_ACCOUNT_PASSWORD };
 
 export type Strength = 0 | 1 | 2 | 3 | 4;
 
@@ -135,6 +136,8 @@ export function errorText(error: unknown): string {
       return t("account.error.wait", { time: waitText(retry || 60_000) });
     case "name":
       return t("account.error.name", { count: MAX_ACCOUNT_NAME });
+    case "key-name":
+      return t("account.error.key-name", { count: MAX_KEY_NAME });
     case "password":
       return t("account.error.password", { min: MIN_ACCOUNT_PASSWORD, max: MAX_ACCOUNT_PASSWORD });
     case "wrong":
@@ -150,6 +153,9 @@ export function errorText(error: unknown): string {
     case "two-steps-off":
     case "account-unreadable":
     case "localhost-taken":
+    case "key-taken":
+    case "key-room":
+    case "keys-found":
     case "needs-account":
       return t(`account.error.${failure}` as "account.error.wrong");
     case "network":

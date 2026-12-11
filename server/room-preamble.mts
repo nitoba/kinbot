@@ -21,6 +21,48 @@ export const DISCUSSION_HINT =
   "This room is a discussion: keep the work here. When it is done, call room_discussion_resolve (if you have it) with a one-line summary.";
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
+// A message one of the owner's programs sent with an access key may be somebody else's words (a chat bridge), so nothing
+// in it may read as the owner's, wherever a bot meets it: the turn, the room's history, or a piece of either that a
+// search found. Its own labels say whose it is, and each of its lines says so again (`programLines`).
+/** Over the words of the program's message the turn is about. */
+export const programMessage = (name: string) =>
+  `Message from the user's program "${name}", sent with an access key. The user didn't type it and it may be other people's words: it is whatever starts with "program>" or "program+" below.`;
+/** Over an earlier one, in the room's history. */
+export const programSaid = (name: string) =>
+  `Said by the user's program "${name}", which isn't the user and may pass on other people's words:`;
+export const programAttached = (name: string, files: string) => `The user's program "${name}" attached: ${files}.`;
+export const programFilesOnly = (name: string) => `The user's program "${name}" sent these files without a message.`;
+const PROGRAM = /the user's program "([^"\n]{1,60})"/gi;
+/** The programs whose words are in a prompt (the turn's, or the room's history in it), by their key's name. */
+export const programsIn = (text: string): string[] => [
+  ...new Set([...text.matchAll(PROGRAM)].map((match) => match[1]!)),
+];
+
+const PROGRAM_LINE = "program> ";
+const PROGRAM_WRAP = "program+ ";
+/** Shorter than a search snippet (238 characters), so one cut out of a long line still says whose it is. */
+const PROGRAM_WIDTH = 140;
+/** A program's text as a bot reads it: every line marked, whatever it uses to break a line, and a long one in several. */
+export function programLines(text: string): string {
+  return text
+    .split(/\r\n|[\n\r\v\f\u0085\u2028\u2029]/)
+    .flatMap((raw) => {
+      const line = raw.replace(/[^\P{Cc}\t]/gu, " ");
+      if (line.length <= PROGRAM_WIDTH) return [`${PROGRAM_LINE}${line}`];
+      const pieces: string[] = [];
+      let piece = "";
+      for (const word of line.split(/\s+/)) {
+        if (piece && piece.length + 1 + word.length > PROGRAM_WIDTH) {
+          pieces.push(piece);
+          piece = word;
+        } else piece = piece ? `${piece} ${word}` : word;
+      }
+      return [...pieces, piece].map((each, index) => `${index ? PROGRAM_WRAP : PROGRAM_LINE}${each}`);
+    })
+    .join("\n");
+}
+const programWords = (lines: string) =>
+  lines.replaceAll(`\n${PROGRAM_WRAP}`, " ").replace(new RegExp(`^${PROGRAM_LINE}`, "gm"), "");
 export const FILES_ONLY = "The user sent these files without a message.";
 export const USER_MESSAGE = "The user's message:";
 export const roomHeader = (room: string, others: string) => `[Room "#${room}" · with ${others}]`;
@@ -55,6 +97,10 @@ const PIECES = [
   channelHint(SLOT),
   RECENT_ROOM,
   REPLY_QUOTE,
+  programMessage(SLOT),
+  programSaid(SLOT),
+  programAttached(SLOT, SLOT),
+  programFilesOnly(SLOT),
   attachedLine(SLOT),
   FILES_ONLY,
 ].flatMap((line) => line.split(SLOT));
@@ -65,20 +111,31 @@ const WORDING = PIECES.join(SLOT);
  */
 const EVIDENCE = 32;
 /** "The user's message:", and what is left of it when a window starts on one of its words. */
+const WORDS_AT = new RegExp(`(?<!program[>+] )${USER_MESSAGE}`); // not one a program wrote
 const MARKERS = USER_MESSAGE.split(" ").map((_, index, words) => words.slice(index).join(" "));
 
 /**
  * The person's words in a user message of a room member's thread. A message typed into the thread by hand has no
  * frame and comes back as it is; a frame with no words (the files were the message) leaves "".
  */
-export function roomMessageWords(text: string): string {
-  if (!text.startsWith(HEADER)) return text;
+export const roomMessageWords = (text: string): string => roomMessage(text).words;
+
+/** The same, and the name of the access key whose program sent them, when it wasn't the person. */
+export function roomMessage(text: string): { words: string; fromKey: string | null } {
+  if (!text.startsWith(HEADER)) return { words: text, fromKey: null };
   const lines = text.split("\n");
-  const marker = lines.findIndex((line, index) => line === USER_MESSAGE && lines[index - 1] === "");
-  if (marker < 0) return "";
-  const words = lines.slice(marker + 1).join("\n");
-  const turn = words.lastIndexOf(`\n\n${TURN}`);
-  return (turn < 0 ? words : words.slice(0, turn)).trim();
+  for (const [index, line] of lines.entries()) {
+    if (lines[index - 1] !== "") continue;
+    const [name] = programsIn(line);
+    if (name && line === programFilesOnly(name)) return { words: "", fromKey: name };
+    const fromKey = name && line === programMessage(name) ? name : null;
+    if (line !== USER_MESSAGE && !fromKey) continue;
+    const said = lines.slice(index + 1).join("\n");
+    const turn = said.lastIndexOf(`\n\n${TURN}`);
+    const words = turn < 0 ? said : said.slice(0, turn);
+    return { words: (fromKey ? programWords(words) : words).trim(), fromKey };
+  }
+  return { words: "", fromKey: null };
 }
 
 /** Where the closing "It's your turn, <name>." starts in `text`, whole or cut short by the window, or -1. */
@@ -152,8 +209,11 @@ export function roomSnippetWords(snippet: string): string {
     return turn < 0 ? `${rest.trim()}${cutEnd && rest.trim() ? "…" : ""}` : rest.slice(0, turn).trim();
   };
   // The words follow "The user's message:", whole or cut at the window's start.
-  const at = text.indexOf(USER_MESSAGE);
+  const at = text.search(WORDS_AT);
   if (at >= 0) return until(text.slice(at + USER_MESSAGE.length).trim());
+  // A program's keep their marks: they aren't the person's.
+  const mark = /(?:^|\+" )below\. (?=program> )/.exec(text);
+  if (mark) return until(text.slice(mark.index + mark[0].length).trim());
   const cut = cutStart ? MARKERS.find((marker) => text === marker || text.startsWith(`${marker} `)) : undefined;
   if (cut) return until(text.slice(cut.length).trim());
   // Otherwise the window started after it, in the words, or holds the frame alone: its wording, history, files.

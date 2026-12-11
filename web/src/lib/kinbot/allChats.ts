@@ -6,7 +6,7 @@ import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
 import { parseRedo } from "./redo.ts";
 import { fromPerson } from "../../../../shared/turn.mts";
-import { roomMessageWords } from "../../../../server/room-preamble.mts";
+import { roomMessage } from "../../../../server/room-preamble.mts";
 import type { KeyLike } from "./needsYou.ts";
 import { hasOpenOverlay } from "./overlayExit.ts";
 import type { QuietPass } from "./chatStatus.ts";
@@ -414,7 +414,8 @@ export function listKey(
   }
 }
 
-export type PreviewMessage = { id: string; role: "user" | "assistant"; text: string };
+/** `fromKey`: the access key of the owner's program that sent it to a room, when the person didn't. */
+export type PreviewMessage = { id: string; role: "user" | "assistant"; text: string; fromKey?: string };
 
 /**
  * The last `limit` messages of a thread for the preview, oldest first, and how many there are in all. `room`: a room
@@ -430,7 +431,8 @@ export function previewMessages(
       if ((item.type !== "user_message" && item.type !== "assistant_message") || typeof item.text !== "string")
         return [];
       const role = item.type === "user_message" ? "user" : "assistant";
-      const said = room && role === "user" ? roomMessageWords(item.text) : item.text;
+      const framed = room && role === "user" ? roomMessage(item.text) : null;
+      const said = framed ? framed.words : item.text;
       if (!said.trim()) return [];
       // The @conversation blocks show as chips, never as text.
       return [
@@ -441,13 +443,14 @@ export function previewMessages(
             .trim()
             .slice(0, 600),
           ordinal: item.ordinal,
+          ...(framed?.fromKey ? { fromKey: framed.fromKey } : {}),
         },
       ];
     })
     .toSorted((a, b) => a.ordinal - b.ordinal);
   return {
     total: messages.length,
-    messages: messages.slice(-limit).map(({ id, role, text }): PreviewMessage => ({ id, role, text })),
+    messages: messages.slice(-limit).map(({ ordinal: _ordinal, ...message }): PreviewMessage => message),
   };
 }
 

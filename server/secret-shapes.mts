@@ -17,6 +17,7 @@ const TOKEN = String.raw`[A-Za-z0-9_-]`;
  *   (`sk_live_`, `rk_live_`), and the OpenAI, Anthropic and OpenRouter families with their prefix (`sk-proj-`, `sk-svcacct-`,
  *   `sk-admin-`, `sk-ant-`, `sk-or-v1-`, `sk-None-`); a fixed length ends where a letter or digit would go on (a 40-character SHA, a UUID
  *   or an integrity hash is not one);
+ * - Kinbot's own access keys (`kk_`, 12 hex, `_` and 43);
  * - `sk-` and exactly 48 letters and digits (OpenAI, legacy), or 32 lowercase hex (DeepSeek), then none (so
  *   `sk-learn-pipeline-transformer-mixin` is a name);
  * - a JWT: `eyJ…` `.` `eyJ…` `.` signature. Its header may not hold another `eyJ`, which is what lets every start fail in one step
@@ -42,6 +43,7 @@ const TOKEN_SHAPES = [
   String.raw`hf_[A-Za-z0-9]{34}(?![A-Za-z0-9])`,
   String.raw`glpat-${TOKEN}{20,255}`,
   String.raw`npm_[A-Za-z0-9]{36}(?![A-Za-z0-9])`,
+  String.raw`kk_[0-9a-f]{12}_${TOKEN}{43}`,
   String.raw`[sr]k_live_[A-Za-z0-9]{24,255}`,
   String.raw`eyJ(?:(?!eyJ)${TOKEN}){8,512}\.eyJ${TOKEN}{8,4096}\.${TOKEN}{8,4096}`,
   String.raw`Bearer[ \t]{1,16}(?=[A-Za-z0-9._~+/-]{0,200}\d)[A-Za-z0-9._~+/-]{20,2048}`,
@@ -53,7 +55,7 @@ const TOKEN_SHAPES = [
  * a newline as `\n`, so the real check runs on the decoded strings (`createMasker`), never on the raw text.
  */
 export const SHAPE_PREFILTER =
-  /gh[pousr]_|github_pat_|AKIA|ASIA|xox[abposr]-|xapp-|sk-|gsk_|AIza|hf_|glpat-|npm_|[sr]k_live_|eyJ|Bearer|-----BEGIN|\\u00[2-7]/u;
+  /gh[pousr]_|github_pat_|AKIA|ASIA|xox[abposr]-|xapp-|sk-|gsk_|AIza|hf_|glpat-|npm_|kk_|[sr]k_live_|eyJ|Bearer|-----BEGIN|\\u00[2-7]/u;
 
 /** The source every matcher below is built from. */
 export const SECRET_SHAPE_SOURCE = `${PRIVATE_KEY}|(?:${TOKEN_SHAPES.join("|")})`;

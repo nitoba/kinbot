@@ -723,6 +723,42 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   assert.equal(note.getAttribute("role"), "alert");
 });
 
+test("with access keys already here, the isolation switch asks about them first", async () => {
+  let state: Record<string, unknown> = { supported: true, enabled: false, active: false, wrappers: [], error: null };
+  const asked: unknown[] = [];
+  const key = {
+    id: "a",
+    name: "discord",
+    scope: { rooms: "all" },
+    createdAt: "2026-12-01T10:00:00Z",
+    lastUsedAt: null,
+  };
+  handle = async (req: Req) => {
+    if (req.url === "/api/account/keys") return Response.json({ keys: [key] });
+    if (req.url !== "/api/isolation") return defaultHandler(req);
+    if (req.method !== "PUT") return Response.json(state);
+    asked.push((req.body as { keys?: unknown }).keys);
+    if (!(req.body as { keys?: unknown }).keys)
+      return Response.json({ error: "x", code: "keys-found" }, { status: 409 });
+    state = { ...state, enabled: true, active: true };
+    return Response.json(state);
+  };
+  await open("permissions");
+  await settle();
+  await click(labeled("Isolate bots from Kinbot's secrets"));
+  await settle();
+  assert.match($('[data-testid="found-key"]')?.textContent ?? "", /discordAll rooms/);
+  await click(button("Cancel"));
+  await settle();
+  assert.match(status("permissions.isolation") ?? "", /look at your access keys first/);
+  await click(button("Try again"));
+  await settle();
+  await click(button("Keep and continue"));
+  await settle();
+  assert.equal(status("permissions.isolation"), "✓ Saved");
+  assert.deepEqual(asked, [undefined, undefined, ["a"]]);
+});
+
 test("the isolation switch is off and says why where the machine can't run the sandbox", async () => {
   handle = async (req) =>
     req.url === "/api/isolation"

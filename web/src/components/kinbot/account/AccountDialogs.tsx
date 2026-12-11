@@ -5,6 +5,7 @@ import { reloadSignedIn } from "../../../lib/pageKey";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
+import type { FoundKey } from "../../../../../shared/access-keys.mts";
 import { AccountError, accountApi } from "../../../lib/kinbot/account/accountApi";
 import {
   agoText,
@@ -26,6 +27,7 @@ import { Modal } from "../../ui";
 import { Checkbox } from "../Checkbox";
 import { OnboardingCrew } from "../OnboardingCrew";
 import { BadgeStrip } from "./BadgeStrip";
+import { KeepKeys } from "./KeepKeys";
 import { AccountField, Alert, GoButton, PasswordField, RuleChips, StrengthMeter, WeakHint } from "./AccountFields";
 
 /** The frame of an account dialog: a title, a line under it, the body and a row of buttons. */
@@ -85,14 +87,14 @@ export function AccountDialog({
   );
 }
 
-const Cancel = ({ onClose, label = t("account.cancel") }: { onClose: () => void; label?: string }) => (
+export const Cancel = ({ onClose, label = t("account.cancel") }: { onClose: () => void; label?: string }) => (
   <button type="button" className="acc-ghost" onClick={onClose}>
     {label}
   </button>
 );
 
 /** What a dialog does when a request is refused: the code's words in the banner, and the busy state ends. */
-function useAttempt() {
+export function useAttempt() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
@@ -352,6 +354,7 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
   // Before opening Kinbot to the internet the dialog first says why (board "Antes de abrir para a internet"), and only then asks.
   const [intro, setIntro] = useState(reason === "remote");
   const [color, setColor] = useState<BadgeColor>("green");
+  const [found, setFound] = useState<FoundKey[] | null>(null);
   const [focus, setFocus] = useState<AccessFocus>(null);
   const [peek, setPeek] = useState(false);
   const attempt = useAttempt();
@@ -389,19 +392,36 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
     emailCheck(email) === "ok" &&
     (!confirms || !!appPassword) &&
     (!choosing || (passwordOk(password) && rulesOf(password, repeat).same));
-  const submit = () =>
+  const submit = (keys?: string[]) =>
     valid &&
     void attempt.run(async () => {
-      await accountApi.create({
+      const made = accountApi.create({
         name: name.trim(),
         email: email.trim(),
         color,
         remember: true,
         ...(confirms ? { appPassword } : {}),
         ...(choosing ? { password } : {}),
+        ...(keys ? { keys } : {}),
       });
+      try {
+        await made;
+      } catch (cause) {
+        if (cause instanceof AccountError && cause.code === "keys-found") return setFound(cause.keys);
+        setFound(null);
+        throw cause;
+      }
       reloadSignedIn();
     });
+  if (found)
+    return (
+      <KeepKeys
+        keys={found}
+        busy={attempt.busy}
+        onKeep={() => submit(found.map((key) => key.id))}
+        onClose={() => setFound(null)}
+      />
+    );
   if (intro)
     return (
       <AccountDialog
@@ -441,7 +461,7 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
       stage={stage}
       color={color}
       onClose={onClose}
-      onSubmit={submit}
+      onSubmit={() => submit()}
       actions={
         <>
           <Cancel onClose={onClose} />

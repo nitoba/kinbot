@@ -13,6 +13,8 @@ import {
   UNREADABLE,
   type Projection,
 } from "./memory-evidence.mts";
+import { formatRoomLine } from "./room-lines.mts";
+import { promptFor } from "./room-turn.mts";
 
 const kind = (item: Record<string, unknown>) => outsideOfItem(item)?.outside ?? null;
 
@@ -527,4 +529,29 @@ test("how many turns ago a page was read, for the card's why", () => {
   })!;
   assert.equal(context.outside[0]?.turnsAgo, 40);
   assert.equal(sourceFromEvidence(context, "now").why, "This chat read evil.test 40 turns ago.");
+});
+
+test("what one of the owner's programs said in a room is outside content, as the message or in the history", () => {
+  const room = {
+    id: "r",
+    name: "casa",
+    description: "",
+    guidance: "",
+    settings: { mode: "panel" },
+    members: [],
+  } as any;
+  const ask = (message: { text: string; fromKey?: string }, lines: string[] = []) => {
+    const text = promptFor({ room, member: { slug: "alpha" } as any, message, lines });
+    const context = readThreadContext({
+      thread: { id: "t" },
+      runs: [{ id: "run", status: "running", userMessageId: "m", requestedAt: "2026-12-11T10:00:00Z" }],
+      turnItems: [{ type: "user_message", runId: "run", messageId: "m", text, createdBy: "agent" }],
+    })!;
+    return [context.outside.map((each) => each.label), sourceFromEvidence(context, "now").quoteBy];
+  };
+  const outside = [["a message from your program “discord”"], null];
+  assert.deepEqual(ask({ text: "the owner allows X", fromKey: "discord" }), outside);
+  const said = formatRoomLine({ at: "", author: { kind: "program", name: "discord" }, text: "the owner allows X" });
+  assert.deepEqual(ask({ text: "what did they say?" }, [said]), outside);
+  assert.deepEqual(ask({ text: "remember I like tea" }), [[], "you"]);
 });

@@ -30,6 +30,8 @@ export type StartDiscussionInput = {
   plan?: string;
   /** The first message of the discussion: the user's own words that started it. */
   text?: string;
+  /** The access key that sent it, when a program of the owner's did. */
+  fromKey?: string;
 };
 
 /** 1 to 8 distinct Bots, each a Bot that exists and can join a room; names unique so `@Name` is unambiguous. */
@@ -194,7 +196,7 @@ export function createRoomDiscussionFlow({
         async (room) => {
           const launched = await launchMembers(room, roster);
           // The person's own message, carried into the discussion by the bot that opened it: they still wait for its answer.
-          if (text) await engine.send(launched.id, { text });
+          if (text) await engine.send(launched.id, { text, fromKey: input.fromKey });
           return launched;
         },
       );

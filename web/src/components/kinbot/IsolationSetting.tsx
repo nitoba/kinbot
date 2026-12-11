@@ -8,7 +8,6 @@ import { accountApi } from "../../lib/kinbot/account/accountApi";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/kinbot/isolation";
 import { getIsolation, setIsolation } from "../../lib/kinbot/isolationApi";
 import { useRunningSessions } from "../../lib/kinbot/runningSessions";
-import { t } from "../../lib/i18n";
 import { CommandBox } from "./account/AccountFields";
 import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";

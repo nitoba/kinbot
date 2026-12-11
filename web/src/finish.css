@@ -1120,6 +1120,135 @@
   .kf-slot[data-closed] > div {
     overflow: hidden;
   }
+
+  /* ---- 13b. Measured things (finish/Grade.tsx): the grade ring, which is also the download, and the speed tape ---- */
+  .kf-ring {
+    --ring: var(--fg-muted);
+    position: relative;
+    display: inline-grid;
+    flex: none;
+    width: var(--size, 52px);
+    height: var(--size, 52px);
+    place-items: center;
+    border-radius: 999px;
+    background: radial-gradient(
+      circle at 50% 35%,
+      color-mix(in srgb, var(--ring) 14%, var(--surface-inset)),
+      var(--surface-inset) 72%
+    );
+    color: var(--fg);
+  }
+  .kf-ring[data-tone="a"] {
+    --ring: var(--success);
+  }
+  .kf-ring[data-tone="b"] {
+    --ring: var(--info);
+  }
+  .kf-ring[data-tone="c"] {
+    --ring: var(--warn);
+  }
+  .kf-ring[data-tone="d"],
+  .kf-ring[data-tone="error"] {
+    --ring: var(--danger);
+  }
+  .kf-ring[data-tone="progress"],
+  .kf-ring[data-tone="verifying"] {
+    --ring: var(--action);
+  }
+  .kf-ring[data-tone="ready"] {
+    --ring: var(--success);
+  }
+  .kf-ring[data-tone="paused"] {
+    --ring: color-mix(in srgb, var(--fg) 42%, var(--surface-raised));
+  }
+  .kf-ring > svg {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: rotate(-90deg);
+    fill: none;
+    stroke-width: 3.4;
+    stroke-linecap: round;
+  }
+  .kf-ring-track {
+    stroke: color-mix(in srgb, var(--fg) 9%, transparent);
+  }
+  .kf-ring-arc {
+    stroke: var(--ring);
+    stroke-dasharray: calc(var(--arc) * 100) 100;
+    filter: drop-shadow(0 0 3px color-mix(in srgb, var(--ring) 45%, transparent));
+  }
+  .kf-ring-face {
+    position: relative;
+    display: inline-flex;
+    align-items: flex-start;
+    font-family: var(--font-display);
+    font-size: calc(var(--size, 52px) * 0.4);
+    font-weight: 650;
+    line-height: 1;
+    letter-spacing: -0.02em;
+  }
+  .kf-ring-face > sup {
+    top: 0;
+    margin-left: 1px;
+    font-size: 0.55em;
+    line-height: 1;
+  }
+  .kf-ring[data-tone="error"] .kf-ring-face,
+  .kf-ring[data-tone="ready"] .kf-ring-face,
+  .kf-ring[data-tone="verifying"] .kf-ring-face {
+    color: var(--ring);
+  }
+  .kf-ring[data-tone="error"] .kf-ring-face {
+    color: var(--danger-text);
+  }
+  .kf-ring-pct {
+    font-family: var(--font-sans);
+    font-size: max(11px, calc(var(--size, 52px) * 0.27));
+    font-weight: 650;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: -0.01em;
+  }
+  .kf-ring-wave {
+    position: absolute;
+    inset: -2px;
+    border: 2px solid var(--ring);
+    border-radius: inherit;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .kf-tape {
+    --tape: var(--action);
+    display: inline-flex;
+    height: 22px;
+    align-items: center;
+    gap: 2px;
+  }
+  .kf-tape[data-slow] {
+    --tape: var(--warn);
+  }
+  .kf-tape > i {
+    position: relative;
+    width: 3px;
+    height: 100%;
+    flex: none;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--fg) 16%, transparent);
+    transform: scaleY(var(--h, 0.5));
+  }
+  .kf-tape > i::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--tape);
+    content: "";
+    opacity: 0;
+  }
+  .kf-tape > i[data-lit]::after {
+    opacity: 1;
+  }
 }
 
 /* ---- 14. Motion. Transform and opacity only; nothing here runs under reduced motion. ---- */
@@ -1169,8 +1298,38 @@
     transform: translateY(-3px);
   }
 }
+@keyframes kf-ring-wave {
+  from {
+    opacity: 0.7;
+    transform: scale(1);
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+@keyframes kf-tape-light {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: no-preference) {
   @layer components {
+    .kf-ring-arc {
+      transition: stroke-dasharray 500ms var(--ease-kin);
+    }
+    .kf-ring-wave {
+      animation: kf-ring-wave 900ms ease-out;
+    }
+    /* Over its card or row the tape fills in the model's own time: as long as it takes to write 30 s of speech. */
+    [data-tape-play]:hover .kf-tape > i::after {
+      opacity: 0;
+      animation: kf-tape-light 80ms linear forwards;
+      animation-delay: calc(var(--secs) * var(--i) / var(--n));
+    }
     /* A page arrives once: its blocks rise one after the other. */
     .kf-enter > * {
       animation: kf-rise var(--motion-page) var(--ease-kin) backwards;

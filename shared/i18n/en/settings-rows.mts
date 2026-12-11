@@ -29,9 +29,6 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.general.timezone.help": "From this computer. Routines follow the T3 server's.",
   "settings.row.general.voice-language": "Voice language",
   "settings.row.general.voice-language.help": "For voice calls, only on this device.",
-  "settings.row.general.t3-transcription": "Transcribe on T3 Code",
-  "settings.row.general.t3-transcription.help":
-    "Records here; your T3 Code server transcribes, then discards the audio.",
   "settings.row.general.cloud-transcription": "Cloud transcription",
   "settings.row.general.cloud-transcription.help": "Beta. The audio goes to the provider you pick.",
   "settings.row.general.cloud-key": "API key",
@@ -81,11 +78,14 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.voice.read-aloud.help": "Only while the chat is open and the phone isn't on silent.",
   "settings.row.voice.preview": "Preview",
   "settings.row.voice.preview.help": "Hear the voice and the speed you picked.",
-  "settings.row.voice.device": "This device",
-  "settings.row.voice.device.help": "Free, private, works offline. Good for most people.",
-  "settings.row.voice.service": "An OpenAI-compatible service",
+  "settings.row.voice.local": "On this computer",
+  "settings.row.voice.local.help":
+    "Your voice doesn't leave it: a speech model T3 Code keeps writes what you say. Download, choose and delete models.",
+  "settings.row.voice.browser": "Browser",
+  "settings.row.voice.browser.help": "The browser's own recognition. It may use the internet.",
+  "settings.row.voice.service": "External service",
   "settings.row.voice.service.help":
-    "Better with mixed languages. Your audio goes to that service. Address, key and model; Test & save checks them first.",
+    "With your own key: an OpenAI-compatible service. Your audio goes to it. Address, key and model; Test & save checks them first.",
 
   // Bots
   "settings.row.bots.new": "New bot",

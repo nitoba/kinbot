@@ -30,8 +30,6 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.general.timezone.help": "Pego deste computador. As rotinas seguem o do servidor T3.",
   "settings.row.general.voice-language": "Idioma da voz",
   "settings.row.general.voice-language.help": "Para conversas por voz, só neste aparelho.",
-  "settings.row.general.t3-transcription": "Transcrever no T3 Code",
-  "settings.row.general.t3-transcription.help": "Grava aqui; o seu servidor T3 Code transcreve e descarta o áudio.",
   "settings.row.general.cloud-transcription": "Transcrição na nuvem",
   "settings.row.general.cloud-transcription.help": "Beta. O áudio vai para o serviço que você escolher.",
   "settings.row.general.cloud-key": "Chave da API",
@@ -80,11 +78,14 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.voice.read-aloud.help": "Só com a conversa aberta e o celular fora do silencioso.",
   "settings.row.voice.preview": "Ouvir",
   "settings.row.voice.preview.help": "Ouça a voz e a velocidade que você escolheu.",
-  "settings.row.voice.device": "Este aparelho",
-  "settings.row.voice.device.help": "Grátis, privado e funciona sem internet. Serve para a maioria das pessoas.",
-  "settings.row.voice.service": "Um serviço compatível com a OpenAI",
+  "settings.row.voice.local": "Neste computador",
+  "settings.row.voice.local.help":
+    "Sua voz não sai daqui: um modelo de fala que o T3 Code guarda escreve o que você fala. Baixe, escolha e apague modelos.",
+  "settings.row.voice.browser": "Navegador",
+  "settings.row.voice.browser.help": "O reconhecimento do próprio navegador. Pode usar a internet.",
+  "settings.row.voice.service": "Serviço externo",
   "settings.row.voice.service.help":
-    "Funciona melhor com idiomas misturados. Seu áudio vai para esse serviço. Endereço, chave e modelo; Testar e salvar confere antes.",
+    "Com a sua chave: um serviço compatível com a OpenAI. Seu áudio vai para ele. Endereço, chave e modelo; Testar e salvar confere antes.",
 
   "settings.row.bots.new": "Novo bot",
   "settings.row.bots.new.help": "Crie um bot com rosto, nome e modelo próprios.",

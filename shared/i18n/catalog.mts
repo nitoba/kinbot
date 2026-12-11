@@ -57,6 +57,8 @@ import { PT_PUSH } from "./pt-BR/push.mts";
 import { EN_WHATS_NEW } from "./en/whats-new.mts";
 import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_ACCOUNT } from "./en/account.mts";
+import { EN_DICTATION } from "./en/dictation.mts";
+import { PT_DICTATION } from "./pt-BR/dictation.mts";
 import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
@@ -185,6 +187,7 @@ export const EN = {
   ...EN_REST_TOOLS,
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
+  ...EN_DICTATION,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -249,6 +252,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_TOOLS,
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
+  ...PT_DICTATION,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

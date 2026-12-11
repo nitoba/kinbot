@@ -1,6 +1,6 @@
 // Dictating, inside the composer: the live wave in the field (the microphone's own loudness), the words as they are heard,
 // and the time, Cancel and Done in the tray.
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import { CheckIcon, MicIcon, XIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
 import { reducedMotion } from "../../../lib/kinbot/faceMotion";
@@ -11,6 +11,9 @@ import { useExit } from "../../../lib/kinbot/useExit";
 import { IconButton } from "../../ui";
 import { Chips, DictationNoticeBar } from "../DictationPanel";
 import { ShimmerText } from "../Shimmer";
+import { DictationModels } from "../DictationModels";
+import { useDictationLanguage } from "../DictationModelParts";
+import { DictationOffer } from "./DictationOffer";
 
 type Dictation = ReturnType<typeof useDictation>;
 
@@ -79,7 +82,13 @@ export function DictationStatus({ dictation }: { dictation: Dictation }) {
   if (dictation.transcribing)
     return (
       <span className="kin-cmp-rec" role="status">
-        <ShimmerText>{t("words.transcribingMore")}</ShimmerText>
+        <ShimmerText>{dictation.live?.engine === "t3" || !dictation.live ? t("dm.mic.writing") : t("words.transcribingMore")}</ShimmerText>
+      </span>
+    );
+  if (dictation.preparing)
+    return (
+      <span className="kin-cmp-rec" role="status">
+        <ShimmerText>{t("dm.mic.preparing")}</ShimmerText>
       </span>
     );
   const live = dictation.live;
@@ -140,9 +149,38 @@ export function DictateButton({ dictation, label }: { dictation: Dictation; labe
   );
 }
 
-/** No microphone, the service that failed: said at the top of the composer. */
+/** Over the composer: the offer of a local model, no microphone, nothing heard, a language the model doesn't speak, the
+ * service that failed; and the models, when one of them asks for them. */
 export function DictationNotes({ dictation }: { dictation: Dictation }) {
   const note = useExit(dictation.notice);
-  if (!note.shown) return null;
-  return <DictationNoticeBar notice={note.shown} onDismiss={dictation.dismissNotice} leaving={note.leaving} />;
+  const [models, setModels] = useState(false);
+  const language = useDictationLanguage();
+  return (
+    <>
+      {dictation.offer && (
+        <DictationOffer
+          language={language}
+          onBrowser={dictation.useBrowser}
+          onModels={() => setModels(true)}
+          onTalk={dictation.talk}
+        />
+      )}
+      {note.shown && (
+        <DictationNoticeBar
+          notice={note.shown}
+          onDismiss={dictation.dismissNotice}
+          onAction={
+            note.shown.kind === "language"
+              ? () => {
+                  dictation.dismissNotice();
+                  setModels(true);
+                }
+              : dictation.retry
+          }
+          leaving={note.leaving}
+        />
+      )}
+      {models && <DictationModels language={language} onClose={() => setModels(false)} />}
+    </>
+  );
 }

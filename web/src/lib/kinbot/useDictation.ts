@@ -3,7 +3,9 @@
 //      with a language and a prompt that keep the English terms. Until it works (offline, or it failed a moment ago)
 //      dictation falls back to this device, with a note;
 //   2. a hosted model chosen in Settings (OpenAI streams as you speak, Gemini transcribes the recording);
-//   3. T3 Code's transcription of a recording;
+//   3. T3 Code's transcription of a recording: with T3 0.1.16 and later, the speech model this computer keeps (board
+//      "40 · Dictation"; the audio never leaves it). With no model yet, the first tap offers one over the composer
+//      (`offer`) instead of listening; a model that is still loading listens already (`preparing`);
 //   4. the browser's own recognition, set up for the chosen mode (lib/kinbot/dictation.ts).
 // Tapping again stops; typing or sending while it listens wins, so it never overwrites the draft. While it runs the hook
 // reports `live` (the words heard so far, the terms marked, the clock) and `notice` (no microphone, a fallback, an error)
@@ -15,6 +17,7 @@ import { startLiveDictation, type LiveDictation } from "../cloudLive";
 import {
   appendDictation,
   dictationEngine,
+  MAX_SPEECH_HINTS,
   speechLanguage,
   speechProblem,
   speechStatus,
@@ -23,7 +26,9 @@ import {
   transcribe,
   type Recording,
 } from "../t3Speech";
-import { readVoiceSettings, requestMicrophone } from "../voiceChat";
+import { readVoiceSettings, requestMicrophone, saveVoiceSettings } from "../voiceChat";
+import { activeModel, prepare, refresh, voiceModelsNow } from "./useVoiceModels";
+import { speaks } from "./voiceModels";
 import { toast, useApp } from "../../store";
 import { useVoiceSettings } from "../../components/VoiceDock";
 import {
@@ -48,7 +53,7 @@ import {
   transcribeWithService,
   voiceServiceApi,
 } from "./voiceService";
-import { t } from "../i18n.ts";
+import { getLocale, t } from "../i18n.ts";
 
 /** `undo`: the draft as it was before the words that were dictated. `close`: what else the microphone opened. */
 type Handle = { stop: () => void; abort: () => void; undo?: () => void; close?: () => void };
@@ -60,6 +65,27 @@ export type DictationLive = {
   segments: Segment[];
   label: string;
 };
+
+/** Names the local model should expect: the bots', then the conversation's terms. */
+function speechHints(context: readonly string[]) {
+  const bots = Object.values(useApp.getState().bots ?? {}).map((bot) => bot.name);
+  const hints: string[] = [];
+  for (const word of [...bots, ...context]) {
+    const clean = word.trim();
+    if (clean && clean.length <= 40 && !hints.some((known) => known.toLowerCase() === clean.toLowerCase())) hints.push(clean);
+    if (hints.length >= MAX_SPEECH_HINTS) break;
+  }
+  return hints;
+}
+
+/** The language's name as a sentence says it ("japonês"). */
+function languageWord(code: string) {
+  try {
+    return new Intl.DisplayNames([getLocale()], { type: "language" }).of(code) ?? code;
+  } catch {
+    return code;
+  }
+}
 
 /** The service, when it is on and answering; otherwise why not (a note), or nothing when it isn't set up. */
 async function serviceOrNote(): Promise<"use" | DictationNotice | null> {
@@ -96,6 +122,10 @@ export function useDictation({
   const [transcribing, setTranscribing] = useState(false);
   const [live, setLive] = useState<DictationLive | null>(null);
   const [notice, setNotice] = useState<DictationNotice | null>(null);
+  /** The offer of a local model, over the composer: the first tap with none. */
+  const [offer, setOffer] = useState(false);
+  /** The local model is loading while it already listens. */
+  const [preparing, setPreparing] = useState(false);
   const active = useRef<Handle | null>(null);
   const starting = useRef(false);
   const mounted = useRef(true);
@@ -145,6 +175,7 @@ export function useDictation({
     run: (pcm: Float32Array) => Promise<string>,
     failure: string,
     onFail?: (message: string) => void,
+    onNothing?: () => void,
   ) => {
     const problem = await requestMicrophone();
     if (problem) return say(micNotice(problem));
@@ -158,7 +189,7 @@ export function useDictation({
       try {
         const pcm = await recording!.stop();
         const spoken = pcm.length < SPEECH_SAMPLE_RATE / 4 ? "" : await run(pcm);
-        if (!spoken) return toast(t("dict.heardNothing", { lang }));
+        if (!spoken) return onNothing ? onNothing() : toast(t("dict.heardNothing", { lang }));
         latest.current.setText(appendDictation(latest.current.getText(), spoken, lang));
       } catch (error) {
         const message = error instanceof Error && error.message ? error.message : failure;
@@ -270,11 +301,52 @@ export function useDictation({
         t("dict.cloudFailed", { provider: PROVIDER_LABELS[cloud.provider] }),
       );
 
-    // 3. T3 Code, then 4. the browser.
+    // 3. T3 Code's local model, when it has models: the one in use, or the offer of one.
+    const settings = readVoiceSettings();
+    let browserChosen = false;
+    if (t3Voice && globalThis.MediaRecorder) {
+      await refresh();
+      const local = await voiceModelsNow();
+      if (local.problem === null && local.models) {
+        if (settings.t3 || !settings.chosen) {
+          const model = activeModel(local);
+          if (!model) {
+            if (mounted.current) setOffer(true);
+            return;
+          }
+          const language = speechLanguage(lang);
+          if (!speaks(model, language))
+            return say({
+              kind: "language",
+              title: t("dm.mic.language", { language: languageWord(language) }),
+              text: t("dm.mic.languageText", { name: model.name, count: model.languages.length }),
+            });
+          const hints = speechHints(context);
+          if (local.status?.modelLoadState === "unloaded") {
+            if (mounted.current) setPreparing(true);
+            void prepare().finally(() => mounted.current && setPreparing(false));
+          }
+          return recorded(
+            setup,
+            "t3",
+            async (pcm) => {
+              const text = await transcribe(pcm, language, hints);
+              return mode === "mixed" ? fixTerms(text, context) : text;
+            },
+            t("dict.t3Failed"),
+            undefined,
+            () => say({ kind: "no-speech", title: t("dm.mic.noSpeech"), text: t("dm.mic.noSpeechText") }),
+          );
+        }
+        browserChosen = true;
+      }
+    }
+
+    // 3. T3 Code without local models (older than 0.1.16), then 4. the browser.
     const engine = dictationEngine({
       browser: !!Recognition,
-      t3: t3Voice && !!globalThis.MediaRecorder,
-      preferT3: readVoiceSettings().t3,
+      t3: t3Voice && !!globalThis.MediaRecorder && !(browserChosen && Recognition),
+      preferT3: settings.t3,
     });
     if (!engine) return say({ kind: "error", text: t("dict.noBrowser") });
     if (engine === "t3") {
@@ -387,5 +459,35 @@ export function useDictation({
 
   /** What the microphone listens in, for the button's name: "Português + English". */
   const label = dictationSetup(prefs.dictation, voiceSettings.lang, navigator.language).label;
-  return { listening, transcribing, toggle, cancel, live, notice, label, dismissNotice: () => say(null) };
+  /** The offer's "Use the browser": that is the way from now on, and it listens at once. */
+  const useBrowser = () => {
+    saveVoiceSettings({ t3: false, chosen: true });
+    setOffer(false);
+    void toggle();
+  };
+  /** The model the offer downloaded is ready: "Talk" starts with it. */
+  const talk = () => {
+    setOffer(false);
+    void toggle();
+  };
+  return {
+    listening,
+    transcribing,
+    preparing: preparing && listening,
+    toggle,
+    cancel,
+    live,
+    notice,
+    label,
+    offer,
+    useBrowser,
+    talk,
+    closeOffer: () => setOffer(false),
+    dismissNotice: () => say(null),
+    /** A notice's way on ("Try again", "I allowed it"): it goes, and the microphone starts again. */
+    retry: () => {
+      say(null);
+      void toggle();
+    },
+  };
 }

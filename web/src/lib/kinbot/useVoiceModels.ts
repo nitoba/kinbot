@@ -205,6 +205,14 @@ export async function remove(id: string) {
 
 export const forgetLost = () => set({ lostActive: null });
 
+/** Forgets everything read (another sign-in, a test): the next reader reads T3 again. */
+export function forgetVoiceModels() {
+  if (poll) clearTimeout(poll);
+  poll = null;
+  seen.clear();
+  set({ loading: true, problem: null, status: null, models: null, downloads: {}, pending: {}, free: null, lostActive: null });
+}
+
 /** Loads the active model, so the first words don't wait for it. Never fails. */
 export const prepare = () => voiceModelsApi.prepare().catch(() => undefined);
 

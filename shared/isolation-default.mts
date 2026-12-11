@@ -176,6 +176,13 @@ export const GAPS: readonly Gap[] = [
     issues: [276],
   },
   {
+    id: "nested-repo-linux",
+    sources: ["Um repositório que o bot faz na pasta dele, no Linux"],
+    title: "A repository a bot makes in its folder runs as you on Linux",
+    status: "tracked",
+    issues: [279],
+  },
+  {
     id: "windows",
     sources: ["Windows:"],
     title: "Windows has no layer",

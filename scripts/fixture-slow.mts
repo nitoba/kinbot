@@ -35,6 +35,7 @@ export async function startSlowDoor(gateway: string, ms: number, port = 0) {
   });
   // The T3 socket: the same bytes both ways.
   server.on("upgrade", (incoming, socket, head) => {
+    // Bun hands an upgraded socket over without a "connection" event: keep both ends, so close() can end them.
     const onward = connect(target, () => {
       const lines = [`${incoming.method} ${incoming.url} HTTP/1.1`];
       for (let at = 0; at < incoming.rawHeaders.length; at += 2)
@@ -43,6 +44,10 @@ export async function startSlowDoor(gateway: string, ms: number, port = 0) {
       onward.write(head);
       onward.pipe(socket).pipe(onward);
     });
+    for (const end of [socket as Socket, onward]) {
+      sockets.add(end);
+      end.on("close", () => sockets.delete(end));
+    }
     for (const [side, other] of [
       [onward, socket],
       [socket, onward],
@@ -57,6 +62,7 @@ export async function startSlowDoor(gateway: string, ms: number, port = 0) {
     url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
     close: () => {
       for (const socket of sockets) socket.destroy();
+      server.closeAllConnections();
       return new Promise<void>((resolve) => server.close(() => resolve()));
     },
   };

@@ -16,7 +16,9 @@ const gateway = createServer(async (incoming, outgoing) => {
   outgoing.writeHead(201, { "content-type": "application/json", "x-kinbot-key": "k" });
   outgoing.end('{"ok":true}');
 });
+const upgraded = new Set<import("node:stream").Duplex>();
 gateway.on("upgrade", (_incoming, socket) => {
+  upgraded.add(socket);
   socket.write("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n\r\n");
   socket.on("data", (data) => socket.write(`echo ${data}`));
   socket.on("error", () => {});
@@ -29,6 +31,8 @@ before(async () => {
 after(async () => {
   await door.close();
   gateway.closeAllConnections();
+  // An upgraded socket is no longer the server's to close.
+  for (const socket of upgraded) socket.destroy();
   await new Promise((resolve) => gateway.close(resolve));
 });
 const timed = async (path: string, init?: RequestInit) => {

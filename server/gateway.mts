@@ -5529,6 +5529,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, 502, { error: "Usage summary unavailable. Try again in a moment." });
       }
     }
+    // Free room on the disk T3 keeps its speech models on (Settings › Voice, "57 GB free"). Null when T3 is on another
+    // computer. Only `statfs`: the nearest folder that exists, so a T3 that has made no folder yet still answers.
+    if (p === "/api/voice/disk" && req.method === "GET") {
+      let where = t3DirFor({ stateDir: process.env.T3_STATE_DIR, t3Url: cfg.t3Url, userHome: homedir() });
+      let free: number | null = null;
+      while (where && free === null) {
+        free = await fs.statfs(where).then(
+          (s) => Number(s.bavail) * Number(s.bsize),
+          () => null,
+        );
+        const up = path.dirname(where);
+        where = up === where ? null : up;
+      }
+      return send(res, 200, { free }, { "cache-control": "no-store" });
+    }
     if (p === "/api/voice/cloud" && req.method === "GET")
       return send(res, 200, await cloudTranscription.status(), { "cache-control": "no-store" });
     if (p === "/api/voice/cloud" && req.method === "PUT") {

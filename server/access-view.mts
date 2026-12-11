@@ -75,13 +75,14 @@ export function buildAccessView({
       ? writableFolders(plan, bot)
       : [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" } as AccessFolder]
   ).map((folder) => ({ ...folder, path: shown(folder.path) }));
-  // (#159, #167) With the PATH folders and `~/.ssh` a bot's session holds read-only: the ones that exist are what a session locks.
+  // (#159, #167) With the PATH folders, `~/.ssh`, the start-up files and the other places a bot's session holds read-only: the ones
+  // that exist are what a session locks.
   const locked = [
     ...new Set([
       ...plan.readOnlyDirs,
       ...plan.readOnlyFiles,
       ...plan.toolLockedFiles,
-      ...plan.botLockedDirs,
+      ...[...plan.botLockedDirs, ...plan.botLockedFiles].filter((file) => existsSync(file)),
       ...plan.botPathDirs.filter((dir) => dir.startsWith(plan.home + path.sep) && existsSync(dir)),
     ]),
   ];

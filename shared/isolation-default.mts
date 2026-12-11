@@ -111,7 +111,7 @@ export const GAPS: readonly Gap[] = [
     title: "Places a bot can plant something that runs later",
     status: "closed",
     issues: [],
-    note: "Done in #167 and #168: start-up files, ~/.ssh, your T3 projects' .git and the desktop's sockets are held in a bot's session. The SSH agent stays by the owner's choice (#166), and a bot with no hardening shows a warning on its Access tab.",
+    note: "Done in #167 and #168: start-up files, ~/.ssh, the desktop's launchers and bus services, what a shell or an editor loads, the version managers' programs, your T3 projects' .git and the desktop's sockets are held in a bot's session. The SSH agent stays by the owner's choice (#166), and a bot with no hardening shows a warning on its Access tab. Caches a program of yours reads again (~/.npm/_npx, ~/.cache) stay writable.",
   },
   {
     id: "login-limit",

@@ -352,10 +352,14 @@ export type IsolationPlan = {
    */
   containers: ContainerPaths;
   /**
-   * (#167) Folders read-only in a bot's session and in one of a bot made from a project: `~/.ssh`, which the bots read (#166) but must
-   * not write (a `config` with a `ProxyCommand`, or an `rc`, runs when you use ssh). Its `known_hosts` stays writable.
+   * (#167, #159) Folders read-only in a bot's session and in one of a bot made from a project, where they exist (`BOT_LOCKED_DIRS`):
+   * `~/.ssh`, which the bots read (#166) but must not write (its `known_hosts` stays writable), and the other places something runs from.
    */
   botLockedDirs: string[];
+  /** (#167) Start-up files read-only in the same sessions (`BOT_START_FILES`); your own sessions keep them as they were. */
+  botLockedFiles: string[];
+  /** (#167) Of `botLockedDirs`, the ones those sessions make empty first when they aren't there (`BOT_MADE_DIRS`). */
+  botMadeDirs: string[];
   /**
    * (#159) The PATH folders (`pathFolders`): in the same sessions, the ones in the home folder are read-only, with their subfolders
    * writable again and what each link in them leads to read-only. The wrapper adds the folders of the PATH it is started with.
@@ -387,12 +391,6 @@ export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
 /** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
 export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
-/**
- * Start-up files in the home folder: read by a shell, git, a package manager, an editor or the desktop when you use them, and each can
- * run a command of its own. Read-only in every session where they exist (#167: `.gitconfig` and the rest). One that doesn't exist yet
- * can't be held by bubblewrap without making it; in a bot's session nothing it makes at the top of the home folder reaches yours
- * (`homeStep`), and Claude's own sandbox holds them in the rest (`Edit` rules, and Bash writes only the bot's folder).
- */
 const SHELL_FILES = [
   ".bashrc",
   ".bash_profile",
@@ -403,10 +401,21 @@ const SHELL_FILES = [
   ".zshenv",
   ".zprofile",
   ".zlogin",
+];
+
+/**
+ * (#167) More start-up files in the home folder, read by a shell, git, a package manager, an editor or the desktop when you use them:
+ * each can run a command of its own. Read-only in a bot's session and in one of a bot made from a project, where they exist; your own
+ * sessions keep them as they were. One that doesn't exist yet can't be held by bubblewrap without making it: in a bot's session what it
+ * makes at the top of the home folder never reaches yours (`homeStep`), and Claude's own sandbox holds the rest (`Edit` rules).
+ */
+const BOT_START_FILES = [
   ".zlogout",
+  ".bash_aliases",
   ".gitconfig",
   ".npmrc",
   ".yarnrc",
+  ".yarnrc.yml",
   ".bunfig.toml",
   ".vimrc",
   ".exrc",
@@ -416,7 +425,63 @@ const SHELL_FILES = [
   ".xinitrc",
   ".xsessionrc",
   ".pam_environment",
+  ".cargo/env",
+  ".cargo/config",
+  ".cargo/config.toml",
+  ".rustup/settings.toml",
 ];
+
+/**
+ * (#167, #159) Folders read-only in the same sessions, where they exist. Places something runs from later: `~/.ssh` (a `config` with a
+ * `ProxyCommand`, or an `rc`; its `known_hosts` stays writable), what a shell or an editor loads, and what the desktop starts (an app's
+ * launcher, a session-bus service, a shell extension, a file manager's script). And the programs the version managers keep, which you
+ * run by name: a bot runs them as they are, and installing another version there fails (its own global installs go to `BOT_TOOLS_DIR`).
+ */
+const BOT_LOCKED_DIRS = [
+  ".ssh",
+  ".bashrc.d",
+  ".zshrc.d",
+  ".oh-my-zsh",
+  ".vim",
+  ".emacs.d",
+  ".local/share/applications",
+  ".local/share/dbus-1",
+  ".local/share/gnome-shell/extensions",
+  ".local/share/nautilus",
+  ".local/share/nautilus-python",
+  ".local/share/kio",
+  ".local/share/kservices5",
+  ".local/share/kservices6",
+  ".local/share/kwin",
+  ".local/share/plasma",
+  ".local/share/konsole",
+  ".local/share/flatpak/overrides",
+  ".local/share/flatpak/exports",
+  ".local/share/nvim",
+  ".nvm",
+  ".fnm",
+  ".local/share/fnm",
+  ".volta/tools",
+  ".local/share/mise",
+  ".asdf",
+  ".pyenv",
+  ".rustup/toolchains",
+  ".sdkman/bin",
+  ".sdkman/candidates",
+  ".sdkman/contrib",
+  ".sdkman/etc",
+  ".sdkman/ext",
+  ".sdkman/libexec",
+  ".sdkman/src",
+  ".bun/install/global",
+  ".local/share/uv/tools",
+  ".local/share/uv/python",
+  ".local/share/pipx",
+  ".local/pipx",
+  ".local/lib",
+];
+/** (#167) Of those, the ones a bot's session makes (empty, yours) when they aren't there yet, so a launcher or a bus service can't be planted. */
+const BOT_MADE_DIRS = [".local/share/applications", ".local/share/dbus-1"];
 
 /**
  * The paths the wrapper hides or locks, and the paths Claude's sandbox denies. Plain strings: the wrapper tests for
@@ -561,7 +626,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     systemBus: path.join(systemDir, "dbus", "system_bus_socket"),
     x11Dir: p.containers?.x11Dir ?? "/tmp/.X11-unix",
   };
-  const botLockedDirs = [path.join(p.home, ".ssh")];
+  const botLockedDirs = BOT_LOCKED_DIRS.map((dir) => path.join(p.home, dir));
+  const botLockedFiles = BOT_START_FILES.map((file) => path.join(p.home, file));
+  const botMadeDirs = BOT_MADE_DIRS.map((dir) => path.join(p.home, dir));
   const botPathDirs = p.pathDirs ?? HOME_PATH_DIRS.map((dir) => path.join(p.home, dir));
   return {
     hideFiles,
@@ -604,6 +671,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     home: p.home,
     containers,
     botLockedDirs,
+    botLockedFiles,
+    botMadeDirs,
     botPathDirs,
     ownerRepos: path.join(p.kinbotHome, "bin", OWNER_REPOS_NAME),
     hiddenGroups: hiddenGroups({
@@ -910,8 +979,8 @@ const hideCredential = (word: string, refuse = true) =>
   (refuse
     ? `holds "$p" && fail "$p can't be hidden from a bot: your home folder, the bots' folder or this session's is inside it. Move it, or turn off bot isolation in Settings."; `
     : "") +
-  `spare "$p" || { keep "$p"; for f in "$p"/S.gpg-agent.ssh "\${SSH_AUTH_SOCK:-}"; do [ -S "$f" ] && t=$(readlink -f -- "$f") && case "$t" in "$p"/S.gpg-agent.ssh | "$p"/*/S.gpg-agent.ssh) set -- --bind "$t" "$t" "$@" ;; esac; done; ` +
-  `for f in ${every("$p")} "$p"/*/*; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -O "$t" ] && [ "\${t##*/}" != S.gpg-agent.ssh ] && ! spare "$t" || continue; keep "$t"; if [ -d "$t" ]; then set -- --tmpfs "$t" "$@"; else set -- --dev-bind /dev/null "$t" "$@"; fi; done; set -- --tmpfs "$p" "$@"; }; fi;`;
+  `spare "$p" || { keep "$p"; for f in "$p"/S.gpg-agent.ssh "\${SSH_AUTH_SOCK:-}"; do [ -S "$f" ] && ct=$(readlink -f -- "$f") && case "$ct" in "$p"/S.gpg-agent.ssh | "$p"/*/S.gpg-agent.ssh) set -- --bind "$ct" "$ct" "$@" ;; esac; done; ` +
+  `for f in ${every("$p")} "$p"/*/*; do [ -L "$f" ] && ct=$(readlink -f -- "$f") && [ -O "$ct" ] && [ "\${ct##*/}" != S.gpg-agent.ssh ] && ! spare "$ct" || continue; keep "$ct"; if [ -d "$ct" ]; then set -- --tmpfs "$ct" "$@"; else set -- --dev-bind /dev/null "$ct" "$@"; fi; done; set -- --tmpfs "$p" "$@"; }; fi;`;
 /** A variable's path, which may start with `~/`. */
 const hideFile = (word: string) =>
   `f=${word}; case "$f" in "~/"*) f=$HOME/\${f#"~/"} ;; esac; [ -d "$f" ] || { ${hideCredential('"$f"')} };`;
@@ -986,53 +1055,78 @@ const hideDesktop = (c: ContainerPaths) =>
   `set -- --unsetenv DISPLAY --unsetenv WAYLAND_DISPLAY --unsetenv XAUTHORITY --unsetenv DBUS_SESSION_BUS_ADDRESS --unsetenv PULSE_SERVER "$@"`;
 
 /**
+ * (#167) The entries at the top of the home folder (`$xh`) that a step already in `$@` mounts over whole (bound, held, hidden or emptied),
+ * into `mm` (its own names: `ma`, `ms`, `md`): `homeStep` leaves them to it, since each mount makes the next ones slower (bubblewrap reads every mount for each).
+ */
+const laterTop = `mm=; ms=0; md=; for ma in "$@"; do if [ "$ms" -gt 0 ]; then ms=$((ms - 1)); [ "$ms" -eq 0 ] && [ -n "$md" ] && case "$ma" in "$xh"/*) case "\${ma#"$xh"/}" in */* | "") ;; *) mm=$mm$ma$N ;; esac ;; esac; continue; fi; case "$ma" in --bind | --ro-bind | --dev-bind | --symlink) ms=2; md=1 ;; --tmpfs) ms=1; md=1 ;; --setenv | --bind-try | --ro-bind-try | --dev-bind-try | --file | --bind-data | --ro-bind-data | --chmod) ms=2; md= ;; --unsetenv | --perms | --remount-ro | --dir | --proc | --dev) ms=1; md= ;; esac; done;`;
+
+/**
  * (#167) In a bot's session the home folder is an empty one with everything in it put back: a file it makes at the top of your home
  * (a `~/.zlogin`, a `~/.xinitrc`, any start-up file that doesn't exist yet) stays in the session and is gone with it, and none is ever
- * made in your home to hold it. `probe home` runs it alone first; where it can't be done, the session starts without it and says so.
+ * made in your home to hold it. `probe` tries it first, with the container sockets; where it can't be done, the session starts without
+ * it and says so. What it puts back goes in with one `set --` (a few hundred one at a time would copy `$@` each time).
  */
 const homeStep = (home: string) =>
-  `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { for f in ${every("$xh")}; do if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then set -- --dev-bind-try "$f" "$f" "$@"; fi; done; set -- --tmpfs "$xh" "$@"; }`;
+  `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { ${laterTop} xe=; for f in ${every("$xh")}; do case "$N$mm" in *"$N$f$N"*) continue ;; esac; if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then case "$f" in *"$N"*) set -- --dev-bind-try "$f" "$f" "$@" ;; *) xe=$xe--dev-bind-try$N$f$N$f$N ;; esac; fi; done; set -f; IFS=$N; set -- $xe "$@"; unset IFS; set +f; set -- --tmpfs "$xh" "$@"; }`;
+
+/** (#159) Over this many links in one PATH folder, the one folder they all lead into is locked instead (or none, and it says so). */
+const PATH_LINKS_MAX = 200;
+
+/** (#159) In `pathStep`: whether `$pa` is in the home folder, holds nothing a session lives in, and isn't locked already. */
+const lockable = `case "$pa/" in "$H"/?*) true ;; *) false ;; esac && ! holds "$pa" && ! covered "$pa"`;
 
 /**
- * (#159) The PATH folders in the home folder (the session's PATH and `botPathDirs`, resolved; `xp` collects them), read-only: your shell
- * runs what is there when you type a name. Deepest first, since each goes in front: a folder inside another then mounts after it. Its
- * subfolders are writable again (pnpm keeps its store in its PATH folder; a shell never runs a folder), and what a link in it leads to is
- * read-only, as in `~/.local/bin`. A folder already read-only for every session, or one that holds the home folder, the bots' folder or
- * the session's, is left alone.
+ * (#159) The PATH folders in the home folder (the session's PATH and `botPathDirs`, all resolved by one `resolve`), read-only: your
+ * shell runs what is there when you type a name. Its `store` (pnpm's, in its PATH folder) stays writable; the rest of what is in it
+ * (pnpm's global packages, a dotnet tool's files) is a program too. What a link in one leads to is read-only, as in `~/.local/bin`, when
+ * it is in the home folder: once, and not when something already locked holds it (`covered`, `XC`); the links of every folder are
+ * resolved together. A folder with more than `PATH_LINKS_MAX` (Homebrew's `bin`) is resolved alone, and the one folder all of them in the
+ * home folder lead into is locked (its `Cellar`), or, when that would be the home folder, none, and the session says so: one bind, and
+ * no test for each link. A folder already read-only,
+ * inside one locked here or by `lockStep`, or one that holds the home folder, the bots' folder or the session's, is left alone. Its own
+ * names: `pp`, `pq`, `pl`, `pb`, `pa`, `pk`, `px`, `pn`, `pc`.
  */
 const pathStep = (dirs: string[], readOnly: string[]) =>
-  `xp=; set -f; IFS=:; for xa in \${PATH:-}; do xp=$xp$xa$N; done; IFS=$N; for xa in ${dirs.map(quote).join(" ")}; do xp=$xp$xa$N; done; ` +
-  `for xa in $(printf %s "$xp" | while IFS= read -r xl; do case "$xl" in /?*) readlink -f -- "$xl" 2>/dev/null ;; esac; done | LC_ALL=C sort -ru); do set +f; ` +
-  `[ -d "$xa" ] && [ -O "$xa" ] && case "$xa/" in "$H"/?*) true ;; *) false ;; esac && ! holds "$xa" || { set -f; continue; }; ` +
-  `case "$xa/" in "$d"/* | "$w"/*${readOnly.map((dir) => ` | ${quote(dir)}/*`).join("")}) set -f; continue ;; esac; ` +
-  `for f in ${every("$xa")}; do [ -L "$f" ] && xt=$(readlink -f -- "$f") && [ -e "$xt" ] && [ "$xt" != / ] && ! holds "$xt" && set -- --ro-bind "$xt" "$xt" "$@"; done; ` +
-  `for f in "$xa"/*/ "$xa"/.[!.]*/ "$xa"/..?*/; do f=\${f%/}; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; done; ` +
-  `set -- --ro-bind "$xa" "$xa" "$@"; set -f; done; unset IFS; set +f`;
+  `${readOnly.map((dir) => `XC=$XC${quote(dir)}$N;`).join(" ")} pp=; set -f; IFS=:; for pa in \${PATH:-}; do case "$pa" in /?*) pp=$pp$pa$N ;; esac; done; IFS=$N; for pa in ${dirs.map(quote).join(" ")}; do pp=$pp$pa$N; done; ` +
+  `pp=$(printf %s "$pp" | resolve | LC_ALL=C sort -u); pq=; pl=; ` +
+  `for px in $pp; do pa=$px; [ -d "$pa" ] && [ -O "$pa" ] && ${lockable} || continue; case "$pa/" in "$d"/* | "$w"/*) continue ;; esac; XC=$XC$pa$N; pq=$pq$pa$N; ` +
+  `pk=0; pb=; set +f; for f in ${every("$pa")}; do [ -L "$f" ] && pk=$((pk + 1)) && pb=$pb$f$N; done; set -f; [ "$pk" -gt ${PATH_LINKS_MAX} ] || { pl=$pl$pb; continue; }; ` +
+  `pb=$(printf %s "$pb" | resolve | LC_ALL=C sort -u); pn=0; pc=; for pa in $pb; do case "$pa/" in "$H"/?*) ;; *) continue ;; esac; pn=$((pn + 1)); if [ -z "$pc" ]; then pc=\${pa%/*}; else while [ -n "$pc" ]; do case "$pa/" in "$pc"/*) break ;; esac; pc=\${pc%/*}; done; fi; done; ` +
+  `[ "$pn" -gt 0 ] || continue; pa=$pc; if [ -n "$pa" ] && ${lockable}; then XC=$XC$pa$N; set -- --ro-bind "$pa" "$pa" "$@"; else echo "kinbot-claude: $pn programs in $px lead elsewhere in your home folder; what they lead to stays writable in this session." >&2; fi; done; ` +
+  `pl=$(printf %s "$pl" | resolve | LC_ALL=C sort -u); for pa in $pl; do [ -e "$pa" ] && ${lockable} && set -- --ro-bind "$pa" "$pa" "$@"; done; ` +
+  `for pa in $pq; do f=$pa/store; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; set -- --ro-bind "$pa" "$pa" "$@"; done; unset IFS; set +f`;
 
 /**
- * (#159) A bot's own global installs, now that the PATH folders of your home are read-only for it: they go to `BOT_TOOLS_DIR` in its
- * folder (a project's, for a bot made from one), whose `bin` comes first on its PATH. Made here, as you, only where nothing on the way
- * is a link.
+ * (#159) A bot's own global installs, now that the PATH folders of your home and the version managers' programs are read-only for it:
+ * they go to `BOT_TOOLS_DIR` in its folder (a project's, for a bot made from one), whose `bin` comes first on its PATH. Made here, as you,
+ * only where nothing on the way is a link. Only where it changes nothing else: npm's prefix not with nvm (which turns itself off then, and
+ * the bot would lose `node`); pnpm's home never (its store is there: a project's `node_modules` would no longer match it). There a
+ * global install fails, as it does in a version manager's folder. Its own names: `td`, `tb`, `tt`.
  */
 const toolsStep = () =>
-  `xd=; if [ -n "$k" ]; then xd=$o; elif [ -n "$xj" ]; then xd=$xj; fi; xb=$xd/${path.dirname(BOT_TOOLS_DIR)}; xt=$xd/${BOT_TOOLS_DIR}; ` +
-  `[ -n "$xd" ] && [ -d "$xb" ] && [ ! -L "$xb" ] && [ ! -L "$xt" ] && [ ! -L "$xt/bin" ] && mkdir -p -m 700 -- "$xt/bin" 2>/dev/null && [ -d "$xt/bin" ] && [ ! -L "$xt/bin" ] && ` +
-  `set -- --setenv NPM_CONFIG_PREFIX "$xt" --setenv BUN_INSTALL_BIN "$xt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$xt/bun" --setenv CARGO_INSTALL_ROOT "$xt" --setenv PNPM_HOME "$xt/pnpm" --setenv GOBIN "$xt/bin" --setenv DENO_INSTALL_ROOT "$xt" --setenv UV_TOOL_BIN_DIR "$xt/bin" --setenv PIPX_BIN_DIR "$xt/bin" --setenv PATH "$xt/bin:$xt/pnpm:\${PATH:-/usr/bin:/bin}" "$@";`;
+  `td=; if [ -n "$k" ]; then td=$o; elif [ -n "$xj" ]; then td=$xj; fi; tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; ` +
+  `[ -n "$td" ] && [ -d "$tb" ] && [ ! -L "$tb" ] && [ ! -L "$tt" ] && [ ! -L "$tt/bin" ] && mkdir -p -m 700 -- "$tt/bin" 2>/dev/null && [ -d "$tt/bin" ] && [ ! -L "$tt/bin" ] && { ` +
+  `{ [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ] || [ -e "\${XDG_CONFIG_HOME:-$H/.config}/nvm/nvm.sh" ]; } || set -- --setenv NPM_CONFIG_PREFIX "$tt" "$@"; ` +
+  `set -- --setenv BUN_INSTALL_BIN "$tt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$tt/bun" --setenv CARGO_INSTALL_ROOT "$tt" --setenv GOBIN "$tt/bin" --setenv DENO_INSTALL_ROOT "$tt" --setenv UV_TOOL_DIR "$tt/uv" --setenv UV_TOOL_BIN_DIR "$tt/bin" --setenv PIPX_HOME "$tt/pipx" --setenv PIPX_BIN_DIR "$tt/bin" --setenv PIPX_MAN_DIR "$tt/man" --setenv PATH "$tt/bin:\${PATH:-/usr/bin:/bin}" "$@"; };`;
 
 /**
- * (#167) In a bot's session, the `.git` of each of your T3 projects it doesn't start in (`OWNER_REPOS_NAME`) is read-only: a hook, or a
- * `core.fsmonitor` or `core.hooksPath` in its config, would run when you commit there. A worktree of the project counts as the project
- * (`t`, the folder its `.git` leads to). And `botLockedDirs` (`~/.ssh`) read-only, with `known_hosts` writable, so ssh can still
- * learn a host.
+ * (#167) In a bot's session and one of a bot made from a project: `botMadeDirs` made (empty, yours) where they aren't there, then
+ * `botLockedDirs` and `botLockedFiles` read-only where they are (`~/.ssh` keeps its `known_hosts` writable, so ssh can still learn a
+ * host), each folder added to `XC` for `pathStep`. And the `.git` of each of your T3 projects it doesn't start in (`OWNER_REPOS_NAME`,
+ * resolved by the gateway): a hook, or a `core.fsmonitor` or `core.hooksPath` in its config, would run when you commit there. A worktree of
+ * the project counts as the project (`xw`, the folder its `.git` leads to, from `inBot`). A process only for a path that is a link. Its
+ * own names: `kr`, `kg`.
  */
-const ownerStep = (list: string, locked: string[]) =>
-  `[ -f ${quote(list)} ] && while IFS= read -r xl || [ -n "$xl" ]; do case "$xl" in /?*) ;; *) continue ;; esac; xr=$(readlink -f -- "$xl") || continue; xg=$xr/.git; [ -d "$xg" ] && [ ! -L "$xg" ] && ! holds "$xr" || continue; case "$t/" in "$xg"/*) continue ;; esac; set -- --ro-bind "$xg" "$xg" "$@"; done < ${quote(list)}; ` +
-  locked
+const lockStep = (list: string, dirs: string[], files: string[], made: string[]) =>
+  made
     .map(
       (dir) =>
-        `xr=$(readlink -f -- ${quote(dir)}) && [ -d "$xr" ] && ! holds "$xr" && { [ -f "$xr/known_hosts" ] && [ ! -L "$xr/known_hosts" ] && set -- --bind "$xr/known_hosts" "$xr/known_hosts" "$@"; set -- --ro-bind "$xr" "$xr" "$@"; };`,
+        `[ -e ${quote(dir)} ] || [ -L ${quote(dir)} ] || { [ -d ${quote(path.dirname(dir))} ] && [ ! -L ${quote(path.dirname(dir))} ] && mkdir -m 700 -- ${quote(dir)} 2>/dev/null; };`,
     )
-    .join(" ");
+    .join(" ") +
+  ` XC=; for kr in ${dirs.map(quote).join(" ")}; do [ -L "$kr" ] && { kr=$(readlink -f -- "$kr") || continue; }; [ -d "$kr" ] && ! holds "$kr" || continue; XC=$XC$kr$N; [ -f "$kr/known_hosts" ] && [ ! -L "$kr/known_hosts" ] && set -- --bind "$kr/known_hosts" "$kr/known_hosts" "$@"; set -- --ro-bind "$kr" "$kr" "$@"; done; ` +
+  `set -f; IFS=$N; for kr in ${files.map(quote).join(" ")}; do [ -L "$kr" ] && { kr=$(readlink -f -- "$kr") || continue; }; [ -f "$kr" ] && ! holds "$kr" && ! covered "$kr" && set -- --ro-bind "$kr" "$kr" "$@"; done; unset IFS; set +f; ` +
+  `[ -f ${quote(list)} ] && while IFS= read -r kr || [ -n "$kr" ]; do case "$kr" in /?*) ;; *) continue ;; esac; [ -L "$kr" ] && { kr=$(readlink -f -- "$kr") || continue; }; kg=$kr/.git; [ -d "$kg" ] && [ ! -L "$kg" ] && ! holds "$kr" || continue; case "$xw/" in "$kg"/*) continue ;; esac; set -- --ro-bind "$kg" "$kg" "$@"; done < ${quote(list)};`;
 
 /**
  * (#164) In a bot's session the whole of each browser or app profile reads empty, not only its cookies: a Firefox-style one (a folder with
@@ -1040,8 +1134,8 @@ const ownerStep = (list: string, locked: string[]) =>
  * in `~/.config` or a Flatpak's `config`, at the first or second level. A profile kept anywhere else (`--user-data-dir`) stays readable.
  */
 const profilesStep = (configDirs: string[]) =>
-  `for xb in "$H" "$H"/.var/app/*; do [ -d "$xb" ] && [ ! -L "$xb" ] || continue; for f in "$xb"/.[!.]*/profiles.ini "$xb"/..?*/profiles.ini "$xb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; xa=\${f%/profiles.ini}; [ ! -L "$xa" ] && ! holds "$xa" && set -- --tmpfs "$xa" "$@"; done; done; ` +
-  `for xb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do xb=$(readlink -f -- "$xb") && [ -d "$xb" ] || continue; for xa in "$xb"/*/ "$xb"/*/*/; do xa=\${xa%/}; [ -d "$xa" ] && [ ! -L "$xa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$xa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$xa" || set -- --tmpfs "$xa" "$@"; done; done;`;
+  `for fb in "$H" "$H"/.var/app/*; do [ -d "$fb" ] && [ ! -L "$fb" ] || continue; for f in "$fb"/.[!.]*/profiles.ini "$fb"/..?*/profiles.ini "$fb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; fa=\${f%/profiles.ini}; [ ! -L "$fa" ] && ! holds "$fa" && XP=$XP$fa$N && set -- --tmpfs "$fa" "$@"; done; done; ` +
+  `for fb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do fb=$(readlink -f -- "$fb") && [ -d "$fb" ] || continue; for fa in "$fb"/*/ "$fb"/*/*/; do fa=\${fa%/}; [ -d "$fa" ] && [ ! -L "$fa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$fa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$fa" || { XP=$XP$fa$N; set -- --tmpfs "$fa" "$@"; }; done; done;`;
 
 /**
  * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
@@ -1064,6 +1158,9 @@ export function renderWrapper({
   relay?: T3Relay;
   writable?: (dir: string) => boolean;
 }): string {
+  const realHome = canonicalPath(plan.home);
+  const inRealHome = (file: string) =>
+    within(plan.home, file) ? path.join(realHome, path.relative(plan.home, file)) : canonicalPath(file);
   const c: IsolationPlan = {
     hideFiles: real(plan.hideFiles),
     hideDirs: real(plan.hideDirs),
@@ -1100,7 +1197,10 @@ export function renderWrapper({
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
     containers: plan.containers, // resolved when a session starts
-    botLockedDirs: plan.botLockedDirs, // resolved when a session starts
+    // In the home folder as it resolves; a link among them is followed when a session starts, so it is its target as it is then.
+    botLockedDirs: plan.botLockedDirs.map(inRealHome),
+    botLockedFiles: plan.botLockedFiles.map(inRealHome),
+    botMadeDirs: plan.botMadeDirs.map(inRealHome),
     botPathDirs: plan.botPathDirs,
     ownerRepos: canonicalPath(plan.ownerRepos),
     hiddenGroups: plan.hiddenGroups, // (#67) For the Access tab; the wrapper doesn't read it
@@ -1140,7 +1240,7 @@ export function renderWrapper({
   // `~/.local/bin` into its install). Its target is locked too, unless it would take the whole home or the root.
   const linked = c.readOnlyDirs.map(
     (dir) =>
-      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -L "$f" ] && t=$(readlink -f -- "$f") && [ -e "$t" ] && [ "$t" != / ] && case "$HOME/" in "$t"/*) ;; *) set -- --ro-bind "$t" "$t" "$@" ;; esac; done`,
+      `ld=$(readlink -f -- ${quote(dir)}) && [ -d "$ld" ] && for f in ${every("$ld")}; do [ -L "$f" ] && lt=$(readlink -f -- "$f") && [ -e "$lt" ] && [ "$lt" != / ] && case "$HOME/" in "$lt"/*) ;; *) set -- --ro-bind "$lt" "$lt" "$@" ;; esac; done`,
   );
   // Each bot's `.mcp.json`, and the one where Claude starts (an adopted bot's project), and every other bot's `.claude`
   // (hooks run outside Claude's sandbox; its hardening is there) and `.agents` (the skills Codex, Pi and OpenCode of that bot
@@ -1174,11 +1274,11 @@ export function renderWrapper({
     names.map((name) => `"$a"/${name.endsWith(" *") ? `${quote(name.slice(0, -1))}*` : quote(name)}`).join(" ");
   const appProfiles = c.appDataDirs.map(
     (dir) =>
-      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for a in "$d"/*/; do a=\${a%/}; [ -d "$a" ] && [ ! -L "$a" ] || continue; { ${APP_PROFILE_MARKS.map((mark) => `[ -e "$a"/${quote(mark)} ]`).join(" || ")}; } || continue; for f in ${inAppFolder(APP_PROFILE_STORES.files)}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; for f in ${inAppFolder(APP_PROFILE_STORES.dirs)}; do [ -d "$f" ] && [ ! -L "$f" ] && set -- --tmpfs "$f" "$@"; done; done`,
+      `ad=$(readlink -f -- ${quote(dir)}) && [ -d "$ad" ] && for a in "$ad"/*/; do a=\${a%/}; [ -d "$a" ] && [ ! -L "$a" ] || continue; case "$N$XP" in *"$N$a$N"*) continue ;; esac; { ${APP_PROFILE_MARKS.map((mark) => `[ -e "$a"/${quote(mark)} ]`).join(" || ")}; } || continue; for f in ${inAppFolder(APP_PROFILE_STORES.files)}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done; for f in ${inAppFolder(APP_PROFILE_STORES.dirs)}; do [ -d "$f" ] && [ ! -L "$f" ] && set -- --tmpfs "$f" "$@"; done; done`,
   );
   const children = c.hideChildFiles.map(
     (dir) =>
-      `d=$(readlink -f -- ${quote(dir)}) && [ -d "$d" ] && for f in ${every("$d")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
+      `hd=$(readlink -f -- ${quote(dir)}) && [ -d "$hd" ] && for f in ${every("$hd")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --dev-bind /dev/null "$f" "$@"; done`,
   );
   const step = ({ target, test, flags }: (typeof steps)[number]) => {
     const words = flags.map((flag) => (flag === TARGET ? '"$p"' : quote(flag))).join(" ");
@@ -1241,11 +1341,11 @@ export function renderWrapper({
   ].join(" ");
   // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
   // so only what no session of theirs needs is held back. A git worktree of the project is the same: the gateway's list says so, and,
-  // until it does, its `.git` (`t`, from `inBot`).
+  // until it does, its `.git` (`xw`, from `inBot`).
   const projectSession = c.adoptedProjects
     .map(
       (dir) =>
-        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$t/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
+        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$xw/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
     )
     .join(" ");
   // (#205) a worktree whose `.git` leads to no git folder (`u`; a bot can write that file) fails closed: a bot's session with no bot
@@ -1261,7 +1361,7 @@ export function renderWrapper({
   const inBot = [
     `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
     `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1; else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
-    `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; t=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; t=$(readlink -f -- "$l") && case "$t/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$t" ] && [ -e "$t/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
+    `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; xw=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; xw=$(readlink -f -- "$l") && case "$xw/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$xw" ] && [ -e "$xw/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
   ].join("; ");
   // (#168) `A`: this session is a bot's, and no line of the gateway's list is its folder. A worktree of a project's is never on it: only
   // its `.git`, which the bot writes, says whose it is. The variables go too, so a client looks nowhere else.
@@ -1273,10 +1373,16 @@ export function renderWrapper({
       (dir) =>
         `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && [ -O "$p" ] && ! spare "$p" && { keep "$p"; set -- --tmpfs "$p" "$@"; };`,
     ),
-    `probe full || probe simple || { S=; echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; }; };`,
+    `};`,
+    // (#167) What `probe` finds, worked out in the background while the wrapper goes on (`probed` takes it, before the first step that
+    // needs `S` or `HL`): one `bwrap` for the sockets and the home folder emptied (`HL`, a bot's session) in the usual case, the sockets
+    // alone when that fails. Its exit code says which: 0 full, 1 simple, 2 and 3 the same without `HL`, 4 neither; 5 and 6 the home
+    // folder alone, done or not.
+    `PJ=; if [ -n "$A" ]; then ( probe full && exit 0; probe simple && exit 1; [ -n "$HL" ] || exit 4; HL=; probe full && exit 2; probe simple && exit 3; exit 4 ) </dev/null & PJ=$!; elif [ -n "$HL" ]; then ( probe "" && exit 5; exit 6 ) </dev/null & PJ=$!; fi;`,
   ].join(" ");
+  const probed = `if [ -n "$PJ" ]; then wait "$PJ"; case $? in 0) S=full ;; 1) S=simple ;; 2) S=full; HL= ;; 3) S=simple; HL= ;; 5) ;; 6) HL= ;; *) S=; HL= ;; esac; [ -n "$A" ] && [ -z "$S" ] && echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; [ -n "$k" ] && [ -z "$HL" ] && echo "kinbot-claude: files made at the top of your home folder couldn't be kept out of it in this session." >&2; fi`;
   const botOnly = [
-    `k=; o=; v=; q=; t=; K=; xj=; HL=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${ownerStep(c.ownerRepos, c.botLockedDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && { probe home && HL=1 || echo "kinbot-claude: files made at the top of your home folder couldn't be kept out of it in this session." >&2; }; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1290,6 +1396,7 @@ export function renderWrapper({
     credentialPins,
     `[ -n "$S" ] && { ${hideRuntimeSockets(c.containers)}; }`,
     `[ -n "$S" ] && { ${hideDesktop(c.containers)}; }`,
+    probed,
     // (#159) After the folders held in place, which would make one writable again; before what is hidden or locked inside one.
     `[ -n "$k$q" ] && { ${pathStep(c.botPathDirs, c.readOnlyDirs)}; }`,
     ...botFiles,
@@ -1344,16 +1451,19 @@ room() { mkdir -p -m 700 -- "$1" 2>/dev/null; [ -d "$1" ] && [ ! -L "$1" ]; }
 # Adds the folders above $1 that could be renamed, one a line, to $K.
 N='
 '
+# (#159) Each line of stdin resolved as \`readlink -f\` does, one line each (a path that can't be is left out): one process for them all.
+resolve() { if command -v realpath >/dev/null 2>&1; then tr '\\n' '\\0' | xargs -0 -r realpath -- 2>/dev/null; else while IFS= read -r x; do readlink -f -- "$x"; done; fi; }
+# (#159) Whether $1 is in a folder already locked read-only for this session (\`XC\`, one a line). Called with IFS=$N and \`set -f\`.
+covered() { for cz in $XC; do case "$1/" in "$cz"/*) return 0 ;; esac; done; return 1; }
 keep() { case "$1" in *"$N"*) return ;; esac; a=\${1%/*}; while [ -n "$a" ]; do g=\${a%/*}; [ -w "\${g:-/}" ] && K=$K$a$N; a=$g; done; }
 # Whether hiding the container sockets the way $1 says ($S) works on this machine.
-# (#167) \`probe home\`: whether the home folder can be emptied with what is in it put back (\`homeStep\`).
+# (#167) And, in a bot's session ($HL), whether the home folder can be emptied with what is in it put back (\`homeStep\`): \`probe ""\` alone.
 probe() {
-  xm=$1; [ "$xm" = home ] || S=$xm
+  S=$1
   set --
-  if [ "$xm" = home ]; then ${homeStep(c.home)}; else
-  ${hideRuntimeSockets(c.containers)}
-  ${hideSystemSockets(c.containers)}
-  fi
+  [ -n "$S" ] && { ${hideRuntimeSockets(c.containers)}; }
+  [ -n "$HL" ] && { ${homeStep(c.home)}; }
+  [ -n "$S" ] && ${hideSystemSockets(c.containers)}
   "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc "$@" -- true >/dev/null 2>&1
 }
 H=$(readlink -f -- "$HOME")
@@ -1730,9 +1840,16 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
   // The Write and Edit tools run outside Claude's sandbox. The wrapper holds what exists; these rules also hold a file
   // that doesn't exist yet in a folder the bot may write (`~/.zlogin`). A folder with a writable one inside is left to
   // the wrapper, since a deny can't be undone for a subfolder.
-  const lockedFiles = [...plan.readOnlyFiles, ...plan.hideFiles, ...plan.toolLockedFiles, ...plan.botCredentialFiles];
+  const lockedFiles = [
+    ...plan.readOnlyFiles,
+    ...plan.hideFiles,
+    ...plan.toolLockedFiles,
+    ...plan.botCredentialFiles,
+    ...plan.botLockedFiles,
+  ];
   // The credentials among them (#166): a `credential_process` a bot wrote in `~/.aws/config` would run in the owner's own AWS tools.
-  // (#167, #159) `~/.ssh` and the PATH folders too, which the wrapper holds only in a bot's session (and where they exist).
+  // (#167, #159) `~/.ssh`, the other places something runs from and the PATH folders too, which the wrapper holds only in a bot's
+  // session (and where they exist).
   const lockedDirs = [
     ...plan.readOnlyDirs,
     ...plan.hideDirs,

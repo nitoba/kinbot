@@ -160,6 +160,8 @@ async function socket(t: TestContext, file: string) {
 }
 
 const hooks = (dir: string) => path.join(dir, ".git", "hooks", "pre-commit");
+const git = (cwd: string, ...args: string[]) =>
+  execFileSync("git", ["-c", "user.name=o", "-c", "user.email=o@x", "-C", cwd, ...args], { encoding: "utf8" });
 
 const seen = (l: ReturnType<typeof install>, cwd: string, files: string[], env?: Record<string, string>) =>
   l
@@ -280,9 +282,16 @@ test(
         sshRc: commands.sshRc,
       });
       assert.deepEqual(project, { projectHook: "ok", repoHook: "denied", sshRc: "denied" });
-      // The owner's own session: their repositories and ~/.ssh as they were; the start-up files stay read-only, as for every session.
-      const own = l.tries(l.own, { repoHook: commands.repoHook, sshRc: commands.sshRc, gitconfig: commands.gitconfig });
-      assert.deepEqual(own, { repoHook: "ok", sshRc: "ok", gitconfig: "denied" });
+      // The owner's own session: as before this change, their repositories, ~/.ssh and these start-up files (`git config --global`,
+      // `npm login`) as they were; only the shell's own start-up files are read-only there, as for every session.
+      const own = l.tries(l.own, {
+        repoHook: commands.repoHook,
+        sshRc: commands.sshRc,
+        gitconfig: commands.gitconfig,
+        npmrc: commands.npmrc,
+        bashrc: `echo x >> '${path.join(l.home, ".bashrc")}'`,
+      });
+      assert.deepEqual(own, { repoHook: "ok", sshRc: "ok", gitconfig: "ok", npmrc: "ok", bashrc: "denied" });
     }
   },
 );
@@ -442,6 +451,143 @@ test(
       const own = l.reads(l.own, files);
       for (const file of files.filter((one) => !one.endsWith("Cookies")))
         assert.equal(own[file], SECRET, `yours: ${file}`);
+    }
+  },
+);
+
+test(
+  "#167: git commits in a worktree of a project a bot was made from, with the SSH agent and ~/.gnupg there",
+  needsBwrap,
+  async (t) => {
+    for (const sh of shells(t)) {
+      const l = install(t, sh);
+      write(path.join(l.project, "a.txt"), "a\n");
+      git(l.project, "add", "a.txt");
+      git(l.project, "commit", "-qm", "a");
+      const tree = path.join(l.home, ".t3", "worktrees", "project", "w1");
+      git(l.project, "worktree", "add", "-q", tree);
+      mkdirSync(path.join(l.home, ".gnupg"), { recursive: true });
+      await writeOwnerRepos(l.plan, [l.project, l.repo]);
+      const agent = await socket(t, path.join(l.runtime, "gcr", "ssh"));
+      const bin = found("git")!;
+      const commit = `echo b > b.txt && '${bin}' -c user.name=b -c user.email=b@x add b.txt && '${bin}' -c user.name=b -c user.email=b@x commit -qm b`;
+      const bot = l.tries(tree, { commit, repoHook: `echo planted > '${hooks(l.repo)}'` }, { SSH_AUTH_SOCK: agent });
+      assert.deepEqual(bot, { commit: "ok", repoHook: "denied" }, sh.name);
+      assert.match(git(tree, "log", "--format=%s"), /^b\na\n$/);
+    }
+  },
+);
+
+test(
+  "#167: the places the desktop, a shell and the version managers run from are read-only for a bot, and stay yours",
+  needsBwrap,
+  (t) => {
+    for (const sh of shells(t)) {
+      const l = install(t, sh);
+      const share = path.join(l.home, ".local", "share");
+      const node = path.join(l.home, ".nvm", "versions", "node", "v1", "bin", "node");
+      const fnm = path.join(
+        share,
+        "fnm",
+        "node-versions",
+        "v1",
+        "installation",
+        "lib",
+        "node_modules",
+        "npm",
+        "index.js",
+      );
+      write(node, "#!/bin/sh\necho node-ran\n");
+      chmodSync(node, 0o755);
+      write(fnm, "// npm\n");
+      write(path.join(l.home, ".bash_aliases"), "mine\n");
+      mkdirSync(path.join(l.home, ".bashrc.d"), { recursive: true });
+      mkdirSync(share, { recursive: true });
+      const commands = {
+        launcher: `echo '[Desktop Entry]' > '${path.join(share, "applications", "org.gnome.Ptyxis.desktop")}'`,
+        busService: `mkdir -p '${path.join(share, "dbus-1", "services")}' && echo x > '${path.join(share, "dbus-1", "services", "a.service")}'`,
+        aliases: `echo planted >> '${path.join(l.home, ".bash_aliases")}'`,
+        bashrcD: `echo planted > '${path.join(l.home, ".bashrc.d", "x.sh")}'`,
+        nvmNode: `echo planted > '${node}'`,
+        fnmNpm: `echo planted > '${fnm}'`,
+        runsNode: `'${node}' | grep -q node-ran`,
+      };
+      for (const cwd of [l.alpha, l.project]) {
+        const bot = l.tries(cwd, commands);
+        for (const name of ["launcher", "busService", "aliases", "bashrcD", "nvmNode", "fnmNpm"])
+          assert.equal(bot[name], "denied", `${sh.name} ${cwd} ${name}`);
+        assert.equal(bot.runsNode, "ok", "a bot runs the programs it has");
+      }
+      // Made for the bots, empty; yours to write in your own session.
+      assert.deepEqual(readdirSync(path.join(share, "applications")), []);
+      const own = l.tries(l.own, { launcher: commands.launcher, aliases: commands.aliases, nvmNode: commands.nvmNode });
+      assert.deepEqual(own, { launcher: "ok", aliases: "ok", nvmNode: "ok" });
+    }
+  },
+);
+
+test("#159: npm's prefix is left alone with nvm, and pnpm keeps its home and store", needsBwrap, (t) => {
+  const l = install(t);
+  const pnpmHome = path.join(l.home, ".local", "share", "pnpm");
+  write(path.join(pnpmHome, "store", "v10", "index"), "");
+  write(path.join(pnpmHome, "global", "5", "node_modules", "x", "index.js"), "// x\n");
+  const env = { PNPM_HOME: pnpmHome, PATH: `${pnpmHome}:${l.PATH}` };
+  const say = 'echo "${NPM_CONFIG_PREFIX:-none}|$PNPM_HOME|$CARGO_INSTALL_ROOT"';
+  const tools = path.join(l.alpha, ".bot", "tools");
+  assert.equal(l.run(l.alpha, say, env).stdout, `${tools}|${pnpmHome}|${tools}\n`);
+  const bot = l.tries(
+    l.alpha,
+    {
+      store: `echo ok > '${path.join(pnpmHome, "store", "v10", "new")}'`,
+      global: `echo planted > '${path.join(pnpmHome, "global", "5", "node_modules", "x", "index.js")}'`,
+    },
+    env,
+  );
+  assert.deepEqual(bot, { store: "ok", global: "denied" });
+  // nvm turns itself off when npm's prefix is set: with nvm there (or NVM_DIR), it isn't.
+  assert.equal(l.run(l.alpha, say, { ...env, NVM_DIR: "/somewhere" }).stdout, `none|${pnpmHome}|${tools}\n`);
+  write(path.join(l.home, ".nvm", "nvm.sh"), "");
+  assert.equal(l.run(l.alpha, say, env).stdout, `none|${pnpmHome}|${tools}\n`);
+});
+
+test(
+  "#159: a PATH folder with hundreds of links starts a bot's session, with where they lead locked",
+  needsBwrap,
+  (t) => {
+    for (const sh of shells(t)) {
+      const l = install(t, sh);
+      const brew = path.join(l.home, ".linuxbrew");
+      mkdirSync(path.join(brew, "bin"), { recursive: true });
+      for (let i = 0; i < 300; i++) {
+        const real = path.join(brew, "Cellar", `p${i}`, "1.0", "bin", `t${i}`);
+        write(real, "#!/bin/sh\n");
+        symlinkSync(real, path.join(brew, "bin", `t${i}`));
+      }
+      // And a folder whose links lead all over the home folder: nothing narrower than it holds them, so they stay as they are, and it says so.
+      const scattered = path.join(l.home, "links");
+      mkdirSync(scattered, { recursive: true });
+      for (let i = 0; i < 250; i++) {
+        const real = path.join(l.home, `s${i}`, "tool");
+        write(real, "#!/bin/sh\n");
+        symlinkSync(real, path.join(scattered, `t${i}`));
+      }
+      const commands = {
+        cellar: `echo planted > '${path.join(brew, "Cellar", "p7", "1.0", "bin", "t7")}'`,
+        newPkg: `mkdir '${path.join(brew, "Cellar", "evil")}'`,
+        bin: `echo planted > '${path.join(brew, "bin", "git")}'`,
+      };
+      const result = l.run(
+        l.alpha,
+        Object.entries(commands)
+          .map(
+            ([name, command]) =>
+              `if ( ${command} ) 2>/dev/null; then echo '${name}=ok'; else echo '${name}=denied'; fi`,
+          )
+          .join("\n"),
+        { PATH: `${path.join(brew, "bin")}:${scattered}:${l.PATH}` },
+      );
+      assert.equal(result.stdout, "cellar=denied\nnewPkg=denied\nbin=denied\n");
+      assert.match(result.stderr, /250 programs in .*links lead elsewhere in your home folder/);
     }
   },
 );

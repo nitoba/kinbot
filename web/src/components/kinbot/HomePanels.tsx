@@ -51,7 +51,7 @@ function NeedRow({ item }: { item: NeedsItem }) {
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[14.5px] font-medium">{title}</span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px] text-muted">
-            <span className="shrink-0">{botName(item.bot)}</span>
+            <span className="max-w-[65%] shrink-0 truncate">{botName(item.bot)}</span>
             <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
           </span>
         </span>

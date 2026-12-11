@@ -21,6 +21,13 @@
     gap: 16px;
   }
 }
+/* Three columns need room for a card's title and its buttons: with less, they go below each other. */
+@media (max-width: 1000px) {
+  .work-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
 .work-column {
   display: flex;
   min-width: 0;

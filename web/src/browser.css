@@ -71,14 +71,12 @@
   background: var(--bv-bg);
   min-height: 38px;
 }
-.kin-bv-tablist {
-  display: flex;
+.kin-bv-strip {
   flex: 1;
-  min-width: 0;
+}
+.kin-bv-tablist {
   align-items: center;
   gap: 2px;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 .kin-bv-tab {
   display: flex;
@@ -152,6 +150,18 @@
   font-size: 11.5px;
   font-weight: 500;
   white-space: nowrap;
+}
+/* A bot's name in the chip takes an ellipsis. */
+.kin-bv-chip {
+  display: inline-block;
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.kin-bv-chip i {
+  display: inline-block;
+  margin-right: 6px;
 }
 .kin-bv-pill i,
 .kin-bv-chip i {

@@ -8,6 +8,7 @@
  * --motion-out; the hidden rows are `inert`, and `visibility` flips after the close so nothing is read or focused. ---- */
 .kin-fold {
   display: grid;
+  grid-template-columns: minmax(0, 1fr); /* a long name is cut by its row, not let out of the sidebar */
   grid-template-rows: 1fr;
   transition: grid-template-rows var(--motion-in) var(--ease-kin);
 }

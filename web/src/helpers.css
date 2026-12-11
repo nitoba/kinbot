@@ -567,6 +567,7 @@
     z-index: 2;
     height: 26px;
     padding: 0 11px;
+    flex: none;
     border: 0;
     border-radius: 9px;
     background: var(--warn);
@@ -957,7 +958,7 @@
   }
   .kin-hface-chip[data-chip="done"] {
     background: var(--success);
-    color: var(--on-bot);
+    color: var(--on-success, #0b0d10);
     animation: kin-ht-pop 0.42s var(--ease-kin);
   }
   .kin-hface-chip[data-chip="waits"] {

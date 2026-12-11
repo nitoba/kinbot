@@ -51,7 +51,7 @@ export function BotNode({
   const dot = STATUS_DOT[status];
   const size = compact ? 22 : lead ? 64 : 48;
   return (
-    <div className={clsx("relative", faded && "opacity-30 transition-opacity")} style={botTokens(bot.color)}>
+    <div className={clsx("relative max-w-full", faded && "opacity-30 transition-opacity")} style={botTokens(bot.color)}>
       <button
         type="button"
         data-bot={bot.slug}
@@ -72,7 +72,9 @@ export function BotNode({
         onDragEnd={handlers.onDragEnd}
         className={clsx(
           "relative z-10 rounded-xl text-center transition-colors focus-visible:outline-2 focus-visible:outline-focus",
-          compact ? "flex items-center gap-2 px-2 py-1" : "flex w-[116px] flex-col items-center gap-1.5 px-1 py-2",
+          compact
+            ? "flex max-w-full items-center gap-2 px-2 py-1"
+            : "flex w-[132px] flex-col items-center gap-1.5 px-1 py-2",
           !lead && "cursor-grab active:cursor-grabbing",
           selected ? "bg-bot-bg" : "hover:bg-hover",
         )}
@@ -97,18 +99,19 @@ export function BotNode({
         <span
           className={clsx(
             "font-display font-semibold",
-            compact ? "text-[12.5px] text-fg" : lead ? "text-[16px] leading-5" : "text-[14px] leading-4",
+            compact ? "min-w-0 truncate text-[12.5px] text-fg" : "line-clamp-2 max-w-full break-words",
+            !compact && (lead ? "text-[16px] leading-5" : "text-[14px] leading-4"),
           )}
         >
           {bot.name}
         </span>
         {!compact &&
           (lead ? (
-            <span className="flex items-center gap-1.5">
-              <span className="rounded-md bg-bot-bg px-2 py-0.5 text-[11.5px] font-medium text-bot-text">
+            <span className="flex max-w-full items-center gap-1.5">
+              <span className="shrink-0 rounded-md bg-bot-bg px-2 py-0.5 text-[11.5px] font-medium text-bot-text">
                 {t("words.lead")}
               </span>
-              {bot.label && <span className="max-w-[120px] truncate text-[11.5px] text-muted">{bot.label}</span>}
+              {bot.label && <span className="min-w-0 truncate text-[11.5px] text-muted">{bot.label}</span>}
             </span>
           ) : (
             bot.label && <span className="max-w-[108px] truncate text-[11.5px] text-text-subtle">{bot.label}</span>

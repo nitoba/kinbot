@@ -188,7 +188,9 @@ export function NeedsRow({
             {title ?? DEFAULT_TITLE[item.kind]}
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted">
-            <span className="shrink-0 font-display font-semibold text-bot-text">{item.bot.name}</span>
+            <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
+              {item.bot.name}
+            </span>
             <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
           </span>
         </span>

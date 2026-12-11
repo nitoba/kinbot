@@ -116,6 +116,13 @@ export function BotPeek({ bot, children }: { bot: Bot; children: ReactNode }) {
   );
 }
 
+/** Air between the card and the window's edges. */
+const EDGE = 12;
+
+/** Where the card's top goes: beside the face, and always whole inside the window. */
+export const peekTop = (face: { top: number; height: number }, height: number, view: number) =>
+  Math.max(EDGE, Math.min(face.top + face.height / 2 - 40, view - height - EDGE));
+
 function PeekCard({
   bot,
   box,
@@ -155,8 +162,18 @@ function PeekCard({
   const meta = peekMeta(bot, threads, providers, settings);
   const chatCount = (mainRow ? 1 : 0) + open.length;
   useLayoutEffect(() => {
-    const height = card.current?.offsetHeight ?? 0;
-    setTop(Math.max(8, Math.min(box.top + box.height / 2 - 40, window.innerHeight - height - 8)));
+    const el = card.current;
+    if (!el) return;
+    const place = () => setTop(peekTop(box, el.offsetHeight, window.innerHeight));
+    place();
+    // What the bot did and remembers arrives after the card opens, and makes it taller.
+    const observer = typeof ResizeObserver === "undefined" ? null : new ResizeObserver(place);
+    observer?.observe(el);
+    window.addEventListener("resize", place);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener("resize", place);
+    };
   }, [box, card]);
   useEffect(() => {
     if (focusOnOpen) card.current?.querySelector<HTMLElement>(FOCUSABLE)?.focus();
@@ -198,7 +215,7 @@ function PeekCard({
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      className="kin-peek fixed z-50 w-[300px] overflow-hidden rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]"
+      className="kin-peek fixed z-50 max-h-[calc(100dvh-24px)] w-[300px] overflow-x-hidden overflow-y-auto rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]"
       style={{ ...botTokens(bot.color), left: box.right + 6, top }}
     >
       <div className="flex items-center gap-3 bg-bot-bg px-3.5 py-3">
@@ -251,9 +268,10 @@ function PeekCard({
           type="button"
           onClick={() => go(bot.mainThreadId ?? "")}
           disabled={!bot.mainThreadId}
+          aria-label={t("words.openNamedBot", { name: bot.name })}
           className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot text-[12.5px] font-semibold text-on-bot disabled:opacity-50"
         >
-          <ArrowUpRightIcon size={14} aria-hidden="true" /> {t("words.openNamedBot", { name: bot.name })}
+          <ArrowUpRightIcon size={14} aria-hidden="true" /> {t("words.open")}
         </button>
       </div>
     </div>

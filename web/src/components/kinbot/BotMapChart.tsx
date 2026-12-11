@@ -336,7 +336,7 @@ export function BotMapChart({
           )}
         >
           <h2 className="text-[12px] font-semibold text-muted">{t("words.noSection")}</h2>
-          <div className="flex flex-wrap items-center gap-1">
+          <div className="flex min-w-0 flex-wrap items-center gap-1">
             {model.unsectioned.map((bot) => node(bot, { compact: true }))}
           </div>
           <p className="ml-auto text-[12px] text-text-subtle">{t("map.dragInto")}</p>

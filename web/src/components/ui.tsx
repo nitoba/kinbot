@@ -32,7 +32,7 @@ export function IconButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-8 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
+        "grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors enabled:hover:bg-hover enabled:hover:text-fg disabled:opacity-40", // a disabled piece has no hover
         className,
       )}
     >
@@ -51,7 +51,7 @@ export function RoundButton({
       type="button"
       {...rest}
       className={clsx(
-        "grid size-[30px] place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
+        "grid size-[30px] shrink-0 place-items-center rounded-full border border-line bg-elevated/40 text-fg/80 transition-colors enabled:hover:bg-hover enabled:hover:text-fg",
         className,
       )} // a disabled piece has no hover
     >
@@ -84,7 +84,7 @@ export function Pill({
       {...busy}
       data-pill={variant}
       className={clsx(
-        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg px-3.5 text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40", // 36 px, radius 8 as on the boards (was 32 px round)
+        "inline-flex h-9 max-w-full items-center justify-center gap-1.5 rounded-lg px-3.5 whitespace-nowrap text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40", // 36 px, radius 8 as on the boards (was 32 px round)
         variant === "primary" && "bg-pill text-pill-fg",
         variant === "soft" && "bg-pill-soft text-fg",
         variant === "ghost" && "text-fg",

@@ -45,7 +45,7 @@ export function KeepButton({ children, className, ...rest }: React.ButtonHTMLAtt
       type="button"
       {...rest}
       className={clsx(
-        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-success px-4 text-[13.5px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50",
+        "inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-success px-4 text-[13.5px] font-semibold text-[var(--on-success,#0b0d10)] hover:opacity-90 disabled:opacity-50",
         className,
       )}
     >

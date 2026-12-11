@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import clsx from "clsx";
 import {
@@ -386,9 +387,9 @@ export function SearchDialog() {
           <XIcon size={20} aria-hidden="true" />
         </button>
       </div>
-      <div
-        style={{ order: 1 }}
-        className="search-filters flex gap-1.5 overflow-x-auto px-3 py-2"
+      <ScrollStrip
+        outer="search-strip order-1"
+        className="search-filters gap-1.5 px-3 py-2"
         role="group"
         aria-label={t("search.filterResults")}
       >
@@ -410,7 +411,7 @@ export function SearchDialog() {
           </button>
         ))}
         {/* The lit chip is filled, the rest are bare */}
-      </div>
+      </ScrollStrip>
       <div
         ref={resultsRef}
         onScroll={(event) =>

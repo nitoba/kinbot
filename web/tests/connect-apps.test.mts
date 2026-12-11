@@ -92,7 +92,7 @@ test("the search sits before the chips, in one bar", async () => {
   const bar = document.querySelector(".kin-apps-bar")!;
   assert.deepEqual(
     [...bar.children].map((el) => el.className.split(" ")[0]),
-    ["apps-search", "apps-filters"],
+    ["apps-search", "kin-strip"],
   );
   assert.ok(bar.querySelector('input[aria-label="Search apps"]'));
   assert.ok(bar.querySelector('[role="tab"]'), "the category chips are in it");

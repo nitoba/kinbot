@@ -1,5 +1,7 @@
 // The filter bar of the All chats page: Bot, State, Period and Sort, each a small menu, and the button that
 // turns on selecting several. On a phone the bar scrolls sideways and every control is 44 px tall.
+import { createPortal } from "react-dom";
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import {
   ArrowUpDownIcon,
@@ -73,7 +75,8 @@ function FilterButton({
         <span className="font-medium text-fg">{value}</span>
         {trailing ?? <ChevronDownIcon size={12} aria-hidden="true" className="kin-chevron text-text-subtle" />}
       </button>
-      {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
+      {/* Out of the strip: its fade is a mask, which would fade the menu too. */}
+      {menu && createPortal(<Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />, document.body)}
     </>
   );
 }
@@ -124,11 +127,7 @@ export function AllChatsFilters({
     })),
   ];
   return (
-    <div
-      role="group"
-      aria-label={t("filters.filters")}
-      className="scroll-thin flex shrink-0 items-center gap-2 overflow-x-auto px-4 py-2 md:px-5"
-    >
+    <ScrollStrip role="group" aria-label={t("filters.filters")} className="items-center gap-2 px-4 py-2 md:px-5">
       <FilterButton
         narrow={narrow}
         name={t("words.bot")}
@@ -183,6 +182,6 @@ export function AllChatsFilters({
           <ListChecksIcon size={14} aria-hidden="true" /> {t("words.select")}
         </button>
       )}
-    </div>
+    </ScrollStrip>
   );
 }

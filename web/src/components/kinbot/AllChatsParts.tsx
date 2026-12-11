@@ -1,5 +1,6 @@
 // The smaller parts of the All chats page: the bar for several selected chats, the notices (offline, a source that
 // failed), the empty and loading states, and the files a search found.
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import {
   ArchiveIcon,
@@ -62,15 +63,14 @@ export function SelectionBar({
       </button>
     );
   return (
-    <div
+    <ScrollStrip
       role="toolbar"
       aria-label={t("allParts.selected")}
-      className={clsx(
-        "kin-selbar scroll-thin fixed z-30 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-line-strong bg-elevated px-2 shadow-[var(--shadow-pop)]",
-        narrow
-          ? "right-2 bottom-2 left-2 py-1.5"
-          : "bottom-6 left-1/2 h-[52px] max-w-[calc(100vw-32px)] -translate-x-1/2 pl-4",
+      outer={clsx(
+        "kin-selbar fixed z-30 rounded-2xl border border-line-strong bg-elevated shadow-[var(--shadow-pop)]",
+        narrow ? "right-2 bottom-2 left-2" : "bottom-6 left-1/2 h-[52px] max-w-[calc(100vw-32px)] -translate-x-1/2",
       )}
+      className={clsx("items-center gap-1.5 px-2", narrow ? "py-1.5" : "pl-4")}
     >
       <span className="tabular shrink-0 pr-1 text-[13.5px] font-semibold" aria-live="polite">
         {t("allParts.selectedCount", { count })}
@@ -97,7 +97,7 @@ export function SelectionBar({
       >
         <XIcon size={16} aria-hidden="true" />
       </button>
-    </div>
+    </ScrollStrip>
   );
 }
 

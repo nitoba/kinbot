@@ -1537,7 +1537,7 @@ html {
   :where([data-kin-trusted]) {
     color: var(--fg);
     caret-color: auto;
-    scrollbar-color: auto;
+    scrollbar-color: var(--border-strong) transparent;
     fill: initial;
   }
 }

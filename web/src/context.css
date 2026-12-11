@@ -31,7 +31,7 @@
 }
 .kin-ctx-chip[data-kind="none"] .kin-ctx-num,
 .kin-ctx-chip[data-kind="unreadable"] .kin-ctx-num {
-  color: var(--fg-faint);
+  color: var(--fg-muted);
 }
 /* As wide as the widest label ("100%", "1.2M"), so the count-up and the states never shift the header's buttons. */
 .kin-ctx-num {

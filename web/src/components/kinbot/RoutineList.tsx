@@ -112,7 +112,7 @@ function Row({
           </span>
           {(!stacked || !phone) && (
             <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-[18px]">
-              <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+              <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
               <span aria-hidden="true" className="text-text-placeholder">
                 ·
               </span>

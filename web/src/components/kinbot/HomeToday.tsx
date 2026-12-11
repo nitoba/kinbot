@@ -1,7 +1,7 @@
 // "Today" on Home (board "28 · Home"): the day's routines on a line, in the order they run: done, failed, now, next.
 // A wide page draws the line across; a phone draws it down. Each routine is a real one (`todaysRoutines`): nothing here
 // is invented, and a day with none is a short invitation, not an empty line.
-import { clsx } from "clsx";
+import { ScrollStrip } from "./ScrollStrip";
 import {
   CalendarClockIcon,
   CheckIcon,
@@ -90,14 +90,25 @@ export function TodayPanel({ routines, narrow }: { routines: HomeModel["routines
           </button>
         </div>
       ) : (
-        <ol className={clsx("home-tl", narrow && "home-tl-narrow")}>
+        <Timeline narrow={narrow}>
           {rows.map((row, index) => (
             <TimelineEntry key={row.id} row={row} before={index === behind ? <Now /> : null} />
           ))}
           {behind === rows.length && <Now />}
-        </ol>
+        </Timeline>
       )}
     </Panel>
+  );
+}
+
+/** A phone stacks the day; anything wider lays it on a line that scrolls sideways. */
+function Timeline({ narrow, children }: { narrow: boolean; children: React.ReactNode }) {
+  return narrow ? (
+    <ol className="home-tl home-tl-narrow">{children}</ol>
+  ) : (
+    <ScrollStrip role="list" className="home-tl">
+      {children}
+    </ScrollStrip>
   );
 }
 

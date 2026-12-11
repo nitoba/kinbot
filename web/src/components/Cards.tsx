@@ -62,7 +62,7 @@ export function MessageTime({
       title={long}
       onClick={() => setFull((value) => !value)}
       className={clsx(
-        "max-w-full cursor-pointer select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
+        "max-w-full cursor-pointer whitespace-nowrap select-none rounded-sm text-[11px] leading-4 text-muted pointer-coarse:min-h-6 tabular-nums focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent",
         align === "end" ? "text-end" : "text-start",
         className,
       )}
@@ -129,7 +129,7 @@ export function RoutineReportLine({ entry, bot }: { entry: Extract<Entry, { kind
       </span>
       <span
         className={clsx(
-          "line-clamp-2 min-w-0 flex-1 sm:line-clamp-1 sm:flex-none",
+          "line-clamp-2 min-w-0 flex-[1_1_60%] sm:line-clamp-1 sm:flex-none",
           entry.state === "failed" ? "text-danger" : entry.state === "passed" ? "text-muted" : "text-fg",
         )}
       >

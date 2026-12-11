@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
@@ -241,10 +242,7 @@ function AreaTabs({
   setArea: (a: string | null) => void;
 }) {
   return (
-    <nav
-      className="projects-areas flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 sm:px-6"
-      aria-label={tr("board.areas")}
-    >
+    <ScrollStrip role="navigation" className="projects-areas gap-1 px-4 pb-2 sm:px-6" aria-label={tr("board.areas")}>
       {[null, ...areas].map((a) => (
         <button
           key={a ?? "all"}
@@ -258,7 +256,7 @@ function AreaTabs({
           {a ?? tr("words.all")}
         </button>
       ))}
-    </nav>
+    </ScrollStrip>
   );
 }
 

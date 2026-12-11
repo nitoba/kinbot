@@ -16,7 +16,7 @@
 /* The main button of these dialogs is that green. */
 :is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="primary"] {
   background: var(--success);
-  color: var(--on-bot);
+  color: var(--on-success, #0b0d10);
   font-weight: 600;
 }
 :is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="soft"] {
@@ -242,7 +242,7 @@
 /* "Sign in" is the main thing on the page: Kinbot's green, whatever the palette's own accent is. */
 .kin-cx-need-action.rich-primary {
   background: var(--success);
-  color: var(--on-bot);
+  color: var(--on-success, #0b0d10);
 }
 .kin-cx-need-action:active {
   transform: scale(0.97);
@@ -761,7 +761,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--success);
-  color: var(--on-bot);
+  color: var(--on-success, #0b0d10);
   transition: transform var(--motion-fast) var(--ease-kin);
 }
 .kin-cx-add-button:active {

@@ -106,7 +106,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="kin-segmented inline-flex gap-0.5 rounded-lg bg-fill-1 p-[3px]"
+      className="kin-segmented inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-fill-1 p-[3px]"
     >
       {options.map(([id, text]) => (
         <button
@@ -117,7 +117,7 @@ export function Segmented<T extends string>({
           disabled={disabled}
           onClick={() => onChange(id)}
           className={clsx(
-            "h-8 rounded-md px-3 text-[13px] font-medium transition-colors disabled:opacity-50",
+            "h-8 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-50",
             value === id ? "bg-fill-2 text-fg" : "text-text-subtle hover:text-fg",
           )}
         >

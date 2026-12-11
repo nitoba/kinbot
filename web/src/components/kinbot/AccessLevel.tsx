@@ -171,7 +171,7 @@ const LEVEL_TONE: Record<AccessLevel, string> = {
  */
 export function LevelCards({ current }: { current: AccessLevel }) {
   return (
-    <ul className="kin-access-levels mb-8 grid grid-cols-3 gap-3 max-md:grid-cols-1">
+    <ul className="kin-access-levels mb-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3">
       {ACCESS_LEVELS.map((level) => {
         const Icon = ICON[level];
         return (

@@ -216,6 +216,27 @@ button {
   }
 }
 
+/* A button is one line, whatever the language or the name in it, and its icon keeps its size: a label with no room takes an
+ * ellipsis (a span with `truncate`) or the buttons go below each other. Cards and rows that are buttons (a column, text on the
+ * left) aren't these. */
+@layer base {
+  :where(button, a, [role="button"]):where(.items-center.justify-center:not(.flex-col), .kin-state-btn, [data-pill]) {
+    white-space: nowrap;
+  }
+  :where(button, a, summary, [role="tab"], [role="option"], [role="menuitem"]) > :where(svg) {
+    flex-shrink: 0;
+  }
+}
+/* Every scrollbar is the app's own thin one, never the browser's; a box that hides or restyles its own still does. */
+@layer base {
+  :where(*) {
+    scrollbar-width: thin;
+  }
+  /* The colour is inherited, so a theme's own still reaches what is inside. */
+  :where(:root) {
+    scrollbar-color: var(--border-strong) transparent;
+  }
+}
 .scroll-thin {
   scrollbar-width: thin;
   scrollbar-color: var(--border-strong) transparent;
@@ -1001,12 +1022,12 @@ button {
   .search-results > button > span:nth-child(2) > span:last-child {
     font-size: 15px;
   }
-  .search-filters {
+  .search-strip {
     order: 2;
-    flex: none;
+  }
+  .search-filters {
     gap: 8px;
     padding: 8px 16px;
-    scrollbar-width: none;
   }
   .search-filters > button {
     padding: 7px 14px;
@@ -1193,10 +1214,7 @@ button {
 .apps-filters {
   display: flex;
   gap: 8px;
-  overflow-x: auto;
   padding: 12px 20px 8px;
-  flex-shrink: 0;
-  scrollbar-width: none;
 }
 .apps-filters button {
   flex-shrink: 0;
@@ -2144,9 +2162,7 @@ input.settings-input {
 }
 .office-sheet-tabs {
   display: flex;
-  flex-shrink: 0;
   gap: 4px;
-  overflow-x: auto;
   padding: 8px 12px;
   border-bottom: 1px solid var(--border);
 }
@@ -2625,10 +2641,8 @@ input.settings-input {
   /* One swipeable row on a phone; the 3px inset keeps a focused filter's ring inside the scroller. */
   .library-filters {
     flex-wrap: nowrap;
-    overflow-x: auto;
-    scrollbar-width: none;
     padding: 3px;
-    margin: -3px -3px 17px;
+    margin: -3px;
   }
 }
 

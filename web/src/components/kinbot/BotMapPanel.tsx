@@ -63,9 +63,10 @@ export function BotMapPanel({
           <button
             type="button"
             onClick={() => select(bot.slug)}
+            aria-label={t("words.openNamedBot", { name: bot.name })}
             className="flex h-9 items-center rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 max-md:h-11"
           >
-            {t("words.openNamedBot", { name: bot.name })}
+            {t("words.open")}
           </button>
           <button
             type="button"

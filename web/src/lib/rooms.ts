@@ -52,6 +52,8 @@ export type RoomTurn = {
   attachments?: RoomAttachment[];
   /** (#204) The message answers a card; the first answer to a card wins. */
   answersCard?: RoomCardRef;
+  /** One of the owner's programs sent it, with the access key of this name. */
+  fromKey?: string;
 };
 
 export type RoomMode = "panel" | "roundtable";

@@ -81,7 +81,7 @@ export function recentLines(history: RoomLine[], before: string): string[] {
     .slice(-HISTORY_LINES)
     .map(
       (line) =>
-        `${line.author.kind === "user" ? "Person" : `Bot ${oneLine(line.author.name, 40)}`}: ${oneLine(line.text, LINE_CHARS)}`,
+        `${line.author.kind === "user" ? "Person" : `${line.author.kind === "bot" ? "Bot" : "Program"} ${oneLine(line.author.name, 40)}`}: ${oneLine(line.text, LINE_CHARS)}`,
     );
   let total = 0;
   const kept: string[] = [];
@@ -100,12 +100,15 @@ export function buildState({
   history,
   message,
   before,
+  fromKey,
 }: {
   room: Pick<Room, "description">;
   candidates: Candidate[];
   history: RoomLine[];
   message: string;
   before: string;
+  /** The access key's name, when one of the person's programs sent it. */
+  fromKey?: string;
 }): string {
   const lines = recentLines(history, before);
   return [
@@ -113,7 +116,7 @@ export function buildState({
     `ROOM: ${oneLine(room.description, 200) || "(no description)"}`,
     `BOTS (answer with the id):\n${candidates.map((c) => `${c.id} = ${c.name}: ${c.description}`).join("\n")}`,
     `RECENT MESSAGES (background only):\n${lines.length > 0 ? lines.join("\n") : "(none)"}`,
-    `NEW MESSAGE FROM THE PERSON (the only request to route):\n<<<\n${block(message, MESSAGE_CHARS)}\n>>>`,
+    `NEW MESSAGE FROM ${fromKey === undefined ? "THE PERSON" : "A PROGRAM"} (the only request to route):\n<<<\n${block(message, MESSAGE_CHARS)}\n>>>`,
   ].join("\n\n");
 }
 
@@ -274,6 +277,7 @@ export function createRoomRouter({
       before,
       nameOf,
       fromPerson = true,
+      fromKey,
     }: {
       room: Room;
       text: string;
@@ -281,6 +285,7 @@ export function createRoomRouter({
       before: string;
       nameOf: (slug: string) => string;
       fromPerson?: boolean;
+      fromKey?: string;
     }): Promise<Routed> {
       try {
         if (!fromPerson || room.settings.defaultResponder !== "router" || text.trim() === "") return null;
@@ -295,7 +300,7 @@ export function createRoomRouter({
         let answer: Answer;
         try {
           answer = await call(endpoint, {
-            state: buildState({ room, candidates, history, message: text, before }),
+            state: buildState({ room, candidates, history, message: text, before, fromKey }),
             candidates,
           });
         } catch (error) {

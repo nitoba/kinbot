@@ -17,6 +17,10 @@
 //   POST   /api/account/two-steps/confirm   { code }
 //   POST   /api/account/two-steps/codes     { password } -> { backupCodes }
 //   DELETE /api/account/two-steps           { password }
+// Access keys for the owner's programs (server/access-keys.mts); signed in, or on an install with no account whoever is in:
+//   GET    /api/account/keys                { keys: AccessKey[] }
+//   POST   /api/account/keys                { name, room | rooms: "all", password? } -> { key, keys }: the key is shown this once
+//   DELETE /api/account/keys/<id>           { keys }
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { isAvatarColor } from "../../shared/avatar-color.mts";
 import {
@@ -27,6 +31,8 @@ import {
   type AccountErrorCode,
   type AccountState,
 } from "../../shared/account.mts";
+import { MAX_KEY_NAME } from "../../shared/access-keys.mts";
+import { AccessKeyError, addKey, keyName, keysToConfirm, listKeys } from "../access-keys.mts";
 import type { Account } from "../account.mts";
 import { describeAgent, type Device, type LiveSession } from "../account-store.mts";
 import type { SignInResult } from "../account-auth.mts";
@@ -59,6 +65,10 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "account-unreadable": "Kinbot can't read its account.",
   "localhost-taken":
     "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
+  "key-name": `Name the key, up to ${MAX_KEY_NAME} characters.`,
+  "key-taken": "There is already a key with that name.",
+  "key-room": "That room doesn't exist.",
+  "keys-found": "There are access keys already. Confirm that they stay.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
@@ -73,6 +83,8 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "two-steps-off": 409,
   "localhost-taken": 409,
   "needs-account": 409,
+  "key-taken": 409,
+  "keys-found": 409,
   "account-unreadable": 503,
 };
 export const accountRefusal = (code: AccountErrorCode) => ({ error: MESSAGES[code], code });
@@ -130,6 +142,8 @@ export function createAccountRoutes({
   onCreated,
   onName = () => {},
   isolated = () => false,
+  removeKey = (id) => account.store.removeAccessKey(id),
+  roomName = async () => null,
   readBody,
   requireJson,
   send,
@@ -145,6 +159,9 @@ export function createAccountRoutes({
   onCreated: () => Promise<void>;
   onName?: (name: string) => void;
   isolated?: () => boolean;
+  /** Takes an access key away, and what it has open with it. */
+  removeKey?: (id: string) => boolean;
+  roomName?: (id: string) => Promise<string | null>;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   send: SendFn;
@@ -314,6 +331,17 @@ export function createAccountRoutes({
       const color = body.color === undefined || body.color === null ? null : cleanColor(body.color);
       // Today's password becomes the account's unless another was picked.
       const password = cleanPassword(body.password ?? (byLink ? undefined : body.appPassword));
+      // The keys outlive whoever made them, so the owner says yes to each.
+      const keys = keysToConfirm(store, body.keys);
+      if (keys)
+        throw new Refusal("keys-found", {
+          keys: await Promise.all(
+            keys.map(async (key) => ({
+              ...key,
+              roomName: key.scope && "room" in key.scope ? await roomName(key.scope.room) : null,
+            })),
+          ),
+        });
       const auth = await account.auth();
       const passwordHash = await auth.hash(password);
       const made = store.createOwner({ name, email, color, passwordHash }, byLink ? { link: body.token } : {});
@@ -537,6 +565,51 @@ export function createAccountRoutes({
       if (!token) throw new Refusal("signed-out");
       store.forgetTrust();
       return send(res, 200, { ok: true }, moved(req, session, token));
+    }),
+  );
+
+  // ---------- access keys ----------
+
+  /** Whoever may make and remove keys: the owner signed in, or before there is an account, whoever this install lets in. */
+  async function keysOwner(req: IncomingMessage) {
+    if (account.status() !== "none") signedIn(req);
+    else if (!(await signedInBefore(req))) throw new Refusal("signed-out");
+  }
+  const keysNow = () => ({ keys: listKeys(store) });
+
+  router.get(
+    "/api/account/keys",
+    route(async ({ req, res }) => {
+      await keysOwner(req);
+      return send(res, 200, keysNow(), NO_STORE);
+    }),
+  );
+
+  router.post(
+    "/api/account/keys",
+    route(async ({ req, res, body }) => {
+      await keysOwner(req);
+      try {
+        const name = keyName(body.name); // before the password, which counts tries
+        // Every room only when it says so: one that names none is a mistake.
+        const everyRoom = body.rooms === "all" && body.room === undefined;
+        const room = typeof body.room === "string" ? body.room : "";
+        if (!everyRoom && (await roomName(room)) === null) throw new Refusal("key-room");
+        if (store.owner()) await ownPassword(req, body.password);
+        const { key } = addKey(store, { name, scope: everyRoom ? { rooms: "all" } : { room } });
+        return send(res, 201, { key, ...keysNow() }, NO_STORE);
+      } catch (error) {
+        throw error instanceof AccessKeyError ? new Refusal(error.code) : error;
+      }
+    }),
+  );
+
+  router.delete(
+    /^\/api\/account\/keys\/([0-9a-f]{12})$/,
+    route(async ({ req, res, match }) => {
+      await keysOwner(req);
+      removeKey(match![1]);
+      return send(res, 200, keysNow(), NO_STORE);
     }),
   );
 

@@ -2,7 +2,7 @@
 // projection always nulls, plus reactions and the voice call log.
 import { promises as fs } from "node:fs";
 import path from "node:path";
-import { roomMessageWords } from "./room-preamble.mts";
+import { roomMessage } from "./room-preamble.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
@@ -219,10 +219,9 @@ export function latestPreview(
       return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });
     if (item.type === "user_message" || item.type === "assistant_message") {
       const role = item.type === "user_message" ? "user" : "assistant";
-      const text = previewText(
-        room && role === "user" ? roomMessageWords(String(item.text ?? "")) : item.text,
-        PREVIEW_READ,
-      );
+      const framed = room && role === "user" ? roomMessage(String(item.text ?? "")) : null;
+      const words = previewText(framed ? framed.words : item.text, PREVIEW_READ);
+      const text = words && framed?.fromKey ? `${framed.fromKey}: ${words}` : words; // a program's, never the person's
       if (text)
         return withRoutine({
           kind: "text",

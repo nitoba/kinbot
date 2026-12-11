@@ -11,6 +11,7 @@
 import path from "node:path";
 import { readFileSync, statSync } from "node:fs";
 import { cleanMemoryText, type MemorySource, type OutsideKind } from "../shared/memory-review.mts";
+import { programsIn } from "./room-preamble.mts";
 import { outsideOfCommand, type CommandContext } from "./memory-commands.mts";
 
 type Loose = Record<string, any>;
@@ -413,7 +414,9 @@ export function readThreadContext(
     if (item.type === "user_message") {
       if (item.runId === latest.id) userMessage = item;
       found.push(...attachmentsOf(item));
-      if (item.senderThreadId) found.push({ outside: "other", label: "another bot", url: null, fileName: null });
+      if (item.senderThreadId) found.push(other("another bot"));
+      // A room's prompt can hold what one of the owner's programs passed on, as the message or in the room's history.
+      found.push(...programsIn(text(item.text)).map((name) => other(`a message from your program “${name}”`)));
     } else {
       const one = outsideOfItem(item, context);
       if (one) found.push(one);

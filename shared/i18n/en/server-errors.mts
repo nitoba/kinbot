@@ -1,6 +1,16 @@
 // What the gateway says when it refuses or can't do something (server/error-words.mts): English, the source. A message that is not here is shown in Portuguese as a plain sentence, with the English kept apart as the detail.
 export const EN_SERVER_ERRORS = {
   "srv.err.unknown": "Something went wrong. Try again.",
+  "srv.err.thisAccessKeyIsnTValid": "This access key isn't valid.",
+  "srv.err.thisAccessKeyCanTDo": "This access key can't do that.",
+  "srv.err.anAccessKeyOnlyWorksOn": "An access key only works on this computer.",
+  "srv.err.anAccessKeyIsnTFor": "An access key isn't for a web page.",
+  "srv.err.anAccessKeyCanTAnswer": "An access key can't answer a card.",
+  "srv.err.anAccessKeySendsOnlyFiles": "An access key sends only files it has just uploaded to T3.",
+  "srv.err.theSameFileIsInThe": "The same file is in the message twice.",
+  "srv.err.thisAccessKeySentTooMany": "This access key sent too many messages. Wait a little.",
+  "srv.err.theRoomHasnTAnsweredThis": "The room hasn't answered this access key's earlier messages yet. Wait a little.",
+  "srv.err.anAccessKeyCanTBring": "An access key can't bring another bot into the room.",
   "srv.err.botNotFound": "Bot not found",
   "srv.err.thatIsnTOneOfThis": "That isn't one of this bot's chats.",
   "srv.err.theAccessLevelKeptChangingSo": "The access level kept changing, so nothing was sent. Try again.",

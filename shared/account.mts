@@ -84,6 +84,10 @@ export type AccountErrorCode =
   | "two-steps-off"
   | "account-unreadable"
   | "localhost-taken" // another program answers at the other address `localhost` means (#245)
+  | "key-name" // an access key's name: empty or too long
+  | "key-taken" // a key of that name exists
+  | "key-room" // no such room for it
+  | "keys-found" // there are access keys already: `keys` lists them, and the request says it again with their ids
   | "needs-account"; // opening Kinbot to the internet needs one
 
 export const MIN_ACCOUNT_PASSWORD = 8;

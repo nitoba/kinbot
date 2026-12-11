@@ -25,7 +25,7 @@ import { answerClosedPage } from "./closed-page.mts";
 import { foldersChecks } from "./health.mts";
 import { isolationPlan, linkedSecretError } from "./isolation.mts";
 import { keyOpensVault } from "./keys-move.mts";
-import { readStartedEmpty, STARTED_EMPTY } from "./keys-kept.mts";
+import { readStartedEmpty, recordStartedEmpty, STARTED_EMPTY } from "./keys-kept.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { databaseLinkFix, linkFix } from "./link-fix.mts";
 import { checkFoldersBelow, replaceFile, replaceFileSync, unlinkedDatabase } from "./safe-write.mts";
@@ -210,6 +210,8 @@ async function dataWithVault(a: ReturnType<typeof install>) {
 test("#162: a data folder that moved takes the keys whose vault key opens its vault; the old folder stays", async (t) => {
   const a = install(t);
   const old = await dataWithVault(a);
+  // The old folder once lost something itself: that is its story, not this one's.
+  await recordStartedEmpty(old, { why: "repaired", lost: ["push.json"] });
   const moved = path.join(a.root, "disk", "kinbot");
   mkdirSync(path.dirname(moved));
   renameSync(a.kinbotHome, moved);

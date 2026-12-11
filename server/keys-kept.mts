@@ -32,6 +32,8 @@ export async function copyKeys(from: string, to: string): Promise<{ copied: stri
     await fs.chmod(into, 0o700);
     for (const entry of await fs.readdir(dir, { withFileTypes: true })) {
       const name = prefix + entry.name;
+      // What the other folder lost is its own story: copied, Health would tell it as this one's.
+      if (name === STARTED_EMPTY) continue;
       const source = path.join(dir, entry.name);
       try {
         if (entry.isDirectory()) await walk(source, path.join(into, entry.name), `${name}/`);

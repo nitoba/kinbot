@@ -21,6 +21,13 @@
     gap: 16px;
   }
 }
+/* Three columns need room for a card's title and its buttons: with less, they go below each other. */
+@media (max-width: 1180px) {
+  .work-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+}
 .work-column {
   display: flex;
   min-width: 0;
@@ -117,9 +124,8 @@ a.work-card:focus-visible {
   gap: 8px;
   padding: 2px 16px 14px;
 }
-/* Dismiss and Try again: one line, however narrow the column. */
+/* Dismiss and Try again: side by side, below each other when the column can't hold both. */
 .work-foot-actions {
-  flex-wrap: nowrap;
   justify-content: flex-end;
   padding-top: 0;
 }

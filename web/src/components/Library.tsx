@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useId, useMemo, useState, type KeyboardEvent } from "react";
 import { FileTextIcon, GlobeIcon, ImageIcon, LibraryIcon, PanelsTopLeftIcon, VideoIcon } from "../icons";
 import clsx from "clsx";
@@ -111,7 +112,7 @@ export function Library({ bot }: { bot: Bot }) {
   };
   return (
     <div className="library-view">
-      <div className="library-filters mb-5 flex gap-2" role="tablist" aria-label={t("library.filters")}>
+      <ScrollStrip outer="mb-5" className="library-filters gap-2" role="tablist" aria-label={t("library.filters")}>
         {LIBRARY_FILTERS.map((name, index) => (
           <button
             key={name}
@@ -131,7 +132,7 @@ export function Library({ bot }: { bot: Bot }) {
             {t(FILTER_LABELS[name] ?? "library.filter.All")}
           </button>
         ))}
-      </div>
+      </ScrollStrip>
       <div
         role="tabpanel"
         id={`${ids}-panel`}

@@ -144,13 +144,13 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             aria-label={bot ? t("home.ask.chatWith", { bot: bot.name }) : t("home.ask.noBotToAsk")}
             disabled={asking.length === 0}
             onClick={() => setMenu(menu ? null : "bots")}
-            className="flex h-[30px] items-center gap-1.5 rounded-lg bg-fill-2 pr-2 pl-1 hover:bg-hover disabled:opacity-50 max-md:h-11"
+            className="flex h-[30px] min-w-0 items-center gap-1.5 rounded-lg bg-fill-2 pr-2 pl-1 hover:bg-hover disabled:opacity-50 max-md:h-11"
           >
             {bot && <Face bot={bot} size={22} badge={false} />}
-            <span className="font-display text-[12.5px] font-semibold text-bot-text">
+            <span className="min-w-0 truncate font-display text-[12.5px] font-semibold text-bot-text">
               {bot?.name ?? t("home.ask.noBot")}
             </span>
-            <ChevronDownIcon size={12} aria-hidden="true" className="text-muted" />
+            <ChevronDownIcon size={12} aria-hidden="true" className="shrink-0 text-muted" />
           </button>
           <button
             type="button"

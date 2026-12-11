@@ -121,7 +121,7 @@ function Top({
           {item.title}
         </span>
         <span className="rich-sub flex min-w-0 items-baseline gap-1.5">
-          <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
           <span className={clsx("min-w-0 truncate", metaClass)}>· {item.meta}</span>
         </span>
       </span>
@@ -329,7 +329,7 @@ export function DoneCardView({ item }: { item: DoneCard }) {
       <span className="min-w-0 flex-1">
         <span className="font-display block truncate text-[13.5px] leading-[18px] font-semibold">{item.title}</span>
         <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-4">
-          <span className="font-display shrink-0 font-semibold text-bot-text">{bot.name}</span>
+          <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">{bot.name}</span>
           <span className={clsx("min-w-0 truncate", failed ? "text-danger-text" : "text-muted")}>· {item.meta}</span>
         </span>
       </span>

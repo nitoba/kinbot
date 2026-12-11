@@ -114,16 +114,16 @@ function WayCard({
   return (
     <section aria-label={title} className="mb-4">
       <Panel tone={on ? "on" : undefined}>
-        <div className="flex min-h-[66px] items-center gap-3.5 px-4 py-3">
+        <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3">
           <IconTile tone={on ? "on" : undefined}>{icon}</IconTile>
-          <div className="min-w-0 flex-1">
+          <div className="min-w-0 flex-[1_1_180px]">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px] leading-5 font-medium">
               {title}
               {badge}
             </div>
             <div className="text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">{desc}</div>
           </div>
-          {control && <div className="flex shrink-0 items-center gap-2">{control}</div>}
+          {control && <div className="ml-auto flex shrink-0 items-center gap-2">{control}</div>}
         </div>
         {children && <div className="border-t border-line px-4 py-3.5 text-[12.5px] leading-5">{children}</div>}
       </Panel>
@@ -199,7 +199,7 @@ function RemoteSkeleton() {
     <div role="status" aria-label={t("remote.loading")} className="shimmer-container flex flex-col gap-4">
       {[0, 1, 2].map((index) => (
         <Panel key={index}>
-          <div className="flex min-h-[66px] items-center gap-3.5 px-4 py-3">
+          <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3">
             <Skeleton width={36} height={36} radius={10} />
             <div className="flex flex-1 flex-col gap-2">
               <Skeleton width={110} height={11} radius={5} />

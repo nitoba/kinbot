@@ -259,7 +259,7 @@ export function PhoneHeader({
             {bot.name}
           </span>
           {line && (
-            <span key={line} className="kin-swap kin-conv-status truncate">
+            <span key={line} className="kin-swap kin-conv-status max-w-[60%] shrink-0 truncate">
               · {line}
             </span>
           )}

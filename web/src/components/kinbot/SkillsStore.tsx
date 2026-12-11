@@ -2,6 +2,7 @@
 // chips, and a grid of cards. Loading is shimmer cards the size of real ones; no results says what was searched; with no
 // internet it shows what the store saw last; with skills.sh down it offers "Add from a GitHub link". Results reflow with a
 // soft cross-fade, and a new answer never empties the grid first.
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import { CheckIcon, CloudOffIcon, InfoIcon, Link2Icon, SearchXIcon, WifiOffIcon } from "../../icons";
 import { useState } from "react";
@@ -68,7 +69,7 @@ export function SkillsStore({
           onChange={setTab}
         />
       </div>
-      <div className="kin-skill-chips" role="group" aria-label={t("skills.store.category")}>
+      <ScrollStrip className="kin-skill-chips" role="group" aria-label={t("skills.store.category")}>
         {categories().map(([id, label]) => (
           <button
             key={id}
@@ -81,7 +82,7 @@ export function SkillsStore({
             {label}
           </button>
         ))}
-      </div>
+      </ScrollStrip>
 
       {offline && (
         <p className="kin-skill-banner" role="status">

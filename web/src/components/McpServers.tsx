@@ -2,6 +2,7 @@
 // MCP servers: Settings → MCP servers (every Bot, on this machine or any paired one), a Bot's own list in
 // Details, the add/edit sheet and T3's sign-ins. Secrets are write-only: a stored one shows as "Stored"
 // with Replace, never its value.
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { CopyIcon, ExternalLinkIcon, KeyRoundIcon, LockIcon, PlusIcon, RefreshCwIcon, TrashIcon } from "../icons";
 import { Group } from "./SettingsParts";
@@ -310,10 +311,11 @@ export function MachineSwitcher({
   onSelect: (environmentId: string | null) => void;
 }) {
   return (
-    <div
+    <ScrollStrip
       role="radiogroup"
       aria-label={t("tools.edit.machine")}
-      className="mb-4 flex gap-1 overflow-x-auto rounded-full bg-card p-1 text-[13px]"
+      outer="mb-4"
+      className="gap-1 rounded-full bg-card p-1 text-[13px]"
     >
       {machines.map((machine) => {
         const on = machine.local ? !selected : machine.environmentId === selected;
@@ -331,7 +333,7 @@ export function MachineSwitcher({
           </button>
         );
       })}
-    </div>
+    </ScrollStrip>
   );
 }
 
@@ -1057,7 +1059,9 @@ export function ServerEditor({
               className="min-h-11 w-full justify-center text-danger sm:w-auto"
             >
               <TrashIcon size={14} />{" "}
-              {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              <span className="block min-w-0 truncate">
+                {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              </span>
             </Pill>
           )}
           <div className="flex gap-2 sm:ml-auto">

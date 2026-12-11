@@ -59,7 +59,7 @@ import {
 import { NeedsTitleBadge } from "./components/kinbot/NeedsTitleBadge"; // (#89) The title and badge count what Needs you counts
 import { api } from "./lib/api";
 import { comparePinnedBots, isPinnedBot } from "./lib/botRoles";
-import { MOBILE_LAYOUT_QUERY } from "./lib/layout";
+import { MOBILE_LAYOUT_QUERY, TIGHT_LAYOUT_QUERY } from "./lib/layout";
 import { navigationFor, navigationUrl, readNavigation, restoreNavigation } from "./lib/navigation";
 import { runBackGuard } from "./lib/backGuard";
 import "./home-avatar.css";
@@ -281,6 +281,19 @@ function WorkScope({ open, children }: { open: boolean; children: ReactNode }) {
   );
 }
 
+/** Folds the sidebar to its rail while the window is too small for both, and puts it back as it was; nothing is saved. */
+function useTightSidebar() {
+  useEffect(() => {
+    const media = window.matchMedia?.(TIGHT_LAYOUT_QUERY);
+    if (!media) return;
+    const follow = () =>
+      useApp.setState({ sidebarCompact: media.matches || localStorage.getItem("bot.sidebar.compact") === "1" });
+    if (media.matches) follow();
+    media.addEventListener?.("change", follow);
+    return () => media.removeEventListener?.("change", follow);
+  }, []);
+}
+
 function Shell() {
   const bots = useApp((s) => s.bots);
   const selected = useApp((s) => s.selected);
@@ -312,6 +325,7 @@ function Shell() {
   });
   const narrow = useNarrow();
   useNavigationHistory(narrow);
+  useTightSidebar();
 
   useEffect(() => {
     if (settings && !projectsOn && useApp.getState().page === "projects")

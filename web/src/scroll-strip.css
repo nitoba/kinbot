@@ -1,0 +1,114 @@
+/* ScrollStrip (components/kinbot/ScrollStrip.tsx): a row that scrolls sideways, with fades and arrows for its scrollbar. */
+@property --strip-start {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+@property --strip-end {
+  syntax: "<length>";
+  inherits: false;
+  initial-value: 0px;
+}
+/* In the components layer, so a utility in `outer` (fixed, hidden, a margin) wins over it. */
+@layer components {
+  .kin-strip {
+    position: relative;
+    display: flex;
+    min-width: 0;
+  }
+}
+.kin-strip > .kin-strip-row {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  flex: 1 1 auto;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+  transition:
+    --strip-start var(--motion-in) ease-out,
+    --strip-end var(--motion-in) ease-out;
+}
+.kin-strip > .kin-strip-row::-webkit-scrollbar {
+  display: none;
+}
+:where(.kin-strip-row > *) {
+  flex-shrink: 0;
+}
+.kin-strip-row[data-dragging] {
+  cursor: grabbing;
+  user-select: none;
+}
+.kin-strip-row[data-dragging] > * {
+  pointer-events: none;
+}
+/* The fade, only while something is out of view: a mask would also cut what a row draws outside itself. */
+.kin-strip[data-start] > .kin-strip-row {
+  --strip-start: 44px;
+}
+.kin-strip[data-end] > .kin-strip-row {
+  --strip-end: 44px;
+}
+.kin-strip:is([data-start], [data-end]) > .kin-strip-row {
+  mask-image: linear-gradient(
+    to right,
+    transparent 0,
+    #000 var(--strip-start),
+    #000 calc(100% - var(--strip-end)),
+    transparent 100%
+  );
+}
+
+.kin-strip-arrow {
+  position: absolute;
+  top: var(--strip-mid, 50%);
+  z-index: 2;
+  display: grid;
+  width: 28px;
+  height: 28px;
+  margin-top: -14px;
+  place-items: center;
+  border: 1px solid var(--border-strong);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shadow-pop);
+  color: var(--fg);
+  opacity: 0;
+  visibility: hidden;
+  scale: 0.7;
+  transition:
+    opacity var(--motion-in) ease-out,
+    scale var(--motion-in) var(--ease-kin),
+    translate var(--motion-in) var(--ease-kin),
+    background-color var(--motion-fast) ease-out,
+    visibility 0s linear var(--motion-in);
+}
+.kin-strip-arrow[data-way="start"] {
+  left: 4px;
+  translate: 6px 0;
+}
+.kin-strip-arrow[data-way="end"] {
+  right: 4px;
+  translate: -6px 0;
+}
+.kin-strip[data-start] > .kin-strip-arrow[data-way="start"],
+.kin-strip[data-end] > .kin-strip-arrow[data-way="end"] {
+  opacity: 1;
+  visibility: visible;
+  scale: 1;
+  translate: 0 0;
+  transition-delay: 0s;
+}
+.kin-strip-arrow:hover {
+  background: color-mix(in srgb, var(--fg) 9%, var(--bg-elevated));
+}
+.kin-strip-arrow:active {
+  scale: 0.92 !important;
+}
+/* A finger swipes: the fade is enough, and an arrow would sit on a chip it wants to press. */
+@media (hover: none) and (pointer: coarse) {
+  .kin-strip-arrow {
+    display: none;
+  }
+}

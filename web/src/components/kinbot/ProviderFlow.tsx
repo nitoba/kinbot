@@ -216,7 +216,7 @@ export function ProviderFlow({
         {mode === "next" && (
           <>
             <Pill className={BUTTON} onClick={signInNext}>
-              {t("provider.flow.signInTo", { name })}
+              <span className="block min-w-0 truncate">{t("provider.flow.signInTo", { name })}</span>
             </Pill>
             <Pill variant="soft" className={BUTTON} onClick={onClose}>
               {t("provider.flow.later")}

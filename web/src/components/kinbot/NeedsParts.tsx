@@ -188,7 +188,9 @@ export function NeedsRow({
             {title ?? DEFAULT_TITLE[item.kind]}
           </span>
           <span className="flex min-w-0 items-baseline gap-1.5 text-[13px] leading-[18px] text-muted">
-            <span className="shrink-0 font-display font-semibold text-bot-text">{item.bot.name}</span>
+            <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
+              {item.bot.name}
+            </span>
             <span className="min-w-0 flex-1 truncate">· {item.thread}</span>
           </span>
         </span>
@@ -380,7 +382,7 @@ export function DetailBar({
         <button
           type="button"
           onClick={onOpen}
-          className="flex h-10 items-center gap-1.5 rounded-xl border border-line px-3.5 text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
+          className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3.5 whitespace-nowrap text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
         >
           <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
         </button>

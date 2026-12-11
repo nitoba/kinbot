@@ -88,7 +88,7 @@ li[aria-current="step"] > .kin-ob-step-row {
 li[aria-current="step"] .kin-ob-dot {
   border-color: transparent;
   background: var(--ob-green);
-  color: var(--on-bot);
+  color: var(--on-ob-green, #0b0d10);
 }
 li[data-status="done"] .kin-ob-dot {
   border-color: transparent;
@@ -707,7 +707,7 @@ li[data-status="locked"] .kin-ob-step-title {
   font-size: 12px;
   font-weight: 600;
   white-space: nowrap;
-  color: var(--on-bot);
+  color: var(--on-ob-green, #0b0d10);
   /* A long name is cut with an ellipsis: the tag stays on one line above its bot and never reaches the bubble. */
   max-width: 9rem;
   overflow: hidden;

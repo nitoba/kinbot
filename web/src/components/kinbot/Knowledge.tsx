@@ -3,6 +3,7 @@
 // a Read | Edit switch over its text, and a footer that says how it is kept. The Instructions tab keeps Kinbot's
 // state (InstructionsTab owns the draft, revisions and conflicts); the two memory files are loaded and saved here the
 // way the Memory tab does, with the same revision guard.
+import { ScrollStrip } from "./ScrollStrip";
 import { clsx } from "clsx";
 import { ShieldCheckIcon, TriangleAlertIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -428,7 +429,7 @@ export function KnowledgeDialog({
       className="instructions-editor kin-know w-full sm:w-[820px]"
     >
       <p className="kin-modal-note">{t("knowledge.explain", { name: bot.name })}</p>
-      <div className="kin-know-tabs" role="tablist" aria-label={t("knowledge.whatKnows")}>
+      <ScrollStrip className="kin-know-tabs" role="tablist" aria-label={t("knowledge.whatKnows")}>
         {KNOWLEDGE_TABS.map(({ id, label }) => (
           <button
             key={id}
@@ -442,7 +443,7 @@ export function KnowledgeDialog({
             {counts[id] !== undefined && <span className="kin-know-count">{counts[id]}</span>}
           </button>
         ))}
-      </div>
+      </ScrollStrip>
 
       <FilePane
         active={tab === "instructions"}

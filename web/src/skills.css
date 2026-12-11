@@ -1086,7 +1086,6 @@
   .kin-skill-chips {
     flex-wrap: nowrap;
     padding: 10px 14px 0;
-    overflow-x: auto;
   }
   .kin-skill-chip {
     flex: none;

@@ -96,7 +96,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
             <NetworkIcon size={18} />
           </span>
         )}
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_180px]">
           <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.botMap")}</h1>
           <p className="truncate text-[12.5px] text-muted">
             {t("mapPage.who", { range: phrase })}

@@ -171,7 +171,7 @@ const LEVEL_TONE: Record<AccessLevel, string> = {
  */
 export function LevelCards({ current }: { current: AccessLevel }) {
   return (
-    <ul className="kin-access-levels mb-8 grid grid-cols-3 gap-3 max-md:grid-cols-1">
+    <ul className="kin-access-levels mb-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3">
       {ACCESS_LEVELS.map((level) => {
         const Icon = ICON[level];
         return (
@@ -208,8 +208,8 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
   if (!shown.length) return null;
   return (
     <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-8">
-      <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
-        <div className="min-w-0 flex-1">
+      <div className="mb-2.5 flex min-h-8 flex-wrap items-end gap-x-3 gap-y-2 pl-0.5">
+        <div className="min-w-0 flex-[1_1_160px]">
           <h3 id="kin-access-title" className="text-[15.5px] leading-6 font-semibold">
             {t("access.perBot")}
           </h3>

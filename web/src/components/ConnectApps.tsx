@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   CheckIcon,
@@ -574,7 +575,12 @@ export function ConnectApps({
                   </button>
                 )}
               </div>
-              <div hidden={!!query.trim()} className="apps-filters" role="tablist" aria-label={t("apps.categories")}>
+              <ScrollStrip
+                outer={query.trim() ? "hidden" : undefined}
+                className="apps-filters"
+                role="tablist"
+                aria-label={t("apps.categories")}
+              >
                 {["", ...categories].map((name) => (
                   <button
                     key={name}
@@ -591,7 +597,7 @@ export function ConnectApps({
                     {name ? categoryLabel(name) : t("apps.all")}
                   </button>
                 ))}
-              </div>
+              </ScrollStrip>
             </div>
             <div ref={catalogScroll} className="apps-catalog scroll-thin">
               {incompleteStatus && (

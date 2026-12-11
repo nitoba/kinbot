@@ -25,8 +25,8 @@ export function Group({
   return (
     <section aria-label={title} className={clsx("mb-7", className)}>
       {(title || action) && (
-        <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
-          <div className="min-w-0 flex-1">
+        <div className="mb-2.5 flex min-h-8 flex-wrap items-end gap-x-3 gap-y-2 pl-0.5">
+          <div className="min-w-0 flex-[1_1_160px]">
             {title && <h3 className="text-[15.5px] leading-6 font-semibold">{title}</h3>}
             {hint && <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>}
           </div>
@@ -106,7 +106,7 @@ export function Segmented<T extends string>({
     <div
       role="radiogroup"
       aria-label={label}
-      className="kin-segmented inline-flex gap-0.5 rounded-lg bg-fill-1 p-[3px]"
+      className="kin-segmented inline-flex max-w-full flex-wrap gap-0.5 rounded-lg bg-fill-1 p-[3px]"
     >
       {options.map(([id, text]) => (
         <button
@@ -117,7 +117,7 @@ export function Segmented<T extends string>({
           disabled={disabled}
           onClick={() => onChange(id)}
           className={clsx(
-            "h-8 rounded-md px-3 text-[13px] font-medium transition-colors disabled:opacity-50",
+            "h-8 rounded-md px-3 text-[13px] font-medium whitespace-nowrap transition-colors disabled:opacity-50",
             value === id ? "bg-fill-2 text-fg" : "text-text-subtle hover:text-fg",
           )}
         >

@@ -189,7 +189,7 @@ export function ThemeGallery({ settings, actions }: { settings: Settings; action
   return (
     <section aria-label={entryOf("appearance.themes").label} data-setting="appearance.themes" className="mb-7">
       <div className="mb-2 flex flex-wrap items-center gap-2 pl-1">
-        <div className="min-w-0 flex-1">
+        <div className="min-w-0 flex-[1_1_140px]">
           <h3 className="text-[15.5px] leading-6 font-semibold">{t("theme.colours")}</h3>
           <p className="text-[12.5px] text-text-subtle max-md:hidden">{t("theme.colours.hint")}</p>
         </div>

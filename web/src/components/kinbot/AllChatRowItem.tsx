@@ -223,13 +223,17 @@ export function AllChatRowItem(props: RowProps) {
             </span>
             {/* A search result names its bot beside the title, then lists the lines it found below. */}
             {inlineBot && (
-              <span className="shrink-0 font-display text-[12px] font-semibold text-bot-text">{row.botName}</span>
+              <span className="max-w-[65%] shrink-0 truncate font-display text-[12px] font-semibold text-bot-text">
+                {row.botName}
+              </span>
             )}
             {found && row.archived && <StatePill kind="archived" />}
           </span>
           {!inlineBot && (
             <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
-              <span className="shrink-0 font-display font-semibold text-bot-text">{row.botName}</span>
+              <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
+                {row.botName}
+              </span>
               {found && row.archived && <StatePill kind="archived" />}
               <span
                 className={clsx(

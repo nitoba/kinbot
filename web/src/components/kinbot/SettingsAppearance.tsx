@@ -216,7 +216,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         </div>
         <Tiles
           label={entryOf("appearance.theme").label}
-          className="grid grid-cols-3 gap-3 max-sm:grid-cols-1"
+          className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,180px),1fr))] gap-3"
           value={settings.theme}
           save={(theme) => saveSettings({ theme })}
         >

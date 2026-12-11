@@ -217,7 +217,8 @@ function AddRule({ bot }: { bot: Bot }) {
         onClick={() => setOpen(true)}
         className="kin-state-btn mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"
       >
-        <PlusIcon size={13} aria-hidden="true" /> {t("rules.addFor", { bot: bot.name })}
+        <PlusIcon size={13} aria-hidden="true" />{" "}
+        <span className="block min-w-0 truncate">{t("rules.addFor", { bot: bot.name })}</span>
       </button>
     );
   const submit = async () => {

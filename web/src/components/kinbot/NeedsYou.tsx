@@ -214,8 +214,6 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <div className="shrink-0 px-3 pb-2">
         <Segmented
           label={t("needs.filter")}
-          // Five tabs (Stuck, Missed) are wider than the list: the row scrolls instead of cutting a label.
-          className="overflow-x-auto [scrollbar-width:none]"
           value={filter}
           onChange={setFilter}
           // "Stuck" and "Missed" are there while something is: a chip that is always zero is noise.
@@ -667,7 +665,7 @@ function AllClear() {
     .slice(0, 3);
   const working = rows.filter((row) => row.group === "working").slice(0, 4);
   return (
-    <div className="grid flex-1 place-items-center overflow-y-auto p-6">
+    <div className="grid flex-1 grid-cols-1 place-items-center overflow-y-auto p-6">
       <div className="flex w-full max-w-[420px] flex-col items-center text-center">
         {/* The first bot large in the middle, the others smaller on either side. */}
         <div className="mb-4 flex items-end justify-center -space-x-2" aria-hidden="true">
@@ -704,8 +702,10 @@ function AllClear() {
                   className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] hover:bg-hover"
                 >
                   <StatusFace bot={row.bot} status="working" size={24} />
-                  <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <span className="max-w-[50%] shrink-0 truncate font-display font-semibold text-bot-text">
+                    {row.bot.name}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-left text-muted">{row.title}</span>
                   <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">

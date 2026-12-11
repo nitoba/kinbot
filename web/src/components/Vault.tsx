@@ -1,3 +1,4 @@
+import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import {
@@ -120,7 +121,7 @@ export function VaultPane() {
     <div className="vault-pane">
       <p className="vault-inline-description mb-4 text-[12.5px] text-muted">{t("vaultUi.intro")}</p>
 
-      <div className="vault-tabs scroll-thin -mx-1 mb-3 flex gap-1 overflow-x-auto px-1 pb-0.5">
+      <ScrollStrip outer="vault-tabs -mx-1 mb-3" className="gap-1 px-1 pb-0.5">
         {tabs.map(([id, label, n]) => (
           <button
             key={id}
@@ -135,7 +136,7 @@ export function VaultPane() {
             <span className="text-[12px] text-faint">{n}</span>
           </button>
         ))}
-      </div>
+      </ScrollStrip>
 
       <div className="vault-toolbar mb-3 flex items-center gap-2">
         <label className="flex h-9 min-w-0 flex-1 items-center gap-2 rounded-full border border-line bg-elevated px-3 focus-within:border-line-strong">

@@ -599,6 +599,11 @@
   text-wrap: pretty;
 }
 
+/* What stands over the composer leaves room for the bot that rises behind it. */
+.composer-content:has(> .kin-cmp[data-up]) > :is(.kin-offer, .kin-notice) {
+  margin-bottom: 46px;
+}
+
 /* ---- Over the composer: the offer of a model ---- */
 .kin-offer {
   display: flex;

@@ -111,7 +111,7 @@ export const PT_DICTATION: Record<keyof typeof EN_DICTATION, string> = {
   "dm.mic.blockedText": "Libere no cadeado ao lado do endereço desta página.",
   "dm.mic.allowed": "Já liberei",
   "dm.mic.language": "Este modelo não fala {language}",
-  "dm.mic.languageText": "O {name} entende {count} idiomas, mas não este.",
+  "dm.mic.languageText": "O {name} entende {count, plural, one {# idioma} other {# idiomas}}, mas não este.",
   "dm.err.unreachable": "Não consegui falar com o T3 Code.",
   "dm.err.http": "O T3 respondeu {status}.",
   "dm.err.select": "Não consegui trocar o modelo.",

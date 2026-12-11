@@ -110,7 +110,7 @@ export const EN_DICTATION = {
   "dm.mic.blockedText": "Allow it in the padlock next to this page's address.",
   "dm.mic.allowed": "I allowed it",
   "dm.mic.language": "This model doesn't speak {language}",
-  "dm.mic.languageText": "{name} understands {count} languages, but not this one.",
+  "dm.mic.languageText": "{name} understands {count, plural, one {# language} other {# languages}}, but not this one.",
   "dm.err.unreachable": "Couldn't reach T3 Code.",
   "dm.err.http": "T3 answered {status}.",
   "dm.err.select": "Couldn't switch the model.",

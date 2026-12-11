@@ -20,6 +20,7 @@ export const BOT_TOOL_FILES = [".mcp.json", ".codex/config.toml", ".pi/mcp.json"
 const GIT_IGNORE_ENTRIES = [
   ".bot/tmp/",
   ".bot/tools/", // (#159) the bot's own global installs (isolation.mts, BOT_TOOLS_DIR)
+  ".bot/cache/", // (#78) its package caches on a Mac, where the home folder's aren't writable for it (isolation-macos.mts)
   ".bot/*.tmp",
   "*.tmp",
   ".DS_Store",

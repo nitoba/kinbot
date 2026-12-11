@@ -1059,7 +1059,9 @@ export function ServerEditor({
               className="min-h-11 w-full justify-center text-danger sm:w-auto"
             >
               <TrashIcon size={14} />{" "}
-              {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              <span className="block min-w-0 truncate">
+                {projectId ? t("tools.edit.removeFrom", { name: botName ?? "" }) : t("connectors.tool.remove")}
+              </span>
             </Pill>
           )}
           <div className="flex gap-2 sm:ml-auto">

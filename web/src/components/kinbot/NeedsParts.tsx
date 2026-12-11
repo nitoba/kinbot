@@ -382,7 +382,7 @@ export function DetailBar({
         <button
           type="button"
           onClick={onOpen}
-          className="flex h-10 items-center gap-1.5 rounded-xl border border-line px-3.5 text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
+          className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3.5 whitespace-nowrap text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
         >
           <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
         </button>

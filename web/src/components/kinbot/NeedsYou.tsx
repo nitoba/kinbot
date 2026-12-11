@@ -702,8 +702,10 @@ function AllClear() {
                   className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] hover:bg-hover"
                 >
                   <StatusFace bot={row.bot} status="working" size={24} />
-                  <span className="font-display font-semibold text-bot-text">{row.bot.name}</span>
-                  <span className="min-w-0 flex-1 truncate text-muted">{row.title}</span>
+                  <span className="max-w-[50%] shrink-0 truncate font-display font-semibold text-bot-text">
+                    {row.bot.name}
+                  </span>
+                  <span className="min-w-0 flex-1 truncate text-left text-muted">{row.title}</span>
                   <StuckChip threadId={row.id} />
                   {factsOf(row).startedAt && (
                     <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">

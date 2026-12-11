@@ -81,7 +81,7 @@
 .kin-bv-tab {
   display: flex;
   flex: 0 1 180px;
-  min-width: 70px;
+  min-width: 120px; /* less says nothing: past it, the row scrolls */
   align-items: center;
   border-radius: 9px 9px 0 0;
   color: var(--bv-muted);
@@ -511,7 +511,7 @@
 }
 .kin-bv-line {
   display: flex;
-  flex: 1;
+  flex: 1 1 160px;
   min-width: 0;
   align-items: center;
   gap: 10px;

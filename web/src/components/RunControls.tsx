@@ -71,7 +71,7 @@ function ChildApproval({ bot, child }: { bot: Bot; child: ThreadShell }) {
         onClick={() => selectThread(bot, child.id)}
         className="max-w-full truncate px-2.5 pt-1 text-left text-[12.5px] text-muted hover:underline"
       >
-        {t("run.from", { name })}
+        <span className="block min-w-0 truncate">{t("run.from", { name })}</span>
       </button>
       {approvals.map((entry) => (
         <ApprovalCard key={entry.id} entry={entry} threadId={child.id} helper={name} />

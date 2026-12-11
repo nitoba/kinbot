@@ -6,6 +6,8 @@
 //     [--pages home,settings:bots,bot] [--click] [--out FOLDER] [--themes dark,light]
 // `--click` also presses every button of every page and looks at what opens. One line per finding, with where and what;
 // `--out` keeps a picture of each. It exits 1 when it found something.
+// What runs in the page is sent there as text, so each piece holds its own helpers.
+/* oxlint-disable unicorn/consistent-function-scoping */
 import { spawn } from "node:child_process";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { homedir, tmpdir } from "node:os";
@@ -31,7 +33,7 @@ const wait = (ms: number) => new Promise((done) => setTimeout(done, ms));
 async function findChrome() {
   if (process.env.CHROME) return process.env.CHROME;
   const cache = path.join(homedir(), ".cache", "ms-playwright");
-  for (const folder of (await readdir(cache).catch(() => [])).sort().reverse())
+  for (const folder of (await readdir(cache).catch(() => [])).toSorted().toReversed())
     if (folder.startsWith("chromium_headless_shell-"))
       return path.join(cache, folder, "chrome-headless-shell-linux64", "chrome-headless-shell");
   throw new Error("Set CHROME to a Chrome or Chromium.");
@@ -95,8 +97,8 @@ async function openChrome() {
 // Runs in the page before the app: people's data gets long. Every answer the app reads goes through JSON.parse or json().
 function lengthen(locale: string) {
   localStorage.setItem("kinbot.language", locale);
-  const threads = ((window as Json).__threads = new Map<string, string>());
-  const rooms = ((window as Json).__rooms = new Set<string>());
+  const threads = ((window as Json).auditThreads = new Map<string, string>());
+  const rooms = ((window as Json).auditRooms = new Set<string>());
   const seen = new WeakSet();
   const walk = (value: Json): Json => {
     if (!value || typeof value !== "object" || seen.has(value)) return value;
@@ -241,7 +243,7 @@ function measure(): Finding[] {
     }
   }
   function contrast(ink: string, fill: string) {
-    const pen = ((window as Json).__pen ??= Object.assign(document.createElement("canvas"), {
+    const pen = ((window as Json).auditPen ??= Object.assign(document.createElement("canvas"), {
       width: 1,
       height: 1,
     }).getContext("2d", { willReadFrequently: true })) as CanvasRenderingContext2D;
@@ -291,7 +293,7 @@ function measure(): Finding[] {
 
   for (const el of document.querySelectorAll("body *")) {
     if (!(el instanceof HTMLElement) || !shown(el) || !inView(el)) continue;
-    if (el.closest(".md, pre, code, svg, textarea, .xterm, .uic-canvas, [data-sample]")) continue;
+    if (el.closest(".md, pre, code, svg, textarea, .sr-only, .xterm, .uic-canvas, [data-sample]")) continue;
     const own = [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent!.trim());
     if (!own) continue;
     const look = style(el);
@@ -468,18 +470,18 @@ for (const scenario of list("scenarios", "basic")) {
             else if (page === "list") await visit(page, "");
             else if (page === "bot" || page === "memory") {
               await open("?page=home");
-              const thread = (await chrome.run("[...window.__threads.values()][0]")) as string | null;
+              const thread = (await chrome.run("[...window.auditThreads.values()][0]")) as string | null;
               if (!thread) continue;
               const slug = thread.replace(/^project-/, "");
               await visit(page, page === "bot" ? `?bot=${slug}` : `?page=memory&bot=${slug}`);
             } else if (page === "threads") {
               await open("?page=chats");
-              const threads = (await chrome.run("[...window.__threads]")) as [string, string][];
+              const threads = (await chrome.run("[...window.auditThreads]")) as [string, string][];
               for (const [id, project] of threads.slice(0, 40))
                 await visit(`thread ${id}`, `?bot=${project.replace(/^project-/, "")}&thread=${id}`);
             } else if (page === "rooms") {
               await open("?page=home");
-              for (const id of (await chrome.run("[...window.__rooms]")) as string[])
+              for (const id of (await chrome.run("[...window.auditRooms]")) as string[])
                 await visit(`room ${id}`, `?room=${id}`);
             } else if (page === "rail") {
               if (phone) continue;

@@ -1138,8 +1138,22 @@ probe() {
 }
 H=$(readlink -f -- "$HOME")
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
-[ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
+# A name, as T3 has it: found on T3's own PATH, never in a folder that depends on where the session starts.
+case "$CLAUDE" in
+  /*) [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE." ;;
+  */*) fail "T3 Code's Binary path for this Claude, $CLAUDE, is not a full path. Set the full path in T3 Code's settings." ;;
+  *)
+    C=
+    set -f; IFS=:
+    for a in $PATH; do case "$a" in /*) [ -f "$a/$CLAUDE" ] && [ -x "$a/$CLAUDE" ] && C=$a/$CLAUDE && break ;; esac; done
+    unset IFS; set +f
+    [ -n "$C" ] || fail "T3 Code's Binary path for this Claude, $CLAUDE, was not found on T3 Code's PATH. Install it or set its full path in T3 Code's settings. No other Claude was started, since it could be another account."
+    CLAUDE=$C
+    ;;
+esac
+a=$(readlink -f -- "$0")
+case "$(readlink -f -- "$CLAUDE")" in "\${a%/*}"/${WRAPPER_NAME}*) fail "T3 Code's Binary path for this Claude leads back to Kinbot's own wrapper. Set it to your Claude in T3 Code's settings." ;; esac
 ${swappable.join("\n")}
 ${links.join("\n")}
 ${checks.join("\n")}
@@ -1269,8 +1283,10 @@ export function bwrapStatus(platform: NodeJS.Platform = process.platform, search
 }
 
 /**
- * The `claude` T3 would launch, as an absolute path that survives updates: the binary path set in T3 if any, else the
- * first `claude` on PATH or in the usual folders. The link is kept (never the versioned folder it points into).
+ * What the wrapper runs for an instance. One with a Binary path of its own in T3 gets that and nothing else, even where it isn't
+ * there: another Claude may be another account. A bare name stays one, for the wrapper to find on the PATH T3 gives each session.
+ * With none (or T3's own default, `claude`), the first `claude` on PATH or in the usual folders, as a path that survives
+ * updates: the link is kept, never the versioned folder it points into.
  */
 export function resolveClaude({
   configured,
@@ -1281,7 +1297,8 @@ export function resolveClaude({
   searchPath?: string;
   home: string;
 }): string | null {
-  if (configured && path.isAbsolute(configured) && existsSync(configured)) return configured;
+  const set = configured?.trim();
+  if (set && set !== "claude") return set.startsWith("~/") ? path.join(home, set.slice(2)) : set;
   const dirs = [
     ...searchPath.split(path.delimiter),
     path.join(home, ".local", "bin"),

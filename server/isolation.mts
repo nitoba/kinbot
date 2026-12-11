@@ -928,13 +928,17 @@ export const APP_PROFILE_STORES = {
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** The path with every link in it resolved; a part that isn't there yet is kept as written. */
+/**
+ * The path with every link in it resolved; a part that isn't there yet is kept as written. (#78 second review) As the system resolves it
+ * (`realpath(3)`, what `readlink -f` gives): on a Mac each name comes back in the case and Unicode form it has on disk, which the profile's
+ * rules and the wrapper's checks compare with.
+ */
 export function canonicalPath(file: string): string {
   const rest: string[] = [];
   let dir = path.resolve(file);
   for (;;) {
     try {
-      return path.join(realpathSync(dir), ...rest.toReversed());
+      return path.join(realpathSync.native(dir), ...rest.toReversed());
     } catch {
       if (dir === path.dirname(dir)) return path.resolve(file);
       rest.push(path.basename(dir));

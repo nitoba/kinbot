@@ -64,7 +64,6 @@ export function DetailsApps({ bot }: { bot: Bot }) {
             </Tile>
           }
           title={<span id={titleId}>{t("details.autoApproval")}</span>}
-          detail={<span id={noteId}>{t("details.newSessions")}</span>}
           end={
             <Switch
               checked={automatic}
@@ -76,6 +75,9 @@ export function DetailsApps({ bot }: { bot: Bot }) {
             />
           }
         />
+        <p id={noteId} className="kin-details-apps-says">
+          {t("details.newSessions")}
+        </p>
         <p className="kin-details-apps-says" data-tone={automatic ? "warn" : undefined}>
           {automatic ? t("details.executorAll", { name: bot.name }) : t("details.executorAsks", { name: bot.name })}
         </p>

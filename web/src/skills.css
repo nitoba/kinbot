@@ -1971,3 +1971,16 @@
 .kin-skill-sub-word {
   font-family: var(--font-sans, inherit);
 }
+/* A phone's installed row: the words take the width, the buttons go under them. */
+@media (max-width: 760px) {
+  .kin-skills .kin-skill-installed .kin-skill-own {
+    flex-wrap: wrap;
+    row-gap: 8px;
+  }
+  .kin-skills .kin-skill-installed .kin-skill-own > .kin-skill-text {
+    flex: 1 1 calc(100% - 60px);
+  }
+  .kin-skills .kin-skill-installed .kin-skill-own > .kin-skill-text + * {
+    margin-left: 52px;
+  }
+}

@@ -504,6 +504,18 @@
   .kin-cx-manage {
     padding-left: 16px;
   }
+  .kin-cx-exec[data-open] .kin-cx-exec-title {
+    font-size: 16px;
+    line-height: 21px;
+  }
+  .kin-cx-manage-rows > .kf-row {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
+  }
+  .kin-cx-manage-rows > .kf-row > .kf-row-end {
+    justify-content: flex-start;
+    padding-left: 50px;
+  }
 }
 .kin-cx-token {
   display: inline-flex;
@@ -1247,7 +1259,11 @@
   font-weight: 650;
 }
 .apps-account-name {
-  overflow-wrap: anywhere;
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .apps-account[data-linked] .kf-row-detail:not([data-tone]) {
   color: var(--success-text);
@@ -1736,8 +1752,8 @@
 }
 .kin-details-apps-says {
   display: block;
-  margin: -4px 0 0;
-  padding: 0 12px 12px 58px;
+  margin: -6px 0 0;
+  padding: 0 12px 10px 58px;
   color: var(--fg-muted);
   font-size: 12.5px;
   line-height: 18px;
@@ -1753,4 +1769,11 @@
   box-shadow:
     0 0 0 2px var(--surface-raised, var(--bg-card)),
     0 4px 10px -4px rgb(0 0 0 / 0.4);
+}
+.kin-details-apps-says + .kin-details-apps-says {
+  margin-top: 0;
+}
+.connect-apps-sheet .apps-detail > p.apps-detail-foot {
+  font-size: 12.5px;
+  line-height: 17px;
 }

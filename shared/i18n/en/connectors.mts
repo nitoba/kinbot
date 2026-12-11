@@ -221,4 +221,6 @@ export const EN_CONNECTORS = {
   "connectors.choice.newToo": "Bots you make later get it too, for now: saving a change here stops that.",
   "connectors.executor.name": "Executor",
   "connectors.needs.count": "{count, plural, one {# thing needs you} other {# things need you}}",
+  "connectors.manage.who": "Used by: {label}",
+  "connectors.manage.disconnectLine": "Kinbot forgets the token. You can connect again any time.",
 } as const;

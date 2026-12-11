@@ -3,7 +3,16 @@
 // it. An app that needs the person goes up to the "Needs you" box instead. Adding an app and signing in to one are
 // Executor's own flows (the Connect apps dialog); this page opens them where they belong.
 import { clsx } from "clsx";
-import { ChevronRightIcon, CloudIcon, KeyRoundIcon, PlusIcon, ServerIcon } from "../../icons";
+import {
+  CheckIcon,
+  ChevronRightIcon,
+  CloudIcon,
+  KeyRoundIcon,
+  PlugIcon,
+  PlusIcon,
+  ServerIcon,
+  UnplugIcon,
+} from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { executorApi, type ExecutorStatus } from "../../lib/executor";
@@ -25,8 +34,9 @@ import { ConnectApps } from "../ConnectApps";
 import { Pill } from "../ui";
 import { executorDeniedNote } from "../../lib/kinbot/connectorsAdd";
 import { useExecutorBots } from "./useExecutorBots";
-import { BotsOn, GroupHead, Notice, StatusPill, Tile } from "./ConnectorParts";
-import { Bone, BoneCard, BoneRow, Card, ErrorNote, Loading, useRemembered } from "./finish";
+import { BotsOn, Faces, GroupHead, Notice, StatusPill } from "./ConnectorParts";
+import { Bone, BoneCard, BoneRow, Card, ErrorNote, Loading, Row, Tile, useRemembered } from "./finish";
+import type { Bot } from "../../lib/types";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { ExecutorCopies } from "./ExecutorCopies";
 import { ExecutorSetup } from "./ExecutorSetup";
@@ -103,13 +113,24 @@ function useExecutorApps(active: boolean) {
   return { ...state, reload };
 }
 
-/** Manage: what is saved, and the ways to change it. A token set in `.env` can be replaced here but only removed there. */
+/**
+ * Manage: first how it stands (connected, where, how many apps, which bots), as Updates opens on its version; then what is
+ * saved, a row each, with the way to change it. A token set in `.env` can be replaced here but only removed there.
+ */
 function ManageExecutor({
   settings,
+  connected,
+  bots,
+  botsLabel,
+  onChooseBots,
   onReplace,
   onDisconnected,
 }: {
   settings: ExecutorSettings;
+  connected: number | null;
+  bots: readonly Bot[];
+  botsLabel: string;
+  onChooseBots: () => void;
   onReplace: () => void;
   onDisconnected: (settings: ExecutorSettings) => void;
 }) {
@@ -126,33 +147,86 @@ function ManageExecutor({
       setBusy(false);
     }
   };
+  const where = settings.organization || hostOf(settings.url) || executorTitle(settings);
   return (
     <div data-executor-manage className="kin-swap kin-cx-manage">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
-        <span className="text-text-subtle">{t("connectors.manage.token")}</span>
-        {settings.source === "app" ? (
-          <span role="img" className="kin-cx-token" aria-label={t("connectors.manage.tokenHint")}>
-            {settings.tokenHint}
+      <ul className="kin-cx-facts">
+        <li>
+          <span className="kin-cx-fact-mark" data-tone="good" aria-hidden="true">
+            <CheckIcon size={13} />
           </span>
-        ) : (
-          <span className="text-text-subtle">{t("connectors.manage.fromEnv")}</span>
+          {t("connectors.executor.connectedTo", { where })}
+        </li>
+        {connected !== null && (
+          <li>
+            <span className="kin-cx-fact-mark" aria-hidden="true">
+              <PlugIcon size={13} />
+            </span>
+            {t("connectors.apps.countConnected", { count: connected })}
+          </li>
         )}
-        <span className="ml-auto flex flex-wrap items-center gap-2">
-          <Pill variant="soft" onClick={onReplace} disabled={busy} className="max-md:h-11">
-            {settings.source === "app" ? t("connectors.manage.replace") : t("connectors.manage.useAnother")}
-          </Pill>
-          {settings.source === "app" && !confirming && (
-            <Pill variant="soft" onClick={() => setConfirming(true)} className="max-md:h-11">
-              {t("connectors.manage.disconnect")}
+        {botsLabel && (
+          <li>
+            <button
+              type="button"
+              className="kin-cx-fact-bots"
+              onClick={onChooseBots}
+              aria-label={t("connectors.executor.chooseBots", { label: botsLabel })}
+            >
+              <Faces bots={bots} size={20} />
+              {t("connectors.manage.who", { label: botsLabel })}
+              <ChevronRightIcon size={14} aria-hidden="true" />
+            </button>
+          </li>
+        )}
+      </ul>
+      <div className="kin-cx-manage-rows">
+        <Row
+          lead={
+            <Tile size={36}>
+              <KeyRoundIcon size={17} />
+            </Tile>
+          }
+          title={t("connectors.manage.token")}
+          detail={
+            settings.source === "app" ? (
+              <span role="img" className="kin-cx-token" aria-label={t("connectors.manage.tokenHint")}>
+                {settings.tokenHint}
+              </span>
+            ) : (
+              t("connectors.manage.fromEnv")
+            )
+          }
+          end={
+            <Pill variant="soft" onClick={onReplace} disabled={busy} className="max-md:h-11">
+              {settings.source === "app" ? t("connectors.manage.replace") : t("connectors.manage.useAnother")}
             </Pill>
-          )}
-        </span>
+          }
+        />
+        {settings.source === "app" && (
+          <Row
+            lead={
+              <Tile size={36} tint="danger">
+                <UnplugIcon size={17} />
+              </Tile>
+            }
+            title={t("connectors.manage.disconnectGroup")}
+            detail={t("connectors.manage.disconnectLine")}
+            end={
+              confirming ? undefined : (
+                <Pill variant="soft" onClick={() => setConfirming(true)} className="max-md:h-11">
+                  {t("connectors.manage.disconnect")}
+                </Pill>
+              )
+            }
+          />
+        )}
       </div>
       {confirming && (
         <div
           role="group"
           aria-label={t("connectors.manage.disconnectGroup")}
-          className="kin-swap flex flex-wrap items-center gap-3 text-[13px]"
+          className="kin-swap kin-cx-confirm-box flex flex-wrap items-center gap-3 text-[13px]"
         >
           <span className="min-w-0 flex-1 basis-[240px]">
             {t("connectors.manage.confirm", {
@@ -178,6 +252,14 @@ function ManageExecutor({
     </div>
   );
 }
+
+const hostOf = (url: string | null) => {
+  try {
+    return url ? new URL(url).host : "";
+  } catch {
+    return "";
+  }
+};
 
 type Dialog = { url?: string } | null;
 
@@ -416,19 +498,19 @@ export function ConnectorsApps({
               onClick={toggleManage}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
-              <Tile tint="bot">
+              <Tile tint="bot" size={managing ? 48 : 38} className="kin-cx-exec-tile">
                 {current.backend === "cloud" ? (
-                  <CloudIcon size={20} aria-hidden="true" />
+                  <CloudIcon size={managing ? 24 : 20} aria-hidden="true" />
                 ) : (
-                  <ServerIcon size={20} aria-hidden="true" />
+                  <ServerIcon size={managing ? 24 : 20} aria-hidden="true" />
                 )}
               </Tile>
               <span className="min-w-0 flex-1">
-                <span className="block text-[14px] font-semibold">{executorTitle(current)}</span>
-                <span className="block text-[12.5px] leading-[17px] text-text-subtle max-md:hidden">
+                <span className="kin-cx-exec-title block text-[14px] font-semibold">{executorTitle(current)}</span>
+                <span className="kin-cx-exec-line block text-[12.5px] leading-[17px] text-text-subtle max-md:hidden">
                   {executorLine(current, connected)}
                 </span>
-                <span className="block truncate text-[12.5px] text-text-subtle md:hidden">
+                <span className="kin-cx-exec-line block truncate text-[12.5px] text-text-subtle md:hidden">
                   {executorLine(current, connected, true)}
                 </span>
               </span>
@@ -465,6 +547,10 @@ export function ConnectorsApps({
           {managing && !replacing && (
             <ManageExecutor
               settings={current}
+              connected={connected}
+              bots={getting}
+              botsLabel={gettingLabel}
+              onChooseBots={chooseBots}
               onReplace={() => setReplacing(true)}
               onDisconnected={(next) => {
                 settings.replace(next);

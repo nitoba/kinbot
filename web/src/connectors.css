@@ -405,14 +405,105 @@
 .kin-cx-exec > .kf-row {
   min-height: 64px;
 }
-/* Manage opens under the row, a step down into the card (an inset), as Remove/Edit do under a tool. */
+/* Manage opens under the row as Updates opens on its version: first how it stands, a line each with a mark, then what is
+ * saved as rows, each with its way to change it. The card's light grows while it is open. */
+.kin-cx-exec[data-open] {
+  --glow: 20%;
+}
+.kin-cx-exec[data-open] :is(.kin-cx-exec-line, [data-choose-executor-bots]) {
+  display: none;
+}
+.kin-cx-exec[data-open] [data-executor-row] {
+  min-height: 84px;
+}
+.kin-cx-exec[data-open] .kin-cx-exec-title {
+  font-family: var(--font-display, inherit);
+  font-size: 19px;
+  line-height: 24px;
+}
+.kin-cx-exec-tile {
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
 .kin-cx-manage {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px 16px;
-  border-top: 1px solid var(--hairline);
-  background: color-mix(in srgb, var(--surface-inset) 55%, transparent);
+  gap: 14px;
+  padding: 0 16px 16px 76px;
+}
+.kin-cx-facts {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 13.5px;
+}
+.kin-cx-facts > li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.kin-cx-fact-mark {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+}
+.kin-cx-fact-mark[data-tone="good"] {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success);
+}
+.kin-cx-fact-bots {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  margin: -3px -8px -3px -1px;
+  padding: 3px 8px 3px 1px;
+  border-radius: 10px;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-cx-fact-bots > svg {
+  color: var(--fg-muted);
+  transition: transform var(--motion-fast) var(--ease-kin);
+}
+@media (hover: hover) {
+  .kin-cx-fact-bots:hover {
+    background: var(--surface-control);
+  }
+  .kin-cx-fact-bots:hover > svg {
+    transform: translateX(2px);
+  }
+}
+.kin-cx-fact-bots:active {
+  transform: scale(0.98);
+}
+.kin-cx-manage-rows {
+  overflow: clip;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--surface-inset) 60%, transparent);
+}
+.kin-cx-manage-rows > .kf-row {
+  min-height: 62px;
+  padding-inline: 14px;
+}
+.kin-cx-confirm-box {
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--danger) 45%, var(--edge));
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--danger) 7%, transparent);
+}
+@media (max-width: 760px) {
+  .kin-cx-manage {
+    padding-left: 16px;
+  }
 }
 .kin-cx-token {
   display: inline-flex;

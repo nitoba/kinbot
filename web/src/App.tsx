@@ -77,6 +77,7 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { leadColor, useLead } from "./lib/kinbot/lead";
 import { reloadSignedIn, withTicket } from "./lib/pageKey";
 import { t as tr } from "./lib/i18n";
 
@@ -117,6 +118,13 @@ function useTheme() {
     mq.addEventListener("change", apply);
     return () => mq.removeEventListener("change", apply);
   }, [theme, palette, themeId, corners, font, uiScale, themes]);
+}
+
+/** The main button of the whole app wears the main bot's colour (lib/kinbot/lead.ts). */
+function useAccent() {
+  const bots = useApp((s) => s.bots);
+  const accent = useApp((s) => s.settings?.accent);
+  useLead(useMemo(() => leadColor(bots, accent), [bots, accent]));
 }
 
 function useShortcuts() {
@@ -160,6 +168,7 @@ export default function App() {
   const picture = useApp((s) => (s.selected ? s.bots[s.selected]?.avatarImage : null));
   useFavicon(withTicket(picture)); // The tab's icon follows the logo's state (a bot's own picture still wins)
   useTheme();
+  useAccent();
   useShortcuts();
   const browserWindow = useMemo(() => parseWindowHash(location.hash), []);
   useEffect(() => {
@@ -590,10 +599,7 @@ function Dialogs() {
       <WhatsNewHost />
       <UpdateNotice />
       {toastMsg && (
-        <div
-          className="pop-in fixed bottom-6 left-1/2 z-[70] w-max max-w-[calc(100vw-32px)] -translate-x-1/2 rounded-2xl bg-pill px-4 py-2 text-[13px] text-pill-fg shadow-[var(--shadow-pop)]"
-          role="status"
-        >
+        <div key={toastMsg} className="pop-in kf-toast" role="status">
           {toastMsg}
           {toastLink && (
             <>

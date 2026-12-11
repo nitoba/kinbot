@@ -25,6 +25,7 @@ import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
 import { SearchBox, SectionList, SideNav } from "./SettingsNav";
 import { ProfileLink } from "./SettingsProfile";
+import { PageHead } from "./finish";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
 import { useAccount } from "../../lib/kinbot/account/accountStore";
@@ -82,15 +83,6 @@ function useRemoteWay(wanted: boolean) {
     };
   }, [wanted]);
   return way;
-}
-
-function Head({ title, subtitle }: { title: string; subtitle: string }) {
-  return (
-    <header className="mb-6">
-      <h1 className="font-display text-[30px] leading-9 font-semibold">{title}</h1>
-      <p className="mt-1 text-[14.5px] text-text-subtle">{subtitle}</p>
-    </header>
-  );
 }
 
 function Empty({ query }: { query: string }) {
@@ -220,7 +212,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           {banner}
           {shown ? (
             <>
-              {!editingTheme && !ownHead && <p className="mb-5 text-[13.5px] text-text-subtle">{shown.subtitle}</p>}
+              {!editingTheme && !ownHead && <p className="mb-5 text-[13.5px] text-muted">{shown.subtitle}</p>}
               {body}
             </>
           ) : (
@@ -263,7 +255,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           {banner}
           {/* A section arrives with the page's usual fade-up each time another is picked. */}
           <div key={shown?.id ?? "none"} className="fade-up">
-            {shown && !editingTheme && <Head title={shown.label} subtitle={shown.subtitle} />}
+            {shown && !editingTheme && <PageHead title={shown.label} subtitle={shown.subtitle} />}
             {body}
           </div>
         </div>

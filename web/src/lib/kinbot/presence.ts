@@ -4,7 +4,7 @@
 // the CSS hook `data-leaving`). Under reduced motion it leaves at once. It derives from props while rendering, so the
 // first paint of an arrival is already mounted; only the end of a leave is a timer.
 import { useEffect, useState } from "react";
-import { reducedMotion } from "./faceMotion";
+import { reducedMotion } from "./reducedMotion";
 
 /** The leave animation is --motion-out (120 ms); the node stays this long, then goes. */
 export const LEAVE_MS = 130;

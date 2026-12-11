@@ -2,58 +2,36 @@
 // message box in the state sheet's words, and the loading rows. Each one moves when its state changes (lively UI rule,
 // docs/design/DESIGN.md): a pill that changes is a new element and swaps in, a face works while its bot does.
 import { clsx } from "clsx";
-import { CheckIcon, TriangleAlertIcon, XIcon } from "../../icons";
+import { XIcon } from "../../icons";
 import type { ReactNode } from "react";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
-import { Skeleton, ShimmerText } from "./Shimmer";
+import { BoneRow, Chip, Note, SectionHead, Tile as FinishTile } from "./finish";
+import { ShimmerText } from "./Shimmer";
 
-const TONE = {
-  good: "bg-success-bg text-success-text",
-  warn: "bg-warn-bg text-warn-text",
-  bad: "bg-danger-bg text-danger-text",
-  quiet: "bg-fill-2 text-text-subtle",
-} as const;
+const TONE = { good: "ok", warn: "warn", bad: "bad", quiet: undefined } as const;
 export type Tone = keyof typeof TONE;
 
 /** "Connected", "Ready", "Needs sign-in", "Failed": keyed on its words, so a change swaps in instead of jumping. */
 export function StatusPill({ tone, children }: { tone: Tone; children: ReactNode }) {
   return (
-    <span
-      key={String(children)}
-      data-status-tone={tone}
-      className={clsx(
-        "kin-swap inline-flex h-6 shrink-0 items-center rounded-full px-2.5 text-[11.5px] font-medium",
-        TONE[tone],
-      )}
-    >
-      {children}
+    <span key={String(children)} data-status-tone={tone} className="kin-swap inline-flex shrink-0">
+      <Chip tone={TONE[tone]}>{children}</Chip>
     </span>
   );
 }
 
-/** A part's title, its one sentence, and what sits at its right (the search and the Add button). Bold, as the board draws it. */
+/** A part's title, its one sentence, and what sits at its right (the search and the Add button). */
 export function GroupHead({ title, children, aside }: { title: string; children: ReactNode; aside?: ReactNode }) {
-  return (
-    <div className="mb-3 flex flex-wrap items-end gap-x-4 gap-y-2">
-      <div className="min-w-0 flex-1 basis-[260px]">
-        <h3 className="text-[16.5px] leading-6 font-semibold">{title}</h3>
-        <p className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">{children}</p>
-      </div>
-      {aside}
-    </div>
-  );
+  return <SectionHead title={title} hint={children} action={aside} />;
 }
 
 /** A square tile for a connector's logo or glyph. */
 export function Tile({ children }: { children: ReactNode }) {
   return (
-    <span
-      aria-hidden="true"
-      className="kin-cx-icon-tile grid size-10 shrink-0 place-items-center overflow-hidden rounded-xl bg-fill-2 text-[15px] font-semibold text-fg"
-    >
+    <FinishTile className="kin-cx-icon-tile text-[15px] font-semibold" size={40}>
       {children}
-    </span>
+    </FinishTile>
   );
 }
 
@@ -101,31 +79,17 @@ export function Notice({
   children?: ReactNode;
   busy?: boolean;
 }) {
-  const Icon = tone === "good" ? CheckIcon : tone === "warn" ? TriangleAlertIcon : XIcon;
+  const quiet = busy || tone === "busy";
   return (
-    <div
+    <Note
       role={tone === "bad" || tone === "warn" ? "alert" : "status"}
       data-notice={tone}
-      className={clsx(
-        "kin-swap rounded-xl px-3.5 py-3 text-[13px] leading-[19px]",
-        tone === "bad" && "bg-danger-bg text-danger-text",
-        tone === "warn" && "bg-warn-bg text-warn-text",
-        tone === "good" && "bg-success-bg text-success-text",
-        tone === "busy" && "bg-fill-1 text-text-subtle",
-      )}
+      tone={tone === "good" ? "success" : tone === "bad" ? "danger" : tone === "warn" ? "warn" : "info"}
+      icon={quiet ? null : tone === "bad" ? <XIcon size={16} /> : undefined}
+      title={title}
     >
-      <div className="flex items-start gap-2.5">
-        {tone !== "busy" && !busy && (
-          <span aria-hidden="true" className={clsx("mt-px shrink-0", tone === "good" && "kin-count")}>
-            <Icon size={15} />
-          </span>
-        )}
-        <div className="min-w-0">
-          {title && <div className="font-semibold">{title}</div>}
-          {children && <div className={clsx(title && "mt-0.5", "opacity-90")}>{children}</div>}
-        </div>
-      </div>
-    </div>
+      {children}
+    </Note>
   );
 }
 
@@ -147,14 +111,7 @@ export function RowSkeletons({ rows, label }: { rows: number; label: string }) {
   return (
     <div role="status" aria-label={label} className="shimmer-container">
       {Array.from({ length: rows }, (_, index) => (
-        <div key={index} className="flex items-center gap-3 border-b border-line px-4 py-3.5 last:border-b-0">
-          <Skeleton width={36} height={36} radius={10} />
-          <div className="flex min-w-0 flex-1 flex-col gap-2">
-            <Skeleton width={index % 2 ? 120 : 160} height={11} radius={6} />
-            <Skeleton width={index % 2 ? 190 : 150} height={9} radius={5} />
-          </div>
-          <Skeleton width={64} height={22} radius={11} />
-        </div>
+        <BoneRow key={index} index={index} end={64} />
       ))}
     </div>
   );

@@ -5,13 +5,15 @@
 // each part has its own button.
 import { clsx } from "clsx";
 import { PlugIcon, PlusIcon, TerminalIcon } from "../../icons";
-import { useCallback, useContext, useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
+import { useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../../lib/i18n";
 import { useApp } from "../../store";
 import { ConnectorsApps } from "./ConnectorsApps";
 import { ConnectorsMcp } from "./ConnectorsMcp";
-import { NeedsBox, type NeedItem } from "./ConnectorsNeeds";
+import { NeedsBox, NeedsShape, type NeedItem } from "./ConnectorsNeeds";
+import { Loading, Slot, useRemembered } from "./finish";
+import { useExit } from "../../lib/kinbot/useExit";
 import { SettingsHeadSlots } from "./SettingRows";
 
 type Kind = "app" | "mcp";
@@ -89,9 +91,19 @@ export function ConnectorsSection() {
   const [needs, setNeeds] = useState<{ apps: NeedItem[]; tools: NeedItem[] }>({ apps: [], tools: [] });
   const fromApps = useCallback((apps: NeedItem[]) => setNeeds((now) => ({ ...now, apps })), []);
   const fromTools = useCallback((tools: NeedItem[]) => setNeeds((now) => ({ ...now, tools })), []);
+  // Each part says when it knows. Until both do, the box keeps the room it had last time, so it never shoves the page down.
+  const [known, setKnown] = useState({ apps: false, tools: false });
+  const appsKnown = useCallback(() => setKnown((now) => (now.apps ? now : { ...now, apps: true })), []);
+  const toolsKnown = useCallback(() => setKnown((now) => (now.tools ? now : { ...now, tools: true })), []);
+  const sure = known.apps && known.tools;
   const slots = useContext(SettingsHeadSlots);
   const offline = useApp((state) => state.connection) !== "open";
-  const waiting = needs.apps.length + needs.tools.length;
+  const items = useMemo(() => [...needs.apps, ...needs.tools], [needs]);
+  const waiting = items.length;
+  const expected = useRemembered("connectors.needs", sure ? waiting : undefined, 0);
+  const showing = waiting > 0 || (!sure && expected > 0);
+  // What was dealt with stays for the moment the box takes to close.
+  const box = useExit(showing ? items : null, 260).shown ?? items;
   const onAdd = (kind: Kind) => setAsk((now) => ({ kind, n: now.n + 1 }));
   return (
     <div className="kin-cx">
@@ -108,9 +120,13 @@ export function ConnectorsSection() {
       ) : (
         <AddMenu onAdd={onAdd} />
       )}
-      <NeedsBox items={[...needs.apps, ...needs.tools]} />
-      <ConnectorsApps addAsk={ask.kind === "app" ? ask.n : 0} onNeeds={fromApps} />
-      <ConnectorsMcp addAsk={ask.kind === "mcp" ? ask.n : 0} onNeeds={fromTools} />
+      <Slot open={showing}>
+        <Loading loading={!sure && box.length === 0} skeleton={<NeedsShape rows={expected} />}>
+          <NeedsBox items={box} />
+        </Loading>
+      </Slot>
+      <ConnectorsApps addAsk={ask.kind === "app" ? ask.n : 0} onNeeds={fromApps} onKnown={appsKnown} />
+      <ConnectorsMcp addAsk={ask.kind === "mcp" ? ask.n : 0} onNeeds={fromTools} onKnown={toolsKnown} />
     </div>
   );
 }

@@ -15,7 +15,7 @@ import { saveSettings, useApp } from "../../store";
 import { Select } from "../SettingsParts";
 import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
-import { Pill, Switch } from "../ui";
+import { Pill } from "../ui";
 import { onboard } from "../../lib/kinbot/onboarding";
 import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
@@ -73,28 +73,18 @@ function TimeZoneSetting({ settings }: { settings: Settings }) {
   const device = new Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [picked, setPicked] = useState<string | null>(null);
   const timezone = picked ?? settings.timezone;
-  const automatic = !timezone;
-  const zone = timezone || device;
   const known = typeof Intl.supportedValuesOf === "function" ? Intl.supportedValuesOf("timeZone") : [];
-  const options = [...new Set([zone, device, "UTC", ...known])]
-    .filter(Boolean)
-    .map((name): [string, string] => [name, name]);
+  const options = [
+    ["", t("settings.general.timezone.automatic", { zone: device.split("/").at(-1)!.replaceAll("_", " ") })] as const,
+    ...[...new Set([timezone, device, "UTC", ...known])].filter(Boolean).map((name) => [name, name] as const),
+  ];
   const change = (next: string) => {
     setPicked(next);
     void field.run(() => saveSettings({ timezone: next })).then((ok) => ok && setPicked(null));
   };
   return (
     <Setting id="general.timezone" field={field}>
-      {automatic ? (
-        <span className="text-[13px] text-text-subtle">{zone}</span>
-      ) : (
-        <Select label={t("settings.general.timezone.label")} value={zone} onChange={change} options={options} />
-      )}
-      <Switch
-        checked={automatic}
-        label={t("settings.general.timezone.auto")}
-        onChange={(auto) => change(auto ? "" : zone)}
-      />
+      <Select label={t("settings.general.timezone.label")} value={timezone} onChange={change} options={options} />
     </Setting>
   );
 }

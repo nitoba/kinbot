@@ -33,8 +33,8 @@ import {
   type ConnectorBots,
 } from "../../lib/kinbot/connectorsAdd";
 import { ChooseBotsDialog } from "./BotChoice";
-import { BotsOn, GroupHead, Notice, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
-import { Skeleton } from "./Shimmer";
+import { BotsOn, GroupHead, Notice, StatusPill, Tile } from "./ConnectorParts";
+import { Bone, BoneCard, BoneRow, Card, ErrorNote, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { ExecutorCopies } from "./ExecutorCopies";
 import { ExecutorSetup } from "./ExecutorSetup";
@@ -196,7 +196,13 @@ type Dialog = { url?: string } | null;
 export function ConnectorsApps({
   addAsk = 0,
   onNeeds,
-}: { addAsk?: number; onNeeds?: (items: NeedItem[]) => void } = {}) {
+  onKnown,
+}: {
+  addAsk?: number;
+  onNeeds?: (items: NeedItem[]) => void;
+  /** Called once the page knows which apps there are, or that it can't. */
+  onKnown?: () => void;
+} = {}) {
   const bots = useApp((state) => state.bots);
   const visible = useMemo(() => Object.values(bots).filter((bot) => !bot.hidden), [bots]);
   const settings = useExecutorSettings();
@@ -311,32 +317,30 @@ export function ConnectorsApps({
   useEffect(() => onNeeds?.(waiting), [onNeeds, waiting]);
   useEffect(() => () => onNeeds?.([]), [onNeeds]);
   const tiles = rows.filter((row) => !row.action);
+  const checking = ready && !apps.status && !apps.error;
+  const sure = current ? !checking : !!settings.error;
+  useEffect(() => {
+    if (sure) onKnown?.();
+  }, [sure, onKnown]);
+  // How this part looked last time is how its shapes look until it is known.
+  const tileCount = useRemembered("connectors.apps", sure && ready && apps.status ? tiles.length : undefined, 3);
+  const setUp = useRemembered("connectors.ready", current ? (ready ? 1 : 0) : undefined, 1) > 0;
 
-  let body;
+  let body: ReactNode = null;
   if (!current) {
     body = settings.error ? (
-      <div className="settings-card flex flex-wrap items-center gap-3 rounded-[16px] px-4 py-4 text-[13px]">
-        <span role="alert" className="min-w-0 flex-1 text-danger-text">
-          {t("connectors.apps.loadExecutorError", { error: settings.error })}
-        </span>
-        <Pill variant="soft" onClick={() => void settings.reload()}>
-          {t("connectors.tryAgain")}
-        </Pill>
-      </div>
-    ) : (
-      <div className="settings-card overflow-hidden rounded-[16px]">
-        <RowSkeletons rows={3} label={t("connectors.apps.loading")} />
-      </div>
-    );
+      <ErrorNote retry={t("connectors.tryAgain")} onRetry={() => void settings.reload()}>
+        {t("connectors.apps.loadExecutorError", { error: settings.error })}
+      </ErrorNote>
+    ) : null;
   } else if (!ready) {
     body = (
-      <div className="settings-card overflow-hidden rounded-[16px]">
+      <Card className="overflow-hidden">
         <ExecutorSetup current={current} onSaved={saved} />
-      </div>
+      </Card>
     );
   } else {
     const connected = apps.status && !apps.status.error ? connectedCount(apps.status.connections) : null;
-    const checking = !apps.status && !apps.error;
     body = (
       <>
         {denied && (
@@ -353,18 +357,13 @@ export function ConnectorsApps({
             </Notice>
           </div>
         )}
-        {checking ? (
-          <ul className="kin-cx-tiles shimmer-container" aria-label={t("connectors.apps.loading")}>
-            {[0, 1, 2].map((n) => (
-              <li key={n} className="kin-cx-tile kin-cx-tile-skeleton" aria-hidden="true">
-                <Skeleton width={44} height={44} radius={12} />
-                <Skeleton width={n === 1 ? 110 : 90} height={12} radius={6} />
-                <Skeleton width={140} height={10} radius={5} />
-              </li>
-            ))}
-          </ul>
-        ) : (
-          tiles.length > 0 && (
+        <Loading
+          loading={checking}
+          delay={0}
+          label={t("connectors.apps.loading")}
+          skeleton={<TilesShape count={tileCount} />}
+        >
+          {tiles.length > 0 && (
             <ul className="kin-cx-tiles">
               {tiles.map((row) => (
                 <li key={row.id} data-app={row.id} className="kin-cx-tile">
@@ -389,14 +388,20 @@ export function ConnectorsApps({
                       <span className="kin-cx-tile-name">{row.name}</span>
                       <span className="kin-cx-tile-line">{row.line}</span>
                     </span>
-                    <BotsOn bots={getting} label={gettingLabel} className="kin-cx-tile-bots" />
+                    {known ? (
+                      <BotsOn bots={getting} label={gettingLabel} className="kin-cx-tile-bots" />
+                    ) : (
+                      <span className="kin-cx-tile-bots shimmer-container">
+                        <Bone width={92} height={10} radius={5} />
+                      </span>
+                    )}
                     <ChevronRightIcon size={18} aria-hidden="true" className="kin-cx-tile-chevron" />
                   </button>
                 </li>
               ))}
             </ul>
-          )
-        )}
+          )}
+        </Loading>
         {!checking && apps.status && tiles.length === 0 && waiting.length === 0 && (
           <p className="kin-cx-empty">{t("connectors.apps.none")}</p>
         )}
@@ -411,7 +416,7 @@ export function ConnectorsApps({
           <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-text-subtle" />
         </button>
 
-        <div className="kin-cx-exec kin-cx-card">
+        <div className="kin-cx-exec kin-cx-card settings-card">
           {problem && (
             <div className="border-b border-line px-4 py-3">
               <Notice
@@ -505,7 +510,13 @@ export function ConnectorsApps({
           onReplace={ready ? replaceToken : undefined}
         />
       )}
-      {body}
+      <Loading
+        loading={!current && !settings.error}
+        label={t("connectors.apps.loading")}
+        skeleton={setUp ? <AppsShape tiles={tileCount} /> : <BoneCard height={330} meter={false} />}
+      >
+        {body}
+      </Loading>
       {choosing && (
         <ChooseBotsDialog
           title={t("connectors.executor.chooseTitle")}
@@ -523,6 +534,47 @@ export function ConnectorsApps({
       )}
       {dialog && <ConnectApps onClose={closeDialog} onBack={closeDialog} initialUrl={dialog.url} />}
     </SettingBlock>
+  );
+}
+
+/** The shapes of the tiles, and of this whole part: the same boxes, so nothing moves when the apps arrive. */
+function TilesShape({ count }: { count: number }) {
+  if (!count) return null;
+  return (
+    <div className="kin-cx-tiles">
+      {Array.from({ length: count }, (_, index) => (
+        <Card key={index} className="kin-cx-tile">
+          <div className="kin-cx-tile-open">
+            <Bone width={46} height={46} radius={13} />
+            <span className="flex h-10 flex-col justify-center gap-2.5">
+              <Bone width={index % 2 ? 112 : 88} height={12} radius={6} />
+              <Bone width={148} height={9} radius={5} />
+            </span>
+            <span className="kin-cx-tile-bots">
+              <Bone width={92} height={10} radius={5} />
+            </span>
+          </div>
+        </Card>
+      ))}
+    </div>
+  );
+}
+
+function AppsShape({ tiles }: { tiles: number }) {
+  return (
+    <>
+      <TilesShape count={tiles} />
+      <div className="kin-cx-connect pointer-events-none">
+        <Bone width={44} height={44} radius={14} className="shrink-0" />
+        <span className="flex flex-col gap-2">
+          <Bone width={132} height={12} radius={6} />
+          <Bone width={208} height={9} radius={5} />
+        </span>
+      </div>
+      <Card className="kin-cx-exec">
+        <BoneRow lead="tile" end={96} />
+      </Card>
+    </>
   );
 }
 

@@ -1474,10 +1474,6 @@ button {
   line-height: 19px;
   font-size: 13px;
 }
-.settings-card {
-  background-color: color-mix(in srgb, var(--fg) 5%, transparent);
-  border: 1px solid color-mix(in srgb, var(--fg) 8%, transparent);
-}
 .settings-modal .settings-row {
   column-gap: 16px;
   row-gap: 8px;
@@ -1506,34 +1502,11 @@ button {
   border-radius: 12px;
   padding-inline: 12px;
 }
-.settings-select,
-.settings-input {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background-color: transparent;
-  color: var(--fg);
-  font-size: 14px;
-  outline: none;
-}
 .settings-select {
-  appearance: none;
-  field-sizing: content;
-  height: 34px;
-  max-width: 100%;
-  padding: 0 30px 0 12px;
   text-overflow: ellipsis;
 }
 .settings-input {
   padding-inline: 12px;
-}
-input.settings-input {
-  height: 34px;
-}
-.settings-select:focus-visible,
-.settings-input:focus-visible {
-  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 18%, transparent);
 }
 :where(.settings-modal, .vault-sheet) [data-pill] {
   height: 34px;
@@ -1542,28 +1515,8 @@ input.settings-input {
   padding-inline: 16px;
   font-size: 14px;
 }
-:where(.settings-modal, .vault-sheet) [data-pill="soft"] {
-  border: 1px solid var(--border);
-  background-color: var(--bg-card);
-}
 :where(.settings-modal, .vault-sheet) [data-pill="soft"]:hover {
   background-color: var(--bg-hover);
-}
-:where(.settings-modal, .vault-edit-sheet) .switch {
-  height: 24px;
-  width: 40px;
-  transition-duration: 150ms;
-}
-:where(.settings-modal, .vault-edit-sheet) .switch[aria-checked="true"] {
-  background-color: #1a73e8;
-}
-.dark :where(.settings-modal, .vault-edit-sheet) .switch[aria-checked="true"] {
-  background-color: #126dd3;
-}
-:where(.settings-modal, .vault-edit-sheet) .switch > span {
-  width: 18px;
-  height: 18px;
-  background-color: white;
 }
 .settings-modal .settings-content {
   container-type: inline-size;

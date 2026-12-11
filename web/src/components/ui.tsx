@@ -72,28 +72,19 @@ export function Pill({
   ...rest
 }: ButtonHTMLAttributes<HTMLButtonElement> & {
   ref?: Ref<HTMLButtonElement>;
-  variant?: "primary" | "soft" | "ghost" | "danger";
+  /** primary: THE action of the view, one per view. soft: secondary, an outline. tonal: secondary, filled, where there is no
+   * card around it (a section's heading). ghost: quiet. danger: red. (docs/design/FINISH.md, "Buttons") */
+  variant?: "primary" | "soft" | "tonal" | "ghost" | "danger";
   loading?: boolean;
 }) {
   const busy = usePillLoading({ loading, onClick, ref });
-  const enabled = !loading && !rest.disabled;
   return (
     <button
       type="button"
       {...rest}
       {...busy}
       data-pill={variant}
-      className={clsx(
-        "inline-flex h-9 max-w-full items-center justify-center gap-1.5 rounded-lg px-3.5 whitespace-nowrap text-[13px] font-medium transition-[opacity,background] disabled:cursor-default disabled:opacity-40", // 36 px, radius 8 as on the boards (was 32 px round)
-        variant === "primary" && "bg-pill text-pill-fg",
-        variant === "soft" && "bg-pill-soft text-fg",
-        variant === "ghost" && "text-fg",
-        variant === "danger" && "bg-danger text-white",
-        enabled && (variant === "primary" || variant === "danger") && "hover:opacity-90",
-        enabled && variant === "soft" && "hover:bg-active",
-        enabled && variant === "ghost" && "hover:bg-hover",
-        className,
-      )}
+      className={clsx("kf-btn", className)} // 36 px, radius 10, one look per variant (finish.css, "Buttons")
     >
       {children}
     </button>
@@ -132,14 +123,13 @@ export function Switch({
         onChange(!checked);
       }}
       className={clsx(
-        "switch relative h-[22px] w-[38px] shrink-0 rounded-full transition-colors",
-        checked ? "bg-pill" : "bg-active",
+        "switch relative h-[22px] w-[38px] shrink-0 rounded-full", // its colours and its spring are in finish.css
       )}
     >
       <span
         className={clsx(
-          "absolute top-[3px] left-0 size-4 rounded-full shadow transition-transform",
-          checked ? "translate-x-[19px] bg-pill-fg" : "translate-x-[3px] bg-white",
+          "absolute top-[3px] left-0 size-4 rounded-full shadow",
+          checked ? "translate-x-[19px]" : "translate-x-[3px]",
         )}
       />
     </button>

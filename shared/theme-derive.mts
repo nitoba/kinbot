@@ -90,7 +90,8 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   // A canvas in the very middle has no tinted text that reads on it: plain black or white does, always.
   const text = laid.worst >= 4.6 ? laid.text : readableOn(canvas);
   const isDark = laid.worst >= 4.6 ? laid.side === "light" : luminance(text) > 0.5;
-  const inset = step(0.05);
+  // Above the cards and dialogs it sits in: under them, every tile and field in a card came out darker than the card.
+  const inset = step(0.11);
   const textMuted = mixToContrast(reading, text, 4.8);
   const textSubtle = mixToContrast([canvas], text, 3.6);
   const placeholder = mixToContrast([canvas], text, 3.2);

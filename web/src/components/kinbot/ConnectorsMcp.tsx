@@ -57,7 +57,8 @@ import { compatNote, connectorBotsApi, applyBots, choiceOf, hasOwnServer } from 
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
-import { BotsOn, GroupHead, RowSkeletons, Tile } from "./ConnectorParts";
+import { BotsOn, GroupHead, Tile } from "./ConnectorParts";
+import { BoneRow, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { SettingBlock } from "./SettingRows";
 
@@ -196,7 +197,13 @@ function ChooseBots({
 export function ConnectorsMcp({
   addAsk = 0,
   onNeeds,
-}: { addAsk?: number; onNeeds?: (items: NeedItem[]) => void } = {}) {
+  onKnown,
+}: {
+  addAsk?: number;
+  onNeeds?: (items: NeedItem[]) => void;
+  /** Called once the page knows which tools there are, or that it can't. */
+  onKnown?: () => void;
+} = {}) {
   const bots = useApp((state) => state.bots);
   const machines = useMcpMachines();
   const [picked, setPicked] = useState<string | null>(null);
@@ -229,6 +236,11 @@ export function ConnectorsMcp({
     [bots, environmentId, localId],
   );
   const names = list?.supported ? Object.keys(list.servers).toSorted() : [];
+  const settled = !!list || !!error;
+  useEffect(() => {
+    if (settled) onKnown?.();
+  }, [settled, onKnown]);
+  const toolCount = useRemembered("connectors.tools", list?.supported ? names.length : undefined, 3);
   const directPeers = machines.filter((machine) => !machine.local);
   const [adding, setAdding] = useState<AddTab | null>(null);
   const [choosing, setChoosing] = useState<string | null>(null);
@@ -411,9 +423,7 @@ export function ConnectorsMcp({
       <p role="alert" className="px-4 py-4 text-[13px] text-danger-text">
         {error}
       </p>
-    ) : (
-      <RowSkeletons rows={3} label={t("connectors.tools.loading")} />
-    );
+    ) : null;
   } else if (!list.supported) {
     body = (
       <div className="px-4 py-4">
@@ -609,30 +619,40 @@ export function ConnectorsMcp({
       <GroupHead
         title={t("connectors.tools.title")}
         aside={
-          wide && (
-            <>
-              <label className="flex h-9 w-56 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5 max-md:hidden">
-                <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+          (wide || (!settled && toolCount > 0)) && (
+            <div className={clsx("flex items-center gap-2.5", wide ? "kin-swap" : "invisible")}>
+              <label className="kf-search w-52 max-md:hidden">
+                <SearchIcon size={15} aria-hidden="true" />
                 <input
                   type="search"
                   aria-label={t("connectors.tools.search")}
                   placeholder={t("connectors.tools.searchIn", { count: names.length })}
                   value={query}
                   onChange={(event) => setQuery(event.target.value)}
-                  className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
+                  className="text-[13px]"
                 />
               </label>
-              <Pill variant="soft" onClick={onAdd} className="max-md:hidden">
+              <Pill variant="tonal" onClick={onAdd} className="max-md:hidden">
                 <PlusIcon size={14} aria-hidden="true" /> {t("connectors.tools.add")}
               </Pill>
-            </>
+            </div>
           )
         }
       >
         {remote ? t("connectors.tools.subtitleRemote", { machine: remote.label }) : t("connectors.tools.subtitle")}
       </GroupHead>
       {switcher}
-      <div className="kin-cx-card">{body}</div>
+      <div className="kin-cx-card settings-card">
+        <Loading
+          loading={!settled}
+          label={t("connectors.tools.loading")}
+          skeleton={Array.from({ length: Math.max(1, toolCount) }, (_, index) => (
+            <BoneRow key={index} index={index} end={64} />
+          ))}
+        >
+          {body}
+        </Loading>
+      </div>
       {list?.supported && !remote && directPeers.length > 0 && names.length > 0 && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <Pill variant="soft" disabled={syncing} onClick={() => void syncFleet()} title={t("connectors.sync.title")}>

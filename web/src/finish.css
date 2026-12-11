@@ -1,0 +1,1151 @@
+/* The finish (docs/design/FINISH.md): the depth every theme gets, the shared pieces (components/kinbot/finish/), loading and
+ * motion. Class names start with `kf-`. Everything that draws sits in Tailwind's `components` layer, so a utility on an
+ * element still wins.
+ *
+ * Colours: no literal here. A step is always mixed from the surface it sits on and the theme's text, so it is the same step
+ * on graphite, on Midnight, on a theme of the owner's and on paper white. web/tests/finish.test.mts measures every preset. */
+
+/* ---- 1. Depth: page < card < control < tile, and inset below the card ---- */
+:root {
+  --surface-control: color-mix(in srgb, var(--fg) 5%, var(--surface-raised));
+  --surface-control-hover: color-mix(in srgb, var(--fg) 8%, var(--surface-raised));
+  --surface-tile: color-mix(in srgb, var(--fg) 6.5%, var(--surface-raised));
+  --surface-inset: color-mix(in srgb, var(--fg) 4.5%, var(--surface-raised));
+
+  /* The edge of a card follows the theme's lines, and is never fainter than a tenth of the text's way. */
+  --edge: color-mix(in srgb, var(--border-strong) 60%, color-mix(in srgb, var(--fg) 11%, var(--surface-raised)));
+  --edge-hover: color-mix(in srgb, var(--fg) 24%, var(--surface-raised));
+  --hairline: color-mix(in srgb, var(--fg) 7%, transparent);
+
+  /* Light from above: a thin bright line inside the top edge and a wash under it, then the card's own shadow. */
+  --shine: inset 0 1px 0 rgb(255 255 255 / 0.9);
+  --sheen: linear-gradient(180deg, rgb(255 255 255 / 0.6), transparent 72px);
+  --lift:
+    0 1px 2px color-mix(in srgb, var(--fg) 4%, transparent),
+    0 10px 24px -20px color-mix(in srgb, var(--fg) 26%, transparent);
+  --lift-hover:
+    0 2px 4px color-mix(in srgb, var(--fg) 5%, transparent),
+    0 18px 32px -20px color-mix(in srgb, var(--fg) 34%, transparent);
+  --float:
+    0 0 0 0.5px color-mix(in srgb, var(--fg) 8%, transparent),
+    0 18px 50px -12px color-mix(in srgb, var(--fg) 28%, transparent);
+
+  /* How much of a thing's colour its corner, its tile and its selected fill take. */
+  --glow: 13%;
+  --tint-tile: 14%;
+  --tint-fill: 9%;
+
+  /* The one main button of the app: the main bot's colour, or the theme's when the accent is neutral (lib/kinbot/lead.ts).
+   * Inside a bot's own surface it is that bot's. */
+  --action: var(--lead, var(--pill));
+  --on-action: var(--pill-fg);
+
+  /* The chosen part of a segmented control: raised on paper, set in on a dark theme. */
+  --thumb: var(--surface-raised);
+
+  --ease-spring: cubic-bezier(0.34, 1.5, 0.5, 1);
+  --motion-page: 240ms;
+}
+.dark {
+  --surface-control-hover: color-mix(in srgb, var(--fg) 9%, var(--surface-raised));
+  --surface-tile: color-mix(in srgb, var(--fg) 8%, var(--surface-raised));
+  --surface-inset: color-mix(in srgb, #000 32%, var(--surface-raised));
+  --hairline: color-mix(in srgb, var(--fg) 6%, transparent);
+  --thumb: var(--surface-inset);
+  --shine: inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent);
+  --sheen: linear-gradient(180deg, color-mix(in srgb, var(--fg) 1.8%, transparent), transparent 72px);
+  --lift: 0 1px 2px rgb(0 0 0 / 0.22), 0 12px 24px -18px rgb(0 0 0 / 0.5);
+  --lift-hover: 0 2px 4px rgb(0 0 0 / 0.26), 0 18px 32px -16px rgb(0 0 0 / 0.6);
+  --float: 0 0 0 0.5px color-mix(in srgb, var(--fg) 13%, transparent), 0 24px 60px -12px rgb(0 0 0 / 0.65);
+  --glow: 17%;
+  --tint-tile: 24%;
+  --tint-fill: 11%;
+}
+[style*="--bot-fill"] {
+  --action: var(--bot-fill);
+}
+/* The ink on it: black or white, whichever reads (as `--on-bot`, foundations.css). */
+@supports (color: color(from red xyz-d65 x y z)) {
+  :root,
+  [style*="--bot-fill"] {
+    --on-action: color(
+      from var(--action) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
+        calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
+    );
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --motion-page: 0s;
+  }
+}
+
+@layer components {
+  /* ---- 2. Card ---- */
+  .kf-card,
+  .settings-card {
+    position: relative;
+    min-width: 0;
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
+    color: var(--fg);
+  }
+  .kf-card {
+    --tint: var(--fg-muted);
+  }
+  .kf-card[data-pad] {
+    padding: 16px;
+  }
+  /* A state: its colour is the edge's, and the glow's too unless the card has a colour of its own. */
+  .kf-card[data-tone="warn"] {
+    --state: var(--warn);
+  }
+  .kf-card[data-tone="danger"] {
+    --state: var(--danger);
+  }
+  .kf-card[data-tone="success"] {
+    --state: var(--success);
+  }
+  .kf-card[data-tone="bot"] {
+    --state: var(--bot);
+  }
+  .kf-card[data-tone]:not([data-glow]) {
+    --tint: var(--state);
+  }
+  /* The glow in the thing's colour, in the top-left corner. Its own layer, so it can grow on hover without repainting. */
+  .kf-card[data-glow],
+  .kf-card[data-tone] {
+    isolation: isolate;
+    overflow: clip;
+    border-color: color-mix(in srgb, var(--state, var(--tint)) 18%, var(--edge));
+  }
+  .kf-card[data-glow]::before,
+  .kf-card[data-tone]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: radial-gradient(
+      92% 135% at 0% 0%,
+      color-mix(in srgb, var(--tint) var(--glow), transparent),
+      color-mix(in srgb, var(--tint) calc(var(--glow) * 0.3), transparent) 42%,
+      transparent 70%
+    );
+    transform-origin: 0 0;
+    transition: transform 220ms var(--ease-kin);
+    pointer-events: none;
+  }
+  /* What waits for the person, and what went wrong: the whole edge says it. */
+  .kf-card[data-tone="warn"],
+  .kf-card[data-tone="danger"] {
+    border-color: color-mix(in srgb, var(--state) 80%, var(--edge));
+  }
+  .kf-card[data-selected] {
+    border-color: var(--tint);
+    background: var(--sheen), color-mix(in srgb, var(--tint) var(--tint-fill), var(--surface-raised));
+    box-shadow:
+      inset 0 0 0 0.5px var(--tint),
+      var(--lift);
+  }
+  .kf-card[data-selected]:not([style*="--tint"], [data-tone]) {
+    --tint: var(--bot);
+  }
+  /* A card that is a button. */
+  .kf-card[data-press] {
+    text-align: left;
+    cursor: pointer;
+    transition:
+      transform 160ms var(--ease-kin),
+      border-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  @media (hover: hover) {
+    .kf-card[data-press]:not(:disabled):hover {
+      box-shadow: var(--shine), var(--lift-hover);
+      transform: translateY(-2px);
+    }
+    .kf-card[data-press]:not(:disabled, [data-selected], [data-tone]):hover {
+      border-color: var(--edge-hover);
+    }
+    .kf-card[data-press][data-glow]:not(:disabled, [data-selected]):hover {
+      border-color: color-mix(in srgb, var(--tint) 46%, var(--edge-hover));
+    }
+    .kf-card[data-press]:hover::before {
+      transform: scale(1.14);
+    }
+  }
+  .kf-card[data-press]:not(:disabled):active {
+    scale: 1;
+    transform: scale(0.985);
+  }
+  /* A dashed place for something that isn't there yet. */
+  .kf-card[data-dashed] {
+    border-style: dashed;
+    background: transparent;
+    box-shadow: none;
+  }
+  /* A darker panel inside a card: a command, a note, a figure. */
+  .kf-inset {
+    min-width: 0;
+    padding: 12px 14px;
+    border-radius: 14px;
+    background: var(--surface-inset);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+
+  /* ---- 3. Icon tile ---- */
+  .kf-tile,
+  .kin-icon-tile {
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    place-items: center;
+    overflow: hidden;
+    border-radius: 11px;
+    background: var(--surface-tile);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
+    color: var(--fg);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      transform 180ms var(--ease-kin);
+  }
+  .kf-tile[data-tint] {
+    background: color-mix(in srgb, var(--tint, var(--fg-muted)) var(--tint-tile), var(--surface-raised));
+    color: var(--tint-ink-text, var(--tint, var(--fg)));
+  }
+  .kf-tile[data-tint="success"] {
+    --tint: var(--success);
+    --tint-ink-text: var(--success-text);
+  }
+  .kf-tile[data-tint="warn"] {
+    --tint: var(--warn);
+    --tint-ink-text: var(--warn-text);
+  }
+  .kf-tile[data-tint="danger"] {
+    --tint: var(--danger);
+    --tint-ink-text: var(--danger-text);
+  }
+  .kf-tile[data-tint="bot"] {
+    --tint: var(--bot);
+    --tint-ink-text: var(--bot-text);
+  }
+  .kf-tile[data-bare] {
+    background: none;
+    box-shadow: none;
+  }
+
+  /* ---- 4. Rows ---- */
+  /* The column at the right is as wide as its widest control, for the whole group, so controls line up. */
+  .kf-rows {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) fit-content(400px);
+    overflow: clip;
+  }
+  .kf-rows > * {
+    grid-column: 1 / -1;
+    min-width: 0;
+  }
+  .kf-row {
+    position: relative;
+    display: grid;
+    width: 100%;
+    min-height: 66px;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 20px;
+    padding: 12px 16px;
+    color: var(--fg);
+    text-align: left;
+    transition: background-color var(--motion-fast) ease-out;
+  }
+  .kf-rows > .kf-row {
+    grid-template-columns: subgrid;
+  }
+  .kf-row[data-stack] {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 12px;
+  }
+  .kf-row:not(:first-child)::after {
+    content: "";
+    position: absolute;
+    top: 0;
+    right: 16px;
+    left: 16px;
+    height: 1px;
+    background: var(--hairline);
+    pointer-events: none;
+  }
+  .kf-row-main {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 14px;
+  }
+  .kf-row-copy {
+    min-width: 0;
+    flex: 1;
+  }
+  .kf-row-title {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 2px 8px;
+    font-size: 14px;
+    font-weight: 500;
+    line-height: 20px;
+    text-wrap: pretty;
+  }
+  .kf-row-detail {
+    margin-top: 1px;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 18px;
+    text-wrap: pretty;
+    overflow-wrap: anywhere;
+  }
+  .kf-row-detail[data-tone="warn"] {
+    color: var(--warn-text);
+  }
+  .kf-row-detail[data-tone="danger"] {
+    color: var(--danger-text);
+  }
+  .kf-row-end {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    max-width: 100%;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 12px;
+    color: var(--fg-muted);
+    font-size: 13px;
+  }
+  /* A list to choose from fills the column, so a group's lists are one width; a name too long ends in an ellipsis. */
+  .kf-row-end > :has(> .kin-select),
+  .kf-row-end > .kin-select,
+  .kf-row-end > .model-trigger,
+  .kf-row-end > :has(> .model-trigger) {
+    flex: 1 1 auto;
+  }
+  .kf-row-end .kin-select {
+    width: 100%;
+    min-width: 172px;
+  }
+  /* The state of a save waits beside the control, over the row, so nothing moves when it shows. */
+  .kf-row-status {
+    position: absolute;
+    top: 50%;
+    right: calc(100% + 12px);
+    transform: translateY(-50%);
+    white-space: nowrap;
+  }
+  /* The whole row is the button. */
+  .kf-row[data-press] {
+    cursor: pointer;
+  }
+  .kf-row-chevron {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+    transition: transform 180ms var(--ease-kin);
+  }
+  @media (hover: hover) {
+    .kf-row[data-press]:not(:disabled):hover {
+      background: color-mix(in srgb, var(--fg) 4%, transparent);
+    }
+    .kf-row[data-press]:not(:disabled):hover .kf-row-chevron {
+      color: var(--fg);
+      transform: translateX(3px);
+    }
+    .kf-row[data-press]:not(:disabled):hover .kf-tile {
+      transform: scale(1.05);
+    }
+  }
+  .kf-row[data-press]:not(:disabled):active {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+  }
+  .kf-row:focus-visible {
+    outline-offset: -3px;
+    border-radius: 20px;
+  }
+  .kf-row[data-match] {
+    background: var(--bot-bg);
+  }
+  @media (max-width: 760px) {
+    .kf-rows {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .kf-row {
+      padding-block: 13px;
+    }
+    /* A control that needs room goes under its words; a switch, a button or a chevron stays beside them. */
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 12px;
+    }
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
+      flex: 1 1 auto;
+    }
+    .kf-row-status {
+      top: auto;
+      right: 0;
+      bottom: calc(100% + 4px);
+      transform: none;
+    }
+  }
+
+  /* ---- 5. Headings ---- */
+  .kf-page-head {
+    display: flex;
+    align-items: flex-start;
+    gap: 16px;
+    margin-bottom: 28px;
+  }
+  .kf-page-title {
+    margin: 0;
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 28px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    line-height: 34px;
+    text-wrap: balance;
+  }
+  .kf-page-sub {
+    margin: 4px 0 0;
+    color: var(--fg-muted);
+    font-size: 14px;
+    line-height: 20px;
+    text-wrap: pretty;
+  }
+  .kf-section {
+    margin-bottom: 32px;
+  }
+  .kf-section-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 8px 16px;
+    margin-bottom: 12px;
+  }
+  .kf-section-copy {
+    min-width: 0;
+    flex: 1 1 240px;
+  }
+  .kf-section-title {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: -0.005em;
+    line-height: 24px;
+    text-wrap: balance;
+  }
+  .kf-section-hint {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 19px;
+    text-wrap: pretty;
+  }
+  .kf-section-note {
+    margin: 10px 0 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 19px;
+    text-wrap: pretty;
+  }
+
+  /* ---- 6. Buttons (ui.tsx `Pill`) ---- */
+  .kf-btn {
+    position: relative;
+    display: inline-flex;
+    max-width: 100%;
+    height: 36px;
+    align-items: center;
+    justify-content: center;
+    gap: 7px;
+    padding-inline: 14px;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out,
+      filter var(--motion-fast) ease-out,
+      opacity var(--motion-fast) ease-out,
+      scale var(--motion-fast) var(--ease-kin);
+  }
+  .kf-btn:disabled {
+    cursor: default;
+    opacity: 0.42;
+  }
+  .kf-btn[data-pill="primary"] {
+    background: var(--action);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.18),
+      0 1px 2px rgb(0 0 0 / 0.16);
+    color: var(--on-action);
+    font-weight: 600;
+  }
+  .kf-btn[data-pill="soft"] {
+    border-color: var(--edge);
+    background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+    color: var(--fg);
+  }
+  .kf-btn[data-pill="tonal"] {
+    background: var(--surface-tile);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 5%, transparent);
+    color: var(--fg);
+  }
+  .kf-btn[data-pill="ghost"] {
+    color: var(--fg);
+  }
+  .kf-btn[data-pill="danger"] {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger-text);
+    font-weight: 600;
+  }
+  /* In the foot of a dialog the red one is the act itself. */
+  :is(.kin-modal-foot, .dialog-footer, .kin-modal) .kf-btn[data-pill="danger"] {
+    background: var(--danger);
+    color: #fff;
+  }
+  @media (hover: hover) {
+    .kf-btn:not(:disabled, [aria-busy="true"]):hover {
+      &[data-pill="primary"] {
+        box-shadow:
+          inset 0 1px 0 rgb(255 255 255 / 0.22),
+          0 8px 20px -10px var(--action);
+        filter: brightness(1.06);
+      }
+      &[data-pill="soft"] {
+        border-color: var(--edge-hover);
+        background: color-mix(in srgb, var(--fg) 7%, transparent);
+      }
+      &[data-pill="tonal"] {
+        background: color-mix(in srgb, var(--fg) 13%, var(--surface-raised));
+      }
+      &[data-pill="ghost"] {
+        background: var(--bg-hover);
+      }
+      &[data-pill="danger"] {
+        background: color-mix(in srgb, var(--danger) 22%, transparent);
+      }
+    }
+    :is(.kin-modal-foot, .dialog-footer, .kin-modal)
+      .kf-btn[data-pill="danger"]:not(:disabled, [aria-busy="true"]):hover {
+      background: var(--danger);
+      filter: brightness(1.08);
+    }
+  }
+  .kf-btn:not(:disabled, [aria-busy="true"]):active {
+    scale: 0.965;
+  }
+  /* Busy: the same size and the same words, with a light that crosses the button. Nothing spins. */
+  .kf-btn[aria-busy="true"] {
+    overflow: hidden;
+  }
+  .kf-btn[aria-busy="true"]::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      100deg,
+      transparent 20%,
+      color-mix(in srgb, currentColor 24%, transparent) 50%,
+      transparent 80%
+    );
+    opacity: 0.6;
+  }
+
+  /* ---- 7. Fields and lists ---- */
+  .kf-input,
+  .settings-input,
+  .settings-select,
+  .kf-search {
+    min-width: 0;
+    max-width: 100%;
+    border: 1px solid var(--edge);
+    border-radius: 11px;
+    background-color: var(--surface-control);
+    color: var(--fg);
+    font-size: 13.5px;
+    outline: none;
+    transition:
+      background-color var(--motion-fast) ease-out,
+      border-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  .kf-input,
+  input.settings-input {
+    height: 38px;
+    padding-inline: 12px;
+  }
+  .settings-select {
+    height: 38px;
+    padding-inline: 13px 11px;
+  }
+  .kf-search {
+    display: flex;
+    height: 38px;
+    min-height: 38px;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 11px 8px;
+    color: var(--text-placeholder);
+  }
+  .kf-search > input {
+    min-width: 0;
+    flex: 1;
+    background: transparent;
+    color: var(--fg);
+    outline: none;
+  }
+  .kf-search > svg {
+    flex-shrink: 0;
+  }
+  :is(.kf-input, .settings-input)::placeholder,
+  .kf-search > input::placeholder {
+    color: var(--text-placeholder);
+  }
+  @media (hover: hover) {
+    :is(.kf-input, .settings-input, .kf-search):hover:not(:focus, :focus-within, :disabled) {
+      border-color: var(--edge-hover);
+    }
+    .settings-select:hover:not(:disabled) {
+      border-color: var(--edge-hover);
+      background-color: var(--surface-control-hover);
+    }
+  }
+  :is(.kf-input, .settings-input):focus,
+  .kf-search:focus-within,
+  .settings-select[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--action) 62%, var(--edge));
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
+  }
+  .kf-input[aria-invalid="true"],
+  .settings-input[aria-invalid="true"] {
+    border-color: var(--danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--danger) 16%, transparent);
+  }
+
+  /* ---- 8. Switch ---- */
+  .switch {
+    background-color: color-mix(in srgb, var(--fg) 13%, var(--surface-raised));
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    transition: background-color 180ms ease-out;
+  }
+  .switch > span {
+    background-color: color-mix(in srgb, var(--fg) 72%, var(--surface-raised));
+    transition:
+      translate 260ms var(--ease-spring),
+      width 180ms var(--ease-kin),
+      margin 180ms var(--ease-kin),
+      background-color 180ms ease-out;
+  }
+  :root:not(.dark) .switch > span {
+    background-color: #fff;
+  }
+  .switch[aria-checked="true"] {
+    background-color: var(--action);
+    box-shadow: none;
+  }
+  .dark .switch[aria-checked="true"] > span {
+    background-color: var(--on-action);
+  }
+  /* Pressed, the thumb leans the way it is going. */
+  .switch:not(:disabled):active > span {
+    width: 19px;
+  }
+  .switch[aria-checked="true"]:not(:disabled):active > span {
+    margin-left: -3px;
+  }
+  .switch:not(:disabled):active {
+    scale: 1;
+  }
+  .switch:not(:disabled):hover {
+    filter: brightness(1.06);
+  }
+
+  /* ---- 9. Segmented ---- */
+  .kf-seg {
+    position: relative;
+    display: inline-flex;
+    max-width: 100%;
+    gap: 2px;
+    padding: 3px;
+    border-radius: 11px;
+    background: var(--surface-tile);
+  }
+  .kf-seg-thumb {
+    position: absolute;
+    top: 0;
+    left: 0;
+    border-radius: 8px;
+    background: var(--thumb);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
+    pointer-events: none;
+    transition:
+      transform 220ms var(--ease-kin),
+      width 220ms var(--ease-kin);
+  }
+  .dark .kf-seg-thumb {
+    box-shadow: inset 0 0 0 1px var(--hairline);
+  }
+  .kf-seg-item {
+    position: relative;
+    display: inline-flex;
+    height: 30px;
+    flex: 1 0 auto;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    padding-inline: 12px;
+    border-radius: 8px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+  .kf-seg-item:is([aria-checked="true"], [aria-selected="true"], [aria-pressed="true"]),
+  .kf-seg-item:hover:not(:disabled) {
+    color: var(--fg);
+  }
+  @media (pointer: coarse), (max-width: 639px) {
+    .kf-seg-item {
+      height: 40px;
+    }
+  }
+
+  /* ---- 10. Chip, badge, meter ---- */
+  .kf-chip {
+    display: inline-flex;
+    height: 24px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 6px;
+    padding-inline: 9px;
+    border-radius: 8px;
+    background: var(--surface-tile);
+    color: var(--fg-muted);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    white-space: nowrap;
+  }
+  .kf-chip > i {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .kf-chip[data-tone="ok"] {
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .kf-chip[data-tone="warn"] {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kf-chip[data-tone="bad"] {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+  }
+  .kf-chip[data-tone="bot"] {
+    background: var(--bot-bg);
+    color: var(--bot-text);
+  }
+  /* Beside a row's chevron, a dot and a word with no box. */
+  .kf-chip[data-plain] {
+    padding: 0;
+    background: none;
+  }
+  .kf-badge {
+    display: inline-grid;
+    min-width: 22px;
+    height: 22px;
+    place-items: center;
+    padding-inline: 7px;
+    border-radius: 999px;
+    background: var(--surface-tile);
+    color: var(--fg);
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+    line-height: 1;
+  }
+  .kf-badge[data-tone="warn"] {
+    background: var(--warn);
+    color: var(--on-warn);
+  }
+  .kf-badge[data-tone="action"] {
+    background: var(--action);
+    color: var(--on-action);
+  }
+  .kf-meter {
+    --tint: var(--action);
+    overflow: hidden;
+    height: 6px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--fg) 9%, transparent);
+  }
+  .kf-meter[data-tone="warn"] {
+    --tint: var(--warn);
+  }
+  .kf-meter[data-tone="danger"] {
+    --tint: var(--danger);
+  }
+  .kf-meter > span {
+    display: block;
+    height: 100%;
+    border-radius: inherit;
+    background: var(--tint);
+    transform: translateX(calc(-100% + var(--value, 0) * 1%));
+    transition: transform 520ms var(--ease-kin);
+  }
+  .kf-meter-words {
+    display: flex;
+    min-width: 0;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 8px;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+    line-height: 18px;
+  }
+  .kf-meter-words > b {
+    color: var(--fg);
+    font-weight: 600;
+  }
+  .kf-meter-words > b[data-tone="warn"] {
+    color: var(--warn-text);
+  }
+  .kf-meter-words > b[data-tone="danger"] {
+    color: var(--danger-text);
+  }
+
+  /* ---- 11. Menus, tooltip, toast, dialog ---- */
+  .kin-popup,
+  .app-menu {
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--bg-elevated);
+    box-shadow: var(--float);
+  }
+  .kf-tip {
+    position: fixed;
+    z-index: 80;
+    width: max-content;
+    max-width: 260px;
+    padding: 6px 10px;
+    border-radius: 9px;
+    background: var(--fg);
+    box-shadow: var(--float);
+    color: var(--bg-chat);
+    font-size: 12px;
+    font-weight: 500;
+    line-height: 16px;
+    pointer-events: none;
+    text-wrap: balance;
+  }
+  .kf-toast {
+    position: fixed;
+    z-index: 70;
+    bottom: max(24px, env(safe-area-inset-bottom));
+    left: 50%;
+    display: flex;
+    width: max-content;
+    max-width: min(520px, calc(100vw - 32px));
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    padding: 10px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--bg-elevated);
+    box-shadow: var(--shine), var(--float);
+    color: var(--fg);
+    font-size: 13px;
+    line-height: 18px;
+    translate: -50% 0;
+  }
+  .kf-toast a {
+    color: var(--bot-text);
+    font-weight: 600;
+    text-underline-offset: 2px;
+  }
+
+  /* ---- 12. Banner, empty, error, saved ---- */
+  .kf-note {
+    --tint: var(--fg-muted);
+    --tint-text: var(--fg);
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid color-mix(in srgb, var(--tint) 22%, transparent);
+    border-radius: 14px;
+    background: color-mix(in srgb, var(--tint) var(--note, 10%), transparent);
+    color: var(--tint-text);
+    font-size: 13px;
+    line-height: 19px;
+  }
+  .kf-note[data-tone="info"] {
+    --note: 5%;
+  }
+  .kf-note[data-tone="warn"] {
+    --tint: var(--warn);
+    --tint-text: var(--warn-text);
+  }
+  .kf-note[data-tone="danger"] {
+    --tint: var(--danger);
+    --tint-text: var(--danger-text);
+  }
+  .kf-note[data-tone="success"] {
+    --tint: var(--success);
+    --tint-text: var(--success-text);
+  }
+  .kf-note-icon {
+    display: grid;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .kf-note-copy {
+    min-width: 0;
+    flex: 1;
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .kf-note-copy > strong {
+    display: block;
+    font-weight: 600;
+  }
+  .kf-note > .kf-btn {
+    flex-shrink: 0;
+    color: var(--fg);
+  }
+  @media (max-width: 520px) {
+    .kf-note:has(> .kf-btn) {
+      flex-wrap: wrap;
+    }
+    .kf-note:has(> .kf-btn) > .kf-note-copy {
+      flex-basis: calc(100% - 40px);
+    }
+  }
+  .kf-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    padding: 32px 24px;
+    text-align: center;
+  }
+  .kf-empty-art {
+    display: grid;
+    place-items: center;
+    margin-bottom: 14px;
+  }
+  .kf-empty-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+    text-wrap: balance;
+  }
+  .kf-empty-text {
+    max-width: 38ch;
+    margin: 3px 0 0;
+    color: var(--fg-muted);
+    font-size: 13px;
+    line-height: 19px;
+    text-wrap: balance;
+  }
+  .kf-empty > .kf-btn {
+    margin-top: 16px;
+  }
+  .kf-saved {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--success-text);
+    font-size: 12.5px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  /* ---- 13. Loading ---- */
+  .kf-loading {
+    display: grid;
+    min-width: 0;
+  }
+  .kf-loading > * {
+    grid-area: 1 / 1;
+    min-width: 0;
+  }
+  /* Before the 150 ms are up the shapes hold the place, unseen. */
+  .kf-loading > [data-waiting] {
+    visibility: hidden;
+  }
+  .kf-slot {
+    display: grid;
+    grid-template-rows: 1fr;
+    min-width: 0;
+  }
+  .kf-slot[data-closed] {
+    grid-template-rows: 0fr;
+  }
+  .kf-slot > div {
+    min-width: 0;
+    min-height: 0;
+  }
+  .kf-slot[data-moving] > div,
+  .kf-slot[data-closed] > div {
+    overflow: hidden;
+  }
+}
+
+/* ---- 14. Motion. Transform and opacity only; nothing here runs under reduced motion. ---- */
+@keyframes kf-rise {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes kf-fade {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes kf-fade-out {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes kf-sweep {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(100%);
+  }
+}
+@keyframes kf-dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.955);
+  }
+}
+@keyframes kf-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+}
+@keyframes kf-fill-in {
+  from {
+    transform: translateX(-100%);
+  }
+}
+@keyframes kf-breathe {
+  50% {
+    transform: translateY(-3px);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  @layer components {
+    /* A page arrives once: its blocks rise one after the other. */
+    .kf-enter > * {
+      animation: kf-rise var(--motion-page) var(--ease-kin) backwards;
+    }
+    .kf-enter > :nth-child(2) {
+      animation-delay: 35ms;
+    }
+    .kf-enter > :nth-child(3) {
+      animation-delay: 70ms;
+    }
+    .kf-enter > :nth-child(4) {
+      animation-delay: 105ms;
+    }
+    .kf-enter > :nth-child(n + 5) {
+      animation-delay: 140ms;
+    }
+    .kf-btn[aria-busy="true"]::after {
+      animation: kf-sweep 1.15s ease-in-out infinite;
+    }
+    .kf-loading > [data-shown] {
+      animation: kf-fade 180ms ease-out;
+    }
+    .kf-loading > [data-leaving] {
+      animation: kf-fade-out 180ms ease-out forwards;
+      pointer-events: none;
+    }
+    .kf-loading > [data-arriving] {
+      animation: kf-fade 200ms ease-out backwards;
+    }
+    .kf-slot {
+      transition: grid-template-rows 240ms var(--ease-kin);
+    }
+    .kf-meter > span {
+      animation: kf-fill-in 620ms var(--ease-kin);
+    }
+    .kf-empty-art {
+      animation: kf-breathe 4s ease-in-out infinite;
+    }
+    .kf-tip {
+      animation: kf-fade 120ms ease-out;
+    }
+    .kf-toast {
+      animation: kf-rise 260ms var(--ease-spring);
+    }
+  }
+  /* Unlayered, over motion.css's `.pop-in`: a dialog springs in, a menu drops from its button. */
+  [data-bot-modal].pop-in {
+    animation: kf-dialog-in 260ms cubic-bezier(0.3, 1.25, 0.5, 1);
+  }
+  .kin-popup.pop-in,
+  .app-menu.pop-in {
+    transform-origin: top center;
+    animation: kf-menu-in 150ms var(--ease-kin);
+  }
+  .kin-popup[data-kin-popup="up"].pop-in {
+    transform-origin: bottom center;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  @layer components {
+    .kf-card,
+    .kf-card::before,
+    .kf-row,
+    .kf-row-chevron,
+    .kf-tile,
+    .kf-btn,
+    .kf-meter > span,
+    .kf-seg-thumb,
+    .switch,
+    .switch > span {
+      transition-duration: 0s !important;
+    }
+    .kf-card[data-press]:hover,
+    .kf-card[data-press]:active,
+    .kf-btn:active {
+      transform: none !important;
+      scale: 1 !important;
+    }
+    .kf-loading > [data-leaving] {
+      display: none;
+    }
+  }
+}

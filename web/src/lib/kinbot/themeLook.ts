@@ -13,7 +13,7 @@ import {
 } from "../../../../shared/theme-presets.mts";
 import { themeVars, type KinbotTheme } from "../../../../shared/theme.mts";
 import type { Settings } from "../types";
-import { reducedMotion } from "./faceMotion";
+import { reducedMotion } from "./reducedMotion";
 
 export type Look = {
   dark: boolean;

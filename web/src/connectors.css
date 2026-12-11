@@ -13,19 +13,6 @@
   --success: #00c972;
   --success-bg: color-mix(in srgb, #00c972 14%, transparent);
 }
-/* The main button of these dialogs is that green. */
-:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="primary"] {
-  background: var(--success);
-  color: var(--on-success, #0b0d10);
-  font-weight: 600;
-}
-:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="soft"] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
-}
-:is(.kin-cx-dialog, .skills-add-sheet, .kin-skills) [data-pill="soft"]:hover:not(:disabled) {
-  background: var(--fill-2);
-}
 @media (min-width: 761px) {
   .kin-modal.kin-cx-dialog,
   .kin-modal.skills-add-sheet,
@@ -34,24 +21,9 @@
     border-radius: 24px;
   }
 }
-/* Segmented controls: a rounded track that can be seen, the chosen part set into it. */
+/* Segmented controls: the app's (finish.css), a little taller here. */
 :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg {
   flex: none;
-  gap: 2px;
-  padding: 4px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--fg) 8%, var(--bg-elevated));
-}
-:is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg-pill {
-  top: 4px;
-  bottom: 4px;
-  border-radius: 9px;
-  background: var(--bg-elevated);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
-}
-.dark :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg-pill {
-  background: color-mix(in srgb, #000 42%, var(--bg-elevated));
-  box-shadow: none;
 }
 :is(.kin-cx, .kin-cx-dialog, .kin-skills) .kin-seg [role="tab"] {
   min-height: 34px;
@@ -67,30 +39,6 @@
   font-size: inherit;
 }
 
-:is(.kin-cx-dialog, .kin-cx) .switch[aria-checked="true"] {
-  background-color: var(--success);
-}
-:is(.kin-cx-dialog, .kin-cx) .switch[aria-checked="true"] > span {
-  background-color: var(--on-bot);
-}
-/* The editor's "Address / Command" and the computers are the same control, as radios. */
-:is(.kin-cx-dialog, .kin-cx) [role="radiogroup"] {
-  padding: 4px;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--fg) 8%, var(--bg-elevated));
-}
-:is(.kin-cx-dialog, .kin-cx) [role="radio"] {
-  min-height: 34px;
-  border-radius: 9px;
-}
-:is(.kin-cx-dialog, .kin-cx) [role="radio"][aria-checked="true"] {
-  background: var(--bg-elevated);
-  box-shadow: 0 1px 3px rgb(0 0 0 / 0.14);
-}
-.dark :is(.kin-cx-dialog, .kin-cx) [role="radio"][aria-checked="true"] {
-  background: color-mix(in srgb, #000 42%, var(--bg-elevated));
-  box-shadow: none;
-}
 /* The add dialog's buttons stay in reach under a long list of bots. */
 .kin-cx-foot {
   position: sticky;
@@ -102,7 +50,7 @@
   margin: 0 -20px -20px;
   padding: 12px 20px 16px;
   border-top: 1px solid var(--border);
-  background: var(--bg-elevated);
+  background: var(--surface-raised);
 }
 @media (max-width: 639px) {
   .kin-cx-foot {
@@ -124,34 +72,19 @@
 
 /* ---- Needs you ---- */
 .kin-cx-needs {
-  margin: 0 0 28px;
-  padding: 18px 20px 20px;
-  border: 1px solid var(--warn);
-  border-radius: 20px;
-  background: var(--surface-raised);
-  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+  margin: 0 0 32px;
+  padding: 16px 14px 14px;
 }
 .kin-cx-needs-title {
   display: flex;
   align-items: center;
   gap: 10px;
-  margin: 0 0 12px;
+  margin: 0 0 12px 4px;
   font-size: 16px;
   font-weight: 600;
 }
-.kin-cx-count {
-  display: inline-grid;
-  min-width: 24px;
-  height: 24px;
-  place-items: center;
-  padding-inline: 7px;
-  border-radius: 999px;
-  background: var(--warn);
-  color: var(--on-warn);
-  font-size: 12.5px;
-  font-weight: 700;
-}
 .kin-cx-needs-list {
+  position: relative;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -164,9 +97,8 @@
   align-items: center;
   gap: 14px;
   padding: 10px 12px;
-  border-radius: 14px;
-  background: color-mix(in srgb, var(--fg) 5%, var(--surface-raised));
-  animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+  border-radius: 16px;
+  background: var(--surface-control);
 }
 .kin-cx-need-icon {
   display: grid;
@@ -176,7 +108,7 @@
   place-items: center;
   overflow: hidden;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised));
+  background: var(--surface-tile);
   color: var(--fg);
 }
 /* ---- An app's logo on a tinted tile: its own colour where a person knows it, else neutral ---- */
@@ -187,7 +119,7 @@
   flex-shrink: 0;
   place-items: center;
   border-radius: 14px;
-  background: color-mix(in srgb, var(--tile, var(--fg)) 14%, var(--surface-raised));
+  background: color-mix(in srgb, var(--tile, var(--fg)) var(--tint-tile), var(--surface-raised));
   color: var(--fg);
 }
 .kin-cx-app-glyph:not([style]) {
@@ -234,15 +166,9 @@
   white-space: nowrap;
 }
 .kin-cx-need-action {
-  height: 40px;
+  height: 38px;
   flex-shrink: 0;
-  padding-inline: 18px;
-  font-size: 14px;
-}
-/* "Sign in" is the main thing on the page: Kinbot's green, whatever the palette's own accent is. */
-.kin-cx-need-action.rich-primary {
-  background: var(--success);
-  color: var(--on-success, #0b0d10);
+  padding-inline: 16px;
 }
 .kin-cx-need-action:active {
   transform: scale(0.97);
@@ -259,9 +185,10 @@
 }
 .kin-cx-tile {
   min-width: 0;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--surface-raised);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
   transition:
     transform var(--motion-fast) var(--ease-kin),
     border-color var(--motion-fast) ease-out,
@@ -279,7 +206,8 @@
 }
 .kin-cx-tile:hover {
   transform: translateY(-2px);
-  border-color: var(--fg-muted);
+  border-color: var(--edge-hover);
+  box-shadow: var(--shine), var(--lift-hover);
 }
 .kin-cx-tile:active {
   transform: scale(0.985);
@@ -343,6 +271,9 @@
   overflow-wrap: anywhere;
 }
 .kin-cx-tile-bots {
+  display: flex;
+  min-height: 26px;
+  align-items: center;
   margin-top: auto;
 }
 .kin-cx-empty {
@@ -363,8 +294,8 @@
   gap: 14px;
   margin: 0 0 14px;
   padding: 14px 18px;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
+  border: 1px solid var(--edge);
+  border-radius: 22px;
   background: transparent;
   text-align: left;
   transition:
@@ -384,7 +315,7 @@
   flex-shrink: 0;
   place-items: center;
   border-radius: 14px;
-  background: var(--fill-2);
+  background: var(--surface-tile);
 }
 .kin-cx-connect-copy {
   display: flex;
@@ -403,6 +334,9 @@
 .kin-cx-exec {
   margin-bottom: 8px;
 }
+.kin-cx-exec > .kf-row {
+  min-height: 64px;
+}
 .kin-cx-manage {
   display: flex;
   flex-direction: column;
@@ -413,10 +347,7 @@
 }
 
 .kin-cx-card {
-  overflow: hidden;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--surface-raised);
+  overflow: clip;
 }
 /* ---- Tools ---- */
 .kin-cx-tools {
@@ -425,7 +356,7 @@
   list-style: none;
 }
 .kin-cx-tool {
-  border-bottom: 1px solid var(--border);
+  border-bottom: 1px solid var(--hairline);
   animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
 }
 .kin-cx-tool:last-child {
@@ -453,7 +384,7 @@
   background: var(--fill-1);
 }
 .kin-cx-tool-row:active {
-  background: var(--fill-2);
+  background: var(--surface-tile);
 }
 .kin-cx-tool-main {
   display: flex;
@@ -487,7 +418,7 @@
   white-space: nowrap;
 }
 .kin-cx-faces:hover {
-  background: var(--fill-2);
+  background: var(--surface-tile);
 }
 .kin-cx-faces:active {
   transform: scale(0.97);
@@ -597,7 +528,7 @@
   min-height: 24px;
 }
 .kin-cx .kin-cx-edit[data-pill="soft"] {
-  background: var(--fill-2);
+  background: var(--surface-tile);
   box-shadow: none;
 }
 .kin-cx-link {
@@ -647,7 +578,7 @@
     transform var(--motion-fast) var(--ease-kin);
 }
 .kin-cx-way:hover {
-  background: var(--fill-2);
+  background: var(--surface-tile);
 }
 .kin-cx-way:active {
   transform: scale(0.99);
@@ -659,7 +590,7 @@
   flex-shrink: 0;
   place-items: center;
   border-radius: 10px;
-  background: var(--fill-2);
+  background: var(--surface-tile);
   color: var(--fg-muted);
 }
 .kin-cx-way-copy {
@@ -711,15 +642,6 @@
 }
 .kin-cx-botrow:hover {
   background: var(--fill-1);
-}
-.kin-cx-dialog .kin-cx-botrow .switch[aria-checked="true"] {
-  background-color: var(--bot);
-}
-.kin-cx-botall .switch[aria-checked="true"] {
-  background-color: var(--success);
-}
-:is(.kin-cx-botrow, .kin-cx-botall) .switch[aria-checked="true"] > span {
-  background-color: var(--on-bot);
 }
 .kin-cx-botrow .kin-face,
 .kin-bot-face .kin-face {
@@ -792,7 +714,7 @@
   border-top: 1px solid var(--border);
 }
 .kin-cx-add-menu button:active {
-  background: var(--fill-2);
+  background: var(--surface-tile);
 }
 
 .kin-cx-narrow {

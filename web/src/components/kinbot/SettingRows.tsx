@@ -2,14 +2,14 @@
 // right, its save state beside the control), a text field that saves on blur or Enter, a select and a switch that save
 // on change. The label and helper of a row come from `lib/kinbot/settingsModel.ts`, so the page says what search reads.
 import { clsx } from "clsx";
-import { ChevronRightIcon } from "../../icons";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { SECTIONS, type SettingRow } from "../../lib/kinbot/settingsModel";
 import type { FieldState } from "../../lib/kinbot/fieldSave";
 import { Switch } from "../ui";
 import { Select } from "../SettingsParts";
 import { Highlight } from "./Highlight";
-import { IconTile, Segmented } from "./SettingsKit";
+import { Row, Saved, SectionHead, Tile } from "./finish";
+import { Segmented } from "./SettingsKit";
 import { ROW_ICON } from "./settingIcons";
 import { t } from "../../lib/i18n";
 import { useFieldSave, useFieldStatus, type FieldSave } from "./useFieldSave";
@@ -51,25 +51,12 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
         key="saving"
         role="status"
         data-leaving={leaving || undefined}
-        className="kin-swap kin-field-status text-[11.5px] whitespace-nowrap text-text-subtle"
+        className="kin-swap kin-field-status kin-shimmer-text shimmer text-[12.5px] whitespace-nowrap"
       >
         {t("field.saving")}
       </span>
     );
-  if (state.kind === "saved")
-    return (
-      <span
-        key="saved"
-        role="status"
-        data-leaving={leaving || undefined}
-        className="kin-swap kin-field-status inline-flex items-center gap-1 text-[11.5px] whitespace-nowrap text-success-text"
-      >
-        <span aria-hidden="true" className="kin-count">
-          ✓
-        </span>{" "}
-        {t("field.saved")}
-      </span>
-    );
+  if (state.kind === "saved") return <Saved key="saved" leaving={leaving} />;
   return (
     <span
       key="error"
@@ -78,7 +65,7 @@ export function FieldStatus({ field }: { field: Pick<FieldSave, "state" | "retry
       className="kin-swap kin-field-status inline-flex flex-wrap items-center gap-x-2 text-[12px] text-danger-text"
     >
       {t("field.failed", { message: state.message })}{" "}
-      <button type="button" onClick={() => void retry()} className="font-medium underline underline-offset-2">
+      <button type="button" onClick={() => void retry()} className="font-semibold underline underline-offset-2">
         {t("field.tryAgain")}
       </button>
     </span>
@@ -106,22 +93,16 @@ export function SettingsCard({
       aria-label={title}
       data-setting={id}
       data-match={hit || undefined}
-      className={clsx("mb-7", hit && "rounded-[16px] bg-bot-bg p-2.5 -m-2.5 mb-[18px]")}
+      className={clsx("kf-section", hit && "rounded-[22px] bg-bot-bg p-2.5 -m-2.5 mb-[22px]")}
     >
       {title && (
-        <div className="mb-2 pl-1">
-          <h3 className="text-[15.5px] leading-6 font-semibold">
-            <Highlight text={title} query={hit ? query : null} />
-          </h3>
-          {hint && (
-            <p className="mt-0.5 text-[12.5px] text-text-subtle">
-              <Highlight text={hint} query={hit ? query : null} />
-            </p>
-          )}
-        </div>
+        <SectionHead
+          title={<Highlight text={title} query={hit ? query : null} />}
+          hint={hint && <Highlight text={hint} query={hit ? query : null} />}
+        />
       )}
-      <div className="settings-card overflow-hidden rounded-[16px]">{children}</div>
-      {note && <p className="mt-2 pl-1 text-[12.5px] leading-5 text-text-subtle">{note}</p>}
+      <div className="kf-rows settings-card">{children}</div>
+      {note && <p className="kf-section-note">{note}</p>}
     </section>
   );
 }
@@ -156,41 +137,36 @@ export function Setting({
   const { entry, query, hit } = useRow(id);
   const failed = field?.state.kind === "error";
   const Icon = ROW_ICON[id];
+  const words = hit ? query : null;
   return (
     <div
       data-setting={id}
       data-match={hit || undefined}
-      className={clsx(
-        "kin-set-row flex gap-x-4 gap-y-2 border-b border-line px-4 py-3.5 last:border-b-0",
-        stack ? "flex-col" : "flex-wrap items-center",
-        hit && "bg-bot-bg",
-      )}
+      data-stack={stack ? "" : undefined}
+      className="kin-set-row kf-row"
     >
-      <div className="flex min-w-0 flex-1 basis-[200px] items-center gap-3.5">
+      <div className="kf-row-main">
         {Icon && (
-          <IconTile>
-            <Icon size={18} />
-          </IconTile>
+          <Tile>
+            <Icon size={19} />
+          </Tile>
         )}
-        <div className="min-w-0 flex-1">
-          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[14px] leading-5 font-medium">
-            <Highlight text={entry.label} query={hit ? query : null} />
+        <div className="kf-row-copy">
+          <div className="kf-row-title">
+            <Highlight text={entry.label} query={words} />
             {entry.tag && (
-              <span
-                data-setting-tag
-                className="kin-tag inline-flex shrink-0 items-center rounded-full bg-warn-bg px-2 py-0.5 text-[11px] font-medium text-warn-text"
-              >
-                <Highlight text={entry.tag} query={hit ? query : null} />
+              <span data-setting-tag data-tone="warn" className="kin-tag kf-chip h-5 px-1.5 text-[11px]">
+                <Highlight text={entry.tag} query={words} />
               </span>
             )}
           </div>
           {entry.caution && (
-            <div className="mt-0.5 text-[12.5px] leading-[18px] text-warn-text">
-              <Highlight text={entry.caution} query={hit ? query : null} />
+            <div className="kf-row-detail" data-tone="warn">
+              <Highlight text={entry.caution} query={words} />
             </div>
           )}
-          <div className="mt-0.5 text-[12.5px] leading-[18px] text-text-subtle">
-            <Highlight text={entry.helper} query={hit ? query : null} />
+          <div className="kf-row-detail">
+            <Highlight text={entry.helper} query={words} />
           </div>
           {failed && field && (
             <div className="mt-1.5">
@@ -200,8 +176,12 @@ export function Setting({
         </div>
       </div>
       {children !== undefined && (
-        <div className={clsx("flex min-w-0 max-w-full items-center gap-3", stack ? "w-full" : "shrink-0")}>
-          {field && !failed && <FieldStatus field={field} />}
+        <div className={clsx("kf-row-end", stack && "w-full justify-start")}>
+          {field && !failed && (
+            <div className="kf-row-status">
+              <FieldStatus field={field} />
+            </div>
+          )}
           {children}
         </div>
       )}
@@ -218,7 +198,7 @@ export function Target({ id, className, children }: { id: string; className?: st
       aria-label={entryOf(id).label}
       data-setting={id}
       data-match={hit || undefined}
-      className={clsx(hit && "rounded-[16px] bg-bot-bg p-2.5 -m-2.5", className)}
+      className={clsx(hit && "rounded-[22px] bg-bot-bg p-2.5 -m-2.5", className)}
     >
       {children}
     </div>
@@ -239,28 +219,15 @@ export function ActionRow({
 }) {
   const { entry, query, hit } = useRow(id);
   return (
-    <button
-      type="button"
+    <Row
       data-setting={id}
       data-match={hit || undefined}
       aria-label={ariaLabel}
       onClick={onClick}
-      className={clsx(
-        "flex w-full items-center gap-3 border-b border-line px-4 py-3.5 text-left last:border-b-0 hover:bg-hover",
-        hit && "bg-bot-bg",
-      )}
-    >
-      <span className="grid size-9 shrink-0 place-items-center rounded-xl bg-fill-2">{icon}</span>
-      <span className="min-w-0 flex-1">
-        <span className="block text-[13.5px] font-medium">
-          <Highlight text={entry.label} query={hit ? query : null} />
-        </span>
-        <span className="mt-0.5 block text-[12.5px] leading-[18px] text-text-subtle">
-          <Highlight text={entry.helper} query={hit ? query : null} />
-        </span>
-      </span>
-      <ChevronRightIcon size={18} className="shrink-0 text-text-subtle" />
-    </button>
+      lead={<Tile>{icon}</Tile>}
+      title={<Highlight text={entry.label} query={hit ? query : null} />}
+      detail={<Highlight text={entry.helper} query={hit ? query : null} />}
+    />
   );
 }
 
@@ -275,17 +242,13 @@ export function SettingBlock({ id, bare, children }: { id: string; bare?: boolea
       data-setting={id}
       data-match={hit || undefined}
       aria-label={entry.label}
-      className={clsx("mb-7", hit && "rounded-[16px] bg-bot-bg p-3")}
+      className={clsx("kf-section", hit && "rounded-[22px] bg-bot-bg p-3")}
     >
       {!bare && (
-        <div className="mb-2 pl-1">
-          <h3 className="text-[15.5px] leading-6 font-semibold">
-            <Highlight text={entry.label} query={hit ? query : null} />
-          </h3>
-          <p className="mt-0.5 text-[12.5px] text-text-subtle">
-            <Highlight text={entry.helper} query={hit ? query : null} />
-          </p>
-        </div>
+        <SectionHead
+          title={<Highlight text={entry.label} query={hit ? query : null} />}
+          hint={<Highlight text={entry.helper} query={hit ? query : null} />}
+        />
       )}
       {children}
     </section>

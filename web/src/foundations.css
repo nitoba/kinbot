@@ -38,6 +38,7 @@
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */
 @import "./whats-new.css"; /* What's new after an update: the dialog, the sidebar corner and its dot (issue #200) */
 @import "./routines-work.css"; /* the Routines and Work pages: the week, the rows, the editor, the board (issue #209) */
+@import "./finish.css"; /* the finish: depth, the shared pieces, loading and motion (docs/design/FINISH.md) */
 @import "./ui-card.css"; /* the cards a bot draws: pieces, choices, charts, steps and their states (issue #204) */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
@@ -54,9 +55,11 @@
 /* ---- Role tokens. Derived from each palette's own variables, so all 8 palettes keep working. ---- */
 :root {
   /* Neutrals in the 12-step pattern, mixed from the palette's text and canvas. */
-  --surface-raised: var(--bg-elevated);
+  /* A card: one clear step above the page in every palette (finish.css, "Depth"). What sits in it steps from it. */
+  --surface-raised: color-mix(in oklab, var(--bg-elevated) 15%, color-mix(in srgb, #fff 70%, var(--bg-chat)));
   --fill-1: color-mix(in srgb, var(--fg) 5%, var(--bg-chat));
-  --fill-2: color-mix(in srgb, var(--fg) 9%, var(--bg-chat));
+  /* Over the card it sits on, not over the page: mixed from the page it came out darker than Midnight's cards. */
+  --fill-2: color-mix(in srgb, var(--fg) 6%, var(--surface-raised));
   --fill-tile: var(--fill-1); /* the "#" tile of a room; Kinbot's palette sets its own (index.css) */
   --text-subtle: color-mix(in srgb, var(--fg) 58%, transparent);
   /* 3:1 on a light canvas (docs/design, reading contrast, #118); the dark block keeps 42%. */
@@ -90,11 +93,12 @@
   --ease-kin: cubic-bezier(0.2, 0.8, 0.2, 1);
 
   /* Shimmer: the sweep's base and highlight for skeletons. */
-  --shimmer-base: var(--fill-1);
-  --shimmer-hl: var(--fill-2);
+  --shimmer-base: color-mix(in srgb, var(--fg) 7%, var(--surface-raised));
+  --shimmer-hl: color-mix(in srgb, var(--fg) 12%, var(--surface-raised));
 }
 
 .dark {
+  --surface-raised: color-mix(in oklab, var(--bg-elevated) 55%, color-mix(in srgb, var(--fg) 3.4%, var(--bg-chat)));
   --focus: #5ca8ff;
   --warn: #ffb020;
   --warn-bg: color-mix(in srgb, #ffb020 13%, transparent);
@@ -102,7 +106,7 @@
   --danger-text: #ff7a86;
   --success-text: #3be39a;
   --text-placeholder: color-mix(in srgb, var(--fg) 42%, transparent);
-  --shimmer-hl: color-mix(in srgb, var(--fg) 14%, var(--bg-chat));
+  --shimmer-hl: color-mix(in srgb, var(--fg) 17%, var(--surface-raised));
 }
 
 /* The bot colour. A bot surface sets --bot-fill (and --bot-ink for text) inline; see lib/kinbot/botTokens.ts.
@@ -134,12 +138,6 @@
   .skills-add-sheet {
     --on-success: color(
       from var(--success) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
-        calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
-    );
-  }
-  .home-primary {
-    --on-fill: color(
-      from var(--success-text) xyz-d65 calc(0.95 * clamp(0, (0.18 - y) * 999999, 1)) clamp(0, (0.18 - y) * 999999, 1)
         calc(1.089 * clamp(0, (0.18 - y) * 999999, 1))
     );
   }
@@ -761,22 +759,8 @@
 .kin-settings .settings-row > :first-child {
   overflow-wrap: anywhere;
 }
-.kin-settings .model-trigger {
-  min-height: 34px;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  padding-inline: 12px;
-}
 .kin-settings [data-pill] {
-  height: 36px;
-  max-width: 100%;
   flex-shrink: 0;
-  padding-inline: 14px;
-  font-size: 13px;
-}
-.kin-settings [data-pill="soft"] {
-  background: transparent;
-  box-shadow: inset 0 0 0 1px var(--border-strong);
 }
 .kin-settings .appearance-themes,
 .kin-settings .appearance-palettes,
@@ -793,10 +777,6 @@
   background: var(--warn-bg);
 }
 @media (max-width: 760px) {
-  .kin-settings .kin-set-row {
-    flex-direction: column;
-    align-items: stretch;
-  }
   .kin-settings .appearance-palettes {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -805,10 +785,10 @@
 /* ---- Modal shell (delivery 8): every Kinbot modal is ui.tsx's Modal, so this restyles them all. ---- */
 /* Panel: the dialog frames (docs/design, "07 · Modal · …"): 20px corners, a hairline border, no divider under the head. */
 .kin-modal {
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
 }
 /* The footer (components/kinbot/ModalFooter.tsx): the canvas colour, a step below the panel, a hairline above it, the actions on
  * the right and an optional note on the left. This is the one footer: boards "Give full access", "Delete forever", "Connect apps". */
@@ -822,7 +802,7 @@
   gap: 8px;
   padding: 13px 20px;
   border-top: 1px solid var(--border);
-  background: var(--bg-chat);
+  background: color-mix(in srgb, var(--surface-inset) 70%, transparent);
 }
 .kin-modal-foot > .kin-modal-foot-note {
   flex: 1 1 140px;
@@ -886,16 +866,6 @@
   .kin-modal .dialog-footer [data-pill],
   .kin-modal-foot [data-pill] {
     height: 36px;
-    padding-inline: 14px;
-    border-radius: 8px;
-    font-size: 13px;
-    font-weight: 500;
-  }
-  .kin-modal > .bot-modal-header [data-pill="soft"],
-  .kin-modal .dialog-footer [data-pill="soft"],
-  .kin-modal-foot [data-pill="soft"] {
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
   }
 }
 
@@ -1259,13 +1229,13 @@
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 8px;
-  background: var(--fill-1);
+  border-radius: 11px;
+  background: var(--surface-tile);
 }
 .kin-seg-item {
-  height: 26px;
+  height: 28px;
   padding: 0 12px;
-  border-radius: 6px;
+  border-radius: 8px;
   color: var(--fg-muted);
   font-size: 12px;
   font-weight: 500;
@@ -1275,7 +1245,7 @@
 }
 .kin-seg-item[aria-checked="true"],
 .kin-seg-item[aria-pressed="true"] {
-  background: var(--fill-2);
+  background: var(--thumb);
   color: var(--fg);
 }
 .kin-seg-item:focus-visible {

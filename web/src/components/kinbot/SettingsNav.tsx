@@ -85,13 +85,8 @@ export function SearchBox({
     return () => window.removeEventListener(SETTINGS_SEARCH_EVENT, focus);
   }, []);
   return (
-    <div
-      className={clsx(
-        "flex items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5",
-        wide ? "h-[34px]" : "h-[42px] rounded-xl border-transparent px-3",
-      )}
-    >
-      <SearchIcon size={wide ? 14 : 16} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+    <div className={clsx("kf-search", !wide && "h-[44px] rounded-[14px] px-3")}>
+      <SearchIcon size={wide ? 14 : 16} aria-hidden="true" className="shrink-0" />
       <input
         ref={input}
         type="search"
@@ -106,7 +101,7 @@ export function SearchBox({
             onChange("");
           }
         }}
-        className="min-w-0 flex-1 bg-transparent text-[13px] outline-none placeholder:text-text-placeholder [&::-webkit-search-cancel-button]:hidden"
+        className="text-[13px]"
       />
       <span role="status" aria-live="polite" data-search-summary className="sr-only">
         {summary}
@@ -122,7 +117,7 @@ export function SearchBox({
         </button>
       ) : (
         wide && (
-          <kbd className="shrink-0 rounded border border-line px-1.5 text-[11px] leading-[18px] text-text-subtle">
+          <kbd className="shrink-0 rounded-md border border-line px-1.5 text-[11px] leading-[18px] text-text-subtle">
             ⌘,
           </kbd>
         )

@@ -44,6 +44,7 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "account.password": KeyRoundIcon,
   "account.two-steps": ShieldCheckIcon,
   "account.devices": MonitorIcon,
+  "account.keys": KeyRoundIcon,
   "account.sign-out": LogOutIcon,
   "general.language": LanguagesIcon,
   "general.timezone": ClockIcon,

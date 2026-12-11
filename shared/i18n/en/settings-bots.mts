@@ -56,6 +56,7 @@ export const EN_SETTINGS_BOTS = {
   "helperBots.help.ask": "A bot asks, and you decide in Needs you.",
   "helperBots.help.never": "Bots can't make new bots.",
   "isolation.readFailed": "Couldn't read the state of this setting: {reason}",
+  "isolation.keysFirst": "Not turned on: look at your access keys first.",
   "isolation.checking": "Checking this machine…",
   "isolation.unavailable": "Not available here. {reason}",
   "isolation.notApplied": "Not applied: {reason}",

@@ -463,6 +463,7 @@ export function createIsolationRoutes({
   requireJson,
   checkOrigin,
   passwordSet,
+  unseenKeys = () => false,
   freshSession,
 }: {
   isolation: Isolation;
@@ -471,6 +472,8 @@ export function createIsolationRoutes({
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
   passwordSet: () => Promise<boolean>;
+  /** Whether there are access keys the owner wasn't shown (`seen`: the ids they were), which would go on working. */
+  unseenKeys?: (seen: unknown) => boolean;
   /**
    * After an attempt to turn the switch on, which may have signed everyone out (`beforeOn`): this browser's new session
    * and device cookie, as its `set-cookie` header.
@@ -490,6 +493,16 @@ export function createIsolationRoutes({
       if (!body || typeof body !== "object" || typeof body.enabled !== "boolean") {
         return (send(res, 400, { error: "enabled must be true or false" }), true);
       }
+      if (body.enabled && unseenKeys(body.keys) && !(await isolation.status()).enabled)
+        return (
+          send(
+            res,
+            409,
+            { error: "There are access keys already. Confirm that they stay.", code: "keys-found" },
+            noStore,
+          ),
+          true
+        );
       // Asked in the switch's queue, so a password removed meanwhile is seen.
       const result = await (body.enabled ? isolation.enableIf(passwordSet) : isolation.disable());
       if (!result)

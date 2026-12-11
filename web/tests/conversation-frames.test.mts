@@ -326,13 +326,13 @@ test("details are closed until the header's toggle opens them", async () => {
   assert.ok(document.querySelector('button[aria-label="Open computer"]'), "Open computer stays reachable");
 });
 
-test("a run in progress shows the live Working… in the title", async () => {
+test("a run in progress shows Working… in the title, still: the loading line is the conversation's", async () => {
   seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
   await env.mount(headerFor("prod", true));
   const status = document.querySelector(".kin-conv-status");
   assert.ok(status);
   assert.equal(status.textContent, "Working…");
-  assert.ok(status.querySelector(".shimmer"), "with the live shimmer");
+  assert.ok(!status.querySelector(".shimmer"));
   await env.render(headerFor("prod", false, "Offline"));
   assert.equal(text(".kin-conv-status"), "Offline");
 });
@@ -576,7 +576,7 @@ test("durations and the run's line are written the way the frames write them", (
     "1 h 2 min",
   ]);
   assert.equal(workedLine(timedRun("completed", 120, 57) as never, now), "worked for 1 min 3 s");
-  assert.equal(workedLine(timedRun("running", 38, null) as never, now), "working for 38 s");
+  assert.equal(workedLine(timedRun("running", 38, null) as never, now), "38 s", "the loading line says it works");
   assert.equal(workedLine(undefined, now), null);
   const steps = mod.workLog.stepsByRun(stepItems as never).get("run1")!;
   assert.equal(
@@ -634,7 +634,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   );
 });
 
-test("a run in progress counts live, with the face working and the running step in the live shimmer", async () => {
+test("a run in progress counts live, with the face working", async () => {
   seed({ main: thread("main", "Atlas", { tags: [] }), prod: thread("prod", "Production server", working()) }, "prod");
   await env.mount(
     h(
@@ -645,8 +645,8 @@ test("a run in progress counts live, with the face working and the running step 
     ),
   );
   const top = document.querySelector(".kin-msg-head")!;
-  assert.ok(/working for 3[89] s/.test(top.textContent!), top.textContent!);
-  assert.ok(top.querySelector(".shimmer"), "the count is live text");
+  assert.ok(/ · 3[89] s$/.test(top.textContent!), top.textContent!);
+  assert.ok(!top.querySelector(".shimmer"), "the count is not a second loading line");
   assert.equal(
     top.querySelector<HTMLElement>(".kin-face")!.style.width,
     "32px",
@@ -659,7 +659,7 @@ test("a run in progress counts live, with the face working and the running step 
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 1150));
   });
-  assert.ok(/working for (39|40) s/.test(document.querySelector(".kin-msg-head")!.textContent!), "it ticks");
+  assert.ok(/ · (39|40) s$/.test(document.querySelector(".kin-msg-head")!.textContent!), "it ticks");
 });
 
 test("before the bot has written, the live block builds the timeline from the run's steps", async () => {
@@ -672,7 +672,7 @@ test("before the bot has written, the live block builds the timeline from the ru
     ),
   );
   const block = document.querySelector(".kin-live-work")!;
-  assert.ok(/working for 3[89] s/.test(block.textContent!), block.textContent!);
+  assert.ok(/^3[89] s$/.test(block.querySelector(".kin-worked")!.textContent!), block.textContent!);
   assert.equal(block.querySelectorAll("li").length, 1);
   assert.equal(block.querySelector("li")!.getAttribute("data-state"), "running");
   assert.ok(!block.textContent!.includes("Working on it"), "the running step already says what it does");
@@ -1322,7 +1322,8 @@ test("where a run's steps go: under the head before the first message, after the
   const items = [
     p("u", 1, "user_message"),
     p("s0", 2, "command_execution"),
-    p("a1", 3, "assistant_message"),
+    p("a0", 2.5, "assistant_message", { text: "" }), // T3 records a message before its first words: nothing is drawn for it
+    p("a1", 3, "assistant_message", { text: "a1" }),
     p("s1", 4, "command_execution"),
     p("card", 5, "approval_request"),
     p("s2", 6, "command_execution"),
@@ -1361,7 +1362,7 @@ test("the live block is not a live region: the counter and the phrase are not re
   const regions = [...block.querySelectorAll("[role=status], [aria-live]")];
   assert.equal(regions.length, 1, "one status");
   assert.equal(regions[0]!.textContent, "Atlas is working", "said once, without the count");
-  const counter = [...block.querySelectorAll("[aria-hidden=true]")].find((el) => /working for/.test(el.textContent!));
+  const counter = [...block.querySelectorAll("[aria-hidden=true]")].find((el) => /^3[89] s$/.test(el.textContent!));
   assert.ok(counter, "the counter is hidden from screen readers");
 });
 
@@ -1621,4 +1622,61 @@ test("the chat list is 288 px on the conversation's own surface, and the header 
   assert.ok(header.className.includes("h-[54px]"), "54 px tall");
   const chip = header.querySelector(".kin-chip")!;
   assert.ok(chip && !chip.className.includes("font-mono"), "the model chip is not mono");
+});
+
+// ---- one loading line ----
+
+const loadingLines = () =>
+  [...document.querySelectorAll(".chat-messages :is(.shimmer, .shimmer-text), .kin-conv-head .shimmer")].map(
+    (el) => el.textContent,
+  );
+const momentOf = (status: string, items: object[]) => ({
+  prod: {
+    ...empty,
+    items: Object.fromEntries((items as { id: string }[]).map((one) => [one.id, one])),
+    runs: { r9: ranRun("r9", status) },
+  },
+});
+
+test("from sending to the end of the turn the conversation has exactly one loading line", async () => {
+  stubChat();
+  const said = turn("u", "prod", "r9", 1, "user_message", { text: "hi", messageId: "m1" });
+  const call = (id: string, ordinal: number, done: boolean) =>
+    turn(id, "prod", "r9", ordinal, "command_execution", {
+      title: "Command",
+      input: "ls",
+      ...(done ? {} : { status: "running", completedAt: null }),
+    });
+  const words = (id: string, ordinal: number, reply: string, streaming = false) =>
+    turn(id, "prod", "r9", ordinal, "assistant_message", { text: reply, streaming });
+  const moments: [string, string, object[]][] = [
+    ["right after sending, T3 getting ready", "preparing", [said]],
+    ["starting", "starting", [said]],
+    ["thinking", "running", [said, turn("t", "prod", "r9", 2, "reasoning", { status: "running", completedAt: null })]],
+    ["the first tool runs", "running", [said, call("c1", 2, false)]],
+    ["the first tool ended", "running", [said, call("c1", 2, true)]],
+    ["the reply's record, still empty", "running", [said, call("c1", 2, true), words("a1", 3, "", true)]],
+    ["the reply arrives", "running", [said, call("c1", 2, true), words("a1", 3, "Let me", true)]],
+    ["a tool after the reply", "running", [said, words("a1", 2, "Let me look."), call("c2", 3, false)]],
+    ["that tool ended", "running", [said, words("a1", 2, "Let me look."), call("c2", 3, true)]],
+  ];
+  seed({ ...base(), prod: thread("prod", "Production server", working({ activeRunId: "r9" })) }, "prod");
+  for (const [embedded, how] of [
+    [false, "the bot's chat"],
+    [true, "a side chat"],
+  ] as const) {
+    for (const [moment, status, items] of moments) {
+      mod.useApp.setState({ threadData: momentOf(status, items) });
+      const view = h(mod.Chat, { bot, threadId: "prod", ...(embedded ? { embedded: true } : {}) });
+      await env.mount(view);
+      assert.equal(loadingLines().length, 1, `${how}, ${moment}: ${JSON.stringify(loadingLines())}`);
+      assert.ok(!/working for/.test(document.querySelector(".chat-messages")!.textContent!), `${how}, ${moment}`);
+      if (!embedded)
+        assert.equal(document.querySelectorAll(".kin-live-work, .kin-msg-head").length, 1, `${moment}: one head`);
+      await env.unmount();
+    }
+  }
+  mod.useApp.setState({ threadData: momentOf("completed", [said, words("a1", 2, "Done.")]) });
+  await env.mount(chat());
+  assert.deepEqual(loadingLines(), [], "and none once it ended");
 });

@@ -12,6 +12,7 @@ import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } 
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
+import { isScriptedTurn, playTurn } from "./fixture-turn.mts";
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
 import { seedNeverSilent } from "./fixture-silent.mts"; // a stuck run, a turn with no reply (#57)
 import { mirrorRealShells } from "./fixture-shells.mts"; // Shells as the real T3 sends them
@@ -1777,6 +1778,8 @@ export async function startFakeT3(
               if (contextFx.isCompact(payload.text)) contextFx.compact(thread, run.id, { publish });
               else contextFx.answer(thread, run.id, { publish });
             } // (#65) a summary is a turn of its own, a message gets a scripted answer
+            if (isScriptedTurn(payload.text) && run.userMessageId === payload.messageId)
+              playTurn(thread, run, entries, item, publish); // a whole turn, moment by moment
             // A room thread answers with a scripted line a moment later, so a room conversation can be seen.
             if (roomsLike && thread.title.startsWith("#")) {
               const answered = run;

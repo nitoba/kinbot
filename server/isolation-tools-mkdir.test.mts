@@ -39,7 +39,12 @@ function install(t: TestContext) {
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),
   });
   const start = () =>
-    spawnSync(wrapper, [], { cwd: bot, env: { PATH: process.env.PATH!, HOME: home }, encoding: "utf8", timeout: 30_000 });
+    spawnSync(wrapper, [], {
+      cwd: bot,
+      env: { PATH: process.env.PATH!, HOME: home },
+      encoding: "utf8",
+      timeout: 30_000,
+    });
   return { root, home, bot, start };
 }
 
@@ -61,9 +66,13 @@ test(
     mkdirSync(target);
     const tools = path.join(l.bot, ".bot", "tools");
     // The bot's own process, as fast as it can: `.bot/tools` between nothing and a link to the target.
-    const swapper = spawn("/bin/sh", ["-c", `while :; do ln -s "${target}" "${tools}" 2>/dev/null; rm -rf "${tools}"; done`], {
-      stdio: "ignore",
-    });
+    const swapper = spawn(
+      "/bin/sh",
+      ["-c", `while :; do ln -s "${target}" "${tools}" 2>/dev/null; rm -rf "${tools}"; done`],
+      {
+        stdio: "ignore",
+      },
+    );
     t.after(() => swapper.kill());
     const runs = Number(process.env.KINBOT_RACE_RUNS) || 120;
     let started = 0;

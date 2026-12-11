@@ -115,7 +115,10 @@ test("the owner's own session on a Mac can't write the config of an app that run
     "tool-new": "yes",
     "write-home": "yes",
   });
-  assert.equal(readFileSync(path.join(l.home, SUPPORT, "Claude/claude_desktop_config.json"), "utf8"), '{"mcpServers":{}}');
+  assert.equal(
+    readFileSync(path.join(l.home, SUPPORT, "Claude/claude_desktop_config.json"), "utf8"),
+    '{"mcpServers":{}}',
+  );
 });
 
 test("every session's profile makes the config of Claude Desktop and the editors read-only, not all of Application Support", () => {

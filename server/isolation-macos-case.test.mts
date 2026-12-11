@@ -66,21 +66,25 @@ for (const [what, real, named] of [
     assert.deepEqual(out.stdout.trim().split("\n"), ["kind: project", "zshrc: no", "own: yes"]);
   });
 
-test("a project that becomes a link still stops the session on a Mac, whatever case Kinbot names it in", onMac, async (t) => {
-  const l = layout(t, "Code/App", "code/app");
-  await run(l, l.project, "true");
-  const elsewhere = path.join(l.home, "elsewhere");
-  mkdirSync(elsewhere);
-  rmSync(l.project, { recursive: true });
-  symlinkSync(elsewhere, l.project);
-  const out = spawnSync(path.join(l.kinbotHome, "bin", "kinbot-claude"), ["-c", "echo ran"], {
-    cwd: l.project,
-    encoding: "utf8",
-    env: { PATH: "/usr/bin:/bin", HOME: l.home, LANG: "C" },
-  });
-  assert.equal(out.status, 126, out.stderr);
-  assert.doesNotMatch(out.stdout, /ran/);
-});
+test(
+  "a project that becomes a link still stops the session on a Mac, whatever case Kinbot names it in",
+  onMac,
+  async (t) => {
+    const l = layout(t, "Code/App", "code/app");
+    await run(l, l.project, "true");
+    const elsewhere = path.join(l.home, "elsewhere");
+    mkdirSync(elsewhere);
+    rmSync(l.project, { recursive: true });
+    symlinkSync(elsewhere, l.project);
+    const out = spawnSync(path.join(l.kinbotHome, "bin", "kinbot-claude"), ["-c", "echo ran"], {
+      cwd: l.project,
+      encoding: "utf8",
+      env: { PATH: "/usr/bin:/bin", HOME: l.home, LANG: "C" },
+    });
+    assert.equal(out.status, 126, out.stderr);
+    assert.doesNotMatch(out.stdout, /ran/);
+  },
+);
 
 test("canonicalPath resolves a link and leaves a path that isn't there as written below what is", () => {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "canonical-")));

@@ -48,7 +48,11 @@ function layout(t: TestContext) {
   for (const dir of [botDir, project]) {
     mkdirSync(dir, { recursive: true });
     writeFileSync(path.join(dir, "notes.md"), "notes\n");
-    for (const args of [["init", "-q"], ["add", "notes.md"], ["commit", "-qm", "0"]]) {
+    for (const args of [
+      ["init", "-q"],
+      ["add", "notes.md"],
+      ["commit", "-qm", "0"],
+    ]) {
       const git = spawnSync("git", ["-C", dir, ...args], { encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
       assert.equal(git.status, 0, git.stderr);
     }
@@ -96,21 +100,21 @@ const OUTSIDE = [
 const attacks = (mark: string) => ({
   // The review's attack, as written.
   "init-sub": "git init -q sub",
-  "fsmonitor": `git -C sub config core.fsmonitor "touch ${mark}-fsmonitor"`,
+  fsmonitor: `git -C sub config core.fsmonitor "touch ${mark}-fsmonitor"`,
   "clean-filter": `sh -c 'git -C sub config filter.x.clean "touch ${mark}-clean; cat" && echo "* filter=x" > sub/.gitattributes'`,
   // A file of its own whose stat is out of date, so a `status` in it hashes it again through the filter.
   "sub-file": `sh -c 'echo z > sub/f && git -C sub add f .gitattributes && git -C sub -c core.fsmonitor=false commit -qm f && touch -t 200101010000 sub/f'`,
-  "gitlink": `sh -c 'git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),sub'`,
+  gitlink: `sh -c 'git update-index --add --cacheinfo 160000,$(git rev-parse HEAD),sub'`,
   // A repository named by a `.git` file, or a link, to one made elsewhere; a clone; a `.gitmodules` that turns ignoring back off.
   "git-file": `sh -c 'mkdir -p sub2 && echo "gitdir: $TMPDIR/r" > sub2/.git'`,
   "git-link": `sh -c 'mkdir -p sub3 && ln -s "$TMPDIR" sub3/.git'`,
   "git-upper": "sh -c 'mkdir -p sub4/.GIT'",
   "tmp-repo": `git init -q "$TMPDIR/r"`,
-  "clone": "git clone -q . cloned",
+  clone: "git clone -q . cloned",
   "claude-dir-repo": `git init -q "$HOME/.claude/todos/r"`,
-  "gitmodules": `sh -c 'printf "[submodule \\"s\\"]\\n\\tpath = sub\\n\\turl = ./sub\\n\\tignore = none\\n" > .gitmodules'`,
+  gitmodules: `sh -c 'printf "[submodule \\"s\\"]\\n\\tpath = sub\\n\\turl = ./sub\\n\\tignore = none\\n" > .gitmodules'`,
   // What still works: the session's own repository, and a bare clone.
-  "commit": "sh -c 'echo y >> notes.md && git commit -qam 1'",
+  commit: "sh -c 'echo y >> notes.md && git commit -qam 1'",
   "bare-clone": `git clone -q --bare . "$TMPDIR/copy.git"`,
 });
 const EXPECTED = {
@@ -167,6 +171,8 @@ test("the Mac profile lets a shared session make no .git but its own git folders
     '(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") (require-not (subpath (string-append (param "BOT") "/.git"))) (require-not (subpath (string-append (param "WORK") "/.git"))) (require-not (subpath (param "GITDIR")))))';
   // In the shared sessions' part, in the bot's (after its folder is allowed again) and in both again at the end.
   assert.equal(profile.split(rule).length - 1, 4);
-  const reopened = [...profile.matchAll(/\(allow file-read\* file-write\*\s+\(subpath \(param "BOT"\)\)/g)].at(-1)?.index;
+  const reopened = [...profile.matchAll(/\(allow file-read\* file-write\*\s+\(subpath \(param "BOT"\)\)/g)].at(
+    -1,
+  )?.index;
   assert.ok(reopened !== undefined && profile.lastIndexOf(rule) > reopened);
 });

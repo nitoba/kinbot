@@ -4,7 +4,16 @@
 // `CLAUDE.md`, all read-only in every other session. The hold now goes right after the last mount that covers the folder from above, so
 // what is locked in it still goes on top. With real bubblewrap, in a temp HOME; nothing here touches the real one.
 import assert from "node:assert/strict";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
@@ -67,7 +76,11 @@ function session(l: ReturnType<typeof install>, cwd: string, script: string, env
     binDir: path.join(l.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan: l.plan }),
   });
-  const result = spawnSync(wrapper, [], { cwd, env: { PATH: process.env.PATH!, HOME: l.home, ...env }, encoding: "utf8" });
+  const result = spawnSync(wrapper, [], {
+    cwd,
+    env: { PATH: process.env.PATH!, HOME: l.home, ...env },
+    encoding: "utf8",
+  });
   assert.equal(result.status, 0, result.stderr + result.stdout);
   return result.stdout.split("\n").filter((line) => line.includes(": "));
 }
@@ -100,21 +113,25 @@ function assertUntouched(l: ReturnType<typeof install>) {
     assert.ok(!existsSync(path.join(l.home, name)), name);
 }
 
-test("a project adopted as the whole home folder: a session in ~ can't write what is locked in ~/.claude or ~/.codex", needsBwrap, (t) => {
-  const l = install(t, (home) => home);
-  const out = session(
-    l,
-    l.home,
-    script(`
+test(
+  "a project adopted as the whole home folder: a session in ~ can't write what is locked in ~/.claude or ~/.codex",
+  needsBwrap,
+  (t) => {
+    const l = install(t, (home) => home);
+    const out = session(
+      l,
+      l.home,
+      script(`
 try mv-claude 'mv .claude .c2'
 try mv-pi 'mv .pi .p2'
 try write-own 'echo x >> own.txt'
 try write-in-claude 'echo x > .claude/notes.md'`),
-  );
-  assert.deepEqual(out, [...DENIED, "mv-claude: no", "mv-pi: no", "write-own: yes", "write-in-claude: yes"]);
-  assertUntouched(l);
-  assert.ok(!existsSync(path.join(l.home, ".c2")));
-});
+    );
+    assert.deepEqual(out, [...DENIED, "mv-claude: no", "mv-pi: no", "write-own: yes", "write-in-claude: yes"]);
+    assertUntouched(l);
+    assert.ok(!existsSync(path.join(l.home, ".c2")));
+  },
+);
 
 test("the same from a folder below the home folder: a session in ~/work of a project adopted as ~", needsBwrap, (t) => {
   const l = install(t, (home) => home);
@@ -124,11 +141,15 @@ test("the same from a folder below the home folder: a session in ~/work of a pro
   assertUntouched(l);
 });
 
-test("a project adopted as ~/.claude itself: a session there can't write its settings, hooks or plugins", needsBwrap, (t) => {
-  const l = install(t, (home) => path.join(home, ".claude"));
-  assert.deepEqual(session(l, l.project, script()), DENIED);
-  assertUntouched(l);
-});
+test(
+  "a project adopted as ~/.claude itself: a session there can't write its settings, hooks or plugins",
+  needsBwrap,
+  (t) => {
+    const l = install(t, (home) => path.join(home, ".claude"));
+    assert.deepEqual(session(l, l.project, script()), DENIED);
+    assertUntouched(l);
+  },
+);
 
 test("a project whose .claude is a link to ~/.claude: the hold doesn't open the owner's", needsBwrap, (t) => {
   const l = install(t, (home) => path.join(home, "proj"));
@@ -138,20 +159,24 @@ test("a project whose .claude is a link to ~/.claude: the hold doesn't open the 
   assertUntouched(l);
 });
 
-test("what is hidden inside a held folder stays hidden: GNUPGHOME and AWS's file in ~/.claude, a session in ~", needsBwrap, (t) => {
-  const l = install(t, (home) => home);
-  const gnupg = path.join(l.home, ".claude", "gnupg");
-  mkdirSync(gnupg);
-  writeFileSync(path.join(gnupg, "secring"), "GPG-SECRET");
-  const aws = path.join(l.home, ".codex", "aws-credentials");
-  writeFileSync(aws, "AWS-SECRET");
-  const out = session(
-    l,
-    l.home,
-    `cat "$GNUPGHOME/secring" "$AWS_SHARED_CREDENTIALS_FILE" 2>/dev/null | grep -c SECRET | sed 's/^/secrets: /'
+test(
+  "what is hidden inside a held folder stays hidden: GNUPGHOME and AWS's file in ~/.claude, a session in ~",
+  needsBwrap,
+  (t) => {
+    const l = install(t, (home) => home);
+    const gnupg = path.join(l.home, ".claude", "gnupg");
+    mkdirSync(gnupg);
+    writeFileSync(path.join(gnupg, "secring"), "GPG-SECRET");
+    const aws = path.join(l.home, ".codex", "aws-credentials");
+    writeFileSync(aws, "AWS-SECRET");
+    const out = session(
+      l,
+      l.home,
+      `cat "$GNUPGHOME/secring" "$AWS_SHARED_CREDENTIALS_FILE" 2>/dev/null | grep -c SECRET | sed 's/^/secrets: /'
 if echo x > "$GNUPGHOME/planted" 2>/dev/null; then echo "plant: yes"; else echo "plant: no"; fi`,
-    { GNUPGHOME: gnupg, AWS_SHARED_CREDENTIALS_FILE: aws },
-  );
-  assert.deepEqual(out, ["secrets: 0", "plant: yes"]);
-  assert.ok(!existsSync(path.join(gnupg, "planted")), "a write in the hidden folder stays in the session");
-});
+      { GNUPGHOME: gnupg, AWS_SHARED_CREDENTIALS_FILE: aws },
+    );
+    assert.deepEqual(out, ["secrets: 0", "plant: yes"]);
+    assert.ok(!existsSync(path.join(gnupg, "planted")), "a write in the hidden folder stays in the session");
+  },
+);

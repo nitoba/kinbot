@@ -183,6 +183,13 @@ export const GAPS: readonly Gap[] = [
     issues: [279],
   },
   {
+    id: "home-project",
+    sources: ["A pasta pessoal inteira como projeto"],
+    title: "The whole home folder as a bot's project writes dotfiles the plan doesn't name",
+    status: "tracked",
+    issues: [280],
+  },
+  {
     id: "windows",
     sources: ["Windows:"],
     title: "Windows has no layer",

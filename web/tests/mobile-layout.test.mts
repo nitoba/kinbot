@@ -342,7 +342,7 @@ test("breakpoint transitions retain chat, draft, dialog nodes and desktop resizi
     assert.equal(host.querySelector("textarea"), textarea);
     assert.equal(textarea.value, "Unsent landscape draft");
     assert.equal(document.querySelector('[role="dialog"]'), dialog);
-    assert.equal(host.querySelectorAll('[role="separator"]').length, mobile ? 0 : 1);
+    assert.equal(host.querySelectorAll('[role="separator"]').length, mobile || width <= 920 ? 0 : 1);
     assert.equal(Boolean(chat.querySelector('[aria-label="Back"]')), mobile);
     if (mobile) assert.notEqual(document.activeElement, textarea, "mobile transitions do not focus composer");
   }

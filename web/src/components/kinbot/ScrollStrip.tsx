@@ -8,7 +8,6 @@ import { clsx } from "clsx";
 import { useEffect, useRef, type HTMLAttributes, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import { ChevronLeftIcon, ChevronRightIcon } from "../../icons";
 import { pageLeft, revealLeft, stripEdges, wheelLeft } from "../../lib/kinbot/scrollStrip";
-import "../../scroll-strip.css";
 
 /** What marks the chosen item, in any of the ways the app's rows say it. */
 const CHOSEN =

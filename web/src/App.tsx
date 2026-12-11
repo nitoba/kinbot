@@ -288,7 +288,7 @@ function useTightSidebar() {
     if (!media) return;
     const follow = () =>
       useApp.setState({ sidebarCompact: media.matches || localStorage.getItem("bot.sidebar.compact") === "1" });
-    follow();
+    if (media.matches) follow();
     media.addEventListener?.("change", follow);
     return () => media.removeEventListener?.("change", follow);
   }, []);

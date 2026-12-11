@@ -407,6 +407,39 @@ export function createIsolation({
     await onChange?.();
   }
 
+  /**
+   * The Binary path a new Claude account must start with while the switch is on (its own wrapper, kept with the others), or null
+   * while it is off. `folder` is hidden like any other account's. Runs in `exclusive`, before T3 has the account.
+   */
+  async function cover(id: string, folder: string): Promise<string | null> {
+    const state = readState();
+    if (!state.enabled) return null;
+    const bwrap = checkBwrap(platform);
+    if (!bwrap.ok) throw failure(bwrap.reason);
+    const claude = resolveClaude({ configured: null, searchPath: claudeSearchPath, home: paths.home });
+    if (!claude) throw failure("Claude Code was not found on this computer.");
+    const folders = [...new Set([...(state.claudeFolders ?? []), folder])].toSorted();
+    const wrapper = install(bwrap.bwrap, id, claude, folders);
+    writeState({
+      ...state,
+      previous: { ...state.previous, [id]: null },
+      wrappers: { ...state.wrappers, [id]: { wrapper, claude } },
+      claudeFolders: folders,
+    });
+    refresh();
+    await onChange?.();
+    return wrapper;
+  }
+
+  /** An account `cover` was for is gone. Runs in `exclusive`; its folder stays hidden. */
+  async function forget(id: string) {
+    const state = readState();
+    if (!(id in state.previous) && !(id in state.wrappers)) return;
+    const { [id]: _, ...previous } = state.previous;
+    const { [id]: __, ...wrappers } = state.wrappers;
+    writeState({ ...state, previous, wrappers });
+  }
+
   // One change at a time: an "off" sent while "on" is still running would read the old state and leave T3 on the wrapper.
   let queue: Promise<unknown> = Promise.resolve();
   // The gateway's password change runs in it too (`exclusive`), so the switch never goes on as the password goes away.
@@ -455,6 +488,8 @@ export function createIsolation({
     disable: () => serial(disable),
     refresh,
     learnFolders,
+    cover,
+    forget,
     exclusive: serial,
   };
 }

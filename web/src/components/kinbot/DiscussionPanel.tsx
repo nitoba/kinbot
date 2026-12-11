@@ -470,7 +470,7 @@ function Reply({
           <IconButton
             onClick={() => void halt()}
             disabled={stopping}
-            className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg"
+            className="kin-send"
             title={t("words.stop")}
             aria-label={t("discussion.stop")}
           >
@@ -480,7 +480,7 @@ function Reply({
         <IconButton
           onClick={() => void submit()}
           disabled={offline || sending || !text.trim()}
-          className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg disabled:opacity-40"
+          className="kin-send"
           title={t("words.send")}
           aria-label={t("discussion.sendReply")}
         >

@@ -154,7 +154,7 @@ export function RoleStep({
           placeholder={instructionsExample(draft)}
           onChange={(event) => setDraft({ instructions: event.target.value })}
           aria-invalid={tooLong ? true : undefined}
-          className="w-full resize-none rounded-xl border border-line bg-card px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-bot aria-invalid:border-danger"
+          className="kf-input !h-auto px-3 w-full resize-none py-2"
         />
         {draft.instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && (
           <p
@@ -311,7 +311,7 @@ export function RoleChips({
           disabled={disabled}
           placeholder={t("newbot.jobPlaceholder")}
           onChange={(event) => setDraft({ customRole: event.target.value })}
-          className="h-10 w-full rounded-xl border border-line bg-card px-3 text-[13px] outline-none placeholder:text-faint focus:border-bot"
+          className="kf-input w-full"
         />
       )}
     </div>

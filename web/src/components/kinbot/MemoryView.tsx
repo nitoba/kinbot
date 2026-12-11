@@ -431,7 +431,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 void addMemory();
               }
             }}
-            className="block w-full resize-none rounded-lg border border-line bg-fill-1 px-3 py-2 text-[15px] leading-6 outline-none"
+            className="kf-input !h-auto px-3 block w-full resize-none py-2 text-[15px]"
           />
           {addError && (
             <p role="alert" className="mt-1 text-[12.5px] text-danger">

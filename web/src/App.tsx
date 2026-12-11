@@ -77,6 +77,8 @@ import { FirstRun } from "./components/kinbot/FirstRun"; // The first-run guide 
 import { AccountGate } from "./components/kinbot/account/AccountGate"; // (#240) The door: create the access, sign in, a new password
 import { UnreadableAccount } from "./components/kinbot/account/DoorScreens";
 import { AccountOverApp } from "./components/kinbot/account/AccountOverApp"; // (#240) The session ended while the app was open
+import { botTokens } from "./lib/kinbot/botTokens";
+import { ModalFooter } from "./components/kinbot/ModalFooter";
 import { leadColor, useLead } from "./lib/kinbot/lead";
 import { reloadSignedIn, withTicket } from "./lib/pageKey";
 import { t as tr } from "./lib/i18n";
@@ -660,8 +662,8 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
   };
   return (
     <Modal title={tr("app.choosePrimary")} onClose={close} className="w-[440px] max-w-full">
-      <div className="min-h-0 overflow-y-auto p-4">
-        <p className="mb-3 text-[13.5px] text-muted">
+      <div className="min-h-0 overflow-y-auto px-5 pt-1 pb-5">
+        <p className="mb-4 text-[13.5px] leading-5 text-pretty text-muted">
           {intent.kind === "replace"
             ? tr("mainBot.replace", { name: main?.name ?? tr("mainBot.yourMain") })
             : tr(intent.kind === "hide" ? "mainBot.beforeHide" : "mainBot.beforeDelete", {
@@ -677,18 +679,26 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
           disabled={busy}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          className="mb-3 h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[16px] outline-none focus:border-line-strong"
+          className="kf-input mb-3 w-full"
         />
         {candidates.length ? (
-          <div role="radiogroup" aria-label={tr("words.mainBot")} className="space-y-1">
+          <div role="radiogroup" aria-label={tr("words.mainBot")} className="space-y-2">
             {matches.map((bot) => (
               <label
                 key={bot.slug}
-                className={`flex w-full cursor-pointer items-center gap-3 rounded-xl border px-3 py-2 text-left focus-within:border-line-strong ${choice === bot.slug ? "border-line-strong bg-active" : "border-transparent hover:bg-hover"}`}
+                className="dlg-row"
+                data-picked={choice === bot.slug ? "" : undefined}
+                style={botTokens(bot.color)}
               >
-                <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
+                <Avatar
+                  shape={bot.shape}
+                  color={bot.color}
+                  picture={bot.avatarImage}
+                  size={38}
+                  state={choice === bot.slug ? "happy" : "idle"}
+                />
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14px]">{bot.name}</span>
+                  <span className="block truncate text-[14px] font-medium">{bot.name}</span>
                   {bot.hidden && <span className="text-[12px] text-muted">{tr("app.hiddenShown")}</span>}
                 </span>
                 <Radio
@@ -715,7 +725,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
           </p>
         )}
       </div>
-      <div className="flex shrink-0 justify-end gap-2 border-t border-line p-3">
+      <ModalFooter>
         <Pill variant="soft" disabled={busy} onClick={close}>
           {tr("words.cancel")}
         </Pill>
@@ -724,10 +734,14 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
             {tr("words.createBot")}
           </Pill>
         )}
-        <Pill disabled={busy || !choice || !bots[choice] || bots[choice].primary} onClick={replace}>
-          {busy && <Spinner />} {tr("words.confirm")}
+        <Pill
+          loading={busy}
+          disabled={!choice || !bots[choice] || bots[choice].primary}
+          onClick={replace}
+        >
+          {tr("words.confirm")}
         </Pill>
-      </div>
+      </ModalFooter>
     </Modal>
   );
 }
@@ -779,7 +793,7 @@ function Login() {
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder={tr("words.password")}
-          className="mt-6 h-10 w-full rounded-full border border-line bg-transparent px-4 text-[14px] outline-none focus:border-line-strong"
+          className="kf-input mt-6 w-full px-4"
         />
         {error && <div className="mt-2 text-[12.5px] text-danger">{error}</div>}
         <Pill type="submit" className="mt-3 h-10 w-full text-[14px]">

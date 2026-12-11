@@ -367,6 +367,7 @@ export function Menu({
   const [placement, setPlacement] = useState({ left: x, top: y });
   useTopLayer(ref); // nothing around the menu covers or clips it
   const shown = submenu?.items ?? items;
+  const icons = shown.some((item) => item !== "divider" && item.icon); // none: no empty column for them
   useLayoutEffect(() => {
     const box = ref.current;
     if (!box) return;
@@ -450,7 +451,7 @@ export function Menu({
                 it.danger && "text-danger",
               )}
             >
-              <span className="grid w-4 place-items-center opacity-80">{it.icon}</span>
+              {icons && <span className="grid w-4 place-items-center opacity-80">{it.icon}</span>}
               <span className={clsx("min-w-0 truncate", it.detail ? "shrink-0" : "flex-1")}>{it.label}</span>
               {it.detail && <span className="min-w-0 flex-1 truncate text-right text-muted">{it.detail}</span>}
               {(it.items || it.chevron) && <ChevronRightIcon size={14} className="shrink-0 opacity-60" />}

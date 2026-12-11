@@ -321,7 +321,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
                 <button
                   type="button"
                   onClick={onBack}
-                  className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
+                  className="kf-btn mt-4"
+                  data-pill="primary"
                 >
                   {t("words.goBack")}
                 </button>
@@ -341,7 +342,8 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               <button
                 type="button"
                 onClick={() => void loadRoom(roomId)}
-                className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
+                className="kf-btn mt-4"
+                  data-pill="primary"
               >
                 {t("words.tryAgain")}
               </button>

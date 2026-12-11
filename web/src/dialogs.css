@@ -1,0 +1,315 @@
+/* The dialogs around a conversation (new bot, avatar, instructions, rooms, files, memory): what each needs beside the shared
+ * shell (foundations.css, "Modal shell") and the finish's pieces. Outside the layers, so it wins over what is older. */
+
+/* What is chosen in a dialog wears the colour of its main button, unless the dialog is one bot's (botTokens). */
+.kin-modal:not([style*="--bot-fill"]) {
+  --bot: var(--action);
+  --bot-text: color-mix(in srgb, var(--action) 82%, var(--fg));
+  --bot-bg: color-mix(in srgb, var(--action) 11%, transparent);
+  --bot-ring: color-mix(in srgb, var(--action) 32%, transparent);
+  --on-bot: var(--on-action);
+  --accent: var(--action);
+}
+
+/* ---- A field: its name, a quiet line, the control ---- */
+.dlg-fields {
+  display: flex;
+  flex-direction: column;
+  gap: 22px;
+  padding: 6px 20px 24px;
+}
+.dlg-field {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+}
+.dlg-label {
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.dlg-hint {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.dlg-field > :is(.dlg-label, .dlg-hint) + :not(.dlg-hint, .dlg-label),
+.dlg-gap {
+  margin-top: 8px;
+}
+.dlg-count {
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* ---- Bots to pick: their faces on tiles, the picked one in its own colour ---- */
+.dlg-bots {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(124px, 1fr));
+  gap: 8px;
+}
+.dlg-bot {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 16px 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--fg) 2%, transparent);
+  text-align: center;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    transform 160ms var(--ease-kin);
+}
+.dlg-bot > .dlg-bot-mark {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+}
+.dlg-bot[data-picked] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) var(--tint-fill), transparent);
+}
+.dlg-bot:has(:disabled):not([data-picked]) {
+  opacity: 0.5;
+  cursor: default;
+}
+.dlg-bot:has(:focus-visible) {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.dlg-bot:active {
+  transform: scale(0.975);
+}
+@media (hover: hover) {
+  .dlg-bot:not([data-picked]):hover {
+    border-color: var(--edge-hover);
+    transform: translateY(-1px);
+  }
+}
+.dlg-bot-name {
+  max-width: 100%;
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 18px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dlg-bot-note {
+  max-width: 100%;
+  overflow: hidden;
+  margin-top: -6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+/* One of a list, on a row. */
+.dlg-row {
+  display: flex;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  cursor: pointer;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.dlg-row[data-picked] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) var(--tint-fill), transparent);
+}
+@media (hover: hover) {
+  .dlg-row:not([data-picked]):hover {
+    border-color: var(--edge-hover);
+  }
+}
+
+/* ---- What goes and what stays (delete) ---- */
+.dlg-fate {
+  display: grid;
+  gap: 10px;
+}
+.dlg-fate > section {
+  --state: var(--success);
+  padding: 13px 14px;
+  border: 1px solid color-mix(in srgb, var(--state) 26%, var(--edge));
+  border-radius: 16px;
+  background: color-mix(in srgb, var(--state) 7%, transparent);
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+.dlg-fate > section[data-tone="danger"] {
+  --state: var(--danger);
+}
+.dlg-fate h3 {
+  margin: 0 0 5px;
+  color: var(--success-text);
+  font-size: 13px;
+  font-weight: 600;
+}
+.dlg-fate [data-tone="danger"] h3 {
+  color: var(--danger-text);
+}
+.dlg-fate div {
+  display: flex;
+  gap: 9px;
+}
+.dlg-fate svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+  color: color-mix(in srgb, var(--state) 80%, var(--fg));
+}
+
+/* ---- Edit a bot ---- */
+.edit-bot-sheet .edit-bot-avatar > span:last-child {
+  right: -4px;
+  bottom: -4px;
+  width: 34px;
+  height: 34px;
+  border: 1px solid var(--edge);
+  background: var(--surface-tile);
+  transition: scale 200ms var(--ease-spring);
+}
+.edit-bot-sheet .edit-bot-avatar:hover > span:last-child {
+  scale: 1.1;
+}
+
+/* ---- The avatar editor: the face on its stage, the choices beside it ---- */
+.avatar-editor-sheet,
+.dark .avatar-editor-sheet {
+  background: var(--sheen), var(--surface-raised);
+}
+.avatar-tabs {
+  gap: 2px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface-inset);
+}
+.avatar-tabs button {
+  border-radius: 9px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.avatar-tabs button:hover {
+  color: var(--fg);
+}
+.avatar-tabs button[aria-selected="true"] {
+  background: var(--surface-tile);
+  color: var(--fg);
+}
+/* One light on the stage: the faces to choose from keep theirs for hover. */
+.avatar-tile .kin-face::before,
+.avatar-tile .kin-face::after {
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+}
+.avatar-tile:is(:hover, [aria-pressed="true"]) .kin-face::before {
+  opacity: 1;
+}
+.avatar-tile {
+  transition:
+    background-color 140ms ease-out,
+    box-shadow 140ms ease-out,
+    transform 200ms var(--ease-spring);
+}
+@media (hover: hover) {
+  .avatar-tile:enabled:hover {
+    transform: scale(1.08);
+  }
+}
+.avatar-tile:enabled:active {
+  transform: scale(0.94);
+}
+.avatar-tile[aria-pressed="true"] {
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--fg) 46%, transparent);
+}
+.avatar-colors button {
+  transition:
+    box-shadow 140ms ease-out,
+    transform 200ms var(--ease-spring);
+}
+@media (hover: hover) {
+  .avatar-colors button:hover {
+    transform: scale(1.12);
+  }
+}
+.avatar-colors button[aria-pressed="true"],
+.dark .avatar-colors button[aria-pressed="true"] {
+  box-shadow:
+    0 0 0 3px var(--surface-raised),
+    0 0 0 5px color-mix(in srgb, var(--fg) 70%, transparent);
+}
+.avatar-drop {
+  border-color: var(--edge-hover);
+  background: color-mix(in srgb, var(--fg) 2%, transparent);
+}
+
+/* ---- A file, a page: the whole window ---- */
+.bot-modal-backdrop.workspace-page-backdrop > [data-bot-modal].workspace-page-sheet {
+  background: var(--bg-chat);
+}
+.workspace-page-backdrop .workspace-page-sheet > .bot-modal-header {
+  border-bottom: 1px solid var(--hairline);
+}
+.workspace-file-chip {
+  padding: 5px 12px;
+  border-color: transparent;
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--fg) 5.5%, transparent);
+  font-size: 13px;
+  font-weight: 500;
+}
+.workspace-zoom-pill {
+  border-color: var(--edge);
+  border-radius: 10px;
+  background: var(--surface-raised);
+}
+.resource-composer {
+  padding-top: 10px;
+  background: linear-gradient(transparent, var(--bg-chat) 40%);
+}
+.resource-composer-input {
+  max-width: 680px;
+  min-height: 52px;
+  padding: 7px 8px 7px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  transition:
+    border-color var(--motion-fast) ease-out,
+    box-shadow 180ms ease-out;
+}
+.resource-composer-input:focus-within {
+  outline: none;
+  border-color: color-mix(in srgb, var(--bot) 40%, var(--edge));
+  box-shadow:
+    var(--shine),
+    0 0 0 3px color-mix(in srgb, var(--bot) 9%, transparent),
+    var(--lift);
+}
+
+/* ---- Who runs ahead of the sheet on a phone: the steps of New bot ---- */
+.kin-adopt-state {
+  color: var(--fg-muted);
+}

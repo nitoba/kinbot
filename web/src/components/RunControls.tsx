@@ -225,7 +225,7 @@ export function StopAllButton({ threadId, working }: { threadId: string; working
       <IconButton
         disabled={action.disabled}
         onClick={stop}
-        className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+        className="kin-send"
         title={t("run.stop")}
         aria-label={t("run.stop")}
       >

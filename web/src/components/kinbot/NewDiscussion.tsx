@@ -60,7 +60,7 @@ export function NewDiscussion({
             maxLength={MAX_TITLE}
             onChange={(event) => setTitle(event.target.value)}
             placeholder={t("newDiscussion.about")}
-            className="h-9 rounded-lg border border-line bg-card px-3 text-[14px] text-fg outline-none focus:border-line-strong"
+            className="kf-input"
           />
         </label>
         <fieldset className="flex flex-col gap-1.5 text-[12.5px] text-muted">
@@ -87,7 +87,7 @@ export function NewDiscussion({
             rows={3}
             onChange={(event) => setText(event.target.value)}
             placeholder={t("newDiscussion.firstHint")}
-            className="scroll-thin resize-none rounded-lg border border-line bg-card px-3 py-2 text-[14px] leading-[20px] text-fg outline-none focus:border-line-strong"
+            className="kf-input !h-auto px-3 scroll-thin resize-none py-2"
           />
         </label>
         {error && (

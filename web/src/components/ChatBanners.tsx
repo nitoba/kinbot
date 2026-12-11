@@ -71,7 +71,8 @@ export function ChatBanners({
           </span>
           <a
             href={switchToNodeUrl(peerNode.url)}
-            className="rounded-full bg-pill px-3 py-1 text-[12.5px] font-medium text-pill-fg"
+            className="kf-btn !h-8"
+            data-pill="soft"
           >
             {t("banner.switchTo", { machine: peerNode.label })}
           </a>
@@ -88,7 +89,8 @@ export function ChatBanners({
             type="button"
             disabled={failoverBusy}
             onClick={() => void runFailover()}
-            className="rounded-full bg-pill px-3 py-1 text-[12.5px] font-medium text-pill-fg disabled:opacity-50"
+            className="kf-btn !h-8"
+            data-pill="soft"
           >
             {failoverBusy ? t("words.starting") : t("banner.continueOn", { machine: failoverCandidate.label })}
           </button>

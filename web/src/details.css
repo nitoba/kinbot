@@ -275,7 +275,8 @@
     background-color 160ms ease-out,
     scale 220ms var(--ease-spring);
 }
-.kin-access-option[data-selected] .kin-access-mark {
+.kin-access-option[data-selected] .kin-access-mark,
+.kin-access-mark[data-on] {
   background: var(--tint);
   box-shadow: none;
   scale: 1.04;

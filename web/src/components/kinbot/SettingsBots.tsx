@@ -279,7 +279,7 @@ export function ModelsSection({ settings }: { settings: Settings }) {
           save={(selection) => saveSettings({ avatarDrawingModel: selection })}
           clear={t("models.automatic")}
         />
-        <p className="border-t border-line px-4 py-3 text-[12.5px] text-text-subtle">
+        <p className="kin-set-note">
           {chosen ? t("models.avatar.chosen") : automatic ? t("models.avatar.fast") : t("models.avatar.none")}
         </p>
       </SettingsCard>

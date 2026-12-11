@@ -110,7 +110,7 @@
   .kin-late {
     display: grid;
     grid-template-rows: minmax(0, 1fr);
-    animation: kin-late 220ms var(--ease-kin) 900ms backwards;
+    animation: kin-late var(--motion-page) var(--ease-kin) 900ms backwards;
   }
   .kin-late > div {
     min-height: 0;
@@ -1244,6 +1244,9 @@ button.kin-profile-card:active {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
+}
+.kf-row-main:has(.kin-long) {
+  align-items: flex-start;
 }
 .kin-long-more {
   margin-top: 3px;

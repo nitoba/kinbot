@@ -1046,6 +1046,19 @@ test("on a phone a search narrows the list and carries its highlights into the s
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "time zone");
 });
 
+test("on a phone a search lists the settings it found, each with its section, and says so when it finds none", async () => {
+  await open(null, true);
+  await type(labeled<HTMLInputElement>("Search settings")!, "time zone");
+  const found = $("[data-result='general.timezone']")!;
+  assert.match(found.textContent!, /Time zone.*General/);
+  await click(found);
+  assert.equal(row("general.timezone").dataset.match, "true", "and it leads there");
+  await act(async () => useApp.setState({ settingsSection: null }));
+  await settle();
+  await type(labeled<HTMLInputElement>("Search settings")!, "zzzz");
+  assert.match($(".kf-empty")!.textContent!, /zzzz/);
+});
+
 // ---------- nothing the modal had is lost ----------
 
 /** The controls of what is on screen, by the name a person or a screen reader gives them. */

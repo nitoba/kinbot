@@ -25,6 +25,9 @@ How a Kinbot screen is made, so that every one of them has the finish of the app
 | A number that changes | `Count` | |
 | A banner, an error | `Note`, `ErrorNote` | Plain words, what to do, one button. |
 | Nothing here yet | `Empty` | A character, a title, one line, one action, inside a card. Never a line of text in a void. |
+| The card a page opens with | `Hero` (`SettingsKit.tsx`) | A face or a small drawing (`art`), what is going on in the display face, one line, one action or switch. `on` = the whole card wears its colour. One per page, and only where there is something to say. |
+| One of a few ways, with its explanation | `Choice` in a `kin-choices` with `role="radiogroup"` (`SettingsKit.tsx`) | A card that is a radio: tile, title, line, ring. |
+| A button that is only an icon | `kf-icon-btn` | 34, or 44 under a finger. `data-danger` for a bin. |
 | A tooltip | `Tip` | It names nothing: keep the `aria-label`. |
 | A dialog's foot | `ModalFooter` | |
 | A menu | `MenuPopup`, `MoreMenu` (`SettingsKit.tsx`), `Menu` (`ui.tsx`) | |
@@ -49,6 +52,8 @@ Classes a piece can't cover: `kf-card`, `kf-row`, `kf-row-main`, `kf-row-copy`, 
 - A busy button: `Pill loading`, with the verb in progress. Nothing spins.
 
 **Motion.** Only `transform` and `opacity`. A page's blocks enter once: `kf-enter` on their parent (Settings has it already). A list whose items come, go or change place: `useListMotion()` on the list, `data-key` on its items, `position: relative`. Everything that can be pressed has hover, press and focus; the pieces bring theirs. Put a new keyframe inside `prefers-reduced-motion: no-preference`.
+
+**Narrow.** The rows read the window's width. What scrolls in a narrow place (a side panel, a page beside two columns, an editor) wears `kf-narrow`, and the pieces in it read its width too. Never make a group of rows, or anything as tall as what it holds, a size container: Chrome leaves it at no height when a loading shape in it is replaced by the real thing.
 
 **Layers.** The pieces sit in Tailwind's `components` layer, so a utility on the element wins, and so does any old rule that is in no layer. If a piece doesn't look right in your screen, an old unlayered rule is over it: delete that rule, don't fight it.
 

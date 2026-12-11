@@ -341,7 +341,10 @@
   .kf-row-status {
     position: absolute;
     top: 50%;
-    right: calc(100% + 12px);
+    right: 100%;
+    padding: 4px 12px 4px 26px;
+    /* Over the end of a long line: it fades out under the words. */
+    background: linear-gradient(90deg, transparent, var(--surface-raised) 20px);
     transform: translateY(-50%);
     white-space: nowrap;
   }
@@ -410,6 +413,7 @@
       top: auto;
       right: 0;
       bottom: calc(100% + 4px);
+      padding-right: 0;
       transform: none;
     }
   }
@@ -440,6 +444,7 @@
       top: auto;
       right: 0;
       bottom: calc(100% + 4px);
+      padding-right: 0;
       transform: none;
     }
   }

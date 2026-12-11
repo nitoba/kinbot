@@ -272,3 +272,10 @@ test("with less motion asked for, nothing here moves", () => {
   assert.ok(allowed >= 0);
   assert.ok(!/^\s*animation:/m.test(moving.slice(0, allowed)), "and behind the person's choice");
 });
+
+test("a group of rows is no size container: Chrome leaves one at no height when a shape in it is replaced", () => {
+  const group = css.slice(css.indexOf("  .kf-rows {"), css.indexOf("  .kf-rows > * {"));
+  assert.ok(group.includes("display: grid"), "the rule is here");
+  assert.ok(!/container(?:-type)?:/.test(group));
+  assert.match(css, /\.kf-narrow \{\s*container:/, "what scrolls is the one to measure");
+});

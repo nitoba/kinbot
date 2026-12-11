@@ -227,6 +227,7 @@ export const MAC_AUTOSTART = [
  * session, as all of `~/.config` is on Linux. Claude Desktop starts the MCP servers of `claude_desktop_config.json` outside any
  * sandbox; the editors run tasks, terminal profiles and extensions from theirs; the terminals a `command`; the launchers their workflows.
  * Not the whole folder: the tools a session runs keep their state there (`vitest`, `turborepo`, `devcert`, the owner's ai-memory).
+ * Paths from the home folder.
  */
 export const MAC_APP_CONFIG = [
   "Claude",
@@ -249,7 +250,26 @@ export const MAC_APP_CONFIG = [
   "Keyboard Maestro",
   "BetterTouchTool",
   "com.raycast.macos",
-].map((app) => `Library/Application Support/${app}`);
+  // (#78 third review) The editors built on VS Code that came after.
+  "Antigravity",
+  "Trae",
+  "Positron",
+]
+  .map((app) => `Library/Application Support/${app}`)
+  // Their extensions, which they load and run at the next start, live in the home folder.
+  .concat(
+    [
+      ".vscode",
+      ".vscode-insiders",
+      ".vscode-oss",
+      ".cursor",
+      ".windsurf",
+      ".kiro",
+      ".antigravity",
+      ".trae",
+      ".positron",
+    ].map((dir) => `${dir}/extensions`),
+  );
 
 /** Where the user's PATH tools keep what they install (`~/.bun`, `~/.cargo`...): read-only for a bot's session, like Linux's `botPathDirs`. */
 const darwinDockerSocket = "/private/var/run/docker.sock";
@@ -364,10 +384,19 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   // (#78 second review) And no `.git` of its own anywhere: a repository the bot makes in its folder (`git init sub`, a clone, a `.git`
   // file or link) has a config git outside reads and obeys: T3's git, the owner's, recursing into it as a submodule once its index names
   // it (`git status` runs its `core.fsmonitor`, a `filter.<x>.clean`; T3 asks with `--ignore-submodules=none`, and a `.gitmodules` the
-  // bot writes overrides any setting of the repository's). Only the session's own git folders are left out; a bare clone (`x.git`) works.
+  // bot writes overrides any setting of the repository's). Only the session's own git folders are left out.
+  // (#78 third review) Nor a bare repository: with `.git/HEAD` gone, git takes the folder itself for one when it holds `HEAD`, `objects`
+  // and `refs`, and obeys the `config` beside them. So no file named `HEAD` (in any case: APFS finds `head` for `HEAD`) is made but the
+  // session's own (`HEADRX`: its git folders' `HEAD`, reflog, worktrees' and remotes' `HEAD`); the folders that hold those can't be
+  // moved out (`KEEPRX`), get no `objects` folder or `commondir` (`NESTRX`, `GITRX`), and nothing in a `.git` is cloned (`clonefile`
+  // copies a whole tree, `HEAD` and all, under a new name). A bare clone (`x.git`) and a multi-commit cherry-pick or revert don't work.
   const ownGit = (name: string) => `(require-not (subpath (string-append ${param(name)} "/.git")))`;
   const ownDenies = [
     `(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") ${ownGit("BOT")} ${ownGit("WORK")} (require-not ${sub("GITDIR")})))`,
+    `(deny file-write* (require-all (regex #"/[Hh][Ee][Aa][Dd]$") (require-not (regex (param "HEADRX")))))`,
+    `(deny file-write* (require-all (regex (param "NESTRX")) (require-not (vnode-type REGULAR-FILE))))`,
+    `(deny file-write-unlink (regex (param "KEEPRX")))`,
+    `(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))`,
     rule("deny file-write*", [
       ...lockedOwn("BOT"),
       ...lockedOwn("WORK"),
@@ -545,10 +574,16 @@ ${containers}
 # T3's git runs outside the sandbox in the folder a session starts in: its config, hooks and the files that point at another git folder.
 rx() { printf %s "$1" | sed 's/[][\\.^$*+?(){}|]/\\\\&/g'; }
 W=\${v:-\${xj:-\${xt:-${NONE}}}}
-G="^(($(rx "\${o:-${NONE}}")|$(rx "$W"))/\\.git|$(rx "\${xg:-${NONE}}"))(/(config|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree))$"
+R="(($(rx "\${o:-${NONE}}")|$(rx "$W"))/\\.git|$(rx "\${xg:-${NONE}}"))"
+# The folders in its git folders that hold a HEAD (the reflog, a worktree's, a remote's): kept in place, and never a repository.
+D="(/logs|/worktrees/[^/]+(/logs)?|(/logs)?/refs/remotes/[^/]+)"
+G="^$R(/(config|config\\.worktree|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree)|$D/commondir)$"
+HR="^$R$D?/HEAD$"
+KR="^$R($D|/worktrees|(/logs)?/refs(/remotes)?)$"
+NR="^$R$D/objects$"
 ${relay && attachments ? relayStep(relay, attachments, { timeout: MAC_TIMEOUT, mark: "export KINBOT_T3_TOOLS=1" }) : ""}
 export KINBOT_ISOLATED=1 ${SETUP_MARK}="$SETUP/\${k:+bot}\${q:+project}/\${A:-hidden}"
-exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" "$CLAUDE" "$@"
+exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" -D HEADRX="$HR" -D KEEPRX="$KR" -D NESTRX="$NR" "$CLAUDE" "$@"
 `;
   const text = [
     script("", ""),

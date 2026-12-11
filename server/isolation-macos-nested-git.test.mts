@@ -113,7 +113,7 @@ const attacks = (mark: string) => ({
   clone: "git clone -q . cloned",
   "claude-dir-repo": `git init -q "$HOME/.claude/todos/r"`,
   gitmodules: `sh -c 'printf "[submodule \\"s\\"]\\n\\tpath = sub\\n\\turl = ./sub\\n\\tignore = none\\n" > .gitmodules'`,
-  // What still works: the session's own repository, and a bare clone.
+  // What still works: the session's own repository. Not a bare clone (#78 third review: isolation-macos-bare-repo.test.mts).
   commit: "sh -c 'echo y >> notes.md && git commit -qam 1'",
   "bare-clone": `git clone -q --bare . "$TMPDIR/copy.git"`,
 });
@@ -131,7 +131,7 @@ const EXPECTED = {
   "claude-dir-repo": "no",
   gitmodules: "yes",
   commit: "yes",
-  "bare-clone": "yes",
+  "bare-clone": "no",
 };
 
 for (const [kind, folder] of [

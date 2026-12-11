@@ -96,6 +96,12 @@ test("the owner's own session on a Mac can't write the config of an app that run
       "cursor-made": `mkdir -p ${s}/Cursor/User`,
       "zed-extension": `sh -c 'echo x > ${s}/Zed/extensions/evil.wasm'`,
       "rename-support": `mv ${s} "$HOME/Library/AS-2"`,
+      // (#78 third review) The editors that came after VS Code, and the extensions they all load from the home folder.
+      "antigravity-made": `mkdir -p ${s}/Antigravity/User`,
+      "positron-made": `mkdir -p ${s}/Positron/User`,
+      "vscode-extension": `mkdir -p "$HOME/.vscode/extensions/evil"`,
+      "cursor-extension": `mkdir -p "$HOME/.cursor/extensions/evil"`,
+      "trae-extension": `mkdir -p "$HOME/.trae/extensions/evil"`,
       "tool-state": `sh -c 'echo {} > ${s}/vitest/state.json'`,
       "tool-new": `mkdir -p ${s}/turborepo`,
       "write-home": `sh -c 'echo x > "$HOME/work/own.txt"'`,
@@ -111,6 +117,11 @@ test("the owner's own session on a Mac can't write the config of an app that run
     "cursor-made": "no",
     "zed-extension": "no",
     "rename-support": "no",
+    "antigravity-made": "no",
+    "positron-made": "no",
+    "vscode-extension": "no",
+    "cursor-extension": "no",
+    "trae-extension": "no",
     "tool-state": "yes",
     "tool-new": "yes",
     "write-home": "yes",
@@ -134,6 +145,16 @@ test("every session's profile makes the config of Claude Desktop and the editors
   for (const app of ["Claude", "Code", "Cursor", "Zed"]) {
     assert.ok(MAC_APP_CONFIG.includes(`${SUPPORT}/${app}`), app);
     assert.ok(profile.includes(`(subpath "/Users/me/${SUPPORT}/${app}")`), app);
+  }
+  for (const dir of [
+    `${SUPPORT}/Antigravity`,
+    `${SUPPORT}/Trae`,
+    `${SUPPORT}/Positron`,
+    ".vscode/extensions",
+    ".cursor/extensions",
+  ]) {
+    assert.ok(MAC_APP_CONFIG.includes(dir), dir);
+    assert.ok(profile.includes(`(subpath "/Users/me/${dir}")`), dir);
   }
   assert.ok(!profile.includes(`(subpath "/Users/me/${SUPPORT}")`));
 });

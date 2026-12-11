@@ -414,7 +414,14 @@ function routeSetup(
     onChange,
     failBeforeOn = false,
     ok,
-  }: { password: boolean; onChange?: () => Promise<void>; failBeforeOn?: boolean; ok?: boolean },
+    unseenKeys,
+  }: {
+    unseenKeys?: (seen: unknown) => boolean;
+    password: boolean;
+    onChange?: () => Promise<void>;
+    failBeforeOn?: boolean;
+    ok?: boolean;
+  },
 ) {
   const { make, paths, stateFile } = setup(t);
   let renewed = 0;
@@ -433,6 +440,7 @@ function routeSetup(
     requireJson: () => {},
     checkOrigin: () => true,
     passwordSet: async () => passwordState.set,
+    unseenKeys,
     freshSession: async () => ({ "set-cookie": "bot_session=new" }),
   });
   const call = async (method: string, body?: unknown) => {
@@ -454,6 +462,18 @@ test("where isolation can't run, turning it on says so at once: no password is a
   assert.equal(got.body.enabled, false);
   assert.equal(existsSync(stateFile), false);
   assert.equal(renewed(), 0, "nobody was signed out");
+});
+
+test("with access keys already here, turning isolation on waits for the owner to have seen them", async (t) => {
+  const { call } = routeSetup(t, {
+    password: true,
+    unseenKeys: (seen) => !(seen as string[] | undefined)?.includes("a"),
+  });
+  const refused = await call("PUT", { enabled: true });
+  assert.deepEqual([refused.status, refused.body.code], [409, "keys-found"]);
+  assert.equal((await call("PUT", { enabled: true, keys: ["a"] })).body.enabled, true);
+  assert.notEqual((await call("PUT", { enabled: true })).body.code, "keys-found", "already on: nothing new to ask");
+  assert.equal((await call("PUT", { enabled: false })).body.enabled, false);
 });
 
 test("turning isolation on without a password is refused with a sentence that says where to set one", async (t) => {

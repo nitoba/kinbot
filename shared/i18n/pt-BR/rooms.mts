@@ -281,6 +281,7 @@ export const PT_ROOMS: Record<keyof typeof EN_ROOMS, string> = {
   "routerMenu.changeFailed": "Não deu para mudar quem responde",
   "routerMenu.nobody": "Quando ninguém é @mencionado",
   "routerMenu.whoAnswers": "Quem responde quando ninguém é @mencionado",
+  "roomMessage.fromKey": "Sua chave “{name}”",
   "roomMessage.queued": "Na fila · a sala está respondendo antes",
   "roomMessage.noBot": "Nenhum bot recebeu estes arquivos.",
   "roomMessage.newSince": "Novas desde {time}",

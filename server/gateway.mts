@@ -276,7 +276,7 @@ import {
 } from "./avatar-images.mts";
 import { APP_BADGE_URL, appBadgePng, botBadgePng, botFace, botIdentity, roomIdentity } from "./bot-icons.mts"; // botIdentity, for spend pushes
 import { desktopPatch } from "./desktop.mts";
-import { createEventStream } from "./routes/events.mts";
+import { createEventStream, type EventFilter } from "./routes/events.mts";
 import { createPreviewBroker } from "./preview-broker.mts";
 import {
   createPreviewGate,
@@ -295,6 +295,14 @@ import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
+import {
+  createAccessKeys,
+  createKeyPace,
+  keyMay,
+  keysToConfirm,
+  presentedAccessKey,
+  type AdmittedKey,
+} from "./access-keys.mts"; // the owner's own programs
 import { accountRefusal, createAccountRoutes } from "./routes/account.mts";
 import type { Person } from "../shared/account.mts";
 import { createBotRoutes } from "./routes/bots.mts";
@@ -804,6 +812,7 @@ const account = (() => {
     return null;
   }
 })();
+const accessKeys = account && createAccessKeys({ store: account.store, isolated: () => isolationEnabled(dataRoot) });
 await fs.mkdir(appDir, { recursive: true });
 // The first-run guide (R6): a first start begins it, an install that already ran has it done. Seeded here for the same reason.
 // A secondary profile's first start doesn't: its owner already set up T3 and the providers on the default profile. Seeded `done`.
@@ -4217,6 +4226,7 @@ const isolationRoutes = createIsolationRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   passwordSet: passwordRequired,
+  unseenKeys: (seen) => account !== null && keysToConfirm(account.store, seen) !== null,
   freshSession: async (req) => freshSessionHeaders(req),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
@@ -4685,6 +4695,8 @@ const accountRoutes =
         .then(refreshAllAgentsMd)
         .catch((error) => console.error("[account] couldn't save the name", (error as Error).message)),
     isolated: () => isolationEnabled(dataRoot),
+    removeKey: (id) => accessKeys!.remove(id),
+    roomName: async (id) => (await rooms.get(id))?.name ?? null,
     readBody,
     requireJson,
     send,
@@ -4955,6 +4967,58 @@ const webhookRoutes = () =>
     send,
   }));
 
+/**
+ * A request with an access key, from its first byte to its last: one of the owner's programs on this computer, doing one of the
+ * few things on its list (`keyMay`), or refused here. It never gets to the routes below, so nothing there can let one in.
+ */
+async function serveAccessKey(req: IncomingMessage, res: ServerResponse, url: URL, presented: string) {
+  const answer = (status: number, body: object, headers: OutgoingHttpHeaders = {}) =>
+    send(res, status, body, { "cache-control": "no-store", ...headers });
+  if (!account || !accessKeys) return answer(503, refusedEntry());
+  if (account.status() === "setup") return answer(401, refusedEntry());
+  if (requestIsRemote(req) || onTailnet(req, exposure))
+    return answer(403, { error: "An access key only works on this computer.", code: "key-remote" });
+  // Never from a page: another site's, another port's, or one whose browser keeps its origin to itself.
+  const site = req.headers["sec-fetch-site"];
+  if (!sameOriginRequest(req, originPolicy) || (site !== undefined && site !== "same-origin" && site !== "none"))
+    return answer(403, { error: "An access key isn't for a web page.", code: "key-origin" });
+  const key = accessKeys.admit(req, presented);
+  if (key === "wrong") return answer(401, { error: "This access key isn't valid.", code: "key-wrong" });
+  if ("waitMs" in key)
+    return answer(
+      429,
+      { ...accountRefusal("wait"), retryAfterMs: key.waitMs },
+      { "retry-after": String(Math.ceil(key.waitMs / 1000)) },
+    );
+  const may = keyMay(key.scope, req.method ?? "GET", url.pathname);
+  if (!may) return answer(403, { error: "This access key can't do that.", code: "key-scope" });
+  accessKeys.hold(key.id, res);
+  if (may === "events") return events.handle(req, res, await keyEvents(key));
+  const asking = { name: key.name, pace: <T,>(deliver: () => Promise<T>) => keyPace(key, deliver) };
+  if (!(await roomRoutes.handle(req, res, url, { key: asking }))) return answer(404, { error: "not found" });
+}
+const keyPace = createKeyPace({
+  waiting: async (name) =>
+    (await rooms.list())
+      .flatMap((room) => room.turns)
+      .filter((turn) => turn.fromKey === name && turn.status === "queued").length,
+});
+/** The events a key hears of: `rooms`, and with one room, only when that room changed. Nothing once the key is gone. */
+async function keyEvents({ id, scope }: AdmittedKey): Promise<EventFilter> {
+  const one = scope && "room" in scope ? scope.room : null;
+  const look = async () => (one === null ? null : JSON.stringify(await rooms.get(one)));
+  let seen = await look();
+  return async (event) => {
+    if (event !== "rooms") return false;
+    if (one !== null) {
+      const current = await look();
+      if (current === seen) return false;
+      seen = current;
+    }
+    return accessKeys!.live(id);
+  };
+}
+
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
@@ -5007,6 +5071,8 @@ const server = http.createServer(async (req, res) => {
       if (!["GET", "HEAD"].includes(req.method!) || !landingPath(p)) return send(res, 404, "not found");
       return await serveStatic(req, res, p === "/" ? "/welcome/" : p);
     }
+    const accessKey = presentedAccessKey(req);
+    if (accessKey !== null) return await serveAccessKey(req, res, url, accessKey);
     // Peer-to-peer cluster sync endpoints authenticate via join code or cluster bearer, never cookies.
     if (p === "/api/cluster/redeem" || p === "/api/cluster/manifest" || p === "/api/cluster/file") {
       if (await clusterPeerRoutes().handle(req, res, url)) return;
@@ -5851,6 +5917,11 @@ server.on("upgrade", async (req, socket, head) => {
     socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
+  // An access key opens no socket, whatever else the request carries.
+  if (presentedAccessKey(req) !== null) {
+    socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   // Browsers let any website open a WebSocket here and attach the Access cookie.
   if (!sameOriginRequest(req, originPolicy)) {
     console.warn(`refused cross-site WebSocket from ${String(req.headers.origin ?? "unknown").slice(0, 120)}`);
@@ -6235,6 +6306,7 @@ function stopGateway() {
   try {
     db.close();
   } catch {}
+  accessKeys?.stop();
   account?.stop();
   // Only our own PID: a newer gateway may already have written its own.
   if (!secondaryProfile) {

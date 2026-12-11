@@ -267,6 +267,8 @@ test("the Mac profile lets a shared session make no HEAD but its own git folders
   for (const rule of rules) assert.equal(profile.split(rule).length - 1, 4, rule);
 });
 
+const own = (rest: string) => `/b/alpha/.git${rest}`;
+
 test("the Mac wrapper allows a HEAD only in the session's own git folders, and keeps the folders that hold one in place", () => {
   const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/true", plan: PLAN, profile: "/p.sb" });
   // The wrapper's regexes, run as it runs them, with a bot `alpha` and no project.
@@ -279,7 +281,6 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
     .trim()
     .split("\n")
     .map((rx) => new RegExp(rx));
-  const own = (rest: string) => `/b/alpha/.git${rest}`;
   for (const file of [
     "/HEAD",
     "/logs/HEAD",

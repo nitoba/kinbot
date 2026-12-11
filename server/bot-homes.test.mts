@@ -13,6 +13,7 @@ import {
   createBotHomeStore,
   prepareBotHomes,
   remakeBotHomes,
+  threadFromShell,
   twoAtATime,
   type HomeProject,
   type HomeT3,
@@ -582,4 +583,38 @@ test("the list is read from disk again only once it changed", async (t) => {
   assert.equal(await store.all(), first);
   await w.registry.save("alpha", { mainThreadId: "next" });
   assert.equal((await store.all()).get("alpha")!.mainThreadId, "next");
+});
+
+test("(#244) a conversation is read from T3's shell list, once a machine, and whole only when it isn't in the list", async () => {
+  const shellReads: string[] = [];
+  const wholeReads: string[] = [];
+  const lists: Record<string, HomeThread[]> = {
+    "": [
+      { id: "main-alpha", projectId: "p-alpha", title: "Alpha" },
+      { id: "side", projectId: "p-alpha", lineage: { sideChat: true } },
+    ],
+    vps: [{ id: "main-beta", projectId: "p-beta", title: "Beta" }],
+  };
+  const thread = threadFromShell(
+    async (environmentId) => {
+      shellReads.push(environmentId ?? "");
+      if (environmentId === "down") throw new Error("T3 timed out");
+      return lists[environmentId ?? ""] ?? [];
+    },
+    async (threadId, environmentId) => {
+      wholeReads.push(`${environmentId ?? ""}/${threadId}`);
+      return threadId === "archived" ? { id: "archived", projectId: "p-alpha" } : null;
+    },
+  );
+  assert.deepEqual(await thread("main-alpha"), lists[""][0]);
+  assert.deepEqual((await thread("side"))?.lineage, { sideChat: true }, "a side chat says so from the list");
+  assert.deepEqual(await thread("main-beta", "vps"), lists.vps[0]);
+  assert.deepEqual(shellReads, ["", "vps"], "one list per machine");
+  assert.deepEqual(wholeReads, [], "no conversation was read whole");
+  // Not in the list (archived, or gone): read whole, which says whether it exists.
+  assert.deepEqual(await thread("archived"), { id: "archived", projectId: "p-alpha" });
+  assert.equal(await thread("gone"), null);
+  // A list T3 didn't give leaves each conversation to the whole read, as before.
+  assert.equal(await thread("main-gamma", "down"), null);
+  assert.deepEqual(wholeReads, ["/archived", "/gone", "down/main-gamma"]);
 });

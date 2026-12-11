@@ -29,7 +29,8 @@ import { readStartedEmpty, STARTED_EMPTY } from "./keys-kept.mts";
 import { findLeftovers } from "./leftovers.mts";
 import { linkFix } from "./link-fix.mts";
 import { checkFoldersBelow, replaceFile, replaceFileSync, unlinkedDatabase } from "./safe-write.mts";
-import { encrypt, loadOrCreateKey, refuseNewKeys } from "./vault.mts";
+import { createCloudTranscription } from "./cloud-transcription.mts";
+import { encrypt, firstSealed, loadOrCreateKey, refuseNewKeys } from "./vault.mts";
 
 const quiet = () => {};
 
@@ -258,6 +259,24 @@ test("#162: with the vault there and its key gone, no new key is made", async (t
   );
 });
 
+test("#162: with no vault but a sealed key file there (transcription, router, voice), no new key is made", async (t) => {
+  const a = install(t);
+  const keyFile = path.join(a.root, "vault-key");
+  const sealed = path.join(a.root, "transcription.json");
+  const files = [path.join(a.root, "vault.enc"), sealed, path.join(a.root, "router.json")];
+  assert.equal(firstSealed(files), null, "nothing sealed: a first key may be made");
+  writeFileSync(sealed, JSON.stringify(encrypt(randomBytes(32), { provider: "openai", keys: { openai: "sk-x" } })));
+  assert.equal(firstSealed(files), sealed);
+  t.after(() => refuseNewKeys(() => null));
+  refuseNewKeys((file) => (file === keyFile && firstSealed(files) ? `${firstSealed(files)} is there` : null));
+  await assert.rejects(loadOrCreateKey(keyFile), /transcription\.json is there/);
+  // Reading the transcription settings never makes a key, even with no refusal set.
+  refuseNewKeys(() => null);
+  const transcription = createCloudTranscription({ file: sealed, keyFile });
+  await assert.rejects(transcription.status());
+  assert.ok(!existsSync(keyFile), "no key was made");
+});
+
 test("#162: the closed page says what is wrong in plain words, with the fix and the off switch to copy", async (t) => {
   const server = http.createServer((req, res) =>
     answerClosedPage(req, res, {
@@ -322,6 +341,27 @@ test("#175: `.botapp` itself on another disk (a link) is still accepted", async 
   t.after(() => checkFoldersBelow([], () => false));
   await replaceFile(path.join(a.appDir, "machines", "cache.json"), "{}");
   assert.ok(existsSync(path.join(disk, "machines", "cache.json")));
+});
+
+test("#175: the bots' folder on another disk (a link) still takes the bots' own files", async (t) => {
+  if (process.platform === "win32") return t.skip("links");
+  const a = install(t);
+  const botsRoot = path.dirname(a.appDir);
+  const disk = path.join(a.root, "disk-bots");
+  renameSync(botsRoot, disk);
+  symlinkSync(disk, botsRoot);
+  mkdirSync(path.join(disk, "atlas", "memory"), { recursive: true });
+  // The roots the gateway names: KINBOT_HOME, the bots' folder, `.botapp`.
+  checkFoldersBelow([a.kinbotHome, botsRoot, a.appDir], () => true);
+  t.after(() => checkFoldersBelow([], () => false));
+  await replaceFile(path.join(botsRoot, "atlas", "memory", "MEMORY.md"), "# notes");
+  assert.equal(readFileSync(path.join(disk, "atlas", "memory", "MEMORY.md"), "utf8"), "# notes");
+  // A folder inside it swapped for a link is still refused.
+  const elsewhere = path.join(a.root, "elsewhere");
+  mkdirSync(elsewhere);
+  rmSync(path.join(disk, "atlas", "memory"), { recursive: true });
+  symlinkSync(elsewhere, path.join(disk, "atlas", "memory"));
+  await assert.rejects(replaceFile(path.join(botsRoot, "atlas", "memory", "MEMORY.md"), "x"), /memory is a link/);
 });
 
 test("#175: SQLite's companions are never links, and a linked database is refused with its fix", async (t) => {

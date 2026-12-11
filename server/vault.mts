@@ -8,7 +8,7 @@
 //
 // Never log or return passwords from here except through get(id, {reveal:true}) and exportCsv().
 import { createCipheriv, createDecipheriv, randomBytes, randomUUID } from "node:crypto";
-import { existsSync, promises as fs } from "node:fs";
+import { existsSync, promises as fs, statSync } from "node:fs";
 import path from "node:path";
 
 const FORMAT = "bot-vault";
@@ -103,6 +103,10 @@ let newKeyRefused: (keyFile: string) => string | null = () => null;
 export function refuseNewKeys(why: (keyFile: string) => string | null) {
   newKeyRefused = why;
 }
+
+/** The first of `files` with something in it: something sealed with the vault key, which a new key would lock for good. */
+export const firstSealed = (files: string[]): string | null =>
+  files.find((file) => (statSync(file, { throwIfNoEntry: false })?.size ?? 0) > 0) ?? null;
 
 export async function loadOrCreateKey(keyFile: string, { create = true }: { create?: boolean } = {}): Promise<Buffer> {
   try {

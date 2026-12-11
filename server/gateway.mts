@@ -119,7 +119,7 @@ import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
-import { createVault, loadOrCreateKey, refuseNewKeys } from "./vault.mts"; // loadOrCreateKey
+import { createVault, firstSealed, loadOrCreateKey, refuseNewKeys } from "./vault.mts"; // loadOrCreateKey
 import {
   findMovedVaultKey,
   keyOpensVault,
@@ -627,8 +627,9 @@ function answerClosed(answer: http.RequestListener): Promise<never> {
 // The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
 // T3 can start a wrapped session, which hides the folder whole.
 const isolatedAtStart = isolationEnabled(dataRoot);
-// (#175) While bots are isolated, the gateway's fixed-name files below KINBOT_HOME and `.botapp` never land through a link.
-checkFoldersBelow([dataRoot, appDir], () => isolationEnabled(dataRoot));
+// (#175) While bots are isolated, the gateway's fixed-name files below KINBOT_HOME, the bots' folder and `.botapp` never land
+// through a link (each may be a link itself: the person's, to another disk).
+checkFoldersBelow([dataRoot, cfg.botsRoot, appDir], () => isolationEnabled(dataRoot));
 const keysDir = await prepareAppKeys({
   home: homedir(),
   kinbotHome: dataRoot,
@@ -644,11 +645,18 @@ const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(data
 // (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
 const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
 cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
-// (#162) The vault key gone while the vault is there: a new key would lock the vault for good, so none is made.
+// (#162) The vault key gone while something sealed with it is there (the vault, the transcription, router or voice keys): a
+// new key would lock those for good, so none is made.
+const sealedWithVaultKey = () =>
+  firstSealed([
+    cfg.vaultFile,
+    path.join(keyPlacesNow.legacyDir, "transcription.json"),
+    path.join(keysDir, "router.json"),
+    path.join(keysDir, "voice-service.json"),
+  ]);
 refuseNewKeys((keyFile) =>
-  path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) &&
-  (statSync(cfg.vaultFile, { throwIfNoEntry: false })?.size ?? 0) > 0
-    ? `The vault key (${cfg.vaultKeyFile}) is missing while the vault is there, so ${PRODUCT_NAME} won't make a new one: it would lock the vault for good. Put the key back (Health and \`${CLI_NAME} doctor\` say where it was), then restart ${PRODUCT_NAME}.`
+  path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) && sealedWithVaultKey()
+    ? `The vault key (${cfg.vaultKeyFile}) is missing while ${sealedWithVaultKey()} is there, so ${PRODUCT_NAME} won't make a new one: it would lock that file for good. Put the key back (Health and \`${CLI_NAME} doctor\` say where it was), then restart ${PRODUCT_NAME}.`
     : null,
 );
 const secretsLost = secondaryProfile ? null : secretsProblem(keyPlacesNow, process.env);
@@ -993,8 +1001,9 @@ async function prepareHidden() {
   const linked = linkedSecretError(isolationPlan(isolationPaths));
   if (linked) throw linked;
   await makeHiddenPaths(isolationPaths);
-  // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
-  if (!existsSync(cfg.vaultFile)) {
+  // Only where nothing is sealed yet: a vault (or a sealed key file) whose key is gone must stay as it is (vault.mts says so
+  // when opened).
+  if (!existsSync(cfg.vaultFile) && !sealedWithVaultKey()) {
     await loadOrCreateKey(cfg.vaultKeyFile);
     await settleKeysAgain();
   }

@@ -1465,13 +1465,14 @@ test("a stream that fails with no message is still a failed load, said with the 
   assert.ok(document.querySelector('[role="alert"]')!.textContent!.includes("Couldn't load this chat"));
 });
 
+const mainButtons = () => document.querySelectorAll<HTMLButtonElement>(".composer-controls .kin-send");
+
 test("while the bot works the main button is Stop with nothing to send, and Send again with something written", async () => {
   stubChat();
   // A chat no earlier test typed a draft into.
   seed({ main: thread("main", "Atlas", { tags: [] }), busy: thread("busy", "Busy chat", working()) }, "busy");
   mod.useApp.setState({ threadData: { busy: withMessage } });
   await env.mount(chat("busy"));
-  const main = () => document.querySelectorAll<HTMLButtonElement>(".composer-controls .kin-send");
   assert.equal(main().length, 1, "one main button");
   assert.equal(main()[0].getAttribute("aria-label"), "Stop", "nothing is written, so it stops the run");
   assert.equal(main()[0].disabled, false);

@@ -136,25 +136,26 @@
 }
 .kin-cmp-aura {
   position: absolute;
-  right: -2%;
-  bottom: -100px;
-  left: -2%;
-  height: 220px;
+  right: -6%;
+  bottom: -120px;
+  left: -6%;
+  height: 260px;
   background: radial-gradient(
     closest-side,
     var(--bot),
-    color-mix(in srgb, var(--bot) 34%, transparent) 45%,
+    color-mix(in srgb, var(--bot) 42%, transparent) 48%,
+    color-mix(in srgb, var(--bot) 10%, transparent) 80%,
     transparent
   );
-  opacity: 0.14;
+  opacity: 0.16;
   pointer-events: none;
   transition:
     opacity 500ms ease-out,
     scale 600ms var(--ease-kin);
 }
 .chat-composer[data-lit] .kin-cmp-aura {
-  opacity: 0.34;
-  scale: 1.08 1;
+  opacity: 0.4;
+  scale: 1.06 1;
 }
 .chat-composer[data-tone="offline"] .kin-cmp-aura {
   opacity: 0;
@@ -200,6 +201,17 @@
 }
 .kin-peek-body > .kin-face {
   display: block;
+}
+/* The eyes are holes in the face: through them one sees the page, not the glow (the face's own halo, and the one above). */
+.kin-peek .kin-face[data-lit]::before {
+  content: none;
+}
+.kin-peek-body::before {
+  content: "";
+  position: absolute;
+  inset: 24%;
+  border-radius: 50%;
+  background: var(--bg-chat);
 }
 .chat-composer[data-drop] .kin-peek-face {
   transform: translateY(-16px) rotate(-4deg);
@@ -1174,11 +1186,11 @@
 @keyframes kin-cmp-aura {
   0%,
   100% {
-    opacity: 0.18;
+    opacity: 0.22;
   }
   50% {
-    opacity: 0.36;
-    scale: 1.12 1;
+    opacity: 0.46;
+    scale: 1.1 1;
   }
 }
 @keyframes kin-peek-bob {

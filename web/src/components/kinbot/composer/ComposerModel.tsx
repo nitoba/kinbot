@@ -15,33 +15,34 @@ export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | 
   const name = modelChip(model, providers);
   if (!name) return null;
   const provider = providers.find((candidate) => candidate.instanceId === model?.instanceId);
+  const trigger = (open: () => void) => (
+    <button
+      type="button"
+      className="kin-cmp-model"
+      aria-haspopup="dialog"
+      aria-label={t("composer.model", { model: name })}
+      title={t("convHead.modelEffort")}
+      onClick={open}
+    >
+      {provider && (
+        <ProviderInstanceIcon
+          driver={provider.driver}
+          displayName={provider.displayName}
+          className="kin-cmp-model-mark"
+          iconClassName="size-4"
+        />
+      )}
+      <span className="kin-cmp-model-name">{name}</span>
+      <ChevronDownIcon size={12} aria-hidden="true" />
+    </button>
+  );
   return (
     <ModelPicker
       value={model}
       onChange={change}
       title={t("details.chooseModel", { name: bot.name })}
       note={t("details.modelHint")}
-      trigger={(open) => (
-        <button
-          type="button"
-          className="kin-cmp-model"
-          aria-haspopup="dialog"
-          aria-label={t("composer.model", { model: name })}
-          title={t("convHead.modelEffort")}
-          onClick={open}
-        >
-          {provider && (
-            <ProviderInstanceIcon
-              driver={provider.driver}
-              displayName={provider.displayName}
-              className="kin-cmp-model-mark"
-              iconClassName="size-4"
-            />
-          )}
-          <span className="kin-cmp-model-name">{name}</span>
-          <ChevronDownIcon size={12} aria-hidden="true" />
-        </button>
-      )}
+      trigger={trigger}
     />
   );
 }

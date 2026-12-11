@@ -133,7 +133,7 @@ export function DictateButton({ dictation, label }: { dictation: Dictation; labe
               : (label ?? t("composer.voiceInput"))
         }
       >
-        {listening ? <CheckIcon size={18} /> : <MicIcon size={18} />}
+        {listening ? <CheckIcon size={18} /> : <MicIcon size={17} />}
         {listening && <span className="kin-cmp-done">{t("words.done")}</span>}
       </IconButton>
     </>

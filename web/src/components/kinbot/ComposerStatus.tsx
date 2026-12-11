@@ -90,7 +90,8 @@ export function ComposerStatus({
     return () => onTone?.(null);
   }, [onTone, inline, tone]);
   const run = useApp((s) => (shell?.activeRunId ? s.threadData[threadId]?.runs[shell.activeRunId] : undefined));
-  const going = runElapsed(run, useClock(tone === "working" && !inline));
+  useClock(tone === "working" && !inline); // it counts a second at a time
+  const going = runElapsed(run, Date.now());
   useEffect(() => {
     if (!shown || !escStops) return;
     const onKey = (event: KeyboardEvent) => {

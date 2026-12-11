@@ -1076,6 +1076,43 @@ const laterTop = `mm=; ms=0; md=; for ma in "$@"; do if [ "$ms" -gt 0 ]; then ms
 const homeStep = (home: string) =>
   `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { ${laterTop} xe=; for f in ${every("$xh")}; do case "$N$mm" in *"$N$f$N"*) continue ;; esac; if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then case "$f" in *"$N"*) set -- --dev-bind-try "$f" "$f" "$@" ;; *) xe=$xe--dev-bind-try$N$f$N$f$N ;; esac; fi; done; set -f; IFS=$N; set -- $xe "$@"; unset IFS; set +f; set -- --tmpfs "$xh" "$@"; }`;
 
+/**
+ * (#78 second review) The session's own `.claude`, `.codex` and `.pi` (`yh`, from `ownHold`), each bound to itself to hold it in place.
+ * Bubblewrap binds from the real filesystem, so a bind undoes every mount at or under its path that went in before it: put last, it
+ * opened again what is read-only or hidden in that folder (a project adopted as the whole home folder held `~/.claude` and `~/.codex`,
+ * and the session wrote their settings, hooks and plugins). Each goes in right after the last mount that covers it from above (a folder
+ * bound again, the bot's own), or first when none does, so every mount at or under it still goes on top. When that last mount is
+ * read-only or hides the folder (a `--tmpfs`, a link), the folder is held already, or isn't the real one: nothing is added. `--` ends
+ * bubblewrap's options. A flag it doesn't know stops it all (no hold rather than a wrong one). Its own names start with `y`.
+ */
+const holdStep = `if [ -n "$yh" ]; then
+  ym=0; set -f; IFS=$N; for yf in $yh; do ym=$((ym + 1)); eval "yf$ym=\\$yf; yp$ym=0; yr$ym="; done; unset IFS; set +f
+  yx=0; ys=0; yt=; for ya in "$@"; do
+    yx=$((yx + 1))
+    if [ "$ys" -gt 0 ]; then
+      ys=$((ys - 1)); [ "$ys" -eq 0 ] && [ "$yt" != - ] || continue
+      yj=0; while [ "$yj" -lt "$ym" ]; do yj=$((yj + 1)); eval "yf=\\$yf$yj"; case "$yf" in "$ya"/?*) eval "yp$yj=$yx; yr$yj=$yt" ;; esac; done
+      continue
+    fi
+    case "$ya" in
+      --) break ;;
+      --bind | --dev-bind | --bind-try | --dev-bind-try) ys=2; yt=w ;;
+      --ro-bind | --ro-bind-try | --symlink | --file | --bind-data | --ro-bind-data) ys=2; yt=r ;;
+      --tmpfs | --proc | --dev | --mqueue) ys=1; yt=r ;;
+      --setenv | --chmod) ys=2; yt=- ;;
+      --unsetenv | --perms | --remount-ro | --dir) ys=1; yt=- ;;
+      *) echo "kinbot-claude: $ya is new to this wrapper, so .claude, .codex and .pi aren't held in place in this session." >&2; ym=0; break ;;
+    esac
+  done
+  yc='set --'; yx=0
+  while :; do
+    yj=0; while [ "$yj" -lt "$ym" ]; do yj=$((yj + 1)); eval "yq=\\$yp$yj; yt=\\$yr$yj"; [ "$yq" = "$yx" ] && [ "$yt" != r ] && yc="$yc --bind \\"\\$yf$yj\\" \\"\\$yf$yj\\""; done
+    [ "$yx" -lt $# ] || break
+    yx=$((yx + 1)); yc="$yc \\"\\\${$yx}\\""
+  done
+  eval "$yc"
+fi`;
+
 /** (#159) Over this many links in one PATH folder, the one folder they all lead into is locked instead (or none, and it says so). */
 const PATH_LINKS_MAX = 200;
 
@@ -1464,14 +1501,14 @@ export function renderWrapper({
   // (#78 review) Where the session starts (Claude reads its project settings there) and its own worktree: `.claude`, `.codex` and `.pi`
   // held in place (a folder that is a mount point can't be renamed; one holding a mounted file can). Without it `mv .claude .c2` took the
   // hardening, and its deny list for T3's tools, out of the next session. What is in them stays writable, as before: Claude and the
-  // gateway write there, and Claude's own sandbox and the `Edit` rules hold the hardening. Applied last (it goes in first), over the bot's
-  // folder bound again; not in a folder locked read-only, which a bind would open again.
+  // gateway write there, and Claude's own sandbox and the `Edit` rules hold the hardening. Only listed here (`yh`); `holdStep` puts them
+  // in once every other mount is known. Not in a folder locked read-only, which a bind would open again.
   const ownHold = `rv=$v; [ "$rv" = "$w" ] && rv=; [ -n "$k$q" ] && for r in "$w" "$rv"; do [ -n "$r" ] && [ -d "$r" ] || continue; case "$r/" in ${
     [...c.readOnlyDirs, ...c.botLockedDirs, ...c.botPathDirs].map((dir) => `${quote(dir)}/*`).join(" | ") ||
     "/nonexistent/*"
-  }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && set -- --bind "$f" "$f" "$@"; done; done;`;
+  }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
   const botOnly = [
-    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} ${ownHold} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} ${ownHold} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1547,6 +1584,7 @@ ${checks.join("\n")}
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
+${holdStep}
 ${relay ? relayStep(relay, c.botKeepDirs.find(({ view }) => view === "attachments")!.dir) : ""}
 set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 --setenv ${SETUP_MARK} "$SETUP/\${k:+bot}\${q:+project}/\${S:+hidden}" "$@"
 exec "$BWRAP" "$@"

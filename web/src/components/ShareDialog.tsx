@@ -383,7 +383,7 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                 {vision.offer && (
                   <Pill variant="soft" className="share-problem-action" onClick={switchModel} disabled={switching}>
                     {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-                    {t("share.useModel", { model: vision.offer.name })}
+                    <span className="block min-w-0 truncate">{t("share.useModel", { model: vision.offer.name })}</span>
                   </Pill>
                 )}
               </div>

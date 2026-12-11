@@ -291,7 +291,7 @@ function measure(): Finding[] {
 
   for (const el of document.querySelectorAll("body *")) {
     if (!(el instanceof HTMLElement) || !shown(el) || !inView(el)) continue;
-    if (el.closest(".md, pre, code, svg, textarea, .xterm, .uic-canvas, [data-sample]")) continue;
+    if (el.closest(".md, pre, code, svg, textarea, .sr-only, .xterm, .uic-canvas, [data-sample]")) continue;
     const own = [...el.childNodes].some((node) => node.nodeType === 3 && node.textContent!.trim());
     if (!own) continue;
     const look = style(el);

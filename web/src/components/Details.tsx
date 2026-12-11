@@ -467,7 +467,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                     className="mb-4"
                     onClick={() => bot.mainThreadId && selectThread(bot, bot.mainThreadId)}
                   >
-                    {tr("details.backTo", { name: bot.name })}
+                    <span className="block min-w-0 truncate">{tr("details.backTo", { name: bot.name })}</span>
                   </Pill>
                 )}
                 {!archived && (
@@ -1215,7 +1215,9 @@ function RoutineDetail({
             }
             className="mt-1 flex min-h-10 items-center text-fg hover:underline disabled:text-muted disabled:hover:no-underline max-sm:min-h-11"
           >
-            {pending === "link" ? tr("details.linking") : tr("details.linkTo", { name: bot.name })}
+            <span className="block min-w-0 truncate">
+              {pending === "link" ? tr("details.linking") : tr("details.linkTo", { name: bot.name })}
+            </span>
           </button>
         </div>
       )}

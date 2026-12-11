@@ -25,8 +25,8 @@ export function Group({
   return (
     <section aria-label={title} className={clsx("mb-7", className)}>
       {(title || action) && (
-        <div className="mb-2.5 flex min-h-8 items-end gap-3 pl-0.5">
-          <div className="min-w-0 flex-1">
+        <div className="mb-2.5 flex min-h-8 flex-wrap items-end gap-x-3 gap-y-2 pl-0.5">
+          <div className="min-w-0 flex-[1_1_160px]">
             {title && <h3 className="text-[15.5px] leading-6 font-semibold">{title}</h3>}
             {hint && <p className="text-[12.5px] leading-[18px] text-text-subtle">{hint}</p>}
           </div>

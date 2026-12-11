@@ -229,7 +229,8 @@ export function MemoryTab({ bot }: { bot: Bot }) {
             <div className="text-[12px] text-muted">{t("memTab.askClean", { name: bot.name })}</div>
           </div>
           <Pill variant="soft" onClick={tidy}>
-            <SparklesIcon size={13} aria-hidden="true" /> {t("memTab.askTidy", { name: bot.name })}
+            <SparklesIcon size={13} aria-hidden="true" />{" "}
+            <span className="block min-w-0 truncate">{t("memTab.askTidy", { name: bot.name })}</span>
           </Pill>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">

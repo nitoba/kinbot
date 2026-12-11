@@ -1871,6 +1871,8 @@
 }
 .acc-ghost {
   display: inline-flex;
+  white-space: nowrap;
+  flex: none;
   align-items: center;
   justify-content: center;
   gap: 6px;

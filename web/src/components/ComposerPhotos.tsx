@@ -118,7 +118,7 @@ export function BlindModelNotice({
       {vision.offer && (
         <Pill variant="soft" className="composer-note-action" onClick={() => void change()} disabled={switching}>
           {switching ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-          {t("photos.useModel", { model: vision.offer.name })}
+          <span className="block min-w-0 truncate">{t("photos.useModel", { model: vision.offer.name })}</span>
         </Pill>
       )}
       {asked && (

@@ -169,7 +169,9 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
                   className="min-h-11 min-w-11 rounded-lg border border-line bg-elevated px-4 text-[13px] font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                   onClick={continueExchange}
                 >
-                  {continuing ? t("words.sending") : t("exchange.sendContinue", { name: bot.name })}
+                  <span className="block min-w-0 truncate">
+                    {continuing ? t("words.sending") : t("exchange.sendContinue", { name: bot.name })}
+                  </span>
                 </button>
                 <button
                   type="button"

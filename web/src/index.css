@@ -220,7 +220,8 @@ button {
  * ellipsis (a span with `truncate`) or the buttons go below each other. Cards and rows that are buttons (a column, text on the
  * left) aren't these. */
 @layer base {
-  :where(button, a, [role="button"]):where(.items-center.justify-center:not(.flex-col), .kin-state-btn, [data-pill]) {
+  :where(button, a, [role="button"]):where(.items-center:not(.flex-col, .text-left), .kin-state-btn, [data-pill]) {
+    max-width: 100%;
     white-space: nowrap;
   }
   :where(button, a, summary, [role="tab"], [role="option"], [role="menuitem"]) > :where(svg) {

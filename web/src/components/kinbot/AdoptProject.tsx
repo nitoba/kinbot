@@ -358,7 +358,7 @@ function FaceDialog({
           </Pill>
           <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
             {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-            {t("adoptUi.make", { name: name || "bot" })}
+            <span className="block min-w-0 truncate">{t("adoptUi.make", { name: name || "bot" })}</span>
           </button>
         </ModalFooter>
       </Modal>

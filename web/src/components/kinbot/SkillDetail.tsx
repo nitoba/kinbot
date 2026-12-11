@@ -142,7 +142,7 @@ export function SkillDetail({
           onClick={() => detail && onAdd(detail)}
         >
           <PlusIcon size={14} aria-hidden="true" />
-          {t("skills.detail.addTo", { name: botName })}
+          <span className="block min-w-0 truncate">{t("skills.detail.addTo", { name: botName })}</span>
         </Pill>
       </header>
 

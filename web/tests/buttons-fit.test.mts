@@ -30,7 +30,7 @@ test("a pill is one line and no wider than its place; a round button is never sq
 
 test("any centred button is one line and its icon keeps its size", () => {
   const index = css("index.css");
-  assert.match(index, /\.items-center\.justify-center:not\(\.flex-col\)[^{]*\{\s*white-space: nowrap;/);
+  assert.match(index, /\.items-center:not\(\.flex-col, \.text-left\)[^{]*\{[^}]*white-space: nowrap;/);
   assert.match(index, /> :where\(svg\) \{\s*flex-shrink: 0;/);
 });
 

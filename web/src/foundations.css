@@ -1327,6 +1327,11 @@
   border-radius: 8px;
   text-align: left;
 }
+/* The shade is the whole row's, star included: none of its own for the part that is the radio. */
+.kin-model-sheet .kin-model-row:is(:hover, [aria-checked="true"]) {
+  background: none;
+  box-shadow: none;
+}
 .kin-model-sheet .kin-model-item:hover {
   background: var(--bg-hover);
 }

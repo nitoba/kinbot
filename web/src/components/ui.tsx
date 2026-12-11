@@ -413,7 +413,7 @@ export function Menu({
       <div
         ref={ref}
         role="menu"
-        className="app-menu pop-in fixed z-[60] w-max min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+        className="app-menu pop-in fixed z-[60] w-max max-w-[calc(100vw-16px)] min-w-[210px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
         style={placement}
       >
         {submenu && (

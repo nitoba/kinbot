@@ -1066,7 +1066,7 @@ function EmptyBoard({ onAdd }: { onAdd: (kind: Kind) => void }) {
       {main && (
         <Pill className="mt-6 h-10 px-5 text-[14px]" onClick={() => askBot(main, SETUP_REQUEST)}>
           <SparklesIcon size={15} />
-          {tr("board.askSetUp", { name: main.name })}
+          <span className="block min-w-0 truncate">{tr("board.askSetUp", { name: main.name })}</span>
         </Pill>
       )}
       <div className="mt-3 flex flex-wrap justify-center gap-2">

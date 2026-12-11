@@ -18,7 +18,7 @@
     transition-timing-function: var(--qd-in);
   }
   /* the composer above the card: its own shadow over the card, and a small nudge when the question arrives */
-  .kin-qd ~ .composer-shell {
+  .kin-qd ~ .kin-cmp > .composer-shell {
     animation: kin-qd-nudge 300ms var(--qd-out);
   }
   @keyframes kin-qd-nudge {
@@ -27,9 +27,6 @@
     }
   }
 
-  .kin-jump {
-    transition: margin-bottom 460ms var(--qd-out, ease-out);
-  }
   .kin-qd-card {
     position: absolute;
     inset: 0 0 auto 0;
@@ -427,9 +424,8 @@
   @media (prefers-reduced-motion: reduce) {
     .kin-qd,
     .kin-qd *,
-    .kin-jump,
     .kin-qd-card::after,
-    .kin-qd ~ .composer-shell,
+    .kin-qd ~ .kin-cmp > .composer-shell,
     .kin-qd-hint,
     .kin-qd-pill {
       animation: none !important;

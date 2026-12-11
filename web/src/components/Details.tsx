@@ -30,7 +30,6 @@ import { BotExportDialog } from "./BotArchive";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 import { BotMcpSection } from "./McpServers";
 import { DetailsApps } from "./kinbot/DetailsApps";
-import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
 import { botRole } from "../lib/botRoles";
 import { Library } from "./Library";
@@ -62,8 +61,8 @@ import {
   updateBot,
   updateRoutineAlerts,
   useApp,
-  setBotModel,
 } from "../store";
+import { useChatModel } from "../lib/kinbot/chatModel";
 import { sharedObjects } from "../lib/objectAvatars";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { ComputerScreen, DesktopCard, useBotTabs, useDesktop } from "./Computer";
@@ -512,17 +511,7 @@ function ConnectedAppsSection({ bot }: { bot: Bot }) {
 
 /** Which model answers here. Lives with the Bot's other settings rather than in the writing row. */
 function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) {
-  const shell = useApp((s) => (threadId ? s.threads[threadId] : undefined));
-  const project = useApp((s) => (bot.projectId ? s.projects[bot.projectId] : undefined));
-  const model =
-    threadId === bot.mainThreadId
-      ? chatModelFrom(bot, shell, project)
-      : (shell?.modelSelection ?? project?.defaultModelSelection ?? null);
-  const change = (selection: ModelSelection) =>
-    (threadId && threadId !== bot.mainThreadId
-      ? t3.dispatch({ type: "thread.model-selection.set", threadId, modelSelection: selection })
-      : setBotModel(bot.slug, selection)
-    ).catch((error: unknown) => toast(error instanceof Error ? error.message : tr("details.modelFailed")));
+  const { model, change } = useChatModel(bot, threadId);
   return (
     <div className="details-model">
       <Section title={tr("words.model")}>

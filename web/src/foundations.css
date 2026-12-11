@@ -763,15 +763,6 @@
   background: color-mix(in srgb, var(--warn) 12%, var(--surface-raised));
 }
 
-/* The strip on top of the composer: who is at work. */
-.kin-room-activity {
-  display: flex;
-  flex-direction: column;
-  min-height: 33px;
-  justify-content: center;
-  padding: 8px 12px;
-}
-
 /* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules
    the modal gave `.settings-row` and the model picker are given again here, scoped to the page. */
 .kin-settings .settings-row {

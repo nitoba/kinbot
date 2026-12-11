@@ -1,10 +1,9 @@
 import { t } from "../lib/i18n";
 import { useEffect, useMemo, useState } from "react";
-import { SquareIcon } from "../icons";
 import { forceStopThread, selectThread, useApp, watchThread } from "../store";
 import { ApprovalCard, QuestionCard, SecretCard } from "./Cards";
 import { helperName } from "../lib/kinbot/helpers";
-import { IconButton, Pill } from "./ui";
+import { Pill } from "./ui";
 import { buildEntries, isActiveRun, type Entry } from "../lib/transcript";
 import { requestStatus, secretStatus } from "../lib/runtimeRequests";
 import { activeWork, useRuntimeWork, useWorkCommand, type WorkCommand } from "../lib/runtimeApi";
@@ -197,13 +196,8 @@ function useThreadWork(threadId: string, working: boolean) {
   };
 }
 
-/** The composer shows Stop, not voice chat, while any of this thread's work is going on. */
-export function useThreadRunning(threadId: string, working: boolean) {
-  return useThreadWork(threadId, working).running;
-}
-
-/** The composer's Stop button, its error feedback, and Esc twice, all through one command. */
-export function StopAllButton({ threadId, working }: { threadId: string; working: boolean }) {
+/** Stopping everything this thread is doing: the one command every Stop sends. */
+export function useStopAll(threadId: string, working: boolean) {
   const { state, shell, running } = useThreadWork(threadId, working);
   const action = useWorkCommand(
     `${threadId}:${shell?.activeRunId}:${shell?.pendingRuntimeRequest?.id}:${state.runs
@@ -214,28 +208,32 @@ export function StopAllButton({ threadId, working }: { threadId: string; working
   const stop = () => {
     if (!action.disabled) void action.send(stopThreadCommand(threadId));
   };
-  const armed = useDoubleEsc({ threadId, running, blocked: action.disabled, onStop: stop });
+  return { running, action, stop };
+}
+
+/** Why Stop didn't work, over the composer's button; and Esc twice, where no status line has the single Esc. */
+export function StopFeedback({
+  threadId,
+  stopAll: { running, action, stop },
+  escTwice,
+}: {
+  threadId: string;
+  stopAll: ReturnType<typeof useStopAll>;
+  escTwice: boolean;
+}) {
+  const armed = useDoubleEsc({ threadId, running: running && escTwice, blocked: action.disabled, onStop: stop });
   return (
-    <div className="composer-stop relative">
+    <>
       {armed && (
         <p role="status" aria-live="polite" className="composer-stop-hint">
           {t("run.escAgain")}
         </p>
       )}
-      <IconButton
-        disabled={action.disabled}
-        onClick={stop}
-        className="kin-send"
-        title={t("run.stop")}
-        aria-label={t("run.stop")}
-      >
-        <SquareIcon size={13} className="kin-icon-solid" />
-      </IconButton>
       {action.state === "error" && (
         <div className="absolute right-0 bottom-full z-20 w-52 rounded-xl bg-elevated p-2 shadow-lg">
           <WorkFeedback action={action} />
         </div>
       )}
-    </div>
+    </>
   );
 }

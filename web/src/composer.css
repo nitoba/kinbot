@@ -1,8 +1,29 @@
-/* The composer, in a bot's chat, a room and a side chat: the place to write, its tools and Send. The one place that says how
- * it looks. Outside the layers, so it wins over the utilities on its buttons (ui.tsx `IconButton`). */
+/* The composer, in a bot's chat, a room and a side chat: the place to write, the bot behind it, its light, its tools and Send
+ * (docs/design/motion/composer.html). The one place that says how it looks. Outside the layers, so it wins over the utilities
+ * on its buttons (ui.tsx `IconButton`). A composer wears its bot's colour (--bot); a discussion's reply (.kin-disc-reply) is
+ * the same edge and the same Send, small.
+ *
+ * Motion: transform and opacity only. What rises (the bot, its tab, the question) rises from behind the composer, which keeps
+ * its place. What stands on the page above it moves up by --cmp-rise while something is up (`.chat-view[data-composer-up]`). */
 
+.chat-view {
+  --cmp-rise: 40px;
+}
 .chat-composer {
-  padding: 6px 20px 20px;
+  --cmp-radius: 28px;
+  --cmp-light: color-mix(in srgb, var(--bot) 52%, #fff);
+  --cmp-face: 54px;
+  /* From a lighter top to the card's own tone; on paper the composer is as white as a card. */
+  --cmp-top: var(--surface-raised);
+  --cmp-bottom: color-mix(in srgb, var(--fg) 1.2%, var(--surface-raised));
+  --cmp-drop: rgb(20 18 40 / 0.2);
+  position: relative;
+  padding: 6px 20px 34px;
+}
+.dark .chat-composer {
+  --cmp-top: color-mix(in srgb, var(--fg) 6.5%, var(--surface-raised));
+  --cmp-bottom: color-mix(in srgb, var(--fg) 2%, var(--surface-raised));
+  --cmp-drop: rgb(0 0 0 / 0.5);
 }
 .composer-content {
   max-width: 720px;
@@ -17,220 +38,288 @@
     border-color var(--motion-fast) ease-out,
     box-shadow 180ms ease-out;
 }
-/* Writing: the edge takes the bot's colour and a soft ring grows around it. */
-.composer-shell:focus-within {
+.kin-disc-reply:focus-within {
   border-color: color-mix(in srgb, var(--bot) 34%, var(--edge));
   box-shadow:
     var(--shine),
     0 0 0 3px color-mix(in srgb, var(--bot) 7%, transparent),
     var(--lift);
 }
-/* A question rises from behind it (questions.css): its shadow falls on the card. */
-.kin-qd ~ .composer-shell {
+
+/* ---- The frame: a soft edge with a trace of the bot's colour, lighter at the top left. ---- */
+.kin-cmp {
+  position: relative;
   z-index: 2;
+}
+.kin-cmp > .composer-shell {
+  z-index: 2;
+  padding: 1px;
+  border: 0;
+  border-radius: var(--cmp-radius);
+  background:
+    radial-gradient(50% 140% at 8% 0, color-mix(in srgb, var(--bot) 46%, var(--edge)), transparent),
+    linear-gradient(180deg, var(--edge-hover), var(--edge) 60%), var(--surface-raised);
   box-shadow:
-    var(--shine),
+    0 24px 50px -24px var(--cmp-drop),
+    var(--lift);
+  transition:
+    box-shadow 300ms ease-out,
+    scale 250ms var(--ease-kin);
+}
+.chat-composer[data-lit] .kin-cmp > .composer-shell {
+  box-shadow:
+    0 0 0 5px color-mix(in srgb, var(--bot) 8%, transparent),
+    0 24px 54px -24px var(--cmp-drop),
+    var(--lift);
+}
+.kin-cmp-in {
+  display: flow-root;
+  position: relative;
+  border-radius: calc(var(--cmp-radius) - 1px);
+  background:
+    radial-gradient(
+      60% 90% at 12% 0,
+      color-mix(in srgb, var(--bot) calc(var(--glow) * 0.6), transparent),
+      transparent 70%
+    ),
+    linear-gradient(180deg, var(--cmp-top), var(--cmp-bottom));
+}
+/* A question rises from behind it (questions.css): its shadow falls on the card. */
+.kin-qd ~ .kin-cmp > .composer-shell {
+  box-shadow:
     0 -6px 18px rgb(0 0 0 / 0.22),
     0 8px 24px rgb(0 0 0 / 0.16);
 }
 
-.composer-controls {
-  display: flex;
-  align-items: flex-end;
-  gap: 2px;
-  padding: 7px;
+/* ---- The light. It runs once round the edge when someone starts to write and settles under it; while the bot works it
+ * keeps going round. A square of light turns behind a ring cut out of it, so only a transform moves. ---- */
+.kin-cmp-edge,
+.kin-cmp-light {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  padding: 1.6px;
+  border-radius: inherit;
+  opacity: 0;
+  pointer-events: none;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  transition: opacity 400ms ease-out;
 }
-.composer-controls textarea {
-  flex: 1 1 auto;
-  min-width: 0;
-  padding: 6px 8px;
-  overflow-wrap: anywhere;
+.kin-cmp-edge {
+  background: radial-gradient(
+    70% 130% at 50% 100%,
+    var(--bot),
+    color-mix(in srgb, var(--bot) 24%, transparent) 60%,
+    transparent
+  );
 }
-.composer-controls textarea::placeholder {
-  color: var(--text-placeholder);
+.kin-cmp-light {
+  overflow: hidden;
 }
-/* Its own row on a wide screen (and over a reply on a phone), the tools under it. */
-.kin-composer-wide,
-.composer-controls[data-expanded="true"] {
-  flex-wrap: wrap;
-  align-items: center;
-  row-gap: 4px;
+.kin-cmp-light > i {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 108%;
+  aspect-ratio: 1;
+  background: conic-gradient(transparent 0 58%, var(--bot) 74%, var(--cmp-light) 80%, var(--bot) 84%, transparent 96%);
+  translate: -50% -50%;
 }
-.kin-composer-wide {
-  padding: 9px 9px 9px 10px;
-}
-:is(.kin-composer-wide, .composer-controls[data-expanded="true"]) > textarea {
-  order: -1;
-  flex: 1 0 100%;
-  padding-inline: 6px;
-}
-:is(.kin-composer-wide, .composer-controls[data-expanded="true"]) > .composer-dictate + * {
-  margin-left: auto;
-}
-
-/* The tools: bare icons that light up. */
-.composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera),
-.composer-controls [data-composer-plus] {
-  position: relative;
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  place-items: center;
-  border-radius: 10px;
-  background: transparent;
-  color: var(--fg-muted);
-  transition:
-    background-color var(--motion-fast) ease-out,
-    color var(--motion-fast) ease-out,
-    scale var(--motion-fast) var(--ease-kin);
-}
-@media (hover: hover) {
-  .composer-controls
-    :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):hover {
-    background: var(--surface-tile);
-    color: var(--fg);
-  }
-}
-.composer-controls
-  :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):active {
-  scale: 0.92;
-}
-.composer-controls :is(.kin-composer-tool, [data-composer-plus])[aria-expanded="true"] {
-  background: var(--surface-tile);
-  color: var(--fg);
-}
-.composer-controls [data-composer-plus] > svg {
-  transition: rotate 220ms var(--ease-spring);
-}
-.composer-controls [data-composer-plus][aria-expanded="true"] > svg {
-  rotate: 45deg;
-}
-.composer-controls .composer-dictate[aria-pressed="true"] {
-  background: var(--danger);
-  color: #fff;
-}
-
-/* Send, and the voice call. Send waits as a quiet tile and lights up when there is something to send. */
-.kin-send,
-.kin-voice-start {
-  display: grid;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  place-items: center;
-  margin-left: 4px;
-  border-radius: 10px;
-  background: var(--surface-tile);
-  color: var(--fg-muted);
-  transition:
-    background-color 180ms ease-out,
-    color 180ms ease-out,
-    box-shadow 180ms ease-out,
-    scale 180ms var(--ease-spring);
-}
-.kin-send:disabled {
-  cursor: default;
+.chat-composer:is([data-lit], [data-drop]) .kin-cmp-edge {
   opacity: 1;
 }
-.kin-send:disabled > svg {
-  opacity: 0.6;
+.chat-composer[data-tone="waiting"] .kin-cmp-edge {
+  opacity: 0.75;
+  background: radial-gradient(70% 130% at 50% 100%, var(--warn), transparent);
 }
-.kin-send:not(:disabled) {
-  background: var(--action);
-  box-shadow:
-    inset 0 1px 0 rgb(255 255 255 / 0.2),
-    0 6px 16px -8px var(--action);
-  color: var(--on-action);
+.kin-cmp-aura {
+  position: absolute;
+  right: -6%;
+  bottom: -120px;
+  left: -6%;
+  height: 260px;
+  background: radial-gradient(
+    closest-side,
+    var(--bot),
+    color-mix(in srgb, var(--bot) 42%, transparent) 48%,
+    color-mix(in srgb, var(--bot) 10%, transparent) 80%,
+    transparent
+  );
+  opacity: 0.16;
+  pointer-events: none;
+  transition:
+    opacity 500ms ease-out,
+    scale 600ms var(--ease-kin);
 }
-.kin-voice-start {
-  background: color-mix(in srgb, var(--action) var(--tint-tile), var(--surface-raised));
-  color: var(--bot-text);
+.chat-composer[data-lit] .kin-cmp-aura {
+  opacity: 0.4;
+  scale: 1.06 1;
 }
-@media (hover: hover) {
-  .kin-send:not(:disabled):hover {
-    scale: 1.06;
-  }
-  .kin-voice-start:hover {
-    background: color-mix(in srgb, var(--action) calc(var(--tint-tile) + 12%), var(--surface-raised));
-    scale: 1.06;
-  }
-}
-:is(.kin-send, .kin-voice-start):not(:disabled):active {
-  scale: 0.92;
-}
-/* The same button while its text is an answer wears the asking bot's colour. */
-.composer-controls .kin-send[data-answer]:not(:disabled) {
-  background: var(--bot);
-  color: var(--on-bot);
-}
-
-/* ---- A phone: one row, at a thumb's size. ---- */
-@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .chat-composer {
-    padding: 6px 12px 12px;
-  }
-  .composer-shell {
-    border-radius: 24px;
-  }
-  .composer-controls {
-    gap: 0;
-    padding: 5px;
-  }
-  .composer-controls textarea {
-    min-height: 40px;
-    padding: 8px 6px;
-    font-size: 16px;
-    line-height: 24px;
-  }
-  .composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]),
-  .kin-send,
-  .kin-voice-start {
-    width: 40px;
-    height: 40px;
-    border-radius: 19px;
-  }
-  .kin-send,
-  .kin-voice-start {
-    margin-left: 2px;
-  }
-  /* With nothing written the voice call takes Send's place, so the hint has room for its words. */
-  .kin-voice-start + .kin-send:disabled {
-    display: none;
-  }
-}
-@media (pointer: coarse) {
-  .composer-controls :is([data-composer-plus], .composer-camera, .composer-dictate)::after {
-    content: "";
-    position: absolute;
-    inset: -5px 0;
-  }
+.chat-composer[data-tone="offline"] .kin-cmp-aura {
+  opacity: 0;
 }
 
-/* ---- The line on top: what the bot is doing, with its face and Stop. ---- */
-.kin-composer-status,
-.kin-room-activity {
-  background: linear-gradient(90deg, color-mix(in srgb, var(--status, transparent) 10%, transparent), transparent 55%);
-  border-bottom: 1px solid var(--hairline);
-  border-radius: 19px 19px 0 0;
+/* ---- The bot behind it. ---- */
+.kin-peek {
+  position: absolute;
+  bottom: calc(100% - 23px);
+  left: 30px;
+  z-index: 1;
+  display: flex;
+  pointer-events: none;
 }
-.kin-composer-status[data-tone="working"] {
+.kin-peek-face {
+  position: relative;
+  width: var(--cmp-face);
+  height: var(--cmp-face);
+  transform: translateY(-9px);
+  transition:
+    transform 550ms cubic-bezier(0.34, 1.5, 0.5, 1) calc(var(--i) * 60ms),
+    opacity 200ms ease-out calc(var(--i) * 60ms);
+}
+/* Its glow: a round of light, not a filter, which would be drawn again on every frame of the face. */
+.kin-peek-face::before {
+  content: "";
+  position: absolute;
+  inset: -12px;
+  background: radial-gradient(
+    closest-side,
+    transparent 30%,
+    color-mix(in srgb, var(--bot) 46%, transparent) 44%,
+    transparent
+  );
+}
+.kin-peek-face + .kin-peek-face {
+  margin-left: -10px;
+}
+.kin-peek-body {
+  position: relative;
+  display: block;
+  transform-origin: 50% 90%;
+}
+.kin-peek-body > .kin-face {
+  display: block;
+}
+/* The eyes are holes in the face: through them one sees the page, not the glow (the face's own halo, and the one above). */
+.kin-peek .kin-face[data-lit]::before {
+  content: none;
+}
+.kin-peek-body::before {
+  content: "";
+  position: absolute;
+  inset: 24%;
+  border-radius: 50%;
+  background: var(--bg-chat);
+}
+.chat-composer[data-drop] .kin-peek-face {
+  transform: translateY(-16px) rotate(-4deg);
+}
+.kin-peek[data-leaving] .kin-peek-face {
+  transform: translateY(48px);
+  opacity: 0;
+  transition:
+    transform 280ms cubic-bezier(0.5, 0, 0.75, 0.4),
+    opacity 160ms ease-in 140ms;
+}
+
+/* ---- The status: a tab that rises beside the bot from behind the composer. ---- */
+.kin-cmp > :is(.kin-composer-status, .kin-room-activity) {
+  --status: var(--fg-muted);
+  position: absolute;
+  bottom: calc(100% - 10px);
+  left: 94px;
+  right: 24px;
+  z-index: 1;
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 8px 15px 14px;
+  border: 1px solid color-mix(in srgb, var(--status) 26%, var(--edge));
+  border-bottom: 0;
+  border-radius: 16px 16px 0 0;
+  background:
+    linear-gradient(90deg, color-mix(in srgb, var(--status) 15%, transparent), transparent 80%), var(--surface-raised);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.kin-cmp:not([data-up]) > :is(.kin-composer-status, .kin-room-activity) {
+  left: 24px;
+}
+.kin-cmp:has(.kin-peek[data-count="2"]) > .kin-room-activity {
+  left: 138px;
+}
+.kin-cmp:has(.kin-peek[data-count="3"]) > .kin-room-activity {
+  left: 182px;
+}
+.kin-cmp:not(:has(.kin-peek)) > .kin-room-activity {
+  left: 24px;
+}
+.kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-tone="working"] {
   --status: var(--bot);
 }
-.kin-composer-status[data-tone="waiting"] {
+.kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-tone="waiting"] {
   --status: var(--warn);
+}
+.kin-cmp > .kin-room-activity {
+  flex-direction: row;
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  row-gap: 4px;
+  min-height: 0;
+}
+.kin-cmp > .kin-room-activity > ul {
+  min-width: 0;
+  max-height: 62px;
+  flex: 1 1 auto;
+  overflow-y: auto;
+}
+.kin-cmp > .kin-room-activity[data-quiet] {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+/* Inside the composer, while a question stands where the tab would. */
+.kin-cmp-in > :is(.kin-composer-status, .kin-room-activity) {
+  display: flex;
+  min-height: 38px;
+  align-items: center;
+  gap: 9px;
+  padding: 6px 10px 6px 20px;
+  border-bottom: 1px solid var(--hairline);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-cmp-in > .kin-room-activity {
+  flex-direction: row;
+  justify-content: flex-start;
+}
+.kin-composer-time {
+  flex: none;
+  color: var(--text-subtle);
+  font-variant-numeric: tabular-nums;
 }
 .kin-stop {
   display: inline-flex;
-  height: 28px;
+  height: 24px;
   flex-shrink: 0;
   align-items: center;
-  gap: 7px;
-  padding: 0 9px;
-  border: 1px solid var(--edge);
-  border-radius: 9px;
+  gap: 6px;
+  margin-left: auto;
+  padding: 0 8px;
+  border: 1px solid var(--edge-hover);
+  border-radius: 8px;
   color: var(--fg);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
   transition:
     background-color var(--motion-fast) ease-out,
@@ -238,16 +327,16 @@
     color var(--motion-fast) ease-out,
     scale var(--motion-fast) var(--ease-kin);
 }
+.kin-composer-time + .kin-stop {
+  margin-left: 0;
+}
 .kin-stop:disabled {
   opacity: 0.5;
 }
 .kin-stop kbd {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: var(--surface-tile);
   color: var(--fg-muted);
   font-family: inherit;
-  font-size: 10.5px;
+  font-size: 10px;
   font-weight: 500;
 }
 @media (hover: hover) {
@@ -260,15 +349,919 @@
 .kin-stop:not(:disabled):active {
   scale: 0.96;
 }
+
+/* To whom a room's message goes. */
+.kin-cmp-whom {
+  display: flex;
+  min-width: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 6px;
+  font-size: 12px;
+}
+.kin-cmp-in > .kin-cmp-whom {
+  padding: 10px 20px 0;
+}
+.kin-cmp-to {
+  display: inline-flex;
+  height: 20px;
+  align-items: center;
+  gap: 4px;
+  padding: 0 6px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-control);
+  font-weight: 500;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.kin-cmp-to:hover {
+  background: var(--surface-tile);
+}
+
+/* ---- The field: two free lines, and it grows. ---- */
+.composer-controls {
+  min-width: 0;
+}
+.kin-cmp-field {
+  position: relative;
+}
+.kin-cmp-field > textarea {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  min-height: 78px;
+  max-height: 200px;
+  padding: 20px 24px 6px;
+  border: 0;
+  background: transparent;
+  outline: none;
+  caret-color: var(--bot-text);
+  color: var(--fg);
+  font-size: 15.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  resize: none;
+}
+.kin-cmp-field > textarea::placeholder {
+  color: var(--text-placeholder);
+}
+.kin-cmp-field > textarea[data-faded] {
+  mask-image: linear-gradient(transparent 4px, #000 34px);
+}
+/* In a conversation with nothing in it, the hint fades through a few things to ask. */
+.kin-cmp-field[data-ideas] > textarea::placeholder {
+  color: transparent;
+}
+.kin-cmp-idea {
+  position: absolute;
+  top: 20px;
+  right: 24px;
+  left: 24px;
+  overflow: hidden;
+  color: var(--text-placeholder);
+  font-size: 15.5px;
+  line-height: 24px;
+  pointer-events: none;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-cmp-idea > span {
+  display: inline-block;
+}
+
+/* ---- What waits over the field: the files, the notes, a reply. ---- */
+.kin-cmp-in > .composer-pending-strip {
+  padding: 14px 16px 0;
+}
+.composer-pending {
+  display: flex;
+  gap: 10px;
+  padding: 2px;
+}
+.chat-pending-attachment {
+  display: flex;
+  max-width: 320px;
+  flex: none;
+  align-items: center;
+  gap: 11px;
+  padding: 8px 10px 8px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-tile);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.chat-pending-thumb {
+  position: relative;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  overflow: hidden;
+  border-radius: 11px;
+}
+.chat-pending-thumb > img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.chat-pending-attachment[data-uploading] .chat-pending-thumb > :is(img, .chat-pending-type) {
+  opacity: 0.55;
+}
+.chat-pending-type {
+  --kind: var(--subject-globe);
+  display: grid;
+  width: 100%;
+  height: 100%;
+  place-items: center;
+  background: linear-gradient(145deg, color-mix(in srgb, var(--kind) 72%, #fff), var(--kind) 60%);
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.chat-pending-type[data-kind="pdf"] {
+  --kind: var(--subject-file);
+}
+.chat-pending-type[data-kind="sheet"] {
+  --kind: var(--subject-table);
+}
+.chat-pending-type[data-kind="doc"] {
+  --kind: var(--subject-mail);
+}
+.chat-pending-type[data-kind="slides"] {
+  --kind: var(--subject-money);
+}
+.chat-pending-type[data-kind="code"] {
+  --kind: var(--subject-code);
+}
+.chat-pending-type[data-kind="image"] {
+  --kind: var(--subject-palette);
+}
+.chat-pending-words {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.chat-pending-name {
+  overflow: hidden;
+  color: var(--fg);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.chat-pending-detail {
+  color: var(--fg-muted);
+}
+.composer-remove-attachment {
+  position: relative;
+  display: grid;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  place-items: center;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--fg) 10%, transparent);
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.composer-remove-attachment::after {
+  content: "";
+  position: absolute;
+  inset: -8px;
+}
+@media (hover: hover) {
+  .composer-remove-attachment:hover {
+    background: color-mix(in srgb, var(--danger) 18%, transparent);
+    color: var(--danger-text);
+    scale: 1.1;
+  }
+}
+
+/* ---- The tray. ---- */
+.kin-cmp-tray {
+  position: relative;
+  display: flex;
+  height: 52px;
+  align-items: center;
+  gap: 2px;
+  margin: 4px 7px 7px;
+  padding: 0 6px;
+  border-radius: 21px;
+  background: color-mix(in srgb, var(--surface-inset) 62%, transparent);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    inset 0 1px 2px rgb(0 0 0 / 0.12);
+}
+.kin-cmp-tools {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+}
+.kin-cmp-tools[hidden] {
+  display: none;
+}
+.kin-cmp-sep {
+  width: 1px;
+  height: 20px;
+  flex: none;
+  margin: 0 7px;
+  background: var(--edge);
+}
+.kin-cmp-tray :is(.kin-composer-tool, .kin-cmp-tool, .composer-dictate, .composer-camera, [data-composer-plus]) {
+  position: relative;
+  display: grid;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 14px;
+  background: transparent;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    translate 200ms cubic-bezier(0.34, 1.6, 0.5, 1),
+    scale 200ms cubic-bezier(0.34, 1.6, 0.5, 1);
+}
+.kin-cmp-tray [data-composer-plus] > svg {
+  transition: rotate 300ms var(--ease-spring);
+}
+@media (hover: hover) {
+  .kin-cmp-tray
+    :is(.kin-composer-tool, .kin-cmp-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(
+      :disabled
+    ):hover {
+    background: var(--surface-tile);
+    color: var(--fg);
+    translate: 0 -2px;
+  }
+  .kin-cmp-tray [data-composer-plus]:hover > svg {
+    rotate: 90deg;
+  }
+}
+.kin-cmp-tray
+  :is(.kin-composer-tool, .kin-cmp-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(
+    :disabled
+  ):active {
+  scale: 0.9;
+}
+.kin-cmp-tray :is(.kin-composer-tool, [data-composer-plus])[aria-expanded="true"] {
+  background: var(--surface-tile);
+  color: var(--fg);
+}
+.kin-cmp-tray [data-composer-plus][aria-expanded="true"] > svg {
+  rotate: 45deg;
+}
+
+/* The model. */
+.kin-cmp-model {
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 8px;
+  padding: 0 11px;
+  border-radius: 12px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-cmp-model > svg:last-child {
+  flex: none;
+  opacity: 0.55;
+  transition: translate var(--motion-fast) var(--ease-kin);
+}
+.kin-cmp-model-mark {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.kin-cmp-model-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+@media (hover: hover) {
+  .kin-cmp-model:hover {
+    background: var(--surface-tile);
+    color: var(--fg);
+  }
+  .kin-cmp-model:hover > svg:last-child {
+    translate: 0 1px;
+  }
+}
+.kin-cmp-model:active {
+  scale: 0.97;
+}
+
+/* ---- Send, always in its place: a quiet arrow, lit when there is something to send, Stop while the bot works. ---- */
+.kin-send {
+  position: relative;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  overflow: hidden;
+  border-radius: 10px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  transition:
+    background-color 180ms ease-out,
+    color 180ms ease-out,
+    box-shadow 180ms ease-out,
+    scale 180ms var(--ease-spring);
+}
+.kin-cmp-tray > .kin-send {
+  width: 46px;
+  height: 40px;
+  margin-left: 8px;
+  border-radius: 16px;
+  transition:
+    width 350ms cubic-bezier(0.34, 1.4, 0.5, 1),
+    background-color 250ms ease-out,
+    color 200ms ease-out,
+    box-shadow 300ms ease-out,
+    scale 200ms var(--ease-spring);
+}
+.kin-cmp-tray > .kin-send:is([data-ready], [data-stop]) {
+  width: 62px;
+}
+.kin-send > span {
+  display: grid;
+  grid-area: 1 / 1;
+  place-items: center;
+}
+.kin-send-arrow,
+.kin-send-stop {
+  transition:
+    scale 300ms var(--ease-spring),
+    opacity 200ms ease-out;
+}
+.kin-send-stop {
+  width: 13px;
+  height: 13px;
+  border-radius: 4px;
+  background: currentColor;
+  opacity: 0;
+  scale: 0.3;
+}
+.kin-send[data-stop] .kin-send-stop {
+  opacity: 1;
+  scale: 1;
+}
+.kin-send[data-stop] .kin-send-arrow {
+  opacity: 0;
+  scale: 0.3;
+}
+.kin-send:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.kin-send:disabled > :is(svg, .kin-send-arrow) {
+  opacity: 0.55;
+}
+.kin-send:not(:disabled) {
+  background: var(--action);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 6px 16px -8px var(--action);
+  color: var(--on-action);
+}
+.kin-cmp-tray > .kin-send:not(:disabled, [data-stop]),
+.kin-cmp-tray > .kin-send[data-ready][aria-busy] {
+  background: linear-gradient(180deg, color-mix(in srgb, var(--bot) 78%, #fff), var(--bot) 60%);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.4),
+    0 10px 24px -8px var(--bot);
+  color: var(--on-bot);
+}
+.kin-cmp-tray > .kin-send[data-stop] {
+  background: var(--surface-tile);
+  box-shadow: inset 0 0 0 1px var(--edge-hover);
+  color: var(--fg);
+}
+@media (hover: hover) {
+  .kin-send:not(:disabled):hover {
+    scale: 1.05;
+  }
+  .kin-cmp-tray > .kin-send[data-stop]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger) 16%, var(--surface-tile));
+    color: var(--danger-text);
+  }
+}
+.kin-send:not(:disabled):active {
+  scale: 0.93;
+}
+
+/* ---- Dictating. ---- */
+.chat-composer[data-rec] .kin-cmp-field > textarea {
+  padding-bottom: 46px;
+}
+.kin-cmp-field:has(> .kin-cmp-heard) > textarea,
+.chat-composer[data-rec] .kin-cmp-field:not([data-words]) > textarea::placeholder {
+  color: transparent;
+}
+.kin-cmp-heard {
+  position: absolute;
+  inset: 0 24px 44px;
+  display: flex;
+  align-items: flex-end;
+  padding-top: 16px;
+  overflow: hidden;
+  font-size: 15.5px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  pointer-events: none;
+}
+.kin-cmp-wave {
+  position: absolute;
+  inset: 4px 24px 0;
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  pointer-events: none;
+}
+.kin-cmp-field[data-words] > .kin-cmp-wave {
+  top: auto;
+  height: 40px;
+}
+.kin-cmp-wave > i {
+  max-width: 8px;
+  height: 46px;
+  flex: 1 1 0;
+  border-radius: 4px;
+  background: linear-gradient(180deg, var(--cmp-light), var(--bot));
+  transform: scaleY(0.07);
+}
+.kin-cmp-field[data-words] > .kin-cmp-wave > i {
+  height: 30px;
+}
+.kin-cmp-rec {
+  display: flex;
+  min-width: 0;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 10px;
+  padding-left: 12px;
+  color: var(--fg);
+  font-size: 13px;
+  white-space: nowrap;
+}
+.kin-cmp-rec-words {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+}
+.kin-cmp-tray .composer-dictate[aria-pressed="true"] {
+  display: flex;
+  width: auto;
+  align-items: center;
+  gap: 7px;
+  margin-left: 2px;
+  padding: 0 14px 0 11px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+/* ---- A file over the page. ---- */
+.kin-cmp-drop {
+  position: absolute;
+  inset: 1px;
+  z-index: 4;
+  display: grid;
+  place-items: center;
+  border-radius: calc(var(--cmp-radius) - 1px);
+  background: color-mix(in srgb, var(--bot) 18%, var(--surface-raised));
+  color: var(--fg);
+  font-weight: 600;
+  opacity: 0;
+  pointer-events: none;
+  scale: 0.98;
+  transition:
+    opacity 200ms ease-out,
+    scale 250ms var(--ease-kin);
+}
+.kin-cmp-drop::before {
+  content: "";
+  position: absolute;
+  inset: 8px;
+  border: 2px dashed color-mix(in srgb, var(--bot) 70%, transparent);
+  border-radius: calc(var(--cmp-radius) - 8px);
+}
+.chat-composer[data-drop] .kin-cmp-drop {
+  opacity: 1;
+  scale: 1;
+}
+.chat-composer[data-drop] .kin-cmp > .composer-shell {
+  scale: 1.012;
+}
+
+/* ---- The "+" menu. ---- */
+.chat-attachment-menu {
+  bottom: 54px;
+  left: -2px;
+  width: 236px;
+  max-width: calc(100vw - 3rem);
+  padding: 6px;
+  border: 1px solid var(--edge-hover);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
+  transform-origin: 20px 100%;
+}
+.chat-attachment-menu > button {
+  display: flex;
+  width: 100%;
+  height: 40px;
+  align-items: center;
+  gap: 11px;
+  padding: 0 10px;
+  border-radius: 12px;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-align: left;
+  white-space: nowrap;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.chat-attachment-menu > button:is(:hover, :focus-visible) {
+  background: var(--surface-tile);
+}
+.chat-attachment-menu > button > svg {
+  flex: none;
+  color: var(--fg-muted);
+}
+.chat-attachment-menu > button[data-lit] > svg {
+  color: var(--bot-text);
+}
+.chat-attachment-menu > hr {
+  margin: 5px 8px;
+  border: 0;
+  border-top: 1px solid var(--hairline);
+}
+/* The @ list opens over the bot's head and its tab. */
+.kin-cmp > .composer-shell > [role="listbox"] {
+  z-index: 30;
+  margin-bottom: 10px;
+  border-radius: 18px;
+  transition: margin-bottom 260ms var(--ease-kin);
+}
+.kin-cmp[data-up] > .composer-shell > [role="listbox"] {
+  margin-bottom: 52px;
+}
+
+/* ---- The line about the keys, under it while someone writes. ---- */
+.kin-cmp-foot {
+  position: absolute;
+  right: 0;
+  bottom: 9px;
+  left: 0;
+  color: var(--text-subtle);
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 300ms ease-out;
+}
+.chat-composer[data-lit] .kin-cmp-foot {
+  opacity: 1;
+}
+.kin-cmp-foot kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+.kin-cmp-foot > span {
+  margin: 0 5px;
+}
+
+/* ---- The conversation around it: room for what rises, always the same, so nothing moves when it does; and what floats over
+ * the composer rides over the bot. ---- */
+.chat-view:has(> .contents > .chat-composer, > .chat-composer) .chat-messages {
+  padding-bottom: 66px;
+}
+.kin-jump,
+.chat-view :is(.kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
+  transition: translate 420ms var(--ease-kin);
+}
+.chat-view[data-composer-up] :is(.kin-jump, .kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
+  translate: 0 calc(-1 * var(--cmp-rise));
+}
+
+/* ---- A phone. ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .chat-composer {
+    --cmp-face: 46px;
+    padding: 6px 10px 14px;
+  }
+  .kin-peek {
+    left: 24px;
+  }
+  .kin-peek-face > .kin-peek-body > .kin-face {
+    transform: scale(0.85);
+    transform-origin: 0 0;
+  }
+  .kin-cmp > :is(.kin-composer-status, .kin-room-activity) {
+    left: 80px;
+    right: 22px;
+    font-size: 12px;
+  }
+  .kin-cmp:has(.kin-peek[data-count="2"]) > .kin-room-activity {
+    left: 116px;
+  }
+  .kin-cmp:has(.kin-peek[data-count="3"]) > .kin-room-activity {
+    left: 152px;
+  }
+  /* The names one by one leave no room for what the bots are doing. */
+  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > :not(.kin-cmp-whom, .kin-stop) {
+    display: none;
+  }
+  .kin-cmp-wave > i:nth-child(even) {
+    display: none;
+  }
+  .kin-composer-time,
+  .kin-stop kbd {
+    display: none;
+  }
+  .kin-stop {
+    margin-left: auto;
+  }
+  .kin-cmp-field > textarea {
+    min-height: 60px;
+    max-height: 168px;
+    padding: 16px 20px 4px;
+    font-size: 16px;
+  }
+  .kin-cmp-idea {
+    top: 16px;
+    right: 20px;
+    left: 20px;
+    font-size: 16px;
+  }
+  .kin-cmp-heard,
+  .kin-cmp-wave {
+    right: 20px;
+    left: 20px;
+  }
+  .chat-composer[data-rec] .kin-cmp-field > textarea {
+    padding-bottom: 42px;
+  }
+  .kin-cmp-sep {
+    display: none;
+  }
+  .kin-cmp-model {
+    flex: none;
+    padding: 0 9px;
+  }
+  .kin-cmp-model > :not(.kin-cmp-model-mark) {
+    display: none;
+  }
+  .kin-cmp-model-mark,
+  .kin-cmp-model-mark svg {
+    width: 18px;
+    height: 18px;
+  }
+  .kin-cmp-tray > .kin-send {
+    margin-left: 4px;
+  }
+  .chat-attachment-menu > button {
+    height: 46px;
+    font-size: 15px;
+  }
+  .kin-cmp-done {
+    display: none;
+  }
+  .kin-cmp-tray .composer-dictate[aria-pressed="true"] {
+    padding: 0 12px;
+  }
+}
+@media (max-width: 359px) {
+  .kin-cmp-tools > .kin-composer-tool {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .kin-cmp-tray :is([data-composer-plus], .kin-composer-tool, .composer-camera, .composer-dictate)::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+}
+
 .kin-stop:focus-visible,
+.kin-cmp-to:focus-visible,
+.composer-remove-attachment:focus-visible,
 .composer-controls button:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 1px;
 }
+
+/* ---- Motion ---- */
+@media (prefers-reduced-motion: no-preference) {
+  /* the light */
+  .chat-composer[data-lit] .kin-cmp-light {
+    animation: kin-cmp-lap-show 1.25s linear;
+  }
+  .chat-composer[data-lit] .kin-cmp-light > i {
+    animation: kin-cmp-lap 1.25s cubic-bezier(0.45, 0, 0.2, 1);
+  }
+  .chat-composer[data-tone="working"] .kin-cmp-light {
+    opacity: 1;
+    animation: none;
+  }
+  .chat-composer[data-tone="working"] .kin-cmp-light > i {
+    animation: kin-cmp-round 3.4s linear infinite;
+  }
+  .chat-composer[data-tone="working"] .kin-cmp-aura {
+    animation: kin-cmp-aura 2.6s ease-in-out infinite;
+  }
+  /* the bot */
+  @starting-style {
+    .kin-peek-face {
+      transform: translateY(48px);
+      opacity: 0;
+    }
+  }
+  .chat-composer[data-tone="working"] .kin-peek-body > .kin-face {
+    animation: kin-peek-bob 1.5s ease-in-out infinite;
+    animation-delay: calc(var(--i) * -0.4s);
+  }
+  /* the tab */
+  .kin-cmp > :is(.kin-composer-status, .kin-room-activity) {
+    animation: kin-tab-in 420ms cubic-bezier(0.3, 1.25, 0.5, 1);
+    transition: left 300ms var(--ease-kin);
+  }
+  .kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-leaving] {
+    animation: kin-tab-out 240ms cubic-bezier(0.5, 0, 0.75, 0.4) forwards;
+  }
+  .kin-cmp-in > .kin-composer-status {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-cmp-in > .kin-composer-status[data-leaving] {
+    animation: kin-chip-out var(--motion-out) ease-in forwards;
+  }
+  .kin-cmp-to {
+    animation: kin-chip-in 180ms var(--ease-spring);
+  }
+  /* what goes in it */
+  .chat-pending-attachment {
+    animation: kin-cmp-pop 450ms cubic-bezier(0.34, 1.5, 0.5, 1) backwards;
+    animation-delay: calc(var(--i) * 60ms);
+  }
+  .kin-cmp-idea > span {
+    animation: kin-cmp-idea 500ms var(--ease-kin);
+  }
+  .kin-cmp-wave,
+  .kin-cmp-rec {
+    animation: kin-fade 250ms ease-out;
+  }
+  .chat-attachment-menu {
+    animation: kin-cmp-menu 280ms cubic-bezier(0.34, 1.4, 0.5, 1);
+  }
+  /* something to send: the button lights, and a gleam crosses it now and then */
+  .kin-cmp-tray > .kin-send:not(:disabled, [data-stop])::after {
+    content: "";
+    position: absolute;
+    top: -20%;
+    bottom: -20%;
+    left: 0;
+    width: 34%;
+    background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.5), transparent);
+    transform: translateX(-160%) skewX(-18deg);
+    animation: kin-cmp-gleam 3.2s 1s infinite;
+  }
+  .kin-cmp-tray > .kin-send[data-ready] {
+    animation: kin-cmp-lit 420ms cubic-bezier(0.34, 1.5, 0.5, 1);
+  }
+  .kin-cmp-tray > .kin-send[aria-busy] .kin-send-arrow {
+    animation: kin-cmp-busy 900ms ease-in-out infinite alternate;
+  }
+  /* the message that was just sent comes out of the composer */
+  .kin-lift {
+    animation: kin-lift 500ms cubic-bezier(0.2, 0.9, 0.25, 1);
+    transform-origin: 100% 100%;
+  }
+}
+@keyframes kin-cmp-lap-show {
+  0%,
+  100% {
+    opacity: 0;
+  }
+  12%,
+  75% {
+    opacity: 1;
+  }
+}
+@keyframes kin-cmp-lap {
+  from {
+    transform: rotate(150deg);
+  }
+  to {
+    transform: rotate(510deg);
+  }
+}
+@keyframes kin-cmp-round {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes kin-cmp-aura {
+  0%,
+  100% {
+    opacity: 0.22;
+  }
+  50% {
+    opacity: 0.46;
+    scale: 1.1 1;
+  }
+}
+@keyframes kin-peek-bob {
+  0%,
+  100% {
+    translate: 0 3px;
+  }
+  50% {
+    translate: 0 -4px;
+  }
+}
+@keyframes kin-tab-in {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+@keyframes kin-tab-out {
+  to {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+@keyframes kin-cmp-pop {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.7);
+  }
+}
+@keyframes kin-cmp-idea {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+}
+@keyframes kin-cmp-menu {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.9);
+  }
+}
+@keyframes kin-cmp-gleam {
+  28%,
+  100% {
+    transform: translateX(340%) skewX(-18deg);
+  }
+}
+@keyframes kin-cmp-lit {
+  from {
+    scale: 0.82 0.94;
+  }
+}
+@keyframes kin-cmp-busy {
+  to {
+    opacity: 0.35;
+  }
+}
+@keyframes kin-lift {
+  from {
+    opacity: 0;
+    transform: translateY(92px) scale(0.94);
+  }
+  55% {
+    opacity: 1;
+  }
+}
 @media (prefers-reduced-motion: reduce) {
-  .composer-shell,
-  .composer-controls *,
-  .kin-stop {
+  .chat-composer,
+  .chat-composer *,
+  .kin-stop,
+  .chat-view :is(.kin-jump, .kin-ctx-strip-slot, .kin-reading, .side-chat-pill-row, .room-needs-you) {
     transition: none !important;
   }
 }

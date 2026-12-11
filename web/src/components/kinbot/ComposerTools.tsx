@@ -40,7 +40,7 @@ export function ComposerTools({
         onClick={onAt}
         className="kin-composer-tool"
       >
-        <AtSignIcon size={16} aria-hidden="true" />
+        <AtSignIcon size={18} aria-hidden="true" />
       </button>
       {items.length > 0 && (
         <button
@@ -56,7 +56,7 @@ export function ComposerTools({
           }}
           className="kin-composer-tool"
         >
-          <SlashIcon size={16} aria-hidden="true" />
+          <SlashIcon size={18} aria-hidden="true" />
         </button>
       )}
       {menu && <Menu items={items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}

@@ -561,6 +561,25 @@
   opacity: 1;
 }
 
+/* A phone's answer runs under the face, at the edge. */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .kin-loading-turn {
+    position: relative;
+  }
+  .kin-loading-turn > div {
+    margin-left: -46px;
+    padding-top: 42px;
+  }
+  .kin-loading-turn > div > :first-child {
+    position: absolute;
+    top: 10px;
+    left: 46px;
+  }
+  .kin-loading-slow {
+    margin-left: 0;
+  }
+}
+
 /* ---- T3 can't be reached ---- */
 .kin-offline-bar {
   border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);

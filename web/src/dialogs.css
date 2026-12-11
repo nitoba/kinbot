@@ -264,6 +264,17 @@
   background: color-mix(in srgb, var(--fg) 2%, transparent);
 }
 
+/* ---- The model picker ---- */
+.kin-modal .kin-modal-search > input:focus-visible {
+  border-color: color-mix(in srgb, var(--action) 62%, var(--edge));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
+}
+.kin-modal .kin-modal-search > input {
+  border-radius: 12px;
+  border-color: var(--edge);
+  background: var(--surface-control);
+}
+
 /* ---- A file, a page: the whole window ---- */
 .bot-modal-backdrop.workspace-page-backdrop > [data-bot-modal].workspace-page-sheet {
   background: var(--bg-chat);

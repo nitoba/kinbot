@@ -42,9 +42,13 @@
 }
 .kin-phone-head .kin-ctx-chip {
   height: 44px;
-  padding: 0 10px;
+  padding: 0 4px;
   border-radius: 12px;
-  font-size: 13px;
+  background: none;
+  font-size: 12.5px;
+}
+.kin-phone-head .kin-ctx-num {
+  min-width: 3ch;
 }
 
 /* The ring. */

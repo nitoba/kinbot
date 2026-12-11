@@ -169,7 +169,8 @@ export function DiscussionPanel({
           {resolved && summary && (
             <div
               data-resolved-bar=""
-              className="mx-4 mb-1 flex items-center gap-2.5 rounded-lg bg-[var(--success-bg)] px-3 py-2.5"
+              className="kf-card mx-4 mb-1 flex items-center gap-2.5 !rounded-2xl px-3.5 py-3"
+              data-tone="success"
             >
               <div className="flex min-w-0 flex-1 flex-col gap-px">
                 <p className="text-[12.5px] font-semibold text-[var(--success-text)]">
@@ -181,7 +182,7 @@ export function DiscussionPanel({
                 variant="ghost"
                 disabled={changing}
                 onClick={() => void change({ state: "active" })}
-                className="h-7 rounded-lg border border-line px-3.5"
+                className="!h-8"
               >
                 {t("words.reopen")}
               </Pill>
@@ -194,7 +195,7 @@ export function DiscussionPanel({
           )}
           <div ref={scroller} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5">
             {root && (
-              <div data-origin-quote="" className="flex items-start gap-2 rounded-lg bg-[var(--fill-2)] px-2.5 py-2">
+              <div data-origin-quote="" className="kf-inset flex items-start gap-2 !py-2.5">
                 {root.fromKey ? <KeyMark size={18} /> : <YouMark size={18} />}
                 <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-[var(--text-subtle)] line-clamp-3 break-words">
                   {root.text}
@@ -284,7 +285,8 @@ export function DiscussionPanel({
                 type="button"
                 disabled={changing}
                 onClick={() => void change({ state: "active" })}
-                className="flex h-11 w-full items-center justify-center rounded-[14px] border border-line bg-card text-[13.5px] font-medium hover:bg-hover disabled:opacity-50"
+                className="kf-btn !h-11 w-full"
+                data-pill="soft"
               >
                 {t("discussion.reopenReply")}
               </button>
@@ -351,7 +353,7 @@ function FollowMenu({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
-        className="flex h-7 items-center gap-1.5 rounded-lg bg-[var(--fill-2)] px-2.5 text-[12px] text-[var(--text-subtle)] hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)] disabled:opacity-50"
+        className="kin-fact hover:!text-fg"
       >
         <Icon size={12} aria-hidden="true" />
         {FOLLOW_COPY[follow].label}
@@ -451,7 +453,7 @@ function Reply({
         </p>
       )}
       {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">{t("discussion.offlineReply")}</p>}
-      <div className="flex items-end gap-2 rounded-[14px] border border-line bg-card py-1.5 pr-1.5 pl-3 focus-within:border-line-strong">
+      <div className="composer-shell kin-disc-reply">
         <textarea
           value={text}
           rows={1}

@@ -14,8 +14,14 @@ import { HoldButton, type MenuPoint } from "../ui";
 import { CHAT_ICONS } from "./chatIcons";
 import { ChatSub } from "./ChatItems";
 import { useRowSwipe } from "./useRowSwipe";
-import { t } from "../../lib/i18n";
+import { getLocale, t } from "../../lib/i18n";
 
+
+/** The time in the app's language, whatever the browser's is. */
+const clock = (at: string) => {
+  const shown = sheetTime(at, Date.now(), getLocale());
+  return shown === "now" ? t("words.now") : shown;
+};
 
 /** The inside of a row, drawn the same for the list and for the row a menu lifts. `title` replaces the name while renaming. */
 export function SheetRowBody({
@@ -57,7 +63,7 @@ export function SheetRowBody({
             </span>
           )}
           {!working && !title && (
-            <span className="kin-chat-time tabular shrink-0 text-text-subtle">{sheetTime(chat.at)}</span>
+            <span className="kin-chat-time tabular shrink-0 text-text-subtle">{clock(chat.at)}</span>
           )}
         </span>
         <ChatSub chat={chat} live={live} selected={selected} />

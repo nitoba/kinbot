@@ -661,11 +661,97 @@
 }
 .kin-room-panel {
   width: 288px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--hairline);
 }
 .kin-disc-panel {
   width: 380px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--hairline);
+}
+/* The channel's head, as a chat's. */
+.kin-room-head {
+  container: kin-room-head / inline-size;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg-chat);
+}
+.kin-room-head .kin-fact {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-room-head button.kin-fact:hover {
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  color: var(--fg);
+}
+.kin-room-faces {
+  padding-left: 4px;
+}
+@container kin-room-head (max-width: 640px) {
+  .kin-room-head :is(.kin-room-kind, .kin-ctx-chip, .kin-room-faces > :last-child) {
+    display: none;
+  }
+}
+/* The room's column starts in the light of its bots. */
+.kin-room-top {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px 16px 14px;
+}
+.kin-room-top::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0 0 -40px;
+  background:
+    radial-gradient(150px 110px at 8% 0%, color-mix(in srgb, var(--room-a, transparent) 24%, transparent), transparent),
+    radial-gradient(170px 100px at 52% 0%, color-mix(in srgb, var(--room-b, transparent) 18%, transparent), transparent),
+    radial-gradient(170px 110px at 100% 0%, color-mix(in srgb, var(--room-c, transparent) 20%, transparent), transparent);
+  pointer-events: none;
+}
+.kin-room-tile {
+  display: grid;
+  width: 46px;
+  height: 46px;
+  flex-shrink: 0;
+  place-items: center;
+  border: 1px solid var(--edge);
+  border-radius: 15px;
+  background: var(--sheen), var(--surface-tile);
+  box-shadow: var(--shine);
+  color: var(--fg);
+}
+/* The bots of a room, meeting. */
+.kin-room-crew {
+  position: relative;
+  display: flex;
+  padding: 0 12px;
+}
+.kin-room-crew > span {
+  position: relative;
+  margin-inline: -5px;
+}
+.kin-room-crew > span:nth-child(even) {
+  top: 10px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-room-crew > span {
+    animation: kin-room-crew-in 460ms var(--ease-spring) calc(var(--i, 0) * 70ms) backwards;
+  }
+}
+@keyframes kin-room-crew-in {
+  from {
+    opacity: 0;
+    transform: translateY(18px) scale(0.6);
+  }
+}
+.kin-disc-reply {
+  display: flex;
+  align-items: flex-end;
+  gap: 4px;
+  padding: 7px 7px 7px 14px;
+  border-radius: 17px;
 }
 .kin-room-scrim,
 .kin-room-panel-toggle {
@@ -722,32 +808,45 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
   text-align: left;
+  --face-ring-base: var(--surface-raised);
+}
+.kin-disc-chevron {
+  transition: transform 180ms var(--ease-kin);
 }
 @media (prefers-reduced-motion: no-preference) {
   .kin-disc-card {
-    transition: background-color 150ms var(--ease-kin);
+    transition:
+      border-color 150ms var(--ease-kin),
+      transform 150ms var(--ease-kin);
   }
 }
 .kin-disc-card:hover {
-  background: var(--bg-hover);
-  --face-ring-tint: var(--bg-hover);
+  border-color: var(--edge-hover);
+}
+.kin-disc-card:hover .kin-disc-chevron {
+  transform: translateX(3px);
+}
+.kin-disc-card:active {
+  transform: scale(0.985);
 }
 .kin-disc-card:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .kin-disc-card-open {
-  border-color: var(--border-strong);
-  background: var(--fill-2);
-  --face-ring-base: var(--fill-2);
+  border-color: var(--edge-hover);
+  background: var(--surface-tile);
+  --face-ring-base: var(--surface-tile);
   --face-ring-tint: transparent;
 }
 .kin-disc-card-needs {
-  border-color: var(--warn);
-  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 70%, var(--edge));
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-raised));
 }
 
 /* The strip on top of the composer: who is at work. */

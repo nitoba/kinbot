@@ -543,6 +543,9 @@ button.kin-did-head:focus-visible {
   gap: 12px;
   padding: 12px 16px 16px;
 }
+.kin-did-sheet-body .kin-did-foot > .kin-did-wide:only-of-type {
+  grid-column: 1 / -1;
+}
 .kin-did-sheet-body .kin-did-checked {
   grid-column: 1 / -1;
 }

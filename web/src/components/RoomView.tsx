@@ -1069,7 +1069,7 @@ function RoomComposer({
               aria-expanded={mention ? true : undefined}
               aria-activedescendant={mention && suggestions.length > 0 ? `${listId}-opt-${mention.index}` : undefined}
               enterKeyHint={mobile ? "enter" : undefined}
-              className="scroll-thin max-h-[160px] min-h-9 resize-none bg-transparent text-[14px] leading-[22px] outline-none placeholder:text-faint"
+              className="kin-composer-input scroll-thin max-h-[160px] min-h-9 resize-none bg-transparent text-[14px] leading-[22px] outline-none placeholder:text-faint"
               onFocus={() => setFocused(true)}
               onBlur={() => {
                 setFocused(false);

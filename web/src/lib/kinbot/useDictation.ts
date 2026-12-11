@@ -7,7 +7,7 @@
 //   4. the browser's own recognition, set up for the chosen mode (lib/kinbot/dictation.ts).
 // Tapping again stops; typing or sending while it listens wins, so it never overwrites the draft. While it runs the hook
 // reports `live` (the words heard so far, the terms marked, the clock) and `notice` (no microphone, a fallback, an error)
-// for DictationPanel to draw above the composer.
+// for the composer to show.
 import { useEffect, useRef, useState } from "react";
 import type { DictationMode, Segment } from "../../../../shared/voice.mts";
 import { cloudTranscription, PROVIDER_LABELS, transcribeInCloud } from "../cloudSpeech";

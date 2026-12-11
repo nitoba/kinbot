@@ -963,7 +963,7 @@ test('a mention in a room is the name in the text, "@Atlas", not a chip with a f
 test("the room's composer has + @ / and a mic, and @ opens the bot picker", async () => {
   await mount();
   const labels = all(".chat-composer .composer-controls button").map((control) => control.getAttribute("aria-label"));
-  for (const label of ["Composer actions", "Mention a bot or a chat", "Commands", "Start voice input"])
+  for (const label of ["Composer actions", "Mention a bot or a chat", "Commands", "Dictate"])
     assert.ok(labels.includes(label), `the composer has ${label}`);
   assert.ok(
     find(".composer-controls").className.includes("kin-composer-wide"),

@@ -8,7 +8,7 @@ import { MessageChannel } from "node:worker_threads";
 import { Window } from "happy-dom";
 import { buildOnce, domWindow, entryChunk } from "./support.mts";
 
-// The real StopAllButton, store and double-Esc hook; only the RPC transport is scripted.
+// The composer's real Stop, store and double-Esc hook; only the RPC transport is scripted.
 const channels: MessageChannel[] = [];
 globalThis.MessageChannel = class extends MessageChannel {
   constructor() {
@@ -50,7 +50,7 @@ const bundle = await buildOnce({
           ? `
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
-      export { StopAllButton } from ${JSON.stringify(`${src}components/RunControls.tsx`)};
+      export { StopFeedback, useStopAll } from ${JSON.stringify(`${src}components/RunControls.tsx`)};
       export { useApp } from ${JSON.stringify(`${src}store.ts`)};
       export { t3 } from ${JSON.stringify(`${src}lib/t3.ts`)};
       export { createDoubleEsc, hasOpenOverlay, isStopEscape, DOUBLE_ESC_WINDOW_MS } from ${JSON.stringify(`${src}lib/doubleEsc.ts`)};`
@@ -68,7 +68,8 @@ const {
   act,
   createElement: h,
   createRoot,
-  StopAllButton,
+  StopFeedback,
+  useStopAll,
   useApp,
   t3,
   createDoubleEsc,
@@ -76,6 +77,17 @@ const {
   isStopEscape,
   DOUBLE_ESC_WINDOW_MS,
 } = await import(pathToFileURL(filename).href);
+
+/** Stop as a composer with no status line has it (a side chat's): the button, and Esc twice. */
+const StopAllButton = ({ threadId, working }: { threadId: string; working: boolean }) => {
+  const stopAll = useStopAll(threadId, working);
+  return h(
+    "div",
+    { className: "composer-stop" },
+    h(StopFeedback, { threadId, stopAll, escTwice: true }),
+    h("button", { title: "Stop", disabled: stopAll.action.disabled, onClick: stopAll.stop }),
+  );
+};
 
 const bot = { slug: "example", name: "Example", mainThreadId: "main", color: "teal", shape: "sphere", projectId: null };
 const otherThread = "side";

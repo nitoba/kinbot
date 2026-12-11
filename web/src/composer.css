@@ -13,8 +13,17 @@
   --cmp-radius: 28px;
   --cmp-light: color-mix(in srgb, var(--bot) 52%, #fff);
   --cmp-face: 54px;
+  /* From a lighter top to the card's own tone; on paper the composer is as white as a card. */
+  --cmp-top: var(--surface-raised);
+  --cmp-bottom: color-mix(in srgb, var(--fg) 1.2%, var(--surface-raised));
+  --cmp-drop: rgb(20 18 40 / 0.2);
   position: relative;
   padding: 6px 20px 34px;
+}
+.dark .chat-composer {
+  --cmp-top: color-mix(in srgb, var(--fg) 6.5%, var(--surface-raised));
+  --cmp-bottom: color-mix(in srgb, var(--fg) 2%, var(--surface-raised));
+  --cmp-drop: rgb(0 0 0 / 0.5);
 }
 .composer-content {
   max-width: 720px;
@@ -51,7 +60,7 @@
     radial-gradient(50% 140% at 8% 0, color-mix(in srgb, var(--bot) 46%, var(--edge)), transparent),
     linear-gradient(180deg, var(--edge-hover), var(--edge) 60%), var(--surface-raised);
   box-shadow:
-    0 24px 50px -24px rgb(0 0 0 / 0.5),
+    0 24px 50px -24px var(--cmp-drop),
     var(--lift);
   transition:
     box-shadow 300ms ease-out,
@@ -60,7 +69,7 @@
 .chat-composer[data-lit] .kin-cmp > .composer-shell {
   box-shadow:
     0 0 0 5px color-mix(in srgb, var(--bot) 8%, transparent),
-    0 24px 54px -24px rgb(0 0 0 / 0.5),
+    0 24px 54px -24px var(--cmp-drop),
     var(--lift);
 }
 .kin-cmp-in {
@@ -73,11 +82,7 @@
       color-mix(in srgb, var(--bot) calc(var(--glow) * 0.6), transparent),
       transparent 70%
     ),
-    linear-gradient(
-      180deg,
-      color-mix(in srgb, var(--fg) 6.5%, var(--surface-raised)),
-      color-mix(in srgb, var(--fg) 2%, var(--surface-raised))
-    );
+    linear-gradient(180deg, var(--cmp-top), var(--cmp-bottom));
 }
 /* A question rises from behind it (questions.css): its shadow falls on the card. */
 .kin-qd ~ .kin-cmp > .composer-shell {
@@ -180,8 +185,8 @@
   inset: -12px;
   background: radial-gradient(
     closest-side,
-    transparent 48%,
-    color-mix(in srgb, var(--bot) 46%, transparent) 56%,
+    transparent 30%,
+    color-mix(in srgb, var(--bot) 46%, transparent) 44%,
     transparent
   );
 }
@@ -972,6 +977,10 @@
   }
   .kin-cmp:has(.kin-peek[data-count="3"]) > .kin-room-activity {
     left: 152px;
+  }
+  /* The names one by one leave no room for what the bots are doing. */
+  .kin-cmp > .kin-room-activity:has(> .kin-cmp-whom > button) > :not(.kin-cmp-whom, .kin-stop) {
+    display: none;
   }
   .kin-cmp-wave > i:nth-child(even) {
     display: none;

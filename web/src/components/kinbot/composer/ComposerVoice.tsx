@@ -82,11 +82,17 @@ export function DictationStatus({ dictation }: { dictation: Dictation }) {
         <ShimmerText>{t("words.transcribingMore")}</ShimmerText>
       </span>
     );
+  const live = dictation.live;
+  // Some ways of dictating write as they hear; the others only when it is over, and say so.
+  const writes = live?.engine === "device" || live?.engine === "cloud";
   return (
     <span className="kin-cmp-rec" role="group" aria-label={t("dictation.dictating")}>
       <i className="kin-rec-dot" aria-hidden="true" />
-      <span className="tabular-nums">{clock(dictation.live?.seconds ?? 0)}</span>
-      <span className="kin-cmp-rec-words">{t("composer.hearing")}</span>
+      <span className="tabular-nums">{clock(live?.seconds ?? 0)}</span>
+      <span className="kin-cmp-rec-words">
+        {writes ? t("composer.hearing") : t("dictation.recording")}
+        {live?.label && <span className="kin-cmp-rec-lang"> · {live.label}</span>}
+      </span>
     </span>
   );
 }

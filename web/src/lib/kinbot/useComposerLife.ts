@@ -72,6 +72,7 @@ export function useComposerLife({
     if (!hopping) return;
     const timer = window.setTimeout(() => setHopping(false), HOP_MS);
     return () => window.clearTimeout(timer);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- each message starts the wait again
   }, [hopping, hops]);
 
   // A file dragged anywhere over this conversation is for its composer. A side chat sits inside its parent's page, so each

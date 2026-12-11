@@ -35,7 +35,7 @@ The conversation's own pieces, for anything that writes, sits beside a chat or o
 
 | You need | Use | Notes |
 | --- | --- | --- |
-| A place to write | `composer-shell` + `composer-controls`, `kin-send` (`composer.css`) | One look for a chat, a room, a discussion, a file. The tools are bare icons; Send lights up when there is something to send. |
+| A place to write | `ComposerShell` (`components/kinbot/composer/`), `useComposerLife`, `ComposerSend`; `composer.css` | One frame for a chat, a side chat and a room (`docs/design/motion/composer.html`): the bot that rises behind it, the status tab, the light, the place a file lands. Send is always in its place and is the only main button; what is rare goes in "+". What rises keeps to transforms, so the conversation never moves. A discussion's reply is the same edge, small (`kin-disc-reply`). |
 | A fact at the top of a conversation | `kin-fact` (`conversation.css`) | The model, the helpers, how full it is. A button there: `kin-head-btn`. |
 | A block of the Details panel | `details-section`, `details-section-head`, `details-empty` (`details.css`) | The panel sets the bot's colour; cards and rows inside are the finish's. |
 | Bots to pick | `dlg-bots` + `dlg-bot` (tiles with faces), `dlg-row` (one of a list) (`dialogs.css`) | `style={botTokens(...)}` on each: the picked one wears its own colour, and its face is happy. |

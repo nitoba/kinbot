@@ -3,6 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { buildBotMapModel, modelBots, reportLines } from "../src/lib/kinbot/botMap.ts";
+import { botMapOrbit } from "../src/lib/kinbot/botMapOrbit.ts";
 import type { Bot } from "../src/lib/types.ts";
 import { CHIP_LIMIT, PEER_LIMIT, chipPoints, lineId, linePath, mapLines } from "../src/lib/kinbot/botMapLayout.ts";
 import {
@@ -572,4 +573,19 @@ test("a bridge inside a section runs in the lane under its name, not through it"
   const ys = [...path.matchAll(/(?:L|Q) [\d.]+ ([\d.]+)/g)].map((m) => Number(m[1]));
   assert.ok(Math.min(...ys) > label.bottom, `the bridge stays under the name (${path})`);
   assert.ok(Math.min(...ys) < left.top, "and over the faces");
+});
+
+test("a crew with no sections stands inside the stage, each in a place of its own, whatever the window", () => {
+  for (const size of [
+    { w: 820, h: 800 },
+    { w: 1180, h: 620 },
+    { w: 410, h: 690 },
+  ])
+    for (let count = 1; count <= 9; count++) {
+      const { places } = botMapOrbit(count, size);
+      assert.equal(places.length, count);
+      for (const { x, y } of places)
+        assert.ok(x >= 48 && x <= size.w - 48 && y >= 48 && y <= size.h - 80, `${count} in ${size.w}: ${x},${y}`);
+      assert.equal(new Set(places.map(({ x, y }) => `${x},${y}`)).size, count);
+    }
 });

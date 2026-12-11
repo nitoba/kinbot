@@ -259,6 +259,23 @@ const week = () => {
   ];
 };
 
+test("with no sections the crew stands around the main bot, and Edit sections brings the chart back", async () => {
+  useApp.setState({ settings: { ...useApp.getState().settings, sections: [] } });
+  const bots = roster();
+  for (const bot of Object.values(bots)) bot.section = undefined;
+  useApp.setState({ bots });
+  week();
+  await render();
+  assert.equal(host.querySelector("[data-layout]")!.getAttribute("data-layout"), "orbit");
+  assert.equal(host.querySelectorAll("button[data-bot]").length, Object.keys(bots).length, "everyone is there");
+  assert.ok(host.querySelector('[data-center] button[data-bot="atlas"]'), "the main bot in the middle");
+  assert.deepEqual(chips(), { "atlas|dev": "⇆ 3", "dev|pesquisa": "⇆ 1" }, "who talked with whom, as in the chart");
+  await click(node("dev"));
+  assert.match(panel()!.getAttribute("aria-label")!, /^Dev/);
+  await click(byText("Edit sections"));
+  assert.equal(host.querySelector("[data-layout]")!.getAttribute("data-layout"), "wide");
+});
+
 test("the lead is on top, the teams below in their sections, and bots with no team in their own strip", async () => {
   await render();
   const leads = host.querySelector('[data-row="leads"]');

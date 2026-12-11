@@ -172,8 +172,7 @@ export function Library({ bot }: { bot: Bot }) {
                     </span>
                   </>
                 );
-                const row =
-                  "library-row kf-row !flex gap-3.5";
+                const row = "library-row kf-row !flex gap-3.5";
                 return item.kind === "link" ? (
                   <a key={item.id} className={row} data-press="" href={item.href} target="_blank" rel="noreferrer">
                     {content}

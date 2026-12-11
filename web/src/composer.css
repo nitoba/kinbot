@@ -86,12 +86,14 @@
     scale var(--motion-fast) var(--ease-kin);
 }
 @media (hover: hover) {
-  .composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):hover {
+  .composer-controls
+    :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):hover {
     background: var(--surface-tile);
     color: var(--fg);
   }
 }
-.composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):active {
+.composer-controls
+  :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):active {
   scale: 0.92;
 }
 .composer-controls :is(.kin-composer-tool, [data-composer-plus])[aria-expanded="true"] {

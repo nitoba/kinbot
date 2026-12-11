@@ -585,7 +585,11 @@
 /* ---- T3 can't be reached ---- */
 .kin-offline-bar {
   border-bottom: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
-  background: linear-gradient(90deg, color-mix(in srgb, var(--warn) 17%, transparent), color-mix(in srgb, var(--warn) 6%, transparent));
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--warn) 17%, transparent),
+    color-mix(in srgb, var(--warn) 6%, transparent)
+  );
 }
 .kin-offline-retry {
   height: 32px;

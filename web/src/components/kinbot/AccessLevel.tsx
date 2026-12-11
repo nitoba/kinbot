@@ -107,11 +107,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
         {t("access.heading")}
         {access.effective === "full-access" && <FullAccessBadge />}
       </div>
-      <div
-        role="radiogroup"
-        aria-label={t("access.of", { bot: bot.name })}
-        className="kin-access-options"
-      >
+      <div role="radiogroup" aria-label={t("access.of", { bot: bot.name })} className="kin-access-options">
         {ACCESS_LEVELS.map((level) => {
           const Icon = ICON[level];
           const selected = access.effective === level;

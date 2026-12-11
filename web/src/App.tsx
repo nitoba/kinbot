@@ -734,11 +734,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
             {tr("words.createBot")}
           </Pill>
         )}
-        <Pill
-          loading={busy}
-          disabled={!choice || !bots[choice] || bots[choice].primary}
-          onClick={replace}
-        >
+        <Pill loading={busy} disabled={!choice || !bots[choice] || bots[choice].primary} onClick={replace}>
           {tr("words.confirm")}
         </Pill>
       </ModalFooter>

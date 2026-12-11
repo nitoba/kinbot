@@ -52,7 +52,7 @@ export function LoadingChat({
   const holding = phase === "waiting" || phase === "shown";
   const [slow, setSlow] = useState(false);
   useEffect(() => {
-    if (!loading) return setSlow(false);
+    if (!loading) return;
     const timer = window.setTimeout(() => setSlow(true), SLOW_MS);
     return () => window.clearTimeout(timer);
   }, [loading]);
@@ -121,7 +121,10 @@ export function LoadFailedChat({
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
   const [retrying, setRetrying] = useState(false);
   return (
-    <div role="alert" className="kin-state-in kin-chat-state mx-auto flex max-w-[440px] flex-col items-center text-center">
+    <div
+      role="alert"
+      className="kin-state-in kin-chat-state mx-auto flex max-w-[440px] flex-col items-center text-center"
+    >
       <StatusFace bot={bot} status="failed" size={88} badge={false} />
       <h2 className="font-display mt-6 text-[22px] leading-7 font-semibold text-fg">{t("convStates.loadFailed")}</h2>
       <p className="mt-2 text-[13.5px] leading-5 text-muted">{t("convStates.noAnswer", { title })}</p>
@@ -186,7 +189,10 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
 export function WaitingBubble({ text, label, kind }: { text: string; label: ReactNode; kind: "outbox" | "queued" }) {
   return (
     <div className="kin-waiting fade-up mt-3 flex flex-col items-end" data-waiting={kind}>
-      <div className="kin-user-bubble bubble rounded-[18px] whitespace-pre-wrap [overflow-wrap:anywhere]" data-message-body="plain">
+      <div
+        className="kin-user-bubble bubble rounded-[18px] whitespace-pre-wrap [overflow-wrap:anywhere]"
+        data-message-body="plain"
+      >
         {text}
       </div>
       <p className="mt-1 flex items-center gap-1.5 px-1 text-[11.5px] text-muted">{label}</p>

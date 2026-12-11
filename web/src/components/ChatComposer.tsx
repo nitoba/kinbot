@@ -352,11 +352,7 @@ export function ChatComposer({
         />
         {/* (#75) The live words with the English terms as chips, the clock, the notices */}
         <QuestionDock dock={dock} />
-        <div
-          ref={shellRef}
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell"
-        >
+        <div ref={shellRef} data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
           {mention && !archived && optionCount > 0 && (
             <MentionMenu
               id={mentionListId}
@@ -477,10 +473,7 @@ export function ChatComposer({
             </div>
           )}
           {offline && <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
-          <div
-            className={clsx("composer-controls", wideComposer && "kin-composer-wide")}
-            data-expanded={replying}
-          >
+          <div className={clsx("composer-controls", wideComposer && "kin-composer-wide")} data-expanded={replying}>
             <ComposerActions
               mobile={mobile}
               onFiles={addFiles}
@@ -618,10 +611,7 @@ export function ChatComposer({
                 aria-pressed={listening}
                 aria-busy={transcribing}
                 disabled={transcribing}
-                className={clsx(
-                  "composer-dictate",
-                  listening && "animate-pulse",
-                )}
+                className={clsx("composer-dictate", listening && "animate-pulse")}
                 title={transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
                 aria-label={
                   transcribing ? t("composer.transcribing") : t("composer.voiceInputWith", { label: dictation.label })
@@ -698,11 +688,7 @@ function ComposerRunAction({
   if (running) return stopInStatus ? null : <StopAllButton threadId={threadId} working={working} />; // Stop lives in the composer's status line
   if (hasDraft || inVoiceChat) return null;
   return (
-    <IconButton
-      onClick={onVoiceChat}
-      className="kin-voice-start"
-      title={t("composer.voiceChat")}
-    >
+    <IconButton onClick={onVoiceChat} className="kin-voice-start" title={t("composer.voiceChat")}>
       <AudioLinesIcon size={17} />
     </IconButton>
   );

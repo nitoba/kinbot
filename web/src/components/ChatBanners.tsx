@@ -69,11 +69,7 @@ export function ChatBanners({
           <span className="text-muted">
             {t("banner.hostSilent")} <strong className="text-fg">{peerNode.label}</strong> {t("banner.isOnline")}
           </span>
-          <a
-            href={switchToNodeUrl(peerNode.url)}
-            className="kf-btn !h-8"
-            data-pill="soft"
-          >
+          <a href={switchToNodeUrl(peerNode.url)} className="kf-btn !h-8" data-pill="soft">
             {t("banner.switchTo", { machine: peerNode.label })}
           </a>
         </div>

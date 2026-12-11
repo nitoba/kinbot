@@ -662,193 +662,202 @@ export function Chat({
         {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
 
         <div className="relative flex min-h-0 flex-1 flex-col">
-        <div
-          ref={scroller}
-          onScrollCapture={onScrollCapture}
-          onWheelCapture={onUserScrollIntent}
-          onPointerDownCapture={onUserScrollIntent}
-          onTouchStartCapture={onUserScrollIntent}
-          onKeyDownCapture={onUserScrollIntent}
-          className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
-          data-summarizing={summarizingNow ? "" : undefined} /* (#65) The chat dims while the summary is written */
-        >
-          <WorkspaceFileContext value={workspace}>
-            <div
-              className={clsx(
-                "chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4",
-                embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16",
-              )}
-            >
-              {/* kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
-              <ChatBanners bot={bot} threadId={threadId} data={data} isChild={isChild} offline={offline} skipLoading />
-              {/* The loading state below is the frames' */}
-              {
-                !data?.loaded &&
-                  threadId &&
-                  (data?.copyChecked && offline ? (
-                    // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
-                    // Online, an empty spinner is honest: the snapshot is on its way.
-                    <div
-                      className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center"
-                      role="status"
-                    >
-                      <h2 className="text-[16px] font-medium">{tr("words.notOnDevice")}</h2>
-                      <p className="mt-1 text-[13.5px] text-muted">{tr("words.loadsWhenReachable")}</p>
-                    </div>
-                  ) : embedded ? (
-                    <div className="flex justify-center py-10 text-muted">
-                      <Spinner size={18} />
-                    </div>
-                  ) : null) /* The skeleton of a conversation lies over it (LoadingChat, below) */
-              }
-              {frame.loadFailed && frame.frame && threadId && (
-                <LoadFailedChat
+          <div
+            ref={scroller}
+            onScrollCapture={onScrollCapture}
+            onWheelCapture={onUserScrollIntent}
+            onPointerDownCapture={onUserScrollIntent}
+            onTouchStartCapture={onUserScrollIntent}
+            onKeyDownCapture={onUserScrollIntent}
+            className="chat-scroller scroll-thin min-h-0 flex-1 overflow-y-auto"
+            data-summarizing={summarizingNow ? "" : undefined} /* (#65) The chat dims while the summary is written */
+          >
+            <WorkspaceFileContext value={workspace}>
+              <div
+                className={clsx(
+                  "chat-messages mx-auto flex w-full max-w-[752px] flex-col px-4 pb-4",
+                  embedded ? "pt-3" : frame.frame ? "kin-conv pt-4" : "pt-16",
+                )}
+              >
+                {/* kin-conv, the frames' messages; one 720 px column (752 with the gutters) as on the boards */}
+                <ChatBanners
                   bot={bot}
                   threadId={threadId}
-                  title={shell?.title || bot.name}
-                  message={data?.loadError ?? ""}
+                  data={data}
+                  isChild={isChild}
+                  offline={offline}
+                  skipLoading
                 />
-              )}
-              {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}
-              {/* The welcome of a chat with nothing in it (it replaced the greeting bubble) */}
-              {hasEarlier && (
-                <button
-                  ref={earlierButton}
-                  className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60"
-                  disabled={olderLoading}
-                  onClick={showEarlier}
+                {/* The loading state below is the frames' */}
+                {
+                  !data?.loaded &&
+                    threadId &&
+                    (data?.copyChecked && offline ? (
+                      // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
+                      // Online, an empty spinner is honest: the snapshot is on its way.
+                      <div
+                        className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center"
+                        role="status"
+                      >
+                        <h2 className="text-[16px] font-medium">{tr("words.notOnDevice")}</h2>
+                        <p className="mt-1 text-[13.5px] text-muted">{tr("words.loadsWhenReachable")}</p>
+                      </div>
+                    ) : embedded ? (
+                      <div className="flex justify-center py-10 text-muted">
+                        <Spinner size={18} />
+                      </div>
+                    ) : null) /* The skeleton of a conversation lies over it (LoadingChat, below) */
+                }
+                {frame.loadFailed && frame.frame && threadId && (
+                  <LoadFailedChat
+                    bot={bot}
+                    threadId={threadId}
+                    title={shell?.title || bot.name}
+                    message={data?.loadError ?? ""}
+                  />
+                )}
+                {greeting && !frame.loadFailed && !embedded && <ChatWelcome bot={bot} threadId={threadId} />}
+                {/* The welcome of a chat with nothing in it (it replaced the greeting bubble) */}
+                {hasEarlier && (
+                  <button
+                    ref={earlierButton}
+                    className="mx-auto my-3 rounded-full bg-card px-4 py-2 text-[13px] text-muted hover:bg-hover disabled:opacity-60"
+                    disabled={olderLoading}
+                    onClick={showEarlier}
+                  >
+                    {olderLoading ? tr("words.loading") : tr("convo.loadEarlier")}
+                  </button>
+                )}
+                {openDay?.kind === "date" && <DateSep at={openDay.at} />}
+                <WorkLogProvider
+                  items={items}
+                  runs={runs}
+                  entryIds={visibleEntries.map((e) => e.id)}
+                  workspaceRoot={bot.workspaceRoot}
                 >
-                  {olderLoading ? tr("words.loading") : tr("convo.loadEarlier")}
-                </button>
-              )}
-              {openDay?.kind === "date" && <DateSep at={openDay.at} />}
-              <WorkLogProvider
-                items={items}
-                runs={runs}
-                entryIds={visibleEntries.map((e) => e.id)}
-                workspaceRoot={bot.workspaceRoot}
-              >
-                {/* The steps and run times the bot's message heads read */}
-                {visibleEntries.map((e, i) =>
-                  e === liveBrowser ? null : (
-                    <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
+                  {/* The steps and run times the bot's message heads read */}
+                  {visibleEntries.map((e, i) =>
+                    e === liveBrowser ? null : (
+                      <div key={e.id} className="chat-entry" data-chat-entry={e.id} tabIndex={-1}>
+                        <EntryView
+                          calendar={calendar}
+                          entry={e}
+                          prev={visibleEntries[i - 1]}
+                          bot={bot}
+                          identity={identity}
+                          threadId={threadId!}
+                          onOpenFile={setOpenFile}
+                          onReply={archived ? undefined : reply}
+                          putAway={putAway}
+                          onCite={archived ? undefined : cite}
+                          onJump={jumpToQuote}
+                          accent={settings?.accent ?? "bot"}
+                          onAsk={archived ? undefined : askAboutFile}
+                        />
+                        <RunSteps entryId={e.id} color={identity.color} />
+                        {/* The run's steps recorded after this entry */}
+                        <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
+                        {/* (#64) What the turn did, checked */}
+                        {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
+                          <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
+                        )}
+                        {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
+                      </div>
+                    ),
+                  )}
+                  {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
+                  {/* (#65) "Continued in …" */}
+                  {threadId && !embedded && <OutboxBubbles threadId={threadId} />}
+                  {/* What waits for the connection */}
+                  {threadId && (
+                    <ConversationWork
+                      threadId={threadId}
+                      readOnly={archived}
+                      queueDrawn={frame.frame}
+                      loadDrawn={frame.loadFailed && frame.frame}
+                    />
+                  )}
+                  {threadId && frame.frame && !working && !archived && (
+                    <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
+                  )}
+                  {/* "finished without replying", with Try again */}
+                  {threadId && (
+                    <StuckNotice
+                      bot={bot}
+                      threadId={threadId}
+                      currentThreadId={threadId}
+                      active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)}
+                    />
+                  )}
+                  {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
+                  {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
+                  {working && !embedded && !frame.runHasMessage && (
+                    <LiveWork
+                      bot={bot}
+                      identity={identity}
+                      threadId={threadId}
+                      runId={activeRun?.id ?? null}
+                      phrase={phrase}
+                    />
+                  )}
+                  {/* The timeline builds while the bot has not written yet */}
+                  {liveBrowser && (
+                    <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}>
                       <EntryView
                         calendar={calendar}
-                        entry={e}
-                        prev={visibleEntries[i - 1]}
+                        entry={liveBrowser}
                         bot={bot}
                         identity={identity}
                         threadId={threadId!}
                         onOpenFile={setOpenFile}
-                        onReply={archived ? undefined : reply}
-                        putAway={putAway}
-                        onCite={archived ? undefined : cite}
-                        onJump={jumpToQuote}
                         accent={settings?.accent ?? "bot"}
-                        onAsk={archived ? undefined : askAboutFile}
                       />
-                      <RunSteps entryId={e.id} color={identity.color} />
-                      {/* The run's steps recorded after this entry */}
-                      <WhatIDid entryId={e.id} bot={bot} identity={identity} threadId={threadId!} />
-                      {/* (#64) What the turn did, checked */}
-                      {e.kind === "bot" && e.runId && !e.streaming && threadId && memoryChipRuns.has(e.id) && (
-                        <MemoryChips bot={bot} threadId={threadId} runId={e.runId} />
-                      )}
-                      {/* (#66) "Remembered 1 thing · See" under the turn's last answer */}
                     </div>
-                  ),
-                )}
-                {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
-                {/* (#65) "Continued in …" */}
-                {threadId && !embedded && <OutboxBubbles threadId={threadId} />}
-                {/* What waits for the connection */}
-                {threadId && (
-                  <ConversationWork
-                    threadId={threadId}
-                    readOnly={archived}
-                    queueDrawn={frame.frame}
-                    loadDrawn={frame.loadFailed && frame.frame}
-                  />
-                )}
-                {threadId && frame.frame && !working && !archived && (
-                  <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
-                )}
-                {/* "finished without replying", with Try again */}
-                {threadId && (
-                  <StuckNotice
-                    bot={bot}
-                    threadId={threadId}
-                    currentThreadId={threadId}
-                    active={!offline && data?.stale !== true && (working || !!shell?.pendingRuntimeRequest)}
-                  />
-                )}
-                {threadId && !archived && <ChildApprovals bot={bot} threadId={threadId} />}
-                {threadId && <ForceStop threadId={threadId} items={items} readOnly={archived} />}
-                {working && !embedded && !frame.runHasMessage && (
-                  <LiveWork
-                    bot={bot}
-                    identity={identity}
-                    threadId={threadId}
-                    runId={activeRun?.id ?? null}
-                    phrase={phrase}
-                  />
-                )}
-                {/* The timeline builds while the bot has not written yet */}
-                {liveBrowser && (
-                  <div className="chat-entry" data-chat-entry={liveBrowser.id} tabIndex={-1}>
-                    <EntryView
-                      calendar={calendar}
-                      entry={liveBrowser}
-                      bot={bot}
-                      identity={identity}
-                      threadId={threadId!}
-                      onOpenFile={setOpenFile}
-                      accent={settings?.accent ?? "bot"}
-                    />
-                  </div>
-                )}
-                {/* The Browser card of a run that has not written yet goes under its steps (#119) */}
-                {working && frame.runHasMessage && <WorkingLine runId={activeRun?.id ?? null} phrase={phrase} indent />}
-                {working && embedded && !frame.runHasMessage && (
-                  <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
-                    <ActivityAvatar
-                      threadId={threadId}
-                      status="working"
-                      shape={identity.shape}
-                      color={identity.color}
-                      picture={identity.avatarImage}
-                      size={20}
-                    />
-                    <span className="shimmer-text">{phrase}</span>
-                  </div>
-                )}
-              </WorkLogProvider>
-              {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}
-              {/* Messages in line, after the current step */}
-              {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
-            </div>
-          </WorkspaceFileContext>
-        </div>
-        {!embedded && threadId && (
-          <LoadingChat
-            key={threadId}
-            bot={identity}
-            loading={!data?.loaded && !frame.loadFailed && !(data?.copyChecked && offline)}
-          />
-        )}
-        {showJump && (
-          <button
-            onClick={() => {
-              const el = scroller.current;
-              if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
-            }}
-            style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
-            className="kin-jump absolute bottom-3 left-1/2 z-10 grid size-9 -translate-x-1/2 place-items-center rounded-full"
-            aria-label={tr("convo.scrollLatest")}
-          >
-            <ArrowDownIcon size={15} />
-          </button>
-        )}
+                  )}
+                  {/* The Browser card of a run that has not written yet goes under its steps (#119) */}
+                  {working && frame.runHasMessage && (
+                    <WorkingLine runId={activeRun?.id ?? null} phrase={phrase} indent />
+                  )}
+                  {working && embedded && !frame.runHasMessage && (
+                    <div className="fade-up flex items-center gap-2 py-2 pl-1 text-[13px]">
+                      <ActivityAvatar
+                        threadId={threadId}
+                        status="working"
+                        shape={identity.shape}
+                        color={identity.color}
+                        picture={identity.avatarImage}
+                        size={20}
+                      />
+                      <span className="shimmer-text">{phrase}</span>
+                    </div>
+                  )}
+                </WorkLogProvider>
+                {threadId && frame.frame && <QueuedBubbles bot={bot} threadId={threadId} />}
+                {/* Messages in line, after the current step */}
+                {threadId === bot.mainThreadId && !embedded && <BotThreadsCard bot={bot} />}
+              </div>
+            </WorkspaceFileContext>
+          </div>
+          {!embedded && threadId && (
+            <LoadingChat
+              key={threadId}
+              bot={identity}
+              loading={!data?.loaded && !frame.loadFailed && !(data?.copyChecked && offline)}
+            />
+          )}
+          {showJump && (
+            <button
+              onClick={() => {
+                const el = scroller.current;
+                if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
+              }}
+              style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
+              className="kin-jump absolute bottom-3 left-1/2 z-10 grid size-9 -translate-x-1/2 place-items-center rounded-full"
+              aria-label={tr("convo.scrollLatest")}
+            >
+              <ArrowDownIcon size={15} />
+            </button>
+          )}
         </div>
 
         {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}

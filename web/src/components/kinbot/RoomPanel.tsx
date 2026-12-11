@@ -55,10 +55,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
     <aside data-room-panel="" aria-label={t("roomPanel.label", { name: room.name })} className="kin-room-panel">
       <div className="kin-room-top" style={roomLight(room.members)}>
         <div className="flex items-center gap-3">
-          <span
-            className="kin-room-tile"
-            aria-hidden="true"
-          >
+          <span className="kin-room-tile" aria-hidden="true">
             <HashIcon size={22} />
           </span>
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
@@ -146,7 +143,12 @@ export function RoomPanel({ room }: { room: RoomView }) {
           groups.map(({ group, rows: list }) => (
             <section key={group} aria-label={GROUP_LABEL[group]} data-discussion-group={group}>
               <div className="flex items-center px-2 pt-2.5 pb-1">
-                <h3 className={clsx("text-[11.5px] font-semibold", group === "needs-you" ? "text-warn-text" : "text-muted")}>
+                <h3
+                  className={clsx(
+                    "text-[11.5px] font-semibold",
+                    group === "needs-you" ? "text-warn-text" : "text-muted",
+                  )}
+                >
                   {GROUP_LABEL[group]}
                 </h3>
                 <span className="tabular ml-auto text-[11px] text-faint">{list.length}</span>

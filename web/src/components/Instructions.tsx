@@ -192,7 +192,9 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
     <>
       <div className="instructions-pane">
         <div className="mb-1 flex items-center gap-2">
-          <h2 className="pane-title instructions-title text-[16px] leading-6 font-semibold">{t("words.instructions")}</h2>
+          <h2 className="pane-title instructions-title text-[16px] leading-6 font-semibold">
+            {t("words.instructions")}
+          </h2>
           <Pill variant="soft" className="instructions-edit-button ml-auto" onClick={start}>
             <PencilIcon size={13} /> {hasInstructions ? t("words.edit") : t("words.write")}
           </Pill>
@@ -225,8 +227,7 @@ export function InstructionsTab({ bot }: { bot: Bot }) {
               <RichMarkdown>{file.text}</RichMarkdown>
             </div>
           ) : (
-            <div className="instructions-empty kf-card p-4 text-[13px] leading-5 text-muted"
-              data-dashed="">
+            <div className="instructions-empty kf-card p-4 text-[13px] leading-5 text-muted" data-dashed="">
               <p className="text-[14px] font-medium text-fg">{t("instructionsUi.none")}</p>
               <p className="mt-1 mb-3">{t("instructionsUi.say", { name: bot.name })}</p>
               <pre className="instructions-example kf-inset font-sans text-[12.5px] leading-[19px] whitespace-pre-wrap text-muted">

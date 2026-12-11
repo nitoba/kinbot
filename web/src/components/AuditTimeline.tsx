@@ -56,12 +56,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
         <ShieldCheckIcon size={13} />
         <span>{t("audit.title")}</span>
         <span className="ml-auto flex items-center gap-1.5">
-          <button
-            type="button"
-            onClick={exportBot}
-            className="details-section-act !m-0"
-            title={t("audit.exportTitle")}
-          >
+          <button type="button" onClick={exportBot} className="details-section-act !m-0" title={t("audit.exportTitle")}>
             <DownloadIcon size={13} aria-hidden="true" />
             {t("audit.export")}
           </button>

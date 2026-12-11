@@ -40,8 +40,16 @@
   inset: 0 0 -40px;
   background:
     radial-gradient(150px 110px at 8% 0%, color-mix(in srgb, var(--room-a, transparent) 24%, transparent), transparent),
-    radial-gradient(170px 100px at 52% 0%, color-mix(in srgb, var(--room-b, transparent) 18%, transparent), transparent),
-    radial-gradient(170px 110px at 100% 0%, color-mix(in srgb, var(--room-c, transparent) 20%, transparent), transparent);
+    radial-gradient(
+      170px 100px at 52% 0%,
+      color-mix(in srgb, var(--room-b, transparent) 18%, transparent),
+      transparent
+    ),
+    radial-gradient(
+      170px 110px at 100% 0%,
+      color-mix(in srgb, var(--room-c, transparent) 20%, transparent),
+      transparent
+    );
   pointer-events: none;
 }
 .kin-room-tile {

@@ -16,7 +16,6 @@ import { ChatSub } from "./ChatItems";
 import { useRowSwipe } from "./useRowSwipe";
 import { getLocale, t } from "../../lib/i18n";
 
-
 /** The time in the app's language, whatever the browser's is. */
 const clock = (at: string) => {
   const shown = sheetTime(at, Date.now(), getLocale());
@@ -42,10 +41,7 @@ export function SheetRowBody({
   return (
     <>
       <span
-        className={clsx(
-          "kin-chat-icon grid shrink-0 place-items-center",
-          selected && "bg-bot-bg",
-        )}
+        className={clsx("kin-chat-icon grid shrink-0 place-items-center", selected && "bg-bot-bg")}
         data-tone={chat.archived ? undefined : live?.kind}
       >
         <Icon size={18} aria-hidden="true" />

@@ -328,11 +328,7 @@ export function AboutYou({
   const ungrouped = entries.filter((entry) => !entry.group);
   const fits = (items: MemoryEntry[]) => (expanded ? items : items.slice(0, 5));
   return (
-    <section
-      aria-label={t("words.aboutYouTitle")}
-      className="kf-card px-4 pt-4 pb-3"
-      hidden={collapsed}
-    >
+    <section aria-label={t("words.aboutYouTitle")} className="kf-card px-4 pt-4 pb-3" hidden={collapsed}>
       <header className="flex items-baseline justify-between">
         <h3 className="text-[15px] font-semibold">{t("words.aboutYouTitle")}</h3>
         <span className="text-[12.5px] text-muted">{t("memCards.things", { count: total })}</span>
@@ -362,9 +358,7 @@ export function AboutYou({
 function FactGroup({ title, items }: { title: string | null; items: MemoryEntry[] }) {
   return (
     <div className="mt-2">
-      {title && (
-        <h4 className="pt-3 pb-0.5 text-[12px] font-semibold text-muted">{title}</h4>
-      )}
+      {title && <h4 className="pt-3 pb-0.5 text-[12px] font-semibold text-muted">{title}</h4>}
       <ul className="kin-mr-hairs">
         {items.map((entry) => (
           <li key={entry.id} className="kin-mr-fact flex min-h-11 items-center gap-3 py-2 text-[13.5px]">
@@ -389,10 +383,7 @@ export function HowItWorks({ name, onSettings }: { name: string; onSettings: () 
     { icon: LockIcon, title: t("memCards.neverTouches"), body: t("memCards.cleanupSkips") },
   ];
   return (
-    <section
-      aria-label={t("memCards.how", { name })}
-      className="kf-card px-4 pt-4 pb-4"
-    >
+    <section aria-label={t("memCards.how", { name })} className="kf-card px-4 pt-4 pb-4">
       <h3 className="mb-2 text-[15px] font-semibold">{t("memCards.how", { name })}</h3>
       <ul className="flex flex-col gap-3.5">
         {rows.map(({ icon: Icon, title, body }) => (
@@ -407,12 +398,7 @@ export function HowItWorks({ name, onSettings }: { name: string; onSettings: () 
           </li>
         ))}
       </ul>
-      <button
-        type="button"
-        onClick={onSettings}
-        className="kf-btn group mt-4 w-full !justify-start"
-        data-pill="tonal"
-      >
+      <button type="button" onClick={onSettings} className="kf-btn group mt-4 w-full !justify-start" data-pill="tonal">
         <Settings2Icon size={14} aria-hidden="true" className="text-muted" />
         <span className="flex-1 text-left">{t("words.memorySettings")}</span>
         <ChevronRightIcon

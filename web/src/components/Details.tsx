@@ -382,11 +382,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             )}
           </div>
 
-          <div
-            className="details-tabs"
-            role="tablist"
-            aria-label={tr("details.sections")}
-          >
+          <div className="details-tabs" role="tablist" aria-label={tr("details.sections")}>
             {tabs.map((entry, index) => {
               const Icon = entry.icon;
               return (
@@ -413,7 +409,13 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             })}
           </div>
 
-          <div key={tab} role="tabpanel" id={`details-panel-${tab}`} aria-labelledby={`details-tab-${tab}`} className="details-panel">
+          <div
+            key={tab}
+            role="tabpanel"
+            id={`details-panel-${tab}`}
+            aria-labelledby={`details-tab-${tab}`}
+            className="details-panel"
+          >
             {tab === "details" && (
               <>
                 {!showRoutines && (
@@ -730,7 +732,13 @@ function BotUsageLine({ bot }: { bot: Bot }) {
               </Tile>
             }
             // Its room is there before the number is.
-            title={total === null ? <Skeleton width={150} height={12} radius={6} /> : tr("details.weekTokens", { tokens: formatTokens(total) })}
+            title={
+              total === null ? (
+                <Skeleton width={150} height={12} radius={6} />
+              ) : (
+                tr("details.weekTokens", { tokens: formatTokens(total) })
+              )
+            }
             onClick={() => {
               useApp.setState({ settingsPane: "usage" });
               openDialog("settings");
@@ -981,16 +989,16 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
             <RepeatIcon size={18} />
           </Tile>
           <span className="kf-row-copy">
-          <span className="block truncate text-[14px] leading-5 font-medium">{task.title}</span>
-          <span
-            className={clsx(
-              "block text-[12.5px] leading-[18px]",
-              needsAttention ? "text-attention" : failed ? "text-danger" : "text-muted",
-            )}
-          >
-            {stateText}
-            {scheduleText(task, timezone)}
-          </span>
+            <span className="block truncate text-[14px] leading-5 font-medium">{task.title}</span>
+            <span
+              className={clsx(
+                "block text-[12.5px] leading-[18px]",
+                needsAttention ? "text-attention" : failed ? "text-danger" : "text-muted",
+              )}
+            >
+              {stateText}
+              {scheduleText(task, timezone)}
+            </span>
           </span>
         </button>
         <span className={pending ? "opacity-50" : ""}>

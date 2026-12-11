@@ -115,14 +115,10 @@ export function ComposerStatus({
           title={t("chat.stop")}
           // i18n-ok: a key name
           aria-keyshortcuts={escStops ? "Escape" : undefined}
-          className={clsx(
-            "kin-stop",
-          )}
+          className={clsx("kin-stop")}
         >
           <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
-          {escStops && (
-            <kbd className="max-sm:hidden">Esc</kbd>
-          )}
+          {escStops && <kbd className="max-sm:hidden">Esc</kbd>}
         </button>
       )}
     </div>

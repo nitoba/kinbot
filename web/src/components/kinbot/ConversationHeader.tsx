@@ -202,10 +202,7 @@ export function PhoneHeader({
     }
   };
   return (
-    <header
-      className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 px-2"
-      style={botTokens(bot.color)}
-    >
+    <header className="kin-phone-head flex h-16 shrink-0 items-center gap-1.5 px-2" style={botTokens(bot.color)}>
       {onBack && (
         <button
           type="button"

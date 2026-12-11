@@ -234,11 +234,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
         </Field>
 
         <Field label={t("words.bots")} hint={t("roomDialog.membersHint")}>
-          <div
-            role="group"
-            aria-label={t("roomDialog.roomBots")}
-            className="dlg-bots"
-          >
+          <div role="group" aria-label={t("roomDialog.roomBots")} className="dlg-bots">
             {candidates.map((bot) => {
               const checked = members.includes(bot.slug);
               return (
@@ -258,11 +254,11 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                   <span className="dlg-bot-name">{bot.name}</span>
                   {bot.label && <span className="dlg-bot-note">{bot.label}</span>}
                   <span className="dlg-bot-mark">
-                  <Checkbox
-                    checked={checked}
-                    disabled={busy || (!checked && members.length >= 8)}
-                    onChange={() => toggleMember(bot.slug)}
-                  />
+                    <Checkbox
+                      checked={checked}
+                      disabled={busy || (!checked && members.length >= 8)}
+                      onChange={() => toggleMember(bot.slug)}
+                    />
                   </span>
                 </label>
               );
@@ -648,10 +644,7 @@ function ModeCard({
       aria-checked={selected}
       disabled={disabled}
       onClick={onSelect}
-      className={clsx(
-        "kf-card p-3.5 text-left",
-        disabled && "opacity-50",
-      )}
+      className={clsx("kf-card p-3.5 text-left", disabled && "opacity-50")}
       data-press=""
       data-selected={selected ? "" : undefined}
     >
@@ -688,11 +681,7 @@ function Choice({
       data-pill="soft"
       disabled={disabled}
       onClick={onSelect}
-      className={clsx(
-        "kf-btn",
-        selected && "!border-bot !bg-bot-bg",
-        disabled && "opacity-50",
-      )}
+      className={clsx("kf-btn", selected && "!border-bot !bg-bot-bg", disabled && "opacity-50")}
     >
       {children}
     </button>

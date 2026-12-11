@@ -318,12 +318,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               <h2 className="text-[16px] font-medium">{t("roomView.gone")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.goneHint")}</p>
               {onBack && (
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="kf-btn mt-4"
-                  data-pill="primary"
-                >
+                <button type="button" onClick={onBack} className="kf-btn mt-4" data-pill="primary">
                   {t("words.goBack")}
                 </button>
               )}
@@ -339,12 +334,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center">
               <h2 className="text-[16px] font-medium">{t("roomView.loadFailed")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.tryMoment")}</p>
-              <button
-                type="button"
-                onClick={() => void loadRoom(roomId)}
-                className="kf-btn mt-4"
-                  data-pill="primary"
-              >
+              <button type="button" onClick={() => void loadRoom(roomId)} className="kf-btn mt-4" data-pill="primary">
                 {t("words.tryAgain")}
               </button>
               <details className="kin-disclosure mt-3 w-full text-left">
@@ -955,10 +945,7 @@ function RoomComposer({
           onDismiss={dictation.dismissNotice}
         />
         <QuestionDock dock={dock} />
-        <div
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell"
-        >
+        <div data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
           <ComposerQuestionNotes dock={dock} />
           {mention && sections && suggestions.length > 0 && (
             <RoomMentionMenu

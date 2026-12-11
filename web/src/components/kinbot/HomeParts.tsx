@@ -11,7 +11,8 @@ import type { Bot } from "../../lib/types";
 import { botStatus, useApp } from "../../store";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
-import { Avatar } from "../Avatar";
+import { Pill } from "../ui";
+import { ScenePage } from "./Scene";
 import { StatusFace } from "./StatusFace";
 
 /**
@@ -194,9 +195,9 @@ export function BotCards({
               data-state={card.mood}
               style={botTokens(card.bot.color)}
               onClick={() => onOpen(card.bot)}
-              className="home-bot kin-lift"
+              className="home-bot"
             >
-              <Face bot={card.bot} mood={card.mood} size={narrow ? 52 : 60} live />
+              <Face bot={card.bot} mood={card.mood} size={narrow ? 54 : 66} live />
               <span className="block max-w-full truncate text-[15px]">{botName(card.bot)}</span>
               <span
                 key={card.line}
@@ -211,7 +212,7 @@ export function BotCards({
         {/* One bot only: its card and the invitation to make another share the row. */}
         {bots.length === 1 && (
           <li>
-            <button type="button" data-new-bot="" onClick={onNew} className="home-bot home-bot-new kin-lift">
+            <button type="button" data-new-bot="" onClick={onNew} className="home-bot home-bot-new">
               <span className="home-new-plus" aria-hidden="true">
                 <PlusIcon size={18} />
               </span>
@@ -233,7 +234,7 @@ export function Crew({ crew, narrow = false }: { crew: HomeModel["crew"]; narrow
       {faces.map(({ bot, mood }, index) => (
         // Each face lies over the next one, so no badge (bottom right) is ever under a face.
         <span key={bot.slug} data-lead={bot === crew[0]!.bot || undefined} style={{ zIndex: faces.length - index }}>
-          <Face bot={bot} mood={mood} size={bot === crew[0]!.bot ? (narrow ? 52 : 68) : narrow ? 34 : 44} live />
+          <Face bot={bot} mood={mood} size={bot === crew[0]!.bot ? (narrow ? 56 : 84) : narrow ? 36 : 54} live />
         </span>
       ))}
     </span>
@@ -243,19 +244,21 @@ export function Crew({ crew, narrow = false }: { crew: HomeModel["crew"]; narrow
 /** No bot yet: what to do, and the way to make the first one ("Home · First time"). */
 export function FirstTime({ onCreate }: { onCreate: () => void }) {
   return (
-    <div className="mx-auto flex w-full max-w-[760px] flex-col items-center gap-3.5 text-center">
-      <span className="flex items-end -space-x-3.5 pb-2" aria-hidden="true">
-        <Avatar shape="squircle" color="blue" size={56} />
-        <Avatar shape="sphere" color="green" size={96} state="happy" />
-        <Avatar shape="hex" color="orange" size={56} />
-      </span>
-      <h1 className="font-display text-[26px] leading-tight font-semibold">{t("home.first.title")}</h1>
-      <p className="max-w-[460px] text-[14.5px] text-muted">{t("home.first.text")}</p>
-      <button type="button" onClick={onCreate} className="home-primary mt-1">
-        <PlusIcon size={16} aria-hidden="true" />
-        {t("home.first.create")}
-      </button>
-      <p className="text-[12.5px] text-muted">{t("home.first.note")}</p>
-    </div>
+    <ScenePage
+      bots={[]}
+      mood="happy"
+      heading="h1"
+      title={t("home.first.title")}
+      text={t("home.first.text")}
+      className="home-first"
+      action={
+        <Pill onClick={onCreate} className="home-first-go">
+          <PlusIcon size={16} aria-hidden="true" />
+          {t("home.first.create")}
+        </Pill>
+      }
+    >
+      <p className="mt-3 text-[12.5px] text-muted">{t("home.first.note")}</p>
+    </ScenePage>
   );
 }

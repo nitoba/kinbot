@@ -22,6 +22,10 @@ import type { Bot } from "../../lib/types";
 import { Highlight } from "./Highlight";
 import { Skeleton } from "./Shimmer";
 import { t } from "../../lib/i18n";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { Pill } from "../ui";
+import { Empty, Note, Tile } from "./finish";
+import { Scene } from "./Scene";
 
 export function SelectionBar({
   count,
@@ -50,12 +54,12 @@ export function SelectionBar({
     eligible > 0 && (
       <button
         type="button"
+        data-pill={danger ? "danger" : "tonal"}
         onClick={run}
         disabled={offline}
         className={clsx(
-          "flex shrink-0 items-center gap-1.5 rounded-lg bg-fill-1 px-3.5 text-[13px] font-medium whitespace-nowrap hover:bg-hover disabled:opacity-40",
-          narrow ? "h-11" : "h-[34px]",
-          danger ? "text-danger" : "text-fg",
+          "kf-btn shrink-0",
+          narrow && "h-11!",
         )}
       >
         {icon} {label}
@@ -67,8 +71,8 @@ export function SelectionBar({
       role="toolbar"
       aria-label={t("allParts.selected")}
       outer={clsx(
-        "kin-selbar fixed z-30 rounded-2xl border border-line-strong bg-elevated shadow-[var(--shadow-pop)]",
-        narrow ? "right-2 bottom-2 left-2" : "bottom-6 left-1/2 h-[52px] max-w-[calc(100vw-32px)] -translate-x-1/2",
+        "kin-selbar fixed z-30",
+        narrow ? "right-2 bottom-2 left-2" : "bottom-6 left-1/2 h-[56px] max-w-[calc(100vw-32px)] -translate-x-1/2",
       )}
       className={clsx("items-center gap-1.5 px-2", narrow ? "py-1.5" : "pl-4")}
     >
@@ -114,53 +118,44 @@ export function Notice({
   action?: { label: string; run: () => void };
 }) {
   return (
-    <div
-      role={tone === "danger" ? "alert" : "status"}
-      className={clsx(
-        "mx-3 mb-1 flex items-center gap-2.5 rounded-lg px-3 py-2 text-[12.5px] md:mx-4",
-        tone === "warn" ? "bg-warn-bg text-warn-text" : "bg-danger-bg text-danger-text",
-      )}
-    >
-      {icon ?? <CircleAlertIcon size={14} aria-hidden="true" className="shrink-0" />}
-      <span className="min-w-0 flex-1">{children}</span>
-      {action && (
-        <button
-          type="button"
-          onClick={action.run}
-          className="min-h-8 shrink-0 rounded-md px-2 font-semibold underline underline-offset-2 max-md:min-h-11"
-        >
-          {action.label}
-        </button>
-      )}
+    <div className="px-3 pt-3 md:px-5">
+      <Note
+        tone={tone}
+        icon={icon ?? <CircleAlertIcon size={16} />}
+        action={
+          action && (
+            <Pill variant="soft" onClick={action.run} className="max-md:min-h-11">
+              {action.label}
+            </Pill>
+          )
+        }
+      >
+        {children}
+      </Note>
     </div>
   );
 }
 
 export const OfflineNotice = ({ since }: { since: string }) => (
-  <Notice tone="warn" icon={<WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />}>
+  <Notice tone="warn" icon={<WifiOffIcon size={16} />}>
     {t("allParts.offline", { since })}
   </Notice>
 );
 
 /** The first time: every bot has only its main conversation. */
-export function FirstTime({ bots, onNewChat, busy }: { bots: number; onNewChat: () => void; busy: boolean }) {
+export function FirstTime({ bots, onNewChat, busy }: { bots: readonly Bot[]; onNewChat: () => void; busy: boolean }) {
   return (
-    <section
-      aria-label={t("allParts.gettingStarted")}
-      className="mx-3 mb-2 rounded-xl border border-dashed border-line px-4 py-4 md:mx-4"
-    >
-      <h2 className="font-display text-[15px] font-semibold">
-        {t("allParts.eachBot", { count: bots, noun: bots === 1 ? "bot" : "bots" })}
-      </h2>
-      <p className="mt-1 text-[13px] text-muted">{t("allParts.startTopic")}</p>
-      <button
-        type="button"
-        onClick={onNewChat}
-        disabled={busy}
-        className="mt-3 flex min-h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50 max-md:min-h-11"
-      >
-        <SquarePenIcon size={14} aria-hidden="true" /> {t("words.newChat")}
-      </button>
+    <section aria-label={t("allParts.gettingStarted")} className="all-first kf-card" style={botTokens(bots[0]?.color)}>
+      <Scene bots={bots} mood="happy" size="card" />
+      <div className="min-w-0 flex-1">
+        <h2 className="font-display text-[19px] leading-6 font-semibold text-balance">
+          {t("allParts.eachBot", { count: bots.length, noun: bots.length === 1 ? "bot" : "bots" })}
+        </h2>
+        <p className="mt-1 max-w-[44ch] text-[13.5px] leading-5 text-pretty text-muted">{t("allParts.startTopic")}</p>
+        <Pill onClick={onNewChat} loading={busy} className="mt-4 max-md:min-h-11">
+          <SquarePenIcon size={15} aria-hidden="true" /> {t("words.newChat")}
+        </Pill>
+      </div>
     </section>
   );
 }
@@ -175,24 +170,23 @@ export function NoResults({
   actions: { label: string; run: () => void }[];
 }) {
   return (
-    <div role="status" className="grid place-items-center gap-1.5 px-6 py-12 text-center">
-      <p className="text-[14px] font-medium">{title}</p>
-      {detail && <p className="text-[13px] text-muted">{detail}</p>}
-      <div className="mt-3 flex flex-wrap justify-center gap-2">
-        {actions.map((action, index) => (
-          <button
-            key={action.label}
-            type="button"
-            onClick={action.run}
-            className={clsx(
-              "min-h-9 rounded-lg px-3.5 text-[13px] font-medium max-md:min-h-11",
-              index === 0 ? "border border-line hover:bg-hover" : "bg-fill-1 hover:bg-hover",
-            )}
-          >
-            {action.label}
-          </button>
-        ))}
-      </div>
+    <div role="status" className="all-none kf-card">
+      <Empty
+        title={title}
+        action={
+          actions.length > 0 && (
+            <div className="mt-4 flex flex-wrap justify-center gap-2">
+              {actions.map((action) => (
+                <Pill key={action.label} variant="soft" onClick={action.run} className="max-md:min-h-11">
+                  {action.label}
+                </Pill>
+              ))}
+            </div>
+          )
+        }
+      >
+        {detail}
+      </Empty>
     </div>
   );
 }
@@ -200,20 +194,20 @@ export function NoResults({
 /** Rows in the final layout while the first answer is on its way; one sweep for the group. */
 export function ListSkeleton() {
   return (
-    <div
-      role="status"
-      aria-label={t("words.loadingChatsLabel")}
-      className="shimmer-container flex flex-col gap-3.5 px-4 py-3"
-    >
-      {[78, 62, 70, 54, 66].map((width, index) => (
-        <div key={index} className="flex items-center gap-3">
-          <Skeleton width={28} height={28} radius={14} />
-          <div className="flex flex-1 flex-col gap-2">
-            <Skeleton width={`${width}%`} height={11} />
-            <Skeleton width={`${width - 20}%`} height={9} />
+    <div aria-label={t("words.loadingChatsLabel")} className="px-3 pt-3 md:px-5">
+      <Skeleton width={64} height={10} radius={5} className="mb-3 ml-1" />
+      <div className="all-group">
+        {[38, 26, 44, 31, 22].map((width, index) => (
+          <div key={index} className="flex min-h-[64px] items-center gap-3.5 px-3">
+            <Skeleton width={38} height={38} radius={19} className="shrink-0" />
+            <div className="flex flex-1 flex-col gap-2">
+              <Skeleton width={`${width}%`} height={11} radius={6} />
+              <Skeleton width={`${width + 22}%`} height={9} radius={5} />
+            </div>
+            <Skeleton width={38} height={9} radius={5} />
           </div>
-        </div>
-      ))}
+        ))}
+      </div>
     </div>
   );
 }
@@ -232,11 +226,11 @@ export function FilesGroup({
 }) {
   if (!files.length) return null;
   return (
-    <section aria-label={t("words.files")} className="mt-1">
-      <h2 className="flex items-baseline gap-2 px-4 pt-3 pb-1 text-[11.5px] font-semibold text-muted">
+    <section aria-label={t("words.files")} className="px-3 pb-6 md:px-5">
+      <h2 className="all-group-title static!">
         {t("words.files")} <span className="tabular font-normal text-text-subtle">{files.length}</span>
       </h2>
-      <ul className="flex flex-col gap-0.5 px-2 md:px-3">
+      <ul className="all-group">
         {files.map((file) => {
           const name = file.path.split("/").at(-1) ?? file.path;
           return (
@@ -244,11 +238,11 @@ export function FilesGroup({
               <button
                 type="button"
                 onClick={() => onOpen(file)}
-                className="flex min-h-12 w-full items-center gap-3 rounded-lg px-2.5 py-1.5 text-left hover:bg-hover max-md:min-h-14"
+                className="kin-all-row w-full gap-3.5 px-3 text-left"
               >
-                <span className="grid size-7 shrink-0 place-items-center rounded-md bg-fill-1 text-muted">
-                  <FileTextIcon size={14} aria-hidden="true" />
-                </span>
+                <Tile>
+                  <FileTextIcon size={18} aria-hidden="true" />
+                </Tile>
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-[13.5px]">
                     <Highlight text={name} query={query} />

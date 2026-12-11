@@ -1,0 +1,510 @@
+/* The finish of the main pages (docs/design/FINISH.md): what isn't a shared piece. Tokens only. Keyframes run only when the
+ * person hasn't asked for less motion. */
+
+/* ---- The bar of a page (PageBar.tsx) ---- */
+.kin-pagebar {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  min-height: 72px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--hairline);
+}
+.kin-pagebar-copy {
+  min-width: 0;
+  flex: 1 1 170px;
+}
+.kin-pagebar h1 {
+  margin: 0;
+  overflow: hidden;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 26px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-pagebar-sub {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+.kin-pagebar-back {
+  display: grid;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  place-items: center;
+  margin-left: -8px;
+  border-radius: 999px;
+}
+.kin-pagebar-back:hover {
+  background: var(--bg-hover);
+}
+@media (max-width: 760px) {
+  .kin-pagebar {
+    min-height: 64px;
+    padding: 8px 14px;
+  }
+}
+
+/* ---- Home ---- */
+.acc-invite-home {
+  --bot: var(--action);
+  padding: 16px 20px;
+  border-color: color-mix(in srgb, var(--action) 34%, var(--edge));
+  box-shadow: var(--shine), var(--lift);
+}
+.home-flow-first {
+  max-width: none;
+}
+.home-flow-first > .acc-invite,
+.home-flow-first > .kin-finish {
+  width: 100%;
+  max-width: 880px;
+  margin-inline: auto;
+}
+.home-flow {
+  position: relative;
+  isolation: isolate;
+}
+/* The main bot's light behind the greeting: it goes away with the page as it scrolls. */
+.home-hero {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 26px;
+  padding-block: 4px 2px;
+}
+.home-hero::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: -190px;
+  left: -220px;
+  width: 720px;
+  height: 480px;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bot) 15%, transparent), transparent);
+  pointer-events: none;
+}
+:root:not(.dark) .home-hero::before {
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bot) 12%, transparent), transparent);
+}
+.home-greeting {
+  margin: 0;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 38px;
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  line-height: 44px;
+  text-wrap: balance;
+}
+.home-summary {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 15px;
+  line-height: 22px;
+  text-wrap: pretty;
+}
+.home-crew > * + * {
+  margin-left: -12px;
+}
+.home-first {
+  margin: 0 -40px -36px;
+  min-height: 520px;
+}
+.home-first-go {
+  height: 42px;
+  padding-inline: 20px;
+  border-radius: 12px;
+  font-size: 14px;
+}
+/* The message box: the page's one field, so it stands out of the panels. */
+.home-ask {
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift-hover);
+  transition:
+    border-color var(--motion-fast) ease-out,
+    box-shadow var(--motion-fast) ease-out;
+}
+.home-ask:hover {
+  border-color: var(--edge-hover);
+}
+.home-ask:focus-within {
+  border-color: color-mix(in srgb, var(--bot) 70%, var(--edge));
+  box-shadow:
+    0 0 0 4px color-mix(in srgb, var(--bot) 16%, transparent),
+    0 18px 46px -22px color-mix(in srgb, var(--bot) 60%, transparent);
+}
+.home-ask-bot {
+  border-radius: 11px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+}
+.home-ask-bot:hover {
+  background: color-mix(in srgb, var(--bot) calc(var(--tint-tile) + 8%), var(--surface-raised));
+}
+.home-ask-send {
+  background: var(--surface-tile);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    transform 220ms var(--ease-spring);
+}
+.home-ask-send[data-ready] {
+  background: var(--action);
+  color: var(--on-action);
+  transform: scale(1.04);
+}
+.home-ask-send[data-ready]:active {
+  transform: scale(0.94);
+}
+/* A panel that is calm is low, and both are as tall as each other. */
+.home-panel > .kin-scene-card[data-inside] {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  overflow: hidden;
+  margin-inline: -14px;
+}
+/* The others rest at the foot of "Working now" when the panel is taller than what it holds. */
+.home-rest {
+  position: relative;
+  isolation: isolate;
+  container-type: size;
+  flex: 1 1 0;
+  margin: 0 -14px -14px;
+  overflow: hidden;
+  border-radius: 0 0 21px 21px;
+}
+@container (max-height: 150px) {
+  .home-rest > .kin-scene {
+    display: none;
+  }
+}
+.home-panel[data-home-working="0"],
+.home-panel[data-home-needs="0"] {
+  overflow: clip;
+}
+@media (max-width: 760px) {
+  .home-hero {
+    gap: 14px;
+  }
+  .home-hero::before {
+    top: -120px;
+    left: -140px;
+    width: 420px;
+    height: 320px;
+  }
+  .home-greeting {
+    font-size: 25px;
+    line-height: 30px;
+  }
+  .home-summary {
+    font-size: 14px;
+    line-height: 20px;
+  }
+  .home-first {
+    margin: 0 -16px -20px;
+  }
+  .home-rest {
+    display: none;
+  }
+  /* On a phone the panel has no box of its own, so its scene is the card. */
+  .home-panel > .kin-scene-card {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    padding-top: 22px;
+    border-radius: 20px;
+    border: 1px solid var(--edge);
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .home-crew > * {
+    animation: home-face-in 420ms cubic-bezier(0.3, 1.4, 0.5, 1) backwards;
+  }
+  .home-crew > :nth-child(1) {
+    animation-delay: 110ms;
+  }
+  .home-crew > :nth-child(3) {
+    animation-delay: 170ms;
+  }
+}
+@keyframes home-face-in {
+  from {
+    opacity: 0;
+    transform: translateY(16px) scale(0.8);
+  }
+}
+
+/* A key, named. */
+.kin-kbd {
+  display: inline-grid;
+  min-width: 20px;
+  height: 20px;
+  place-items: center;
+  padding-inline: 5px;
+  border: 1px solid var(--edge);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface-control);
+  color: var(--fg);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  line-height: 1;
+}
+
+/* ---- Needs you: the list ---- */
+.needs-row {
+  position: relative;
+  isolation: isolate;
+  overflow: clip;
+  min-height: 80px;
+  gap: 14px;
+  padding: 13px 14px;
+  border: 1px solid transparent;
+}
+/* The colour of what it is comes in from the left, and stays on the one that is open. */
+.needs-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    90% 150% at 0% 0%,
+    color-mix(in srgb, var(--kind, var(--warn)) calc(var(--glow) * 0.8), transparent),
+    transparent 64%
+  );
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.needs-row[data-kind="question"] {
+  --kind: var(--bot);
+}
+.needs-row:is([data-kind="failed"], [data-kind="missed"]) {
+  --kind: var(--danger);
+}
+.needs-row:hover::before {
+  opacity: 0.5;
+}
+.needs-row[aria-selected="true"] {
+  border-color: color-mix(in srgb, var(--kind, var(--warn)) 34%, var(--edge));
+  background: var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.needs-row[aria-selected="true"]::before {
+  opacity: 1;
+}
+
+/* ---- All chats ---- */
+.all-filter {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface-control);
+  font-size: 13px;
+  white-space: nowrap;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.all-filter:hover {
+  border-color: var(--edge-hover);
+  background: var(--surface-control-hover);
+}
+.all-filter[data-active],
+.all-filter[aria-expanded="true"] {
+  border-color: color-mix(in srgb, var(--action) 60%, var(--edge));
+  background: color-mix(in srgb, var(--action) var(--tint-fill), var(--surface-raised));
+}
+.all-filter-quiet {
+  border-color: transparent;
+  background: transparent;
+}
+.all-filter-quiet:hover {
+  border-color: transparent;
+  background: var(--bg-hover);
+}
+.all-group-title {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  margin: 0;
+  padding: 16px 2px 8px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 18px;
+}
+@media (min-width: 768px) {
+  .all-group-title {
+    position: sticky;
+    z-index: 10;
+    top: 0;
+    background: linear-gradient(var(--bg-chat) 78%, transparent);
+  }
+}
+.all-group {
+  display: flex;
+  flex-direction: column;
+  padding: 6px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.kin-all-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 64px;
+  align-items: center;
+  gap: 8px;
+  overflow: clip;
+  padding-inline: 8px;
+  border-radius: 14px;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.all-group > li + li {
+  position: relative;
+}
+.all-group > li + li::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 12px;
+  left: 64px;
+  height: 1px;
+  background: var(--hairline);
+}
+.kin-all-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    46% 170% at 0% 50%,
+    color-mix(in srgb, var(--bot) var(--glow), transparent),
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 180ms ease-out;
+}
+.kin-all-row:hover {
+  background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+}
+.kin-all-row:is([data-state="running"], [data-lit])::before {
+  opacity: 0.85;
+}
+.kin-all-row[data-lit] {
+  background: color-mix(in srgb, var(--bot) var(--tint-fill), var(--surface-raised));
+}
+.kin-all-row .kin-face {
+  transition: transform 220ms var(--ease-spring);
+}
+.kin-all-row:hover .kin-face {
+  transform: scale(1.06);
+}
+.all-page .kin-face[data-lit]::before {
+  content: none;
+}
+.all-tick {
+  border-color: var(--action);
+  background: var(--action);
+  color: var(--on-action);
+}
+.all-keys {
+  flex-shrink: 0;
+  margin: 0;
+  padding: 10px 20px;
+  border-top: 1px solid var(--hairline);
+  color: var(--fg-muted);
+  font-size: 12px;
+}
+.all-first {
+  --glow: 15%;
+  isolation: isolate;
+  display: flex;
+  min-height: 176px;
+  align-items: center;
+  overflow: hidden;
+  margin: 2px 20px 6px;
+  padding: 24px 28px;
+}
+/* The bots stand at the right of the words. */
+.all-first > .kin-scene {
+  left: 38%;
+  mask-image: linear-gradient(90deg, transparent, #000 34%);
+}
+.all-first > .kin-scene .kin-scene-stars {
+  mask-image: none;
+}
+.all-none {
+  margin: 12px 20px;
+}
+.kin-selbar {
+  border: 1px solid var(--edge-hover);
+  border-radius: 18px;
+  background: var(--bg-elevated);
+  box-shadow: var(--shine), var(--float);
+}
+@media (max-width: 760px) {
+  .all-first {
+    margin-inline: 12px;
+    padding: 20px 18px 132px;
+  }
+  .all-first > .kin-scene {
+    left: 0;
+    mask-image: none;
+  }
+  .all-none {
+    margin-inline: 12px;
+  }
+}
+
+/* ---- Routines: the first time ---- */
+.routine-ideas {
+  display: grid;
+  width: 100%;
+  max-width: 720px;
+  grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
+  gap: 12px;
+  margin-top: 26px;
+}
+.routine-idea {
+  display: flex;
+  min-height: 78px;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.routine-idea-plus {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  transition:
+    transform 220ms var(--ease-spring),
+    color var(--motion-fast) ease-out;
+}
+.routine-idea:hover .routine-idea-plus {
+  color: var(--fg);
+  transform: rotate(90deg) scale(1.15);
+}

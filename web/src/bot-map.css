@@ -1,0 +1,565 @@
+/* The Bot map (BotMapPage.tsx): a sky with the crew in it. Colours are the theme's and the bots' own. Only transform, opacity
+ * and a spark's place on its line move, and only when motion is allowed. */
+.map-sky {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  background:
+    radial-gradient(52% 58% at 50% 42%, color-mix(in srgb, var(--bot) 13%, transparent), transparent 76%),
+    radial-gradient(120% 90% at 50% 110%, color-mix(in srgb, var(--fg) 4%, transparent), transparent 62%);
+}
+.map-scroll {
+  position: absolute;
+  inset: 0;
+  overflow: auto;
+}
+.map-stars {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  pointer-events: none;
+}
+.map-stars i {
+  position: absolute;
+  width: 2px;
+  height: 2px;
+  border-radius: 50%;
+  background: var(--fg);
+  opacity: 0.26;
+}
+:root:not(.dark) .map-stars {
+  opacity: 0.45;
+}
+.map-lines {
+  position: absolute;
+  z-index: 1;
+  inset: 0;
+  overflow: visible;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+.map-lines path {
+  transition: opacity 180ms ease-out;
+}
+.map-lines .stroke-line-strong {
+  stroke: color-mix(in srgb, var(--fg) 34%, transparent);
+}
+.map-lines .stroke-bot {
+  filter: drop-shadow(0 0 5px color-mix(in srgb, var(--bot) 50%, transparent));
+}
+
+/* ---- A bot ---- */
+.map-node-box {
+  position: relative;
+  max-width: 100%;
+  transition: opacity 180ms ease-out;
+}
+.map-node {
+  position: relative;
+  z-index: 10;
+  display: flex;
+  width: 150px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 8px 6px 10px;
+  border-radius: 20px;
+  text-align: center;
+}
+.map-node:focus-visible {
+  outline: 2px solid var(--focus);
+}
+.map-node-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin-bottom: 4px;
+  padding: 9px;
+  border-radius: 999px;
+  transition: transform 260ms var(--ease-spring);
+}
+/* What each stands in: its own light, brighter for the one picked. */
+.map-node-face::before,
+.map-node-face::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  border-radius: inherit;
+}
+.map-node-face::before {
+  background: radial-gradient(
+    closest-side,
+    color-mix(in srgb, var(--bot) 30%, transparent),
+    color-mix(in srgb, var(--bot) 12%, transparent) 78%,
+    transparent
+  );
+  scale: 1.35;
+  opacity: 0.75;
+  transition:
+    opacity 200ms ease-out,
+    scale 260ms var(--ease-kin);
+}
+.map-node-face::after {
+  border: 1.5px solid color-mix(in srgb, var(--bot) 34%, transparent);
+  background: color-mix(in srgb, var(--bot) 9%, var(--bg-chat));
+  transition: border-color 180ms ease-out;
+}
+.map-node .kin-face[data-lit]::before {
+  content: none;
+}
+.map-node:is(:hover, [aria-pressed="true"], [data-lead]) .map-node-face::after {
+  border-color: color-mix(in srgb, var(--bot) 78%, transparent);
+}
+.map-node:is(:hover, [aria-pressed="true"]) .map-node-face::before {
+  opacity: 1;
+  scale: 1.6;
+}
+.map-node[aria-pressed="true"] .map-node-face::after {
+  border-width: 2.5px;
+  border-color: var(--bot);
+}
+.map-node:hover .map-node-face {
+  transform: translateY(-4px) scale(1.04);
+}
+.map-node:active .map-node-face {
+  transform: scale(0.97);
+}
+.map-node-name {
+  display: -webkit-box;
+  overflow: hidden;
+  max-width: 100%;
+  font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+  font-size: 14.5px;
+  font-weight: 600;
+  line-height: 19px;
+  overflow-wrap: break-word;
+  text-wrap: balance;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.map-node[data-lead] {
+  width: 190px;
+}
+.map-node[data-lead] .map-node-name {
+  font-size: 18px;
+  line-height: 23px;
+}
+.map-node-sub {
+  display: flex;
+  max-width: 100%;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+.map-node-lead {
+  flex-shrink: 0;
+  padding: 2px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--bot) 20%, var(--bg-chat));
+  color: var(--bot-text);
+  font-weight: 600;
+}
+.map-node[data-compact] {
+  width: auto;
+  max-width: 100%;
+  flex-direction: row;
+  gap: 8px;
+  padding: 5px 12px 5px 6px;
+  border-radius: 999px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.map-node[data-compact]:hover {
+  background: var(--surface-control-hover);
+}
+.map-node[data-compact] .map-node-face {
+  margin: 0;
+  padding: 0;
+}
+.map-node[data-compact] :is(.map-node-face)::before,
+.map-node[data-compact] :is(.map-node-face)::after {
+  content: none;
+}
+.map-node[data-compact] .map-node-name {
+  font-size: 13px;
+  white-space: nowrap;
+}
+.map-node[data-compact][aria-pressed="true"] {
+  background: color-mix(in srgb, var(--bot) 18%, var(--surface-raised));
+  box-shadow: inset 0 0 0 1.5px var(--bot);
+}
+.map-node-tip {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% - 4px);
+  left: 50%;
+  width: max-content;
+  max-width: 260px;
+  padding: 7px 11px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--bg-elevated);
+  box-shadow: var(--float);
+  color: var(--fg-muted);
+  font-size: 12px;
+  pointer-events: none;
+  translate: -50% 0;
+}
+.map-chip {
+  position: absolute;
+  z-index: 20;
+  padding: 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--surface-raised);
+  box-shadow: var(--lift);
+  color: var(--fg-muted);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 22px;
+  pointer-events: none;
+  translate: -50% -50%;
+}
+.map-chip[data-lead] {
+  border-color: color-mix(in srgb, var(--bot) 55%, var(--edge));
+  color: var(--bot-text);
+}
+
+/* ---- The orbit: no sections yet ---- */
+.map-orbit {
+  position: relative;
+  min-width: 560px;
+  height: 100%;
+  min-height: 520px;
+}
+.map-ring {
+  position: absolute;
+  border: 1px solid color-mix(in srgb, var(--bot) 20%, transparent);
+  border-radius: 50%;
+  mask-image: linear-gradient(#000, rgb(0 0 0 / 0.35));
+}
+.map-ring:first-child {
+  border-style: dashed;
+  border-color: color-mix(in srgb, var(--bot) 26%, transparent);
+}
+.map-ring:nth-child(3) {
+  border-color: color-mix(in srgb, var(--fg) 7%, transparent);
+}
+/* The main bot's light goes out, like a pulse. */
+.map-pulse {
+  position: absolute;
+  width: 420px;
+  height: 270px;
+  margin: -135px 0 0 -210px;
+  border: 1.5px solid color-mix(in srgb, var(--bot) 60%, transparent);
+  border-radius: 50%;
+  opacity: 0;
+}
+.map-place {
+  position: absolute;
+  z-index: 10;
+  width: 0;
+  height: 0;
+}
+/* The face's middle is the place; the name hangs under it. */
+.map-place > .map-node-box {
+  width: max-content;
+  max-width: none;
+  transform: translate(-50%, -45px);
+}
+.map-place[data-center] > .map-node-box {
+  transform: translate(-50%, -59px);
+}
+.map-spark {
+  position: absolute;
+  z-index: 2;
+  top: 0;
+  left: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--bot, var(--fg));
+  box-shadow: 0 0 10px 2px color-mix(in srgb, var(--bot, var(--fg)) 70%, transparent);
+  opacity: 0;
+}
+.map-orbit > .map-legend {
+  position: absolute;
+  right: 20px;
+  bottom: 18px;
+  left: 20px;
+  justify-content: center;
+}
+
+/* ---- The chart: leads, sections, the strip ---- */
+.map-chart {
+  position: relative;
+  display: flex;
+  width: 100%;
+  max-width: 1140px;
+  min-height: 100%;
+  flex-direction: column;
+  justify-content: center;
+  margin-inline: auto;
+  padding: 24px 20px 20px;
+}
+.map-leads {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 40px;
+  margin-bottom: 64px;
+}
+.map-team {
+  position: relative;
+  padding: 24px 12px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 24px;
+  background: var(--sheen), color-mix(in srgb, var(--surface-raised) 72%, transparent);
+  box-shadow: var(--shine), var(--lift);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    scale 220ms var(--ease-spring);
+}
+:is(.map-team, .map-strip)[data-over] {
+  border-color: var(--action);
+  background: color-mix(in srgb, var(--action) 13%, var(--surface-raised));
+}
+.map-team[data-over] {
+  scale: 1.015;
+}
+.map-team-name {
+  position: absolute;
+  z-index: 2;
+  top: -13px;
+  left: 18px;
+  display: flex;
+  height: 26px;
+  align-items: center;
+  gap: 4px;
+  padding-inline: 11px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  background: var(--surface-raised);
+  box-shadow: var(--shine);
+}
+.map-team-name h2 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 16px;
+}
+.map-team-empty {
+  padding: 34px 28px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-align: center;
+}
+.map-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+  margin-bottom: 18px;
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), color-mix(in srgb, var(--surface-raised) 80%, transparent);
+  box-shadow: var(--shine), var(--lift);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out;
+}
+.map-strip > h2 {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 600;
+}
+.map-add {
+  display: flex;
+  height: fit-content;
+  align-items: center;
+  gap: 8px;
+  align-self: center;
+  padding: 14px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 20px;
+}
+.map-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 20px;
+  margin: 0;
+  padding: 0 4px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  list-style: none;
+}
+
+/* ---- The panel ---- */
+.map-panel-head {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: clip;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding: 34px 24px 22px;
+  border-bottom: 1px solid var(--hairline);
+  background: radial-gradient(90% 78% at 50% 0%, color-mix(in srgb, var(--bot) 24%, transparent), transparent 84%);
+  text-align: center;
+}
+.map-panel-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+.map-panel-face .kin-face[data-lit]::before {
+  content: none;
+}
+.map-quiet {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 18px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 19px;
+}
+.map-quiet > p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.map-pair {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: clip;
+  width: 100%;
+  min-height: 60px;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--sheen), var(--surface-raised);
+  text-align: left;
+  transition:
+    border-color var(--motion-fast) ease-out,
+    transform 160ms var(--ease-kin);
+}
+.map-pair:hover {
+  border-color: color-mix(in srgb, var(--bot) 46%, var(--edge-hover));
+  transform: translateY(-1px);
+}
+.map-pair:active {
+  transform: scale(0.985);
+}
+/* How much of the talk was with this one. */
+.map-pair-bar {
+  position: absolute;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: 3px;
+  background: var(--bot);
+  transform-origin: 0 50%;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .map-stars i {
+    animation: kin-twinkle 5s ease-in-out infinite;
+  }
+  .map-place {
+    animation: map-arrive 520ms cubic-bezier(0.3, 1.3, 0.5, 1) backwards;
+    animation-delay: calc(var(--i) * 70ms);
+  }
+  .map-place .map-node-face > .kin-face {
+    animation: map-float 5s ease-in-out infinite;
+    animation-delay: calc(var(--i) * -1.3s);
+  }
+  .map-ring {
+    animation: map-ring 620ms var(--ease-kin) backwards;
+    animation-delay: calc(var(--i) * 90ms);
+  }
+  .map-pulse {
+    animation: map-pulse 4.6s ease-out 0.8s infinite;
+  }
+  .map-spark {
+    animation: map-spark 2.8s ease-in-out 0.9s infinite;
+  }
+  .map-pair-bar {
+    animation: map-grow 520ms var(--ease-kin) backwards;
+  }
+  .map-panel-face {
+    animation: map-arrive 420ms cubic-bezier(0.3, 1.4, 0.5, 1);
+  }
+}
+@keyframes map-arrive {
+  from {
+    opacity: 0;
+    scale: 0.7;
+  }
+}
+@keyframes map-float {
+  50% {
+    transform: translateY(-4px);
+  }
+}
+@keyframes map-ring {
+  from {
+    opacity: 0;
+    transform: scale(0.82);
+  }
+}
+@keyframes map-pulse {
+  from {
+    opacity: 0.55;
+    transform: scale(0.3);
+  }
+  70%,
+  to {
+    opacity: 0;
+    transform: scale(1.7);
+  }
+}
+@keyframes map-spark {
+  from {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  15%,
+  80% {
+    opacity: 1;
+  }
+  to {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes map-grow {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 760px) {
+  .map-chart {
+    padding: 8px 0 16px;
+  }
+  .map-leads {
+    margin-bottom: 44px;
+  }
+  .map-node {
+    width: 132px;
+  }
+}

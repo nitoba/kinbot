@@ -62,7 +62,7 @@ export function StatePill({ kind }: { kind: ChatState | "archived" }) {
       key={kind}
       data-state={kind}
       className={clsx(
-        "kin-state-chip kin-tag inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[11.5px] font-medium whitespace-nowrap",
+        "kin-state-chip kin-tag inline-flex h-6 items-center gap-1.5 rounded-lg px-2.5 text-[12px] font-medium whitespace-nowrap",
         pill.className,
       )}
     >
@@ -118,7 +118,7 @@ export function AllChatRowItem(props: RowProps) {
     <StatusFace
       bot={bot}
       status={row.archived ? "idle" : faceStatusOf(row.state)}
-      size={28}
+      size={38}
       threadId={row.threadId}
       badgeSilent
     />
@@ -133,12 +133,12 @@ export function AllChatRowItem(props: RowProps) {
         event.stopPropagation();
         props.onToggle(event);
       }}
-      className={clsx("grid shrink-0 place-items-center", narrow ? "size-11" : "size-7")}
+      className={clsx("grid shrink-0 place-items-center", "size-11")}
     >
       <span
         className={clsx(
-          "grid size-4 place-items-center rounded-[4px] border-[1.5px]",
-          checked ? "border-focus bg-focus text-white" : "border-line-strong",
+          "grid size-[18px] place-items-center rounded-[6px] border-[1.5px] transition-colors",
+          checked ? "all-tick" : "border-line-strong",
         )}
       >
         {checked && <CheckIcon size={11} aria-hidden="true" />}
@@ -152,7 +152,7 @@ export function AllChatRowItem(props: RowProps) {
           event.preventDefault();
           props.onRename(String(new FormData(event.currentTarget).get("title") ?? "").trim());
         }}
-        className="flex items-center gap-3 rounded-lg bg-active px-2.5 py-2"
+        className="kin-all-row gap-3" data-lit=""
       >
         {face}
         <input
@@ -173,11 +173,11 @@ export function AllChatRowItem(props: RowProps) {
     <div
       style={style}
       data-chat-row={row.threadId}
+      data-lit={cursor || checked ? "" : undefined}
+      data-state={row.archived ? undefined : (row.state ?? undefined)}
       ref={enterOnce}
       className={clsx(
-        "kin-all-row group relative flex items-center gap-1 rounded-lg px-1.5",
-        cursor ? "bg-active" : "hover:bg-hover",
-        checked && "bg-active",
+        "kin-all-row group relative",
         flash && "kin-flash",
       )}
     >
@@ -189,7 +189,7 @@ export function AllChatRowItem(props: RowProps) {
       ) : (
         <span
           className="relative grid shrink-0 place-items-center"
-          style={{ width: narrow ? 44 : 32, height: narrow ? 44 : 32 }}
+          style={{ width: 44, height: 44 }}
         >
           <span className={clsx(!narrow && "group-hover:opacity-0 group-focus-within:opacity-0")}>{face}</span>
           {!narrow && (
@@ -208,13 +208,13 @@ export function AllChatRowItem(props: RowProps) {
         onMenu={props.onMenu}
         onClick={(event) => (selecting ? props.onToggle(event) : narrow ? props.onOpen() : props.onPick(event))}
         onDoubleClick={() => !selecting && props.onOpen()}
-        className="flex min-h-[52px] min-w-0 flex-1 items-center gap-3 rounded-lg py-1.5 pr-1 text-left max-md:min-h-14"
+        className="flex min-h-[62px] min-w-0 flex-1 items-center gap-3 rounded-xl py-2 pr-1.5 text-left"
       >
         <span className="min-w-0 flex-1">
           <span className="flex min-w-0 items-baseline gap-2">
             <span
               className={clsx(
-                "truncate text-[13.5px]",
+                "truncate text-[14px] leading-5",
                 row.unread ? "font-semibold" : "font-medium",
                 row.archived ? "text-muted" : "text-fg",
               )}
@@ -230,7 +230,7 @@ export function AllChatRowItem(props: RowProps) {
             {found && row.archived && <StatePill kind="archived" />}
           </span>
           {!inlineBot && (
-            <span className="flex min-w-0 items-baseline gap-1.5 text-[12px] leading-5">
+            <span className="flex min-w-0 items-baseline gap-1.5 text-[12.5px] leading-5">
               <span className="max-w-[65%] shrink-0 truncate font-display font-semibold text-bot-text">
                 {row.botName}
               </span>
@@ -304,7 +304,7 @@ export function AllChatRowItem(props: RowProps) {
 export function FoundLines({ query, snippets }: { query: string; snippets: readonly string[] }) {
   if (!snippets.length) return null;
   return (
-    <ul className="mb-1 flex flex-col gap-1 pl-[46px] pr-3 text-[12.5px] leading-5 text-muted max-md:pl-[54px]">
+    <ul className="flex flex-col gap-1.5 pr-3 pb-3 pl-[68px] text-[12.5px] leading-5 text-muted">
       {snippets.slice(0, 2).map((snippet, index) => (
         <li key={index} className="flex items-start gap-2">
           <MessageSquareIcon size={12} aria-hidden="true" className="mt-[5px] shrink-0 text-text-subtle" />

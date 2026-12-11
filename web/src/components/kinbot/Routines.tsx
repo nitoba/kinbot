@@ -3,7 +3,7 @@
 // editor of the selected one beside it. On a
 // phone the list and the editor take turns; where the list and the editor don't both fit, the editor slides over the list
 // (`lib/kinbot/routinesLayout.ts`, #148). `lib/kinbot/routines.ts` is the data shape; this file draws it.
-import { ArrowLeftIcon, CalendarClockIcon, PencilIcon, PlusIcon, WifiOffIcon } from "../../icons";
+import { CalendarClockIcon, PencilIcon, PlusIcon, WifiOffIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { clsx } from "clsx";
 import type { RoutineIdea } from "../../lib/kinbot/routineDraft";
@@ -18,6 +18,7 @@ import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
 import { RoutineWeek, WeekSkeleton } from "./RoutineWeek";
 import { RoutinesFirstTime } from "./RoutinesFirstTime";
+import { PageBar } from "./PageBar";
 import { RowCard } from "./Receipt";
 import { Skeleton } from "./Shimmer";
 import { Strip } from "./Strip";
@@ -187,49 +188,36 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       data-routines-layout={narrow ? "phone" : overlay ? "overlay" : "docked"}
       className="routines-page flex min-h-0 min-w-0 flex-1 flex-col"
     >
-      <header
-        className={clsx(
-          "shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5",
-          narrow && editing ? "hidden" : "flex",
-        )}
-      >
-        {narrow ? (
-          <button
-            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label={t("routines.back")}
-            onClick={editing ? () => leave(() => setSelection(null)) : onBack}
-          >
-            <ArrowLeftIcon size={20} aria-hidden="true" />
-          </button>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
-          >
-            <CalendarClockIcon size={18} />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("routines.title")}</h1>
-          <p className="flex items-center gap-1 text-[12.5px] text-muted">
-            <span className="truncate">{summaryText(views, now)}</span>
-            {zoneNote && <ZoneHint note={t("routines.zoneHint", { zone: zoneNote })} />}
-          </p>
-        </div>
-        {!empty && !(narrow && editing) && (
-          <button
-            type="button"
-            onClick={() => start()}
-            disabled={!bots.length}
-            aria-label={narrow ? t("routines.newRoutine") : undefined}
-            style={narrow && mainBot ? botTokens(mainBot.color) : undefined}
-            className="routines-new"
-          >
-            <PlusIcon size={narrow ? 20 : 14} aria-hidden="true" />
-            <span className="max-md:hidden">{t("routines.newRoutine")}</span>
-          </button>
-        )}
-      </header>
+      {!(narrow && editing) && (
+        <PageBar
+          icon={CalendarClockIcon}
+          title={t("routines.title")}
+          sub={
+            <>
+              <span className="truncate">{summaryText(views, now)}</span>
+              {zoneNote && <ZoneHint note={t("routines.zoneHint", { zone: zoneNote })} />}
+            </>
+          }
+          narrow={narrow}
+          back={t("routines.back")}
+          onBack={onBack}
+        >
+          {!empty && (
+            <button
+              type="button"
+              onClick={() => start()}
+              disabled={!bots.length}
+              aria-label={narrow ? t("routines.newRoutine") : undefined}
+              style={narrow && mainBot ? botTokens(mainBot.color) : undefined}
+              data-pill="tonal"
+              className="kf-btn routines-new"
+            >
+              <PlusIcon size={narrow ? 20 : 15} aria-hidden="true" />
+              <span className="max-md:hidden">{t("routines.newRoutine")}</span>
+            </button>
+          )}
+        </PageBar>
+      )}
 
       {offline && (
         <Strip tone="warn" role="status" icon={<WifiOffIcon size={15} />} className="routines-offline">

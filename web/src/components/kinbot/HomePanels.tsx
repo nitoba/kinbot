@@ -4,7 +4,6 @@
 // full view above Approve. Nothing on Home takes ↵ for Approve: this page gives no key to the card (the message box has
 // the focus), so only a press on its own button answers, and the card under the pointer never changes (`useFeatured`,
 // `useClickGuard`).
-import { clsx } from "clsx";
 import { useRef } from "react";
 import { BotIcon, GaugeIcon, HeartPulseIcon, PlugIcon, XIcon, type IconComponent } from "../../icons";
 import { t } from "../../lib/i18n";
@@ -14,13 +13,16 @@ import { requestInfo, requestKey, type NeedsItem } from "../../lib/kinbot/needsY
 import type { Resolved } from "../../lib/kinbot/resolvedToday";
 import { timeAgo } from "../../lib/projects";
 import { openNeeds, openWork, selectThread, useApp } from "../../store";
-import { Avatar } from "../Avatar";
 import { PendingThreadCards } from "../RunControls";
 import { Face, botName, Panel, SeeAll } from "./HomeParts";
 import { DEFAULT_TITLE, KindFace } from "./NeedsParts";
 import { DrawnCheck } from "./OptionRow";
 import { Receipt } from "./Receipt";
 import { Settle } from "./RichCard";
+import { Scene } from "./Scene";
+import { Meter } from "./finish";
+import { parseProgress } from "../../lib/kinbot/workBoard";
+import type { Bot } from "../../lib/types";
 import { useClickGuard } from "./useClickGuard";
 import { useFeatured } from "./useFeatured";
 import { useNow } from "./useNeedsYou";
@@ -68,7 +70,7 @@ function ExtraRow({ extra }: { extra: HomeNeedExtra }) {
   return (
     <li data-need-row={extra.kind} className="home-row">
       <button type="button" onClick={() => openNeeds(extra.id)} className="home-row-main">
-        <span aria-hidden="true" className="home-row-tile">
+        <span aria-hidden="true" className="home-row-tile kf-tile" data-tint="warn">
           <Icon size={18} />
         </span>
         <span className="min-w-0 flex-1">
@@ -100,28 +102,27 @@ function AnsweredReceipt({ receipt }: { receipt: Resolved }) {
   );
 }
 
-/** A panel with nothing in it says so with the main bot's face, not a blank: happy when all is clear, asleep at rest. */
-function Resting({
-  bot,
-  size,
+/** A panel with nothing in it: its words over a small scene, happy when all is clear, asleep at rest. */
+function Calm({
+  bots,
   mood,
+  title,
+  text,
+  inside,
 }: {
-  bot: HomeModel["bots"][number]["bot"] | undefined;
-  size: number;
+  bots: readonly Bot[];
   mood: "happy" | "sleeping";
+  title: string;
+  text: string;
+  /** More of the panel comes under it. */
+  inside?: boolean;
 }) {
-  if (!bot) return null;
   return (
-    <span aria-hidden="true" style={botTokens(bot.color)} className="home-resting">
-      <Avatar
-        shape={bot.shape}
-        color={bot.color}
-        material={bot.material}
-        picture={bot.avatarImage}
-        state={mood}
-        size={size}
-      />
-    </span>
+    <div role="status" className="kin-scene-card" data-inside={inside ? "" : undefined}>
+      <p className="font-display text-[17px] leading-6 font-semibold">{title}</p>
+      <p className="text-[13px] leading-[19px] text-muted">{text}</p>
+      <Scene bots={bots} mood={mood} size="card" />
+    </div>
   );
 }
 
@@ -183,11 +184,12 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
         </button>
       )}
       {empty && !receipt && (
-        <div role="status" className="home-empty">
-          <Resting bot={model.bots[0]?.bot} size={56} mood="happy" />
-          <p className="font-display text-[16px] font-semibold">{t("home.needs.clearTitle")}</p>
-          <p className="text-[13px] text-muted">{t("home.needs.clearText")}</p>
-        </div>
+        <Calm
+          bots={model.bots.slice(0, 1).map(({ bot }) => bot)}
+          mood="happy"
+          title={t("home.needs.clearTitle")}
+          text={t("home.needs.clearText")}
+        />
       )}
     </Panel>
   );
@@ -195,6 +197,7 @@ export function NeedsPanel({ model }: { model: HomeModel }) {
 
 function WorkingRow({ entry, now }: { entry: HomeWorking; now: number }) {
   const task = entry.task ?? t("home.working.generic");
+  const progress = parseProgress(entry.progress);
   const open = () => (entry.threadId && entry.inApp ? selectThread(entry.bot, entry.threadId) : openWork());
   return (
     <li style={botTokens(entry.bot.color)} data-working={entry.bot.slug}>
@@ -218,8 +221,15 @@ function WorkingRow({ entry, now }: { entry: HomeWorking; now: number }) {
           <span className="kin-swap block truncate text-[14.5px] font-medium" key={task}>
             {task}
           </span>
-          {entry.progress && <span className="block truncate text-[12.5px] text-muted">{entry.progress}</span>}
         </span>
+        {progress && (
+          <span className="home-work-progress">
+            {progress.fraction !== null && (
+              <Meter value={progress.fraction * 100} name={t("work.progress")} color="var(--bot)" />
+            )}
+            <span className="block truncate text-[12.5px] text-muted">{progress.text}</span>
+          </span>
+        )}
       </button>
     </li>
   );
@@ -239,6 +249,9 @@ function FinishedRow({ entry }: { entry: HomeFinished }) {
 
 export function WorkingPanel({ model }: { model: HomeModel }) {
   const now = useNow();
+  // Who isn't working: they rest at the panel's foot, where it has room to spare.
+  const busy = new Set(model.working.map((entry) => entry.bot.slug));
+  const resting = model.bots.map(({ bot }) => bot).filter((bot) => !busy.has(bot.slug));
   return (
     <Panel
       title={t("home.working.title")}
@@ -253,11 +266,13 @@ export function WorkingPanel({ model }: { model: HomeModel }) {
           ))}
         </ul>
       ) : (
-        <div role="status" className={clsx("home-empty", model.finished.length > 0 && "home-empty-tight")}>
-          <Resting bot={model.bots[0]?.bot} size={model.finished.length > 0 ? 40 : 56} mood="sleeping" />
-          <p className="font-display text-[16px] font-semibold">{t("home.working.clearTitle")}</p>
-          <p className="text-[13px] text-muted">{t("home.working.clearText")}</p>
-        </div>
+        <Calm
+          bots={model.bots.slice(0, 3).map(({ bot }) => bot)}
+          mood="sleeping"
+          title={t("home.working.clearTitle")}
+          text={t("home.working.clearText")}
+          inside={model.finished.length > 0}
+        />
       )}
       {model.finished.length > 0 && (
         <section aria-label={t("home.finished.title")} className="home-finished">
@@ -268,6 +283,11 @@ export function WorkingPanel({ model }: { model: HomeModel }) {
             ))}
           </ul>
         </section>
+      )}
+      {model.working.length > 0 && model.finished.length === 0 && resting.length > 0 && (
+        <div aria-hidden="true" className="home-rest">
+          <Scene bots={resting.slice(0, 3)} mood="sleeping" size="card" />
+        </div>
       )}
     </Panel>
   );

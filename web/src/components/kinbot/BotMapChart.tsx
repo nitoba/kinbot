@@ -196,14 +196,10 @@ export function BotMapChart({
         data-team={name}
         data-over={over === name || undefined}
         {...drop(name)}
-        className={clsx(
-          "relative rounded-2xl border border-dashed px-3 pt-5 pb-3 transition-colors",
-          over === name ? "border-focus bg-hover" : "border-line-strong",
-          narrow && "w-full",
-        )}
+        className={clsx("map-team", narrow && "w-full")}
       >
-        <div data-section-label className="absolute -top-3 left-4 z-[2] flex items-center gap-1 bg-chat px-2">
-          <h2 className="text-[11.5px] font-semibold text-muted">{name}</h2>
+        <div data-section-label className="map-team-name">
+          <h2>{name}</h2>
           {editing && (
             <span className="flex items-center">
               <button
@@ -237,7 +233,7 @@ export function BotMapChart({
         {team.bots.length ? (
           <div className="flex flex-wrap justify-center gap-1">{team.bots.map((bot) => node(bot))}</div>
         ) : (
-          <p className="px-6 py-8 text-center text-[12px] text-text-subtle">{t("map.dragHere")}</p>
+          <p className="map-team-empty">{t("map.dragHere")}</p>
         )}
       </section>
     );
@@ -246,12 +242,12 @@ export function BotMapChart({
   return (
     <div
       ref={stage}
-      className="relative mx-auto w-full max-w-[1100px] px-1 pt-2 pb-4"
+      className="map-chart"
       data-layout={narrow ? "narrow" : "wide"}
     >
       <svg
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 z-[1] size-full overflow-visible"
+        className="map-lines"
         fill="none"
         strokeLinecap="round"
         style={botTokens(headColor)}
@@ -273,7 +269,7 @@ export function BotMapChart({
               data-draw={solid || undefined}
               pathLength={solid ? 1 : undefined}
               d={linePath(from, to, others)}
-              strokeWidth={strong ? 3.5 : line.kind === "talked" ? 2 : 1.25}
+              strokeWidth={strong ? 3.5 : line.kind === "talked" ? 2 : 1.5}
               strokeDasharray={line.kind === "reports" ? "4 5" : line.lead ? undefined : "6 4"}
               className={clsx(
                 "kin-map-line",
@@ -281,7 +277,7 @@ export function BotMapChart({
                 "transition-opacity",
               )}
               style={{ ["--kin-line-delay" as string]: `${Math.min(index, 8) * 40}ms` }}
-              opacity={line.dim ? 0.3 : line.kind === "reports" ? 0.8 : 1}
+              opacity={line.dim ? 0.25 : 1}
             />
           );
         })}
@@ -294,10 +290,10 @@ export function BotMapChart({
           <span
             key={`${line.id}:${line.count}`}
             data-chip={line.id}
+            data-lead={line.lead ? "" : undefined}
             aria-label={`${line.count} ${line.count === 1 ? "exchange" : "exchanges"}`}
             className={clsx(
-              "kin-map-chip pointer-events-none absolute z-20 -translate-x-1/2 -translate-y-1/2 rounded-full border bg-surface-raised px-2 font-mono text-[11px] leading-[20px] tabular",
-              line.lead ? "border-bot-ring text-bot-text" : "border-line text-muted",
+              "kin-map-chip map-chip",
               line.dim && "opacity-30",
             )}
             style={{
@@ -313,7 +309,7 @@ export function BotMapChart({
       })}
 
       {model.leads.length > 0 && (
-        <div className="mb-14 flex flex-wrap justify-center gap-10" data-row="leads">
+        <div className="map-leads" data-row="leads">
           {model.leads.map((bot) => node(bot, { lead: true }))}
         </div>
       )}
@@ -330,19 +326,16 @@ export function BotMapChart({
           data-team=""
           data-over={over === "" || undefined}
           {...drop(null)}
-          className={clsx(
-            "mb-5 flex flex-wrap items-center gap-x-4 gap-y-1 rounded-xl border px-4 py-2.5 transition-colors",
-            over === "" ? "border-focus bg-hover" : "border-line bg-surface-raised",
-          )}
+          className="map-strip"
         >
           <h2 className="text-[12px] font-semibold text-muted">{t("words.noSection")}</h2>
           <div className="flex min-w-0 flex-wrap items-center gap-1">
             {model.unsectioned.map((bot) => node(bot, { compact: true }))}
           </div>
-          <p className="ml-auto text-[12px] text-text-subtle">{t("map.dragInto")}</p>
+          <p className="ml-auto text-[12.5px] text-muted">{t("map.dragInto")}</p>
         </section>
       )}
-      <Legend color={headColor} />
+      <MapLegend color={headColor} />
     </div>
   );
 }
@@ -359,20 +352,21 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
   return (
     <form
       onSubmit={submit}
-      className="flex h-fit items-center gap-2 self-center rounded-xl border border-dashed border-line px-3 py-2"
+      className="map-add"
     >
       <input
         aria-label={t("roomDialog.newSectionName")}
         value={name}
         onChange={(event) => setName(event.target.value)}
         placeholder={t("map.newSection")}
-        className="w-32 bg-transparent text-[13px] outline-none"
+        className="kf-input w-36"
         maxLength={60}
       />
       <button
         type="submit"
         aria-label={t("map.addSection")}
-        className="grid size-7 place-items-center rounded-lg bg-fill-2 hover:bg-hover"
+        data-pill="tonal"
+        className="kf-btn size-[38px] px-0!"
       >
         <PlusIcon size={14} aria-hidden="true" />
       </button>
@@ -395,11 +389,11 @@ const swatch = (className: string, width: number, dash?: string) => (
   </svg>
 );
 
-function Legend({ color }: { color: string | undefined }) {
+export function MapLegend({ color }: { color: string | undefined }) {
   return (
     <ul
       aria-label={t("map.legend")}
-      className="flex flex-wrap items-center gap-x-5 gap-y-1 px-1 text-[11.5px] text-muted"
+      className="map-legend"
     >
       <li className="flex items-center gap-2" style={botTokens(color)}>
         {swatch("stroke-bot", 3.5)}

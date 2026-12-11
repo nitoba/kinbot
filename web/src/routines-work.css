@@ -340,7 +340,6 @@ a.work-card:focus-visible {
 }
 
 /* The range and the phone's tabs. */
-.work-range,
 .work-tabs {
   display: inline-flex;
   flex-shrink: 0;
@@ -348,21 +347,6 @@ a.work-card:focus-visible {
   padding: 3px;
   border-radius: 12px;
   background: var(--rw-fill);
-}
-.work-range-item {
-  min-height: 28px;
-  padding: 0 12px;
-  border-radius: 9px;
-  color: var(--fg-muted);
-  font-size: 12.5px;
-  font-weight: 500;
-}
-.work-range-item:hover {
-  color: var(--fg);
-}
-.work-range-item[aria-pressed="true"] {
-  background: var(--bg-chat);
-  color: var(--fg);
 }
 .work-tabs {
   display: flex;
@@ -383,11 +367,6 @@ a.work-card:focus-visible {
 .work-tab[data-active] {
   background: var(--bg-chat);
   color: var(--fg);
-}
-@media (max-width: 760px) {
-  .work-range-item {
-    min-height: 44px;
-  }
 }
 
 /* ================= Routines ================= */
@@ -1161,12 +1140,4 @@ a.work-card:focus-visible {
   .run-row:hover .run-row-open > svg {
     translate: none;
   }
-}
-
-/* The first-time ideas: the rich option row, in each bot's colour. */
-.routine-idea {
-  min-height: 60px;
-}
-.routine-idea .rich-option-trail {
-  color: var(--fg-muted);
 }

@@ -99,7 +99,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
           event.preventDefault();
           void send();
         }}
-        className="flex flex-col gap-2.5 rounded-[18px] border border-line bg-fill-1 px-4 pt-3.5 pb-3 focus-within:border-line-strong"
+        className="home-ask flex flex-col gap-3 px-[18px] pt-4 pb-3.5"
       >
         <textarea
           ref={input}
@@ -144,7 +144,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             aria-label={bot ? t("home.ask.chatWith", { bot: bot.name }) : t("home.ask.noBotToAsk")}
             disabled={asking.length === 0}
             onClick={() => setMenu(menu ? null : "bots")}
-            className="flex h-[30px] min-w-0 items-center gap-1.5 rounded-lg bg-fill-2 pr-2 pl-1 hover:bg-hover disabled:opacity-50 max-md:h-11"
+            className="home-ask-bot flex h-[34px] min-w-0 items-center gap-1.5 pr-2.5 pl-1.5 disabled:opacity-50 max-md:h-11"
           >
             {bot && <Face bot={bot} size={22} badge={false} />}
             <span className="min-w-0 truncate font-display text-[12.5px] font-semibold text-bot-text">
@@ -161,7 +161,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
               setHomeText(text.trimStart().startsWith("@") ? text : `@${text}`);
               input.current?.focus();
             }}
-            className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"
+            className="grid size-[34px] place-items-center rounded-[10px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-md:size-11"
           >
             <AtSignIcon size={16} aria-hidden="true" />
           </button>
@@ -171,7 +171,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             title={t("home.ask.attach")}
             disabled={asking.length === 0}
             onClick={() => files.current?.click()}
-            className="grid size-[30px] place-items-center rounded-lg text-muted hover:bg-hover disabled:opacity-50 max-md:size-11"
+            className="grid size-[34px] place-items-center rounded-[10px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-md:size-11"
           >
             <PaperclipIcon size={16} aria-hidden="true" />
           </button>
@@ -182,10 +182,8 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
             aria-label={t("home.ask.send")}
             title={t("home.ask.send")}
             disabled={!canSend}
-            className={clsx(
-              "grid size-8 place-items-center rounded-[10px] max-md:size-11",
-              canSend ? "bg-pill text-pill-fg hover:opacity-90" : "bg-fill-2 text-muted",
-            )}
+            data-ready={canSend ? "" : undefined}
+            className="home-ask-send grid size-9 place-items-center rounded-[11px] text-muted max-md:size-11"
           >
             {busy ? <Spinner size={14} /> : <ArrowUpIcon size={16} aria-hidden="true" />}
           </button>

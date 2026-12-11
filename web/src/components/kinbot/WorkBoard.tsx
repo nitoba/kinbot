@@ -4,7 +4,7 @@
 // is never hidden by it.
 import { Fragment, useEffect, useState, type ReactNode } from "react";
 import { clsx } from "clsx";
-import { ArrowLeftIcon, ChevronDownIcon, LayoutGridIcon } from "../../icons";
+import { ChevronDownIcon, LayoutGridIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { select, useApp } from "../../store";
 import {
@@ -17,7 +17,9 @@ import {
   type BoardColumn,
   type BoardRange,
 } from "../../lib/kinbot/workBoard";
-import { Avatar } from "../Avatar";
+import { Pill } from "../ui";
+import { PageBar, RangeSwitch } from "./PageBar";
+import { ScenePage, useSceneBots } from "./Scene";
 import { useOrderGuard } from "./useClickGuard";
 import { useWorkBoard } from "./useWorkBoard";
 import { loadMoreHistory, showRange, useWorkHistory } from "./workHistory";
@@ -124,29 +126,16 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
 
   return (
     <div className="work-page flex min-h-0 min-w-0 flex-1 flex-col">
-      <header className="flex shrink-0 items-center gap-3 border-b border-line px-3 py-2.5 sm:px-5">
-        {narrow ? (
-          <button
-            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-            aria-label={t("work.back")}
-            onClick={onBack}
-          >
-            <ArrowLeftIcon size={20} aria-hidden="true" />
-          </button>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
-          >
-            <LayoutGridIcon size={18} />
-          </span>
-        )}
-        <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("work.title")}</h1>
-          <p className="truncate text-[12.5px] text-muted">{t("work.subtitle")}</p>
-        </div>
-        {!narrow && <RangeSwitch range={range} onPick={setRange} />}
-      </header>
+      <PageBar
+        icon={LayoutGridIcon}
+        title={t("work.title")}
+        sub={t("work.subtitle")}
+        narrow={narrow}
+        back={t("work.back")}
+        onBack={onBack}
+      >
+        {!narrow && <RangeSwitch label={t("work.range")} options={RANGES} value={range} onChange={setRange} />}
+      </PageBar>
 
       {narrow && (
         <div className="shrink-0 px-4 pt-3 pb-2.5">
@@ -170,11 +159,21 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
               </button>
             ))}
           </div>
-          {tab === "done" && <RangeSwitch range={range} onPick={setRange} className="mt-2.5" />}
+          {tab === "done" && (
+            <RangeSwitch
+              label={t("work.range")}
+              options={RANGES}
+              value={range}
+              onChange={setRange}
+              className="mt-2.5"
+            />
+          )}
         </div>
       )}
 
-      <div className="scroll-thin min-h-0 flex-1 overflow-y-auto p-3 sm:p-4">
+      <div
+        className={clsx("scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto", (loading || !nothing) && "p-3 sm:p-5")}
+      >
         {loading ? (
           <div className={clsx(!narrow && "work-grid")}>
             {(narrow ? [tab] : COLUMNS).map((column) => (
@@ -209,54 +208,17 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
   );
 }
 
-function RangeSwitch({
-  range,
-  onPick,
-  className,
-}: {
-  range: BoardRange;
-  onPick: (range: BoardRange) => void;
-  className?: string;
-}) {
-  return (
-    <div role="group" aria-label={t("work.range")} className={clsx("work-range", className)}>
-      {RANGES.map(({ id, label }) => (
-        <button
-          key={id}
-          type="button"
-          aria-pressed={range === id}
-          onClick={() => onPick(id)}
-          className="work-range-item max-sm:min-h-11"
-        >
-          {label}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 /** Nothing live and nothing finished in the range: the bots are resting; "Ask for something" goes to a chat. */
 function NothingRunning() {
-  const bot = useApp((state) => Object.values(state.bots).find((candidate) => !candidate.hidden));
+  const bots = useSceneBots();
+  const bot = bots[0];
   return (
-    <div role="status" className="mx-auto flex max-w-[360px] flex-col items-center gap-2 px-4 py-16 text-center">
-      {bot && (
-        <Avatar
-          shape={bot.shape}
-          color={bot.color}
-          material={bot.material}
-          picture={bot.avatarImage}
-          size={64}
-          state="sleeping"
-        />
-      )}
-      <h2 className="font-display mt-1 text-[16px] font-semibold">{t("work.rest.title")}</h2>
-      <p className="text-[13px] leading-5 text-muted">{t("work.rest.body")}</p>
-      {bot && (
-        <button type="button" onClick={() => select(bot.slug)} className="work-btn mt-2 h-9 px-4 text-[13px]">
-          {t("work.rest.ask")}
-        </button>
-      )}
-    </div>
+    <ScenePage
+      bots={bots}
+      mood="sleeping"
+      title={t("work.rest.title")}
+      text={t("work.rest.body")}
+      action={bot && <Pill onClick={() => select(bot.slug)}>{t("work.rest.ask")}</Pill>}
+    />
   );
 }

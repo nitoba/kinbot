@@ -53,3 +53,19 @@ const TINTS: [RegExp, string][] = [
   [/discord/i, "#7c83fd"],
 ];
 export const appTint = (name: string): string | undefined => TINTS.find(([pattern]) => pattern.test(name))?.[1];
+
+/** What an app lets the bots do, in one plain line: what the catalog says, or Kinbot's own words for the apps people know. */
+const DOES: [RegExp, Parameters<typeof t>[0]][] = [
+  [/gmail|\bmail\b|outlook/i, "apps.does.mail"],
+  [/calendar|agenda/i, "apps.does.calendar"],
+  [/github|gitlab/i, "apps.does.code"],
+  [/notion|docs|confluence/i, "apps.does.notes"],
+  [/slack|teams|discord/i, "apps.does.chat"],
+  [/drive|dropbox|onedrive/i, "apps.does.files"],
+  [/linear|jira|trello|asana|todoist|clickup/i, "apps.does.tasks"],
+];
+export function appDoes(name: string, described?: string): string | undefined {
+  if (described?.trim()) return described;
+  const key = DOES.find(([pattern]) => pattern.test(name))?.[1];
+  return key ? t(key) : undefined;
+}

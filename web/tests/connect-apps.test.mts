@@ -1,6 +1,6 @@
 // Connect apps (delivery 8, frame "07 · Modal · Connect apps"). The real dialog mounted in happy-dom with Executor
 // answered by the test: the title and sentence for the bot, the search beside the chips, a card per app that says who it
-// is signed in as and offers Manage, Connect or Reconnect, and the foot with Done. Kinbot's tests cover the flows.
+// is signed in as and opens as a whole, or offers Connect or Reconnect, and the foot with Done. Kinbot's tests cover the flows.
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { after, afterEach, beforeEach, test } from "node:test";
@@ -98,12 +98,13 @@ test("the search sits before the chips, in one bar", async () => {
   assert.ok(bar.querySelector('[role="tab"]'), "the category chips are in it");
 });
 
-test("a connected app says who it is signed in as and offers Manage", async () => {
+test("a connected app says who it is signed in as and is one card to open, with no button of its own", async () => {
   await open();
   const gmailCard = card("Gmail");
   assert.ok(gmailCard.dataset.tone === "connected");
   assert.ok(gmailCard.querySelector("small")!.textContent === "nito@example.com");
-  assert.ok(buttonNamed("Manage", gmailCard));
+  assert.ok(!buttonNamed("Manage", gmailCard), "no Manage button: the card opens it");
+  assert.ok(gmailCard.querySelector('button[aria-label="Open Gmail"]'));
   assert.match(document.querySelector(".connected-count")!.textContent!, /1 connected/);
 });
 
@@ -122,9 +123,9 @@ test("an app that is not connected is a plain Connect card", async () => {
   assert.ok(buttonNamed("Connect", notionCard));
 });
 
-test("Manage opens the app's page, as the row always did", async () => {
+test("the card opens the app's page, as the row always did", async () => {
   await open();
-  await click(buttonNamed("Manage", card("Gmail")));
+  await click(card("Gmail").querySelector('button[aria-label="Open Gmail"]'));
   assert.ok(!document.querySelector(".kin-apps-bar"), "the list is replaced by the app");
 });
 

@@ -166,6 +166,9 @@ const setInput = async (element, value) =>
     await flush();
   });
 const manage = () => click(labeled("Open Sample"));
+/** An account's switch (on = the bots use it), the first one unless another is given. */
+const accountSwitch = (index = 0) => document.querySelectorAll<HTMLButtonElement>("[role=switch]")[index];
+const isOn = (control: Element | undefined) => control?.getAttribute("aria-checked") === "true";
 async function start() {
   await manage();
   await click(button("Connect new account"));
@@ -376,8 +379,8 @@ test("installed app is not connected; Manage and Back stay inside this dialog", 
   assert.match(document.body.textContent, /Needs sign-in/);
   assert.doesNotMatch(document.body.textContent, /Connected/);
   await manage();
-  assert.match(document.body.textContent, /Sample account/);
-  assert.match(document.body.textContent, /Linked for you/);
+  // One group of accounts: its name ("Sample account") is left out, the heading says Account(s).
+  assert.match(document.body.textContent, /Accounts?Linked for you/);
   assert.equal(document.querySelectorAll("[role=dialog]").length, 1);
   assert.equal(popups.length, 0);
   assert.deepEqual(
@@ -406,7 +409,7 @@ test("install dispatches once and opens account management without a dashboard p
   assert.equal(popups.length, 0);
   assert.equal(add.disabled, true);
   await settle(() => pending.resolve(Response.json({ app })));
-  assert.match(document.body.textContent, /Sample account/);
+  assert.match(document.body.textContent, /Linked for you/);
   assert.equal(document.querySelectorAll("[role=dialog]").length, 1);
   assert.equal(popups.length, 0);
 });
@@ -462,22 +465,16 @@ test("single-account radio selection publishes only confirmed links", async () =
   handler = (url, init) => (url.endsWith("/accounts") ? pending.promise : original(url, init));
   await render();
   await manage();
-  const radios = [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+  const radios = [...document.querySelectorAll<HTMLButtonElement>("[role=switch]")];
   await click(radios[1]);
   assert.deepEqual(body(writes()[0]), { requirement: "service", scope: "user", account: "personal", linked: true });
-  assert.deepEqual(
-    radios.map((radio) => radio.checked),
-    [true, false],
-  );
+  assert.deepEqual(radios.map(isOn), [true, false]);
   app.requirements[0].accounts[0].linked = false;
   app.requirements[0].accounts[1].linked = true;
   app.status = "connected";
   await settle(() => pending.resolve(Response.json({ app })));
-  assert.deepEqual(
-    [...document.querySelectorAll<HTMLInputElement>("input[type=radio]")].map((radio) => radio.checked),
-    [false, true],
-  );
-  assert.match(document.body.textContent, /PersonalConnected/);
+  assert.deepEqual([...document.querySelectorAll<HTMLButtonElement>("[role=switch]")].map(isOn), [false, true]);
+  assert.match(document.body.textContent, /PersonalIn use by your bots/);
 });
 
 test("failed many-account change retains selection and allows explicit retry", async () => {
@@ -492,13 +489,13 @@ test("failed many-account change retains selection and allows explicit retry", a
   };
   await render();
   await manage();
-  await click(document.querySelector<HTMLInputElement>("input[type=checkbox]"));
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, false);
+  await click(accountSwitch());
+  assert.equal(isOn(accountSwitch()), false);
   assert.match(document.querySelector("[role=alert]").textContent, /Couldn't complete/);
   assert.doesNotMatch(document.body.innerHTML, /private transport|credential detail/);
   fails = false;
-  await click(document.querySelector<HTMLInputElement>("input[type=checkbox]"));
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, true);
+  await click(accountSwitch());
+  assert.equal(isOn(accountSwitch()), true);
   assert.deepEqual(writes().map(body), [
     { requirement: "service", scope: "user", account: "work", linked: true },
     { requirement: "service", scope: "user", account: "work", linked: true },
@@ -514,9 +511,9 @@ test("shared-account unlink sends app scope and a refusal cannot change the link
   await render();
   await manage();
   assert.match(document.body.textContent, /Linked for everyone/);
-  await click(document.querySelector<HTMLInputElement>("input[type=checkbox]"));
+  await click(accountSwitch());
   assert.deepEqual(body(writes()[0]), { requirement: "service", scope: "app", account: "work", linked: false });
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, true);
+  assert.equal(isOn(accountSwitch()), true);
   assert.match(document.querySelector("[role=alert]").textContent, /don't have permission/);
 });
 
@@ -550,7 +547,7 @@ test("return refresh confirms a saved linked account before reporting connection
   assert.equal(writes().length, 1);
   assert.ok(calls.some((call) => call.url === "/api/executor/connections/con_sample?backend=cloud"));
   await click(button("Manage accounts"));
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, true);
+  assert.equal(isOn(accountSwitch()), true);
 });
 for (const terminal of ["expired", "cancelled"])
   test(`${terminal} starts fresh only on explicit action`, async () => {
@@ -852,11 +849,11 @@ test("a late initial status cannot replace newer resolved app account state", as
       Response.json({ configured: true, hasToken: true, backend: "cloud", backupAvailable: true, connections: [old] }),
     ),
   );
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, true);
+  assert.equal(isOn(accountSwitch()), true);
   await click(labeled("Back"));
-  // a connected app's card reads Manage and says who it is signed in as (Connect apps, delivery 8), instead of "Connected".
+  // a connected app's card says who it is signed in as and opens as a whole (Connect apps), instead of "Connected".
   assert.ok(document.querySelector('.apps-row[data-tone="connected"]'));
-  assert.match(document.body.textContent, /Manage/);
+  assert.ok(labeled("Open Sample"));
   assert.doesNotMatch(document.body.textContent, /Needs sign-in/);
 });
 
@@ -872,10 +869,10 @@ test("blocked popup leaves an explicit direct Continue action", async () => {
 test("returning to account management refreshes externally changed links", async () => {
   await render();
   await manage();
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, false);
+  assert.equal(isOn(accountSwitch()), false);
   setConnected();
   await settle(() => window.dispatchEvent(new window.Event("focus")));
-  assert.equal(document.querySelector<HTMLInputElement>("input[type=checkbox]").checked, true);
+  assert.equal(isOn(accountSwitch()), true);
   assert.match(document.body.textContent, /Connected/);
   assert.equal(writes().length, 0);
 });

@@ -12,10 +12,12 @@ import {
   DatabaseIcon,
   FolderIcon,
   GlobeIcon,
+  InfoIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   TerminalIcon,
+  TriangleAlertIcon,
 } from "../../icons";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
@@ -493,21 +495,18 @@ export function ConnectorsMcp({
                       )}
                     </span>
                     {(compat || exception) && (
-                      <span className="kin-cx-chips">
-                        {compat && (
-                          <span
-                            data-compat
-                            title={t("connectors.tool.compatTitle")}
-                            className="rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
-                          >
+                      <span className="kin-cx-aside" data-tone={compat ? "warn" : undefined}>
+                        {compat ? (
+                          <TriangleAlertIcon size={12} aria-hidden="true" />
+                        ) : (
+                          <InfoIcon size={12} aria-hidden="true" />
+                        )}
+                        {compat ? (
+                          <span data-compat title={t("connectors.tool.compatTitle")} className="truncate">
                             {compat}
                           </span>
-                        )}
-                        {exception && (
-                          <span
-                            data-exception
-                            className="rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
-                          >
+                        ) : (
+                          <span data-exception className="truncate">
                             {exception}
                           </span>
                         )}
@@ -515,7 +514,11 @@ export function ConnectorsMcp({
                     )}
                   </span>
                 </button>
-                {label && <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />}
+                {label ? (
+                  <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />
+                ) : (
+                  <span className="kin-cx-faces" aria-hidden="true" />
+                )}
                 <span key={status.label} className="kin-cx-status kin-swap" data-tone={status.tone}>
                   {status.label}
                 </span>
@@ -528,6 +531,18 @@ export function ConnectorsMcp({
               </div>
               {open && (
                 <div id={panel} className="kin-cx-tool-panel kin-swap">
+                  {compat && (
+                    <p className="kin-cx-aside-full" data-tone="warn">
+                      <TriangleAlertIcon size={14} aria-hidden="true" />
+                      <span>{t("connectors.tool.compatTitle")}</span>
+                    </p>
+                  )}
+                  {exception && (
+                    <p className="kin-cx-aside-full">
+                      <InfoIcon size={14} aria-hidden="true" />
+                      <span>{exception}</span>
+                    </p>
+                  )}
                   {notice && (
                     <p data-signin-asked className="text-[12.5px] text-warn-text">
                       {t("connectors.tool.signInAsked")}

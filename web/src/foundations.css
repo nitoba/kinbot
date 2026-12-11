@@ -1752,6 +1752,12 @@
     width: min(760px, 96vw);
     height: min(720px, 90vh);
   }
+  /* An app's page hugs what it says, up to the window. */
+  .connect-apps-sheet.connect-app-detail {
+    width: min(620px, 96vw);
+    height: auto;
+    max-height: min(780px, 90vh);
+  }
   .kin-apps-to {
     display: inline;
   }

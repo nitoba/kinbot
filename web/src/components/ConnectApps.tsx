@@ -6,22 +6,24 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   ExternalLinkIcon,
-  LockIcon,
   PlugIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   SearchXIcon,
+  ShieldCheckIcon,
 } from "../icons";
 import { t } from "../lib/i18n";
-import { Modal, Pill } from "./ui";
-import { Bone, Chip, Empty, ErrorNote, Loading, Note, Tile } from "./kinbot/finish";
+import { Modal, Pill, Switch } from "./ui";
+import { Bone, Chip, Empty, ErrorNote, Loading, Note, Row, Rows, Tile } from "./kinbot/finish";
+import { BotsOn, Faces } from "./kinbot/ConnectorParts";
+import { useExecutorBots } from "./kinbot/useExecutorBots";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, type ProviderSkill } from "../lib/skillsApi";
 import { openDialog, openSettings, useApp } from "../store"; // openSettings
 import { AppIcon } from "./AppIcon";
-import { appAction, appLine, appTint, appTone, loginsNote } from "../lib/kinbot/connectApps"; // The app cards (delivery 8)
+import { appAction, appDoes, appLine, appTint, appTone, loginsNote } from "../lib/kinbot/connectApps"; // The app cards (delivery 8)
 import {
   executorApi,
   executorConnectionConfirmed as confirmed,
@@ -33,7 +35,6 @@ import {
   type ExecutorStatus,
 } from "../lib/executor";
 import { ModalFooter } from "./kinbot/ModalFooter"; // The shared dialog footer
-import { Checkbox, Radio } from "./kinbot/Checkbox"; // The app's checkbox and radio, not the browser's
 
 type View =
   | { kind: "catalog"; entry: CatalogEntry }
@@ -108,6 +109,9 @@ export function ConnectApps({
   const [catalogAttempt, setCatalogAttempt] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
+  /** The app a sign-in just connected: its card lights up once when the list comes back. */
+  const [fresh, setFresh] = useState<string | null>(null);
+  const executorBots = useExecutorBots(Boolean(status?.hasToken));
   const alive = useRef(true),
     generation = useRef(0),
     operation = useRef<symbol | null>(null),
@@ -319,6 +323,10 @@ export function ConnectApps({
     };
   }, []);
 
+  const justConnected = view.kind === "connection" && confirmed(view.connection, view.app) ? view.app?.id : undefined;
+  useEffect(() => {
+    if (justConnected) setFresh(justConnected);
+  }, [justConnected]);
   const connect = (app: ExecutorApp, requirement: ExecutorRequirement, account?: ExecutorAccount) => {
     if (operation.current) return;
     // Create only the direct sign-in popup in this user gesture, never a dashboard.
@@ -399,64 +407,80 @@ export function ConnectApps({
         setView({ kind: "app", app });
       },
     );
-  const catalogRow = (entry: CatalogEntry) => {
-    const app = installedFor(entry);
-    const connected = app?.status === "connected";
+  const openEntry = (entry: CatalogEntry) => {
+    detailScroll.current = catalogScroll.current?.scrollTop ?? 0;
+    navigate({ kind: "catalog", entry });
+  };
+  /** An app as a card. One that works is a whole button with the faces of the bots that use it; only one that needs the
+   * person (to connect it, or to sign in again) carries a button of its own. */
+  const appCard = (
+    key: string,
+    name: string,
+    line: string,
+    logo: ReactNode,
+    app: ExecutorApp | undefined,
+    entry?: CatalogEntry,
+  ) => {
+    const tone = app ? appTone(app) : "idle";
+    const open = () => (app ? showApp(app) : entry && openEntry(entry));
     return (
-      <div className="apps-row" key={entry.id} data-tone={app ? appTone(app) : "idle"} {...glow(entry.name)}>
-        {/* Colours the card */}
-        <button
-          className="apps-row-main"
-          onClick={() =>
-            app
-              ? showApp(app)
-              : (() => {
-                  detailScroll.current = catalogScroll.current?.scrollTop ?? 0;
-                  navigate({ kind: "catalog", entry });
-                })()
-          }
-          aria-label={t("apps.open", { name: entry.name })}
-        >
-          <AppIcon name={entry.name} src={entry.icon} />
+      <div
+        className="apps-row"
+        key={key}
+        data-tone={tone}
+        data-fresh={app && fresh === app.id ? "" : undefined}
+        {...glow(name)}
+      >
+        <button className="apps-row-main" onClick={open} aria-label={t("apps.open", { name })}>
+          {logo}
           <span className="apps-row-copy">
-            <span>{entry.name}</span>
-            <small>{entry.description || entry.category || t("apps.integration")}</small>
+            <span>{name}</span>
+            <small>{line}</small>
           </span>
         </button>
-        <Pill
-          variant="soft"
-          disabled={busy !== null}
-          loading={busy === `install:${entry.id}`}
-          onClick={() => (app ? showApp(app) : addApp(entry))}
-          aria-label={t(connected ? "apps.connectedTo" : "apps.connectNamed", { name: entry.name })}
-        >
-          {app ? (
-            actionLabel(app)
-          ) : (
-            <>
-              <PlusIcon size={14} aria-hidden="true" /> {t("apps.action.connect")}
-            </>
-          )}
-        </Pill>
+        {tone === "connected" ? (
+          <span className="apps-row-foot">
+            {executorBots.label ? <BotsOn bots={executorBots.getting} label={executorBots.label} /> : <span />}
+            <ChevronRightIcon size={17} aria-hidden="true" className="apps-row-chevron" />
+          </span>
+        ) : (
+          <Pill
+            variant="soft"
+            disabled={busy !== null}
+            loading={!app && entry ? busy === `install:${entry.id}` : false}
+            onClick={() => (app ? showApp(app) : entry && addApp(entry))}
+            aria-label={app ? undefined : t("apps.connectNamed", { name })}
+          >
+            {app ? (
+              actionLabel(app)
+            ) : (
+              <>
+                <PlusIcon size={14} aria-hidden="true" /> {t("apps.action.connect")}
+              </>
+            )}
+          </Pill>
+        )}
       </div>
     );
   };
+  const catalogRow = (entry: CatalogEntry) =>
+    appCard(
+      entry.id,
+      entry.name,
+      entry.description || entry.category || t("apps.integration"),
+      <AppIcon name={entry.name} src={entry.icon} size={38} />,
+      installedFor(entry),
+      entry,
+    );
   const installedRow = (app: ExecutorApp) => {
     const entry = entryFor(app);
-    // The card says who it is signed in as and offers Manage / Reconnect (lib/kinbot/connectApps.ts); `data-tone` colours it
-    return (
-      <div className="apps-row" key={app.id} data-tone={appTone(app)} {...glow(app.name)}>
-        <button className="apps-row-main" aria-label={t("apps.open", { name: app.name })} onClick={() => showApp(app)}>
-          <AppIcon name={app.name} src={[app.icon, entry?.icon]} domain={app.domain} />
-          <span className="apps-row-copy">
-            <span>{app.name}</span>
-            <small>{appLine(app, entry?.description || statusLabel(app))}</small>
-          </span>
-        </button>
-        <Pill variant="soft" disabled={busy !== null} onClick={() => showApp(app)}>
-          {actionLabel(app)}
-        </Pill>
-      </div>
+    return appCard(
+      app.id,
+      app.name,
+      appLine(app, entry?.description || statusLabel(app)),
+      <AppIcon name={app.name} src={[app.icon, entry?.icon]} domain={app.domain} size={38} />,
+      app,
+      entry,
     );
   };
   const section = (name: string, entries: CatalogEntry[], all: () => void) =>
@@ -493,7 +517,7 @@ export function ConnectApps({
           <ChevronLeftIcon size={20} />
         }
         title={view.kind === "list" ? title : <span className="sr-only">{title}</span>}
-        className={`connect-apps-sheet h-[min(780px,90vh)] w-[min(640px,96vw)] ${view.kind === "list" ? "" : "connect-app-detail"}`}
+        className={`connect-apps-sheet w-[min(640px,96vw)] ${view.kind === "list" ? "h-[min(780px,90vh)]" : "connect-app-detail"}`}
         headerActions={
           view.kind === "list" && status?.hasToken ? (
             <Pill
@@ -597,32 +621,34 @@ export function ConnectApps({
                   </button>
                 )}
               </div>
-              <ScrollStrip
-                outer={query.trim() ? "hidden" : undefined}
-                className="apps-filters"
-                role="tablist"
-                aria-label={t("apps.categories")}
-              >
-                {["", ...categories].map((name) => (
-                  <button
-                    key={name}
-                    role="tab"
-                    aria-selected={!connectedOnly && category === name}
-                    onClick={() => {
-                      setCategory(name);
-                      setConnectedOnly(false);
-                      setInstalledOnly(false);
-                      setShelf(false);
-                      restoreScroll.current = 0;
-                    }}
-                  >
-                    {!connectedOnly && category === name && (
-                      <CheckIcon size={13} aria-hidden="true" className="apps-filter-check" />
-                    )}
-                    {name ? categoryLabel(name) : t("apps.all")}
-                  </button>
-                ))}
-              </ScrollStrip>
+              {categories.length > 0 && (
+                <ScrollStrip
+                  outer={query.trim() ? "hidden" : undefined}
+                  className="apps-filters"
+                  role="tablist"
+                  aria-label={t("apps.categories")}
+                >
+                  {["", ...categories].map((name) => (
+                    <button
+                      key={name}
+                      role="tab"
+                      aria-selected={!connectedOnly && category === name}
+                      onClick={() => {
+                        setCategory(name);
+                        setConnectedOnly(false);
+                        setInstalledOnly(false);
+                        setShelf(false);
+                        restoreScroll.current = 0;
+                      }}
+                    >
+                      {!connectedOnly && category === name && (
+                        <CheckIcon size={13} aria-hidden="true" className="apps-filter-check" />
+                      )}
+                      {name ? categoryLabel(name) : t("apps.all")}
+                    </button>
+                  ))}
+                </ScrollStrip>
+              )}
             </div>
             <div ref={catalogScroll} className="apps-catalog scroll-thin">
               {incompleteStatus && (
@@ -777,8 +803,12 @@ export function ConnectApps({
               className="kin-apps-foot"
               note={
                 <>
-                  <LockIcon size={12} aria-hidden="true" />
-                  {loginsNote(status.backend)}
+                  <span className="apps-foot-mark" aria-hidden="true">
+                    <ShieldCheckIcon size={14} />
+                  </span>
+                  <span>
+                    <strong>{loginsNote(status.backend)}.</strong> <span>{t("apps.loginsNever")}</span>
+                  </span>
                 </>
               }
             >
@@ -801,8 +831,10 @@ export function ConnectApps({
               }
             />
             <p className="apps-detail-foot">
-              <LockIcon size={12} aria-hidden="true" />
-              {loginsNote(status.backend)}
+              <ShieldCheckIcon size={14} aria-hidden="true" />
+              <span>
+                {loginsNote(status.backend)}. {t("apps.loginsNever")}
+              </span>
             </p>
           </div>
         )}
@@ -812,7 +844,7 @@ export function ConnectApps({
               name={view.app.name}
               icon={[view.app.icon, entryFor(view.app)?.icon]}
               domain={view.app.domain}
-              description={entryFor(view.app)?.description}
+              description={appDoes(view.app.name, entryFor(view.app)?.description)}
               status={
                 <Chip
                   dot
@@ -829,134 +861,136 @@ export function ConnectApps({
                 {t("apps.accountsUnchecked")}
               </Note>
             )}
-            <h3 className="apps-detail-head">{t("apps.accounts")}</h3>
+            {executorBots.label && (
+              <Rows className="apps-who">
+                <Row
+                  lead={
+                    <span className="apps-who-faces">
+                      <Faces bots={executorBots.getting} size={28} />
+                    </span>
+                  }
+                  title={t("apps.page.who")}
+                  detail={`${executorBots.label} · ${t("apps.page.whoNote")}`}
+                  onClick={executorBots.choose}
+                  aria-label={t("connectors.executor.chooseBots", { label: executorBots.label })}
+                />
+              </Rows>
+            )}
             {view.app.status === "ready" && !view.app.requirements.length && (
               <Note tone="success" className="apps-detail-note">
                 {t("apps.noAccountNeeded")}
               </Note>
             )}
-            {view.app.requirements.map((requirement) => (
-              <fieldset
-                key={`${requirement.scope}:${requirement.id}`}
-                disabled={busy !== null}
-                className="apps-req kf-card"
-              >
-                <legend className="apps-req-name">{requirement.name}</legend>
-                <p className="apps-req-hint">
-                  {requirement.scope === "user" ? t("apps.forYou") : t("apps.forEveryone")} ·{" "}
-                  {requirement.cardinality === "many" ? t("apps.chooseMany") : t("apps.chooseOne")}
-                </p>
-                {requirement.accounts.length === 0 && <p className="apps-req-none">{t("apps.noAccounts")}</p>}
-                {requirement.accounts.map((account) => (
-                  <div key={account.id} className="apps-account" data-linked={account.linked ? "" : undefined}>
-                    <label className="apps-account-main">
-                      {/* The app's radio and checkbox, not the browser's */}
-                      {requirement.cardinality === "one" ? (
-                        <Radio
-                          name={`${requirement.scope}:${requirement.id}`}
-                          checked={account.linked}
-                          onChange={() =>
-                            void perform(
-                              "link",
-                              () => executorApi.link(view.app.id, requirement, account, true),
-                              (app) => {
-                                publishApp(app);
-                                setView({ kind: "app", app });
-                              },
+            {view.app.requirements.map((requirement) => {
+              const many = view.app.requirements.length > 1;
+              const accounts = requirement.accounts;
+              const link = (account: ExecutorAccount, on: boolean) =>
+                void perform(
+                  `link:${account.id}`,
+                  () => executorApi.link(view.app.id, requirement, account, on),
+                  (app) => {
+                    publishApp(app);
+                    setView({ kind: "app", app });
+                  },
+                );
+              return (
+                <section key={`${requirement.scope}:${requirement.id}`} className="apps-req">
+                  <h3 className="apps-detail-head">
+                    {many ? requirement.name : accounts.length > 1 ? t("apps.accounts") : t("apps.page.account")}
+                  </h3>
+                  <p className="apps-req-hint">
+                    {requirement.scope === "user" ? t("apps.forYou") : t("apps.forEveryone")}
+                    {accounts.length > 1 &&
+                      ` · ${requirement.cardinality === "many" ? t("apps.chooseMany") : t("apps.chooseOne")}`}
+                  </p>
+                  <Rows className="apps-accounts">
+                    {accounts.length === 0 && <p className="apps-req-none">{t("apps.noAccounts")}</p>}
+                    {accounts.map((account) => {
+                      const expired = account.signIn !== "saved";
+                      return (
+                        <Row
+                          key={account.id}
+                          data-linked={account.linked ? "" : undefined}
+                          className="apps-account"
+                          lead={
+                            <span className="apps-account-face" style={glow(view.app.name).style}>
+                              {account.name.trim().slice(0, 1).toUpperCase()}
+                            </span>
+                          }
+                          title={<span className="apps-account-name">{account.name}</span>}
+                          detail={
+                            expired
+                              ? t("connectors.status.needsSignIn")
+                              : account.linked
+                                ? t("apps.account.inUse")
+                                : t("apps.account.notInUse")
+                          }
+                          detailTone={expired ? "warn" : undefined}
+                          end={
+                            expired ? (
+                              <Pill
+                                variant="soft"
+                                disabled={busy !== null}
+                                onClick={() => connect(view.app, requirement, account)}
+                              >
+                                {t("apps.action.reconnect")}
+                              </Pill>
+                            ) : (
+                              <Switch
+                                checked={account.linked}
+                                onChange={(on) => link(account, on)}
+                                label={t("apps.account.use", { name: account.name })}
+                                busy={busy === `link:${account.id}`}
+                                disabled={busy !== null}
+                              />
                             )
                           }
                         />
-                      ) : (
-                        <Checkbox
-                          name={`${requirement.scope}:${requirement.id}`}
-                          checked={account.linked}
-                          onChange={() =>
-                            void perform(
-                              "link",
-                              () => executorApi.link(view.app.id, requirement, account, !account.linked),
-                              (app) => {
-                                publishApp(app);
-                                setView({ kind: "app", app });
-                              },
-                            )
-                          }
-                        />
-                      )}
-                      <Tile
-                        size={34}
-                        tint={account.signIn !== "saved" ? "warn" : account.linked ? "success" : undefined}
-                      >
-                        <span className="text-[13px] font-semibold">{account.name.slice(0, 1).toUpperCase()}</span>
-                      </Tile>
-                      <span className="apps-account-copy">
-                        <span className="apps-account-name">{account.name}</span>
-                        {account.linked && account.signIn === "saved" && (
-                          <span className="apps-account-line" data-tone="ok">
-                            {t("apps.accountConnected")}
-                          </span>
-                        )}
-                        {account.signIn !== "saved" && (
-                          <span className="apps-account-line" data-tone="warn">
-                            {t("connectors.status.needsSignIn")}
-                          </span>
-                        )}
-                      </span>
-                    </label>
-                    {(requirement.cardinality === "one" && account.linked) || account.signIn !== "saved" ? (
-                      <span className="apps-account-end">
-                        {requirement.cardinality === "one" && account.linked && (
-                          <Pill
-                            variant="ghost"
-                            onClick={() =>
-                              void perform(
-                                "link",
-                                () => executorApi.link(view.app.id, requirement, account, false),
-                                (app) => {
-                                  publishApp(app);
-                                  setView({ kind: "app", app });
-                                },
-                              )
-                            }
-                          >
-                            {t("apps.unlink")}
-                          </Pill>
-                        )}
-                        {account.signIn !== "saved" && (
-                          <Pill variant="soft" onClick={() => connect(view.app, requirement, account)}>
-                            {t("apps.action.reconnect")}
-                          </Pill>
-                        )}
-                      </span>
-                    ) : null}
-                  </div>
-                ))}
-                <button
-                  type="button"
-                  className="apps-account-add"
-                  data-busy={busy === "connect" ? "" : undefined}
-                  onClick={() => connect(view.app, requirement)}
-                >
-                  <Tile size={34} tint="bot">
-                    <PlusIcon size={16} />
-                  </Tile>
-                  <span>{t("apps.newAccount")}</span>
-                  <ChevronRightIcon size={17} aria-hidden="true" className="apps-account-chevron" />
-                </button>
-              </fieldset>
-            ))}
+                      );
+                    })}
+                    <Row
+                      className="apps-account-add"
+                      data-busy={busy === "connect" ? "" : undefined}
+                      disabled={busy !== null}
+                      lead={
+                        <Tile size={38}>
+                          <PlusIcon size={17} />
+                        </Tile>
+                      }
+                      title={t("apps.newAccount")}
+                      onClick={() => connect(view.app, requirement)}
+                    />
+                  </Rows>
+                </section>
+              );
+            })}
+            <p className="apps-detail-foot">
+              <ShieldCheckIcon size={14} aria-hidden="true" />
+              <span>
+                {loginsNote(status.backend)}. {t("apps.loginsNever")}
+              </span>
+            </p>
           </div>
         )}
         {status?.hasToken && view.kind === "connection" && (
           <div className="apps-detail apps-flow dialog-body scroll-thin">
             {confirmed(view.connection, view.app) ? (
-              <div role="status" className="apps-flow-card kf-card" data-tone="success">
-                <Tile size={44} tint="success">
-                  <CheckIcon size={22} />
-                </Tile>
-                <div className="apps-flow-copy">
-                  <h2>{t("signin.connected")}</h2>
-                  {view.app && <p>{view.app.name}</p>}
-                </div>
+              <div role="status" className="apps-done kf-card" data-tone="success">
+                <span className="apps-done-mark" aria-hidden="true">
+                  <span className="apps-done-ring" />
+                  {view.app ? (
+                    <AppIcon name={view.app.name} src={view.app.icon} domain={view.app.domain} size={72} />
+                  ) : (
+                    <Tile size={72} tint="success">
+                      <PlugIcon size={30} />
+                    </Tile>
+                  )}
+                  <span className="apps-done-check">
+                    <CheckIcon size={16} />
+                  </span>
+                </span>
+                <h2 className="font-display">{t("signin.connected")}</h2>
+                {view.app && <p>{t("apps.done.line", { name: view.app.name })}</p>}
               </div>
             ) : (
               <div
@@ -1036,11 +1070,12 @@ export function ConnectApps({
         )}
       </Modal>
       {skillsOpen && <SkillsDialog initialQuery={query} onClose={() => setSkillsOpen(false)} />}
+      {executorBots.dialog}
     </>
   );
 }
 
-/** The head of an app's page: its logo on a card that glows in its colour, its name, what it is for, and its state. */
+/** The head of an app's page: its logo large, in a light of its own colour, its name, what it lets the bots do, its state. */
 function AppHero({
   name,
   icon,
@@ -1060,13 +1095,13 @@ function AppHero({
   return (
     <div className="apps-hero kf-card" {...glow(name)} data-glow="">
       <span className="apps-hero-logo">
-        <AppIcon name={name} src={icon} domain={domain} />
+        <AppIcon name={name} src={icon} domain={domain} size={68} />
       </span>
       <span className="apps-hero-copy">
         <h2 className="font-display">{name}</h2>
         {description && <p>{description}</p>}
+        {status && <span className="apps-hero-status">{status}</span>}
       </span>
-      {status && <span className="apps-hero-status">{status}</span>}
       {action && <span className="apps-hero-action">{action}</span>}
     </div>
   );

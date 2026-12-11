@@ -3,14 +3,13 @@
 // it. An app that needs the person goes up to the "Needs you" box instead. Adding an app and signing in to one are
 // Executor's own flows (the Connect apps dialog); this page opens them where they belong.
 import { clsx } from "clsx";
-import { BrandGithubIcon, ChevronRightIcon, CloudIcon, KeyRoundIcon, PlusIcon, ServerIcon } from "../../icons";
+import { ChevronRightIcon, CloudIcon, KeyRoundIcon, PlusIcon, ServerIcon } from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { executorApi, type ExecutorStatus } from "../../lib/executor";
 import { appTint } from "../../lib/kinbot/connectApps";
 import {
   appRows,
-  botsLabel,
   connectedCount,
   connectedLine,
   executorLine,
@@ -21,19 +20,11 @@ import {
   type AppRow,
   type ExecutorSettings,
 } from "../../lib/kinbot/connectors";
-import { toast, useApp } from "../../store";
 import { AppIcon } from "../AppIcon";
 import { ConnectApps } from "../ConnectApps";
 import { Pill } from "../ui";
-import {
-  connectorBotsApi,
-  executorBots,
-  executorDeniedNote,
-  executorExcept,
-  type BotsChoice,
-  type ConnectorBots,
-} from "../../lib/kinbot/connectorsAdd";
-import { ChooseBotsDialog } from "./BotChoice";
+import { executorDeniedNote } from "../../lib/kinbot/connectorsAdd";
+import { useExecutorBots } from "./useExecutorBots";
 import { BotsOn, GroupHead, Notice, StatusPill, Tile } from "./ConnectorParts";
 import { Bone, BoneCard, BoneRow, Card, ErrorNote, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
@@ -204,8 +195,6 @@ export function ConnectorsApps({
   /** Called once the page knows which apps there are, or that it can't. */
   onKnown?: () => void;
 } = {}) {
-  const bots = useApp((state) => state.bots);
-  const visible = useMemo(() => Object.values(bots).filter((bot) => !bot.hidden), [bots]);
   const settings = useExecutorSettings();
   const ready = settings.value?.configured === true && settings.value.hasToken;
   const apps = useExecutorApps(ready);
@@ -213,44 +202,14 @@ export function ConnectorsApps({
   const [replacing, setReplacing] = useState(false);
   const [done, setDone] = useState<{ title: string; message: string } | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
-  // Which bots get Executor: the gateway keeps the ones that don't (a bot made later gets it). Executor can't narrow one app to some
-  // bots with a personal token, so the choice is for Executor as a whole and every app row says the same.
-  const [except, setExcept] = useState<string[]>([]);
-  // The gateway can't read its own list (the file isn't a private file of yours): no bot gets Executor until a choice is saved.
-  const [denied, setDenied] = useState(false);
-  const [choosing, setChoosing] = useState(false);
-  // Until the gateway says which bots don't get it, the page doesn't guess, and nothing can be saved over it.
-  const [known, setKnown] = useState(false);
-  const showBots = useCallback((value: ConnectorBots) => {
-    setExcept(value.executor.except);
-    setDenied(value.denied);
-    setKnown(true);
-  }, []);
-  useEffect(() => {
-    if (!ready) return;
-    const request = new AbortController();
-    connectorBotsApi.get(request.signal).then(showBots, () => {});
-    return () => request.abort();
-  }, [ready, showBots]);
-  const getting = useMemo(() => (denied ? [] : executorBots(visible, except)), [visible, except, denied]);
-  const gettingLabel = known ? botsLabel(getting, visible.length) : "";
-  const targets = useMemo(() => visible.map((bot) => ({ bot, projectId: bot.slug })), [visible]);
-  /** Opens the choice on what the gateway holds now, never on what the page read a while ago. */
-  const chooseBots = () =>
-    void connectorBotsApi.get().then(
-      (value) => {
-        showBots(value);
-        setChoosing(true);
-      },
-      () => toast(t("connectors.choice.failed.text")),
-    );
-  const saveBots = async (choice: BotsChoice) => {
-    const shown = visible.map((bot) => bot.slug);
-    const unshown = Object.values(bots).flatMap((bot) => (bot.hidden ? [bot.slug] : []));
-    const next = await connectorBotsApi.setExecutorExcept(executorExcept(choice, shown, { except, denied, unshown }));
-    setExcept(next.executor.except);
-    setDenied(false);
-  };
+  const {
+    getting,
+    label: gettingLabel,
+    known,
+    denied,
+    choose: chooseBots,
+    dialog: botsDialog,
+  } = useExecutorBots(ready);
   // A new ask opens the dialog (derived in render, not in an effect: the state follows the prop, nothing outside it).
   const [asked, setAsked] = useState(addAsk);
   if (addAsk !== asked) {
@@ -307,7 +266,7 @@ export function ConnectorsApps({
               id: `app:${row.id}`,
               name: row.name,
               line: row.line,
-              icon: <AppGlyph row={row} />,
+              icon: <AppGlyph row={row} size={40} />,
               action: t("connectors.signIn"),
               main: true,
               run: () => setDialog({ url: appLink(current, row.id) }),
@@ -407,15 +366,26 @@ export function ConnectorsApps({
         {!checking && apps.status && tiles.length === 0 && waiting.length === 0 && (
           <p className="kin-cx-empty">{t("connectors.apps.none")}</p>
         )}
-        <button type="button" data-connect-app onClick={() => setDialog({})} className="kin-cx-connect">
-          <span className="kin-cx-connect-plus" aria-hidden="true">
-            <PlusIcon size={20} />
+        <button
+          type="button"
+          data-connect-app
+          onClick={() => setDialog({})}
+          data-press=""
+          className="kin-cx-connect kf-card"
+        >
+          <span className="kin-cx-connect-peek" aria-hidden="true">
+            {peekAt(rows.map((row) => row.name)).map((name) => (
+              <AppIcon key={name} name={name} size={34} />
+            ))}
+            <span className="kin-cx-connect-plus">
+              <PlusIcon size={16} />
+            </span>
           </span>
           <span className="kin-cx-connect-copy">
             <span className="kin-cx-connect-title">{t("connectors.apps.connect")}</span>
             <span className="kin-cx-connect-line">{t("connectors.apps.connectLine")}</span>
           </span>
-          <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-text-subtle" />
+          <ChevronRightIcon size={18} aria-hidden="true" className="kin-cx-connect-chevron" />
         </button>
 
         <div
@@ -531,21 +501,7 @@ export function ConnectorsApps({
       >
         {body}
       </Loading>
-      {choosing && (
-        <ChooseBotsDialog
-          title={t("connectors.executor.chooseTitle")}
-          targets={targets}
-          initial={
-            getting.length === visible.length
-              ? { mode: "all" }
-              : { mode: "some", slugs: getting.map((bot) => bot.slug) }
-          }
-          note={t("connectors.executor.chooseNote")}
-          newBots={false}
-          onSave={saveBots}
-          onClose={() => setChoosing(false)}
-        />
-      )}
+      {botsDialog}
       {dialog && <ConnectApps onClose={closeDialog} onBack={closeDialog} initialUrl={dialog.url} />}
     </SettingBlock>
   );
@@ -578,8 +534,8 @@ function AppsShape({ tiles }: { tiles: number }) {
   return (
     <>
       <TilesShape count={tiles} />
-      <div className="kin-cx-connect pointer-events-none">
-        <Bone width={44} height={44} radius={14} className="shrink-0" />
+      <div className="kin-cx-connect kf-card pointer-events-none">
+        <Bone width={96} height={40} radius={12} className="shrink-0" />
         <span className="flex flex-col gap-2">
           <Bone width={132} height={12} radius={6} />
           <Bone width={208} height={9} radius={5} />
@@ -592,20 +548,17 @@ function AppsShape({ tiles }: { tiles: number }) {
   );
 }
 
-/** An app's logo on a tinted tile. GitHub's own mark is black, which a dark tile would hide: Kinbot's is drawn instead. */
-function AppGlyph({ row }: { row: Pick<AppRow, "name" | "app"> }): ReactNode {
-  const tint = appTint(row.name);
-  return (
-    <span className="kin-cx-app-glyph" style={tint ? ({ "--tile": tint } as React.CSSProperties) : undefined}>
-      {/^github$/i.test(row.name) ? (
-        <span data-app-name={row.name}>
-          <BrandGithubIcon size={24} aria-hidden="true" />
-        </span>
-      ) : (
-        <AppIcon name={row.name} src={row.app.icon} domain={row.app.domain} />
-      )}
-    </span>
-  );
+/** An app's logo: the same picture, from the same place, as in the Connect apps dialog (AppIcon). */
+function AppGlyph({ row, size = 46 }: { row: Pick<AppRow, "name" | "app">; size?: number }): ReactNode {
+  return <AppIcon name={row.name} src={row.app.icon} domain={row.app.domain} size={size} />;
+}
+
+/** A few apps a person often connects, not yet among theirs: they peek out of "Connect an app". */
+// i18n-ok (apps' own names, as they write them)
+const POPULAR = ["Google Drive", "Slack", "Notion", "Linear", "Trello", "Dropbox", "Figma"];
+function peekAt(have: string[]) {
+  const taken = new Set(have.map((name) => name.toLocaleLowerCase()));
+  return POPULAR.filter((name) => !taken.has(name.toLocaleLowerCase())).slice(0, 3);
 }
 
 /** The app's page at Executor, which the Connect apps dialog opens straight on. */

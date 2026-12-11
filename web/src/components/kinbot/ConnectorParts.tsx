@@ -38,31 +38,37 @@ export function Tile({ children, tint }: { children: ReactNode; tint?: "bot" | "
 /** The faces of the bots a connector is on, overlapped, then the words ("All bots", "Only Dev"). Each face acts out its bot's work. */
 export function BotsOn({ bots, label, className }: { bots: readonly Bot[]; label: string; className?: string }) {
   if (!label) return null;
-  const shown = bots.slice(0, 3);
   return (
     <span data-bots-on className={clsx("flex min-w-0 items-center gap-2 text-[12.5px] text-text-subtle", className)}>
-      {shown.length > 0 && (
-        <span aria-hidden="true" className="flex shrink-0 items-center">
-          {shown.map((bot, index) => (
-            <span
-              key={bot.slug}
-              className="kin-bot-face -ml-1.5 grid place-items-center first:ml-0"
-              style={{ zIndex: shown.length - index }}
-            >
-              <ActivityAvatar
-                threadId={bot.mainThreadId}
-                status={null}
-                shape={bot.shape}
-                color={bot.color}
-                material={bot.material}
-                picture={bot.avatarImage}
-                size={26}
-              />
-            </span>
-          ))}
-        </span>
-      )}
+      <Faces bots={bots} />
       <span>{label}</span>
+    </span>
+  );
+}
+
+/** Up to three faces, overlapping a little. */
+export function Faces({ bots, size = 26 }: { bots: readonly Bot[]; size?: number }) {
+  const shown = bots.slice(0, 3);
+  if (!shown.length) return null;
+  return (
+    <span aria-hidden="true" className="flex shrink-0 items-center">
+      {shown.map((bot, index) => (
+        <span
+          key={bot.slug}
+          className="kin-bot-face -ml-1.5 grid place-items-center first:ml-0"
+          style={{ zIndex: shown.length - index }}
+        >
+          <ActivityAvatar
+            threadId={bot.mainThreadId}
+            status={null}
+            shape={bot.shape}
+            color={bot.color}
+            material={bot.material}
+            picture={bot.avatarImage}
+            size={size}
+          />
+        </span>
+      ))}
     </span>
   );
 }

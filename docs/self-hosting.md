@@ -8,7 +8,7 @@ Kinbot started from [Threebot](https://github.com/swk-tools/threebot) and is ind
 
 For the plain-language walkthrough, from the command to the guided setup in the browser, read [Install Kinbot on Linux](install.md). This section has the details.
 
-One command installs everything that is missing, and opens Kinbot (on Linux and macOS):
+One command installs everything that is missing, and opens Kinbot (on Linux, and on macOS, where Kinbot is still experimental: bots aren't isolated there):
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh

@@ -13,8 +13,8 @@ export interface InstallPromptEvent extends Event {
   userChoice: Promise<{ outcome: "accepted" | "dismissed" }>;
 }
 
-/** `ready`: Chromium said it can install us. `firefox`: no install here, say so. `installed`/`none`: show nothing. */
-export type InstallKind = "ready" | "firefox" | "installed" | "none";
+/** `ready`: Chromium said it can install us. `firefox`: no install here, say so. `safari`: only from its menu, say where. `installed`/`none`: show nothing. */
+export type InstallKind = "ready" | "firefox" | "safari" | "installed" | "none";
 /** `asking`: the browser's own dialog is open. `accepted`: yes, waiting for the app to appear. */
 export type InstallStep = "idle" | "asking" | "accepted";
 
@@ -32,7 +32,7 @@ export interface InstallEnv {
     addEventListener?: (type: "change", listener: () => void) => void;
     removeEventListener?: (type: "change", listener: () => void) => void;
   };
-  navigator: { userAgent: string; standalone?: boolean };
+  navigator: { userAgent: string; standalone?: boolean; maxTouchPoints?: number };
 }
 
 /** How long "Installing…" waits for the browser's `appinstalled` before giving up. */
@@ -50,6 +50,16 @@ export function isFirefoxOnLinux(userAgent: string): boolean {
   return /firefox|fxios/i.test(userAgent) && /linux|x11/i.test(userAgent) && !/android|mobile|tablet/i.test(userAgent);
 }
 
+/**
+ * Safari on a Mac, 17 or newer: File › Add to Dock makes an app of the page, and there is no event or call for it. Other
+ * browsers carry "Safari" in their name too, and an iPad calls itself a Mac (a Mac has no touch screen).
+ */
+export function isSafariOnMac({ userAgent, maxTouchPoints = 0 }: InstallEnv["navigator"]): boolean {
+  if (!/Macintosh/.test(userAgent) || maxTouchPoints > 1) return false;
+  if (/Chrom|Edg|OPR|Firefox|FxiOS|CriOS/.test(userAgent)) return false;
+  return Number(/Version\/(\d+)[\d.]* Safari\//.exec(userAgent)?.[1] ?? 0) >= 17;
+}
+
 export function createInstallStore(env: InstallEnv) {
   let deferred: InstallPromptEvent | null = null;
   let installed = isInstalledWindow(env);
@@ -63,7 +73,9 @@ export function createInstallStore(env: InstallEnv) {
         ? "ready"
         : isFirefoxOnLinux(env.navigator.userAgent)
           ? "firefox"
-          : "none";
+          : isSafariOnMac(env.navigator)
+            ? "safari"
+            : "none";
   let state: InstallState = { kind: kindNow(), step };
   const publish = () => {
     const next = { kind: kindNow(), step };

@@ -2,7 +2,7 @@
 // real openssl certificates), what the CA Kinbot makes may and may not sign, and which folders are trusted to hold portless's secrets.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 
 import path from "node:path";
 import { after, test } from "node:test";
@@ -21,6 +21,10 @@ const BASE =
   "permitted;DNS:localhost,permitted;DNS:.localhost,permitted;IP:127.0.0.0/255.0.0.0,permitted;IP:0:0:0:0:0:0:0:1/ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff";
 const MAIL = "permitted;email:localhost,permitted;email:.localhost,permitted;URI:localhost,permitted;URI:.localhost";
 const hasOpenssl = spawnSync("/usr/bin/openssl", ["version"]).status === 0;
+/** macOS's openssl is LibreSSL 3.3: its `verify` refuses a leaf its IP name constraint allows and takes no notice of the CA's key
+ * usage, and its `req` refuses `-config /dev/null`. So only OpenSSL judges what a CA may sign. */
+const verifies = String(spawnSync("/usr/bin/openssl", ["version"]).stdout).startsWith("OpenSSL");
+const skipVerify = !verifies && "no OpenSSL that verifies name constraints";
 const skip = !hasOpenssl && "no openssl";
 const roots: string[] = [];
 const temp = () => {
@@ -39,6 +43,8 @@ function ca(dir: string, name: string, extensions: string[]) {
     "ec",
     "-pkeyopt",
     "ec_paramgen_curve:prime256v1",
+    "-pkeyopt",
+    "ec_param_enc:named_curve",
     "-nodes",
     "-keyout",
     path.join(dir, `${name}.key`),
@@ -145,7 +151,7 @@ test("verifyCa says whether the CA is constrained, and the CA Kinbot makes is", 
 
 test(
   "what the CA Kinbot makes can sign kinbot.localhost, work.kinbot.localhost and 127.0.0.1, and nothing else: another site or another address is refused",
-  { skip },
+  { skip: skipVerify },
   () => {
     const dir = temp();
     const stateDir = path.join(dir, "state");
@@ -349,7 +355,7 @@ test("a loopback IP constraint needs a prefix mask: a mask with a hole in it doe
 
 test(
   "the CA Kinbot makes may only be used for TLS servers (extendedKeyUsage serverAuth), so it can't sign S/MIME, and server certificates still verify for that purpose",
-  { skip },
+  { skip: skipVerify },
   () => {
     const dir = temp();
     const stateDir = path.join(dir, "state");
@@ -428,10 +434,7 @@ test(
     const made = createConstrainedCa(stateDir)!;
     assert.equal(readFileSync(path.join(stateDir, "ca.pem"), "utf8"), made.pem);
     assert.equal(verifyCa(made.pem).fingerprint, made.fingerprint);
-    assert.equal(
-      spawnSync("stat", ["-c", "%a", path.join(stateDir, "ca-key.pem")], { encoding: "utf8" }).stdout.trim(),
-      "600",
-    );
+    assert.equal(statSync(path.join(stateDir, "ca-key.pem")).mode & 0o777, 0o600);
     assert.equal(
       readdirSync(stateDir).toSorted().join(","),
       "ca-key.pem,ca.pem",
@@ -447,7 +450,7 @@ test(
 
 test(
   "a key swapped for another one fails closed: the proxy signs its certificate with it, and that certificate doesn't chain to the CA that was made",
-  { skip },
+  { skip: skipVerify },
   () => {
     const dir = temp();
     const stateDir = path.join(dir, "state");
@@ -462,6 +465,8 @@ test(
         "ec",
         "-pkeyopt",
         "ec_paramgen_curve:prime256v1",
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
         "-nodes",
         "-keyout",
         "p.key",

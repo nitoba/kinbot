@@ -132,7 +132,7 @@ export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
       d.platform === "linux"
         ? "systemctl --user restart t3code"
         : d.platform === "darwin"
-          ? "t3 service status"
+          ? "t3 service restart"
           : tr("hl.openT3App");
     return [
       {

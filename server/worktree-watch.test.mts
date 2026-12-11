@@ -1,7 +1,7 @@
 // the gateway refreshes its list of bots' worktrees as soon as T3 makes one, not at the next 45 s round.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
 import path from "node:path";
 import { test } from "node:test";
 import { watchWorktreeRoots } from "./worktree-watch.mts";
@@ -24,6 +24,7 @@ function setup(t: { after: (fn: () => void) => void }) {
 test("a new worktree refreshes the list at once, and again while T3 records its thread", async (t) => {
   const { worktrees, calls, refresh } = setup(t);
   mkdirSync(path.join(worktrees, "alpha"), { recursive: true });
+  if (process.platform === "darwin") await wait(300); // FSEvents also tells a new watcher of what was made just before it
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [30, 150, 400], rescanMs: 50 });
   t.after(() => watcher.close());
   await wait(100);

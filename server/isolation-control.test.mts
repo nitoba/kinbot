@@ -279,32 +279,32 @@ test("a Claude account added while it is on starts in a wrapper of its own, and 
   mkdirSync(path.join(folder, "projects"), { recursive: true });
   const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
   const isolation = make(t3);
-  assert.equal(await isolation.cover("claudeAgent_kinbot_work", folder), null, "off: nothing to start in");
+  assert.equal(await isolation.cover("claudeAgent_kinbot-work", folder), null, "off: nothing to start in");
   assert.ok(!existsSync(stateFile));
   await isolation.enable();
   const { since } = JSON.parse(readFileSync(stateFile, "utf8"));
-  const wrapper = await isolation.cover("claudeAgent_kinbot_work", folder);
-  assert.equal(wrapper, path.join(paths.kinbotHome, "bin", "kinbot-claude-claudeAgent_kinbot_work"));
+  const wrapper = await isolation.cover("claudeAgent_kinbot-work", folder);
+  assert.equal(wrapper, path.join(paths.kinbotHome, "bin", "kinbot-claude-claudeAgent_kinbot-work"));
   assert.ok(
     readFileSync(wrapper, "utf8").includes(`'${folder}'`),
     "its folder is an account's, hidden from the others' bots",
   );
-  assert.deepEqual(isolatedInstances(paths.kinbotHome), ["claudeAgent", "claudeAgent_kinbot_work"]);
+  assert.deepEqual(isolatedInstances(paths.kinbotHome), ["claudeAgent", "claudeAgent_kinbot-work"]);
   assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).since, since);
-  t3.providerInstances.claudeAgent_kinbot_work = {
+  t3.providerInstances["claudeAgent_kinbot-work"] = {
     driver: "claudeAgent",
     config: { homePath: folder, binaryPath: wrapper },
   };
   assert.equal((await isolation.status()).active, true);
-  delete t3.providerInstances.claudeAgent_kinbot_work;
-  await isolation.forget("claudeAgent_kinbot_work");
+  delete t3.providerInstances["claudeAgent_kinbot-work"];
+  await isolation.forget("claudeAgent_kinbot-work");
   assert.deepEqual(isolatedInstances(paths.kinbotHome), ["claudeAgent"]);
-  t3.providerInstances.claudeAgent_kinbot_work = { driver: "claudeAgent", config: { homePath: folder } };
-  const again = await isolation.cover("claudeAgent_kinbot_work", folder);
-  t3.providerInstances.claudeAgent_kinbot_work.config.binaryPath = again;
+  t3.providerInstances["claudeAgent_kinbot-work"] = { driver: "claudeAgent", config: { homePath: folder } };
+  const again = await isolation.cover("claudeAgent_kinbot-work", folder);
+  t3.providerInstances["claudeAgent_kinbot-work"].config.binaryPath = again;
   await isolation.disable();
   assert.deepEqual(
-    t3.providerInstances.claudeAgent_kinbot_work.config,
+    t3.providerInstances["claudeAgent_kinbot-work"].config,
     { homePath: folder },
     "off: its Claude is the usual one",
   );

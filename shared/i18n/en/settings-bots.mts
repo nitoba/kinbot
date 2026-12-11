@@ -235,6 +235,9 @@ export const EN_SETTINGS_BOTS = {
   "accounts.signingOut": "Signing out…",
   "accounts.remove": "Remove this account",
   "accounts.remove.ask": "Remove {name} from Kinbot? Bots that use it need another account.",
+  "accounts.remove.cannotCheck": "T3 Code couldn’t check whether anyone is signed in. Try again in a moment.",
+  "accounts.remove.loginLeft":
+    "This account’s sign-in is still on this computer. Sign in again, sign out, and then remove it.",
   "accounts.removing": "Removing…",
   "accounts.none": "No AI account is connected yet. Your bots need one to work.",
   "models.count": "{count, plural, one {# model} other {# models}}",

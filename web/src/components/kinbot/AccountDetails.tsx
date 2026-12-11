@@ -62,7 +62,10 @@ export function AccountDetails({
       setAsking(null);
       after?.();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : t("provider.wrong"));
+      const code = (cause as { code?: string } | null)?.code;
+      if (code === "cannot-check") setError(t("accounts.remove.cannotCheck"));
+      else if (code === "login-left") setError(t("accounts.remove.loginLeft"));
+      else setError(cause instanceof Error ? cause.message : t("provider.wrong"));
     } finally {
       setBusy(false);
     }

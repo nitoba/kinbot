@@ -5,7 +5,7 @@
 // there, and T3 runs both the sign-in and the bots with `CLAUDE_CONFIG_DIR` on it (the instance's `homePath`). It takes no Binary path from the
 // first account either: that can be a script of the owner's that goes to one account whatever the folder. Only Claude: a second
 // Codex's folder would be one the isolation doesn't hide (docs/design/ISOLATION.md).
-import { mkdirSync, rmdirSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmdirSync, unlinkSync } from "node:fs";
 import path from "node:path";
 import { ACCOUNT_PREFIX, addedHere, canHaveAnother, ProviderError, t3Detail, type Providers } from "./providers.mts";
 
@@ -48,10 +48,40 @@ function newFolder(home: string, slug: string): { dir: string; slug: string } {
   throw new ProviderError(409, "name-taken", "There is an account with that name already.");
 }
 
-/** Only while empty: a folder that holds anything stays. */
-function dropFolder(dir: string) {
+/** Whether a sign-in to Claude is in an account's folder. A file that can't be read counts as one. */
+function loginIn(dir: string): boolean {
+  const file = path.join(dir, ".credentials.json");
+  if (!existsSync(file)) return false;
   try {
-    rmdirSync(path.join(dir, "projects"));
+    return !!JSON.parse(readFileSync(file, "utf8"))?.claudeAiOauth;
+  } catch {
+    return true;
+  }
+}
+
+/**
+ * Only while nothing of the person's is in it. Claude writes a `.claude.json` and a copy of it as soon as T3 asks whether anybody is
+ * signed in; those go with the folder unless they hold a sign-in.
+ */
+function dropFolder(dir: string) {
+  const at = (name: string) => path.join(dir, name);
+  const backups = at("backups");
+  try {
+    const held = readdirSync(dir);
+    if (held.some((name) => !["projects", "backups", ".claude.json"].includes(name))) return;
+    if (["projects", "backups"].some((name) => held.includes(name) && !lstatSync(at(name)).isDirectory())) return;
+    const copies = held.includes("backups") ? readdirSync(backups) : [];
+    if (copies.some((name) => !name.startsWith(".claude.json.backup."))) return;
+    const files = [
+      ...(held.includes(".claude.json") ? [at(".claude.json")] : []),
+      ...copies.map((name) => path.join(backups, name)),
+    ];
+    for (const file of files)
+      if (!lstatSync(file).isFile() || /"(primaryApiKey|oauthAccount)"/.test(readFileSync(file, "utf8"))) return;
+    // Fails, before anything else goes, on one with a conversation in it.
+    if (held.includes("projects")) rmdirSync(at("projects"));
+    for (const file of files) unlinkSync(file);
+    if (held.includes("backups")) rmdirSync(backups);
     rmdirSync(dir);
   } catch {
     // something is in it
@@ -98,6 +128,24 @@ export function createProviderAccounts({
     (await call("server.getSettings", {}))?.providerInstances ?? {};
   const mutate = (providerInstanceMutation: object) =>
     call("server.updateSettings", { patch: {}, providerInstanceMutation });
+  /**
+   * A change whose answer may be lost (T3 slow, the connection gone) after T3 made it: `done` looks at T3's own settings then. `undo` runs
+   * only when they say it wasn't made; when they can't be read either, nothing is taken out.
+   */
+  async function settle(
+    mutation: object,
+    done: (all: Record<string, Instance>) => boolean,
+    undo?: () => Promise<void>,
+  ) {
+    try {
+      await mutate(mutation);
+    } catch (error) {
+      const all = await instances().catch(() => null);
+      if (all && done(all)) return;
+      if (all) await undo?.();
+      throw error;
+    }
+  }
 
   const found = async (id: string) => (await providers.list()).find((provider) => provider.id === id);
   async function need(id: string) {
@@ -135,9 +183,19 @@ export function createProviderAccounts({
         const { dir, slug } = newFolder(home, slugOf(name));
         let next = `${ACCOUNT_PREFIX}${slug}`;
         for (let n = 2; taken.has(next); n++) next = `${ACCOUNT_PREFIX}${slug}-${n}`;
+        const undo = async () => {
+          await isolation.forget(next).catch(() => {});
+          dropFolder(dir);
+        };
+        let binaryPath: string | null;
         try {
-          const binaryPath = await isolation.cover(next, dir);
-          await mutate({
+          binaryPath = await isolation.cover(next, dir);
+        } catch (error) {
+          await undo();
+          throw error;
+        }
+        await settle(
+          {
             // `create`, not `upsert`: T3 refuses it over an instance that exists.
             operation: "create",
             instanceId: next,
@@ -147,12 +205,10 @@ export function createProviderAccounts({
               enabled: true,
               config: { homePath: dir, ...(binaryPath ? { binaryPath } : {}) },
             },
-          });
-        } catch (error) {
-          await isolation.forget(next).catch(() => {});
-          dropFolder(dir);
-          throw error;
-        }
+          },
+          (now) => now[next]?.config?.homePath === dir,
+          undo,
+        );
         return next;
       });
       if (!(await until(id, (provider) => provider !== undefined)))
@@ -172,11 +228,23 @@ export function createProviderAccounts({
       await need(id);
       await providers.cancelSignIn(id);
       // What T3 last saw may be older than a sign-in that just ended.
-      await providers.refresh(id);
+      if (!(await providers.refresh(id)))
+        throw new ProviderError(
+          502,
+          "cannot-check",
+          "T3 Code couldn't check whether somebody is signed in. Try again.",
+        );
       await isolation.exclusive(async () => {
         if ((await need(id)).signedIn) throw new ProviderError(409, "signed-in", "Sign out of the account first.");
         const folder = (await instances())[id]?.config?.homePath;
-        await mutate({ operation: "remove", instanceId: id });
+        // T3 may not see a sign-in that is there (one that expired, say), and it would be left on the disk with nothing to sign it out.
+        if (typeof folder === "string" && loginIn(folder))
+          throw new ProviderError(
+            409,
+            "login-left",
+            "Its sign-in is still on this computer. Sign in again, then sign out.",
+          );
+        await settle({ operation: "remove", instanceId: id }, (now) => !(id in now));
         await isolation.forget(id);
         providers.forget(id);
         if (typeof folder === "string" && path.dirname(folder) === home) dropFolder(folder);

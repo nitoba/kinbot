@@ -241,6 +241,9 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "accounts.signingOut": "Saindo…",
   "accounts.remove": "Remover esta conta",
   "accounts.remove.ask": "Remover {name} do Kinbot? Os bots que usam essa conta vão precisar de outra.",
+  "accounts.remove.cannotCheck": "O T3 Code não conseguiu ver se há alguém conectado. Tente de novo daqui a pouco.",
+  "accounts.remove.loginLeft":
+    "O login desta conta ainda está neste computador. Entre de novo, saia e então remova a conta.",
   "accounts.removing": "Removendo…",
   "accounts.none": "Nenhuma conta de IA conectada ainda. Seus bots precisam de uma para trabalhar.",
   "models.count": "{count, plural, one {# modelo} other {# modelos}}",

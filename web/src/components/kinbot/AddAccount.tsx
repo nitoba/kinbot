@@ -238,6 +238,12 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
   const [name, setName] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  // Left (×, Back, a click outside) while the account is being made: nobody is here to sign in to it, so it goes again.
+  const here = useRef(true);
+  useEffect(() => {
+    here.current = true;
+    return () => void (here.current = false);
+  }, []);
   const first = accounts[0];
   if (!first) return null;
   const another = accounts.some((account) => account.canAddAnother);
@@ -247,7 +253,9 @@ function Have({ accounts, onMade }: { accounts: ProviderInfo[]; onMade: (id: str
     setBusy(true);
     setError("");
     try {
-      onMade(await addAccount(first.driver, name.trim()));
+      const id = await addAccount(first.driver, name.trim());
+      if (here.current) onMade(id);
+      else await removeAccount(id).catch(() => {});
     } catch (cause) {
       setError(messageOf(cause));
       setBusy(false);

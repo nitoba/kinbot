@@ -37,7 +37,7 @@ const out = { signedIn: false, account: null, status: "error", canSignOut: false
 const codex = (patch = {}) => provider({ id: "codex", driver: "codex", name: "Codex", canAddAnother: false, ...patch });
 const off = () => provider({ id: "cursor", driver: "cursor", name: "Grok Build", enabled: false, ...out });
 const missing = () => provider({ id: "opencode", driver: "opencode", name: "OpenCode", installed: false, ...out });
-const SECOND = "claudeAgent_kinbot_work";
+const SECOND = "claudeAgent_kinbot-work";
 const second = (patch = {}) => provider({ id: SECOND, name: "Work", ...out, canRemove: true, ...patch });
 const task = (patch: Record<string, unknown> = {}) => ({
   kind: "sign-in",
@@ -155,6 +155,33 @@ test("a name that is taken says so, and cancelling the sign-in leaves no account
   assert.deepEqual(requests.slice(-2), [`DELETE /api/providers/${SECOND}/sign-in`, `DELETE /api/providers/${SECOND}`]);
   assert.deepEqual(cards(), ["claudeAgent", "codex"]);
 });
+
+for (const [how, leave] of [
+  ["×", () => click(dialog()!.querySelector('[aria-label="Close"]'))],
+  ["Back", () => click(dialog()!.querySelector('[aria-label="Back"]'))],
+] as const)
+  test(`leaving with ${how} while the account is being made leaves none behind`, async () => {
+    await open();
+    await add();
+    await pick("claudeAgent");
+    const made = Promise.withResolvers<unknown>();
+    answers["POST /api/providers"] = () => made.promise;
+    answers[`DELETE /api/providers/${SECOND}`] = () => (
+      (gateway = gateway.filter((one) => one.id !== SECOND)),
+      json(200, {})
+    );
+    await typeInto(dialog()!.querySelector("input"), "Work");
+    await click(buttonNamed("Continue", dialog()!));
+    await leave();
+    assert.ok(!requests.some((one) => one.startsWith("DELETE")));
+    gateway.push(second());
+    made.resolve(json(201, { id: SECOND }));
+    await settle();
+    await settle();
+    assert.deepEqual(requests, ["POST /api/providers", `DELETE /api/providers/${SECOND}`]);
+    assert.equal(step(), how === "×" ? undefined : "pick");
+    assert.deepEqual(cards(), ["claudeAgent", "codex"]);
+  });
 
 test("a click outside while a sign-in waits leaves it going", async () => {
   await open();

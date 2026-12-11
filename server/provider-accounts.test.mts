@@ -6,7 +6,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { createProviderAccounts } from "./provider-accounts.mts";
-import { createProviders, ProviderError } from "./providers.mts";
+import { addedHere, createProviders, ProviderError, toProvider } from "./providers.mts";
 import { T3Client } from "./t3rpc.mts";
 
 const rejects = (promise: Promise<unknown>, code: string) =>
@@ -17,7 +17,13 @@ async function setup(
   {
     here = true,
     cover = async () => null as string | null,
-  }: { here?: boolean; cover?: () => Promise<string | null> } = {},
+    broken,
+  }: {
+    here?: boolean;
+    cover?: () => Promise<string | null>;
+    /** Stands before each call to T3: what it throws is what the gateway gets, `then` runs the call. */
+    broken?: (tag: string, payload: any, then: () => Promise<any>) => Promise<any>;
+  } = {},
 ) {
   const root = mkdtempSync(path.join(tmpdir(), "provider-accounts-"));
   const home = path.join(root, "home");
@@ -26,8 +32,15 @@ async function setup(
   const fake = await startFakeT3(root, 0, { scenario: "accounts" });
   const client = new T3Client({ baseUrl: `http://127.0.0.1:${fake.port}`, token: "fixture-only", clientLabel: "test" });
   await client.connect();
+  const rpc = async () => ({
+    call: (tag: string, payload: any, options?: object) => {
+      const then = () => client.call(tag, payload, options as never);
+      return broken ? broken(tag, payload, then) : then();
+    },
+    stream: client.stream.bind(client),
+  });
   const providers = createProviders({
-    rpc: async () => client,
+    rpc,
     t3Here: () => here,
     cli: () => {
       throw new Error("no CLI runs here");
@@ -35,7 +48,7 @@ async function setup(
   });
   const forgot: string[] = [];
   const accounts = createProviderAccounts({
-    rpc: async () => client,
+    rpc,
     providers,
     home,
     here: () => here,
@@ -61,7 +74,7 @@ test("a second Claude is an instance of its own, with its own new folder, and th
   const before = JSON.stringify(await s.of("claudeAgent"));
   assert.equal((await s.of("claudeAgent")).canAddAnother, true);
   const { id } = await s.accounts.add({ driver: "claudeAgent", name: "  Trabalho  São Paulo " });
-  assert.equal(id, "claudeAgent_kinbot_trabalho-sao-paulo");
+  assert.equal(id, "claudeAgent_kinbot-trabalho-sao-paulo");
   const dir = path.join(s.home, ".claude-trabalho-sao-paulo");
   assert.deepEqual(s.fx.instances, {
     [id]: { driver: "claudeAgent", displayName: "Trabalho São Paulo", enabled: true, config: { homePath: dir } },
@@ -116,7 +129,7 @@ test("while bots are isolated the account starts in its wrapper, and one that ca
   });
   await assert.rejects(bad.accounts.add({ driver: "claudeAgent", name: "Work" }), /bwrap/);
   assert.deepEqual(bad.fx.instances, {});
-  assert.deepEqual(bad.forgot, ["claudeAgent_kinbot_work"]);
+  assert.deepEqual(bad.forgot, ["claudeAgent_kinbot-work"]);
   assert.deepEqual(readdirSync(bad.home), [".claude"]);
 });
 
@@ -133,7 +146,7 @@ test("only an account added here, and signed out, can be taken out", async (t) =
   assert.ok(!(await s.of(id)));
   assert.ok(existsSync(path.join(dir, "kept")), "a folder that holds something stays");
   for (const other of ["claudeAgent", "codex_work"]) await rejects(s.accounts.remove(other), "not-ours");
-  await rejects(s.accounts.remove("claudeAgent_kinbot_nope"), "unknown-provider");
+  await rejects(s.accounts.remove("claudeAgent_kinbot-nope"), "unknown-provider");
 
   const again = await s.accounts.add({ driver: "claudeAgent", name: "Empty" });
   await s.providers.signIn(again.id);
@@ -171,4 +184,124 @@ test("turning a provider on changes nothing else of it, and refuses what T3 hide
   const hidden = await setup(t);
   hidden.fx.instances.cursor = { driver: "cursor", environment: [{ name: "KEY", value: "", valueRedacted: true }] };
   await rejects(hidden.accounts.turnOn("cursor"), "cannot-turn-on");
+});
+
+test("an answer T3 lost undoes nothing: the account it made is the account, and what can't be known is left", async (t) => {
+  const lost = { on: true, read: true };
+  const s = await setup(t, {
+    cover: async () => "/wrapped",
+    broken: async (tag, payload, then) => {
+      if (tag === "server.getSettings" && !lost.read) throw new Error("gone");
+      const answer = await then();
+      if (lost.on && payload?.providerInstanceMutation) {
+        lost.read = !("slow" in lost);
+        throw new Error("no answer");
+      }
+      return answer;
+    },
+  });
+  const { id } = await s.accounts.add({ driver: "claudeAgent", name: "Work" });
+  assert.ok(existsSync(s.fx.instances[id].config.homePath));
+  assert.deepEqual(s.forgot, []);
+  await s.accounts.remove(id);
+  assert.deepEqual([s.forgot, Object.keys(s.fx.instances), readdirSync(s.home)], [[id], [], [".claude"]]);
+  // T3 can't be asked either: the folder and the wrapper of an account that may be there stay.
+  Object.assign(lost, { slow: true });
+  await rejects(s.accounts.add({ driver: "claudeAgent", name: "Other" }), "t3-failed");
+  const made = s.fx.instances["claudeAgent_kinbot-other"];
+  assert.ok(made && existsSync(made.config.homePath));
+  assert.deepEqual(s.forgot, [id]);
+});
+
+test("a change T3 refuses is undone", async (t) => {
+  const s = await setup(t, {
+    broken: async (_tag, payload, then) => {
+      if (payload?.providerInstanceMutation) throw new Error("no");
+      return then();
+    },
+  });
+  await rejects(s.accounts.add({ driver: "claudeAgent", name: "Work" }), "t3-failed");
+  assert.deepEqual([s.forgot, readdirSync(s.home)], [["claudeAgent_kinbot-work"], [".claude"]]);
+});
+
+test("an account the owner named Kinbot in T3 is theirs", async (t) => {
+  const s = await setup(t);
+  const id = "claudeAgent_kinbot_trabalho"; // T3's own id for "Kinbot Trabalho"
+  const client = s.fx.instances;
+  await s.accounts.add({ driver: "claudeAgent", name: "x" });
+  const made = Object.keys(client)[0]!;
+  assert.match(made, /^claudeAgent_kinbot-/);
+  assert.deepEqual([addedHere(made), addedHere(id)], [true, false]);
+  await rejects(s.accounts.remove(id), "not-ours");
+});
+
+// As Claude Code 2.1.339 leaves it on `auth status` and a sign-in that was stopped (measured).
+const asked = (dir: string, config = '{"userID":"x"}') => {
+  writeFileSync(path.join(dir, ".claude.json"), config);
+  mkdirSync(path.join(dir, "backups"));
+  writeFileSync(path.join(dir, "backups", ".claude.json.backup.1797005190508"), "{}");
+};
+
+test("cancelling takes what Claude writes by itself with the folder, and nothing that is the person's", async (t) => {
+  const s = await setup(t);
+  for (let n = 0; n < 3; n++) {
+    const { id } = await s.accounts.add({ driver: "claudeAgent", name: "Work" });
+    const dir = s.fx.instances[id].config.homePath;
+    assert.equal(dir, path.join(s.home, ".claude-work"));
+    asked(dir);
+    await s.accounts.remove(id);
+    assert.ok(!existsSync(dir));
+  }
+  for (const [name, keep] of [
+    ["Key", (dir: string) => asked(dir, '{"primaryApiKey":"k"}')],
+    ["Typed", (dir: string) => (asked(dir), writeFileSync(path.join(dir, "history.jsonl"), "x"))],
+    ["Talk", (dir: string) => (asked(dir), mkdirSync(path.join(dir, "projects", "-a")))],
+    ["Mine", (dir: string) => (asked(dir), writeFileSync(path.join(dir, "backups", "mine"), ""))],
+  ] as const) {
+    const { id } = await s.accounts.add({ driver: "claudeAgent", name });
+    const dir = s.fx.instances[id].config.homePath;
+    keep(dir);
+    const before = readdirSync(dir, { recursive: true }).toSorted();
+    await s.accounts.remove(id);
+    assert.deepEqual(readdirSync(dir, { recursive: true }).toSorted(), before, name);
+  }
+});
+
+test("an account T3 can't read again, or whose sign-in is still in its folder, isn't taken out", async (t) => {
+  const t3 = { reads: true };
+  const s = await setup(t, {
+    broken: async (tag, _payload, then) => {
+      if (tag === "server.refreshProviders" && !t3.reads) throw new Error("no");
+      return then();
+    },
+  });
+  const { id } = await s.accounts.add({ driver: "claudeAgent", name: "Work" });
+  const login = path.join(s.fx.instances[id].config.homePath, ".credentials.json");
+  t3.reads = false;
+  await rejects(s.accounts.remove(id), "cannot-check");
+  t3.reads = true;
+  for (const text of ['{"claudeAiOauth":{"accessToken":"x"}}', "{ half"]) {
+    writeFileSync(login, text);
+    await rejects(s.accounts.remove(id), "login-left");
+  }
+  assert.ok(s.fx.instances[id]);
+  writeFileSync(login, '{"mcpOAuth":{}}');
+  await s.accounts.remove(id);
+  assert.deepEqual([existsSync(login), s.fx.instances[id]], [true, undefined]);
+});
+
+const signsOut = (canLogout: unknown, canAuthenticate: boolean) =>
+  toProvider({ instanceId: "a", auth: { status: "authenticated", canLogout }, setup: { canAuthenticate } }).canSignOut;
+
+test("Sign out is there where T3 says it can, and not where it says it can't", () => {
+  assert.deepEqual(
+    [
+      signsOut(undefined, true),
+      signsOut(false, true),
+      signsOut(true, true),
+      signsOut(true, false),
+      signsOut(undefined, false),
+    ],
+    [true, false, true, true, false],
+  );
 });

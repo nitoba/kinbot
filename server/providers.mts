@@ -94,8 +94,11 @@ export class ProviderError extends Error {
 
 /** The driver the app can add another account of (provider-accounts.mts). */
 export const canHaveAnother = (driver: string) => driver === "claudeAgent";
-/** An account the app added is told from what T3 or the owner did by its id, so only that can be taken out from here. */
-export const ACCOUNT_PREFIX = "claudeAgent_kinbot_";
+/**
+ * An account the app added is told from what T3 or the owner did by its id, so only that can be taken out from here. T3 makes an id from
+ * the name it is given, every `-` turned to `_`, so the hyphen is what it never makes.
+ */
+export const ACCOUNT_PREFIX = "claudeAgent_kinbot-";
 export const addedHere = (id: string) => id.startsWith(ACCOUNT_PREFIX);
 
 /** T3's provider record as the app's `Provider`, without the task. */
@@ -124,7 +127,8 @@ export function toProvider(raw: any, t3Here = true): Omit<Provider, "task"> {
     account,
     canInstall: installed !== true && (raw?.setup?.canInstall === true || cliCan(id, driver, "install")),
     signIn: raw?.setup?.canAuthenticate === true ? "t3" : cliCan(id, driver, "login") ? "cli" : "none",
-    canSignOut: signedIn && raw?.setup?.canAuthenticate === true,
+    // T3 says no for some it can sign in to; where it doesn't say, the two go together.
+    canSignOut: signedIn && (auth.canLogout ?? raw?.setup?.canAuthenticate) === true,
     canAddAnother: t3Here && installed === true && raw?.setup?.canAuthenticate === true && canHaveAnother(driver),
     canRemove: addedHere(id),
   };
@@ -313,12 +317,14 @@ export function createProviders({
     return { raw, provider: toProvider(raw) };
   }
 
-  /** T3 re-reads one provider, so the next list says what is true now. */
-  async function refresh(id: string) {
+  /** T3 re-reads one provider, so the next list says what is true now. Whether it did. */
+  async function refresh(id: string): Promise<boolean> {
     try {
       await (await client()).call("server.refreshProviders", { instanceId: id }, { timeoutMs: REFRESH_MS });
+      return true;
     } catch (error) {
       log(`providers: couldn't refresh ${id}: ${t3Detail(error)}`);
+      return false;
     }
   }
 

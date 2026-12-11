@@ -250,8 +250,10 @@ function RunHead({
   const [open, setOpen] = useState(false);
   const drawer = usePresence(open);
   const worked = steps ? null : workedLine(run, now);
+  // The live block wore this head until the run's first words: it doesn't arrive again.
+  const [arrives] = useState(!working);
   return (
-    <div className="kin-msg-head fade-up" id={runId ? turnAnchor(runId) : undefined}>
+    <div className={clsx("kin-msg-head", arrives && "fade-up")} id={runId ? turnAnchor(runId) : undefined}>
       <div className="flex items-center gap-3.5 px-0.5">
         {working ? (
           <ActivityAvatar
@@ -275,7 +277,7 @@ function RunHead({
             <>
               {" · "}
               <span key={working ? "live" : run?.status} className="kin-swap kin-worked tabular inline-block">
-                {working ? <ShimmerText>{worked}</ShimmerText> : worked}
+                {worked}
               </span>
             </>
           )}
@@ -326,14 +328,14 @@ export function LiveWork({
 }) {
   const log = useContext(WorkLogContext);
   const run = runId ? log?.runs[runId] : undefined;
+  const phone = usePhone();
   const now = useNow(!!run);
   const ms = runElapsed(run, now);
   const list = stepRows((runId && log?.steps.get(runId)) || NO_STEPS);
-  const busy = list.some((step) => step.state === "running");
   return (
     // Not a live region: the counter ticks every second and the phrase turns every few, which a screen reader would
     // read out each time. One status line says the bot is working, once; the steps are there to read when wanted.
-    <div className="kin-live-work fade-up mt-3">
+    <div className="kin-live-work fade-up mt-4">
       <span role="status" className="sr-only">
         {t("chat.working", { bot: identity.name || bot.name })}
       </span>
@@ -351,17 +353,41 @@ export function LiveWork({
           {identity.name || bot.name}
         </span>
         <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
-          <ShimmerText>{ms !== null ? t("chat.worked.live", { time: elapsed(ms) }) : t("chat.worked.now")}</ShimmerText>
+          {ms !== null && elapsed(ms)}
         </span>
       </div>
-      <div className="pt-1 pl-[46px]" style={botTokens(identity.color)}>
+      <div className={clsx("kin-turn pt-1", !phone && "pl-[46px]")} style={botTokens(identity.color)}>
         <StepTimeline steps={list} />
-        {!busy && phrase && (
-          <p key={phrase} aria-hidden="true" className="kin-swap py-1 text-[13px]">
-            <ShimmerText>{phrase}</ShimmerText>
-          </p>
-        )}
+        <WorkingLine runId={runId} phrase={phrase} />
       </div>
     </div>
+  );
+}
+
+/**
+ * The chat's one loading line: what the bot is doing, in the live shimmer, at the end of its turn. While a call runs, that
+ * call's own row shimmers and is the line, so this one steps aside.
+ */
+export function WorkingLine({
+  runId,
+  phrase,
+  indent = false,
+}: {
+  runId: string | null;
+  phrase: string;
+  /** Alone under the bot's messages: it starts where their text does. */ indent?: boolean;
+}) {
+  const phone = usePhone();
+  const log = useContext(WorkLogContext);
+  const busy = stepRows((runId && log?.steps.get(runId)) || NO_STEPS).some((step) => step.state === "running");
+  if (busy || !phrase) return null;
+  return (
+    <p
+      key={phrase}
+      aria-hidden="true"
+      className={clsx("kin-working-line kin-swap py-1 text-[13px]", indent && !phone && "pl-[46px]")}
+    >
+      <ShimmerText>{phrase}</ShimmerText>
+    </p>
   );
 }

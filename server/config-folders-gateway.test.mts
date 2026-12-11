@@ -75,6 +75,17 @@ test(
         assert.ok(waited < 30_000 && child.exitCode === null, `the gateway starts\n${log}`);
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
+      // It says so just before it listens.
+      for (let tries = 0; tries < 200; tries++) {
+        if (
+          await fetch(`http://127.0.0.1:${port}/api/health`).then(
+            () => true,
+            () => false,
+          )
+        )
+          break;
+        await new Promise((resolve) => setTimeout(resolve, 50));
+      }
       const stop = async () => {
         child.kill("SIGKILL");
         await once(child, "exit");

@@ -580,6 +580,9 @@ test("Copy link puts the chat's reference link on the clipboard and says so", as
   await open();
   await rightClick(rowButton("Choose a monitor"));
   await click(menuItem("Copy link"));
+  // The clipboard answers on its own time.
+  for (let tries = 0; useApp.getState().toast !== "Link copied" && tries < 100; tries++)
+    await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
   assert.deepEqual(copied, ["t3-thread://v1/monitor"]);
   assert.equal(useApp.getState().toast, "Link copied");
 });

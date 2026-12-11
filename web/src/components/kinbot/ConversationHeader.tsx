@@ -1,5 +1,5 @@
 // The top of the conversation on a wide screen (frame 01 · Conversation): "Atlas › Production server ▾" with the
-// title opening the chat switcher, then the chips (the thread's model and effort, the subagents running now), Open
+// title opening the chat switcher, then the chips (the subagents running now; the model is in the composer), Open
 // computer and the details toggle. The details panel is closed until this toggle (or the bot's ⋯ menu) opens it.
 import { clsx } from "clsx";
 import {
@@ -7,7 +7,6 @@ import {
   ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
-  CpuIcon,
   GitBranchIcon,
   MonitorIcon,
   PanelRightIcon,
@@ -19,7 +18,7 @@ import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { createChat } from "../../lib/kinbot/chatActions";
 import { t } from "../../lib/i18n";
-import { chatLive, modelChip, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
+import { chatLive, phoneLine, runningSubagents, subagentLabel } from "../../lib/kinbot/chatStatus";
 import { chatTitle } from "../../lib/kinbot/chats";
 import { usePresence } from "../../lib/kinbot/presence";
 import { threadTarget } from "../../lib/t3";
@@ -78,12 +77,10 @@ export function ConversationHeader({
   const detailsOpen = useApp((state) => state.detailsOpen);
   const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
   const threads = useApp((state) => state.threads);
-  const providers = useApp((state) => state.providers);
   const [switching, setSwitching] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
-  const model = modelChip(shell?.modelSelection, providers);
   const subagents = runningSubagents(threads, threadId);
   // While the chip leaves, it keeps the last count it showed.
   const [shownSubagents, setShownSubagents] = useState(subagents);
@@ -125,9 +122,6 @@ export function ConversationHeader({
             <ArchiveIcon size={12} aria-hidden="true" /> {t("words.archivedOne")}
           </Chip>
         )}
-        <Chip show={!!model} tone="quiet" className="kin-conv-model" title={t("convHead.modelEffort")}>
-          <CpuIcon size={12} aria-hidden="true" /> {model}
-        </Chip>
         <Chip show={subagents > 0} tone="live" title={t("chip.helpersWorkingTitle", { count: shownSubagents })}>
           <GitBranchIcon size={12} aria-hidden="true" />
           <span key={shownSubagents} className="kin-count">

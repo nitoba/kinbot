@@ -128,6 +128,7 @@ import { ownConversationRoutines, readRoutineReports, reportKey, type RoutineRep
 import { threadMode } from "../lib/routines";
 import { getTriggerDisplayModelName } from "../lib/modelTraits";
 import { SideChatPill, SideChatSheet } from "./SideChat";
+import { Sent } from "./kinbot/composer/Sent";
 import type { Bot } from "../lib/types";
 import { splitBubbles } from "../lib/chatBehavior";
 import { chatDraft } from "../lib/chatDrafts";
@@ -851,7 +852,6 @@ export function Chat({
                 const el = scroller.current;
                 if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
               }}
-              style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
               className="kin-jump absolute bottom-3 left-1/2 z-10 grid size-9 -translate-x-1/2 place-items-center rounded-full"
               aria-label={tr("convo.scrollLatest")}
             >
@@ -880,6 +880,7 @@ export function Chat({
           <ChatComposer
             key={threadId ?? bot.slug}
             placeholder={frame.frame ? frame.composerHint : undefined}
+            unstarted={greeting === true && !frame.loadFailed && !embedded}
             bot={bot}
             threadId={threadId}
             citeTo={citeTo}
@@ -1138,7 +1139,7 @@ function EntryViewRow({
       if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // (#64) a redo is a line, not a bubble
       return (
         <MessageImages>
-          <div className={clsx("fade-up flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
+          <Sent where={threadId} className={clsx("flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
             <ChatMessageActions
               text={entry.text}
               at={entry.at}
@@ -1169,7 +1170,7 @@ function EntryViewRow({
               )}
             </ChatMessageActions>
             <MessageTime at={entry.at} align="end" className="mt-0.5 px-1" />
-          </div>
+          </Sent>
         </MessageImages>
       );
     case "thread-report":

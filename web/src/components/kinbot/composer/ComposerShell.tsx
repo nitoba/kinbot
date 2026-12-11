@@ -1,0 +1,101 @@
+// The composer's frame, the same for a chat, a side chat and a room (docs/design/motion/composer.html, composer.css): the
+// question that rises behind it, the bot and its tab, the light round the edge and under it, the place a file lands, and in
+// the middle what the screen writes with. The screens own every word and every send; this only holds them.
+import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { t } from "../../../lib/i18n";
+import type { ComposerLife } from "../../../lib/kinbot/useComposerLife";
+import type { QuestionDockApi } from "../../../lib/kinbot/useQuestionDock";
+import { reducedMotion } from "../../../lib/kinbot/faceMotion";
+import { QuestionDock } from "../QuestionDock";
+import { ComposerBots, type ComposerFace } from "./ComposerBots";
+
+export function ComposerShell({
+  life,
+  dock,
+  faces,
+  dictating,
+  working,
+  tab,
+  above,
+  menu,
+  compact = false,
+  style,
+  children,
+}: {
+  life: ComposerLife;
+  dock: QuestionDockApi;
+  faces: readonly ComposerFace[];
+  dictating: boolean;
+  working: boolean;
+  /** The status, rising beside the bot. */
+  tab?: ReactNode;
+  /** Over the composer, in the page: an error. */
+  above?: ReactNode;
+  /** The @ list: over the bot and its tab. */
+  menu?: ReactNode;
+  /** No line about the keys under it. */
+  compact?: boolean;
+  style?: CSSProperties;
+  children: ReactNode;
+}) {
+  return (
+    <div className="chat-composer shrink-0" style={style} {...life.rootProps}>
+      <div className="composer-content mx-auto w-full">
+        {above}
+        <QuestionDock dock={dock} />
+        <div className="kin-cmp" data-up={life.up ? "" : undefined}>
+          <span className="kin-cmp-aura" aria-hidden="true" />
+          <ComposerBots faces={faces} life={life} dictating={dictating} working={working} />
+          {tab}
+          <div data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
+            {menu}
+            <div className="kin-cmp-in">{children}</div>
+            <span className="kin-cmp-edge" aria-hidden="true" />
+            <span className="kin-cmp-light" aria-hidden="true">
+              <i />
+            </span>
+            <span className="kin-cmp-drop" aria-hidden={!life.dropping} role="status">
+              {life.dropping ? t("composer.dropHere") : ""}
+            </span>
+          </div>
+        </div>
+      </div>
+      {!compact && (
+        <p className="kin-cmp-foot" aria-hidden="true">
+          <kbd>Enter</kbd> {t("composer.keySends")} <span>·</span> <kbd>Shift</kbd> <kbd>Enter</kbd>{" "}
+          {t("composer.keyBreaks")}
+        </p>
+      )}
+    </div>
+  );
+}
+
+const IDEA_MS = 4200;
+
+/** In a conversation with nothing in it yet, the hint fades through a few things one could ask. The real hint stays the field's. */
+export function ComposerIdeas({ first, ideas }: { first: string; ideas: readonly string[] }) {
+  const [at, setAt] = useState(0);
+  const lines = [first, ...ideas];
+  useEffect(() => {
+    if (reducedMotion()) return;
+    const timer = window.setInterval(() => setAt((now) => now + 1), IDEA_MS);
+    return () => window.clearInterval(timer);
+  }, []);
+  return (
+    <span className="kin-cmp-idea" aria-hidden="true">
+      <span key={at}>{lines[at % lines.length]}</span>
+    </span>
+  );
+}
+
+/** The field grows with what is written, up to a point; past it the first line fades under the top edge. */
+export function fitField(field: HTMLTextAreaElement | null, max: number) {
+  if (!field) return;
+  field.style.height = "0px";
+  field.style.height = `${Math.min(field.scrollHeight, max)}px`;
+  fadeField(field);
+}
+export function fadeField(field: HTMLTextAreaElement) {
+  field.toggleAttribute("data-faded", field.scrollTop > 2);
+}
+export const FIELD_MAX = 200;

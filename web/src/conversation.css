@@ -76,12 +76,6 @@
     pointer-events: none;
     animation: kin-ask-ring 320ms ease-out 120ms;
   }
-  .kin-composer-status {
-    animation: kin-swap-in var(--motion-in) var(--ease-kin);
-  }
-  .kin-composer-status[data-leaving] {
-    animation: kin-chip-out var(--motion-out) ease-in forwards;
-  }
   .kin-swap {
     animation: kin-swap-in var(--motion-fast) ease-out;
   }
@@ -704,7 +698,6 @@
   flex-shrink: 4;
 }
 @container kin-conv-head (max-width: 620px) {
-  .kin-conv-head .kin-conv-model,
   .kin-conv-head .kin-ctx-chip,
   .kin-conv-head .kin-conv-status {
     display: none;

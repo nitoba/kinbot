@@ -6,7 +6,7 @@ import {
   type KeyboardEvent as ReactKeyboardEvent,
   type RefObject,
 } from "react";
-import { CameraIcon, FolderIcon, ImageIcon, PlusIcon } from "../icons";
+import { CameraIcon, FolderIcon, ImageIcon, PaperclipIcon, PlusIcon } from "../icons";
 import { takeAttachmentFiles } from "../lib/chatBehavior";
 import { IconButton } from "./ui";
 import { t } from "../lib/i18n";
@@ -17,6 +17,8 @@ export type ComposerAction = {
   label: string;
   icon: ComponentType<{ size?: number; "aria-hidden"?: boolean | "true" | "false" }>;
   onSelect: () => void;
+  /** Its icon in the bot's colour (talking by voice). */
+  lit?: boolean;
 };
 
 /**
@@ -127,7 +129,7 @@ export function ComposerActions({
         aria-haspopup="menu"
         aria-expanded={open}
       >
-        <PlusIcon size={18} />
+        <PlusIcon size={19} />
       </IconButton>
       {open && (
         <>
@@ -137,72 +139,55 @@ export function ComposerActions({
             role="menu"
             aria-label={t("composerMenu.label")}
             onKeyDown={onKeyDown}
-            className="chat-attachment-menu pop-in absolute bottom-11 left-0 z-50 w-[200px] max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
+            className="chat-attachment-menu absolute z-50"
           >
-            <button
-              role="menuitem"
-              tabIndex={-1}
-              onClick={() => choose(fileInput.current)}
-              className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
-            >
-              <FolderIcon size={14} /> {mobile ? t("composerMenu.chooseFile") : t("words.attachFiles")}
+            <button role="menuitem" tabIndex={-1} onClick={() => choose(fileInput.current)}>
+              {mobile ? <FolderIcon size={16} /> : <PaperclipIcon size={16} />}{" "}
+              {mobile ? t("composerMenu.chooseFile") : t("words.attachFiles")}
             </button>
             {mobile && (
-              <>
-                <button
-                  role="menuitem"
-                  tabIndex={-1}
-                  onClick={() => choose(cameraInput.current)}
-                  className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
-                >
-                  <CameraIcon size={14} /> {t("words.takePhotoTitle")}
-                </button>
-                <button
-                  role="menuitem"
-                  tabIndex={-1}
-                  onClick={() => choose(libraryInput.current)}
-                  className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
-                >
-                  <ImageIcon size={14} /> {t("composerMenu.photoOrVideo")}
-                </button>
-              </>
+              <button role="menuitem" tabIndex={-1} onClick={() => choose(cameraInput.current)}>
+                <CameraIcon size={16} /> {t("words.takePhotoTitle")}
+              </button>
             )}
+            <button role="menuitem" tabIndex={-1} onClick={() => choose(libraryInput.current)}>
+              <ImageIcon size={16} /> {t("composerMenu.photoOrVideo")}
+            </button>
+            {actions.length > 0 && <hr aria-hidden="true" />}
             {actions.map((action) => (
               <button
                 key={action.key}
                 role="menuitem"
                 tabIndex={-1}
+                data-lit={action.lit ? "" : undefined}
                 onClick={() => pick(action)}
-                className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
               >
-                <action.icon size={14} aria-hidden="true" /> {action.label}
+                <action.icon size={16} aria-hidden="true" /> {action.label}
               </button>
             ))}
           </div>
         </>
       )}
       {/* Keep the inputs mounted while the menu closes so picker results still arrive. */}
+      <input
+        ref={libraryInput}
+        aria-label={t("composerMenu.photoLibrary")}
+        type="file"
+        accept="image/*,video/*"
+        multiple
+        hidden
+        onChange={(e) => selected(e.currentTarget)}
+      />
       {mobile && (
-        <>
-          <input
-            ref={libraryInput}
-            aria-label={t("composerMenu.photoLibrary")}
-            type="file"
-            accept="image/*,video/*"
-            multiple
-            hidden
-            onChange={(e) => selected(e.currentTarget)}
-          />
-          <input
-            ref={cameraInput}
-            aria-label={t("composerMenu.takePhoto")}
-            type="file"
-            accept="image/*"
-            capture="environment"
-            hidden
-            onChange={(e) => selected(e.currentTarget)}
-          />
-        </>
+        <input
+          ref={cameraInput}
+          aria-label={t("composerMenu.takePhoto")}
+          type="file"
+          accept="image/*"
+          capture="environment"
+          hidden
+          onChange={(e) => selected(e.currentTarget)}
+        />
       )}
       <input
         ref={fileInput}

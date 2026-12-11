@@ -52,8 +52,6 @@ export function useConversationFrame({
       ? t("chat.hint.loading")
       : loadFailed
         ? t("chat.hint.failed")
-        : !loaded
-          ? t("chat.hint.message", { bot: bot.name })
-          : t("chat.hint.reply", { bot: bot.name }),
+        : t("chat.hint.message", { bot: bot.name }),
   };
 }

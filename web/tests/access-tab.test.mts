@@ -204,7 +204,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.match(t, /~\/\.kinbot\/bots\/\.botapp/, "the one shared folder in the bots' folder, not the folder itself");
   assert.doesNotMatch(t, /~\/\.kinbot\/bots(?!\/)/);
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 1);
-  assert.match(t, /Hidden: your keys, T3's data, other bots, and 7 more/);
+  assert.match(t, /Hidden: your keys, T3's data, other bots, and 8 more/);
   assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
   assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
@@ -247,6 +247,20 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   await render(h(AccessTab, { bot }));
   await settle();
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
+});
+
+test("#167, #164: a bot whose settings Kinbot couldn't harden says so, and the profiles kept elsewhere are named", async () => {
+  answers = [view()];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.doesNotMatch(text(), /Claude's own sandbox isn't set up/);
+  assert.match(text(), /one kept somewhere else \(--user-data-dir\) stays readable/);
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  answers = [view({ hardened: false })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /Claude's own sandbox isn't set up for this bot/);
 });
 
 const sent = () =>

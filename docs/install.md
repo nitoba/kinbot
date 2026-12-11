@@ -24,7 +24,7 @@ curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh
 > [!NOTE]
 > The command installs the newest version from the [Kinbot releases](https://github.com/nitoba/kinbot/releases) page. If that page has no release yet, the installer stops and says it couldn't find the newest version.
 
-The installer prints one short line per step, in Portuguese. A step that is already done is skipped, so you can run the command again at any time.
+The installer prints one short line per step, in English, like the `kinbot` command it installs. A step that is already done is skipped, so you can run the command again at any time.
 
 1. **Bun.** If Bun 1.4.4 or newer is missing, the installer gets it and puts it in `~/.bun`. It doesn't ask for your password.
 2. **T3 Code.** Kinbot reaches your AI accounts through T3 Code. A T3 Code that already runs, such as the desktop app, is used as it is. If the desktop app is installed but closed, the installer asks you to open it and waits 30 seconds. If T3 Code isn't there, the installer installs it and starts it in the background.
@@ -33,7 +33,7 @@ The installer prints one short line per step, in Portuguese. A step that is alre
 5. **A name instead of a number.** The installer asks if you want Kinbot at <https://kinbot.localhost>. On a yes it asks for your computer's password once. See [The address](#the-address) below. On a no, or if this step fails, Kinbot stays at <http://127.0.0.1:3780>, which always works.
 6. **Browser.** On a first install, your browser opens at a link that works once and makes you the owner. For another one: `kinbot setup-link`.
 
-The last line says `Pronto!` and gives Kinbot's address.
+The last line says `Done!` and gives Kinbot's address.
 
 ## 2. Follow the guided setup
 
@@ -80,7 +80,7 @@ Kinbot runs in the background. It starts when your computer starts, and so does 
 
 Kinbot opens at **<https://kinbot.localhost>**: a name and a lock in the browser, with no port number. The old address, **<http://127.0.0.1:3780>**, keeps working too.
 
-The name comes from [portless](https://portless.sh), a small program that passes a name on to the program behind it. **The installer asks first**: *"Abrir o Kinbot em https://kinbot.localhost? Ele vai pedir a senha do seu computador uma vez. [S/n]"*. Enter means yes. Type `n` and nothing is written and no password is asked: Kinbot stays at <http://127.0.0.1:3780>. When there is no terminal to ask (a script, a remote install) the installer doesn't ask and skips the name, unless you set `KINBOT_ADDRESS=on`.
+The name comes from [portless](https://portless.sh), a small program that passes a name on to the program behind it. **The installer asks first**: *"Open Kinbot at https://kinbot.localhost? It asks for your computer password once. [Y/n]"*. Enter means yes. Type `n` and nothing is written and no password is asked: Kinbot stays at <http://127.0.0.1:3780>. When there is no terminal to ask (a script, a remote install) the installer doesn't ask and skips the name, unless you set `KINBOT_ADDRESS=on`.
 
 On a yes, the password is asked once, and it pays for these steps and nothing else:
 

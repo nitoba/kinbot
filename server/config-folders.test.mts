@@ -10,6 +10,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  realpathSync,
   renameSync,
   rmSync,
   symlinkSync,
@@ -36,7 +37,8 @@ const quiet = () => {};
 
 /** A temp HOME with a data folder and its `.botapp`. */
 function install(t: TestContext) {
-  const root = mkdtempSync(path.join(tmpdir(), "config-folders-"));
+  // By its real path: macOS's /var/folders is a link to /private/var, and the fixes name the real one.
+  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "config-folders-")));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const home = root;
   const kinbotHome = path.join(root, ".kinbot");

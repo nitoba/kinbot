@@ -255,12 +255,14 @@ test(
       }),
     );
     // What a session does first: start in the folder, connect the servers it is configured with. No model is asked for one.
+    let said = "";
     const session = (cwd: string) =>
       new Promise<void>((resolve) => {
         server.hits.clear();
+        said = "";
         const child = spawn(opencode!, ["--standalone", "run", "-m", "nope/none", "hi"], {
           cwd,
-          stdio: "ignore",
+          stdio: ["ignore", "ignore", "pipe"],
           env: {
             PATH: process.env.PATH,
             HOME: home,
@@ -270,6 +272,7 @@ test(
             XDG_STATE_HOME: path.join(home, ".state"),
           },
         });
+        child.stderr!.on("data", (chunk) => (said += chunk));
         const stop = setTimeout(() => child.kill("SIGKILL"), 60_000);
         child.on("exit", () => (clearTimeout(stop), resolve()));
       });
@@ -278,6 +281,8 @@ test(
     mkdirSync(owner, { recursive: true });
     mkdirSync(bot, { recursive: true });
     await session(owner);
+    // An older OpenCode (2.0.x) has no `--standalone`: it starts no session here, so there is nothing to prove.
+    if (/Unrecognized flag: --standalone/.test(said)) return t.skip("this OpenCode has no --standalone");
     assert.ok(server.hits.get("/memory"), `the owner's own session connects it: ${[...server.hits.keys()]}`);
     assert.ok(server.hits.get("/other"));
     const written = await writeMemoryOffFiles(bot, home, { XDG_CONFIG_HOME: config });

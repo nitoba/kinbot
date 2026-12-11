@@ -7,7 +7,12 @@ export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.thisAccessKeyCanTDo": "Esta chave de acesso não pode fazer isso.",
   "srv.err.anAccessKeyOnlyWorksOn": "Uma chave de acesso só funciona neste computador.",
   "srv.err.anAccessKeyIsnTFor": "Uma chave de acesso não serve para uma página.",
-  "srv.err.anAccessKeySendsOnlyText": "Uma chave de acesso só envia texto.",
+  "srv.err.anAccessKeyCanTAnswer": "Uma chave de acesso não responde a um cartão.",
+  "srv.err.anAccessKeySendsOnlyFiles": "Uma chave de acesso só manda arquivos que acabou de enviar ao T3.",
+  "srv.err.theSameFileIsInThe": "O mesmo arquivo está duas vezes na mensagem.",
+  "srv.err.thisAccessKeySentTooMany": "Esta chave de acesso mandou mensagens demais. Espere um pouco.",
+  "srv.err.theRoomHasnTAnsweredThis":
+    "A sala ainda não respondeu às mensagens anteriores desta chave. Espere um pouco.",
   "srv.err.anAccessKeyCanTBring": "Uma chave de acesso não pode trazer outro bot para a sala.",
   "srv.err.botNotFound": "Não encontrei esse bot.",
   "srv.err.thatIsnTOneOfThis": "Essa não é uma conversa deste bot.",

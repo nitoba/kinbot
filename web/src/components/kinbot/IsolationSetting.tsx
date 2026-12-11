@@ -2,6 +2,9 @@
 // what the gateway found (not available here, on, T3 not using it, or why it didn't apply), so a failure is never silent.
 import { clsx } from "clsx";
 import { useEffect, useState } from "react";
+import type { FoundKey } from "../../../../shared/access-keys.mts";
+import { t } from "../../lib/i18n";
+import { accountApi } from "../../lib/kinbot/account/accountApi";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/kinbot/isolation";
 import { getIsolation, setIsolation } from "../../lib/kinbot/isolationApi";
 import { useRunningSessions } from "../../lib/kinbot/runningSessions";
@@ -9,6 +12,8 @@ import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";
 import { RunningSessions } from "./RunningSessions";
 import { entryOf, SwitchSetting } from "./SettingRows";
+import { useApp } from "../../store";
+import { KeepKeys } from "./account/KeepKeys";
 
 const TONE = {
   ok: "text-success-text",
@@ -32,9 +37,32 @@ export function IsolationSetting() {
       live = false;
     };
   }, []);
+  // The access keys the gateway asks about first, and what to do with the answer.
+  const [asking, setAsking] = useState<{ keys: FoundKey[]; answer: (keep: boolean) => void } | null>(null);
+  useEffect(() => () => asking?.answer(false), [asking]);
+  const switchTo = async (enabled: boolean): Promise<IsolationStatus> => {
+    try {
+      return await setIsolation(enabled);
+    } catch (error) {
+      if ((error as { code?: string }).code !== "keys-found") throw error;
+      const { keys } = await accountApi.keys();
+      const { rooms } = useApp.getState();
+      const found = keys.map((key) => ({
+        ...key,
+        roomName: key.scope && "room" in key.scope ? (rooms[key.scope.room]?.name ?? null) : null,
+      }));
+      const keep = await new Promise<boolean>((answer) => setAsking({ keys: found, answer }));
+      setAsking(null);
+      if (!keep) throw new Error(t("isolation.keysFirst"), { cause: error });
+      return setIsolation(
+        enabled,
+        keys.map((key) => key.id),
+      );
+    }
+  };
   const save = async (enabled: boolean) => {
     try {
-      const next = await setIsolation(enabled);
+      const next = await switchTo(enabled);
       setStatus(next);
       setJustOn(enabled && next.enabled);
     } catch (error) {
@@ -61,6 +89,9 @@ export function IsolationSetting() {
       >
         {note.text}
       </p>
+      {asking && (
+        <KeepKeys keys={asking.keys} onKeep={() => asking.answer(true)} onClose={() => asking.answer(false)} />
+      )}
       {/* (#160) With the switch off, only the ones still in the sandbox; nothing to say where it can't run. */}
       {status?.supported && (status.enabled || sessions.answer?.checked) ? (
         <RunningSessions

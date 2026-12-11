@@ -23,6 +23,7 @@ import {
   type AllChatRow,
   type ChatShell,
 } from "../src/lib/kinbot/allChats.ts";
+import { programLines, programMessage } from "../../server/room-preamble.mts";
 import { foldHits } from "../src/lib/kinbot/chatSearch.ts";
 import { CHAT_TAG } from "../src/lib/kinbot/chats.ts";
 import type { Bot } from "../src/lib/types.ts";
@@ -333,6 +334,11 @@ test("the preview of a room member's thread shows the person's words, never the 
     previewMessages(items, 6, true).messages.map((message) => message.text),
     ["Check the pool", "Rolled a 6!\n\nIt's your turn, Ana."],
   );
+  // One of the person's programs said it, with an access key: it isn't theirs.
+  const program = previewItem(1, "user_message", framed(`${programMessage("discord")}\n${programLines("Hi\nall")}`));
+  assert.deepEqual(previewMessages({ i1: program }, 6, true).messages, [
+    { id: "i1", role: "user", text: "Hi\nall", fromKey: "discord" },
+  ]);
   // Not a room's thread: every message is its own.
   assert.equal(previewMessages(items).messages[0]!.text.startsWith("[Room"), true);
 });

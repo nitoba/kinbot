@@ -32,7 +32,7 @@ import {
   type AccountState,
 } from "../../shared/account.mts";
 import { MAX_KEY_NAME } from "../../shared/access-keys.mts";
-import { AccessKeyError, addKey, keyName, listKeys } from "../access-keys.mts";
+import { AccessKeyError, addKey, keyName, keysToConfirm, listKeys } from "../access-keys.mts";
 import type { Account } from "../account.mts";
 import { describeAgent, type Device, type LiveSession } from "../account-store.mts";
 import type { SignInResult } from "../account-auth.mts";
@@ -68,6 +68,7 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "key-name": `Name the key, up to ${MAX_KEY_NAME} characters.`,
   "key-taken": "There is already a key with that name.",
   "key-room": "That room doesn't exist.",
+  "keys-found": "There are access keys already. Confirm that they stay.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
@@ -83,6 +84,7 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "localhost-taken": 409,
   "needs-account": 409,
   "key-taken": 409,
+  "keys-found": 409,
   "account-unreadable": 503,
 };
 export const accountRefusal = (code: AccountErrorCode) => ({ error: MESSAGES[code], code });
@@ -141,7 +143,7 @@ export function createAccountRoutes({
   onName = () => {},
   isolated = () => false,
   removeKey = (id) => account.store.removeAccessKey(id),
-  roomExists = async () => false,
+  roomName = async () => null,
   readBody,
   requireJson,
   send,
@@ -159,7 +161,7 @@ export function createAccountRoutes({
   isolated?: () => boolean;
   /** Takes an access key away, and what it has open with it. */
   removeKey?: (id: string) => boolean;
-  roomExists?: (id: string) => Promise<boolean>;
+  roomName?: (id: string) => Promise<string | null>;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   send: SendFn;
@@ -329,6 +331,17 @@ export function createAccountRoutes({
       const color = body.color === undefined || body.color === null ? null : cleanColor(body.color);
       // Today's password becomes the account's unless another was picked.
       const password = cleanPassword(body.password ?? (byLink ? undefined : body.appPassword));
+      // The keys outlive whoever made them, so the owner says yes to each.
+      const keys = keysToConfirm(store, body.keys);
+      if (keys)
+        throw new Refusal("keys-found", {
+          keys: await Promise.all(
+            keys.map(async (key) => ({
+              ...key,
+              roomName: key.scope && "room" in key.scope ? await roomName(key.scope.room) : null,
+            })),
+          ),
+        });
       const auth = await account.auth();
       const passwordHash = await auth.hash(password);
       const made = store.createOwner({ name, email, color, passwordHash }, byLink ? { link: body.token } : {});
@@ -581,7 +594,7 @@ export function createAccountRoutes({
         // Every room only when it says so: one that names none is a mistake.
         const everyRoom = body.rooms === "all" && body.room === undefined;
         const room = typeof body.room === "string" ? body.room : "";
-        if (!everyRoom && !(await roomExists(room))) throw new Refusal("key-room");
+        if (!everyRoom && (await roomName(room)) === null) throw new Refusal("key-room");
         if (store.owner()) await ownPassword(req, body.password);
         const { key } = addKey(store, { name, scope: everyRoom ? { rooms: "all" } : { room } });
         return send(res, 201, { key, ...keysNow() }, NO_STORE);

@@ -79,6 +79,7 @@ export async function keyCommand(
   }
 
   async function scopeOf(): Promise<AccessKeyScope> {
+    if (flags["all-rooms"] && flags.room !== undefined) return fail("Choose one: --room or --all-rooms.");
     if (flags["all-rooms"]) return { rooms: "all" };
     if (typeof flags.room === "string") return { room: roomOf(flags.room).id };
     const how = `Say which room the key is for: --room <id or name>, or --all-rooms.`;

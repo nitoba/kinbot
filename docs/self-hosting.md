@@ -117,11 +117,14 @@ Every request carries it in one header, `Authorization: Bearer kk_…`. From a s
 key() { sed 's/^/Authorization: Bearer /' ~/.config/kinbot/keys/scripts/discord; }
 key | curl -sS -H @- http://127.0.0.1:3780/api/rooms/<id>                                   # read the room
 key | curl -sS -H @- --json '{"text":"Hi, all"}' http://127.0.0.1:3780/api/rooms/<id>/messages   # write in it
+key | curl -sS -H @- --json '{"text":"The report","mentions":["all"],"attachments":[{"type":"file","id":"pending-<uuid>-pdf","name":"report.pdf","mimeType":"application/pdf","sizeBytes":48213}]}' http://127.0.0.1:3780/api/rooms/<id>/messages   # with a file
 key | curl -sSN -H @- http://127.0.0.1:3780/api/events                                      # hear when it changes
 ```
 
 - **What it can do:** with `--room`, those three things in that room. With `--all-rooms`, the same in every room, and `GET /api/rooms` to list them. Nothing else: no Vault, settings, account, approvals, bots, files or T3, and no other keys. Anything else answers 403.
-- **Messages** are text, shown in the room as *Your key "discord"*, and the bots are told a program sent them. They can't carry files, answer a bot's card or bring in a bot that isn't in the room. The bots there do act on what they read, so think about who can write what your script passes on.
+- **Messages** are text, shown in the room as *Your key "discord"*, and the bots are told a program sent them. They can't answer a bot's card or bring in a bot that isn't in the room. The bots there do act on what they read, so think about who can write what your script passes on.
+- **Files:** up to 10 (25 MB in all). Upload each one to T3 first, with T3's own token and not through Kinbot's `/t3`: `attachments.createUploadUrl` gives the `attachmentId` and where to POST the bytes. Only such a new upload (`pending-…`, good for a day) is accepted; any other file of T3's answers 403. That T3 token reaches far more than the key, so keep it as carefully.
+- **How much:** 10 messages a minute, and 5 waiting for the bots to get to them. Past that it answers 429 with `Retry-After`, in seconds.
 - **The stream** says `rooms` when a room the key sees changed (read it then), and nothing about the rest.
 - **Only on this computer**, and never from a web page: through Tailscale, a tunnel or another site it answers 403. A wrong or removed key answers 401, and 429 after five in a row; it doesn't lock your sign-in.
 - A new password leaves the keys as they are: remove the ones you don't know.

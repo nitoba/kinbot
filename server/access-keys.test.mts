@@ -5,7 +5,16 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import type { IncomingMessage } from "node:http";
-import { AccessKeyError, addKey, createAccessKeys, keyMay, listKeys, presentedAccessKey } from "./access-keys.mts";
+import {
+  AccessKeyError,
+  addKey,
+  createAccessKeys,
+  keyMay,
+  listKeys,
+  presentedAccessKey,
+  createKeyPace,
+  type KeyWait,
+} from "./access-keys.mts";
 import { openAccountStore } from "./account-store.mts";
 import { createMasker } from "./secret-mask.mts";
 import { testDir } from "./testdirs.mts";
@@ -118,4 +127,23 @@ test("a bot that shows a key shows a mark in its place", () => {
   const { key } = addKey(store, { name: "a", scope: { rooms: "all" } });
   store.close();
   assert.ok(!createMasker().mask(`the key is ${key}.`).includes(key));
+});
+
+test("a key's messages: ten a minute, five waiting, one at a time, and another key has its own", async () => {
+  let clock = 1_000_000;
+  let queued = 0;
+  const pace = createKeyPace({ waiting: async () => queued, now: () => clock });
+  const one = { id: "a", name: "discord" };
+  const send = (key = one) =>
+    pace(key, async () => "sent").catch((error: KeyWait) => [error.status, error.code, error.retryAfterMs]);
+  const burst = await Promise.all(Array.from({ length: 12 }, () => send()));
+  assert.equal(burst.filter((each) => each === "sent").length, 10);
+  assert.deepEqual(burst.at(-1), [429, "key-rate", 60_000]);
+  assert.equal(await send({ id: "b", name: "cron" }), "sent");
+  clock += 60_001;
+  assert.equal(await send(), "sent");
+  queued = 5;
+  assert.deepEqual(await send(), [429, "key-queue", 15_000]);
+  queued = 4;
+  assert.equal(await send(), "sent", "a refused one doesn't count");
 });

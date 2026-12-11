@@ -65,6 +65,15 @@ const shown = (row: AccessKeyRow): AccessKey => ({
 
 export const listKeys = (store: AccountStore): AccessKey[] => store.accessKeys().map(shown);
 
+/**
+ * The keys already here, when making the account or isolating the bots must ask about them first: until then any program on this
+ * computer could make one, and it goes on working after. Null when there are none, or the owner was shown every one (`seen`, their ids).
+ */
+export function keysToConfirm(store: AccountStore, seen: unknown): AccessKey[] | null {
+  const keys = listKeys(store);
+  return keys.every((key) => Array.isArray(seen) && seen.includes(key.id)) ? null : keys;
+}
+
 /** Makes a key. The only time anyone sees it: what is kept can't give it back. */
 export function addKey(
   store: AccountStore,
@@ -100,6 +109,55 @@ export function keyMay(
 }
 
 export type AdmittedKey = { id: string; name: string; scope: AccessKeyScope | null };
+
+/** A key sent too much, too soon: 429, and when to try again. */
+export class KeyWait extends Error {
+  status = 429;
+  code: "key-rate" | "key-queue";
+  retryAfterMs: number;
+  constructor(code: "key-rate" | "key-queue", retryAfterMs: number) {
+    super(
+      code === "key-rate"
+        ? "This access key sent too many messages. Wait a little."
+        : "The room hasn't answered this access key's earlier messages yet. Wait a little.",
+    );
+    this.code = code;
+    this.retryAfterMs = retryAfterMs;
+  }
+}
+
+export const KEY_MESSAGES = 10;
+export const KEY_MESSAGES_MS = 60_000;
+export const KEY_WAITING = 5;
+const QUEUE_RETRY_MS = 15_000;
+
+/**
+ * How much one key may make the bots work: so many messages a minute, and so many waiting for a room to get to them
+ * (`waiting`, by the key's name). One message of a key at a time, so a burst counts right.
+ */
+export function createKeyPace({
+  waiting,
+  now = Date.now,
+}: {
+  waiting: (name: string) => Promise<number>;
+  now?: () => number;
+}) {
+  const keys = new Map<string, { sent: number[]; last: Promise<unknown> }>();
+  return function pace<T>({ id, name }: Pick<AdmittedKey, "id" | "name">, deliver: () => Promise<T>): Promise<T> {
+    const key = keys.get(id) ?? { sent: [], last: Promise.resolve() };
+    keys.set(id, key);
+    const turn = async () => {
+      key.sent = key.sent.filter((at) => at > now() - KEY_MESSAGES_MS);
+      if (key.sent.length >= KEY_MESSAGES) throw new KeyWait("key-rate", key.sent[0]! + KEY_MESSAGES_MS - now());
+      if ((await waiting(name)) >= KEY_WAITING) throw new KeyWait("key-queue", QUEUE_RETRY_MS);
+      key.sent.push(now());
+      return deliver();
+    };
+    const result = key.last.then(turn);
+    key.last = result.catch(() => {});
+    return result;
+  };
+}
 
 export type AccessKeys = ReturnType<typeof createAccessKeys>;
 

@@ -81,6 +81,7 @@ if (runs("fixture"))
     "scripts/fixture-memory.test.mts",
     "scripts/fixture-did.test.mts",
     "scripts/fixture-context.test.mts",
+    "scripts/fixture-script-key.test.mts",
     "scripts/fixture-models.test.mts",
     "scripts/fixture-ui.test.mts",
   ]); // the context meter's fixture; and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
@@ -122,6 +123,7 @@ if (runs("bun")) {
     "./scripts/fixture-access.test.mts",
     "./scripts/fixture-bot-homes.test.mts",
     "./scripts/helper-bot-fixture.test.mts",
+    "./scripts/fixture-script-key.test.mts",
     "./scripts/fixture-ui.test.mts",
   ]); // and the named run's the connectors' and the Health page's
 }

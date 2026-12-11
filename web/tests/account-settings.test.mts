@@ -497,6 +497,35 @@ test("making the access on an install with a password confirms it, keeps it, and
   assert.equal(reloads, 1, "then the page goes to the door");
 });
 
+test("making the access with keys already here shows each and asks, then sends that they stay", async () => {
+  const none = account({ status: "none", signedIn: false, person: null, canCreate: true, appPassword: true });
+  const key = { id: "0123456789ab", name: "discord", scope: { room: "r" }, createdAt: "2026-12-01T10:00:00.000Z" };
+  routes["GET /api/account"] = () => json(200, none);
+  routes["POST /api/account"] = ({ body }) =>
+    body.keys
+      ? json(201, { signedIn: true, needs: null })
+      : json(409, { error: "x", code: "keys-found", keys: [{ ...key, lastUsedAt: null, roomName: "casa" }] });
+  m.useAccount.setState({ state: none as never });
+  await mount(h(m.AccountInvitation));
+  await click(buttonNamed("Create access", q('[data-testid="account-invite"]')!));
+  await act(async () => {
+    await wait(10);
+  });
+  await typeInto(q("#acc-create-name"), "Nitoba");
+  await typeInto(q("#acc-create-email"), "nitoba@exemplo.com");
+  await typeInto(q("#acc-create-today"), "a senha de hoje");
+  await click(buttonNamed("Create access", q('[role="dialog"]')!));
+  assert.match(q('[role="dialog"]')!.textContent ?? "", /Keep these access keys\?/);
+  assert.equal(q('[data-testid="found-key"]')?.textContent, "discord#casa · Never used");
+  await click(buttonNamed("Cancel", q('[role="dialog"]')!));
+  assert.equal((q("#acc-create-name") as HTMLInputElement).value, "Nitoba", "what was typed is still there");
+  assert.equal(reloads, 0);
+  await click(buttonNamed("Create access", q('[role="dialog"]')!));
+  await click(buttonNamed("Keep and continue", q('[role="dialog"]')!));
+  assert.deepEqual(calls.findLast((call) => call.method === "POST")?.body.keys, ["0123456789ab"]);
+  assert.equal(reloads, 1);
+});
+
 test("an install with no password at all must choose one", async () => {
   routes["GET /api/account"] = () =>
     json(200, account({ status: "none", signedIn: false, needs: null, person: null, canCreate: true }));

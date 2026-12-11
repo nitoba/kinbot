@@ -292,7 +292,14 @@ import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
-import { createAccessKeys, keyMay, presentedAccessKey, type AdmittedKey } from "./access-keys.mts"; // the owner's own programs
+import {
+  createAccessKeys,
+  createKeyPace,
+  keyMay,
+  keysToConfirm,
+  presentedAccessKey,
+  type AdmittedKey,
+} from "./access-keys.mts"; // the owner's own programs
 import { accountRefusal, createAccountRoutes } from "./routes/account.mts";
 import type { Person } from "../shared/account.mts";
 import { createBotRoutes } from "./routes/bots.mts";
@@ -4175,6 +4182,7 @@ const isolationRoutes = createIsolationRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   passwordSet: passwordRequired,
+  unseenKeys: (seen) => account !== null && keysToConfirm(account.store, seen) !== null,
   freshSession: async (req) => freshSessionHeaders(req),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
@@ -4644,7 +4652,7 @@ const accountRoutes =
         .catch((error) => console.error("[account] couldn't save the name", (error as Error).message)),
     isolated: () => isolationEnabled(dataRoot),
     removeKey: (id) => accessKeys!.remove(id),
-    roomExists: async (id) => (await rooms.get(id)) !== null,
+    roomName: async (id) => (await rooms.get(id))?.name ?? null,
     readBody,
     requireJson,
     send,
@@ -4942,8 +4950,15 @@ async function serveAccessKey(req: IncomingMessage, res: ServerResponse, url: UR
   if (!may) return answer(403, { error: "This access key can't do that.", code: "key-scope" });
   accessKeys.hold(key.id, res);
   if (may === "events") return events.handle(req, res, await keyEvents(key));
-  if (!(await roomRoutes.handle(req, res, url, { fromKey: key.name }))) return answer(404, { error: "not found" });
+  const asking = { name: key.name, pace: <T,>(deliver: () => Promise<T>) => keyPace(key, deliver) };
+  if (!(await roomRoutes.handle(req, res, url, { key: asking }))) return answer(404, { error: "not found" });
 }
+const keyPace = createKeyPace({
+  waiting: async (name) =>
+    (await rooms.list())
+      .flatMap((room) => room.turns)
+      .filter((turn) => turn.fromKey === name && turn.status === "queued").length,
+});
 /** The events a key hears of: `rooms`, and with one room, only when that room changed. Nothing once the key is gone. */
 async function keyEvents({ id, scope }: AdmittedKey): Promise<EventFilter> {
   const one = scope && "room" in scope ? scope.room : null;

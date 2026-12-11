@@ -267,6 +267,10 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
   "account.keys.remove.title": "Remover “{name}”?",
   "account.keys.remove.text": "O programa que a usa para na hora.",
   "account.keys.remove.confirm": "Remover",
+  "account.keys.found.title": "Manter estas chaves de acesso?",
+  "account.keys.found.text":
+    "Elas foram criadas antes e continuam valendo. Se não reconhecer alguma, remova em Ajustes › Sua conta › Chaves de acesso.",
+  "account.keys.found.keep": "Manter e continuar",
   "account.settings.out.title": "Sair",
   "account.settings.out.sub": "Seus bots continuam trabalhando",
   "account.settings.loadFailed": "Não deu para carregar a sua conta.",
@@ -355,6 +359,7 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
   "account.error.key-name": "Dê um nome à chave, com até {count} letras.",
   "account.error.key-taken": "Já existe uma chave com esse nome.",
   "account.error.key-room": "Essa sala não existe mais.",
+  "account.error.keys-found": "Confirme que as chaves de acesso que já existem ficam.",
   "account.error.needs-account": "Crie o seu acesso antes de abrir o Kinbot para a internet.",
   "account.error.network": "Não deu para alcançar o Kinbot. Confira a conexão e tente de novo.",
   "account.error.unknown": "Algo deu errado. Tente de novo.",

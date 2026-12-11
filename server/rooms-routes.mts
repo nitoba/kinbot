@@ -11,6 +11,7 @@ import type { IncomingHttpHeaders } from "node:http";
 import {
   MAX_MESSAGE,
   RoomsError,
+  keyAttachments,
   validateAttachments,
   validateCardRef,
   validateMembers,
@@ -31,6 +32,7 @@ import type { WithThreadAccess } from "./access-levels.mts";
 import type { RemoveOps, RoomDiscussions } from "./room-discussions.mts";
 import { discussionMembers, type RoomDiscussionFlow } from "./room-routes.mts";
 import { lastAttentionAt } from "../shared/room-attention.mts";
+import { KeyWait } from "./access-keys.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { seedRouting } from "./room-router.mts";
 
@@ -46,6 +48,8 @@ export type RoomBotView = BotIdentity & {
   model?: unknown;
 };
 
+/** An access key that writes in a room: whose its messages are, and what each of them waits for. */
+export type RoomKey = { name: string; pace: <T>(deliver: () => Promise<T>) => Promise<T> };
 export type RoomsRequest = { method?: string; headers: IncomingHttpHeaders; url?: string };
 export type MemberView = RoomBotView & {
   threadId: string | null;
@@ -238,8 +242,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   }
 
   return {
-    /** `fromKey`: the name of the access key that asks (its routes are already checked, server/access-keys.mts). */
-    async handle(req: Req, res: Res, url: URL, { fromKey }: { fromKey?: string } = {}): Promise<boolean> {
+    /** `key`: the access key that asks (its routes are already checked) and what its messages wait for (server/access-keys.mts). */
+    async handle(req: Req, res: Res, url: URL, { key }: { key?: RoomKey } = {}): Promise<boolean> {
       const path = url.pathname;
       if (!path.startsWith("/api/rooms")) return false;
       const rest = path.slice("/api/rooms".length);
@@ -337,34 +341,36 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         if (action === "messages" && method === "POST") {
           const body = ((await readBody(req)) ?? {}) as RoomMessage;
           const text = typeof body.text === "string" ? body.text : "";
-          if (fromKey !== undefined) {
-            // A program writes to the bots of this room, and no more: T3's files, the cards bots draw and who is in the room aren't its.
+          if (key) {
+            // A program writes to the bots of this room, and no more: T3's other files, the cards bots draw and who is in the room aren't its.
             const here = new Set(["all", "everyone", ...room.members.map((member) => member.slug)]);
-            const { attachments: files, answersCard } = body as { attachments?: unknown; answersCard?: unknown };
-            if ((Array.isArray(files) ? files.length : files) || answersCard)
-              return (send(res, 403, { error: "An access key sends only text.", code: "key-scope" }), true);
+            if ((body as { answersCard?: unknown }).answersCard)
+              return (send(res, 403, { error: "An access key can't answer a card.", code: "key-scope" }), true);
             if ([body.mentions ?? []].flat().some((slug) => !here.has(slug)))
               return (
                 send(res, 403, { error: "An access key can't bring another bot into the room.", code: "key-scope" }),
                 true
               );
           }
-          const attachments = validateAttachments((body as { attachments?: unknown }).attachments);
+          const files = validateAttachments((body as { attachments?: unknown }).attachments);
+          const attachments = key ? keyAttachments(files) : files;
           if (!text.trim() && !attachments.length && !body.mentions?.length)
             return (send(res, 400, { error: "a message needs text or a file" }), true);
           if (text.length > MAX_MESSAGE)
             return (send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true);
           const message = {
             text,
-            mentions: Array.isArray(body.mentions) ? body.mentions : undefined,
-            replyTo: body.replyTo ?? null,
+            mentions: Array.isArray(body.mentions) ? [...new Set(body.mentions)] : undefined,
+            replyTo: typeof body.replyTo === "string" ? body.replyTo.slice(0, 256) : null,
             attachments,
             answersCard: validateCardRef((body as { answersCard?: unknown }).answersCard),
-            ...(fromKey !== undefined ? { fromKey } : {}),
+            ...(key ? { fromKey: key.name } : {}),
           };
-          const result = await (discussionFlow
-            ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))
-            : engine.send(id, message)); // a Bot @mentioned from outside joins the room first
+          const deliver = () =>
+            discussionFlow
+              ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))
+              : engine.send(id, message); // a Bot @mentioned from outside joins the room first
+          const result = await (key ? key.pace(deliver) : deliver());
           return (send(res, 202, result, { "cache-control": "no-store" }), true);
         }
 
@@ -470,6 +476,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
 
         return (send(res, 404, { error: "no such route" }), true);
       } catch (err) {
+        if (err instanceof KeyWait) {
+          const { message: error, code, retryAfterMs } = err;
+          const headers = { "cache-control": "no-store", "retry-after": String(Math.ceil(retryAfterMs / 1000)) };
+          return (send(res, err.status, { error, code, retryAfterMs }, headers), true);
+        }
         // RoomsError carries its own status; requireJson and the body reader reject with one too.
         const status =
           typeof (err as { status?: unknown }).status === "number"

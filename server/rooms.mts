@@ -12,6 +12,8 @@ export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
 /** The turn index keeps this many user messages per room; the newest win. */
 export const MAX_TURNS = 200;
+/** And this many that programs sent (access keys), counted apart: theirs never push the person's out. */
+export const MAX_KEY_TURNS = 100;
 export const MAX_NAME = 60;
 export const MAX_DESCRIPTION = 200;
 export const MAX_GUIDANCE = 2_000;
@@ -307,6 +309,25 @@ export function validateAttachments(value: unknown): RoomAttachment[] {
   return attachments;
 }
 
+/** The id T3 gives a file it just took, before any conversation has it: nothing else (another conversation's) is a key's to send. */
+const PENDING_UPLOAD = /^pending-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:-[a-z0-9]{1,10})?$/;
+
+/** The files of a message from an access key: new uploads only, each once, under names that are only names (the bots' prompt has them). */
+export function keyAttachments(files: RoomAttachment[]): RoomAttachment[] {
+  if (files.some((file) => !PENDING_UPLOAD.test(file.id)))
+    throw new RoomsError("An access key sends only files it has just uploaded to T3.", 403);
+  if (new Set(files.map((file) => file.id)).size !== files.length)
+    throw new RoomsError("The same file is in the message twice.");
+  return files.map((file) => ({
+    ...file,
+    name:
+      file.name
+        .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}[\]"]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim() || "file",
+  }));
+}
+
 /** A member starts `pending`; the launcher fills in its thread and model. */
 export function pendingMember(slug: string, name: string, at: string): RoomMember {
   return {
@@ -593,7 +614,18 @@ export function createRooms({
         if (!room) throw new RoomsError("no such room", 404);
         // Stored as a copy: the caller keeps its own snapshot of the turn it just started.
         room.turns.push(JSON.parse(JSON.stringify(turn)) as RoomTurn);
-        if (room.turns.length > MAX_TURNS) room.turns.splice(0, room.turns.length - MAX_TURNS);
+        const newest = (turns: RoomTurn[], max: number) => turns.slice(-max);
+        const kept = new Set([
+          ...newest(
+            room.turns.filter((each) => !each.fromKey),
+            MAX_TURNS,
+          ),
+          ...newest(
+            room.turns.filter((each) => each.fromKey),
+            MAX_KEY_TURNS,
+          ),
+        ]);
+        room.turns = room.turns.filter((each) => kept.has(each));
         await save(state);
         return clone(room);
       });

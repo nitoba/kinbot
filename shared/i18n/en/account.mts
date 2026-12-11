@@ -262,6 +262,10 @@ export const EN_ACCOUNT = {
   "account.keys.remove.title": "Remove “{name}”?",
   "account.keys.remove.text": "The program that uses it stops at once.",
   "account.keys.remove.confirm": "Remove",
+  "account.keys.found.title": "Keep these access keys?",
+  "account.keys.found.text":
+    "They were made before now and go on working. If you don't know one, remove it in Settings › Your account › Access keys.",
+  "account.keys.found.keep": "Keep and continue",
   "account.settings.out.title": "Sign out",
   "account.settings.out.sub": "Your bots keep working",
   "account.settings.loadFailed": "Couldn't load your account.",
@@ -350,6 +354,7 @@ export const EN_ACCOUNT = {
   "account.error.key-name": "Name the key, up to {count} characters.",
   "account.error.key-taken": "There is already a key with that name.",
   "account.error.key-room": "That room doesn't exist any more.",
+  "account.error.keys-found": "Confirm that the access keys already here stay.",
   "account.error.needs-account": "Create your access before opening Kinbot to the internet.",
   "account.error.network": "Couldn't reach Kinbot. Check the connection and try again.",
   "account.error.unknown": "Something went wrong. Try again.",

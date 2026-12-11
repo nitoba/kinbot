@@ -257,7 +257,18 @@ test("a key does its few things and is refused every other route, whatever else 
   for (const body of [
     { text: "x", mentions: ["outsider"] },
     { text: "x", answersCard: { threadId: "a", itemId: "b" } },
-    { text: "x", attachments: [{ type: "file", id: "a", name: "a", mimeType: "a/b", sizeBytes: 1 }] },
+    {
+      text: "x",
+      attachments: [
+        {
+          type: "file",
+          id: "thread-of-another-0f8fad5b-d9cb-469f-a165-70867728950e",
+          name: "a",
+          mimeType: "a/b",
+          sizeBytes: 1,
+        },
+      ],
+    },
   ])
     assert.equal((await pc.script(one, "POST", `/api/rooms/${CASA}/messages`, body)).status, 403, JSON.stringify(body));
   assert.equal(
@@ -344,7 +355,12 @@ test("made before there is an account, a key goes on after; then only the owner 
   const key = pc.add("discord", "--room", "casa");
   const stream = await listen(pc.base, key);
   const owner = pc.page();
-  const made = await owner.post("/api/account", ANA);
+  const unsaid = await owner.post("/api/account", ANA);
+  assert.deepEqual([unsaid.status, unsaid.body.code], [409, "keys-found"], "the owner says yes to it first");
+  const [found] = unsaid.body.keys;
+  assert.deepEqual([found.name, found.roomName], ["discord", "casa"]);
+  assert.equal((await owner.post("/api/account", { ...ANA, keys: ["0123456789ab"] })).body.code, "keys-found");
+  const made = await owner.post("/api/account", { ...ANA, keys: [found.id] });
   assert.equal(made.status, 201, JSON.stringify(made.body));
   assert.equal((await pc.script("kk_bad", "GET", `/api/rooms/${CASA}`)).status, 401);
   assert.equal(
@@ -410,6 +426,9 @@ test("the CLI says what a key is for, and never shows one by accident", posix, a
   const piped = pc.cli("key", "add", "x", "--all-rooms");
   assert.equal(piped.status, 1);
   assert.match(piped.stderr, /--quiet/);
+  const both = pc.cli("key", "add", "x", "--quiet", "--room", "casa", "--all-rooms");
+  assert.deepEqual([both.status, both.stdout], [1, ""]);
+  assert.match(both.stderr, /--room or --all-rooms/);
   const unsaid = pc.cli("key", "add", "x", "--quiet");
   assert.equal(unsaid.status, 1);
   assert.match(unsaid.stderr, /--room[\s\S]*#casa/);

@@ -155,6 +155,7 @@ export function errorText(error: unknown): string {
     case "localhost-taken":
     case "key-taken":
     case "key-room":
+    case "keys-found":
     case "needs-account":
       return t(`account.error.${failure}` as "account.error.wrong");
     case "network":

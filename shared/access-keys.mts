@@ -13,4 +13,7 @@ export type AccessKey = {
   lastUsedAt: string | null;
 };
 
+/** A key as the question about keeping it shows it, also where no room is loaded yet. */
+export type FoundKey = AccessKey & { roomName: string | null };
+
 export const MAX_KEY_NAME = 40;

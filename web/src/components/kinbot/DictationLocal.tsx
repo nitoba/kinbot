@@ -67,7 +67,8 @@ function Hero({ model, now, language, onChange }: { model: VoiceModel; now: Voic
             {t("dm.stat.accuracy")}
           </span>
           <b>{score ? formatAccuracy(score, locale) : "–"}</b>
-          <span>{t("dm.stat.accuracyOf")}</span>
+          <span className="kin-dm-wide">{t("dm.stat.accuracyOf")}</span>
+          <span className="kin-dm-narrow">{t("dm.figure.accuracy")}</span>
         </div>
         <div>
           <span className="kin-dm-stat-label">
@@ -84,7 +85,10 @@ function Hero({ model, now, language, onChange }: { model: VoiceModel; now: Voic
             {t("dm.stat.size")}
           </span>
           <b>{size(model.size)}</b>
-          <span>{now.free !== null ? t("dm.stat.free", { size: size(now.free) }) : t("dm.figure.disk")}</span>
+          <span className="kin-dm-wide">
+            {now.free !== null ? t("dm.stat.free", { size: size(now.free) }) : t("dm.figure.disk")}
+          </span>
+          <span className="kin-dm-narrow">{t("dm.figure.disk")}</span>
         </div>
       </Inset>
       <div className="kin-dm-hero-foot">

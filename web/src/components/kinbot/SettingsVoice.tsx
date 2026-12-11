@@ -449,7 +449,8 @@ function WhoWritesCard() {
     [view],
   );
   const service = !!view && (view.enabled || opened);
-  const way: Way = service ? "service" : local && voice.t3 ? "local" : "browser";
+  // Nothing chosen yet: this computer, as the microphone does (lib/kinbot/useDictation.ts).
+  const way: Way = service ? "service" : local && (voice.t3 || !voice.chosen) ? "local" : "browser";
   const ways: { id: Way; icon: ReactNode; title: string; text: string }[] = [
     ...(local
       ? [{ id: "local" as const, icon: <MonitorIcon size={19} />, title: t("dm.way.local"), text: t("dm.way.localText") }]

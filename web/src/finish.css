@@ -245,7 +245,6 @@
     display: grid;
     grid-template-columns: minmax(0, 1fr) fit-content(50%);
     overflow: clip;
-    container-type: inline-size;
   }
   .kf-rows > * {
     grid-column: 1 / -1;
@@ -377,13 +376,46 @@
   .kf-row[data-match] {
     background: var(--bot-bg);
   }
-  /* A narrow group (a phone, a small window): a control that needs room goes under its words; a switch, a button or a
-   * chevron stays beside them. */
-  @container (max-width: 520px) {
+  /* A narrow group (a phone, a small window, a side panel): a control that needs room goes under its words; a switch, a
+   * button or a chevron stays beside them. The width is the window's or, in a side panel, that of the nearest `kf-narrow` (put
+   * it on what scrolls). Never make the group itself the container: Chrome leaves its height at 0 when a shape in it is
+   * replaced by the real thing. */
+  .kf-narrow {
+    container: kf-narrow / inline-size;
+  }
+  @media (max-width: 640px) {
     .kf-row {
       padding-block: 13px;
     }
-    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
+    .kf-rows > .kf-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])),
+    .kf-rows
+      > .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 12px;
+    }
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea)) > .kf-row-end > * {
+      flex: 1 1 auto;
+    }
+    .kf-row-status {
+      top: auto;
+      right: 0;
+      bottom: calc(100% + 4px);
+      transform: none;
+    }
+  }
+  @container kf-narrow (max-width: 520px) {
+    .kf-row {
+      padding-block: 13px;
+    }
+    .kf-rows > .kf-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+    }
+    .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])),
+    .kf-rows
+      > .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;
     }
@@ -566,6 +598,43 @@
       transparent 80%
     );
     opacity: 0.6;
+  }
+
+  /* A button that is only an icon, at the end of a row or a heading. */
+  .kf-icon-btn {
+    display: grid;
+    width: 34px;
+    height: 34px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 10px;
+    color: var(--fg-muted);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      scale var(--motion-fast) var(--ease-kin);
+  }
+  .kf-icon-btn:disabled {
+    cursor: default;
+    opacity: 0.42;
+  }
+  .kf-icon-btn:not(:disabled):hover,
+  .kf-icon-btn[aria-expanded="true"] {
+    background: color-mix(in srgb, var(--fg) 8%, transparent);
+    color: var(--fg);
+  }
+  .kf-icon-btn[data-danger]:not(:disabled):hover {
+    background: color-mix(in srgb, var(--danger) 14%, transparent);
+    color: var(--danger-text);
+  }
+  .kf-icon-btn:not(:disabled):active {
+    scale: 0.92;
+  }
+  @media (pointer: coarse), (max-width: 639px) {
+    .kf-icon-btn {
+      width: 44px;
+      height: 44px;
+    }
   }
 
   /* ---- 7. Fields and lists ---- */

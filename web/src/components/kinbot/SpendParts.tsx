@@ -98,11 +98,14 @@ export function CapEditor({
   unit,
   autoFocus,
   typed,
+  quiet,
 }: {
   capKey: string;
   name: string;
   unit: "a month" | "a run";
   autoFocus?: boolean;
+  /** In a list of them: the list says once what would be the same under each. */
+  quiet?: boolean;
   /** The text being typed, held by the form around it (a routine's Save saves it too); left out, the field holds its own. */
   typed?: { text: string | null; set: (text: string | null) => void };
 }) {
@@ -213,7 +216,7 @@ export function CapEditor({
           )}
         </p>
       )}
-      {!cap && priced === 0 && <p className="text-[12.5px] text-muted">{t("spend.noPrices")}</p>}
+      {!quiet && !cap && priced === 0 && <p className="text-[12.5px] text-muted">{t("spend.noPrices")}</p>}
     </div>
   );
 }

@@ -36,6 +36,8 @@ import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
 import { useRuleActions } from "./ruleActions";
 import { BotRulesSection } from "./ApprovalRulesList";
 import { describeScope, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
+import { Card, Chip, Row, Rows, Section, Tile } from "./finish";
+import { useThumb } from "./finish/useThumb";
 import { ModalFooter } from "./ModalFooter";
 import { accessDescription, accessLabel, accessShort } from "../../lib/kinbot/accessWords";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -159,7 +161,7 @@ export function AccessSection({ bot }: { bot: Bot }) {
 }
 
 /** The tile colour each level wears on the cards ("34 · Settings · Permissions"): amber asks, the bot's colour reviews, red doesn't ask. */
-const LEVEL_TONE: Record<AccessLevel, string> = {
+const LEVEL_TINT: Record<AccessLevel, "warn" | "bot" | "danger"> = {
   "ask-first": "warn",
   "auto-review": "bot",
   "full-access": "danger",
@@ -171,30 +173,27 @@ const LEVEL_TONE: Record<AccessLevel, string> = {
  */
 export function LevelCards({ current }: { current: AccessLevel }) {
   return (
-    <ul className="kin-access-levels mb-8 grid grid-cols-[repeat(auto-fit,minmax(min(100%,190px),1fr))] gap-3">
+    <ul className="kin-access-levels kin-choices mb-8">
       {ACCESS_LEVELS.map((level) => {
         const Icon = ICON[level];
         return (
-          <li
+          <Card
+            as="li"
             key={level}
             data-level={level}
             data-current={level === current || undefined}
-            data-tone={LEVEL_TONE[level]}
-            className="kin-level-card rounded-[20px] border border-line bg-surface-raised p-4"
+            selected={level === current}
+            className="kin-level-card"
           >
             <div className="flex items-start justify-between gap-2">
-              <span className="kin-level-tile grid size-11 place-items-center rounded-[14px]">
-                <Icon size={22} aria-hidden="true" />
-              </span>
-              {level === current && (
-                <span className="kin-level-tag rounded-full px-2.5 py-0.5 text-[12px] font-medium">
-                  {t("access.default.tag")}
-                </span>
-              )}
+              <Tile size={44} tint={LEVEL_TINT[level]}>
+                <Icon size={22} />
+              </Tile>
+              {level === current && <Chip tone="bot">{t("access.default.tag")}</Chip>}
             </div>
-            <div className="mt-3 text-[16px] leading-5 font-semibold">{accessLabel(level)}</div>
-            <p className="mt-1 text-[13px] leading-[19px] text-text-subtle">{accessDescription(level)}</p>
-          </li>
+            <div className="mt-3.5 text-[16px] leading-5 font-semibold">{accessLabel(level)}</div>
+            <p className="mt-1 text-[13px] leading-[19px] text-pretty text-muted">{accessDescription(level)}</p>
+          </Card>
         );
       })}
     </ul>
@@ -207,85 +206,73 @@ export function AccessPerBot({ action }: { action?: ReactNode }) {
   const shown = Object.values(bots).filter((bot) => !bot.hidden);
   if (!shown.length) return null;
   return (
-    <section aria-labelledby="kin-access-title" className="kin-access-per-bot mb-8">
-      <div className="mb-2.5 flex min-h-8 flex-wrap items-end gap-x-3 gap-y-2 pl-0.5">
-        <div className="min-w-0 flex-[1_1_160px]">
-          <h3 id="kin-access-title" className="text-[15.5px] leading-6 font-semibold">
-            {t("access.perBot")}
-          </h3>
-          <p className="text-[12.5px] text-text-subtle">{t("access.perBot.hint")}</p>
-        </div>
-        {action}
-      </div>
-      <ul className="flex flex-col overflow-hidden rounded-[20px] border border-line bg-surface-raised">
+    <Section className="kin-access-per-bot" title={t("access.perBot")} hint={t("access.perBot.hint")} action={action}>
+      <Rows role="list">
         {shown.map((bot) => (
-          <li key={bot.slug} className="border-b border-line last:border-b-0">
-            <AccessRow bot={bot} />
-          </li>
+          <AccessRow key={bot.slug} bot={bot} />
         ))}
-      </ul>
-    </section>
+      </Rows>
+    </Section>
   );
 }
 
 function AccessRow({ bot }: { bot: Bot }) {
   const access = useBotAccess(bot);
+  const track = useRef<HTMLDivElement>(null);
+  const thumb = useThumb(track, access.effective, ACCESS_LEVELS.length);
   return (
-    <div
+    <Row
+      role="listitem"
       style={botTokens(bot.color)}
-      className="flex min-h-[72px] flex-wrap items-center gap-x-3.5 gap-y-1.5 px-4 py-3"
-    >
-      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />
-      <span className="min-w-0 flex-1 basis-32">
-        <span className="flex items-center gap-2 text-[14.5px] font-medium text-bot-text">
-          <span className="truncate">{bot.name}</span>
+      className="kin-bot-row"
+      lead={<Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />}
+      title={
+        <>
+          <span className="min-w-0 truncate text-bot-text">{bot.name}</span>
           {access.effective === "full-access" && <FullAccessBadge />}
-        </span>
-        <span className="block truncate text-[12.5px] text-muted">
-          {access.own
-            ? accessDescription(access.own)
-            : t("access.defaultFor", { level: accessLabel(access.globalLevel) })}
-        </span>
-        <NotApplied bot={bot} />
-      </span>
-      {/* One track with the bot's level filled. A bot on the default has no level of its own, but it does have one in
-          effect, so that one is selected and says it is the default (board "34 · Settings · Permissions"). */}
-      <div
-        role="radiogroup"
-        aria-label={t("access.of", { bot: bot.name })}
-        className="kin-level-track flex shrink-0 gap-0.5 rounded-xl bg-fill-1 p-[3px]"
-      >
-        {ACCESS_LEVELS.map((level) => {
-          const selected = access.effective === level;
-          const byDefault = selected && !access.own;
-          return (
-            <button
-              key={level}
-              type="button"
-              role="radio"
-              aria-checked={selected}
-              // The segment shows a short word; its name is the level's, and says when it is only the default.
-              aria-label={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
-              disabled={access.busy}
-              onClick={() => access.choose(level)}
-              title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
-              className={clsx(
-                "flex min-h-9 items-center gap-1.5 rounded-[9px] px-3 text-[12.5px] transition-colors disabled:opacity-60 max-md:min-h-11",
-                selected
-                  ? level === "full-access"
-                    ? "bg-warn-bg text-warn-text"
-                    : "bg-surface-raised text-fg shadow-sm"
-                  : "text-muted hover:bg-hover hover:text-fg",
-              )}
-            >
-              {accessShort(level)}
-              {byDefault && <span className="text-[10.5px] font-normal opacity-70">{t("access.default")}</span>}
-            </button>
-          );
-        })}
-      </div>
+        </>
+      }
+      detail={
+        access.own ? accessDescription(access.own) : t("access.defaultFor", { level: accessLabel(access.globalLevel) })
+      }
+      end={
+        /* One track with the bot's level filled. A bot on the default has no level of its own, but it does have one in
+           effect, so that one is selected and says it is the default (board "34 · Settings · Permissions"). */
+        <div
+          ref={track}
+          role="radiogroup"
+          aria-label={t("access.of", { bot: bot.name })}
+          data-full={access.effective === "full-access" ? "" : undefined}
+          className="kin-level-track kf-seg"
+        >
+          {thumb && <span aria-hidden="true" className="kf-seg-thumb" style={thumb} />}
+          {ACCESS_LEVELS.map((level) => {
+            const selected = access.effective === level;
+            const byDefault = selected && !access.own;
+            return (
+              <button
+                key={level}
+                type="button"
+                role="radio"
+                data-id={level}
+                aria-checked={selected}
+                // The segment shows a short word; its name is the level's, and says when it is only the default.
+                aria-label={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
+                disabled={access.busy}
+                onClick={() => access.choose(level)}
+                title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
+                className="kf-seg-item"
+              >
+                {accessShort(level)}
+              </button>
+            );
+          })}
+        </div>
+      }
+    >
+      <NotApplied bot={bot} />
       {access.dialog}
-    </div>
+    </Row>
   );
 }
 

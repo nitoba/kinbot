@@ -24,7 +24,9 @@ import { BotImportPreview } from "../BotArchive";
 import { SkillsDialog } from "../SkillsDialog";
 import { Pill } from "../ui";
 import { SettingBlock, useRowMatch } from "./SettingRows";
-import { Group, ListRow, MoreMenu, Panel, type MenuItem } from "./SettingsKit";
+import { botTokens } from "../../lib/kinbot/botTokens";
+import { Badge, Chip, Empty, Row, useListMotion } from "./finish";
+import { Group, MoreMenu, Panel, type MenuItem } from "./SettingsKit";
 import { SpendingLimits } from "./SpendingLimits";
 import { t } from "../../lib/i18n";
 
@@ -62,11 +64,21 @@ function Action({
       variant={primary ? "primary" : "soft"}
       onClick={onClick}
       // i18n-ok: class names
-      className={clsx(primary && "bg-bot! text-on-bot!", hit && "ring-2 ring-bot-ring")}
+      className={clsx("max-md:h-11", hit && "ring-2 ring-bot-ring")}
     >
       {icon}
       {children}
     </Pill>
+  );
+}
+
+/** The bots of a section: they slide to their place when one comes or goes. */
+function Members({ children }: { children: React.ReactNode }) {
+  const list = useListMotion<HTMLDivElement>();
+  return (
+    <div ref={list} className="kin-panel kf-rows settings-card">
+      {children}
+    </div>
   );
 }
 
@@ -105,7 +117,7 @@ function BotRow({
       : []),
   ];
   return (
-    <ListRow
+    <Row
       data-bot={bot.slug}
       data-dragging={dragging || undefined}
       draggable
@@ -114,30 +126,37 @@ function BotRow({
         onDrag(bot.slug);
       }}
       onDragEnd={() => onDrag(null)}
+      data-key={bot.slug}
+      style={botTokens(bot.color)}
+      className="kin-bot-row kin-drag-row"
       lead={
-        <span className="grid size-9 shrink-0 place-items-center overflow-hidden">
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
-        </span>
+        <>
+          <GripVerticalIcon size={16} aria-hidden="true" className="kin-drag-grip" />
+          <Avatar
+            shape={bot.shape}
+            color={bot.color}
+            picture={bot.avatarImage}
+            size={40}
+            state={dragging ? "happy" : "idle"}
+          />
+        </>
       }
       title={
         <>
-          <span className="truncate">{bot.name}</span>
-          {bot.adopted && (
-            <span className="text-[11.5px] font-normal text-text-subtle">{t("botsPage.fromProject")}</span>
-          )}
+          <span className="truncate text-bot-text">{bot.name}</span>
+          {bot.adopted && <span className="text-[12px] font-normal text-muted">{t("botsPage.fromProject")}</span>}
         </>
       }
-      sub={[bot.label, t("botsPage.chats", { count: chats })].filter(Boolean).join(" · ")}
+      detail={[bot.label, t("botsPage.chats", { count: chats })].filter(Boolean).join(" · ")}
       end={
         <>
           {role && (
-            <span title={role} className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] text-text-subtle">
+            <span title={role}>
               {/* i18n-ok: the role's own id */}
-              {role === "Main Bot" ? t("botsPage.lead") : t("sidebar.role.creator")}
+              <Chip>{role === "Main Bot" ? t("botsPage.lead") : t("sidebar.role.creator")}</Chip>
             </span>
           )}
           <MoreMenu label={t("botsPage.optionsOf", { name: bot.name })} items={items} />
-          <GripVerticalIcon size={16} aria-hidden="true" className="shrink-0 cursor-grab text-text-placeholder" />
         </>
       }
     />
@@ -218,7 +237,7 @@ export function BotsSection() {
         <Action
           id="bots.new"
           primary
-          icon={<PlusIcon size={15} aria-hidden="true" />}
+          icon={<PlusIcon size={14} aria-hidden="true" />}
           onClick={() => openDialog("new-bot")}
         >
           {t("botsPage.newBot")}
@@ -230,7 +249,7 @@ export function BotsSection() {
         >
           {t("botsPage.fromProject")}
         </Action>
-        <Action id="bots.section" icon={<FolderPlusIcon size={15} aria-hidden="true" />} onClick={() => setNaming("")}>
+        <Action id="bots.section" icon={<FolderPlusIcon size={14} aria-hidden="true" />} onClick={() => setNaming("")}>
           {t("botsPage.newSection")}
         </Action>
         <Action
@@ -280,15 +299,16 @@ export function BotsSection() {
       <SettingBlock id="bots.list" bare>
         {list.length === 0 && (
           <Group title={t("botsPage.yourBots")}>
-            <Panel>
-              <p className="px-4 py-3.5 text-[13.5px] text-text-subtle">{t("botsPage.noBots")}</p>
-            </Panel>
+            <div className="kf-card">
+              <Empty mood="curious" title={t("botsPage.noBots")} />
+            </div>
           </Group>
         )}
         {groups.map((group) => (
           <Group
             key={group.key}
             title={group.title}
+            badge={group.members.length > 1 && <Badge>{group.members.length}</Badge>}
             action={
               group.name &&
               (deleting === group.name ? (
@@ -350,7 +370,7 @@ export function BotsSection() {
             }
           >
             <div {...drop(group.key === "lead" ? null : group.name, group.key)}>
-              <Panel>
+              <Members>
                 {group.members.map((bot) => (
                   <BotRow
                     key={bot.slug}
@@ -361,10 +381,8 @@ export function BotsSection() {
                     onDrag={setDragging}
                   />
                 ))}
-                {group.members.length === 0 && (
-                  <p className="px-4 py-4 text-[13px] text-text-subtle">{t("botsPage.dragHere")}</p>
-                )}
-              </Panel>
+                {group.members.length === 0 && <p className="kin-drop-here">{t("botsPage.dragHere")}</p>}
+              </Members>
             </div>
           </Group>
         ))}
@@ -374,12 +392,13 @@ export function BotsSection() {
               type="button"
               aria-expanded={archivedOpen}
               onClick={() => setArchivedOpen((value) => !value)}
-              className="flex h-11 w-full items-center gap-2.5 rounded-[14px] border border-dashed border-line-strong px-3.5 text-left text-[13px] text-text-subtle hover:bg-hover"
+              className="kf-card flex min-h-[52px] w-full items-center gap-3 px-4 text-left text-[13.5px] text-muted hover:text-fg"
+              data-dashed=""
             >
-              <ArchiveIcon size={15} aria-hidden="true" />
+              <ArchiveIcon size={17} aria-hidden="true" />
               <span className="flex-1">{t("botsPage.archived", { count: archived.length })}</span>
               <ChevronRightIcon
-                size={15}
+                size={16}
                 aria-hidden="true"
                 className={clsx("transition-transform", archivedOpen && "rotate-90")}
               />
@@ -388,16 +407,22 @@ export function BotsSection() {
               <div className="mt-2">
                 <Panel>
                   {archived.map((bot) => (
-                    <ListRow
+                    <Row
                       key={bot.slug}
                       data-bot={bot.slug}
                       lead={
-                        <span className="grid size-9 shrink-0 place-items-center overflow-hidden opacity-70">
-                          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} />
+                        <span className="opacity-60">
+                          <Avatar
+                            shape={bot.shape}
+                            color={bot.color}
+                            picture={bot.avatarImage}
+                            size={40}
+                            state="sleeping"
+                          />
                         </span>
                       }
                       title={bot.name}
-                      sub={
+                      detail={
                         <>
                           {bot.label && `${bot.label} · `}
                           <span className="font-mono text-[11.5px]">{bot.workspaceRoot}</span>

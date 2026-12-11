@@ -20,14 +20,19 @@ import {
   type RuleScope,
 } from "../../lib/kinbot/approvalRules";
 import type { Bot } from "../../lib/types";
+import { botTokens } from "../../lib/kinbot/botTokens";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { Pill } from "../ui";
+import { Rows, Section } from "./finish";
 import { Select } from "./Select";
 import { t } from "../../lib/i18n";
 
 const kindName = (kind: ApprovalKind): string => t(`rules.kind.${kind}`);
-const INPUT =
-  "h-9 min-w-0 rounded-lg border border-line bg-fill-1 px-3 text-[13px] outline-none focus:border-line-strong max-sm:h-11";
+// i18n-ok: class names
+const INPUT = "kf-input h-9 text-[13px] max-sm:h-11";
+// i18n-ok: class names
+const PICK = "settings-select h-9 text-[13px] max-sm:h-11";
 const message = (error: unknown) => (error instanceof Error ? error.message : t("rules.saveFailed"));
 
 export function ApprovalRulesPerBot() {
@@ -36,26 +41,19 @@ export function ApprovalRulesPerBot() {
   useEffect(() => void loadApprovalRules(), []);
   if (!shown.length) return null;
   return (
-    <section
-      aria-labelledby="kin-rules-title"
+    <Section
       data-kin-trusted=""
       data-setting="permissions.bot-rules"
-      className="kin-rules-per-bot mb-4"
+      className="kin-rules-per-bot mb-3"
+      title={t("rules.perBot")}
+      hint={t("rules.perBot.hint")}
     >
-      <div className="mb-2.5 pl-0.5">
-        <h3 id="kin-rules-title" className="text-[14px] leading-5 font-medium">
-          {t("rules.perBot")}
-        </h3>
-        <p className="mt-0.5 text-[12.5px] leading-[18px] text-muted">{t("rules.perBot.hint")}</p>
-      </div>
-      <ul className="flex flex-col overflow-hidden rounded-[16px] border border-line bg-card">
+      <Rows>
         {shown.map((bot) => (
-          <li key={bot.slug} className="border-b border-line last:border-b-0">
-            <BotRules bot={bot} />
-          </li>
+          <BotRules key={bot.slug} bot={bot} />
         ))}
-      </ul>
-    </section>
+      </Rows>
+    </Section>
   );
 }
 
@@ -74,15 +72,10 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
   const rules = useApprovalRules((state) => rulesOf(state, bot.slug));
   const settings = useApp((state) => state.settings);
   const level = effectiveAccessLevel(bot.accessLevel ?? null, globalRuntimeMode(settings));
-  return (
-    <div className="px-4 py-3" data-bot={bot.slug}>
-      {!compact && (
-        <div className="flex min-h-9 items-center gap-3">
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={28} state="idle" />
-          <span className="min-w-0 flex-1 truncate text-[13.5px]">{bot.name}</span>
-          <span className="shrink-0 text-[12.5px] text-muted">{t("rules.count", { count: rules.length })}</span>
-        </div>
-      )}
+  const [adding, setAdding] = useState(false);
+  const add = !adding && <AddButton bot={bot} short={!compact} onClick={() => setAdding(true)} />;
+  const body = (
+    <>
       {hasNever(rules) && (
         <p className="mt-1.5 text-[12.5px] leading-[18px] text-muted" data-rule-mode="">
           {t("rules.mode", { bot: bot.name })}{" "}
@@ -104,14 +97,51 @@ function BotRules({ bot, compact = false }: { bot: Bot; compact?: boolean }) {
         </p>
       )}
       {rules.length > 0 && (
-        <ul className="mt-2 flex flex-col gap-1.5">
+        <ul className="mt-3 flex flex-col gap-2">
           {rules.map((rule) => (
             <RuleRow key={rule.id} bot={bot} rule={rule} />
           ))}
         </ul>
       )}
-      <AddRule bot={bot} />
+      {compact && add}
+      {adding && <AddRule bot={bot} onClose={() => setAdding(false)} />}
+    </>
+  );
+  if (compact)
+    return (
+      <div className="px-4 py-3" data-bot={bot.slug}>
+        {body}
+      </div>
+    );
+  const full = rules.length > 0 || adding;
+  return (
+    <div className="kf-row" data-bot={bot.slug} style={botTokens(bot.color)}>
+      <div className="kf-row-main">
+        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={40} state="idle" />
+        <div className="kf-row-copy">
+          <div className="kf-row-title text-[14.5px] font-semibold">
+            <span className="min-w-0 truncate text-bot-text">{bot.name}</span>
+          </div>
+          <div className="kf-row-detail">{t("rules.count", { count: rules.length })}</div>
+        </div>
+      </div>
+      <div className="kf-row-end">{add}</div>
+      {full && <div className="col-span-full min-w-0 pl-[54px] max-sm:pl-0">{body}</div>}
     </div>
+  );
+}
+
+function AddButton({ bot, short, onClick }: { bot: Bot; short: boolean; onClick: () => void }) {
+  return (
+    <Pill
+      variant="ghost"
+      onClick={onClick}
+      aria-label={t("rules.addFor", { bot: bot.name })}
+      className={clsx("text-muted hover:text-fg max-sm:min-h-11", !short && "mt-2 -ml-2")}
+    >
+      <PlusIcon size={14} aria-hidden="true" />
+      <span className="block min-w-0 truncate">{short ? t("rules.add") : t("rules.addFor", { bot: bot.name })}</span>
+    </Pill>
   );
 }
 
@@ -140,7 +170,7 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
         })}
         title={t("rules.change")}
         className={clsx(
-          "kin-state-btn inline-flex min-h-8 shrink-0 items-center gap-1.5 rounded-lg px-2.5 text-[12.5px] font-medium max-sm:min-h-11",
+          "kin-state-btn inline-flex h-9 shrink-0 items-center gap-1.5 rounded-[10px] px-3 text-[12.5px] font-medium max-sm:h-11",
           rule.effect === "never" ? "bg-danger-bg text-danger-text" : "bg-success-bg text-success-text",
         )}
       >
@@ -178,9 +208,9 @@ function RuleRow({ bot, rule }: { bot: Bot; rule: ApprovalRule }) {
         type="button"
         aria-label={t("rules.remove", { scope: describeScope(rule.scope) })}
         onClick={() => void run(removeApprovalRule(bot.slug, rule.id))}
-        className="kin-state-btn grid size-8 shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-sm:size-11"
+        className="kf-icon-btn"
       >
-        <XIcon size={14} aria-hidden="true" />
+        <XIcon size={15} aria-hidden="true" />
       </button>
       {error && (
         <p role="alert" className="basis-full text-[12.5px] text-danger-text">
@@ -202,25 +232,13 @@ function withText(scope: RuleScope, value: string): RuleScope {
 }
 
 type Pick = "command" | "tool" | "app" | ApprovalKind;
-function AddRule({ bot }: { bot: Bot }) {
-  const [open, setOpen] = useState(false);
+function AddRule({ bot, onClose }: { bot: Bot; onClose: () => void }) {
   const [effect, setEffect] = useState<RuleEffect>("never");
   const [pick, setPick] = useState<Pick>("command");
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const typed = pick === "command" || pick === "tool" || pick === "app";
-  if (!open)
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="kin-state-btn mt-2 inline-flex min-h-8 items-center gap-1.5 rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover hover:text-fg max-sm:min-h-11"
-      >
-        <PlusIcon size={13} aria-hidden="true" />{" "}
-        <span className="block min-w-0 truncate">{t("rules.addFor", { bot: bot.name })}</span>
-      </button>
-    );
   const submit = async () => {
     const scope: RuleScope =
       pick === "command"
@@ -233,9 +251,7 @@ function AddRule({ bot }: { bot: Bot }) {
     setBusy(true);
     try {
       await addApprovalRule(bot.slug, effect, scope);
-      setText("");
-      setError(null);
-      setOpen(false);
+      onClose();
     } catch (failure) {
       setError(message(failure));
     } finally {
@@ -254,7 +270,7 @@ function AddRule({ bot }: { bot: Bot }) {
         aria-label={t("rules.type")}
         value={effect}
         onChange={setEffect}
-        className={INPUT}
+        className={PICK}
         options={[
           { value: "never", label: t("rules.never.long") },
           { value: "allow", label: t("rules.allow.long") },
@@ -264,7 +280,7 @@ function AddRule({ bot }: { bot: Bot }) {
         aria-label={t("rules.covers")}
         value={pick}
         onChange={setPick}
-        className={INPUT}
+        className={PICK}
         options={[
           { value: "command", label: t("rules.scope.command") },
           { value: "tool", label: t("rules.pick.tool") },
@@ -287,20 +303,12 @@ function AddRule({ bot }: { bot: Bot }) {
           {pick === "file-change" ? t("rules.hint.change") : t("rules.hint.read")}
         </p>
       )}
-      <button
-        type="submit"
-        disabled={busy || (typed && !text.trim())}
-        className="kin-state-btn inline-flex min-h-8 items-center rounded-lg bg-primary px-3 text-[12.5px] font-medium text-on-primary disabled:opacity-50 max-sm:min-h-11"
-      >
+      <Pill type="submit" loading={busy} disabled={typed && !text.trim()} className="max-sm:h-11">
         {t("rules.addRule")}
-      </button>
-      <button
-        type="button"
-        onClick={() => setOpen(false)}
-        className="kin-state-btn inline-flex min-h-8 items-center rounded-lg px-2 text-[12.5px] text-muted hover:bg-hover max-sm:min-h-11"
-      >
+      </Pill>
+      <Pill variant="ghost" onClick={onClose} className="max-sm:h-11">
         {t("rules.cancel")}
-      </button>
+      </Pill>
       {error && (
         <p role="alert" className="basis-full text-[12.5px] text-danger-text">
           {error}

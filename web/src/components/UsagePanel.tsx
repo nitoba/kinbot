@@ -18,7 +18,9 @@ import {
   type UsageSeries,
 } from "../lib/usageApi";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
-import { Pill, Spinner } from "./ui";
+import { Avatar } from "./Avatar";
+import { Bone, BoneCards, BoneChart, BoneRows, ErrorNote, Loading, Tile } from "./kinbot/finish";
+import { Segmented } from "./kinbot/SettingsKit";
 import { useApp } from "../store";
 import { botColor } from "../lib/character";
 import { getLocale, t } from "../lib/i18n";
@@ -65,57 +67,39 @@ function withBotColors(series: UsageSeries[], bots: Record<string, { color?: str
   });
 }
 
-function Segmented({
-  label,
-  value,
-  options,
-  onChange,
-}: {
-  label: string;
-  value: string;
-  options: readonly (readonly [string, string])[];
-  onChange: (value: string) => void;
-}) {
-  return (
-    <div className="usage-seg" role="group" aria-label={label}>
-      {options.map(([option, text]) => (
-        <button key={option} aria-pressed={value === option} onClick={() => onChange(option)}>
-          {text}
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function LimitCard({ card }: { card: UsageLimitCard }) {
   return (
-    <section className="usage-card">
+    <section className="kf-card usage-limits">
       <h3>{card.title}</h3>
       {card.rows.map((row, index) => {
         const percent = Math.round(row.percent);
-        const warn = row.percent >= 80;
         return (
           <div className="usage-prov" key={`${row.provider}:${index}`}>
-            <div className="usage-tile" aria-hidden="true">
-              <ProviderInstanceIcon driver={row.kind} displayName={row.provider} iconClassName="size-4" />
-            </div>
-            <div className="usage-who">
-              <div className="usage-name" title={row.provider}>
-                {row.provider}
+            <Tile size={34}>
+              <ProviderInstanceIcon driver={row.kind} displayName={row.provider} iconClassName="size-[18px]" />
+            </Tile>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-baseline gap-3">
+                <span className="usage-name flex-1" title={row.provider}>
+                  {row.provider}
+                </span>
+                <span className="usage-pct" data-warn={row.percent >= 80 || undefined}>
+                  {percent}%
+                </span>
+              </div>
+              <div
+                className="kf-meter usage-bar"
+                data-tone={row.percent >= 80 ? "warn" : undefined}
+                role="meter"
+                aria-label={`${row.provider} ${card.title}`}
+                aria-valuenow={percent}
+                aria-valuemin={0}
+                aria-valuemax={100}
+              >
+                <span style={{ ["--value" as string]: Math.min(100, Math.max(1, percent)) }} />
               </div>
               {row.resetsAt && <div className="usage-reset">{resetsIn(row.resetsAt)}</div>}
             </div>
-            <div
-              className={`usage-bar${warn ? " usage-bar-warn" : ""}`}
-              role="meter"
-              aria-label={`${row.provider} ${card.title}`}
-              aria-valuenow={percent}
-              aria-valuemin={0}
-              aria-valuemax={100}
-            >
-              <i style={{ width: `${Math.min(100, Math.max(1, percent))}%` }} />
-            </div>
-            <div className="usage-pct">{percent}%</div>
           </div>
         );
       })}
@@ -157,7 +141,7 @@ function AccountTotals({ accounts, botTokens }: { accounts: UsageAccounts; botTo
   const all = rows.reduce((sum, a) => sum + tokens(a), 0);
   const unpriced = rows.reduce((sum, a) => sum + a.unpricedRecords, 0);
   return (
-    <section className="usage-card">
+    <section className="kf-card usage-card">
       {!rows.length ? (
         <p className="usage-empty">{t("usage.noRecords")}</p>
       ) : (
@@ -225,16 +209,39 @@ function UsageChart({ series, days }: { series: UsageSeries[]; days: string[] })
             </text>
           ) : null,
         )}
+        {hover !== null && <line className="usage-cursor" x1={x(hover)} x2={x(hover)} y1={T} y2={H - B} />}
         {series.map((s, k) => (
           <g key={s.key} fill="none" stroke={seriesColor(s, k)}>
+            <polygon
+              className="usage-area"
+              stroke="none"
+              fill={seriesColor(s, k)}
+              points={[
+                `${x(0)},${y(0)}`,
+                ...perDay[k].map((v, i) => `${x(i)},${y(v)}`),
+                `${x(days.length - 1)},${y(0)}`,
+              ].join(" ")}
+            />
             <polyline
-              strokeWidth={1.5}
+              strokeWidth={2}
               strokeLinejoin="round"
+              strokeLinecap="round"
               points={perDay[k].map((v, i) => `${x(i)},${y(v)}`).join(" ")}
             />
-            {perDay[k].map((v, i) => (
-              <circle key={i} cx={x(i)} cy={y(v)} r={4} fill="var(--bg-card-inner)" strokeWidth={2} />
-            ))}
+            {/* The day under the pointer, and today. */}
+            {perDay[k].map((v, i) =>
+              i === hover || (hover === null && i === days.length - 1) ? (
+                <circle
+                  key={i}
+                  cx={x(i)}
+                  cy={y(v)}
+                  r={4.5}
+                  fill={seriesColor(s, k)}
+                  stroke="var(--surface-raised)"
+                  strokeWidth={2.5}
+                />
+              ) : null,
+            )}
           </g>
         ))}
         {days.map((day, i) => (
@@ -346,44 +353,46 @@ export function UsagePanel() {
   }, [range, attempt]);
   const retry = () => setAttempt((n) => n + 1);
   return (
-    <div className="usage-panel usage-page">
-      <p className="usage-label">{t("usage.limits")}</p>
-      {error && (
-        <p role="alert">
-          {error}{" "}
-          <Pill variant="soft" onClick={retry}>
-            {t("usage.retry")}
-          </Pill>
-        </p>
+    <div className="usage-panel">
+      <h4 className="usage-label">{t("usage.limits")}</h4>
+      {error ? (
+        <ErrorNote onRetry={retry} retry={t("usage.retry")}>
+          {error}
+        </ErrorNote>
+      ) : (
+        <Loading
+          loading={!providers}
+          skeleton={<BoneCards count={2} height={178} meter={false} className="usage-cards" />}
+        >
+          <div className="usage-cards">
+            {cards.map((card) => (
+              <LimitCard key={card.title} card={card} />
+            ))}
+          </div>
+          {providers?.length === 0 && <p className="usage-empty">{t("usage.none")}</p>}
+          {providers && <LimitNotes providers={providers} />}
+        </Loading>
       )}
-      {!providers && !error && <Spinner />}
-      <div className="usage-cards">
-        {cards.map((card) => (
-          <LimitCard key={card.title} card={card} />
-        ))}
-      </div>
-      {providers?.length === 0 && <p>{t("usage.none")}</p>}
-      {providers && <LimitNotes providers={providers} />}
 
-      <p className="usage-label">{t("usage.botUsage")}</p>
-      <section className="usage-card">
-        {usageError ? (
-          <p role="alert">
-            {usageError}{" "}
-            <Pill variant="soft" onClick={retry}>
-              {t("usage.retry")}
-            </Pill>
-          </p>
-        ) : !usage ? (
-          <Spinner />
-        ) : (
-          <>
-            <div className="usage-top">
-              {/* The switches stay when a period is empty, so 30 days is one tap away from an empty week. */}
-              {!usage.rows.length ? (
+      <h4 className="usage-label">{t("usage.botUsage")}</h4>
+      {usageError ? (
+        <ErrorNote onRetry={retry} retry={t("usage.retry")}>
+          {usageError}
+        </ErrorNote>
+      ) : (
+        <section className="kf-card usage-card">
+          <div className="usage-top">
+            {/* The switches stay when a period is empty, so 30 days is one tap away from an empty week. */}
+            <div className="usage-words">
+              {!usage ? (
+                <div className="shimmer-container flex min-h-[62px] flex-col justify-center gap-3">
+                  <Bone width={170} height={26} radius={8} />
+                  <Bone width={240} height={10} radius={5} className="max-w-full" />
+                </div>
+              ) : !usage.rows.length ? (
                 <p className="usage-empty">{t("usage.noTurns")}</p>
               ) : (
-                <div>
+                <div className="kin-swap">
                   <div className="usage-big">{t("usage.tokens", { count: formatTokens(allIn + allOut) })}</div>
                   <div className="usage-sub">
                     {t("usage.summary", {
@@ -399,62 +408,87 @@ export function UsagePanel() {
                   )}
                 </div>
               )}
-              <div className="usage-segs">
-                <Segmented
-                  label={t("usage.groupBy")}
-                  value={by}
-                  options={[
-                    ["source", t("usage.bySource")],
-                    ["bot", t("usage.byBot")],
-                    ["model", t("usage.byModel")],
-                  ]}
-                  onChange={(value) => setBy(value as typeof by)}
-                />
-                <Segmented
-                  label={t("usage.period")}
-                  value={range}
-                  options={[
-                    ["7", t("usage.d7")],
-                    ["30", t("usage.d30")],
-                  ]}
-                  onChange={(value) => setRange(value as "7" | "30")}
-                />
-              </div>
             </div>
-            {usage.rows.length > 0 && (
-              <>
-                <div className="usage-stack">
-                  {series.map((s, i) => (
-                    <i key={s.key} style={{ flex: s.totalIn + s.totalOut, background: seriesColor(s, i) }} />
-                  ))}
-                </div>
-                <div className="usage-legend">
-                  {series.map((s, i) => (
+            <div className="usage-segs">
+              <Segmented
+                label={t("usage.groupBy")}
+                value={by}
+                options={[
+                  ["source", t("usage.bySource")],
+                  ["bot", t("usage.byBot")],
+                  ["model", t("usage.byModel")],
+                ]}
+                onChange={setBy}
+              />
+              <Segmented
+                label={t("usage.period")}
+                value={range}
+                options={[
+                  ["7", t("usage.d7")],
+                  ["30", t("usage.d30")],
+                ]}
+                onChange={setRange}
+              />
+            </div>
+          </div>
+          {!usage && (
+            <div className="shimmer-container mt-6">
+              <BoneChart height={200} />
+            </div>
+          )}
+          {usage && usage.rows.length > 0 && (
+            <div className="kin-swap">
+              <div className="usage-stack">
+                {series.map((s, i) => (
+                  <i key={s.key} style={{ flex: s.totalIn + s.totalOut, background: seriesColor(s, i) }} />
+                ))}
+              </div>
+              <div className="usage-legend">
+                {series.map((s, i) => {
+                  const bot = by === "bot" ? bots[s.key] : undefined;
+                  const total = s.totalIn + s.totalOut;
+                  return (
                     <div key={s.key}>
-                      <span className="usage-sq" style={{ background: seriesColor(s, i) }} />
-                      <span className="usage-name">{s.name}</span>
-                      <span className="usage-vals">
-                        {t("usage.inOut", { in: formatTokens(s.totalIn), out: formatTokens(s.totalOut) })}
+                      {bot ? (
+                        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={30} />
+                      ) : (
+                        <span className="usage-sq" style={{ background: seriesColor(s, i) }} />
+                      )}
+                      <span className="min-w-0">
+                        <span className="usage-name block">{s.name}</span>
+                        <span className="usage-vals block">
+                          {t("usage.inOut", { in: formatTokens(s.totalIn), out: formatTokens(s.totalOut) })}
+                        </span>
                       </span>
+                      <span className="kf-meter usage-share" aria-hidden="true">
+                        <span
+                          style={{
+                            ["--value" as string]:
+                              (total / Math.max(1, ...series.map((x) => x.totalIn + x.totalOut))) * 100,
+                            ["--tint" as string]: seriesColor(s, i),
+                          }}
+                        />
+                      </span>
+                      <span className="usage-total">{formatTokens(total)}</span>
                     </div>
-                  ))}
-                </div>
-                <UsageChart series={series} days={days} />
-              </>
-            )}
-          </>
-        )}
-      </section>
+                  );
+                })}
+              </div>
+              <UsageChart series={series} days={days} />
+            </div>
+          )}
+        </section>
+      )}
 
-      <p className="usage-label">{t("usage.all")}</p>
+      <h4 className="usage-label">{t("usage.all")}</h4>
       {accountsError ? (
         <p role="status" className="usage-empty">
           {t("usage.unavailable")}
         </p>
-      ) : !accounts ? (
-        <Spinner />
       ) : (
-        <AccountTotals accounts={accounts} botTokens={allIn + allOut} />
+        <Loading loading={!accounts} skeleton={<BoneRows rows={2} lead="none" end={60} />}>
+          {accounts && <AccountTotals accounts={accounts} botTokens={allIn + allOut} />}
+        </Loading>
       )}
     </div>
   );

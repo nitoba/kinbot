@@ -3,17 +3,7 @@
 // preview), and Transcription (this device, or an OpenAI-compatible service with Test & save). The voice, the speed and
 // the choices live on this device; the service is the gateway's, and its key never reaches this page: it shows the dots
 // and the last four characters.
-import { clsx } from "clsx";
-import {
-  CheckIcon,
-  InfoIcon,
-  LockIcon,
-  MicIcon,
-  PlayIcon,
-  RotateCwIcon,
-  SquareIcon,
-  TriangleAlertIcon,
-} from "../../icons";
+import { CheckIcon, CloudIcon, InfoIcon, LaptopIcon, LockIcon, MicIcon, PlayIcon } from "../../icons";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { DICTATION_LABELS, DICTATION_MODES, type DictationMode } from "../../../../shared/voice.mts";
 import { isPrivateAddress } from "../../../../shared/private-host.mts";
@@ -31,14 +21,28 @@ import { saveVoicePrefs, useVoicePrefs } from "../../lib/kinbot/voicePrefs";
 import { useDictation } from "../../lib/kinbot/useDictation";
 import { Select } from "../SettingsParts";
 import { useVoiceSettings } from "../VoiceDock";
-import { Pill, Spinner, Switch } from "../ui";
+import { Pill, Switch } from "../ui";
+import { BoneCards, ErrorNote, Loading, Section } from "./finish";
 import { Slider } from "./Slider";
 import { Chips, DictationNoticeBar } from "./DictationPanel";
 import { Setting, SettingsCard, Target } from "./SettingRows";
-import { CardSkeleton, Segmented } from "./SettingsKit";
+import { Choice, Segmented } from "./SettingsKit";
 import { t } from "../../lib/i18n";
 
 // ── Dictation ────────────────────────────────────────────────────────────────────────────────────────────────────
+
+/** Five bars that move like a voice, while the microphone listens. */
+function Wave() {
+  return (
+    <span aria-hidden="true" className="kin-wave">
+      <i />
+      <i />
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
 
 /** "Hold to talk": press and hold records, release stops; a keyboard's Space or Enter toggles. The result keeps the terms as chips. */
 function TryIt() {
@@ -90,12 +94,11 @@ function TryIt() {
               void dictation.toggle();
             }
           }}
-          className={clsx(
-            "inline-flex h-9 touch-none items-center gap-2 rounded-lg px-3.5 text-[13px] font-medium select-none max-md:h-11",
-            dictation.listening ? "bg-danger text-white" : "bg-pill-soft text-fg",
-          )}
+          aria-busy={dictation.transcribing || undefined}
+          data-pill="tonal"
+          className="kf-btn kin-hold touch-none select-none max-md:h-11"
         >
-          {dictation.transcribing ? <Spinner /> : <MicIcon size={15} aria-hidden="true" />}
+          {dictation.listening ? <Wave /> : <MicIcon size={16} aria-hidden="true" />}
           {dictation.listening
             ? t("voice.release")
             : dictation.transcribing
@@ -104,7 +107,7 @@ function TryIt() {
         </button>
       </Setting>
       {dictation.notice && (
-        <div className="px-4 pt-3">
+        <div className="px-4 pb-3">
           <DictationNoticeBar notice={dictation.notice} onDismiss={dictation.dismissNotice} />
         </div>
       )}
@@ -115,7 +118,7 @@ function TryIt() {
             <Chips segments={segments} />
           </>
         ) : (
-          <span className="text-text-subtle">{t("voice.heardHint")}</span>
+          <span className="text-muted">{t("voice.heardHint")}</span>
         )}
       </div>
     </>
@@ -138,7 +141,7 @@ function DictationCard() {
       {other && (
         <p
           data-voice-override
-          className="flex items-center gap-2 border-b border-line px-4 py-3 text-[12.5px] text-text-subtle"
+          className="flex items-center gap-2 px-4 pb-3.5 pl-[68px] text-[12.5px] text-muted max-sm:pl-4"
         >
           <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
           {t("voice.override", { language: label })}
@@ -227,7 +230,9 @@ function ReadingCard() {
             value={settings.rate}
             onChange={(event) => saveVoiceSettings({ rate: Math.round(Number(event.target.value) * 10) / 10 })}
           />
-          <span className="w-9 text-right font-mono text-[12.5px] text-text-subtle">{settings.rate.toFixed(1)}×</span>
+          <span className="w-10 text-right text-[13px] font-medium text-fg tabular-nums">
+            {settings.rate.toFixed(1)}×
+          </span>
         </div>
       </Setting>
       <Setting id="voice.read-aloud">
@@ -239,11 +244,7 @@ function ReadingCard() {
       </Setting>
       <Setting id="voice.preview">
         <Pill variant="soft" onClick={listenToSample} className="max-md:h-11">
-          {playing ? (
-            <SquareIcon size={12} aria-hidden="true" className="kin-icon-solid" />
-          ) : (
-            <PlayIcon size={13} aria-hidden="true" />
-          )}
+          {playing ? <Wave /> : <PlayIcon size={13} aria-hidden="true" />}
           {playing ? t("voice.stop") : t("voice.listen")}
         </Pill>
       </Setting>
@@ -300,12 +301,12 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
   };
   const mask = keyMask(view.keyLast4);
   return (
-    <div className="px-4 pb-4" data-voice-service-form>
-      <div className="mt-1 flex flex-col gap-3 rounded-[14px] bg-fill-1 p-3.5">
-        <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
+    <div className="kin-swap kf-card mt-3 p-4" data-voice-service-form>
+      <div className="flex flex-col gap-3.5">
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           {t("voice.address")}
           <input
-            className="settings-input w-full font-mono text-[13px] text-fg"
+            className="settings-input w-full font-mono text-[13px] font-normal"
             inputMode="url"
             autoComplete="off"
             spellCheck={false}
@@ -315,10 +316,10 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
             onChange={(event) => setUrl(event.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           {t("voice.key")}
           <input
-            className="settings-input w-full font-mono text-[13px] text-fg"
+            className="settings-input w-full font-mono text-[13px] font-normal"
             type={editingKey || !mask ? "password" : "text"}
             autoComplete="off"
             spellCheck={false}
@@ -336,10 +337,10 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
             onChange={(event) => setKey(event.target.value)}
           />
         </label>
-        <label className="flex flex-col gap-1.5 text-[12.5px] text-text-subtle">
+        <label className="flex flex-col gap-1.5 text-[13px] font-medium">
           {t("voice.model")}
           <input
-            className="settings-input w-full font-mono text-[13px] text-fg"
+            className="settings-input w-full font-mono text-[13px] font-normal"
             autoComplete="off"
             spellCheck={false}
             // i18n-ok: a model's id
@@ -349,63 +350,45 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
           />
         </label>
         <div className="flex flex-wrap items-center gap-3">
-          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-text-subtle">
+          <span className="flex min-w-0 flex-1 items-center gap-1.5 text-[12.5px] text-muted">
             <LockIcon size={13} aria-hidden="true" className="shrink-0" />
             {t("voice.keyStays")}
           </span>
-          <button
-            type="button"
+          <Pill
             onClick={() => void testAndSave()}
-            disabled={!ready || state === "testing"}
+            disabled={!ready}
+            loading={state === "testing"}
             data-test-save={state}
-            className="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:cursor-default disabled:opacity-50 max-md:h-11"
+            className="max-md:h-11"
           >
-            {state === "testing" ? (
-              <>
-                <Spinner /> {t("voice.testing")}
-              </>
-            ) : state === "saved" ? (
+            {state === "saved" ? (
               <>
                 <CheckIcon size={14} aria-hidden="true" className="kin-saved-check" /> {t("voice.saved")}
               </>
             ) : (
-              <>
-                <CheckIcon size={14} aria-hidden="true" /> {t("voice.testSave")}
-              </>
+              t(state === "testing" ? "voice.testing" : "voice.testSave")
             )}
-          </button>
+          </Pill>
         </div>
       </div>
-      <p data-voice-hint className="mt-2.5 px-1 text-[12.5px] leading-5 text-text-subtle">
+      <p data-voice-hint className="mt-3 text-[12.5px] leading-5 text-muted">
         {t("voice.hint")}
       </p>
       {problem && (
-        <div
-          role="alert"
-          data-voice-problem
-          className="kin-swap mt-3 flex items-center gap-3 rounded-[12px] bg-danger-bg px-3.5 py-2.5 text-[13px] text-danger-text"
-        >
-          <TriangleAlertIcon size={15} aria-hidden="true" className="shrink-0" />
-          <span className="min-w-0 flex-1">
+        <div data-voice-problem className="mt-3">
+          <ErrorNote onRetry={() => void testAndSave()} retry={t("voice.tryAgain")}>
             {problem} {t("voice.nothingSaved")}
-          </span>
-          <button
-            type="button"
-            onClick={() => void testAndSave()}
-            className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg bg-fill-2 px-2.5 text-[12.5px] font-medium text-fg max-md:h-11"
-          >
-            <RotateCwIcon size={13} aria-hidden="true" /> {t("voice.tryAgain")}
-          </button>
+          </ErrorNote>
         </div>
       )}
       {(problem || !view.enabled) && (
-        <p className="kin-swap mt-2.5 flex items-center gap-2 rounded-[10px] bg-fill-1 px-3.5 py-2.5 text-[12.5px] text-text-subtle">
+        <p className="kin-swap kf-inset mt-3 flex items-center gap-2 text-[12.5px] text-muted">
           <InfoIcon size={14} aria-hidden="true" className="shrink-0" />
           {t("voice.until")}
         </p>
       )}
       {view.configured && view.enabled && !problem && (
-        <p className="mt-2.5 flex items-center gap-2 px-1 text-[12.5px] text-text-subtle" data-voice-service-saved>
+        <p className="mt-3 flex items-center gap-2 text-[12.5px] text-muted" data-voice-service-saved>
           <CheckIcon size={14} aria-hidden="true" className="text-success-text" />
           {view.lastTest ? t("voice.savedIn", { ms: view.lastTest.ms }) : t("voice.savedDot")}{" "}
           <button
@@ -418,32 +401,6 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
         </p>
       )}
     </div>
-  );
-}
-
-function RadioRow({
-  id,
-  checked,
-  title,
-  helper,
-  onSelect,
-}: {
-  id: string;
-  checked: boolean;
-  title: string;
-  helper: string;
-  onSelect: () => void;
-}) {
-  return (
-    <Target id={id} className="border-b border-line last:border-b-0">
-      <button type="button" role="radio" aria-checked={checked} onClick={onSelect} className="kin-radio-row">
-        <span className="kin-radio-dot" aria-hidden="true" />
-        <span className="min-w-0 flex-1">
-          <span className="block text-[13.5px] font-medium">{title}</span>
-          <span className="mt-0.5 block text-[12.5px] leading-[18px] text-text-subtle">{helper}</span>
-        </span>
-      </button>
-    </Target>
   );
 }
 
@@ -481,47 +438,56 @@ function TranscriptionCard() {
     },
     [view],
   );
-  if (failed)
-    return (
-      <SettingsCard title={t("voice.transcription")}>
-        <p role="alert" className="px-4 py-3.5 text-[12.5px] text-danger-text">
-          {t("voice.loadFailed")}
-        </p>
-      </SettingsCard>
-    );
-  if (!view) return <CardSkeleton label={t("voice.loading")} />;
-  const service = view.enabled || opened;
+  const service = !!view && (view.enabled || opened);
   return (
-    <SettingsCard title={t("voice.transcription")}>
-      <div role="radiogroup" aria-label={t("voice.transcription")}>
-        <RadioRow
-          id="voice.device"
-          checked={!service}
-          title={t("voice.thisDevice")}
-          helper={t("voice.deviceText")}
-          onSelect={() => void select(false)}
-        />
-        <RadioRow
-          id="voice.service"
-          checked={service}
-          title={t("voice.service")}
-          helper={t("voice.serviceText")}
-          onSelect={() => void select(true)}
-        />
-      </div>
-      {problem && (
-        <p role="alert" className="px-4 pb-3 text-[12.5px] text-danger-text">
-          {problem}
-        </p>
+    <Section title={t("voice.transcription")}>
+      {failed ? (
+        <ErrorNote>{t("voice.loadFailed")}</ErrorNote>
+      ) : (
+        <Loading
+          loading={!view}
+          label={t("voice.loading")}
+          skeleton={<BoneCards count={2} height={76} meter={false} className="kin-choices" />}
+        >
+          <div role="radiogroup" aria-label={t("voice.transcription")} className="kin-choices">
+            <Target id="voice.device">
+              <Choice
+                icon={<LaptopIcon size={19} />}
+                title={t("voice.thisDevice")}
+                checked={!service}
+                onSelect={() => void select(false)}
+                className="h-full w-full"
+              >
+                {t("voice.deviceText")}
+              </Choice>
+            </Target>
+            <Target id="voice.service">
+              <Choice
+                icon={<CloudIcon size={19} />}
+                title={t("voice.service")}
+                checked={service}
+                onSelect={() => void select(true)}
+                className="h-full w-full"
+              >
+                {t("voice.serviceText")}
+              </Choice>
+            </Target>
+          </div>
+          {problem && (
+            <div className="mt-3">
+              <ErrorNote>{problem}</ErrorNote>
+            </div>
+          )}
+          {service && (
+            <ServiceForm
+              key={view.configured ? `${view.url}|${view.model}|${view.keyLast4}` : "new"}
+              view={view}
+              onChange={setView}
+            />
+          )}
+        </Loading>
       )}
-      {service && (
-        <ServiceForm
-          key={view.configured ? `${view.url}|${view.model}|${view.keyLast4}` : "new"}
-          view={view}
-          onChange={setView}
-        />
-      )}
-    </SettingsCard>
+    </Section>
   );
 }
 

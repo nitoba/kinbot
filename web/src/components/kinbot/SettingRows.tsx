@@ -170,9 +170,7 @@ export function Setting({
               {t("field.failed", { message: failed })}
             </div>
           ) : (
-            <div className="kf-row-detail">
-              <Highlight text={entry.helper} query={words} />
-            </div>
+            <Helper text={entry.helper} query={words} />
           )}
         </div>
       </div>
@@ -190,6 +188,25 @@ export function Setting({
           )}
           {children}
         </div>
+      )}
+    </div>
+  );
+}
+
+/** What a setting does. One that needs a paragraph shows its first lines and "Show all"; a search that lands on it opens it. */
+function Helper({ text, query }: { text: string; query: string | null }) {
+  const long = text.length > 320;
+  const [open, setOpen] = useState(false);
+  const all = open || !!query;
+  return (
+    <div className="kf-row-detail">
+      <div className={long ? "kin-long" : undefined} data-short={long && !all ? "" : undefined}>
+        <Highlight text={text} query={query} />
+      </div>
+      {long && !query && (
+        <button type="button" aria-expanded={open} className="kin-long-more" onClick={() => setOpen(!open)}>
+          {t(open ? "settings.lessText" : "settings.moreText")}
+        </button>
       )}
     </div>
   );

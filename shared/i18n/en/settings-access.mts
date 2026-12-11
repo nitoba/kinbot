@@ -8,6 +8,9 @@ export const EN_SETTINGS_ACCESS = {
   "vault.searchCount": "Search {count, plural, one {# item} other {# items}}",
   "vault.exception":
     "One exception to “only use”: API tokens marked as readable, and contact info, are available to your Bots.",
+  "settings.moreText": "Show all",
+  "settings.lessText": "Show less",
+  "vault.emptyTitle": "Your vault is empty",
   "vault.empty": "Nothing saved yet. Add a login or contact info with Add item.",
   "vault.exportContact": "Export contact info (CSV)",
   "vault.exportFailed": "Couldn't export. Try again.",

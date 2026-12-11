@@ -4,7 +4,8 @@
 import { clsx } from "clsx";
 import { EllipsisIcon } from "../../icons";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { BoneRows, Chip, Note, Row, Section, Tile } from "./finish";
+import { BoneRows, Card, Chip, Note, Row, Section, Tile, type CardTone } from "./finish";
+import { DrawnCheck } from "./OptionRow";
 import { useThumb } from "./finish/useThumb";
 import { Popup } from "./Popup";
 import { t } from "../../lib/i18n";
@@ -45,6 +46,107 @@ export function Notice({
     <Note role="status" tone={tone} icon={icon ?? null} title={title} className="mb-6">
       {children}
     </Note>
+  );
+}
+
+/** The card a section opens with: a face or a drawing, what is going on in the display face, one line, one action. */
+export function Hero({
+  art,
+  title,
+  children,
+  action,
+  tint,
+  tone,
+  on,
+  below,
+  foot,
+  className,
+  ...rest
+}: {
+  art?: ReactNode;
+  title: ReactNode;
+  children?: ReactNode;
+  action?: ReactNode;
+  /** The corner glows in it. */
+  tint?: string;
+  tone?: CardTone;
+  /** It is on, ready: the whole card wears its colour. */
+  on?: boolean;
+  /** Under the head, in the card. */
+  below?: ReactNode;
+  /** The line at its foot, with its icon first. */
+  foot?: ReactNode;
+} & Omit<React.HTMLAttributes<HTMLElement>, "title">) {
+  return (
+    <Card
+      {...rest}
+      tint={tint}
+      tone={tone}
+      selected={on}
+      data-on={on || undefined}
+      className={clsx("kin-hero", className)}
+    >
+      <div className="kin-hero-main">
+        {art && <div className="kin-hero-art">{art}</div>}
+        <div className="kin-hero-copy">
+          <h3 className="kin-hero-title">{title}</h3>
+          {children && <div className="kin-hero-text">{children}</div>}
+        </div>
+        {action}
+      </div>
+      {below}
+      {foot && <div className="kin-hero-foot">{foot}</div>}
+    </Card>
+  );
+}
+
+/** The ring at the end of a choice; chosen, it fills and the check draws itself. */
+export function RadioMark({ on }: { on: boolean }) {
+  return (
+    <span className="kin-radio" data-on={on ? "" : undefined} aria-hidden="true">
+      {on && <DrawnCheck size={13} />}
+    </span>
+  );
+}
+
+/** One of a few ways to do something: a card that is a radio. It goes inside an element with `role="radiogroup"`. */
+export function Choice({
+  icon,
+  title,
+  children,
+  checked,
+  onSelect,
+  badge,
+  className,
+  ...rest
+}: {
+  icon: ReactNode;
+  title: ReactNode;
+  children?: ReactNode;
+  checked: boolean;
+  onSelect: () => void;
+  badge?: ReactNode;
+  className?: string;
+} & Omit<React.HTMLAttributes<HTMLElement>, "title" | "onSelect">) {
+  return (
+    <Card
+      {...rest}
+      role="radio"
+      aria-checked={checked}
+      selected={checked}
+      onClick={onSelect}
+      className={clsx("kin-choice", className)}
+    >
+      <Tile tint={checked ? "bot" : undefined}>{icon}</Tile>
+      <span className="kin-choice-copy">
+        <span className="kin-choice-title">
+          {title}
+          {badge}
+        </span>
+        {children && <span className="kin-choice-text block">{children}</span>}
+      </span>
+      <RadioMark on={checked} />
+    </Card>
   );
 }
 
@@ -267,7 +369,7 @@ export function MoreMenu({
         aria-expanded={open}
         disabled={disabled}
         onClick={() => setOpen((value) => !value)}
-        className="grid size-8 shrink-0 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg disabled:opacity-50"
+        className="kf-icon-btn"
       >
         <EllipsisIcon size={16} aria-hidden="true" />
       </button>

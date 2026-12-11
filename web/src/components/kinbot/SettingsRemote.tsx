@@ -12,9 +12,7 @@ import {
   QrCodeIcon as QrIcon,
   RefreshCwIcon,
   ShieldIcon,
-  TriangleAlertIcon,
 } from "../../icons";
-import { clsx } from "clsx";
 import { useEffect, useState, type ReactNode } from "react";
 import { PRODUCT_NAME } from "../../../../shared/brand.mts";
 import { api, type AccessState } from "../../lib/api";
@@ -24,8 +22,8 @@ import { Pill, Switch } from "../ui";
 import { Target } from "./SettingRows";
 import { useAccount } from "../../lib/kinbot/account/accountStore";
 import { CreateAccessDialog } from "./account/AccountDialogs";
-import { Group, IconTile, Notice, Panel, StatusPill } from "./SettingsKit";
-import { Skeleton } from "./Shimmer";
+import { Bone, Card, Chip, ErrorNote, Loading, Note, Slot, Tile } from "./finish";
+import { Group } from "./SettingsKit";
 import { t } from "../../lib/i18n";
 
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
@@ -42,12 +40,7 @@ async function copy(text: string) {
 
 function OutLink({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a
-      href={href}
-      target="_blank"
-      rel="noopener noreferrer"
-      className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg bg-pill-soft px-3.5 text-[13px] font-medium hover:bg-active"
-    >
+    <a href={href} target="_blank" rel="noopener noreferrer" data-pill="soft" className="kf-btn shrink-0 max-md:h-11">
       {children}
       <ExternalLinkIcon size={13} aria-hidden="true" />
     </a>
@@ -59,36 +52,42 @@ export function AddressLine({ url, scan = true }: { url: string; scan?: boolean 
   const [qr, setQr] = useState(false);
   return (
     <div>
-      <div className="kin-address">
-        <Link2Icon size={14} aria-hidden="true" className="shrink-0 text-text-subtle" />
-        <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
-          {url}
-        </a>
-        {/* i18n-ok: class names */}
-        <Pill variant="soft" className="h-7! px-2.5!" aria-label={t("remote.copyLink")} onClick={() => void copy(url)}>
-          <CopyIcon size={13} aria-hidden="true" /> {t("remote.copy")}
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="kin-address">
+          <Link2Icon size={15} aria-hidden="true" className="shrink-0 text-muted" />
+          <a href={url} target="_blank" rel="noopener noreferrer" className="min-w-0 flex-1 truncate hover:underline">
+            {url}
+          </a>
+        </div>
+        <Pill
+          variant="tonal"
+          className="h-10 max-md:h-11"
+          aria-label={t("remote.copyLink")}
+          onClick={() => void copy(url)}
+        >
+          <CopyIcon size={15} aria-hidden="true" /> {t("remote.copy")}
         </Pill>
         {scan && (
-          <button
-            type="button"
+          <Pill
+            variant="tonal"
+            className="h-10 max-md:h-11"
             aria-label={t("remote.qr")}
             aria-pressed={qr}
             onClick={() => setQr((value) => !value)}
-            className={clsx(
-              "grid size-7 shrink-0 place-items-center rounded-lg bg-pill-soft hover:bg-active",
-              qr && "bg-active",
-            )}
           >
-            <QrIcon size={14} aria-hidden="true" />
-          </button>
+            {/* i18n-ok: the code's name */}
+            <QrIcon size={15} aria-hidden="true" /> QR
+          </Pill>
         )}
       </div>
-      {qr && (
-        <div className="kin-swap mt-3 flex items-center gap-3 text-[12.5px] leading-5 text-text-subtle">
-          <QrCode url={url} className="size-32" />
-          <p>{t("remote.scan", { product: PRODUCT_NAME })}</p>
+      <Slot open={qr}>
+        <div className="flex items-center gap-4 pt-4 text-[13px] leading-5 text-muted">
+          <span className="kin-qr">
+            <QrCode url={url} className="size-32" />
+          </span>
+          <p className="max-w-[34ch]">{t("remote.scan", { product: PRODUCT_NAME })}</p>
         </div>
-      )}
+      </Slot>
     </div>
   );
 }
@@ -112,22 +111,29 @@ function WayCard({
   children?: ReactNode;
 }) {
   return (
-    <section aria-label={title} className="mb-4">
-      <Panel tone={on ? "on" : undefined}>
-        <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3">
-          <IconTile tone={on ? "on" : undefined}>{icon}</IconTile>
-          <div className="min-w-0 flex-[1_1_180px]">
-            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[14px] leading-5 font-medium">
-              {title}
-              {badge}
-            </div>
-            <div className="text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">{desc}</div>
+    <Card
+      as="section"
+      aria-label={title}
+      tint={on ? "var(--bot)" : undefined}
+      selected={on}
+      data-on={on || undefined}
+      className="kin-way"
+    >
+      <div className="kin-way-head">
+        <Tile size={44} tint={on ? "bot" : undefined}>
+          {icon}
+        </Tile>
+        <div className="kf-row-copy flex-[1_1_200px]">
+          <div className="kf-row-title text-[15px] font-semibold">
+            {title}
+            {badge}
           </div>
-          {control && <div className="ml-auto flex shrink-0 items-center gap-2">{control}</div>}
+          <div className="kf-row-detail">{desc}</div>
         </div>
-        {children && <div className="border-t border-line px-4 py-3.5 text-[12.5px] leading-5">{children}</div>}
-      </Panel>
-    </section>
+        {control && <div className="ml-auto flex shrink-0 items-center gap-2">{control}</div>}
+      </div>
+      {children && <div className="kin-way-body">{children}</div>}
+    </Card>
   );
 }
 
@@ -148,13 +154,9 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
         <span className="flex flex-1 items-center gap-2 text-success-text">
           <KeyRoundIcon size={14} aria-hidden="true" /> {t("remote.passwordSet")}
         </span>
-        <button
-          type="button"
-          onClick={() => setChanging(true)}
-          className="text-[12.5px] text-text-subtle underline-offset-2 hover:text-fg hover:underline"
-        >
+        <Pill variant="soft" onClick={() => setChanging(true)}>
           {t("remote.change")}
-        </button>
+        </Pill>
       </div>
     );
   return (
@@ -179,7 +181,7 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
         onChange={(event) => setPassword(event.target.value)}
         className="settings-input w-48"
       />
-      <Pill type="submit" variant="soft" disabled={busy || password.length < 8}>
+      <Pill type="submit" variant="soft" loading={busy} disabled={password.length < 8} className="h-[38px]">
         {busy ? t("remote.saving") : t("remote.save")}
       </Pill>
       {set && (
@@ -187,29 +189,31 @@ function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boole
           {t("remote.cancel")}
         </Pill>
       )}
-      <span className="basis-full text-text-subtle">
+      <span className="basis-full text-muted">
         {set ? t("remote.signsOut") : state.localOnly ? t("remote.require") : t("remote.before")}
       </span>
     </form>
   );
 }
 
+/** Three ways in, as tall as they are when none is on. */
 function RemoteSkeleton() {
   return (
-    <div role="status" aria-label={t("remote.loading")} className="shimmer-container flex flex-col gap-4">
-      {[0, 1, 2].map((index) => (
-        <Panel key={index}>
-          <div className="flex min-h-[66px] flex-wrap items-center gap-x-3.5 gap-y-2 px-4 py-3">
-            <Skeleton width={36} height={36} radius={10} />
-            <div className="flex flex-1 flex-col gap-2">
-              <Skeleton width={110} height={11} radius={5} />
-              <Skeleton width={index === 1 ? 330 : 260} height={9} radius={4} />
+    <>
+      {[0, 60, 52].map((more, index) => (
+        <div key={index} className="kf-card kin-way">
+          <div className="kin-way-head">
+            <Bone width={44} height={44} radius={13} className="shrink-0" />
+            <div className="flex min-w-0 flex-1 flex-col gap-2">
+              <Bone width={130} height={12} radius={6} />
+              <Bone width={index === 1 ? 330 : 260} height={9} radius={5} className="max-w-full" />
             </div>
-            <Skeleton width={38} height={22} radius={11} />
+            <Bone width={38} height={22} radius={11} />
           </div>
-        </Panel>
+          {more > 0 && <div className="kin-way-body" style={{ height: more }} />}
+        </div>
       ))}
-    </div>
+    </>
   );
 }
 
@@ -262,23 +266,20 @@ export function RemoteAccessSection() {
   if (!state)
     return ways(
       error ? (
-        <Notice tone="danger" title={t("remote.loadFailed")}>
-          <span role="alert">{error}</span>
-          <div className="mt-2">
-            <Pill variant="soft" onClick={() => void load()}>
-              {t("remote.tryAgain")}
-            </Pill>
-          </div>
-        </Notice>
+        <ErrorNote title={t("remote.loadFailed")} onRetry={() => void load()} retry={t("remote.tryAgain")}>
+          {error}
+        </ErrorNote>
       ) : (
-        <RemoteSkeleton />
+        <Loading loading label={t("remote.loading")} skeleton={<RemoteSkeleton />}>
+          {null}
+        </Loading>
       ),
     );
 
   const errorNotice = error && (
-    <Notice tone="danger">
-      <span role="alert">{error}</span>
-    </Notice>
+    <div className="mb-4">
+      <ErrorNote>{error}</ErrorNote>
+    </div>
   );
   const savePassword = (value: string) => void act("password", () => api.setPassword(value));
 
@@ -287,11 +288,9 @@ export function RemoteAccessSection() {
       <>
         {errorNotice}
         <Group title={t("remote.local")} hint={t("remote.localText")}>
-          <Panel>
-            <div className="px-4 py-3.5 text-[12.5px]">
-              <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
-            </div>
-          </Panel>
+          <div className="kf-card p-4 text-[13px]">
+            <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
+          </div>
         </Group>
       </>,
     );
@@ -316,7 +315,7 @@ export function RemoteAccessSection() {
     tsControl = ts.authUrl ? (
       <OutLink href={ts.authUrl}>{t("remote.signIn")}</OutLink>
     ) : (
-      <span className="text-[12.5px] text-text-subtle">{t("remote.openTs")}</span>
+      <span className="text-[12.5px] text-muted">{t("remote.openTs")}</span>
     );
   } else if (!ts.running) {
     tsDesc = t("remote.tsStopped");
@@ -353,9 +352,9 @@ export function RemoteAccessSection() {
       onClick={check}
       aria-label={t("remote.checkAgain")}
       title={t("remote.checkAgain")}
-      className="grid size-8 place-items-center rounded-lg text-text-subtle hover:bg-hover hover:text-fg"
+      className="kf-icon-btn"
     >
-      <RefreshCwIcon size={14} aria-hidden="true" />
+      <RefreshCwIcon size={16} aria-hidden="true" />
     </button>
   );
   // The shared URL rides on the Tailscale link, so it is only offered once that link is on.
@@ -418,15 +417,15 @@ export function RemoteAccessSection() {
       {asking && <CreateAccessDialog reason="remote" onClose={() => setAsking(false)} />}
       {errorNotice}
       <WayCard
-        icon={<ShieldIcon size={17} />}
+        icon={<ShieldIcon size={21} />}
         // i18n-ok: a brand
         title="Tailscale"
         on={tsOn}
         badge={
           tsOn ? (
-            <StatusPill tone="ok" dot>
+            <Chip tone="ok" dot>
               {t("remote.on")}
-            </StatusPill>
+            </Chip>
           ) : undefined
         }
         desc={tsDesc}
@@ -442,7 +441,7 @@ export function RemoteAccessSection() {
             {showTsAddress && <AddressLine url={ts.url!} />}
             {service && (
               <div className="flex items-start gap-3">
-                <div className="min-w-0 flex-1 text-text-subtle">
+                <div className="min-w-0 flex-1 text-muted">
                   <div className="text-[13px] font-medium text-fg">{t("remote.failover")}</div>
                   {serviceDesc}
                 </div>
@@ -459,16 +458,16 @@ export function RemoteAccessSection() {
         )}
       </WayCard>
       <WayCard
-        icon={<CloudIcon size={17} />}
+        icon={<CloudIcon size={21} />}
         title={t("remote.cfLink")}
         on={tunnel.enabled}
         badge={
           turningOn ? (
-            <StatusPill tone="wait">{tunnel.available ? t("remote.turningOn") : t("remote.downloading")}</StatusPill>
+            <Chip>{tunnel.available ? t("remote.turningOn") : t("remote.downloading")}</Chip>
           ) : tunnel.enabled ? (
-            <StatusPill tone="ok" dot>
+            <Chip tone="ok" dot>
               {t("remote.on")}
-            </StatusPill>
+            </Chip>
           ) : undefined
         }
         desc={cfDesc}
@@ -488,21 +487,21 @@ export function RemoteAccessSection() {
           {tunnel.url && (
             <>
               <AddressLine url={tunnel.url} scan={!state.landingOnly && tunnel.enabled} />
-              <p className="text-text-subtle">{t("remote.anyone", { product: PRODUCT_NAME })}</p>
+              <p className="text-muted">{t("remote.anyone", { product: PRODUCT_NAME })}</p>
             </>
           )}
           <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
         </div>
       </WayCard>
       <WayCard
-        icon={<GlobeIcon size={17} />}
+        icon={<GlobeIcon size={21} />}
         title={t("remote.domain")}
         on={!!cf}
         badge={
           cf ? (
-            <StatusPill tone="ok" dot>
+            <Chip tone="ok" dot>
               {t("remote.on")}
-            </StatusPill>
+            </Chip>
           ) : undefined
         }
         desc={cf ? t("remote.google", { emails: cf.emails.join(", ") }) : t("remote.domainText")}
@@ -524,7 +523,7 @@ export function RemoteAccessSection() {
           </>
         )}
       </WayCard>
-      {tunnel.enabled && <Notice icon={<TriangleAlertIcon size={16} />}>{t("remote.warning")}</Notice>}
+      {tunnel.enabled && <Note tone="warn">{t("remote.warning")}</Note>}
     </>,
   );
 }

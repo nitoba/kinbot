@@ -31,24 +31,80 @@
   }
 }
 
+/* Settings › Bots: a bot, its limit, and what it spent at the right, in columns that line up from bot to bot. */
+.kf-row.kin-spend-row,
+.kin-spend-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 14px 24px;
+  padding: 16px;
+}
+.kin-spend-row .kin-spend-windows {
+  grid-template-columns: repeat(3, 106px);
+  gap: 0;
+}
+.kin-spend-row .kin-spend-figure {
+  align-items: flex-end;
+  padding: 0;
+  border-radius: 0;
+  background: none;
+  text-align: right;
+}
+.kin-spend-row .kin-spend-money {
+  font-size: 15px !important;
+  font-weight: 600;
+}
+@media (max-width: 760px) {
+  .kf-row.kin-spend-row,
+  .kin-spend-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kin-spend-row .kin-spend-windows {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    padding: 10px 12px;
+    border-radius: 14px;
+    background: var(--surface-inset);
+  }
+  .kin-spend-row .kin-spend-figure {
+    align-items: flex-start;
+    text-align: left;
+  }
+}
+@container kf-narrow (max-width: 620px) {
+  .kf-row.kin-spend-row,
+  .kin-spend-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 /* The limit field: a dollar sign in front of a plain text input. */
 .kin-cap-input {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  height: 32px;
-  padding: 0 10px;
+  height: 36px;
+  padding: 0 12px;
   border-radius: 10px;
-  background: var(--fill-1);
-  box-shadow: inset 0 0 0 1px var(--border);
-  color: var(--text-subtle);
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--fg-muted);
+  font-size: 13px;
   transition:
     box-shadow var(--motion-fast) ease-out,
     background-color var(--motion-fast) ease-out;
 }
+.kin-cap-input:hover {
+  box-shadow: inset 0 0 0 1px var(--edge-hover);
+}
 .kin-cap-input:focus-within {
-  box-shadow: inset 0 0 0 2px var(--focus);
-  background: var(--fill-2);
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--action) 62%, var(--edge)),
+    0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
+}
+.kin-cap-minutes input {
+  width: 44px;
+  text-align: right;
 }
 .kin-cap-input:has([aria-invalid]) {
   box-shadow: inset 0 0 0 1.5px var(--danger);
@@ -74,15 +130,15 @@
 }
 .kin-cap-bar {
   height: 6px;
-  border-radius: 3px;
-  background: var(--bg-active);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
   overflow: hidden;
 }
 .kin-cap-bar i {
   display: block;
   height: 100%;
-  border-radius: 3px;
-  background: var(--accent);
+  border-radius: 999px;
+  background: var(--action);
   transform-origin: left;
   transition:
     width var(--motion-panel-in) var(--ease-kin, ease-out),

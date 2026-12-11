@@ -1,7 +1,7 @@
 // Settings › Computer (board "07 · Settings · Computer"): what the bots' desktop is, its address and how bots drive it,
 // and this computer's details. The address and the note are rows here so they save the way every other field does. The
 // Vault, Machines and Remote access have their own files (SettingsVault, SettingsMachines, SettingsRemote).
-import { BlocksIcon, MonitorIcon, PlugIcon } from "../../icons";
+import { BlocksIcon, MousePointerIcon, PlugIcon } from "../../icons";
 import { useState } from "react";
 import type { Settings } from "../../lib/types";
 import { changeSettings, saveSettings, useApp } from "../../store";
@@ -9,18 +9,10 @@ import { ConnectApps } from "../ConnectApps";
 import { EnvironmentError, useEnvironment } from "../SettingsDialog";
 import { Pill } from "../ui";
 import { ActionRow, FieldStatus, Setting, SettingsCard, TextSetting } from "./SettingRows";
-import { Panel, StatusPill } from "./SettingsKit";
+import { Bone, Chip, Row } from "./finish";
+import { Hero } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
-
-function InfoRow({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <div className="flex flex-wrap items-center gap-x-4 gap-y-1 border-b border-line px-4 py-3 last:border-b-0">
-      <div className="min-w-0 flex-1 basis-[160px] text-[13.5px] font-medium">{title}</div>
-      <div className="min-w-0 text-[12.5px] text-text-subtle [overflow-wrap:anywhere]">{children}</div>
-    </div>
-  );
-}
 
 /** What stops a remote desktop address from being saved, in the gateway's own terms (http or https, no sign-in in the address). */
 export function desktopAddressProblem(value: string): string | null {
@@ -55,25 +47,36 @@ function ComputerCard() {
       {state.kind === "error" && <EnvironmentError retry={retry} />}
       <SettingsCard title={t("computer.thisComputer")}>
         <Setting id="computer.info">
-          <StatusPill tone={connection === "open" ? "ok" : "warn"} dot>
+          <Chip tone={connection === "open" ? "ok" : "warn"} dot>
             {connection === "open"
               ? t("computer.connected")
               : connection === "connecting"
                 ? t("computer.connecting")
                 : t("computer.disconnected")}
-          </StatusPill>
+          </Chip>
         </Setting>
-        <InfoRow title={state.kind === "ready" ? state.value.label : t("computer.server")}>
-          {t("computer.thisComputer")}
-        </InfoRow>
-        <InfoRow title={t("computer.botsFolder")}>{botsRoot || t("computer.notReported")}</InfoRow>
-        <InfoRow title={t("computer.runtime")}>
-          {state.kind === "loading"
-            ? t("computer.loading")
-            : state.kind === "ready"
-              ? `T3 Code ${state.value.serverVersion}`
-              : t("computer.unavailable")}
-        </InfoRow>
+        <Row
+          title={state.kind === "ready" ? state.value.label : t("computer.server")}
+          end={t("computer.thisComputer")}
+        />
+        <Row
+          title={t("computer.botsFolder")}
+          end={
+            botsRoot ? <span className="kin-path font-mono text-[12.5px]">{botsRoot}</span> : t("computer.notReported")
+          }
+        />
+        <Row
+          title={t("computer.runtime")}
+          end={
+            state.kind === "loading" ? (
+              <Bone width={120} height={10} radius={5} />
+            ) : state.kind === "ready" ? (
+              `T3 Code ${state.value.serverVersion}`
+            ) : (
+              t("computer.unavailable")
+            )
+          }
+        />
       </SettingsCard>
     </>
   );
@@ -89,27 +92,35 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
     }
   })();
   return (
-    <div className="mb-7">
-      <Panel>
-        <div className="flex items-center gap-4 p-4 max-sm:flex-col max-sm:items-stretch">
-          <span
-            aria-hidden="true"
-            className="grid h-24 w-40 shrink-0 place-items-center rounded-xl border border-line bg-app text-text-subtle max-sm:w-full"
-          >
-            <MonitorIcon size={22} />
-          </span>
-          <div className="min-w-0 flex-1">
-            <div className="text-[14px] leading-5 font-semibold">
-              {desktop ? t("computer.usesRemote") : t("computer.usesT3")}
-            </div>
-            <p className="mt-1 text-[12.5px] leading-[18px] text-text-subtle [overflow-wrap:anywhere]">
-              {desktop ? t("computer.shows", { host }) : t("computer.addRemote")}
-            </p>
-          </div>
-          {desktop && <UseT3Browser />}
-        </div>
-      </Panel>
-    </div>
+    <Hero
+      tint="var(--bot)"
+      art={<ScreenArt address={host} />}
+      title={desktop ? t("computer.usesRemote") : t("computer.usesT3")}
+      action={desktop && <UseT3Browser />}
+    >
+      {desktop ? t("computer.shows", { host }) : t("computer.addRemote")}
+    </Hero>
+  );
+}
+
+/** A small screen with the bot's pointer at work on it. Decoration. */
+function ScreenArt({ address }: { address: string }) {
+  return (
+    <span aria-hidden="true" className="kin-screen">
+      <span className="kin-screen-bar">
+        <i />
+        <i />
+        <i />
+        <span>{address}</span>
+      </span>
+      <span className="kin-screen-page">
+        <i />
+        <i />
+        <i />
+        <b />
+      </span>
+      <MousePointerIcon size={18} className="kin-screen-pointer" />
+    </span>
   );
 }
 
@@ -155,10 +166,10 @@ export function ComputerSection({ settings }: { settings: Settings }) {
       <SettingsCard>
         <ActionRow
           id="computer.connectors"
-          icon={<BlocksIcon size={17} />}
+          icon={<BlocksIcon size={19} />}
           onClick={() => useApp.setState({ settingsSection: "connectors" })}
         />
-        <ActionRow id="computer.connect-apps" icon={<PlugIcon size={17} />} onClick={() => setApps(true)} />
+        <ActionRow id="computer.connect-apps" icon={<PlugIcon size={19} />} onClick={() => setApps(true)} />
       </SettingsCard>
       {
         apps && (

@@ -22,7 +22,7 @@ export function whatsNewVersions(current: string) {
     seen: `${major}.${older}.28`,
     fixes: `${major}.${older}.30`,
     english: `${major}.${older}.29`,
-    previous: `${major}.${minor}.${Math.max(0, patch - 1)}`,
+    previous: patch > 0 ? `${major}.${minor}.${patch - 1}` : `${major}.${older}.31`,
   };
 }
 

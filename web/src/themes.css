@@ -99,14 +99,6 @@ html {
   background: color-mix(in srgb, var(--danger) 14%, transparent);
   color: var(--danger-text);
 }
-.kin-desktop-only {
-  display: none;
-}
-@media (min-width: 761px) {
-  .kin-desktop-only {
-    display: inline-flex;
-  }
-}
 .kin-link {
   color: var(--bot-text, var(--fg));
   text-decoration: underline;

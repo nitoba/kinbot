@@ -663,9 +663,6 @@ button.kin-acc-row:hover {
     animation: kin-rot-breathe 1.2s ease-in-out infinite;
     animation-delay: calc(var(--i, 0) * 160ms);
   }
-  .kin-rot-go[data-busy] {
-    animation: kin-rot-breathe 1.2s ease-in-out infinite;
-  }
   /* 7. The key's copy button swaps its word with a rise (160 ms), and the new key lands highlighted. */
   .kin-rot-swap {
     display: inline-block;

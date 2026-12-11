@@ -14,7 +14,7 @@ How a Kinbot screen is made, so that every one of them has the finish of the app
 | A darker panel in a card | `Inset` | A command, a figure, a note. |
 | Rows | `Rows` + `Row` | `lead`, `title`, `detail`, `end`. Controls at the right line up by themselves. `onClick` = the whole row is a button with a chevron. |
 | A setting | `Setting`, `SwitchSetting`, `SelectSetting`, `TextSetting` (`SettingRows.tsx`) | Already rows; they save in place, show "Saved" for 2 s, and on failure say why with Try again. |
-| The square behind an icon | `Tile` | 38 in a row, 44 in a card. No `tint` = a bright icon on a lighter square. `SettingsKit`'s `IconTile` and `ConnectorParts`' `Tile` are this one; the request cards keep `RichCard`'s. |
+| The square behind an icon | `Tile` | 38 in a row, 44 in a card. No `tint` = a bright icon on a lighter square. `ConnectorParts`' `Tile` is this one; the request cards keep `RichCard`'s. |
 | Headings | `PageHead`, `Section`, `SectionHead` | Their left edge is the cards' edge. Never pad a title. |
 | A button | `Pill` (`ui.tsx`) | See below. |
 | A switch, a list, a few choices | `Switch`; `Select` with `settings-select`; `SettingsKit`'s `Segmented` (one answer) or `kinbot/Segmented` (tabs) | Don't colour them: they wear the accent. |

@@ -1,52 +1,20 @@
-// The pieces the designed Settings pages share (issue #92, front 4), on top of the finish's (finish/): a heading with its
-// action, a card, a segmented control, a list row, a menu, and what a section shows while it waits for the gateway.
+// The pieces the designed Settings pages share (issue #92, front 4), on top of the finish's (finish/): the card a page opens
+// with, a choice as a card, a group and its card, a segmented control and a menu.
 // `SettingRows.tsx` has the rows that read their words from `lib/kinbot/settingsModel.ts`; these are the layouts around them.
 import { clsx } from "clsx";
 import { EllipsisIcon } from "../../icons";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
-import { BoneRows, Card, Chip, Note, Row, Section, Tile, type CardTone } from "./finish";
+import { Card, Section, Tile, type CardTone } from "./finish";
 import { DrawnCheck } from "./OptionRow";
 import { useThumb } from "./finish/useThumb";
 import { Popup } from "./Popup";
-import { t } from "../../lib/i18n";
 
 /** A group's heading (and the one line under it) with an optional action on the right, then the group. */
 export const Group = Section;
 
 /** A card: the surface every group of rows sits on. */
-export function Panel({
-  children,
-  className,
-  tone,
-}: {
-  children: ReactNode;
-  className?: string;
-  tone?: "on" | "warn";
-}) {
-  return (
-    <div data-tone={tone} className={clsx("kin-panel kf-rows settings-card", className)}>
-      {children}
-    </div>
-  );
-}
-
-/** A line of the amber note (the blocked banner, the warning under Remote access). */
-export function Notice({
-  icon,
-  title,
-  children,
-  tone = "warn",
-}: {
-  icon?: ReactNode;
-  title?: string;
-  children?: ReactNode;
-  tone?: "warn" | "danger";
-}) {
-  return (
-    <Note role="status" tone={tone} icon={icon ?? null} title={title} className="mb-6">
-      {children}
-    </Note>
-  );
+export function Panel({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={clsx("kin-panel kf-rows settings-card", className)}>{children}</div>;
 }
 
 /** The card a section opens with: a face or a drawing, what is going on in the display face, one line, one action. */
@@ -200,72 +168,6 @@ export function Segmented<T extends string>({
       ))}
     </div>
   );
-}
-
-/** The rounded square behind an icon at the start of a row. */
-export function IconTile({
-  children,
-  size,
-  tone,
-  className,
-}: {
-  children: ReactNode;
-  size?: number;
-  tone?: "on" | "off";
-  className?: string;
-}) {
-  return (
-    <Tile size={size} tint={tone === "on" ? "bot" : undefined} className={className}>
-      {children}
-    </Tile>
-  );
-}
-
-export type PillTone = "ok" | "warn" | "off" | "wait" | "bad";
-
-/** "● Online", "Waiting…": the state of a thing, in a pill. `dot` draws the leading dot. */
-export function StatusPill({ tone, dot, children }: { tone: PillTone; dot?: boolean; children: ReactNode }) {
-  return (
-    <Chip tone={tone === "off" || tone === "wait" ? undefined : tone} dot={dot}>
-      {children}
-    </Chip>
-  );
-}
-
-/** A row of a list card: an icon or avatar, two lines, and whatever goes on the right. */
-export function ListRow({
-  sub,
-  ...rest
-}: {
-  lead?: ReactNode;
-  title: ReactNode;
-  sub?: ReactNode;
-  end?: ReactNode;
-  className?: string;
-} & Omit<React.HTMLAttributes<HTMLElement>, "title" | "onClick">) {
-  return <Row {...rest} detail={sub} />;
-}
-
-/** What a card shows while its data is on the way: rows in the final layout, sweeping together. */
-export function RowsSkeleton({
-  rows = 3,
-  tile = true,
-  label = t("words.loadingLabel"),
-}: {
-  rows?: number;
-  tile?: boolean;
-  label?: string;
-}) {
-  return (
-    <div role="status" aria-label={label} className="shimmer-container">
-      <BoneRows rows={rows} lead={tile ? "tile" : "none"} end={56} />
-    </div>
-  );
-}
-
-/** The same, for a section that is one card of rows with no leading tile (Usage stats, Updates). */
-export function CardSkeleton({ label = t("words.loadingLabel") }: { label?: string }) {
-  return <RowsSkeleton rows={2} tile={false} label={label} />;
 }
 
 export type MenuItem = {

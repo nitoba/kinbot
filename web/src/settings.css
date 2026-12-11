@@ -1,12 +1,6 @@
 /* Settings pages (issue #92, front 4): the designed sections ("07 · Settings" in docs/design). Layout is in the
    components (components/kinbot/Settings*.tsx); this file has what Tailwind classes can't say. */
 
-/* A card that is on: Tailscale and the Cloudflare link when they run. */
-.kin-panel[data-tone="on"] {
-  border-color: color-mix(in srgb, var(--bot) 38%, transparent);
-  background-color: color-mix(in srgb, var(--bot) 9%, var(--bg-chat));
-}
-
 /* ---- The pieces of Settings (components/kinbot/SettingsKit.tsx), on top of the finish's ---- */
 @layer components {
   /* The side list: one pill behind the open section, which slides to the next. */
@@ -377,6 +371,12 @@
   padding: 10px;
   border-radius: 16px;
   background: #fff;
+}
+
+/* A setting that is on: its tile wears the colour of its switch. */
+.kin-set-row:has(> .kf-row-end > .switch[aria-checked="true"]) > .kf-row-main > .kf-tile {
+  background: color-mix(in srgb, var(--action) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
 }
 
 /* Voice: three languages with long names, one under the other on a phone. */

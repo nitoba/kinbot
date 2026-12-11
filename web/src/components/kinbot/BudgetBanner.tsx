@@ -7,6 +7,7 @@ import { continueAnyway } from "../../lib/kinbot/spendStore";
 import { pauseReason } from "../../../../shared/spend-cap.mts";
 import { Pill } from "../ui";
 import { useBudgetAction } from "./useBudgetAction";
+import { t } from "../../lib/i18n";
 
 export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
   const cap = useBudgetPausedBot(slug);
@@ -22,11 +23,11 @@ export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
     >
       <PauseIcon size={18} className="mt-0.5 shrink-0" aria-hidden="true" />
       <div className="min-w-0 flex-1 text-[13.5px] leading-5">
-        <div className="font-medium">{`${name} is paused. ${pauseReason(cap.state.cause)}.`}</div>
+        <div className="font-medium">{t("budgetBanner.paused", { name, reason: pauseReason(cap.state.cause) })}</div>
         <p className="mt-0.5 opacity-90">
           {budget
-            ? `It reached its limit this month (${standing.text.split(" · ")[1] ?? ""}). It won't start new work, and its routines are off, until you continue or raise the limit.`
-            : "Its run was stopped so it doesn't keep spending. Its routines are off until you continue."}
+            ? t("budgetBanner.reached", { amount: standing.text.split(" · ")[1] ?? "" })
+            : t("budgetBanner.stopped")}
         </p>
         {action.error && (
           <p role="alert" className="mt-1 text-danger-text">
@@ -35,7 +36,7 @@ export function BudgetBanner({ slug, name }: { slug: string; name: string }) {
         )}
       </div>
       <Pill loading={action.pending} onClick={() => action.run(() => continueAnyway(cap.key))} className="shrink-0">
-        {action.pending ? "Continuing…" : "Continue anyway"}
+        {action.pending ? t("words.continuing") : t("words.continueAnyway")}
       </Pill>
     </div>
   );

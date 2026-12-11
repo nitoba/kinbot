@@ -17,6 +17,7 @@ import type { Bot } from "../../lib/types";
 import { Pill } from "../ui";
 import { RichMarkdown } from "../RichMarkdown";
 import { ShimmerText, Skeleton } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 const DEBOUNCE_MS = 250;
 
@@ -56,7 +57,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
           setStatus(result.status);
         },
         (cause) =>
-          live && setAnswer({ key: asked, error: cause instanceof Error ? cause.message : "Search couldn't answer" }),
+          live && setAnswer({ key: asked, error: cause instanceof Error ? cause.message : t("memSearch.noAnswer") }),
       );
     }, DEBOUNCE_MS);
     return () => {
@@ -73,9 +74,9 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
   const blocked = note !== null && !note.live;
 
   return (
-    <section aria-label="Search memory" className="kin-mem-search mb-5">
+    <section aria-label={t("memSearch.search")} className="kin-mem-search mb-5">
       <div className="mb-1.5 flex items-center gap-2 px-1">
-        <h3 className="min-w-0 flex-1 text-[12.5px] text-muted">Search what {bot.name} remembers</h3>
+        <h3 className="min-w-0 flex-1 text-[12.5px] text-muted">{t("memSearch.searchWhat", { name: bot.name })}</h3>
       </div>
       <label className="kin-mem-field flex h-10 items-center gap-2 rounded-xl border border-line bg-card px-3">
         <SearchIcon
@@ -86,8 +87,8 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
         />
         <input
           type="search"
-          aria-label={`Search ${bot.name}'s memory`}
-          placeholder="A name, a date, something you told it…"
+          aria-label={t("memSearch.searchOf", { name: bot.name })}
+          placeholder={t("memSearch.example")}
           value={query}
           maxLength={MEMORY_QUERY_MAX}
           disabled={blocked}
@@ -97,7 +98,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
         {query && (
           <button
             type="button"
-            aria-label="Clear search"
+            aria-label={t("words.clearSearch")}
             className="kin-mem-clear -mr-1.5 grid size-8 shrink-0 place-items-center rounded-full text-muted hover:bg-hover focus-visible:outline-2"
             onClick={() => setQuery("")}
           >
@@ -105,12 +106,16 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
           </button>
         )}
       </label>
-      <div role="radiogroup" aria-label="Where to look" className="mt-2 flex flex-wrap items-center gap-1.5 px-0.5">
+      <div
+        role="radiogroup"
+        aria-label={t("memSearch.where")}
+        className="mt-2 flex flex-wrap items-center gap-1.5 px-0.5"
+      >
         {(
           [
-            ["all", "Everything"],
+            ["all", t("words.everything")],
             ["bot", bot.name],
-            ["shared", "Shared"],
+            ["shared", t("words.shared")],
           ] as const
         ).map(([value, label]) => (
           <Pill
@@ -134,13 +139,11 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
           </p>
         )}
         {!note && !text && (
-          <p className="px-1 text-[12.5px] leading-relaxed text-muted">
-            Looks through {bot.name}'s memory, its work log and notes, and what every bot shares. Accents don't matter.
-          </p>
+          <p className="px-1 text-[12.5px] leading-relaxed text-muted">{t("memSearch.looks", { name: bot.name })}</p>
         )}
         {error && (
           <p role="alert" className="px-1 text-[12.5px] text-danger">
-            Couldn't search: {error}
+            {t("memSearch.failed", { error })}
           </p>
         )}
         {!note && text && searching && !result && <SearchingRows />}
@@ -155,7 +158,7 @@ export function MemorySearch({ bot }: { bot: Pick<Bot, "slug" | "name"> }) {
 function SearchingRows() {
   return (
     <div role="status" className="shimmer-container rounded-xl border border-line bg-card px-3.5 py-3">
-      <ShimmerText className="text-[12.5px]">Searching…</ShimmerText>
+      <ShimmerText className="text-[12.5px]">{t("words.searching")}</ShimmerText>
       <div className="mt-2.5 grid gap-2.5">
         <Skeleton width="38%" height={9} />
         <Skeleton width="92%" height={9} />
@@ -169,14 +172,12 @@ function Results({ slug, result, stale }: { slug: string; result: MemorySearchRe
   if (!result.hits.length)
     return (
       <p role="status" className="kin-mem-hit px-1 text-[13px] text-muted">
-        Nothing found for “{result.query}”. Try other words.
+        {t("memSearch.nothing", { query: result.query })}
       </p>
     );
   return (
     <div data-stale={stale || undefined} className="kin-mem-results">
-      <p className="mb-1.5 px-1 text-[12px] text-muted">
-        {result.hits.length === 1 ? "1 match" : `${result.hits.length} matches`}
-      </p>
+      <p className="mb-1.5 px-1 text-[12px] text-muted">{t("memSearch.matches", { count: result.hits.length })}</p>
       <ul className="divide-y divide-line rounded-xl border border-line bg-card px-3.5">
         {result.hits.map((hit, index) => (
           <Hit key={`${hit.scope}:${hit.path}`} slug={slug} hit={hit} index={index} />
@@ -199,7 +200,7 @@ function Hit({ slug, hit, index }: { slug: string; hit: MemoryHit; index: number
       // A reply that lands after the result was closed is dropped, so opening it again reads it fresh.
       if (details.current?.open) setBody(page.body);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't open it");
+      setError(cause instanceof Error ? cause.message : t("memSearch.openFailed"));
     } finally {
       setLoading(false);
     }
@@ -235,17 +236,17 @@ function Hit({ slug, hit, index }: { slug: string; hit: MemoryHit; index: number
         </summary>
         {loading && (
           <p role="status" className="mt-2">
-            <ShimmerText>Opening…</ShimmerText>
+            <ShimmerText>{t("words.opening")}</ShimmerText>
           </p>
         )}
         {error && (
           <p role="alert" className="mt-2 text-danger">
-            Couldn't open it: {error}{" "}
+            {t("memSearch.openFailedError", { error })}{" "}
             <button
               className="inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2"
               onClick={() => void load()}
             >
-              Retry
+              {t("words.retry")}
             </button>
           </p>
         )}

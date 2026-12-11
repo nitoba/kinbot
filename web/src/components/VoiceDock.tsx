@@ -28,14 +28,14 @@ const VOICE_ACTIVITY: Partial<Record<VoiceState["phase"], LocalActivity>> = {
   speaking: "voice-speaking",
 };
 
-const STATUS: Record<VoiceState["phase"], string> = {
-  listening: "Listening",
-  sending: "Sending",
-  thinking: "Thinking",
-  speaking: "Speaking. Tap to skip",
-  muted: "Muted",
-  ended: "Call ended",
-  error: "Voice chat stopped",
+const STATUS: Record<VoiceState["phase"], () => string> = {
+  listening: () => t("voiceDock.listening"),
+  sending: () => t("voiceDock.sending"),
+  thinking: () => t("voiceDock.thinking"),
+  speaking: () => t("voiceDock.speaking"),
+  muted: () => t("voiceDock.muted"),
+  ended: () => t("voiceDock.ended"),
+  error: () => t("voiceDock.error"),
 };
 const SPEEDS = [0.8, 1, 1.25, 1.5];
 /** The saved voice settings, kept current when they change in another view or tab. */
@@ -58,10 +58,10 @@ export const voiceLanguageOptions = () => [
   ...VOICE_LANGUAGES.map((l) => [l.code, l.label] as const),
 ];
 export const VOICE_LANGUAGES = [
-  { code: "es-419", label: "Español (Latinoamérica)" },
-  { code: "es-ES", label: "Español (España)" },
-  { code: "en-US", label: "English (US)" },
-  { code: "en-GB", label: "English (UK)" },
+  { code: "es-419", label: "Español (Latinoamérica)" }, // i18n-ok
+  { code: "es-ES", label: "Español (España)" }, // i18n-ok
+  { code: "en-US", label: "English (US)" }, // i18n-ok
+  { code: "en-GB", label: "English (UK)" }, // i18n-ok
 ];
 
 export function VoiceDock({
@@ -131,7 +131,12 @@ export function VoiceDock({
   useReportLocalActivity(threadId, VOICE_ACTIVITY[state.phase] ?? null);
 
   return (
-    <div className="voice-dock" data-phase={state.phase} role="group" aria-label={`Voice chat with ${bot.name}`}>
+    <div
+      className="voice-dock"
+      data-phase={state.phase}
+      role="group"
+      aria-label={t("voiceDock.label", { name: bot.name })}
+    >
       <div className="voice-dock-bar">
         <ActivityAvatar
           threadId={threadId}
@@ -144,7 +149,7 @@ export function VoiceDock({
         <button
           type="button"
           className="voice-dock-wave"
-          aria-label={STATUS[state.phase]}
+          aria-label={STATUS[state.phase]()}
           disabled={state.phase !== "speaking"}
           onClick={() => session.current?.skip()}
         >
@@ -155,7 +160,7 @@ export function VoiceDock({
         <button
           type="button"
           className="voice-dock-button"
-          aria-label="Show settings"
+          aria-label={t("voiceDock.showSettings")}
           aria-expanded={panel}
           onClick={() => setPanel((open) => !open)}
         >
@@ -164,18 +169,18 @@ export function VoiceDock({
         <button
           type="button"
           className="voice-dock-button"
-          aria-label={state.muted ? "Unmute" : "Mute"}
+          aria-label={state.muted ? t("voiceDock.unmute") : t("voiceDock.mute")}
           aria-pressed={state.muted}
           onClick={() => session.current?.toggleMute()}
         >
           {state.muted ? <MicOffIcon size={20} aria-hidden="true" /> : <MicIcon size={20} aria-hidden="true" />}
         </button>
-        <button type="button" className="voice-dock-hangup" aria-label="Hang up" onClick={onEnd}>
+        <button type="button" className="voice-dock-hangup" aria-label={t("voiceDock.hangUp")} onClick={onEnd}>
           <XIcon size={22} aria-hidden="true" />
         </button>
       </div>
       <span className="sr-only" role="status">
-        {state.error ?? STATUS[state.phase]}
+        {state.error ?? STATUS[state.phase]()}
       </span>
       {(state.heard || state.error) && (
         <p className="voice-dock-heard" data-error={!!state.error}>
@@ -185,7 +190,7 @@ export function VoiceDock({
       {panel && (
         <div className="voice-dock-panel">
           <label>
-            Language
+            {t("voiceDock.language")}
             <ListSelect
               value={settings.lang}
               onChange={(lang) => change({ lang, voice: null })}
@@ -193,17 +198,17 @@ export function VoiceDock({
             />
           </label>
           <label>
-            Voice
+            {t("voiceDock.voice")}
             <ListSelect
               value={settings.voice ?? ""}
               onChange={(voice) => change({ voice: voice || null })}
               options={[
-                { value: "", label: `Default (${lang})` },
+                { value: "", label: t("voiceDock.default", { lang }) },
                 ...choices.map((voice) => ({ value: voice.voiceURI, label: voice.name })),
               ]}
             />
           </label>
-          <div role="group" aria-label="Speed">
+          <div role="group" aria-label={t("voiceDock.speed")}>
             {SPEEDS.map((rate) => (
               <button key={rate} type="button" aria-pressed={settings.rate === rate} onClick={() => change({ rate })}>
                 {rate}×
@@ -219,6 +224,6 @@ export function VoiceDock({
 
 export function voiceChatSupported() {
   if (browserRecognition() && "speechSynthesis" in window) return true;
-  toast("Voice chat isn't available in this browser");
+  toast(t("voiceDock.unsupported"));
   return false;
 }

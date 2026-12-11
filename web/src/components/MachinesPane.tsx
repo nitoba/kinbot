@@ -9,10 +9,15 @@ import { Group, Row, Select } from "./SettingsParts";
 import { Pill, Spinner } from "./ui";
 import { MACHINE_STATUS, machineDot } from "./MachineBadge";
 import { loadMachines, refreshBots, toast, useApp } from "../store";
-import { t } from "../lib/i18n";
+import { fmt, t } from "../lib/i18n";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 
-export const LOCAL: CodingMachine = { environmentId: "local", label: "This machine" };
+export const LOCAL: CodingMachine = {
+  environmentId: "local",
+  get label() {
+    return t("words.thisMachine");
+  },
+};
 
 // Ago, ROUTE and PairRow are exported for the Settings page (components/kinbot/SettingsMachines.tsx)
 export function ago(at: string | null) {
@@ -23,7 +28,7 @@ export function ago(at: string | null) {
   if (minutes < 60) return t("machines.ago.min", { count: minutes });
   const hours = Math.round(minutes / 60);
   if (hours < 48) return t("machines.ago.hours", { count: hours });
-  return new Date(at).toLocaleDateString();
+  return fmt.date(new Date(at), "date");
 }
 
 export const ROUTE: Record<Machine["route"], string> = {
@@ -36,7 +41,9 @@ export const ROUTE: Record<Machine["route"], string> = {
   get linked() {
     return t("machines.route.linked");
   },
-  none: "Not linked yet (link in T3 Code or pair directly)",
+  get none() {
+    return t("machinesUi.notLinked");
+  },
 };
 
 /** A machine select for "Where coding work runs": this machine, or one T3 links. */
@@ -61,7 +68,7 @@ export function MachineSelect({
   ];
   // A saved machine T3 no longer lists stays selectable, so the setting isn't lost without a word.
   if (value && !options.some((o) => o.environmentId === value.environmentId))
-    options.push({ ...value, label: `${value.label} (not linked)` });
+    options.push({ ...value, label: t("machinesUi.notLinkedName", { label: value.label }) });
   const change = (id: string) => onChange(options.find((option) => option.environmentId === id) ?? null);
   if (inSettings) {
     const pairs: (readonly [string, string])[] = options.map((option) => [
@@ -148,10 +155,10 @@ export function PairRow({ machine }: { machine: Machine }) {
     setBusy(true);
     try {
       await api.autoPairMachine(machine.environmentId);
-      toast(`Connected directly to ${machine.label}`);
+      toast(t("machinesUi.connected", { label: machine.label }));
       await loadMachines(true);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't auto-connect");
+      toast(error instanceof Error ? error.message : t("machinesUi.autoFailed"));
       setOpen(true);
     } finally {
       setBusy(false);
@@ -163,10 +170,10 @@ export function PairRow({ machine }: { machine: Machine }) {
       await api.pairMachine(machine.environmentId, code.trim());
       setOpen(false);
       setCode("");
-      toast(`Paired with ${machine.label}`);
+      toast(t("machinesUi.paired", { label: machine.label }));
       await loadMachines(true);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't pair");
+      toast(error instanceof Error ? error.message : t("machinesUi.pairFailed"));
     } finally {
       setBusy(false);
     }
@@ -177,7 +184,7 @@ export function PairRow({ machine }: { machine: Machine }) {
       await api.unpairMachine(machine.environmentId);
       await loadMachines(true);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't unpair");
+      toast(error instanceof Error ? error.message : t("machinesUi.unpairFailed"));
     } finally {
       setBusy(false);
     }
@@ -185,7 +192,7 @@ export function PairRow({ machine }: { machine: Machine }) {
   if (machine.paired)
     return (
       <Pill variant="ghost" disabled={busy} onClick={() => void unpair()}>
-        Unpair
+        {t("machinesUi.unpair")}
       </Pill>
     );
   if (machine.route === "direct") return null;
@@ -199,15 +206,15 @@ export function PairRow({ machine }: { machine: Machine }) {
         }}
       >
         <input
-          aria-label={`Pairing code from ${machine.label}`}
+          aria-label={t("machinesUi.codeFrom", { label: machine.label })}
           autoFocus
           value={code}
           onChange={(e) => setCode(e.target.value)}
-          placeholder="Pairing code"
+          placeholder={t("machinesUi.code")}
           className="settings-input w-32"
         />
         <Pill type="submit" disabled={busy || !code.trim()}>
-          {busy ? "Pairing…" : "Pair"}
+          {busy ? t("machinesUi.pairing") : t("machinesUi.pair")}
         </Pill>
       </form>
     );
@@ -215,13 +222,8 @@ export function PairRow({ machine }: { machine: Machine }) {
   if (machine.canAutoPair) {
     return (
       <div className="flex items-center gap-1.5">
-        <Pill
-          variant="soft"
-          disabled={busy}
-          onClick={() => void autoPair()}
-          title="Connect directly using T3's peer link (no code needed)"
-        >
-          <SparklesIcon size={13} /> {busy ? "Connecting…" : "Connect"}
+        <Pill variant="soft" disabled={busy} onClick={() => void autoPair()} title={t("machinesUi.direct")}>
+          <SparklesIcon size={13} /> {busy ? t("words.connectingMore") : t("words.connect")}
         </Pill>
       </div>
     );
@@ -231,13 +233,9 @@ export function PairRow({ machine }: { machine: Machine }) {
       variant="soft"
       disabled={machine.status !== "online"}
       onClick={() => setOpen(true)}
-      title={
-        machine.status === "online"
-          ? "Show files and live threads from this machine"
-          : "Pair while the machine is online"
-      }
+      title={machine.status === "online" ? t("machinesUi.showFiles") : t("machinesUi.pairOnline")}
     >
-      Pair
+      {t("machinesUi.pair")}
     </Pill>
   );
 }
@@ -248,12 +246,16 @@ function MachineRow({ machine }: { machine: Machine }) {
     machine.local
       ? t("machines.thisMachine")
       : machine.status === "online"
-        ? "Seen just now"
-        : `Last seen ${ago(machine.lastSeenAt).toLowerCase()}`,
-    machine.t3Version ? `T3 Code ${machine.t3Version}` : "T3 version unknown",
-    machine.kinbotVersion ? `Kinbot ${machine.kinbotVersion}` : machine.local ? null : "No Kinbot detected",
-    machine.tailscaleHost ? "Tailscale" : null,
-    machine.canHandoff ? "Handoff ready" : null,
+        ? t("machinesUi.seenNow")
+        : t("machinesUi.lastSeen", { when: ago(machine.lastSeenAt).toLowerCase() }),
+    machine.t3Version ? `T3 Code ${machine.t3Version}` : t("machinesUi.t3Unknown"),
+    machine.kinbotVersion
+      ? t("machinesUi.kinbotVersion", { version: machine.kinbotVersion })
+      : machine.local
+        ? null
+        : t("machinesUi.noKinbot"),
+    machine.tailscaleHost ? t("remoteUi.tailscale") : null,
+    machine.canHandoff ? t("machinesUi.handoff") : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -323,7 +325,7 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
     try {
       setJoinCode(await api.clusterCreateJoinCode());
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't create join code");
+      toast(e instanceof Error ? e.message : t("machinesUi.joinCodeFailed"));
     } finally {
       setBusy(false);
     }
@@ -334,11 +336,11 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
       await api.clusterJoin(peerUrl.trim(), codeInput.trim());
       setJoining(false);
       setCodeInput("");
-      toast("Joined Kinbot failover cluster");
+      toast(t("machinesUi.joined"));
       reload();
       void refreshBots();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't join node");
+      toast(e instanceof Error ? e.message : t("machinesUi.joinFailed"));
     } finally {
       setBusy(false);
     }
@@ -348,42 +350,38 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
     try {
       const { results } = await api.clusterSync();
       const ok = results.filter((r) => !r.error).length;
-      toast(
-        results.length
-          ? `Synced with ${ok}/${results.length} node${results.length === 1 ? "" : "s"}`
-          : "No peer nodes to sync yet",
-      );
+      toast(results.length ? t("machinesUi.synced", { ok, count: results.length }) : t("machinesUi.noPeers"));
       reload();
       void refreshBots();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Sync failed");
+      toast(e instanceof Error ? e.message : t("machinesUi.syncFailed"));
     } finally {
       setBusy(false);
     }
   };
 
   return (
-    <Group title="Kinbot node sync & failover">
-      <div className="px-5 py-3.5 text-[12.5px] text-muted">
-        Sync Bot profiles, memory, context snapshots and encrypted Vault across your Kinbot nodes so you can continue
-        talking on another machine if one goes offline.
-      </div>
+    <Group title={t("machinesUi.syncTitle")}>
+      <div className="px-5 py-3.5 text-[12.5px] text-muted">{t("machinesUi.syncText")}</div>
       {cluster.peers.map((peer) => (
         <div key={peer.url} className="flex items-center gap-3 border-t border-line px-5 py-3 text-[13px]">
           <div className="min-w-0 flex-1">
             <div className="font-medium">{peer.label}</div>
             <div className="truncate font-mono text-[11.5px] text-muted">
-              {peer.url} · {peer.lastError ? peer.lastError : `Synced ${ago(peer.lastSyncedAt).toLowerCase()}`}
+              {peer.url} ·{" "}
+              {peer.lastError
+                ? peer.lastError
+                : t("machinesUi.syncedAgo", { when: ago(peer.lastSyncedAt).toLowerCase() })}
             </div>
           </div>
           <Pill variant="ghost" disabled={busy} onClick={() => void api.clusterRemovePeer(peer.url).then(reload)}>
-            Remove
+            {t("words.remove")}
           </Pill>
         </div>
       ))}
       {joinCode && (
         <div className="border-t border-line px-5 py-3 text-[12.5px]">
-          <div className="text-muted">Enter this one-time code on your other Kinbot node (valid 10 min):</div>
+          <div className="text-muted">{t("machinesUi.oneTime")}</div>
           <div className="mt-1.5 select-all font-mono text-[14px] font-medium">{joinCode.code}</div>
         </div>
       )}
@@ -396,37 +394,37 @@ function ClusterSyncGroup({ machines }: { machines: Machine[] }) {
           }}
         >
           <input
-            aria-label="Peer Kinbot HTTPS URL"
+            aria-label={t("machinesUi.peerUrl")}
             value={peerUrl}
             onChange={(e) => setPeerUrl(e.target.value)}
-            placeholder="https://truenas.ts.net:8443"
+            placeholder="https://truenas.ts.net:8443" // i18n-ok
             className="settings-input min-w-48 flex-1"
           />
           <input
-            aria-label="Join code"
+            aria-label={t("machinesUi.joinCode")}
             value={codeInput}
             onChange={(e) => setCodeInput(e.target.value)}
-            placeholder="TB-XXXXXX-..."
+            placeholder="TB-XXXXXX-..." // i18n-ok
             className="settings-input w-44 font-mono"
           />
           <Pill type="submit" disabled={busy || !peerUrl.trim() || !codeInput.trim()}>
-            {busy ? "Joining…" : "Join"}
+            {busy ? t("machinesUi.joining") : t("machinesUi.join")}
           </Pill>
           <Pill variant="ghost" type="button" onClick={() => setJoining(false)}>
-            Cancel
+            {t("words.cancel")}
           </Pill>
         </form>
       )}
       <div className="flex flex-wrap items-center gap-2 border-t border-line px-5 py-3">
         <Pill variant="soft" disabled={busy} onClick={() => void makeCode()}>
-          Generate join code
+          {t("machinesUi.generate")}
         </Pill>
         <Pill variant="soft" disabled={busy} onClick={() => setJoining((v) => !v)}>
-          Join another node
+          {t("machinesUi.joinAnother")}
         </Pill>
         {cluster.peers.length > 0 && (
           <Pill variant="ghost" disabled={busy} onClick={() => void syncNow()}>
-            <RefreshCwIcon size={13} /> Sync now
+            <RefreshCwIcon size={13} /> {t("machinesUi.syncNow")}
           </Pill>
         )}
       </div>
@@ -449,17 +447,13 @@ export function MachinesPane({ save }: { save: (patch: { codingWork: CodingWork 
   const list = machines ?? [];
   return (
     <>
-      <p className="mb-4 text-[13px] text-muted">
-        The computers your T3 Code links or Tailscale discovers. Threads and Bots can run on or move between any
-        connected machine.
-      </p>
+      <p className="mb-4 text-[13px] text-muted">{t("machinesUi.intro")}</p>
       {!state.loading && !state.linksSupported && (
         <div role="note" className="mb-4 rounded-xl bg-active p-3.5 text-[13px] text-muted">
-          This T3 Code doesn't share its linked machines (it needs T3 Code 0.1.9 or later). Machines in
-          T3_ENVIRONMENTS_FILE still work.
+          {t("machinesUi.oldT3")}
         </div>
       )}
-      <Group title="Machines">
+      <Group title={t("words.machines")}>
         {machines === null ? (
           <div role="status" className="grid h-20 place-items-center">
             <Spinner />
@@ -468,13 +462,10 @@ export function MachinesPane({ save }: { save: (patch: { codingWork: CodingWork 
           list.map((machine) => <MachineRow key={machine.environmentId} machine={machine} />)
         )}
         {machines !== null && list.length === 1 && (
-          <div className="px-5 py-3.5 text-[12.5px] text-muted">
-            No other machines yet. Link one in T3 Code (Settings → Connections → Linked environments) and it shows up
-            here.
-          </div>
+          <div className="px-5 py-3.5 text-[12.5px] text-muted">{t("machinesUi.none")}</div>
         )}
       </Group>
-      <Group title="Where coding work runs">
+      <Group title={t("machinesUi.whereCoding")}>
         <CodingWorkRows
           inSettings
           value={settings?.codingWork ?? null}
@@ -484,8 +475,7 @@ export function MachinesPane({ save }: { save: (patch: { codingWork: CodingWork 
       </Group>
       <ClusterSyncGroup machines={list} />
       <p className="text-[12.5px] text-muted">
-        Each Bot can choose differently in its details. Full-access T3 links connect directly in one click; manual
-        pairing codes from <code>t3 auth pairing create</code> still work too.
+        {t("machinesUi.chooseStart")} <code>t3 auth pairing create</code> {t("machinesUi.chooseEnd")}
       </p>
     </>
   );

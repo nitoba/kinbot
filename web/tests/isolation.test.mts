@@ -33,7 +33,7 @@ const {
   rotationWords,
   sessionLine,
   staleSentence,
-  RUNNING_STEPS,
+  runningSteps,
 } = await import(`data:text/javascript;base64,${Buffer.from(entry.code).toString("base64")}`);
 
 const status = (extra: Partial<IsolationStatus> = {}): IsolationStatus => ({
@@ -216,7 +216,7 @@ test("each view says what happened in plain words, and a failure says whether an
   );
   // While it runs the card never claims progress it doesn't have, and says T3's key isn't replaced.
   assert.deepEqual(
-    RUNNING_STEPS.map((step: { state: string }) => step.state),
+    runningSteps().map((step: { state: string }) => step.state),
     ["running", "running", "running", "running", "skipped"],
   );
 });

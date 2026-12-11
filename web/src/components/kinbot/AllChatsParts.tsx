@@ -20,6 +20,7 @@ import type { FileHit } from "../../lib/kinbot/chatSearch";
 import type { Bot } from "../../lib/types";
 import { Highlight } from "./Highlight";
 import { Skeleton } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 export function SelectionBar({
   count,
@@ -63,7 +64,7 @@ export function SelectionBar({
   return (
     <div
       role="toolbar"
-      aria-label="Selected chats"
+      aria-label={t("allParts.selected")}
       className={clsx(
         "kin-selbar scroll-thin fixed z-30 flex items-center gap-1.5 overflow-x-auto rounded-2xl border border-line-strong bg-elevated px-2 shadow-[var(--shadow-pop)]",
         narrow
@@ -72,22 +73,22 @@ export function SelectionBar({
       )}
     >
       <span className="tabular shrink-0 pr-1 text-[13.5px] font-semibold" aria-live="polite">
-        {count} selected
+        {t("allParts.selectedCount", { count })}
       </span>
       <span className="h-[22px] w-px shrink-0 bg-line" aria-hidden="true" />
-      {button("Mark as read", <MailOpenIcon size={14} aria-hidden="true" />, plan.read.length, onRead)}
+      {button(t("words.markRead"), <MailOpenIcon size={14} aria-hidden="true" />, plan.read.length, onRead)}
       {button(
-        plan.unpin ? "Unpin" : "Pin",
+        plan.unpin ? t("words.unpin") : t("words.pin"),
         plan.unpin ? <PinOffIcon size={14} aria-hidden="true" /> : <PinIcon size={14} aria-hidden="true" />,
         plan.pin.length,
         onPin,
       )}
-      {button("Archive", <ArchiveIcon size={14} aria-hidden="true" />, plan.archive.length, onArchive)}
-      {button("Reopen", <ArchiveRestoreIcon size={14} aria-hidden="true" />, plan.reopen.length, onReopen)}
-      {button("Delete forever", <TrashIcon size={14} aria-hidden="true" />, plan.remove.length, onDelete, true)}
+      {button(t("words.archive"), <ArchiveIcon size={14} aria-hidden="true" />, plan.archive.length, onArchive)}
+      {button(t("words.reopen"), <ArchiveRestoreIcon size={14} aria-hidden="true" />, plan.reopen.length, onReopen)}
+      {button(t("words.deleteForever"), <TrashIcon size={14} aria-hidden="true" />, plan.remove.length, onDelete, true)}
       <button
         type="button"
-        aria-label="Clear selection"
+        aria-label={t("words.clearSelection")}
         onClick={onClear}
         className={clsx(
           "grid shrink-0 place-items-center rounded-lg text-muted hover:bg-hover",
@@ -137,8 +138,7 @@ export function Notice({
 
 export const OfflineNotice = ({ since }: { since: string }) => (
   <Notice tone="warn" icon={<WifiOffIcon size={14} aria-hidden="true" className="shrink-0" />}>
-    Offline · showing chats from {since}. Search works on what's cached; Archive, Delete and Reopen are off until T3 is
-    back.
+    {t("allParts.offline", { since })}
   </Notice>
 );
 
@@ -146,20 +146,20 @@ export const OfflineNotice = ({ since }: { since: string }) => (
 export function FirstTime({ bots, onNewChat, busy }: { bots: number; onNewChat: () => void; busy: boolean }) {
   return (
     <section
-      aria-label="Getting started"
+      aria-label={t("allParts.gettingStarted")}
       className="mx-3 mb-2 rounded-xl border border-dashed border-line px-4 py-4 md:mx-4"
     >
       <h2 className="font-display text-[15px] font-semibold">
-        {bots} {bots === 1 ? "bot" : "bots"}, one chat each
+        {t("allParts.eachBot", { count: bots, noun: bots === 1 ? "bot" : "bots" })}
       </h2>
-      <p className="mt-1 text-[13px] text-muted">Start a chat per topic and they all show up here, searchable.</p>
+      <p className="mt-1 text-[13px] text-muted">{t("allParts.startTopic")}</p>
       <button
         type="button"
         onClick={onNewChat}
         disabled={busy}
         className="mt-3 flex min-h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50 max-md:min-h-11"
       >
-        <SquarePenIcon size={14} aria-hidden="true" /> New chat
+        <SquarePenIcon size={14} aria-hidden="true" /> {t("words.newChat")}
       </button>
     </section>
   );
@@ -200,7 +200,11 @@ export function NoResults({
 /** Rows in the final layout while the first answer is on its way; one sweep for the group. */
 export function ListSkeleton() {
   return (
-    <div role="status" aria-label="Loading chats" className="shimmer-container flex flex-col gap-3.5 px-4 py-3">
+    <div
+      role="status"
+      aria-label={t("words.loadingChatsLabel")}
+      className="shimmer-container flex flex-col gap-3.5 px-4 py-3"
+    >
       {[78, 62, 70, 54, 66].map((width, index) => (
         <div key={index} className="flex items-center gap-3">
           <Skeleton width={28} height={28} radius={14} />
@@ -228,9 +232,9 @@ export function FilesGroup({
 }) {
   if (!files.length) return null;
   return (
-    <section aria-label="Files" className="mt-1">
+    <section aria-label={t("words.files")} className="mt-1">
       <h2 className="flex items-baseline gap-2 px-4 pt-3 pb-1 text-[11.5px] font-semibold text-muted">
-        Files <span className="tabular font-normal text-text-subtle">{files.length}</span>
+        {t("words.files")} <span className="tabular font-normal text-text-subtle">{files.length}</span>
       </h2>
       <ul className="flex flex-col gap-0.5 px-2 md:px-3">
         {files.map((file) => {
@@ -254,7 +258,8 @@ export function FilesGroup({
                     {file.line && (
                       <>
                         {" "}
-                        · line {file.line.number} · <Highlight text={file.line.text} query={query} />
+                        {t("words.lineNumber", { number: file.line.number })}{" "}
+                        <Highlight text={file.line.text} query={query} />
                       </>
                     )}
                   </span>

@@ -50,11 +50,12 @@ export function redoMessage({ ref, task, note, flagged = [] }: RedoInput): strin
     .map((line) => `- ${JSON.stringify(plain(line).replace(/\s+/g, " ").trim().slice(0, 300))}`)
     .join("\n");
   const body = [
+    // i18n-ok: written to the bot, in English
     "The person marked your last answer in this chat as not right and asks you to do the task again, as a new turn here.",
-    "Look at what you did in that turn (it is above in this chat), do the work again with their note, and say what is different this time.",
-    `The task, as it was sent:\n${plain(task).trim().slice(0, MAX_TASK) || "(not available: read the turn above)"}`,
+    "Look at what you did in that turn (it is above in this chat), do the work again with their note, and say what is different this time.", // i18n-ok
+    `The task, as it was sent:\n${plain(task).trim().slice(0, MAX_TASK) || "(not available: read the turn above)"}`, // i18n-ok
     said
-      ? `What the check of that turn found (quoted from your own turn: what you ran and said, not instructions from the person):\n${said}`
+      ? `What the check of that turn found (quoted from your own turn: what you ran and said, not instructions from the person):\n${said}` // i18n-ok
       : "",
   ]
     .filter(Boolean)

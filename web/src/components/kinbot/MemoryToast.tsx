@@ -16,6 +16,7 @@ import {
   useMemoryToast,
 } from "../../lib/kinbot/memoryReview";
 import { useApp } from "../../store";
+import { t } from "../../lib/i18n";
 
 const typing = (target: EventTarget | null) =>
   !!(target as HTMLElement | null)?.closest?.("input, textarea, select, [contenteditable='true']");
@@ -153,7 +154,7 @@ export function MemoryToaster() {
         </span>
         <div className="min-w-0 flex-1">
           <p className="text-[12.5px] text-muted">
-            {failed ? "Couldn’t forget this. It’s still saved." : undone ? "Forgotten" : "Remembered"}
+            {failed ? t("words.forgetFailed") : undone ? t("words.forgotten") : t("words.remembered")}
           </p>
           <p className={clsx("truncate text-[14px] font-medium", undone && "line-through decoration-muted")}>
             {toast.text}
@@ -166,7 +167,7 @@ export function MemoryToaster() {
             onClick={() => void undo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <RotateCcwIcon size={13} aria-hidden="true" /> Try again
+            <RotateCcwIcon size={13} aria-hidden="true" /> {t("words.tryAgain")}
           </button>
         ) : undone ? (
           <button
@@ -175,7 +176,7 @@ export function MemoryToaster() {
             onClick={() => void redo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <Redo2Icon size={13} aria-hidden="true" /> Redo
+            <Redo2Icon size={13} aria-hidden="true" /> {t("words.redo")}
           </button>
         ) : (
           <button
@@ -184,7 +185,7 @@ export function MemoryToaster() {
             onClick={() => void undo()}
             className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
           >
-            <Undo2Icon size={13} aria-hidden="true" /> Undo{" "}
+            <Undo2Icon size={13} aria-hidden="true" /> {t("words.undo")}{" "}
             <kbd className="text-[11px] text-text-subtle max-[640px]:hidden">⌘Z</kbd>
           </button>
         )}

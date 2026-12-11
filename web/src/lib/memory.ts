@@ -57,7 +57,7 @@ export const memoryApi = {
       method: "POST",
       body: JSON.stringify({ slug, frequency }),
     });
-    if (result.status !== 200) throw new Error(result.body?.error ?? "Couldn't change the tidy schedule");
+    if (result.status !== 200) throw new Error(result.body?.error ?? t("memTab.scheduleFailed"));
     return result.body;
   },
 };

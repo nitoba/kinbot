@@ -11,7 +11,7 @@ import { adoptProject, openDialog, toast, updateBot, useApp } from "../../store"
 import { api } from "../../lib/api";
 import {
   choiceThreadId,
-  GONE_THREAD,
+  goneThread,
   defaultChoice,
   keepable,
   latestDetail,
@@ -26,6 +26,7 @@ import type { AdoptableProject } from "../../lib/types";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { Select } from "./Select";
 import { ModalFooter } from "./ModalFooter";
+import { t } from "../../lib/i18n";
 
 const primary =
   "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
@@ -50,7 +51,7 @@ function ProjectRow({
       <span className="kin-adopt-text">
         <span className="kin-adopt-name">
           {project.title}
-          {project.archived && <span className="kin-adopt-tag">Archived</span>}
+          {project.archived && <span className="kin-adopt-tag">{t("words.archivedState")}</span>}
         </span>
         <span className="kin-adopt-path" title={project.workspaceRoot}>
           {shortPath(project.workspaceRoot)}
@@ -122,7 +123,7 @@ export function AdoptProjectDialog() {
         setError("");
       },
       (cause) => {
-        if (mounted.current) setError(cause instanceof Error ? cause.message : "Couldn't list your projects.");
+        if (mounted.current) setError(cause instanceof Error ? cause.message : t("adoptUi.listFailed"));
       },
     );
   }, []);
@@ -156,19 +157,19 @@ export function AdoptProjectDialog() {
     <Modal
       onClose={closeDialog}
       onBack={() => openDialog("new-bot")}
-      title="Make a bot from a project"
+      title={t("adoptUi.title")}
       className="kin-adopt adopt-sheet w-full sm:w-[620px]"
     >
-      <p className="kin-modal-note">Pick a T3 project. It keeps its folder and becomes a bot with a face.</p>
+      <p className="kin-modal-note">{t("adoptUi.pick")}</p>
       {error ? (
         <div role="alert" className="kin-adopt-state">
           <span>{error}</span>
           <Pill variant="soft" onClick={retry}>
-            Try again
+            {t("words.tryAgain")}
           </Pill>
         </div>
       ) : !projects ? (
-        <div role="status" className="kin-adopt-list shimmer-container" aria-label="Loading projects">
+        <div role="status" className="kin-adopt-list shimmer-container" aria-label={t("adoptUi.loading")}>
           {[0, 1, 2].map((row) => (
             <span key={row} className="kin-skeleton shimmer shimmer-bg h-[52px]" aria-hidden="true" />
           ))}
@@ -176,11 +177,9 @@ export function AdoptProjectDialog() {
       ) : (
         <>
           {open!.length === 0 ? (
-            blocked.length === 0 && (
-              <p className="kin-adopt-state">Every T3 project on this machine is a bot already.</p>
-            )
+            blocked.length === 0 && <p className="kin-adopt-state">{t("adoptUi.allBots")}</p>
           ) : (
-            <div className="kin-adopt-list" role="radiogroup" aria-label="Projects">
+            <div className="kin-adopt-list" role="radiogroup" aria-label={t("words.projects")}>
               {open!.map((project) => (
                 <ProjectRow
                   key={project.id}
@@ -193,7 +192,7 @@ export function AdoptProjectDialog() {
             </div>
           )}
           {blocked.length > 0 && (
-            <div className="kin-adopt-list kin-adopt-blocked" role="list" aria-label="Projects Kinbot can't read">
+            <div className="kin-adopt-list kin-adopt-blocked" role="list" aria-label={t("adoptUi.unreadable")}>
               {blocked.map((project) => (
                 <div role="listitem" key={project.id}>
                   <BlockedRow project={project} />
@@ -206,13 +205,13 @@ export function AdoptProjectDialog() {
       {picked && (
         <div className="kin-adopt-main">
           <div className="kin-adopt-label" id="kin-adopt-main-label">
-            Main conversation
+            {t("adoptUi.main")}
           </div>
           <div role="radiogroup" aria-labelledby="kin-adopt-main-label" className="kin-adopt-choices">
             {keep.length > 0 && (
               <ChoiceRow
                 picked={choice.kind === "latest"}
-                title="Keep the latest thread and its history"
+                title={t("adoptUi.keepLatest")}
                 detail={latestDetail(keep, total)}
                 onPick={() => setChoice({ kind: "latest" })}
               />
@@ -221,17 +220,17 @@ export function AdoptProjectDialog() {
               <div className="kin-adopt-choice kin-adopt-other" data-picked={choice.kind === "thread" ? "" : undefined}>
                 <span className="kin-adopt-text">
                   <label className="kin-adopt-choice-title" htmlFor="kin-adopt-thread">
-                    Keep a different thread
+                    {t("adoptUi.keepOther")}
                   </label>
                   <Select
                     id="kin-adopt-thread"
                     value={choice.kind === "thread" ? choice.id : ""}
                     onChange={(id) => setChoice(id ? { kind: "thread", id } : { kind: "latest" })}
                     options={[
-                      { value: "", label: "Choose a thread…" },
+                      { value: "", label: t("adoptUi.chooseThread") },
                       ...keep
                         .slice(0, 30)
-                        .map((thread) => ({ value: thread.id, label: thread.title || "Untitled thread" })),
+                        .map((thread) => ({ value: thread.id, label: thread.title || t("board.untitled") })),
                     ]}
                   />
                 </span>
@@ -239,12 +238,8 @@ export function AdoptProjectDialog() {
             )}
             <ChoiceRow
               picked={choice.kind === "new"}
-              title="Start a new conversation"
-              detail={
-                total > 0
-                  ? `The ${total} ${total === 1 ? "thread stays" : "threads stay"} in the project`
-                  : "A fresh thread in this project"
-              }
+              title={t("adoptUi.startNew")}
+              detail={total > 0 ? t("adopt.staysIn", { count: total }) : t("adoptUi.fresh")}
               onPick={() => setChoice({ kind: "new" })}
             />
           </div>
@@ -253,13 +248,13 @@ export function AdoptProjectDialog() {
       <ModalFooter className="kin-adopt-foot">
         {picked && threadId === undefined ? (
           <p role="alert" className="flex-1 text-[13px] text-danger">
-            {GONE_THREAD}
+            {goneThread()}
           </p>
         ) : (
           <span className="flex-1" />
         )}
         <Pill variant="soft" onClick={closeDialog}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <button
           type="button"
@@ -267,7 +262,7 @@ export function AdoptProjectDialog() {
           disabled={!picked || threadId === undefined}
           onClick={() => setFace(true)}
         >
-          Next: give it a face
+          {t("adoptUi.next")}
           <ArrowRightIcon size={14} aria-hidden="true" />
         </button>
       </ModalFooter>
@@ -300,7 +295,7 @@ function FaceDialog({
     if (busy) return;
     setAttempted(true);
     if (nameError(draft.name, bots, true)) return nameInput.current?.focus();
-    if (threadId === undefined) return toast(GONE_THREAD);
+    if (threadId === undefined) return toast(goneThread());
     setBusy(true);
     try {
       const { shape, color, material, avatarImage, avatarDefinition } = draft.avatar;
@@ -318,7 +313,7 @@ function FaceDialog({
       if (first) await updateBot(bot.slug, { pinned: true });
       closeDialog();
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't make the bot");
+      toast(cause instanceof Error ? cause.message : t("adoptUi.makeFailed"));
       setBusy(false);
     }
   };
@@ -328,7 +323,7 @@ function FaceDialog({
       <Modal
         onClose={() => !busy && closeDialog()}
         onBack={busy ? undefined : onBack}
-        title={`Give ${name || "it"} a face`}
+        title={t("adoptUi.giveFace", { name: name || t("words.it") })}
         className="kin-adopt adopt-sheet w-full sm:w-[720px]"
       >
         <div
@@ -354,17 +349,16 @@ function FaceDialog({
           />
         </div>
         <p className="kin-adopt-keeps" title={project.workspaceRoot}>
-          It works in {shortPath(project.workspaceRoot)}. The project's own threads, files and git history stay as they
-          are, and you can turn it back into a plain project any time.
+          {t("adoptUi.worksIn", { path: shortPath(project.workspaceRoot) })}
         </p>
         <ModalFooter style={botTokens(draft.avatar.color)}>
           <span className="flex-1" />
           <Pill variant="soft" disabled={busy} onClick={onBack}>
-            Back
+            {t("words.back")}
           </Pill>
           <button type="button" className={primary} disabled={busy} onClick={() => void create()}>
             {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-            Make {name || "bot"}
+            {t("adoptUi.make", { name: name || "bot" })}
           </button>
         </ModalFooter>
       </Modal>

@@ -18,8 +18,23 @@ import { workspaceClient } from "../lib/workspaceTransport";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
 
 const LIBRARY_FILTERS = ["All", "Pages", "Media", "Links", "Files"];
+const FILTER_LABELS: Record<string, MessageKey> = {
+  All: "library.filter.All",
+  Pages: "library.filter.Pages",
+  Media: "library.filter.Media",
+  Links: "library.filter.Links",
+  Files: "library.filter.Files",
+};
+const EMPTY_LABELS: Record<string, MessageKey> = {
+  Pages: "library.empty.Pages",
+  Media: "library.empty.Media",
+  Links: "library.empty.Links",
+  Files: "library.empty.Files",
+};
 
 export function Library({ bot }: { bot: Bot }) {
   const [filter, setFilter] = useState("All");
@@ -96,7 +111,7 @@ export function Library({ bot }: { bot: Bot }) {
   };
   return (
     <div className="library-view">
-      <div className="library-filters mb-5 flex gap-2" role="tablist" aria-label="Library filters">
+      <div className="library-filters mb-5 flex gap-2" role="tablist" aria-label={t("library.filters")}>
         {LIBRARY_FILTERS.map((name, index) => (
           <button
             key={name}
@@ -113,7 +128,7 @@ export function Library({ bot }: { bot: Bot }) {
               filter === name ? "bg-pill text-pill-fg" : "bg-active text-fg",
             )}
           >
-            {name}
+            {t(FILTER_LABELS[name] ?? "library.filter.All")}
           </button>
         ))}
       </div>
@@ -147,12 +162,10 @@ export function Library({ bot }: { bot: Bot }) {
                       <span className="mt-1 block truncate text-[12px] text-muted">
                         {isLibraryPage(item) ? (
                           <>
-                            <span>Canvas</span>
+                            <span>{t("library.canvas")}</span>
                             {" · "}
-                            <span>Private</span>
+                            <span>{t("library.private")}</span>
                           </>
-                        ) : item.detail === "Workspace file" ? (
-                          "File"
                         ) : (
                           item.detail
                         )}
@@ -177,20 +190,18 @@ export function Library({ bot }: { bot: Bot }) {
           </section>
         ))}
         {files === null ? (
-          <div className="py-6 text-center text-[13px] text-muted">Loading…</div>
+          <div className="py-6 text-center text-[13px] text-muted">{t("library.loading")}</div>
         ) : !visible.length ? (
           <div className="rounded-2xl bg-card px-5 py-10 text-center text-[14px] text-muted">
             <LibraryIcon size={26} className="mx-auto mb-3" />
-            {filter === "All"
-              ? `Files and Pages shared with ${bot.name} appear here.`
-              : `No ${filter.toLowerCase()} yet.`}
+            {EMPTY_LABELS[filter] ? t(EMPTY_LABELS[filter]) : t("library.emptyAll", { name: bot.name })}
           </div>
         ) : null}
         {error && (
           <p role="status" className="mt-3 text-[13px] text-muted">
-            Couldn't load workspace files. Conversation links and attachments are still available.{" "}
+            {t("library.loadFailed")}{" "}
             <button className="underline" onClick={() => setAttempt((value) => value + 1)}>
-              Retry
+              {t("library.retry")}
             </button>
           </p>
         )}

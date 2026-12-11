@@ -17,7 +17,7 @@ import { fromPerson } from "../../../shared/turn.mts";
 import { checkUiSpec, type UiCheck, type UiSpec } from "../../../shared/ui-spec.mts";
 import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
-import { t } from "./i18n";
+import { t } from "./i18n.ts";
 
 // Turns T3 turn items into chat entries: bubbles, cards and
 // a few centered event lines. Raw tool activity stays hidden.
@@ -203,7 +203,7 @@ const effortOf = (selection: ModelSelection) =>
   selection.options?.find((option) => REASONING_SELECT_DESCRIPTOR_IDS.has(option.id))?.value;
 const effortName = (value: unknown) => {
   const effort = String(value);
-  return effort === "xhigh" ? "Extra high" : `${effort[0]?.toUpperCase() ?? ""}${effort.slice(1)}`;
+  return effort === "xhigh" ? t("tr.effort.xhigh") : `${effort[0]?.toUpperCase() ?? ""}${effort.slice(1)}`;
 };
 
 /** Every run records its model, so this works on any T3 and for old conversations too. */
@@ -338,8 +338,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
             kind: "event",
             id: i.id,
             at: i.startedAt ?? i.updatedAt,
-            text: "Summary requested by",
-            strong: asker?.name ?? task?.title ?? (i.scheduledTaskId ? "a routine" : "another sender"),
+            text: t("tr.summaryBy"),
+            strong: asker?.name ?? task?.title ?? (i.scheduledTaskId ? t("tr.aRoutine") : t("tr.anotherSender")),
             bot: asker,
           });
           break;
@@ -362,7 +362,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         const switched = ctx.modelSwitches?.get(i.messageId);
         if (switched) out.push({ kind: "model-switch", id: `model-${i.id}`, at, text: switched });
         // T3 marks where a fresh session began (`/clear`, or a routine that starts fresh each run).
-        if (i.freshContext === true) out.push({ kind: "model-switch", id: `fresh-${i.id}`, at, text: "New session" });
+        if (i.freshContext === true)
+          out.push({ kind: "model-switch", id: `fresh-${i.id}`, at, text: t("tr.newSession") });
         if (i.scheduledTaskId) {
           const task = ctx.tasks.find((t) => t.id === i.scheduledTaskId);
           out.push({
@@ -370,8 +371,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
             id: i.id,
             at,
             icon: "routine",
-            text: "Running routine",
-            strong: task?.title ?? "Routine",
+            text: t("tr.runningRoutine"),
+            strong: task?.title ?? t("tr.routine"),
           });
           break;
         }
@@ -408,7 +409,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           const lead = known
             ? new RegExp(`^From ${known.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}[:.]\\s*`, "i").exec(raw)
             : SENDER_PREFIX.exec(raw);
-          const title = known || lead?.[1]?.trim() || "Another thread";
+          const title = known || lead?.[1]?.trim() || t("tr.anotherThread");
           const body = lead ? raw.slice(lead[0].length) : raw;
           out.push({ kind: "thread-report", id: i.id, at, title, summary: reportSummary(body), text: raw, sender });
           break;
@@ -496,7 +497,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         if (i.failure?.message) out.push({ kind: "error", id: i.id, message: i.failure.message });
         break;
       case "run_interrupt_result":
-        out.push({ kind: "event", id: i.id, icon: "stop", text: "Stopped" });
+        out.push({ kind: "event", id: i.id, icon: "stop", text: t("tr.stopped") });
         break;
       case "file_change": {
         if (i.status !== "completed") break;
@@ -511,7 +512,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
             kind: "event",
             id: i.id,
             icon: "task",
-            text: "Created",
+            text: t("tr.created"),
             strong: created?.name ?? m?.[1] ?? other[1],
             bot: created,
           });
@@ -519,7 +520,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         }
         if (p === ".bot/bot.json") {
           const m = /"name"\s*:\s*"([^"]{1,80})"/.exec(String(i.newStr ?? i.diffStr ?? ""));
-          if (m) out.push({ kind: "event", id: i.id, icon: "rename", text: "Renamed to", strong: m[1] });
+          if (m) out.push({ kind: "event", id: i.id, icon: "rename", text: t("tr.renamedTo"), strong: m[1] });
         } else if (p.startsWith(`${own}memory/`)) {
           const key = i.runId ?? i.id;
           if (memoryRuns.has(key)) break;
@@ -528,7 +529,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
             kind: "event",
             id: i.id,
             icon: "memory",
-            text: "Updated memory for",
+            text: t("tr.updatedMemory"),
             strong: ctx.bot.name,
             bot: ctx.bot,
           });
@@ -557,11 +558,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           const out_ = outputText(i);
           if (i.status !== "completed" || !/"saved"\s*:\s*true/.test(out_)) break;
           const strong = name.endsWith("contact")
-            ? "contact info"
+            ? t("tr.contactInfo")
             : (/"title"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ??
               /"site"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ??
-              "a login");
-          out.push({ kind: "event", id: i.id, icon: "vault", text: "Saved to Vault", strong });
+              t("tr.aLogin"));
+          out.push({ kind: "event", id: i.id, icon: "vault", text: t("tr.savedVault"), strong });
           break;
         }
         if (/vault_fill_(password|username)$/.test(name)) {
@@ -570,19 +571,20 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           const key = `${i.runId}:${input?.loginId}`;
           if (fillsSeen.has(key)) break;
           fillsSeen.add(key);
-          const site = /"site"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ?? ctx.vaultSites?.[input?.loginId] ?? "a site";
-          out.push({ kind: "event", id: i.id, icon: "vault", text: "Filling vault login for", strong: site });
+          const site =
+            /"site"\s*:\s*"([^"]{1,200})"/.exec(out_)?.[1] ?? ctx.vaultSites?.[input?.loginId] ?? t("tr.aSite");
+          out.push({ kind: "event", id: i.id, icon: "vault", text: t("tr.fillingLogin"), strong: site });
           break;
         }
         if (name === "t3_project_update" && input?.title) {
-          out.push({ kind: "event", id: i.id, icon: "rename", text: "Renamed to", strong: input.title });
+          out.push({ kind: "event", id: i.id, icon: "rename", text: t("tr.renamedTo"), strong: input.title });
         } else if (name === "schedule_task" && i.status === "completed") {
           out.push({
             kind: "event",
             id: i.id,
             icon: "routine",
-            text: "Created routine",
-            strong: input?.title ?? input?.name ?? "routine",
+            text: t("tr.createdRoutine"),
+            strong: input?.title ?? input?.name ?? t("tr.routineLower"),
           });
         } else if (name === "t3_thread_send") {
           const delivery = botDelivery(i);
@@ -773,6 +775,8 @@ function phraseKeys(items: TurnItem[], runId: string | null): MessageKey[] {
     case "reasoning":
       return THINKING;
     case "command_execution":
+      // i18n-ok: what T3 calls this step
+      // i18n-ok: what T3 calls this step
       return latest.title === "Workspace ready"
         ? ["live.gettingReady"]
         : ["live.runningAFewCommands", "live.waitingOnResults"];

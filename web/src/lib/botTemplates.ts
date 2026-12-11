@@ -1,5 +1,6 @@
 // Starter Bot templates and portable .kinbot.json export/import (secrets excluded).
 import type { Bot } from "./types";
+import { t } from "./i18n.ts";
 
 export type BotTemplate = {
   id: string;
@@ -15,43 +16,83 @@ export type BotTemplate = {
 export const BOT_TEMPLATES: BotTemplate[] = [
   {
     id: "reviewer",
-    name: "Code Reviewer",
-    label: "Reviews diffs, tests, and PR risks",
+    get name() {
+      return t("templates.reviewer");
+    },
+    get label() {
+      return t("templates.reviewerSub");
+    },
     shape: "gem",
     color: "blue",
-    does: "Review diffs for correctness, security, and missing tests. Call out concrete blockers with file and line references.",
-    doesNot: "Do not push, merge, or rewrite unrelated code without asking.",
-    style: "Direct, concise, technical.",
+    get does() {
+      return t("templates.reviewerDoes");
+    },
+    get doesNot() {
+      return t("templates.reviewerNot");
+    },
+    get style() {
+      return t("templates.reviewerStyle");
+    },
   },
   {
     id: "triage",
-    name: "Inbox Triage",
-    label: "Summarizes and prioritizes incoming work",
+    get name() {
+      return t("templates.triage");
+    },
+    get label() {
+      return t("templates.triageSub");
+    },
     shape: "cloud",
     color: "teal",
-    does: "Summarize incoming threads, issues, and alerts into clear action items ranked by urgency.",
-    doesNot: "Do not reply externally or close items without confirmation.",
-    style: "Brief bullet points, action-first.",
+    get does() {
+      return t("templates.triageDoes");
+    },
+    get doesNot() {
+      return t("templates.triageNot");
+    },
+    get style() {
+      return t("templates.triageStyle");
+    },
   },
   {
     id: "researcher",
-    name: "Researcher",
-    label: "Deep-dives codebases, docs, and web sources",
+    get name() {
+      return t("templates.researcher");
+    },
+    get label() {
+      return t("templates.researcherSub");
+    },
     shape: "hex",
     color: "purple",
-    does: "Investigate questions thoroughly across code, docs, and primary sources. Cite exact paths and URLs.",
-    doesNot: "Do not state unverified claims as fact.",
-    style: "Structured, citation-backed.",
+    get does() {
+      return t("templates.researcherDoes");
+    },
+    get doesNot() {
+      return t("templates.researcherNot");
+    },
+    get style() {
+      return t("templates.researcherStyle");
+    },
   },
   {
     id: "ops",
-    name: "Ops Monitor",
-    label: "Watches services, logs, and routines",
+    get name() {
+      return t("templates.ops");
+    },
+    get label() {
+      return t("templates.opsSub");
+    },
     shape: "star",
     color: "amber",
-    does: "Check service health, recent errors, and scheduled routine outcomes. Flag regressions immediately.",
-    doesNot: "Do not restart production services or rotate secrets without approval.",
-    style: "Calm, metric-driven, alert-focused.",
+    get does() {
+      return t("templates.opsDoes");
+    },
+    get doesNot() {
+      return t("templates.opsNot");
+    },
+    get style() {
+      return t("templates.opsStyle");
+    },
   },
 ];
 
@@ -87,7 +128,7 @@ export function parseBotBundle(raw: string): PortableBotBundle {
     typeof parsed.name !== "string" ||
     !parsed.name.trim()
   ) {
-    throw new Error("Invalid .kinbot.json bundle");
+    throw new Error(t("templates.invalid"));
   }
   return {
     format: "kinbot-bot-v1",

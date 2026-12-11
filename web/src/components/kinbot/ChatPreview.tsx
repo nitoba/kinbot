@@ -12,6 +12,7 @@ import { Highlight } from "./Highlight";
 import { Skeleton } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
+import { fmt, t } from "../../lib/i18n";
 
 export function ChatPreview({
   row,
@@ -40,13 +41,12 @@ export function ChatPreview({
   const room = useApp((state) => roomThreadsOf(state.rooms).has(row.threadId));
   const { messages, total } = useMemo(() => previewMessages(data?.items ?? {}, 6, room), [data?.items, room]);
   const loaded = !!data?.loaded;
-  const more = data?.hasMoreHistory ? "more than " : "";
   const started = row.createdAt
-    ? ` · started ${new Date(row.createdAt).toLocaleDateString([], { month: "short", day: "numeric" })}`
+    ? ` · ${t("fmt.started", { date: fmt.date(new Date(row.createdAt), "monthDay") })}`
     : "";
   return (
     <aside
-      aria-label={`Preview of ${row.title}`}
+      aria-label={t("chatPreview.label", { title: row.title })}
       style={botTokens(bot.color)}
       className="flex min-h-0 w-[400px] shrink-0 flex-col border-l border-line bg-chat"
     >
@@ -62,13 +62,15 @@ export function ChatPreview({
           <h2 className="truncate text-[14.5px] font-semibold text-fg">{row.title}</h2>
           <p className="truncate text-[12px] text-muted">
             <span className="font-display font-semibold text-bot-text">{row.botName}</span>
-            {loaded && total > 0 ? ` · ${more}${total} ${total === 1 && !more ? "message" : "messages"}` : ""}
-            {row.archived ? " · archived" : started}
+            {loaded && total > 0
+              ? ` · ${t(data?.hasMoreHistory ? "fmt.messagesMore" : "fmt.messages", { count: total })}`
+              : ""}
+            {row.archived ? ` · ${t("fmt.archived")}` : started}
           </p>
         </div>
         <button
           type="button"
-          aria-label="Close preview"
+          aria-label={t("chatPreview.close")}
           onClick={onClose}
           className="grid size-7 place-items-center rounded-md text-muted hover:bg-hover"
         >
@@ -81,14 +83,14 @@ export function ChatPreview({
         aria-live="polite"
       >
         {!loaded && !messages.length && (
-          <div className="shimmer-container flex flex-col gap-3" role="status" aria-label="Loading messages">
+          <div className="shimmer-container flex flex-col gap-3" role="status" aria-label={t("chatPreview.loading")}>
             <Skeleton width="70%" height={36} radius={14} className="self-end" />
             <Skeleton width="85%" height={56} radius={12} />
           </div>
         )}
-        {loaded && !messages.length && <p className="text-[13px] text-muted">No messages yet.</p>}
+        {loaded && !messages.length && <p className="text-[13px] text-muted">{t("chatPreview.empty")}</p>}
         {data?.hasMoreHistory && total > messages.length && (
-          <p className="text-[11.5px] text-text-subtle">Earlier messages are in the chat.</p>
+          <p className="text-[11.5px] text-text-subtle">{t("chatPreview.earlier")}</p>
         )}
         {messages.map((message) =>
           message.role === "user" ? (
@@ -111,7 +113,7 @@ export function ChatPreview({
         )}
         {row.state === "approval" && (
           <p className="flex items-center gap-2 rounded-lg border border-warn/40 bg-warn-bg px-3 py-2 text-[12.5px] font-medium text-warn-text">
-            <HandIcon size={13} aria-hidden="true" /> Approval waiting in this chat
+            <HandIcon size={13} aria-hidden="true" /> {t("chatPreview.approval")}
           </p>
         )}
       </div>
@@ -123,7 +125,7 @@ export function ChatPreview({
             disabled={offline}
             className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
           >
-            <TrashIcon size={14} aria-hidden="true" /> Delete
+            <TrashIcon size={14} aria-hidden="true" /> {t("words.delete")}
           </button>
         ) : (
           !row.main && (
@@ -133,7 +135,7 @@ export function ChatPreview({
               disabled={offline}
               className="kin-state-btn flex h-9 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-40"
             >
-              <ArchiveIcon size={14} aria-hidden="true" /> Archive
+              <ArchiveIcon size={14} aria-hidden="true" /> {t("words.archive")}
             </button>
           )
         )}
@@ -145,7 +147,7 @@ export function ChatPreview({
             disabled={offline}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot disabled:opacity-50"
           >
-            <ArchiveRestoreIcon size={14} aria-hidden="true" /> Reopen
+            <ArchiveRestoreIcon size={14} aria-hidden="true" /> {t("words.reopen")}
           </button>
         ) : (
           <button
@@ -153,7 +155,7 @@ export function ChatPreview({
             onClick={onOpen}
             className="flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot"
           >
-            {query ? "Open at match" : "Open chat"} <ArrowUpRightIcon size={14} aria-hidden="true" />
+            {query ? t("chatPreview.openMatch") : t("words.openChat")} <ArrowUpRightIcon size={14} aria-hidden="true" />
           </button>
         )}
       </footer>

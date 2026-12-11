@@ -24,6 +24,7 @@ import {
 } from "../lib/kinbot/browserStream";
 import { BrowserCursor } from "./kinbot/BrowserCursor"; // The Bot's cursor (#119)
 import { socketProtocols } from "../lib/pageKey";
+import { fmt, t } from "../lib/i18n";
 
 // The Bot's computer: T3's headless browser on the server, streamed as JPEG frames over
 // /api/preview-stream/ws. Watching is read-only; "Take control" forwards mouse and keys.
@@ -168,9 +169,7 @@ export function ComputerScreen({
           ? "live"
           : "connecting";
   const failure =
-    stream.link === "unavailable"
-      ? "The browser host needs setup in T3."
-      : (stream.reason ?? "Couldn't connect to the browser");
+    stream.link === "unavailable" ? t("computerView.needsSetup") : (stream.reason ?? t("computerView.connectFailed"));
   const canInput = interactive && control?.canOperate === true && control.controller === "you";
   useEffect(() => {
     setAddress(url);
@@ -207,7 +206,7 @@ export function ComputerScreen({
   const queueText = (value: string) => {
     if (!value || value.length > TEXT_LIMIT) return false;
     const queued = send({ type: "text", text: value });
-    setTextError(queued ? null : "Text wasn't sent. Take control of the computer and try again.");
+    setTextError(queued ? null : t("computerView.textNotSent"));
     return queued;
   };
   const countClick = (event: React.PointerEvent, button: MouseButton) => {
@@ -551,28 +550,26 @@ export function ComputerScreen({
                 next.username ||
                 next.password
               )
-                throw new Error("Enter a web address using http or https.");
-              setAddressError(
-                send({ type: "navigate", url: next.href }) ? null : "Take control before opening an address.",
-              );
+                throw new Error(t("words.httpOnly"));
+              setAddressError(send({ type: "navigate", url: next.href }) ? null : t("words.takeBefore"));
             } catch {
-              setAddressError("Enter a web address using http or https.");
+              setAddressError(t("words.httpOnly"));
             }
           }}
         >
           <input
-            aria-label="Browser address"
+            aria-label={t("words.browserAddress")}
             aria-invalid={addressError ? true : undefined}
             type="text"
             inputMode="url"
             autoComplete="off"
             value={address}
             onChange={(event) => setAddress(event.target.value)}
-            placeholder="Enter a web address"
+            placeholder={t("words.enterAddress")}
             className="h-10 min-w-0 flex-1 rounded-full bg-white/10 px-4 text-base text-white outline-none focus:ring-1 focus:ring-white/50"
           />
           <button type="submit" className="min-h-10 rounded-full bg-white/10 px-4 text-[13px] text-white">
-            Go
+            {t("computerView.go")}
           </button>
         </form>
       )}
@@ -593,7 +590,7 @@ export function ComputerScreen({
       >
         <img
           ref={img}
-          alt="Bot's screen"
+          alt={t("computerView.botScreen")}
           draggable={false}
           tabIndex={canInput ? 0 : -1}
           onPointerDown={pointerDown}
@@ -635,7 +632,13 @@ export function ComputerScreen({
         {!bare && state !== "live" && (
           <div role="status" className="absolute inset-0 grid place-items-center text-center text-[13px] text-white/70">
             <div>
-              {state === "connecting" ? <Spinner size={18} /> : state === "gone" ? "This page was closed" : failure}
+              {state === "connecting" ? (
+                <Spinner size={18} />
+              ) : state === "gone" ? (
+                t("computerView.pageClosed")
+              ) : (
+                failure
+              )}
               {state === "error" && (
                 <button
                   type="button"
@@ -644,7 +647,7 @@ export function ComputerScreen({
                     setAttempt((value) => value + 1);
                   }}
                 >
-                  Reconnect browser
+                  {t("computerView.reconnect")}
                 </button>
               )}
             </div>
@@ -661,10 +664,10 @@ export function ComputerScreen({
             }}
           >
             <textarea
-              aria-label="Type on computer"
+              aria-label={t("computerView.typeOn")}
               aria-describedby={textHintId}
               aria-invalid={text.length > TEXT_LIMIT || undefined}
-              placeholder="Tap a field above, then type here"
+              placeholder={t("computerView.tapField")}
               value={text}
               onChange={(event) => {
                 setText(event.target.value);
@@ -679,7 +682,7 @@ export function ComputerScreen({
               disabled={!canInput || !text || text.length > TEXT_LIMIT}
               className="rounded-lg bg-white px-3 py-2 text-black disabled:opacity-40"
             >
-              Send
+              {t("words.send")}
             </button>
           </form>
           <p
@@ -688,11 +691,14 @@ export function ComputerScreen({
             className="text-white/70"
           >
             {text.length > TEXT_LIMIT
-              ? `${text.length.toLocaleString()} / ${TEXT_LIMIT.toLocaleString()} characters. Shorten the text before sending. Your text is kept here.`
+              ? t("computerView.tooLong", { count: fmt.number(text.length), max: fmt.number(TEXT_LIMIT) })
               : (textError ??
                 (!canInput
-                  ? "Take control to send this text."
-                  : `${text.length.toLocaleString()} / ${TEXT_LIMIT.toLocaleString()} characters`))}
+                  ? t("computerView.takeToSend")
+                  : t("computerView.chars", {
+                      count: fmt.number(text.length),
+                      max: fmt.number(TEXT_LIMIT),
+                    })))}
           </p>
           <div className="flex gap-2 overflow-x-auto">
             {CONTROL_KEYS.map((command) => (
@@ -726,11 +732,11 @@ export function DesktopCard({ bot }: { bot: Bot }) {
       type="button"
       onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
       className="grid aspect-[16/10] w-full place-items-center overflow-hidden rounded-2xl border border-line bg-card p-4 text-center text-[13px] text-muted"
-      aria-label={`Open ${bot.name}’s remote desktop`}
+      aria-label={t("computerView.openRemote", { name: bot.name })}
     >
       <div>
         <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
-        Remote desktop
+        {t("words.remoteDesktop")}
       </div>
     </button>
   );
@@ -750,7 +756,7 @@ function BrowserThumbnail({ bot }: { bot: Bot }) {
       type="button"
       onClick={() => openDialog({ kind: "computer", slug: bot.slug })}
       className="block w-full overflow-hidden rounded-2xl border border-line bg-card text-left"
-      aria-label={`Open ${bot.name}’s browser`}
+      aria-label={t("computerView.openBrowser", { name: bot.name })}
     >
       {tab && bot.mainThreadId ? (
         <ComputerScreen
@@ -765,10 +771,10 @@ function BrowserThumbnail({ bot }: { bot: Bot }) {
           <div>
             <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
             {state.kind === "loading"
-              ? "Checking browser…"
+              ? t("computerView.checking")
               : state.kind === "error"
-                ? "Browser unavailable"
-                : "No browser tabs open"}
+                ? t("words.browserUnavailable")
+                : t("computerView.noTabs")}
           </div>
         </div>
       )}

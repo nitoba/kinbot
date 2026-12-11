@@ -5,6 +5,7 @@
 import { AtSignIcon, SlashIcon } from "../../icons";
 import { useRef, useState } from "react";
 import { Menu, type MenuItem } from "../ui";
+import { t } from "../../lib/i18n";
 
 export function ComposerTools({
   onAt,
@@ -26,16 +27,16 @@ export function ComposerTools({
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const items: MenuItem[] = commands ?? [
-    ...(sideChat ? [{ label: "Side chat", detail: "/side", onSelect: () => onPrefix("/side ") }] : []),
-    ...(onFresh ? [{ label: "Start fresh", detail: "/clear", onSelect: onFresh }] : []),
-    { label: "Set a goal", detail: "/goal", onSelect: () => onPrefix("/goal ") },
+    ...(sideChat ? [{ label: t("words.sideChat"), detail: "/side", onSelect: () => onPrefix("/side ") }] : []),
+    ...(onFresh ? [{ label: t("words.startFresh"), detail: "/clear", onSelect: onFresh }] : []),
+    { label: t("composerExtra.goal"), detail: "/goal", onSelect: () => onPrefix("/goal ") },
   ];
   return (
     <>
       <button
         type="button"
-        title="Mention a bot or a chat"
-        aria-label="Mention a bot or a chat"
+        title={t("composerExtra.mention")}
+        aria-label={t("composerExtra.mention")}
         onClick={onAt}
         className="kin-composer-tool grid size-9 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
       >
@@ -45,8 +46,8 @@ export function ComposerTools({
         <button
           ref={trigger}
           type="button"
-          title="Commands"
-          aria-label="Commands"
+          title={t("composerExtra.commands")}
+          aria-label={t("composerExtra.commands")}
           aria-haspopup="menu"
           aria-expanded={!!menu}
           onClick={() => {

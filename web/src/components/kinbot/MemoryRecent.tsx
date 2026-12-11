@@ -29,6 +29,7 @@ import {
 import { Menu, Pill, type MenuItem } from "../ui";
 import { hidesSecret } from "../../lib/kinbot/secrets";
 import { KeepButton, SourceIcon } from "./MemoryCards";
+import { fmt, t } from "../../lib/i18n";
 import { MaskedText } from "./SecretMark";
 
 /** A row the person undid or couldn't undo: it stays where it was, so Redo and Try again are where the eye is. */
@@ -41,7 +42,7 @@ export type RowOps = {
   openChat: (entry: MemoryEntry) => void;
 };
 
-const time = (iso: string) => new Date(iso).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+const time = (iso: string) => fmt.date(new Date(iso), "time");
 
 function Disc({ entry }: { entry: MemoryEntry }) {
   const { kind } = entry.source;
@@ -92,30 +93,30 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
       )}
       {source.kind === "outside" && (
         <p className="leading-5 text-muted [overflow-wrap:anywhere]">
-          Read {source.outside === "email" ? "in an email" : source.outside === "file" ? "in a file" : "on a web page"}:{" "}
+          {t("memRecent.readIn", { kind: source.outside ?? "" })}{" "}
           <span className="text-fg">{source.fileName ?? source.label}</span>
           {source.quote ? ` · ${source.quote}` : ""}
         </p>
       )}
-      {source.kind === "routine" && <p className="leading-5 text-muted">Saved while it ran “{source.label}”.</p>}
+      {source.kind === "routine" && (
+        <p className="leading-5 text-muted">{t("memRecent.savedRunning", { label: source.label })}</p>
+      )}
       {source.kind === "owner" && (
         <p className="leading-5 text-muted">
-          You wrote this
-          {entry.from
-            ? `, from something ${entry.from.kind === "chat" ? `said in “${entry.from.label}”` : "it had saved"}`
-            : ""}
-          . Nothing changes it but you.
+          {t("memRecent.wrote", {
+            from: entry.from
+              ? entry.from.kind === "chat"
+                ? t("memRecent.fromChat", { label: entry.from.label })
+                : t("memRecent.fromSaved")
+              : "",
+          })}
         </p>
       )}
-      {source.kind === "earlier" && (
-        <p className="leading-5 text-muted">This was in its notes before Memory could show where things come from.</p>
-      )}
-      {source.kind === "unknown" && (
-        <p className="leading-5 text-muted">Kinbot couldn’t tell which conversation this came from, so it asked you.</p>
-      )}
+      {source.kind === "earlier" && <p className="leading-5 text-muted">{t("memRecent.inNotes")}</p>}
+      {source.kind === "unknown" && <p className="leading-5 text-muted">{t("memRecent.unknownChat")}</p>}
       <p className="mt-1.5 flex flex-wrap items-center gap-x-2 text-[12px] text-text-subtle">
         {source.kind === "chat" && source.quote ? (
-          <span>You · {time(source.quoteAt ?? entry.createdAt)}</span>
+          <span>{t("memRecent.youAt", { time: time(source.quoteAt ?? entry.createdAt) })}</span>
         ) : (
           <span>{time(entry.createdAt)}</span>
         )}
@@ -125,7 +126,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             onClick={onOpenChat}
             className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
-            Open chat <ExternalLinkIcon size={11} aria-hidden="true" />
+            {t("words.openChat")} <ExternalLinkIcon size={11} aria-hidden="true" />
           </button>
         )}
         {href && (
@@ -135,7 +136,7 @@ function Evidence({ entry, onOpenChat }: { entry: MemoryEntry; onOpenChat: () =>
             rel="noopener noreferrer"
             className="inline-flex min-h-6 items-center gap-0.5 font-medium text-success-text hover:underline"
           >
-            Open page <ExternalLinkIcon size={11} aria-hidden="true" />
+            {t("memRecent.openPage")} <ExternalLinkIcon size={11} aria-hidden="true" />
           </a>
         )}
       </p>
@@ -172,7 +173,7 @@ function EditField({
     try {
       await onSave(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn’t save that");
+      setError(cause instanceof Error ? cause.message : t("words.saveThatFailed"));
       setSaving(false);
     }
   };
@@ -183,7 +184,7 @@ function EditField({
         value={text}
         rows={2}
         maxLength={MEMORY_TEXT_MAX}
-        aria-label={`Edit this memory of ${name}`}
+        aria-label={t("memRecent.editThis", { name })}
         onChange={(event) => setText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === "Escape") {
@@ -203,13 +204,13 @@ function EditField({
       )}
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <span className="mr-auto inline-flex items-center gap-1.5 text-[12px] text-muted">
-          <LockIcon size={12} aria-hidden="true" /> Saved as yours: {name} and cleanup won’t change it
+          <LockIcon size={12} aria-hidden="true" /> {t("memRecent.savedYours", { name })}
         </span>
         <Pill variant="soft" className="h-8 px-3.5 text-[12.5px]" onClick={onCancel}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <KeepButton className="h-8 px-3.5 text-[12.5px]" disabled={saving || !text.trim()} onClick={() => void save()}>
-          <CheckIcon size={14} aria-hidden="true" /> Save
+          <CheckIcon size={14} aria-hidden="true" /> {t("words.save")}
         </KeepButton>
       </div>
     </div>
@@ -282,21 +283,26 @@ function Row({
   const changed = changedAt > 0 && now - changedAt < 5_000;
   const items: MenuItem[] = [
     {
-      label: "Copy",
+      label: t("words.copy"),
       icon: <CopyIcon size={14} />,
       onSelect: () => void navigator.clipboard?.writeText(entry.text).catch(() => {}),
     },
     ...(entry.source.threadId
       ? [
           {
-            label: "Open chat",
+            label: t("words.openChat"),
             icon: <ExternalLinkIcon size={14} />,
             onSelect: () => ops.openChat(entry),
           } satisfies MenuItem,
         ]
       : []),
     "divider",
-    { label: "Forget this", icon: <Undo2Icon size={14} />, danger: true, onSelect: () => void ops.forget(entry) },
+    {
+      label: t("memRecent.forgetThis"),
+      icon: <Undo2Icon size={14} />,
+      danger: true,
+      onSelect: () => void ops.forget(entry),
+    },
   ];
   const forget = async () => {
     if (busy) return;
@@ -320,7 +326,7 @@ function Row({
             onClick={() => void forget()}
             className="flex h-full w-full flex-col items-center justify-center gap-1 text-[13px] font-semibold text-danger"
           >
-            <Undo2Icon size={16} aria-hidden="true" /> Forget
+            <Undo2Icon size={16} aria-hidden="true" /> {t("memRecent.forget")}
           </button>
         </div>
       )}
@@ -351,7 +357,7 @@ function Row({
               role="button"
               tabIndex={0}
               aria-expanded={open}
-              aria-label={`${entry.text}. Show where it came from`}
+              aria-label={t("memRecent.showSource", { text: entry.text })}
               className="min-w-0 flex-1 cursor-pointer text-left outline-none"
               onClick={() => !swipe.wasSwipe() && (swipe.held ? swipe.close() : setOpen((value) => !value))}
               onKeyDown={(event) => {
@@ -365,14 +371,14 @@ function Row({
                 <MaskedText text={entry.text} interactive={false} />
               </p>
               <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[12.5px] text-muted">
-                {locked && <LockIcon size={11} aria-label="Yours: locked" className="shrink-0" />}
+                {locked && <LockIcon size={11} aria-label={t("memRecent.locked")} className="shrink-0" />}
                 <span className="min-w-0 truncate">{sourceLine(entry.source)}</span>
                 <span aria-hidden="true">·</span>
                 <span>{time(entry.createdAt)}</span>
               </p>
               {changed && (
                 <p className="kin-mr-changed mt-1 text-[12px] text-muted">
-                  You edited this on another device at {time(entry.updatedAt)}
+                  {t("memRecent.editedElsewhere", { time: time(entry.updatedAt) })}
                 </p>
               )}
               {open && <Evidence entry={entry} onOpenChat={() => ops.openChat(entry)} />}
@@ -383,21 +389,21 @@ function Row({
                 className="h-8 gap-1 px-2.5 text-[12.5px]"
                 disabled={busy}
                 onClick={() => void forget()}
-                aria-label={`Undo: forget “${entry.text}”`}
+                aria-label={t("memRecent.undoForget", { text: entry.text })}
               >
-                <Undo2Icon size={13} aria-hidden="true" /> Undo
+                <Undo2Icon size={13} aria-hidden="true" /> {t("words.undo")}
               </Pill>
               <Pill
                 variant="soft"
                 className="h-8 gap-1 px-2.5 text-[12.5px]"
                 onClick={() => setEditing(true)}
-                aria-label={`Edit “${entry.text}”`}
+                aria-label={t("memRecent.editQuoted", { text: entry.text })}
               >
-                <PencilIcon size={12} aria-hidden="true" /> Edit
+                <PencilIcon size={12} aria-hidden="true" /> {t("words.edit")}
               </Pill>
               <button
                 type="button"
-                aria-label="More"
+                aria-label={t("words.more")}
                 aria-haspopup="menu"
                 className="grid size-8 place-items-center rounded-full bg-fill-2 hover:bg-hover"
                 onClick={(event) => {
@@ -442,10 +448,10 @@ function GhostRow({
           <Disc entry={ghost.entry} />
           <div className="min-w-0 flex-1">
             <p className="text-[15px] leading-[22px] font-medium [overflow-wrap:anywhere]">{ghost.entry.text}</p>
-            <p className="text-[12.5px] text-danger">Couldn’t forget this. It’s still saved.</p>
+            <p className="text-[12.5px] text-danger">{t("words.forgetFailed")}</p>
           </div>
           <Pill variant="soft" className="h-8 gap-1 px-3 text-[12.5px]" onClick={onRetry}>
-            <RotateCcwIcon size={13} aria-hidden="true" /> Try again
+            <RotateCcwIcon size={13} aria-hidden="true" /> {t("words.tryAgain")}
           </Pill>
         </div>
       </li>
@@ -459,18 +465,18 @@ function GhostRow({
           <p className="text-[15px] leading-[22px] font-medium line-through decoration-muted [overflow-wrap:anywhere]">
             {ghost.entry.text}
           </p>
-          <p className="text-[12.5px] text-muted">Forgotten just now</p>
+          <p className="text-[12.5px] text-muted">{t("memRecent.forgottenNow")}</p>
         </div>
       </div>
       <div className="mt-1.5 inline-flex items-center gap-1 rounded-xl border border-line bg-card py-1 pr-1 pl-3 text-[12.5px] text-muted">
-        <Undo2Icon size={13} aria-hidden="true" /> Forgotten
+        <Undo2Icon size={13} aria-hidden="true" /> {t("words.forgotten")}
         <Pill
           variant="soft"
           className="ml-2 h-7 gap-1 px-2.5 text-[12.5px]"
           onClick={onRestore}
-          aria-label={`Redo: remember “${ghost.entry.text}” again, ${left} seconds left`}
+          aria-label={t("memRecent.redoLabel", { text: ghost.entry.text, left })}
         >
-          <Redo2Icon size={12} aria-hidden="true" /> Redo
+          <Redo2Icon size={12} aria-hidden="true" /> {t("words.redo")}
         </Pill>
         <span className="pr-2 tabular-nums" aria-hidden="true">
           {Math.min(left, MEMORY_UNDO_MS / 1000)} s
@@ -565,7 +571,7 @@ export function MemoryRecent({
           onClick={() => setMore((value) => value + 20)}
           className="mt-3 inline-flex min-h-10 items-center gap-1 px-2 text-[13.5px] font-medium text-success-text hover:underline"
         >
-          Show {older} older <ChevronDownIcon size={14} aria-hidden="true" />
+          {t("memRecent.showOlder", { count: older })} <ChevronDownIcon size={14} aria-hidden="true" />
         </button>
       )}
       {footer}

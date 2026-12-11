@@ -3,6 +3,7 @@ import { ClockIcon, SendIcon } from "../icons";
 import { queuedSender, queuedWork, useWorkCommand, type WorkState } from "../lib/runtimeApi";
 import { useApp } from "../store";
 import { useBotsByThread } from "./Cards";
+import { t } from "../lib/i18n";
 
 export function WorkFeedback({ action }: { action: ReturnType<typeof useWorkCommand> }) {
   if (action.state === "idle") return null;
@@ -10,15 +11,15 @@ export function WorkFeedback({ action }: { action: ReturnType<typeof useWorkComm
     <p className="mt-2 text-[12px] text-muted" role={action.state === "error" ? "alert" : "status"}>
       {action.state === "error" ? (
         <>
-          Couldn't confirm this change.{" "}
+          {t("queued.confirmFailed")}{" "}
           <button className="underline" onClick={action.retry}>
-            Retry
+            {t("queued.retry")}
           </button>
         </>
       ) : action.state === "sending" ? (
-        "Sending…"
+        t("queued.sending")
       ) : (
-        "Waiting for Bot to confirm…"
+        t("queued.waiting")
       )}
     </p>
   );
@@ -34,10 +35,8 @@ export const QueuedWork = memo(function QueuedWork({ state }: { state: WorkState
     thread: (id: string) => botsByThread.get(id)?.name,
   };
   return (
-    <section aria-label="Queued work" className="my-2 w-full max-w-[560px] text-[13px] text-muted">
-      <p>
-        {queue.length} queued {queue.length === 1 ? "message" : "messages"}
-      </p>
+    <section aria-label={t("queued.label")} className="my-2 w-full max-w-[560px] text-[13px] text-muted">
+      <p>{t("queued.count", { count: queue.length })}</p>
       {queue.map(({ run, message }) => {
         const sender = queuedSender(message, names);
         return (
@@ -51,7 +50,7 @@ export const QueuedWork = memo(function QueuedWork({ state }: { state: WorkState
                     <SendIcon size={13} aria-hidden="true" />
                   )}
                   <span className="truncate">
-                    {sender.kind === "routine" ? "Routine" : "From"} · {sender.label}
+                    {t(sender.kind === "routine" ? "queued.routine" : "queued.from", { label: sender.label })}
                   </span>
                 </summary>
                 <p className="mt-1 max-h-48 overflow-y-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
@@ -60,7 +59,7 @@ export const QueuedWork = memo(function QueuedWork({ state }: { state: WorkState
               </details>
             ) : (
               <p className="line-clamp-3 whitespace-pre-wrap [overflow-wrap:anywhere]">
-                {message?.text || (message?.attachments.length ? "Attachments" : "Message unavailable")}
+                {message?.text || (message?.attachments.length ? t("queued.attachments") : t("queued.unavailable"))}
               </p>
             )}
             {!!message?.attachments.length && <p>{message.attachments.map((a) => a.name).join(", ")}</p>}

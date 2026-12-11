@@ -7,10 +7,11 @@ import { useState } from "react";
 import { usePresence } from "../../lib/kinbot/presence";
 import type { Bot } from "../../lib/types";
 import { DevServersSheet, runningServers, useDevServers } from "../DevServers";
+import { t } from "../../lib/i18n";
 
 /** What the chip says: the port of the one server, else how many are running. */
 export const devServerLabel = (ports: readonly number[]) =>
-  ports.length === 1 ? `:${ports[0]}` : `${ports.length} servers`;
+  ports.length === 1 ? `:${ports[0]}` : t("devChip.servers", { count: ports.length });
 
 export function DevServerChip({ bot }: { bot: Bot }) {
   const state = useDevServers(bot);
@@ -28,9 +29,9 @@ export function DevServerChip({ bot }: { bot: Bot }) {
           type="button"
           data-leaving={leaving ? "" : undefined}
           data-dev-server-chip
-          aria-label={`${shown}, open dev servers status`}
+          aria-label={t("devChip.open", { shown })}
           aria-haspopup="dialog"
-          title="Dev servers running for this bot"
+          title={t("devChip.running")}
           onClick={() => setOpen(true)}
           className="kin-chip kin-dev-chip inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md bg-fill-1 px-2 text-[12px] leading-none whitespace-nowrap text-muted hover:bg-hover hover:text-fg pointer-coarse:min-h-11"
         >

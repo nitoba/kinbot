@@ -140,11 +140,13 @@ import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
   executorConfiguration,
+  executorCredential,
   executorMcpDefinition,
   publicExecutorConfiguration,
   type ExecutorProfile,
 } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
+import { createExecutorCopies, createExecutorCopiesRoutes, moveExecutorToken } from "./executor-copies.mts";
 import { createExecutorSetupRoutes } from "./executor-connect.mts";
 import { createSavedExecutorStore, executorConfigurationWith } from "./executor-saved.mts";
 import { createRouterStore } from "./router-config.mts";
@@ -170,7 +172,8 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
-import { isLanguage, isLocale, translate } from "../shared/i18n/index.mts";
+import { localizedError } from "./error-words.mts"; // the refusals, in that language
+import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -180,6 +183,7 @@ import { createProfileNames } from "./profile-names.mts";
 import {
   checkFoldersBelow,
   createFileOnce,
+  finishSaves,
   holdsFolder,
   removeInside,
   unreadableFolder,
@@ -536,6 +540,8 @@ function listenerFromParent() {
   });
 }
 const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
+// (#248) A save of .env or profiles.json a power cut stopped. A profile's own are the default gateway's to finish.
+if (!secondaryProfile) await finishSaves(dataRoot);
 const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
@@ -929,6 +935,16 @@ if (firstStart)
 // Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
 // wins over the `EXECUTOR_*` variables, which stay the fallback (executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
+// (#174) Once no older version can come back, `.env` stops carrying the token: it moves to the same file.
+if (oldCopiesGo)
+  await moveExecutorToken({
+    envFile: keyPlacesNow.envFile,
+    env: process.env,
+    keysDir,
+    store: executorSaved,
+    beforeWrite: checkKeys,
+    write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
+  });
 executorConfig = executorConfigurationWith(executorSaved.read());
 // Which bots get Executor (a list of the ones that don't), in the keys' folder too: a bot can't edit its own access
 const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.json"), { beforeWrite: checkKeys });
@@ -1763,6 +1779,8 @@ if (
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
+  if (status >= 400 && body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string")
+    body = { ...body, ...localizedError((body as { error: string }).error) };
   const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
   res.writeHead(status, {
     "content-type": isJson ? "application/json" : "text/plain",
@@ -3769,6 +3787,29 @@ setInterval(() => {
   if (mainBots.unsettled()) void settleHomes();
 }, 5_000).unref();
 t3Reconnector.soon(0);
+const executorCopiesRoutes = createExecutorCopiesRoutes({
+  copies: createExecutorCopies({
+    file: path.join(keysDir, "executor-copies.json"),
+    beforeWrite: checkKeys,
+    envFile: keyPlacesNow.envFile,
+    bots: async () => {
+      const adopted = new Set((await readAdopted(cfg.botsRoot)).map((bot) => bot.slug));
+      return (await botFolders()).filter((bot) => !adopted.has(bot.slug));
+    },
+    worktrees: () =>
+      [...botWorktrees].flatMap(([dir, bot]) => (path.dirname(bot) === path.resolve(cfg.botsRoot) ? [dir] : [])),
+    inUse: () => {
+      try {
+        return executorCredential(executorConfig.profile);
+      } catch {
+        return "";
+      }
+    },
+  }),
+  send,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const executorSetupRoutes = createExecutorSetupRoutes({
   store: executorSaved,
   configuration: () => executorConfig,
@@ -5611,6 +5652,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
+    if (await executorCopiesRoutes.handle(req, res, url)) return;
     if (await executorSetupRoutes.handle(req, res, url)) return;
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;

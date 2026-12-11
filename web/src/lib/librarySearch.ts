@@ -1,5 +1,6 @@
 import { workspaceClient } from "./workspaceTransport";
 import { isRecord } from "./providerData";
+import { t } from "./i18n.ts";
 import { libraryDirOf, workspaceLibraryEntry, type LibraryEntry, type LibraryWorkspace } from "./library";
 
 export function parseFileSearch(
@@ -7,10 +8,9 @@ export function parseFileSearch(
   workspace: LibraryWorkspace,
   content: boolean,
 ): { entries: LibraryEntry[]; truncated: boolean } {
-  if (!isRecord(value) || typeof value.truncated !== "boolean")
-    throw new Error("File search returned an unsupported response.");
+  if (!isRecord(value) || typeof value.truncated !== "boolean") throw new Error(t("library.searchBad"));
   const rows = content ? value.matches : value.entries;
-  if (!Array.isArray(rows)) throw new Error("File search returned an unsupported response.");
+  if (!Array.isArray(rows)) throw new Error(t("library.searchBad"));
   const entries = new Map<string, LibraryEntry>();
   for (const row of rows) {
     if (!isRecord(row) || typeof row.path !== "string" || (!content && row.kind !== "file")) continue;
@@ -20,8 +20,8 @@ export function parseFileSearch(
       ...entry,
       detail:
         content && typeof row.lineNumber === "number" && typeof row.lineContent === "string"
-          ? `Line ${row.lineNumber}: ${row.lineContent}`
-          : "Workspace file",
+          ? t("library.line", { n: row.lineNumber, text: row.lineContent })
+          : t("library.file"),
     });
   }
   return { entries: [...entries.values()], truncated: value.truncated };

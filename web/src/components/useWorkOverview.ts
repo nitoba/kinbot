@@ -22,6 +22,7 @@ import { getTriggerDisplayModelName } from "../lib/modelTraits";
 import { loadThreadFamily, useApp, watchThread } from "../store";
 import { scopedShell } from "../store/threadsSlice";
 import { useLinkedWorkRequests } from "./useLinkedWorkRequests";
+import { t } from "../lib/i18n.ts";
 
 const NO_MACHINES: Machine[] = [];
 
@@ -342,7 +343,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
     const common = {
       id,
       bot,
-      title: shell?.title || agent?.title || thread?.title || "Untitled thread",
+      title: shell?.title || agent?.title || thread?.title || t("board.untitled"),
       inApp,
       ...workFacts(shell),
       facts: rowFacts({
@@ -362,7 +363,7 @@ export function useWorkOverview(open: boolean): WorkRow[] {
         ...common,
         requestKind: requestKindOf(linked.kind),
         group: "needs",
-        status: "Needs you",
+        status: "Needs you", // i18n-ok: a tag the code compares, not shown
         request: { kind: "linked" },
         at: agent.updatedAt,
       }); // The kind the other machine's projection gave

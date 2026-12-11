@@ -4,6 +4,7 @@ import { botReferenceKey, loadThreadFamily, selectThread, useApp } from "../stor
 import { botThreadRows, t3AppLink, type BotThreadRow } from "../lib/botThreads";
 import { timeAgo } from "../lib/projects";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
 
 const LONG_PRESS_MS = 500;
 const TONE = {
@@ -13,7 +14,23 @@ const TONE = {
   failed: "text-danger",
   stopped: "text-muted",
 } as const;
-const LABEL = { running: "Running", waiting: "Waiting", done: "Done", failed: "Failed", stopped: "Stopped" } as const;
+const LABEL = {
+  get running() {
+    return t("words.running");
+  },
+  get waiting() {
+    return t("words.waiting");
+  },
+  get done() {
+    return t("words.doneState");
+  },
+  get failed() {
+    return t("words.failed");
+  },
+  get stopped() {
+    return t("words.stopped");
+  },
+} as const;
 
 /** Threads the Bot's main conversation opened and not yet settled. Tap opens T3; long-press or right-click opens it here. */
 export function BotThreadsCard({ bot }: { bot: Bot }) {
@@ -39,10 +56,10 @@ export function BotThreadsCard({ bot }: { bot: Bot }) {
   const coarse = window.matchMedia("(pointer: coarse)").matches;
   return (
     <section
-      aria-label="Threads this Bot opened"
+      aria-label={t("botThreads.opened")}
       className="bot-threads my-3 w-full max-w-[560px] self-start rounded-2xl bg-card p-1"
     >
-      <h3 className="px-2.5 pt-2 pb-1 text-[12.5px] text-muted">Threads this Bot opened</h3>
+      <h3 className="px-2.5 pt-2 pb-1 text-[12.5px] text-muted">{t("botThreads.opened")}</h3>
       {rows.map((row) => {
         const environmentId = row.environmentId ?? local;
         return (
@@ -81,7 +98,7 @@ function BotThreadLink({ bot, row, now, href }: { bot: Bot; row: BotThreadRow; n
       href={href}
       target={href.startsWith("https:") ? "_blank" : undefined}
       rel="noreferrer"
-      title={`Open ${row.title} in T3 Code. Long-press or right-click to open it here.`}
+      title={t("botThreads.openIn", { title: row.title })}
       data-thread-id={row.threadId}
       data-bot-thread-status={row.status}
       className="flex min-h-11 w-full min-w-0 select-none items-center gap-2.5 rounded-[12px] px-2.5 py-1.5 text-left [-webkit-touch-callout:none] hover:bg-hover focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"

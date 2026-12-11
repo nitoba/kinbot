@@ -1,6 +1,7 @@
 // Browser side of Web Push. The service worker shows the notification when the app is closed;
 // when the app is open, the page's own notification logic remains in charge.
 import { clientId, deviceKind, isActive, watchInput } from "./kinbot/activity.ts"; // Quiet while a desktop is active
+import { t } from "./i18n.ts";
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
@@ -68,23 +69,21 @@ function reason(error: unknown): string {
 
 /** Subscribe this browser to push when permission is already granted, unless push was turned off here. Safe to call often. */
 export function ensurePushSubscription(): Promise<PushResult> {
-  if (pushTurnedOff()) return Promise.resolve({ ok: false, reason: "Push is off on this device." });
+  if (pushTurnedOff()) return Promise.resolve({ ok: false, reason: t("push.off") });
   if (pending) return pending;
   pending = exclusive(async (): Promise<PushResult> => {
     if (typeof navigator === "undefined" || !("serviceWorker" in navigator) || !("PushManager" in window)) {
-      return { ok: false, reason: "This browser cannot receive push notifications." };
+      return { ok: false, reason: t("push.noSupport") };
     }
     if (typeof Notification === "undefined" || Notification.permission !== "granted") {
-      return { ok: false, reason: "Notification permission is not granted." };
+      return { ok: false, reason: t("push.noPermission") };
     }
     try {
       const registration = await navigator.serviceWorker.ready;
       const response = await fetch("/api/push/key", { cache: "no-store" });
-      if (!response.ok)
-        return { ok: false, reason: `The gateway did not provide a push key (HTTP ${response.status}).` };
+      if (!response.ok) return { ok: false, reason: t("push.noKey", { status: response.status }) };
       const { publicKey } = (await response.json()) as { publicKey?: unknown };
-      if (typeof publicKey !== "string" || !publicKey)
-        return { ok: false, reason: "The gateway returned an empty push key." };
+      if (typeof publicKey !== "string" || !publicKey) return { ok: false, reason: t("push.emptyKey") };
       let subscription = await registration.pushManager.getSubscription();
       if (subscription && !sameKey(subscription, publicKey)) {
         // The gateway's VAPID key changed: the old endpoint is useless here.
@@ -96,7 +95,7 @@ export function ensurePushSubscription(): Promise<PushResult> {
         applicationServerKey: keyBytes(publicKey),
       });
       // Push may have been turned off (here or in another tab) while this was in flight.
-      if (pushTurnedOff()) return { ok: false, reason: "Push is off on this device." };
+      if (pushTurnedOff()) return { ok: false, reason: t("push.off") };
       const saved = await fetch("/api/push/subscribe", {
         method: "POST",
         headers: { "content-type": "application/json" },
@@ -106,10 +105,7 @@ export function ensurePushSubscription(): Promise<PushResult> {
         const body = (await saved.json().catch(() => null)) as { error?: unknown } | null;
         return {
           ok: false,
-          reason:
-            typeof body?.error === "string"
-              ? body.error
-              : `The gateway refused the subscription (HTTP ${saved.status}).`,
+          reason: typeof body?.error === "string" ? body.error : t("push.refused", { status: saved.status }),
         };
       }
       // The gateway only now knows this device, so anything said before this was not heard.
@@ -194,7 +190,7 @@ async function removeSubscription(): Promise<PushResult> {
       });
       if (!response.ok) {
         setPushOff(false);
-        return { ok: false, reason: `The gateway could not remove the subscription (HTTP ${response.status}).` };
+        return { ok: false, reason: t("push.removeFailed", { status: response.status }) };
       }
       // The gateway no longer sends here; a browser that fails to drop the endpoint only keeps a dead one.
       await subscription.unsubscribe().catch(() => false);
@@ -279,8 +275,7 @@ export function startPushPresence(watching: () => PushView, onChange: (listener:
 
 /** Ask for notification permission and, if granted, register the push subscription. */
 export function enablePushNotifications(): Promise<PushResult> {
-  if (typeof Notification === "undefined")
-    return Promise.resolve({ ok: false, reason: "Notifications are not available in this app." });
+  if (typeof Notification === "undefined") return Promise.resolve({ ok: false, reason: t("push.noNotifications") });
   // Without the Push API (the Mac app's web view), granted permission still turns on the page's own
   // notifications, so it counts as enabled.
   const subscribe = () => {
@@ -291,12 +286,10 @@ export function enablePushNotifications(): Promise<PushResult> {
   if (Notification.permission === "denied") {
     return Promise.resolve({
       ok: false,
-      reason: "Notifications are blocked for this site. Allow them in the browser's site settings and try again.",
+      reason: t("push.blocked"),
     });
   }
   return Notification.requestPermission()
-    .then((permission) =>
-      permission === "granted" ? subscribe() : { ok: false, reason: "Notification permission was not granted." },
-    )
-    .catch(() => ({ ok: false, reason: "The browser could not ask for notification permission." }));
+    .then((permission) => (permission === "granted" ? subscribe() : { ok: false, reason: t("push.notGranted") }))
+    .catch(() => ({ ok: false, reason: t("push.askFailed") }));
 }

@@ -69,6 +69,7 @@ import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not t
 import { DatePicker } from "./kinbot/DateField"; // The app's date field, not the browser's
 import { Suggest } from "./kinbot/Suggest"; // The app's suggestions, not the browser's <datalist>
 import { withTicket } from "../lib/pageKey";
+import { t as tr } from "../lib/i18n";
 
 // The Projects page: everything the user is working on, kept by them and their Bots together.
 // The overview shows to-dos, projects, machines with what runs on each, what's running in T3
@@ -77,7 +78,7 @@ import { withTicket } from "../lib/pageKey";
 const ACTIVE_RUN: RunStatus[] = ["preparing", "queued", "starting", "running", "waiting"];
 
 const report = (promise: Promise<unknown>) =>
-  promise.catch((error: unknown) => toast(error instanceof Error ? error.message : "Couldn't save that"));
+  promise.catch((error: unknown) => toast(error instanceof Error ? error.message : tr("words.saveThatFailed2")));
 const save = (input: ItemInput) => report(saveItems([input]));
 
 function useNow(ms = 30_000) {
@@ -122,7 +123,10 @@ export function ProjectsPage({ narrow, onBack }: { narrow: boolean; onBack?: () 
 
   return (
     <div className="projects-page flex min-w-0 flex-1 bg-chat">
-      <section className={clsx("flex min-w-0 flex-1 flex-col", narrow && open && "hidden")} aria-label="Projects">
+      <section
+        className={clsx("flex min-w-0 flex-1 flex-col", narrow && open && "hidden")}
+        aria-label={tr("words.projects")}
+      >
         <Header narrow={narrow} onBack={onBack} query={query} setQuery={setQuery} onAdd={setAdding} />
         {areas.length > 0 && <AreaTabs areas={areas} area={area} setArea={setArea} />}
         <div className="scroll-thin min-h-0 flex-1 overflow-y-auto">
@@ -132,9 +136,9 @@ export function ProjectsPage({ narrow, onBack }: { narrow: boolean; onBack?: () 
             </div>
           ) : status === "error" ? (
             <div role="alert" className="m-6 rounded-2xl border border-line p-5 text-[13.5px] text-muted">
-              {error ?? "Couldn't load the board."}{" "}
+              {error ?? tr("board.loadFailed")}{" "}
               <button className="underline" onClick={() => location.reload()}>
-                Reload
+                {tr("words.reload")}
               </button>
             </div>
           ) : items.length === 0 ? (
@@ -182,22 +186,22 @@ function Header({
       {onBack && (
         <button
           className="-ml-2 grid size-10 place-items-center rounded-full hover:bg-hover"
-          aria-label="Back"
+          aria-label={tr("words.back")}
           onClick={onBack}
         >
           <ArrowLeftIcon size={20} />
         </button>
       )}
-      <h1 className="text-[20px] font-semibold tracking-tight">Projects</h1>
+      <h1 className="text-[20px] font-semibold tracking-tight">{tr("words.projects")}</h1>
       <span
         className={clsx(
           "projects-live ml-1 inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 text-[11.5px]",
           live ? "text-muted" : "text-faint",
         )}
-        title={live ? "Changes from you and your Bots appear as they happen" : "Reconnecting…"}
+        title={live ? tr("board.liveHint") : tr("words.reconnecting")}
       >
         <span className={clsx("size-1.5 rounded-full", live ? "bg-success projects-live-dot" : "bg-faint")} />
-        {status === "ready" ? (live ? "Live" : "Reconnecting") : ""}
+        {status === "ready" ? (live ? tr("words.live") : tr("words.reconnectingShort")) : ""}
       </span>
       <div className={clsx("flex min-w-0 items-center gap-2", narrow ? "order-last w-full" : "ml-auto")}>
         <label className={clsx("relative flex items-center", narrow ? "min-w-0 flex-1" : "w-[240px]")}>
@@ -206,8 +210,8 @@ function Header({
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search"
-            aria-label="Search the board"
+            placeholder={tr("words.search")}
+            aria-label={tr("board.searchBoard")}
             className="h-8 w-full rounded-full border border-line bg-transparent pr-3 pl-8 text-[13.5px] outline-none focus:border-line-strong"
           />
         </label>
@@ -216,10 +220,10 @@ function Header({
             const r = e.currentTarget.getBoundingClientRect();
             setMenu({ x: r.right - 180, y: r.bottom + 6 });
           }}
-          aria-label="Add to the board"
+          aria-label={tr("board.addBoard")}
         >
           <PlusIcon size={14} />
-          {!narrow && "Add"}
+          {!narrow && tr("words.add")}
         </Pill>
       </div>
       {menu && <Menu items={addItems} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
@@ -237,7 +241,10 @@ function AreaTabs({
   setArea: (a: string | null) => void;
 }) {
   return (
-    <nav className="projects-areas flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 sm:px-6" aria-label="Areas">
+    <nav
+      className="projects-areas flex shrink-0 gap-1 overflow-x-auto px-4 pb-2 sm:px-6"
+      aria-label={tr("board.areas")}
+    >
       {[null, ...areas].map((a) => (
         <button
           key={a ?? "all"}
@@ -248,7 +255,7 @@ function AreaTabs({
             area === a ? "bg-pill text-pill-fg" : "bg-pill-soft text-fg hover:bg-active",
           )}
         >
-          {a ?? "All"}
+          {a ?? tr("words.all")}
         </button>
       ))}
     </nav>
@@ -308,7 +315,7 @@ function Overview({
     >
       {nothing && (
         <p role="status" className="projects-span py-10 text-center text-[13.5px] text-muted">
-          Nothing on the board matches “{query.trim()}”.
+          {tr("board.noMatch", { query: query.trim() })}
         </p>
       )}
       {pinned.length > 0 && (
@@ -319,37 +326,35 @@ function Overview({
         </div>
       )}
       {(!searching || tasks.length > 0) && (
-        <Panel title="To do" count={tasks.length} className="projects-tasks">
+        <Panel title={tr("words.toDo")} count={tasks.length} className="projects-tasks">
           <ul>
             {tasks.map((task) => (
               <TaskRow key={task.id} item={task} itemsById={itemsById} showProject />
             ))}
           </ul>
-          {!searching && <QuickAdd kind="task" area={area} placeholder="Add a to-do" />}
+          {!searching && <QuickAdd kind="task" area={area} placeholder={tr("words.addTodo")} />}
           {doneRecently.length > 0 && <DoneRecently tasks={doneRecently} itemsById={itemsById} />}
         </Panel>
       )}
       {(!searching || projects.length > 0) && (
-        <Panel title="Projects" count={projects.length} className="projects-projects">
+        <Panel title={tr("words.projects")} count={projects.length} className="projects-projects">
           <ul>
             {projects.map((project) => (
               <ProjectRow key={project.id} item={project} items={items} />
             ))}
           </ul>
-          {!searching && <QuickAdd kind="project" area={area} placeholder="New project" />}
+          {!searching && <QuickAdd kind="project" area={area} placeholder={tr("board.newProject")} />}
         </Panel>
       )}
       {(!searching || machines.length > 0 || loose.length > 0) && (
         <Panel
-          title="Machines"
+          title={tr("words.machines")}
           count={machines.length}
           className="projects-span"
-          action={!searching ? <QuickAddButton kind="machine" label="Add machine" area={null} /> : undefined}
+          action={!searching ? <QuickAddButton kind="machine" label={tr("board.addMachine")} area={null} /> : undefined}
         >
           {machines.length === 0 && loose.length === 0 && (
-            <p className="px-1 py-2 text-[13px] text-muted">
-              Add the computers and servers you work on, or ask a Bot to find them. What runs on each goes underneath.
-            </p>
+            <p className="px-1 py-2 text-[13px] text-muted">{tr("board.machinesHint")}</p>
           )}
           <div className="projects-machines">
             {machines.map((machine) => (
@@ -358,7 +363,7 @@ function Overview({
           </div>
           {loose.length > 0 && (
             <div className="mt-3">
-              <div className="px-1 pb-1 text-[12px] text-muted">Not on a machine yet</div>
+              <div className="px-1 pb-1 text-[12px] text-muted">{tr("board.noMachine")}</div>
               <ul>
                 {loose.map((item) => (
                   <ItemRow key={item.id} item={item} itemsById={itemsById} />
@@ -370,7 +375,7 @@ function Overview({
       )}
       {!searching && <RunningNow items={items} />}
       {(!searching || notes.length > 0) && notes.length > 0 && (
-        <Panel title="Notes and links" count={notes.length}>
+        <Panel title={tr("board.notes")} count={notes.length}>
           <ul>
             {notes.map((item) => (
               <ItemRow key={item.id} item={item} itemsById={itemsById} />
@@ -450,7 +455,7 @@ function TaskCheck({ item }: { item: BoardItem }) {
     <button
       role="checkbox"
       aria-checked={done}
-      aria-label={done ? `Mark “${item.title}” not done` : `Mark “${item.title}” done`}
+      aria-label={done ? tr("board.notDone", { title: item.title }) : tr("board.done", { title: item.title })}
       onClick={(e) => {
         e.stopPropagation();
         void save({ id: item.id, status: done ? "todo" : "done" });
@@ -492,9 +497,11 @@ function TaskRow({
         onClick={() => openProjects(item.id)}
       >
         <span className="min-w-[4ch] truncate text-[13.5px]">{item.title}</span>
-        {item.fields.priority === "high" && <span className="projects-chip projects-chip-high">High</span>}
-        {item.status === "doing" && <span className="projects-chip">Doing</span>}
-        {item.status === "waiting" && <span className="projects-chip">Waiting</span>}
+        {item.fields.priority === "high" && (
+          <span className="projects-chip projects-chip-high">{tr("board.high")}</span>
+        )}
+        {item.status === "doing" && <span className="projects-chip">{tr("words.doing")}</span>}
+        {item.status === "waiting" && <span className="projects-chip">{tr("words.waiting")}</span>}
         {running && <RunBadge state={running} />}
       </button>
       <span className="ml-auto flex shrink-0 items-center gap-2 text-[12px] text-muted">
@@ -526,7 +533,8 @@ function DoneRecently({ tasks, itemsById }: { tasks: BoardItem[]; itemsById: Rec
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} /> Done this week {tasks.length}
+        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} />{" "}
+        {tr("board.doneWeek", { count: tasks.length })}
       </button>
       {open && (
         <ul>
@@ -561,7 +569,7 @@ function ProjectRow({ item, items }: { item: BoardItem; items: BoardItem[] }) {
         <span className="truncate text-[12px] text-muted">
           {[
             item.area,
-            tasks.length ? `${open} open${done ? ` · ${done} done` : ""}` : "No to-dos",
+            tasks.length ? tr("projects.openDone", { open, done }) : tr("board.noTodos"),
             `${actorName(item.updatedBy)} · ${timeAgo(item.updatedAt)}`,
           ]
             .filter(Boolean)
@@ -570,7 +578,7 @@ function ProjectRow({ item, items }: { item: BoardItem; items: BoardItem[] }) {
       </button>
       <FlashTag id={item.id} />
       {tasks.length > 0 && (
-        <span className="projects-progress" aria-label={`${done} of ${tasks.length} to-dos done`}>
+        <span className="projects-progress" aria-label={tr("wd.todosDone", { done, total: tasks.length })}>
           <span style={{ width: `${Math.round((done / tasks.length) * 100)}%` }} />
         </span>
       )}
@@ -615,7 +623,7 @@ function ItemRow({
             target="_blank"
             rel="noreferrer"
             className="grid size-6 place-items-center rounded-full hover:bg-hover"
-            aria-label={`Open ${item.title}`}
+            aria-label={tr("words.openNamed", { title: item.title })}
             onClick={(e) => e.stopPropagation()}
           >
             <ExternalLinkIcon size={13} />
@@ -650,7 +658,7 @@ function PinnedCard({ item, itemsById }: { item: BoardItem; itemsById: Record<st
       <span className="min-w-0">
         <span className="block truncate text-[13.5px] font-medium">{item.title}</span>
         <span className="block truncate text-[12px] text-muted">
-          {item.kind === "project" ? `${open} open` : KIND_LABEL[item.kind]}
+          {item.kind === "project" ? tr("projects.openCount", { open }) : KIND_LABEL[item.kind]}
         </span>
       </span>
       <PinIcon size={12} className="ml-auto shrink-0 text-faint" />
@@ -679,7 +687,7 @@ function MachineCard({ item, items }: { item: BoardItem; items: BoardItem[] }) {
         <div className="mt-0.5 truncate pl-[23px] font-mono text-[11.5px] text-muted">{item.fields.host}</div>
       )}
       {on.length === 0 ? (
-        <p className="mt-2 pl-[23px] text-[12.5px] text-faint">Nothing listed here yet.</p>
+        <p className="mt-2 pl-[23px] text-[12.5px] text-faint">{tr("board.nothingListed")}</p>
       ) : (
         <>
           {services.length > 0 && (
@@ -728,7 +736,7 @@ function useLinkedActivity(item: BoardItem, items?: BoardItem[]): RunState | nul
 function RunBadge({ state }: { state: RunState }) {
   return (
     <span className={clsx("projects-run", state === "waiting" && "projects-run-waiting")}>
-      {state === "waiting" ? "Needs you" : "Working"}
+      {state === "waiting" ? tr("words.needsYou") : tr("words.workingState")}
     </span>
   );
 }
@@ -753,9 +761,9 @@ function RunningNow({ items }: { items: BoardItem[] }) {
       (b.thread.latestRunStartedAt ?? "").localeCompare(a.thread.latestRunStartedAt ?? ""),
   );
   return (
-    <Panel title="Running now" count={roots.length} className="projects-running">
+    <Panel title={tr("board.runningNow")} count={roots.length} className="projects-running">
       {roots.length === 0 ? (
-        <p className="px-1 py-2 text-[13px] text-muted">Nothing is running in T3 on this server.</p>
+        <p className="px-1 py-2 text-[13px] text-muted">{tr("board.nothingRunning")}</p>
       ) : (
         <ul>
           {roots.map(({ thread, state }) => {
@@ -792,12 +800,14 @@ function RunningNow({ items }: { items: BoardItem[] }) {
                   disabled={!owner}
                   onClick={() => owner && selectThread(owner, thread.id)}
                 >
-                  <span className="min-w-0 truncate text-[13.5px]">{thread.title || "Untitled thread"}</span>
+                  <span className="min-w-0 truncate text-[13.5px]">{thread.title || tr("board.untitled")}</span>
                   <span className="truncate text-[12px] text-muted">
                     {[
                       owner?.name ?? projects[thread.projectId]?.title,
-                      extra ? `${extra} helper${extra === 1 ? "" : "s"}` : null,
-                      thread.latestRunStartedAt ? `started ${timeAgo(thread.latestRunStartedAt, now)}` : null,
+                      extra ? tr("projects.helpers", { count: extra }) : null,
+                      thread.latestRunStartedAt
+                        ? tr("projects.started", { when: timeAgo(thread.latestRunStartedAt, now) })
+                        : null,
                     ]
                       .filter(Boolean)
                       .join(" · ")}
@@ -817,9 +827,7 @@ function RunningNow({ items }: { items: BoardItem[] }) {
           })}
         </ul>
       )}
-      <p className="px-1 pt-1 text-[11.5px] text-faint">
-        Live from T3. Bots keep other machines up to date on the board.
-      </p>
+      <p className="px-1 pt-1 text-[11.5px] text-faint">{tr("board.liveFrom")}</p>
     </Panel>
   );
 }
@@ -831,7 +839,7 @@ function ActivityPanel() {
   const recent = activity.slice(-12).reverse();
   if (!recent.length) return null;
   return (
-    <Panel title="Recent changes" className="projects-activity">
+    <Panel title={tr("board.recent")} className="projects-activity">
       <ul>
         {recent.map((entry) => (
           <li key={entry.seq} className="flex items-baseline gap-2 px-1 py-1.5 text-[12.5px]">
@@ -867,7 +875,8 @@ function ArchivedList({ items, itemsById }: { items: BoardItem[]; itemsById: Rec
         aria-expanded={open}
         onClick={() => setOpen(!open)}
       >
-        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} /> Archived {items.length}
+        <ChevronRightIcon size={13} className={clsx("transition", open && "rotate-90")} />{" "}
+        {tr("board.archivedCount", { count: items.length })}
       </button>
       {open && (
         <ul className="opacity-80">
@@ -912,7 +921,7 @@ function QuickAdd({
       ]);
       setTitle("");
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't add that");
+      toast(error instanceof Error ? error.message : tr("board.addFailed"));
     } finally {
       setBusy(false);
     }
@@ -986,21 +995,21 @@ function NewItemDialog({
       onClose();
       openProjects(item.id);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't add that");
+      setError(cause instanceof Error ? cause.message : tr("board.addFailed"));
       setBusy(false);
     }
   };
   const examples: Record<Kind, string> = {
-    project: "Website redesign",
-    task: "Renew the domain",
-    machine: "Home server",
-    service: "Web server",
+    project: tr("board.exampleProject"),
+    task: tr("board.exampleTask"),
+    machine: tr("board.exampleMachine"),
+    service: tr("board.exampleService"),
     repo: "acme/website",
-    note: "Router and Wi-Fi setup",
-    link: "Hosting dashboard",
+    note: tr("board.exampleNote"),
+    link: tr("board.exampleLink"),
   };
   return (
-    <Modal title={`New ${KIND_LABEL[kind].toLowerCase()}`} onClose={onClose} className="w-[400px] max-w-full">
+    <Modal title={tr("projects.newKind", { kind })} onClose={onClose} className="w-[400px] max-w-full">
       <form
         className="p-4"
         onSubmit={(e) => {
@@ -1013,10 +1022,10 @@ function NewItemDialog({
           value={title}
           onChange={(e) => setTitle(e.target.value)}
           placeholder={examples[kind]}
-          aria-label="Title"
+          aria-label={tr("words.title")}
           className="h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[16px] outline-none focus:border-line-strong"
         />
-        <p className="mt-2 text-[12.5px] text-muted">You can add details after, or ask a Bot to fill them in.</p>
+        <p className="mt-2 text-[12.5px] text-muted">{tr("board.detailsLater")}</p>
         {error && (
           <p role="alert" className="mt-2 text-[13px] text-danger">
             {error}
@@ -1024,10 +1033,11 @@ function NewItemDialog({
         )}
         <div className="mt-4 flex justify-end gap-2">
           <Pill variant="soft" onClick={onClose} disabled={busy}>
-            Cancel
+            {tr("words.cancel")}
           </Pill>
           <Pill type="submit" disabled={busy || !title.trim()}>
-            {busy && <Spinner />}Add
+            {busy && <Spinner />}
+            {tr("words.add")}
           </Pill>
         </div>
       </form>
@@ -1053,26 +1063,23 @@ function EmptyBoard({ onAdd }: { onAdd: (kind: Kind) => void }) {
       ) : (
         <FolderKanbanIcon size={40} className="text-muted" />
       )}
-      <h2 className="mt-5 text-[20px] font-semibold tracking-tight">One place for everything you're on</h2>
-      <p className="mt-2 text-[14px] text-muted">
-        Projects, to-dos, your machines and what runs on each, repos and links. You and your Bots keep it up to date
-        together, and every change shows up here as it happens.
-      </p>
+      <h2 className="mt-5 text-[20px] font-semibold tracking-tight">{tr("board.emptyTitle")}</h2>
+      <p className="mt-2 text-[14px] text-muted">{tr("board.emptyText")}</p>
       {main && (
         <Pill className="mt-6 h-10 px-5 text-[14px]" onClick={() => askBot(main, SETUP_REQUEST)}>
           <SparklesIcon size={15} />
-          Ask {main.name} to set it up
+          {tr("board.askSetUp", { name: main.name })}
         </Pill>
       )}
       <div className="mt-3 flex flex-wrap justify-center gap-2">
         <Pill variant="soft" onClick={() => onAdd("project")}>
-          Add a project
+          {tr("board.addProject")}
         </Pill>
         <Pill variant="soft" onClick={() => onAdd("task")}>
-          Add a to-do
+          {tr("words.addTodo")}
         </Pill>
         <Pill variant="soft" onClick={() => onAdd("machine")}>
-          Add a machine
+          {tr("board.addAMachine")}
         </Pill>
       </div>
     </div>
@@ -1096,9 +1103,9 @@ function MissingItem({ narrow }: { narrow: boolean }) {
       )}
     >
       <div>
-        <p className="text-[14px]">That item isn't on the board anymore.</p>
+        <p className="text-[14px]">{tr("board.gone")}</p>
         <Pill variant="soft" className="mt-3" onClick={() => openProjects(null)}>
-          Back to Projects
+          {tr("board.backProjects")}
         </Pill>
       </div>
     </aside>
@@ -1115,15 +1122,33 @@ const FIELDS_FOR: Record<Kind, (keyof BoardItem["fields"])[]> = {
   link: ["url", "tags"],
 };
 const FIELD_LABEL: Record<string, string> = {
-  due: "Due",
-  priority: "Priority",
-  owner: "Owner",
-  url: "Address",
-  path: "Path",
-  host: "Host",
-  port: "Port",
-  branch: "Branch",
-  tags: "Tags",
+  get due() {
+    return tr("board.due");
+  },
+  get priority() {
+    return tr("words.priority");
+  },
+  get owner() {
+    return tr("words.owner");
+  },
+  get url() {
+    return tr("words.address");
+  },
+  get path() {
+    return tr("board.path");
+  },
+  get host() {
+    return tr("board.host");
+  },
+  get port() {
+    return tr("board.port");
+  },
+  get branch() {
+    return tr("board.branch");
+  },
+  get tags() {
+    return tr("board.tags");
+  },
 };
 
 function ItemPanel({
@@ -1151,7 +1176,7 @@ function ItemPanel({
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(itemUrl(item.id));
-      toast("Link copied");
+      toast(tr("words.linkCopied"));
     } catch {
       toast(itemUrl(item.id));
     }
@@ -1175,13 +1200,13 @@ function ItemPanel({
       y,
       items: [
         {
-          label: item.pinned ? "Unpin" : "Pin to top",
+          label: item.pinned ? tr("words.unpin") : tr("words.pinTop"),
           icon: item.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
           onSelect: () => void save({ id: item.id, pinned: !item.pinned }),
         },
-        { label: "Copy link", icon: <CopyIcon size={14} />, onSelect: () => void copy() },
+        { label: tr("words.copyLink"), icon: <CopyIcon size={14} />, onSelect: () => void copy() },
         {
-          label: "Change kind",
+          label: tr("board.changeKind"),
           icon: <BoxIcon size={14} />,
           items: (Object.keys(KIND_LABEL) as Kind[])
             .filter((kind) => kind !== item.kind)
@@ -1189,11 +1214,16 @@ function ItemPanel({
         },
         "divider",
         {
-          label: item.archived ? "Restore" : "Archive",
+          label: item.archived ? tr("words.restore") : tr("words.archive"),
           icon: item.archived ? <ArchiveRestoreIcon size={14} /> : <ArchiveIcon size={14} />,
           onSelect: () => void save({ id: item.id, archived: !item.archived }),
         },
-        { label: "Delete", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setConfirmDelete(true) },
+        {
+          label: tr("words.delete"),
+          icon: <TrashIcon size={14} />,
+          danger: true,
+          onSelect: () => setConfirmDelete(true),
+        },
       ],
     });
   return (
@@ -1208,7 +1238,7 @@ function ItemPanel({
       <div className="flex h-[52px] shrink-0 items-center gap-1 px-3">
         <button
           className="grid size-9 place-items-center rounded-full hover:bg-hover"
-          aria-label={narrow ? "Back" : "Close"}
+          aria-label={narrow ? tr("words.back") : tr("words.close")}
           onClick={narrow ? () => history.back() : close}
         >
           {narrow ? <ArrowLeftIcon size={19} /> : <XIcon size={17} />}
@@ -1229,20 +1259,20 @@ function ItemPanel({
               }}
             >
               <MessageSquareIcon size={14} />
-              Ask a Bot
+              {tr("board.askBot")}
             </Pill>
           )}
           <button
             className="grid size-9 place-items-center rounded-full hover:bg-hover"
-            aria-label="Copy link"
-            title="Copy link"
+            aria-label={tr("words.copyLink")}
+            title={tr("words.copyLink")}
             onClick={() => void copy()}
           >
             <Link2Icon size={16} />
           </button>
           <button
             className="grid size-9 place-items-center rounded-full hover:bg-hover"
-            aria-label="More"
+            aria-label={tr("words.more")}
             onClick={(e) => {
               const r = e.currentTarget.getBoundingClientRect();
               moreMenu(r.right - 200, r.bottom + 6);
@@ -1265,32 +1295,34 @@ function ItemPanel({
         <Properties item={item} items={items} />
         <Body item={item} />
         {(item.kind === "project" || childTasks.length > 0) && (
-          <section className="mt-6" aria-label="To-dos">
+          <section className="mt-6" aria-label={tr("board.todos")}>
             <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">
-              To-dos{childTasks.length ? ` · ${childTasks.filter((t) => t.status !== "done").length} open` : ""}
+              {tr("projects.todosOpen", {
+                count: childTasks.length ? childTasks.filter((task) => task.status !== "done").length : -1,
+              })}
             </h3>
             <ul>
               {childTasks.map((task) => (
                 <TaskRow key={task.id} item={task} itemsById={itemsById} />
               ))}
             </ul>
-            <QuickAdd kind="task" area={null} parentId={item.id} placeholder="Add a to-do" />
+            <QuickAdd kind="task" area={null} parentId={item.id} placeholder={tr("words.addTodo")} />
           </section>
         )}
         {item.kind === "machine" && (
-          <section className="mt-6" aria-label="On this machine">
-            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">On this machine</h3>
+          <section className="mt-6" aria-label={tr("board.onMachine")}>
+            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">{tr("board.onMachine")}</h3>
             <ul>
               {onMachine.map((child) => (
                 <ItemRow key={child.id} item={child} itemsById={itemsById} />
               ))}
             </ul>
-            <QuickAdd kind="service" area={null} machineId={item.id} placeholder="Add something that runs here" />
+            <QuickAdd kind="service" area={null} machineId={item.id} placeholder={tr("board.addRuns")} />
           </section>
         )}
         {childOther.length > 0 && (
-          <section className="mt-6" aria-label="Inside">
-            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">Also in here</h3>
+          <section className="mt-6" aria-label={tr("board.inside")}>
+            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">{tr("board.alsoHere")}</h3>
             <ul>
               {childOther.map((child) => (
                 <ItemRow key={child.id} item={child} itemsById={itemsById} hideParent />
@@ -1300,8 +1332,8 @@ function ItemPanel({
         )}
         <Links item={item} itemsById={itemsById} />
         {linkedFrom.length > 0 && (
-          <section className="mt-6" aria-label="Linked from">
-            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">Linked from</h3>
+          <section className="mt-6" aria-label={tr("board.linkedFrom")}>
+            <h3 className="mb-1 px-1 text-[12.5px] font-semibold text-muted">{tr("board.linkedFrom")}</h3>
             <ul>
               {linkedFrom.map((other) => (
                 <ItemRow key={other.id} item={other} itemsById={itemsById} />
@@ -1310,26 +1342,25 @@ function ItemPanel({
           </section>
         )}
         <p className="mt-8 px-1 text-[11.5px] text-faint">
-          Added by {actorName(item.createdBy)} · {timeAgo(item.createdAt)}
+          {tr("projects.addedBy", { who: actorName(item.createdBy), when: timeAgo(item.createdAt) })}
           {item.updatedAt !== item.createdAt
-            ? ` · changed by ${actorName(item.updatedBy)} · ${timeAgo(item.updatedAt)}`
+            ? tr("projects.changedBy", { who: actorName(item.updatedBy), when: timeAgo(item.updatedAt) })
             : ""}
         </p>
       </div>
       {menu && <Menu items={menu.items} x={menu.x} y={menu.y} onClose={() => setMenu(null)} />}
       {confirmDelete && (
         <Modal
-          title={`Delete “${item.title}”`}
+          title={tr("words.deleteQuoted", { title: item.title })}
           onClose={() => setConfirmDelete(false)}
           className="w-[380px] max-w-full"
         >
           <div className="p-4 text-[13.5px] text-muted">
-            {children.length || onMachine.length ? "What's inside it stays on the board and moves up a level. " : ""}
-            Archive it instead if you might want it back.
+            {tr("projects.deleteBody", { inside: children.length || onMachine.length ? "yes" : "no" })}
           </div>
           <div className="flex justify-end gap-2 border-t border-line p-3">
             <Pill variant="soft" onClick={() => setConfirmDelete(false)}>
-              Cancel
+              {tr("words.cancel")}
             </Pill>
             <Pill
               variant="soft"
@@ -1338,7 +1369,7 @@ function ItemPanel({
                 void save({ id: item.id, archived: true });
               }}
             >
-              Archive
+              {tr("words.archive")}
             </Pill>
             <Pill
               variant="danger"
@@ -1347,7 +1378,7 @@ function ItemPanel({
                 void report(deleteItems([item.id]).then(close));
               }}
             >
-              Delete
+              {tr("words.delete")}
             </Pill>
           </div>
         </Modal>
@@ -1397,7 +1428,7 @@ function TitleEditor({ item }: { item: BoardItem }) {
       ref={ref}
       rows={1}
       value={title.draft}
-      aria-label="Title"
+      aria-label={tr("words.title")}
       onFocus={title.focus}
       onBlur={title.blur}
       onChange={(e) => title.setDraft(e.target.value.replace(/\n/g, " "))}
@@ -1421,7 +1452,7 @@ function TitleEditor({ item }: { item: BoardItem }) {
 
 function StatusPicker({ item }: { item: BoardItem }) {
   return (
-    <div className="mt-3 flex flex-wrap gap-1" role="radiogroup" aria-label="Status">
+    <div className="mt-3 flex flex-wrap gap-1" role="radiogroup" aria-label={tr("words.status")}>
       {STATUSES[item.kind].map((status) => (
         <button
           key={status}
@@ -1455,39 +1486,39 @@ function Properties({ item, items }: { item: BoardItem; items: BoardItem[] }) {
   return (
     <dl className="projects-props mt-5">
       {item.kind !== "machine" && (
-        <Prop label="Part of">
+        <Prop label={tr("board.partOf")}>
           <ListSelect
             value={item.parentId ?? ""}
             onChange={(value) => void save({ id: item.id, parentId: value || null })}
             className={clsx("projects-input", !item.parentId && "text-faint")}
-            aria-label="Part of"
+            aria-label={tr("board.partOf")}
             options={[
-              { value: "", label: "Top level" },
+              { value: "", label: tr("board.topLevel") },
               ...parents.map((parent) => ({ value: parent.id, label: parent.title })),
             ]}
           />
         </Prop>
       )}
       {(item.kind === "service" || item.kind === "repo") && (
-        <Prop label="Machine">
+        <Prop label={tr("board.machine")}>
           <ListSelect
             value={item.machineId ?? ""}
             onChange={(value) => void save({ id: item.id, machineId: value || null })}
             className={clsx("projects-input", !item.machineId && "text-faint")}
-            aria-label="Machine"
+            aria-label={tr("board.machine")}
             options={[
-              { value: "", label: "Not set" },
+              { value: "", label: tr("words.notSet") },
               ...machines.map((machine) => ({ value: machine.id, label: machine.title })),
             ]}
           />
         </Prop>
       )}
       {(!item.parentId || item.area) && (
-        <Prop label="Area">
+        <Prop label={tr("board.area")}>
           <Suggest
             suggestions={areas}
             value={area.draft}
-            placeholder="Not set"
+            placeholder={tr("words.notSet")}
             onFocus={area.focus}
             onBlur={area.blur}
             onValue={area.setDraft}
@@ -1495,7 +1526,7 @@ function Properties({ item, items }: { item: BoardItem; items: BoardItem[] }) {
               if (e.key === "Enter") e.currentTarget.blur();
             }}
             className="projects-input"
-            aria-label="Area"
+            aria-label={tr("board.area")}
           />
         </Prop>
       )}
@@ -1542,7 +1573,7 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
             })
           }
           className="projects-input"
-          aria-label="Priority"
+          aria-label={tr("words.priority")}
           options={PRIORITIES.map((p) => ({ value: p, label: p[0].toUpperCase() + p.slice(1) }))}
         />
       </Prop>
@@ -1554,8 +1585,8 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
           value={item.fields.due ?? ""}
           onChange={(value) => void save({ id: item.id, fields: { due: value || null } })}
           className={clsx("projects-input", !item.fields.due && "projects-input-empty")}
-          placeholder="Not set"
-          aria-label="Due date"
+          placeholder={tr("words.notSet")}
+          aria-label={tr("board.dueDate")}
         />
       </Prop>
     );
@@ -1566,7 +1597,7 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
         <input
           value={draft.draft}
           inputMode={field === "port" ? "numeric" : undefined}
-          placeholder={field === "url" ? "https://" : field === "tags" ? "comma separated" : "Not set"}
+          placeholder={field === "url" ? "https://" : field === "tags" ? tr("board.comma") : tr("words.notSet")}
           onFocus={draft.focus}
           onBlur={draft.blur}
           onChange={(e) => draft.setDraft(e.target.value)}
@@ -1586,7 +1617,7 @@ function FieldEditor({ item, field }: { item: BoardItem; field: keyof BoardItem[
             target="_blank"
             rel="noreferrer"
             className="grid size-7 shrink-0 place-items-center rounded-full text-muted hover:bg-hover"
-            aria-label="Open address"
+            aria-label={tr("board.openAddress")}
           >
             <ExternalLinkIcon size={13} />
           </a>
@@ -1618,9 +1649,9 @@ function Body({ item }: { item: BoardItem }) {
   };
   const changedMeanwhile = editing && (item.body ?? "") !== startedFrom.current;
   return (
-    <section className="mt-6" aria-label="Notes">
+    <section className="mt-6" aria-label={tr("words.notesWord")}>
       <h3 className="mb-1 flex items-center px-1 text-[12.5px] font-semibold text-muted">
-        Notes
+        {tr("words.notesWord")}
         {!editing && (
           <button
             className="ml-auto text-[12px] font-normal hover:text-fg"
@@ -1629,7 +1660,7 @@ function Body({ item }: { item: BoardItem }) {
               setEditing(true);
             }}
           >
-            {item.body ? "Edit" : "Add notes"}
+            {item.body ? tr("words.edit") : tr("board.addNotes")}
           </button>
         )}
       </h3>
@@ -1648,12 +1679,12 @@ function Body({ item }: { item: BoardItem }) {
               }
               if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) e.currentTarget.blur();
             }}
-            placeholder="Context, decisions, next steps, commands. Markdown works."
+            placeholder={tr("board.notesExample")}
             className="w-full resize-none rounded-xl border border-line bg-transparent p-3 text-[13.5px] leading-[21px] outline-none focus:border-line-strong"
           />
           {changedMeanwhile && (
             <p role="status" className="mt-1 px-1 text-[12px] text-attention">
-              {actorName(item.updatedBy)} changed these notes while you were editing. Saving keeps your version.
+              {tr("board.changedNotes", { who: actorName(item.updatedBy) })}
             </p>
           )}
         </>
@@ -1707,7 +1738,7 @@ function Links({ item, itemsById }: { item: BoardItem; itemsById: Record<string,
   const add = async () => {
     const link = parseLinkInput(value.trim());
     if (!link) {
-      setError("Paste a web address, a T3 thread link or a Projects item link.");
+      setError(tr("board.pasteLink"));
       return;
     }
     try {
@@ -1716,7 +1747,7 @@ function Links({ item, itemsById }: { item: BoardItem; itemsById: Record<string,
       setError("");
       setAdding(false);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't add the link");
+      setError(cause instanceof Error ? cause.message : tr("board.linkFailed"));
     }
   };
   if (!item.links.length && !adding)
@@ -1726,16 +1757,16 @@ function Links({ item, itemsById }: { item: BoardItem; itemsById: Record<string,
         onClick={() => setAdding(true)}
       >
         <Link2Icon size={13} />
-        Add a link
+        {tr("board.addLink")}
       </button>
     );
   return (
-    <section className="mt-6" aria-label="Links">
+    <section className="mt-6" aria-label={tr("board.links")}>
       <h3 className="mb-1 flex items-center px-1 text-[12.5px] font-semibold text-muted">
-        Links
+        {tr("board.links")}
         {!adding && (
           <button className="ml-auto text-[12px] font-normal hover:text-fg" onClick={() => setAdding(true)}>
-            Add
+            {tr("words.add")}
           </button>
         )}
       </h3>
@@ -1767,8 +1798,8 @@ function Links({ item, itemsById }: { item: BoardItem; itemsById: Record<string,
             onKeyDown={(e) => {
               if (e.key === "Escape") setAdding(false);
             }}
-            placeholder="https://…, t3-thread://… or an item link"
-            aria-label="Link"
+            placeholder={tr("board.linkExample")}
+            aria-label={tr("words.link")}
             className="h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13.5px] outline-none focus:border-line-strong"
           />
           {error && (
@@ -1835,16 +1866,16 @@ function LinkRow({
       ) : (
         <MessageSquareIcon size={14} className="text-muted" />
       );
-    label ||= bot ? `${bot.name}'s chat` : thread?.title || "T3 thread";
+    label ||= bot ? tr("board.chatOf", { name: bot.name }) : thread?.title || tr("board.t3Thread");
     detail = link.environmentId
-      ? "On another machine"
+      ? tr("board.onOther")
       : state === "running"
-        ? "Working now"
+        ? tr("board.workingNow")
         : state === "waiting"
-          ? "Needs you"
+          ? tr("words.needsYou")
           : thread
             ? (projects[thread.projectId]?.title ?? "")
-            : "Thread";
+            : tr("board.thread");
     if (bot) action = () => select(bot.slug);
     else if (owner && thread) action = () => selectThread(owner, thread.id);
     else if (link.environmentId)
@@ -1859,13 +1890,13 @@ function LinkRow({
       <BotIcon size={14} className="text-muted" />
     );
     label ||= bot?.name ?? link.slug;
-    detail = "Bot";
+    detail = tr("words.bot");
     if (bot) action = () => select(bot.slug);
   } else if (link.type === "item") {
     const target = itemsById[link.id];
     const Icon = target ? KIND_ICON[target.kind] : Link2Icon;
     icon = <Icon size={14} className="text-muted" />;
-    label ||= target?.title ?? "Removed item";
+    label ||= target?.title ?? tr("board.removedItem");
     detail = target ? KIND_LABEL[target.kind] : "";
     if (target) action = () => openProjects(target.id);
   } else if (link.type === "url") {
@@ -1879,8 +1910,8 @@ function LinkRow({
   } else {
     // A project that became a Bot opens as that Bot.
     const bot = link.environmentId ? undefined : Object.values(bots).find((b) => b.projectId === link.projectId);
-    label ||= bot?.name ?? projects[link.projectId]?.title ?? "T3 project";
-    detail = link.environmentId ? "T3 project on another machine" : bot ? "Bot" : "T3 project";
+    label ||= bot?.name ?? projects[link.projectId]?.title ?? tr("board.t3Project");
+    detail = link.environmentId ? tr("board.t3ProjectOther") : bot ? tr("words.bot") : tr("board.t3Project");
     icon = bot ? (
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={18} />
     ) : (
@@ -1910,7 +1941,7 @@ function LinkRow({
       )}
       <button
         className="projects-remove grid size-6 shrink-0 place-items-center rounded-full text-muted hover:bg-hover hover:text-fg"
-        aria-label={`Remove link ${label}`}
+        aria-label={tr("board.removeLink", { label })}
         onClick={onRemove}
       >
         <XIcon size={12} />

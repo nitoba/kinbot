@@ -1,6 +1,8 @@
 // What the Browser view says about itself (#119, the state sheet). One function turns what is known (the link to the
 // stream, who holds control, whether the Bot is working, whether it is recording) into the pill at the top, the chip in
 // the bar, and the overlay over the picture, so every place the view lives in says the same thing.
+import { t } from "../i18n.ts";
+
 export type StreamLink = "connecting" | "live" | "reconnecting" | "gone" | "unavailable" | "failed";
 export type Controller = "agent" | "you" | "another-viewer" | "unclaimed";
 export type Tone = "live" | "accent" | "warn" | "danger" | "mute";
@@ -50,54 +52,65 @@ export function browserStatus({
             : "nobody";
   if (link === "connecting")
     return {
-      pill: { label: "Connecting", tone: "mute" },
-      chip: { label: "Connecting…", tone: "mute" },
+      pill: { label: t("words.connectingShort"), tone: "mute" },
+      chip: { label: t("words.connectingMore"), tone: "mute" },
       overlay: "connecting",
       holder,
     };
   if (link === "reconnecting")
     return {
-      pill: { label: "Reconnecting", tone: "warn" },
-      chip: { label: "Reconnecting", tone: "warn" },
+      pill: { label: t("words.reconnectingShort"), tone: "warn" },
+      chip: { label: t("words.reconnectingShort"), tone: "warn" },
       overlay: "reconnecting",
       holder,
     };
   if (link === "gone")
     return {
-      pill: { label: "Closed", tone: "mute" },
-      chip: { label: "No tab", tone: "mute" },
+      pill: { label: t("words.closed"), tone: "mute" },
+      chip: { label: t("bstate.noTab"), tone: "mute" },
       overlay: "closed",
       holder: "nobody",
     };
   if (link === "unavailable")
-    return { pill: null, chip: { label: "Not available", tone: "mute" }, overlay: "unavailable", holder: "nobody" };
+    return {
+      pill: null,
+      chip: { label: t("words.notAvailable"), tone: "mute" },
+      overlay: "unavailable",
+      holder: "nobody",
+    };
   if (link === "failed")
-    return { pill: null, chip: { label: "Not connected", tone: "danger" }, overlay: "failed", holder: "nobody" };
+    return {
+      pill: null,
+      chip: { label: t("words.notConnected"), tone: "danger" },
+      overlay: "failed",
+      holder: "nobody",
+    };
   const chip: BrowserStatus["chip"] =
     holder === "you"
-      ? { label: "You have control", tone: "accent" }
+      ? { label: t("bstate.youHave"), tone: "accent" }
       : holder === "other"
-        ? { label: "Another viewer has control", tone: "mute" }
+        ? { label: t("bstate.otherHas"), tone: "mute" }
         : holder === "readonly"
           ? { label: "Read-only", tone: "mute" }
           : holder === "agent"
-            ? { label: `${name} has control`, tone: "live" }
+            ? { label: t("bstate.has", { name }), tone: "live" }
             : ended
-              ? { label: `${name} finished`, tone: "mute" }
-              : { label: "Watching", tone: "mute" };
+              ? { label: t("bstate.finished", { name }), tone: "mute" }
+              : { label: t("words.watching"), tone: "mute" };
   const overlay: Overlay = paused ? "paused" : null;
-  if (recording) return { pill: { label: `Rec ${recording}`, tone: "danger" }, chip, overlay, holder };
-  if (holder === "you") return { pill: { label: "You’re in control", tone: "accent" }, chip, overlay, holder };
-  if (paused) return { pill: { label: "Paused", tone: "mute" }, chip, overlay, holder };
-  if (holder === "other") return { pill: { label: "Watching", tone: "mute" }, chip, overlay, holder };
+  if (recording)
+    return { pill: { label: t("bstate.rec", { time: recording }), tone: "danger" }, chip, overlay, holder };
+  if (holder === "you") return { pill: { label: t("bstate.youreIn"), tone: "accent" }, chip, overlay, holder };
+  if (paused) return { pill: { label: t("words.paused"), tone: "mute" }, chip, overlay, holder };
+  if (holder === "other") return { pill: { label: t("words.watching"), tone: "mute" }, chip, overlay, holder };
   if (ended && !working)
     return {
-      pill: { label: "Done", tone: "mute" },
-      chip: holder === "agent" ? { label: `${name} finished`, tone: "mute" } : chip,
+      pill: { label: t("words.doneState"), tone: "mute" },
+      chip: holder === "agent" ? { label: t("bstate.finished", { name }), tone: "mute" } : chip,
       overlay,
       holder,
     };
-  return { pill: { label: "Live", tone: "live" }, chip, overlay, holder };
+  return { pill: { label: t("words.live"), tone: "live" }, chip, overlay, holder };
 }
 
 /** "01:42" from a start time, for the Rec pill. */

@@ -48,7 +48,7 @@ export function useRoomMenu() {
     point.preventDefault();
     const { bots, rooms } = useApp.getState();
     const sections = availableSections(settings?.sections, bots, rooms);
-    const fail = (error: unknown) => toast(error instanceof Error ? error.message : "Couldn't update the room");
+    const fail = (error: unknown) => toast(error instanceof Error ? error.message : t("roomList.updateFailed"));
     const move = (section: string | null) => {
       void saveRoom(room.id, { section }).catch(fail);
     };
@@ -56,21 +56,21 @@ export function useRoomMenu() {
       x: point.clientX,
       y: point.clientY,
       items: [
-        { label: "Open", icon: <MessageSquareIcon size={14} />, onSelect: () => selectRoom(room.id) },
+        { label: t("words.open"), icon: <MessageSquareIcon size={14} />, onSelect: () => selectRoom(room.id) },
         {
-          label: "Edit room",
+          label: t("words.editRoom"),
           icon: <PencilIcon size={14} />,
           onSelect: () => openDialog({ kind: "room", id: room.id }),
         },
         {
-          label: room.pinned ? "Unpin" : "Pin to top",
+          label: room.pinned ? t("words.unpin") : t("words.pinTop"),
           icon: room.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
           onSelect: () => {
             void saveRoom(room.id, { pinned: !room.pinned }).catch(fail);
           },
         },
         {
-          label: "Move to",
+          label: t("words.moveTo"),
           icon: <FolderIcon size={14} />,
           items: [
             ...sections.map((name) => ({
@@ -79,16 +79,16 @@ export function useRoomMenu() {
               onSelect: () => move(name),
             })),
             {
-              label: "No section",
+              label: t("words.noSection"),
               icon: <FolderInputIcon size={14} />,
               disabled: !room.section,
               onSelect: () => move(null),
             },
             {
-              label: "New section…",
+              label: t("words.newSection"),
               icon: <FolderPlusIcon size={14} />,
               onSelect: () => {
-                const name = prompt("Section name")?.trim();
+                const name = prompt(t("words.sectionName"))?.trim();
                 if (!name) return;
                 void (async () => {
                   if (!sections.includes(name)) await saveSettings({ sections: [...sections, name] });
@@ -99,17 +99,22 @@ export function useRoomMenu() {
           ],
         },
         {
-          label: "Copy link",
+          label: t("words.copyLink"),
           icon: <CopyIcon size={14} />,
           onSelect: () => {
             void copyText(`${location.origin}/?room=${room.id}`).then(
-              () => toast("Copied room link"),
-              () => toast("Couldn't copy the link"),
+              () => toast(t("roomList.linkCopied")),
+              () => toast(t("roomList.linkFailed")),
             );
           },
         },
         "divider",
-        { label: "Delete room", icon: <TrashIcon size={14} />, danger: true, onSelect: () => setDeleting(room) },
+        {
+          label: t("words.deleteRoom"),
+          icon: <TrashIcon size={14} />,
+          danger: true,
+          onSelect: () => setDeleting(room),
+        },
       ],
     });
   };
@@ -122,14 +127,14 @@ export function useRoomMenu() {
       const failed = result.threads.failed.length;
       toast(
         failed > 0
-          ? `Room deleted; ${failed} thread${failed === 1 ? "" : "s"} couldn't be removed`
+          ? t("rooms.deletedThreadsLeft", { count: failed })
           : result.threads.deleted > 0
-            ? `Room and ${result.threads.deleted} threads deleted`
-            : "Room deleted",
+            ? t("rooms.deletedWithThreads", { count: result.threads.deleted })
+            : t("words.roomDeleted"),
       );
       setDeleting(null);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't delete the room");
+      toast(error instanceof Error ? error.message : t("words.deleteRoomFailed"));
     } finally {
       setBusy(false);
     }
@@ -145,16 +150,14 @@ export function useRoomMenu() {
           }}
           className="w-[340px]"
         >
-          <div className="p-5 text-[16px]">Delete “{deleting.name}”?</div>
-          <p className="px-5 pb-2 text-[13px] text-muted">
-            Each Bot's thread for this room is deleted in T3 too. This can't be undone.
-          </p>
+          <div className="p-5 text-[16px]">{t("roomList.deleteAsk", { name: deleting.name })}</div>
+          <p className="px-5 pb-2 text-[13px] text-muted">{t("roomList.deleteText")}</p>
           <div className="flex justify-end gap-3 p-4">
             <Pill variant="ghost" disabled={busy} onClick={() => setDeleting(null)}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <Pill variant="danger" disabled={busy} onClick={() => void destroy()}>
-              {busy && <Spinner />} Delete
+              {busy && <Spinner />} {t("words.delete")}
             </Pill>
           </div>
         </Modal>
@@ -212,7 +215,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
       .map((name) => ({ name, rooms: rest.filter((room) => room.section === name) }))
       .filter((group) => group.rooms.length > 0);
     const unassigned = rest.filter((room) => !room.section || !order.includes(room.section));
-    if (unassigned.length) grouped.push({ name: grouped.length ? "Unassigned" : "", rooms: unassigned });
+    if (unassigned.length) grouped.push({ name: grouped.length ? t("words.unassigned") : "", rooms: unassigned });
     return { pinned: pinnedRooms, groups: grouped, empty: all.length === 0, total: all.length };
   }, [rooms, settings?.sections]);
 
@@ -227,7 +230,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
           type="button"
           onClick={() => fold("rooms")}
           aria-expanded={!collapsed.rooms}
-          aria-label={`Rooms, ${total} room${total === 1 ? "" : "s"}`}
+          aria-label={t("rooms.sidebarCount", { count: total })}
           className="flex h-full min-w-0 flex-1 items-center gap-1.5 text-left"
         >
           <UsersIcon size={12} />
@@ -263,7 +266,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
                     type="button"
                     onClick={() => fold(key)}
                     aria-expanded={!collapsed[key]}
-                    aria-label={`${group.name}, ${group.rooms.length} room${group.rooms.length === 1 ? "" : "s"}`}
+                    aria-label={t("rooms.groupCount", { name: group.name, count: group.rooms.length })}
                     className="group flex h-7 w-full items-center gap-1 px-2.5 text-[12px] text-muted hover:text-fg"
                   >
                     <span className="min-w-0 flex-1 truncate text-left">{group.name}</span>
@@ -313,17 +316,21 @@ function RoomRow({
   onMenu: (point: MenuPoint, room: RoomSummary) => void;
 }) {
   const preview = room.running
-    ? "Answering…"
+    ? t("roomList.answering")
     : room.queued > 0
-      ? `${room.queued} queued`
-      : room.lastText?.trim() || `${room.members.length} Bots · ${room.mode === "roundtable" ? "Roundtable" : "Panel"}`;
+      ? t("roomList.queued", { count: room.queued })
+      : room.lastText?.trim() ||
+        t("roomList.bots", {
+          count: room.members.length,
+          mode: room.mode === "roundtable" ? t("words.roundtable") : t("words.panel"),
+        });
   return (
     <div className="relative">
       <HoldButton
         onMenu={(point) => onMenu(point, room)}
         onClick={() => selectRoom(room.id)}
         aria-current={selected ? "page" : undefined}
-        aria-label={`Open room ${room.name}${unread ? ", unread" : ""}`}
+        aria-label={t("roomList.openRoom", { name: room.name, unread: unread ? t("roomList.unread") : "" })}
         className={clsx(
           "bot-row flex w-full items-center gap-3 rounded-[10px] px-2 py-[9px] text-left transition-colors",
           selected ? "bg-active" : "hover:bg-hover",
@@ -346,8 +353,8 @@ function RoomRow({
         </span>
       </HoldButton>
       <button
-        aria-label={`Options for ${room.name}`}
-        title={`Options for ${room.name}`}
+        aria-label={t("words.optionsFor", { name: room.name })}
+        title={t("words.optionsFor", { name: room.name })}
         onClick={(event) => onMenu(event, room)}
         className="absolute top-1/2 right-1 grid size-8 -translate-y-1/2 place-items-center rounded-full text-muted after:absolute after:-inset-1.5 hover:bg-hover"
       >
@@ -386,7 +393,7 @@ export function RoomsCompact() {
           onMenu={(point) => openRoomMenu(point, room)}
           onClick={() => selectRoom(room.id)}
           title={room.name}
-          aria-label={`Open room ${room.name}${unread(room) ? ", unread" : ""}`}
+          aria-label={t("roomList.openRoom", { name: room.name, unread: unread(room) ? t("roomList.unread") : "" })}
           aria-current={selected(room) ? "page" : undefined}
           className={clsx(
             "relative grid size-[54px] place-items-center rounded-[14px]",

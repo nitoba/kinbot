@@ -20,6 +20,7 @@ import type { Bot } from "../../lib/types";
 import { hasOpenOverlay } from "../../lib/kinbot/overlayExit";
 import { BotStrip } from "./BotStrip";
 import { SheetChats } from "./SheetChats";
+import { t } from "../../lib/i18n";
 
 const FOCUSABLE = "button, a[href], input, textarea, select, [tabindex]";
 /** The long-press menu and the delete confirmation are drawn above the sheet and answer to Esc and Tab themselves. */
@@ -168,7 +169,7 @@ export function ChatSwitcher({
         >
           <span className="kin-sheet-grabber" aria-hidden="true" />
           <h2 id={titleId} className="sr-only">
-            {viewed.name}&rsquo;s chats
+            {t("switcher.botChats", { name: viewed.name })}
           </h2>
         </div>
         <BotStrip bots={faces} viewing={viewed.slug} openSlug={bot.slug} onView={(next) => setViewing(next.slug)} />

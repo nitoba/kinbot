@@ -18,6 +18,7 @@ import { workspaceClient } from "../lib/workspaceTransport";
 import "./ImageViewer.css";
 import { modalPanels } from "../lib/kinbot/overlayExit";
 
+import { t } from "../lib/i18n";
 /** One image the viewer can show: a signed T3 resource (signed afresh on view and on Open/Download) or a remote https URL. */
 export type ViewerImage = {
   key: string;
@@ -101,7 +102,7 @@ const DOUBLE_TAP_SCALE = 2.5;
 async function signedUrl(resource: LibraryResource, scopeThreadId: string | null) {
   if (resource._tag === "workspace-file") workspaceClient(resource.threadId);
   const url = await workspaceAssetUrl(resource, scopeThreadId);
-  if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+  if (!url.startsWith("/t3/")) throw new Error("Invalid asset response"); // i18n-ok
   return url;
 }
 
@@ -442,7 +443,7 @@ export function ImageViewer({
       data-bot-modal
       role="dialog"
       aria-modal="true"
-      aria-label={`Image viewer: ${label}`}
+      aria-label={t("image.viewer", { label })}
       tabIndex={-1}
       className="image-viewer"
       onMouseDown={(event) => event.target === event.currentTarget && requestClose()}
@@ -464,8 +465,8 @@ export function ImageViewer({
           type="button"
           className="image-viewer-button"
           onClick={() => void act("open")}
-          aria-label="Open original"
-          title="Open original"
+          aria-label={t("image.openOriginal")}
+          title={t("image.openOriginal")}
         >
           <ExternalLinkIcon size={18} aria-hidden="true" />
         </button>
@@ -474,8 +475,8 @@ export function ImageViewer({
             type="button"
             className="image-viewer-button"
             onClick={() => void act("download")}
-            aria-label="Download"
-            title="Download"
+            aria-label={t("image.download")}
+            title={t("image.download")}
           >
             <DownloadIcon size={18} aria-hidden="true" />
           </button>
@@ -485,8 +486,8 @@ export function ImageViewer({
           data-viewer-close
           className="image-viewer-button"
           onClick={requestClose}
-          aria-label="Close"
-          title="Close"
+          aria-label={t("image.close")}
+          title={t("image.close")}
         >
           <XIcon size={20} aria-hidden="true" />
         </button>
@@ -502,14 +503,14 @@ export function ImageViewer({
       >
         {state.kind === "loading" && (
           <p role="status" className="image-viewer-note">
-            Loading image…
+            {t("image.loading")}
           </p>
         )}
         {state.kind === "error" && (
           <div role="alert" className="image-viewer-note">
-            <p>Couldn't open this image. It may be unavailable or access may have expired.</p>
+            <p>{t("image.failed")}</p>
             <button type="button" className="image-viewer-retry" onClick={() => setAttempt((value) => value + 1)}>
-              Retry
+              {t("image.retry")}
             </button>
           </div>
         )}
@@ -544,12 +545,12 @@ export function ImageViewer({
         )}
       </div>
       {(image.alt || actionError) && (
-        <p className="image-viewer-caption">{actionError ? "Couldn't get the original. Try again." : image.alt}</p>
+        <p className="image-viewer-caption">{actionError ? t("image.originalFailed") : image.alt}</p>
       )}
       {/* The foot: where you are among the files, the arrows (they sat over the picture) and the keys */}
       <div className="image-viewer-foot">
         <span className="image-viewer-where">
-          {many ? `${index + 1} of ${images.length} files in this chat` : "1 file"}
+          {many ? t("wd.imageWhere", { index: index + 1, total: images.length }) : t("wd.oneFile")}
         </span>
         <span className="flex-1" />
         {many && (
@@ -559,8 +560,8 @@ export function ImageViewer({
               className="image-viewer-button image-viewer-nav"
               data-side="prev"
               onClick={() => go(-1)}
-              aria-label="Previous image"
-              title="Previous image"
+              aria-label={t("image.previous")}
+              title={t("image.previous")}
             >
               <ChevronLeftIcon size={22} aria-hidden="true" />
             </button>
@@ -569,14 +570,14 @@ export function ImageViewer({
               className="image-viewer-button image-viewer-nav"
               data-side="next"
               onClick={() => go(1)}
-              aria-label="Next image"
-              title="Next image"
+              aria-label={t("image.next")}
+              title={t("image.next")}
             >
               <ChevronRightIcon size={22} aria-hidden="true" />
             </button>
           </>
         )}
-        <span className="image-viewer-hint">{many ? "← → to browse · Esc to close" : "Esc to close"}</span>
+        <span className="image-viewer-hint">{many ? t("image.hintBrowse") : t("image.hintClose")}</span>
       </div>
     </div>,
     document.body,

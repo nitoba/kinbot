@@ -2,6 +2,7 @@ import type { AvatarDefinition } from "open-bot-avatar";
 import { importDefinition } from "./objectAvatars";
 import { AVATAR_DRAWING_TITLE, isAvatarDrawing, threadBusy } from "./sideChats";
 import type { ModelSelection, Provider, ProviderOptionSelection, Run, ThreadShell, TurnItem } from "./types";
+import { t } from "./i18n.ts";
 
 // "Draw it" is its own small job, not a turn of the Bot's conversation. It starts an empty thread in the
 // Bot's project on a fast model and archives it at once, then asks for each option in a hidden side chat
@@ -14,6 +15,7 @@ export { isAvatarDrawing };
 /** How many options one "Draw it" asks for, side by side. */
 export const DRAWING_OPTIONS = 3;
 /** The empty, archived thread a drawing's options hang off. Only the drawing uses it. */
+// i18n-ok: read by the model, or matched as an id
 export const DRAWING_JOB_TITLE = "Avatar drawing job";
 export const isDrawingJob = (thread?: Pick<ThreadShell, "title"> | null) => thread?.title === DRAWING_JOB_TITLE;
 
@@ -25,21 +27,29 @@ export const drawingDescription = (thread: Pick<ThreadShell, "title">) =>
 
 /** The avatar rules, as in the AGENTS.md avatar section, and nothing about the Bot. */
 export const DRAWING_RULES = [
+  // i18n-ok: read by the model, or matched as an id
   'The JSON is {"version":1,"id":"<short-kebab-case-id>","name":"<Short Name>","body":{"path":"M... Z"},"eyes":{"x":50,"y":46,"spacing":15,"scale":1}} with no other fields.',
+  // i18n-ok: read by the model, or matched as an id
   "- `body.path` is one soft, chunky silhouette in a 0 0 100 100 box, kept within 8..92 and wound clockwise.",
+  // i18n-ok: read by the model, or matched as an id
   "- Use only the commands M L H V C S Q T A Z, and keep the path under 1500 characters.",
+  // i18n-ok: read by the model, or matched as an id
   "- Put the eyes on the biggest part, with about 36 by 25 units of solid fill around them.",
 ].join("\n");
 
 export const drawingPrompt = (description: string, option = 1, options = 1) =>
+  // i18n-ok: read by the model, or matched as an id
   `Draw one object avatar: ${description.trim()}.\n\n` +
+  // i18n-ok: read by the model, or matched as an id
   "Reply with only the avatar as JSON in one ```json code block, and nothing else. Don't use any tools, and don't read or change any files.\n\n" +
   DRAWING_RULES +
+  // i18n-ok: read by the model, or matched as an id
   (options > 1 ? `\n\nThis is option ${option} of ${options}: make it look different from the others.` : "");
 
 /** The one automatic retry, when the first reply doesn't validate. */
 export const fixPrompt = (error: string) =>
-  `That avatar didn't validate: ${error.replace(/^The drawing didn't validate: /, "")}\n\nFix it and reply with only the corrected JSON in one \`\`\`json code block.`;
+  // i18n-ok: read by the model, or matched as an id
+  `That avatar didn't validate: ${error.replace(t("avatarDrawLib.invalid", { reason: "" }), "")}\n\nFix it and reply with only the corrected JSON in one \`\`\`json code block.`;
 
 // ---------- which model draws ----------
 
@@ -141,7 +151,7 @@ export function parseDrawing(text: string): { ok: true; definition: AvatarDefini
   const start = text.indexOf("{"),
     end = text.lastIndexOf("}");
   const candidates = [...fenced, ...(start >= 0 && end > start ? [text.slice(start, end + 1)] : [])];
-  if (!candidates.length) return { ok: false, error: "The reply had no avatar in it." };
+  if (!candidates.length) return { ok: false, error: t("avatarDrawLib.noAvatar") };
   let first = "";
   for (const candidate of candidates) {
     let json = candidate.trim();
@@ -157,7 +167,7 @@ export function parseDrawing(text: string): { ok: true; definition: AvatarDefini
     if (result.ok) return result;
     first ||= result.error;
   }
-  return { ok: false, error: `The drawing didn't validate: ${first}` };
+  return { ok: false, error: t("avatarDrawLib.invalid", { reason: first }) };
 }
 
 /** One option of a drawing. `thread` is missing while it is still being set up. */
@@ -180,14 +190,14 @@ export function drawingResult(
     return {
       status: "failed",
       thread,
-      error: run.status === "failed" ? "Drawing failed before it finished." : "Drawing was stopped.",
+      error: run.status === "failed" ? t("avatarDrawLib.failed") : t("avatarDrawLib.stopped"),
     };
   const reply = [...items]
     .reverse()
     .find((item) => item.type === "assistant_message" && typeof item.text === "string" && item.text.trim());
   const parsed = reply?.text
     ? parseDrawing(reply.text)
-    : { ok: false as const, error: "The model finished without an avatar." };
+    : { ok: false as const, error: t("avatarDrawLib.finishedEmpty") };
   if (parsed.ok) return { status: "ready", thread, definition: parsed.definition };
   // Ask once more with the validator's error; the second answer stands.
   return runs.length < 2

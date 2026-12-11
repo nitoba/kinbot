@@ -122,7 +122,7 @@ Installing the app and receiving notifications on a phone need HTTPS.
 
 ## Connected apps
 
-Set the `EXECUTOR_*` values in `.env` to use [Executor](https://executor.sh), self-hosted or cloud. Bots then reach your apps through it, and it holds the credentials. Without it, Bots use the browser and tokens from the Vault.
+Set [Executor](https://executor.sh) up in **Settings → Connectors**, self-hosted or cloud, or with the `EXECUTOR_*` values in `.env`. An installed Kinbot moves the token out of `.env` into `~/.config/kinbot/keys` once it can't be rolled back to a version that reads it there; a token in the service's own environment stays where it is. To change it later, set the new token or address in `.env` and restart Kinbot: that line wins over the one that moved. A setup saved in **Settings → Connectors** wins over `.env`. Bots then reach your apps through it, and it holds the credentials. Without it, Bots use the browser and tokens from the Vault.
 
 ## Back up
 

@@ -5,6 +5,7 @@ import { clsx } from "clsx";
 import { SparklesIcon, SquarePenIcon } from "../../icons";
 import { AMBER_AT, RED_AFTER, tokensLabel, type ContextReading } from "../../lib/kinbot/contextUsage";
 import { ShimmerText } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 export type PanelProps = {
   botName: string;
@@ -34,7 +35,7 @@ export function ContextBar({ pct, band, label }: { pct: number; band: "calm" | "
       aria-valuemin={0}
       aria-valuemax={100}
       aria-valuenow={pct}
-      aria-label={label ?? `${pct}% full`}
+      aria-label={label ?? t("ctxPanel.pctFull", { pct })}
     >
       <span className="kin-ctx-bar-fill" style={{ width: `${pct}%` }} />
       <span className="kin-ctx-bar-tick" style={{ left: `${RED_AFTER}%` }} aria-hidden="true" />
@@ -43,10 +44,9 @@ export function ContextBar({ pct, band, label }: { pct: number; band: "calm" | "
 }
 
 function sentence(reading: Extract<ContextReading, { kind: "ok" }>, botName: string) {
-  if (reading.pct > RED_AFTER)
-    return `Past ${RED_AFTER}%, ${botName} starts to lose track of older messages and each reply costs more.`;
-  if (reading.pct >= AMBER_AT) return `Filling up. Summarize before ${botName} starts losing track of older messages.`;
-  return "Plenty of room. Summarize whenever replies start to feel slow or forgetful.";
+  if (reading.pct > RED_AFTER) return t("ctxPanel.past", { limit: RED_AFTER, name: botName });
+  if (reading.pct >= AMBER_AT) return t("ctxPanel.filling", { name: botName });
+  return t("ctxPanel.plenty");
 }
 
 export function ContextPanel(props: PanelProps) {
@@ -57,20 +57,18 @@ export function ContextPanel(props: PanelProps) {
   const why = summarizing
     ? null
     : offline
-      ? "Off until the connection is back."
+      ? t("ctxPanel.offline")
       : busy
-        ? `Available after ${botName} finishes this turn.`
+        ? t("ctxPanel.afterTurn", { name: botName })
         : null;
   return (
     <div className="kin-ctx-panel" data-state={reading.kind}>
       {reading.kind === "ok" && (
         <>
-          <p className="kin-ctx-title">This chat is {reading.pct}% full</p>
+          <p className="kin-ctx-title">{t("ctxPanel.chatFull", { pct: reading.pct })}</p>
           <ContextBar pct={reading.pct} band={reading.band} />
           <p className="kin-ctx-tokens">
-            <span>
-              {tokensLabel(reading.used)} of {tokensLabel(reading.max)} tokens
-            </span>
+            <span>{t("ctxPanel.tokensOf", { used: tokensLabel(reading.used), max: tokensLabel(reading.max) })}</span>
             {name && <span className="kin-ctx-model">{name}</span>}
           </p>
           <p className="kin-ctx-copy">{sentence(reading, botName)}</p>
@@ -78,24 +76,20 @@ export function ContextPanel(props: PanelProps) {
       )}
       {reading.kind === "none" && (
         <>
-          <p className="kin-ctx-title">Nothing used yet</p>
-          <p className="kin-ctx-copy">
-            The meter fills after {botName}'s first reply. It stays here so the header doesn't jump.
-          </p>
+          <p className="kin-ctx-title">{t("words.nothingUsed")}</p>
+          <p className="kin-ctx-copy">{t("ctxPanel.firstReply", { name: botName })}</p>
         </>
       )}
       {reading.kind === "tokens" && (
         <>
-          <p className="kin-ctx-title">{tokensLabel(reading.used)} tokens used</p>
-          <p className="kin-ctx-copy">
-            Size unknown for this model, so there's no percentage. Summarize whenever replies feel slow or forgetful.
-          </p>
+          <p className="kin-ctx-title">{t("ctxPanel.tokensUsed", { used: tokensLabel(reading.used) })}</p>
+          <p className="kin-ctx-copy">{t("ctxPanel.unknownSize")}</p>
         </>
       )}
       {reading.kind === "unreadable" && (
         <>
-          <p className="kin-ctx-title">Usage didn't arrive</p>
-          <p className="kin-ctx-copy">T3 didn't report usage for the last turn. It updates after the next one.</p>
+          <p className="kin-ctx-title">{t("ctxPanel.noUsageTitle")}</p>
+          <p className="kin-ctx-copy">{t("ctxPanel.noUsageText")}</p>
         </>
       )}
       {actions && (
@@ -108,7 +102,7 @@ export function ContextPanel(props: PanelProps) {
             onClick={props.onSummarize}
           >
             <SparklesIcon size={15} aria-hidden="true" />
-            {summarizing ? <ShimmerText>Summarizing…</ShimmerText> : "Summarize and continue"}
+            {summarizing ? <ShimmerText>{t("words.summarizing")}</ShimmerText> : t("ctxPanel.summarizeContinue")}
           </button>
           {why && <p className="kin-ctx-why">{why}</p>}
           <button
@@ -119,11 +113,9 @@ export function ContextPanel(props: PanelProps) {
             onClick={props.onFresh}
           >
             <SquarePenIcon size={15} aria-hidden="true" />
-            Start fresh with a link back
+            {t("ctxPanel.freshLink")}
           </button>
-          <p className="kin-ctx-foot">
-            Summarizing keeps the whole history on screen; {botName} works from the summary.
-          </p>
+          <p className="kin-ctx-foot">{t("ctxPanel.keeps", { name: botName })}</p>
         </>
       )}
     </div>
@@ -138,7 +130,9 @@ export function RoomContextPanel({ rows }: { rows: { slug: string; name: string;
   const top = ok.toSorted((a, b) => b.reading.pct - a.reading.pct)[0];
   return (
     <div className="kin-ctx-panel" data-state="room">
-      <p className="kin-ctx-title">{top ? `Fullest: ${top.name} at ${top.reading.pct}%` : "Nothing to measure yet"}</p>
+      <p className="kin-ctx-title">
+        {top ? t("ctxPanel.fullestAt", { name: top.name, pct: top.reading.pct }) : t("ctxPanel.nothingMeasure")}
+      </p>
       <ul className="kin-ctx-rows">
         {rows.map((row) => (
           <li key={row.slug} className="kin-ctx-row">
@@ -148,7 +142,7 @@ export function RoomContextPanel({ rows }: { rows: { slug: string; name: string;
                 <ContextBar
                   pct={row.reading.pct}
                   band={row.reading.band}
-                  label={`${row.name} ${row.reading.pct}% full`}
+                  label={t("ctxPanel.rowFull", { name: row.name, pct: row.reading.pct })}
                 />
                 <span className="kin-ctx-row-pct">{row.reading.pct}%</span>
               </>
@@ -167,7 +161,7 @@ export function RoomContextPanel({ rows }: { rows: { slug: string; name: string;
           </li>
         ))}
       </ul>
-      <p className="kin-ctx-foot">Each bot keeps its own thread; open a member's thread to summarize it.</p>
+      <p className="kin-ctx-foot">{t("ctxPanel.ownThread")}</p>
     </div>
   );
 }

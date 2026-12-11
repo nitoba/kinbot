@@ -1,3 +1,4 @@
+import { t } from "./i18n.ts";
 export type FileCardAccent = "pdf" | "sheet" | "doc" | "slides" | "other";
 
 export const FILE_CARD_COLORS: Record<FileCardAccent, string> = {
@@ -111,15 +112,15 @@ export function fileCardAccent(name: string): FileCardAccent {
 export function fileTypeLabel(name: string): string {
   switch (fileCardAccent(name)) {
     case "pdf":
-      return "PDF document";
+      return t("file.pdf");
     case "sheet":
-      return "Spreadsheet";
+      return t("file.sheet");
     case "doc":
-      return "Word document";
+      return t("file.doc");
     case "slides":
-      return "Presentation";
+      return t("file.slides");
     default:
-      return "File";
+      return t("file.other");
   }
 }
 
@@ -176,7 +177,7 @@ export async function fileSizeFromHead(url: string): Promise<number | null> {
 }
 
 export function aboutFilePrompt(fileName: string, workspacePath: string | null | undefined, text: string): string {
-  return `About “${fileName}”${workspacePath ? ` (${workspacePath})` : ""}: ${text}`;
+  return t("file.about", { name: fileName, path: workspacePath ? ` (${workspacePath})` : "", text });
 }
 
 export type MediaFileKind = "audio" | "video" | "image";

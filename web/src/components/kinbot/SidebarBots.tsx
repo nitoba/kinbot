@@ -40,7 +40,7 @@ import { useRosters } from "./useRosters";
 import { t } from "../../lib/i18n";
 
 /** The bot's tag ("Main Bot"), in the current language. */
-const roleName = (bot: Bot) => {
+export const roleName = (bot: Bot) => {
   const role = botRole(bot);
   return role && t(role === "Main Bot" ? "sidebar.role.main" : "sidebar.role.creator");
 };

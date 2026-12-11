@@ -1032,6 +1032,8 @@ function controls(scope: ParentNode, skip: (el: HTMLElement) => boolean = () => 
 const CHANGED: Record<string, string> = {
   Close: "the page has no close button",
   Back: "the page's Back is the history step",
+  "Export logins (CSV)": "the page offers the exports once the vault has something saved",
+  "Export contact info (CSV)": "the page offers the exports once the vault has something saved",
   Timezone: "General's time zone select is Time Zone, beside the switch that turns it on or off",
   Save: "the remote desktop address and note save by themselves, like every other field",
   Skills: "a row of Bots whose name also says what Skills are",

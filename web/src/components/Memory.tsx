@@ -18,6 +18,7 @@ import { setRoutineModel } from "../lib/routines";
 import { ModelPicker, modelDisplayName } from "./ModelPicker";
 import { MemoryUnjudged } from "./kinbot/MemoryUnjudged";
 import type { Bot, ModelSelection } from "../lib/types";
+import { t } from "../lib/i18n";
 
 // While no one is editing, the tab picks up the Bot's own edits on this beat.
 const REFRESH_MS = 5_000;
@@ -45,7 +46,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         setError("");
       } catch (cause) {
         if (!quiet && shownSlug.current === slug)
-          setError(cause instanceof Error ? cause.message : "Couldn't load memory");
+          setError(cause instanceof Error ? cause.message : t("words.memoryFailed"));
       }
       try {
         const next = await memoryApi.notes(slug);
@@ -55,7 +56,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         }
       } catch (cause) {
         if (!quiet && shownSlug.current === slug)
-          setNotesError(cause instanceof Error ? cause.message : "Couldn't load topic notes");
+          setNotesError(cause instanceof Error ? cause.message : t("memTab.notesFailed"));
       }
     },
     [bot.slug],
@@ -76,7 +77,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
 
   const tidy = () => {
     if (!bot.mainThreadId) {
-      toast("This Bot has no main conversation yet.");
+      toast(t("words.noMainChat"));
       return;
     }
     const draft = chatDraft(bot, bot.mainThreadId);
@@ -84,6 +85,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       [
         draft.getSnapshot().text,
         files?.tidyPrompt ||
+          // i18n-ok: the prompt the bot reads
           "Tidy your memory file: merge duplicates, group related lines under headings, and remove anything stale or contradictory. Tell me what you changed.",
       ]
         .filter(Boolean)
@@ -110,9 +112,9 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     setModelBusy(true);
     try {
       await setRoutineModel(routine, bot, selection);
-      toast(`Tidy runs on ${modelDisplayName(selection, useApp.getState().providers)}.`);
+      toast(t("memTab.tidyRuns", { model: modelDisplayName(selection, useApp.getState().providers) }));
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't change the tidy model");
+      toast(cause instanceof Error ? cause.message : t("memTab.tidyModelFailed"));
     } finally {
       setModelBusy(false);
     }
@@ -122,15 +124,9 @@ export function MemoryTab({ bot }: { bot: Bot }) {
     setTidyBusy(next);
     try {
       await memoryApi.tidy(bot.slug, next);
-      toast(
-        next === "off"
-          ? "Automatic tidy off"
-          : next === "weekly"
-            ? "Tidying every Monday at 03:30"
-            : "Tidying every night at 03:30",
-      );
+      toast(next === "off" ? t("memTab.autoOff") : next === "weekly" ? t("memTab.weekly") : t("memTab.nightly"));
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't change the tidy schedule");
+      toast(cause instanceof Error ? cause.message : t("memTab.scheduleFailed"));
     } finally {
       setTidyBusy(null);
     }
@@ -145,12 +141,12 @@ export function MemoryTab({ bot }: { bot: Bot }) {
   if (!files)
     return (
       <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">
-        Couldn't load memory: {error}{" "}
+        {t("words.memoryFailedError", { error })}{" "}
         <button
           className="ml-2 inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2"
           onClick={() => void load()}
         >
-          Retry
+          {t("words.retry")}
         </button>
       </div>
     );
@@ -158,24 +154,21 @@ export function MemoryTab({ bot }: { bot: Bot }) {
   return (
     <div className="memory-pane">
       <div className="mb-1 flex items-center gap-2">
-        <h2 className="pane-title text-[18px] font-medium">Memory</h2>
+        <h2 className="pane-title text-[18px] font-medium">{t("words.memory")}</h2>
         <Pill
           variant="soft"
           onClick={() => void load()}
           className="ml-auto h-8"
-          aria-label="Refresh memory"
-          title="Refresh"
+          aria-label={t("memTab.refreshMemory")}
+          title={t("words.refresh")}
         >
           <RefreshCwIcon size={13} />
         </Pill>
       </div>
-      <p className="mb-4 text-[12.5px] leading-relaxed text-muted">
-        What {bot.name} remembers between sessions. It edits these files as it learns, and so can you. New sessions
-        start with them.
-      </p>
+      <p className="mb-4 text-[12.5px] leading-relaxed text-muted">{t("memTab.explain", { name: bot.name })}</p>
       {error && (
         <div role="alert" className="mb-3 rounded-xl border border-line p-3 text-[13px] text-danger">
-          Couldn't refresh memory: {error}
+          {t("memTab.refreshFailed", { error })}
         </div>
       )}
       <MemorySearch key={bot.slug} bot={bot} />
@@ -184,7 +177,7 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         key={`${bot.slug}:bot`}
         title={bot.name}
         file={files.bot}
-        empty={`Nothing yet. ${bot.name} adds things here as it learns them, or write them yourself.`}
+        empty={t("knowledge.nothingBot", { name: bot.name })}
         editing={editing === "bot"}
         locked={editing === "shared"}
         onEdit={(on) => setEditing(on ? "bot" : null)}
@@ -194,16 +187,16 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       />
 
       {(notes.length > 0 || notesError) && (
-        <section aria-label="Topic notes" className="mb-5">
-          <h3 className="mb-1.5 px-1 text-[12.5px] text-muted">Topic notes</h3>
+        <section aria-label={t("memTab.topicNotes")} className="mb-5">
+          <h3 className="mb-1.5 px-1 text-[12.5px] text-muted">{t("memTab.topicNotes")}</h3>
           {notesError && (
             <div role="alert" className="text-[12.5px] text-danger">
-              Couldn't load topic notes: {notesError}{" "}
+              {t("memTab.notesFailedError", { error: notesError })}{" "}
               <button
                 className="inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2"
                 onClick={() => void load()}
               >
-                Retry
+                {t("words.retry")}
               </button>
             </div>
           )}
@@ -218,9 +211,9 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       )}
       <MemoryFileCard
         key={`${bot.slug}:shared`}
-        title="Shared by all Bots"
+        title={t("memTab.sharedAll")}
         file={files.shared}
-        empty="Nothing shared yet. Facts every Bot should know go here: your name, time zone, key people."
+        empty={t("knowledge.nothingShared")}
         editing={editing === "shared"}
         locked={editing === "bot"}
         onEdit={(on) => setEditing(on ? "shared" : null)}
@@ -232,22 +225,22 @@ export function MemoryTab({ bot }: { bot: Bot }) {
       <div className="memory-tidy mt-1 rounded-xl border border-line bg-card p-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="min-w-0 flex-1">
-            <div className="text-[13px]">Tidy now</div>
-            <div className="text-[12px] text-muted">Ask {bot.name} to clean up the files above.</div>
+            <div className="text-[13px]">{t("memTab.tidyNow")}</div>
+            <div className="text-[12px] text-muted">{t("memTab.askClean", { name: bot.name })}</div>
           </div>
           <Pill variant="soft" onClick={tidy}>
-            <SparklesIcon size={13} aria-hidden="true" /> Ask {bot.name} to tidy
+            <SparklesIcon size={13} aria-hidden="true" /> {t("memTab.askTidy", { name: bot.name })}
           </Pill>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-line pt-3">
           <div className="min-w-0 flex-1">
-            <div className="text-[13px]">Tidy automatically</div>
+            <div className="text-[13px]">{t("memTab.tidyAuto")}</div>
             <div className="text-[12px] text-muted">
               {tidyScheduleText(frequency)}
-              {frequency !== "off" && frequency !== "custom" && " · in its own conversation"}
+              {frequency !== "off" && frequency !== "custom" && t("memTab.ownConversation")}
             </div>
           </div>
-          <div role="radiogroup" aria-label="Tidy frequency" className="flex items-center gap-1.5">
+          <div role="radiogroup" aria-label={t("memTab.frequency")} className="flex items-center gap-1.5">
             {(["off", "weekly", "nightly"] as const).map((value) => (
               <Pill
                 key={value}
@@ -256,9 +249,13 @@ export function MemoryTab({ bot }: { bot: Bot }) {
                 variant={frequency === value ? "primary" : "soft"}
                 disabled={Boolean(tidyBusy) || !bot.mainThreadId}
                 onClick={() => void changeTidy(value)}
-                title={!bot.mainThreadId ? "This Bot has no main conversation yet" : undefined}
+                title={!bot.mainThreadId ? t("memTab.noMainShort") : undefined}
               >
-                {value === "off" ? "Off" : value === "weekly" ? "Weekly" : "Nightly"}
+                {value === "off"
+                  ? t("words.off")
+                  : value === "weekly"
+                    ? t("memTab.weeklyShort")
+                    : t("memTab.nightlyShort")}
               </Pill>
             ))}
           </div>
@@ -266,9 +263,9 @@ export function MemoryTab({ bot }: { bot: Bot }) {
         {routine && (
           <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-line pt-3">
             <div className="min-w-0 flex-1">
-              <div className="text-[13px]">Tidy model</div>
+              <div className="text-[13px]">{t("memTab.tidyModel")}</div>
               <p id="tidy-model-note" className="text-[12px] text-muted">
-                Runs in its own conversation on this model.
+                {t("memTab.tidyModelHint")}
               </p>
             </div>
             <ModelPicker
@@ -276,21 +273,21 @@ export function MemoryTab({ bot }: { bot: Bot }) {
               onChange={(selection) => void changeTidyModel(selection)}
               triggerClassName="min-h-11"
               describedBy="tidy-model-note"
-              title="Tidy model"
+              title={t("memTab.tidyModel")}
             />
           </div>
         )}
         {routine?.threadId && (
           <button
             type="button"
-            aria-label={`View tidy runs for ${bot.name}`}
+            aria-label={t("memTab.viewRunsLabel", { name: bot.name })}
             className="mt-2 text-[12px] text-fg underline underline-offset-2"
             onClick={() => {
               selectThread(bot, routine.threadId!);
               setDetailsOpen(false);
             }}
           >
-            View runs
+            {t("memTab.viewRuns")}
           </button>
         )}
       </div>
@@ -311,7 +308,7 @@ function TopicNote({ slug, name }: { slug: string; name: string }) {
       // A reply that lands after the note was closed is dropped, so reopening fetches it fresh.
       if (details.current?.open) setText(next);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't load note");
+      setError(cause instanceof Error ? cause.message : t("memTab.noteFailed"));
     } finally {
       setLoading(false);
     }
@@ -330,17 +327,17 @@ function TopicNote({ slug, name }: { slug: string; name: string }) {
       </summary>
       {loading && (
         <p role="status" className="mt-2 text-muted">
-          Loading…
+          {t("words.loading")}
         </p>
       )}
       {error && (
         <p role="alert" className="mt-2 text-danger">
-          Couldn't load note: {error}{" "}
+          {t("memTab.noteFailedError", { error })}{" "}
           <button
             className="inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2"
             onClick={() => void load()}
           >
-            Retry
+            {t("words.retry")}
           </button>
         </p>
       )}
@@ -402,13 +399,13 @@ function MemoryFileCard({
         setConflict(null);
         onEdit(false);
         onSaved();
-        toast("Memory saved");
+        toast(t("knowledge.saved"));
         return;
       }
       setConflict({ revision: result.revision, text: result.text });
     } catch (cause) {
       if (cause instanceof MemorySecretError) setRefused(cause.message);
-      else toast(cause instanceof Error ? cause.message : "Couldn't save memory");
+      else toast(cause instanceof Error ? cause.message : t("knowledge.saveFailed"));
     } finally {
       setSaving(false);
     }
@@ -431,17 +428,17 @@ function MemoryFileCard({
             variant="soft"
             className="h-7 px-2.5 text-[12px]"
             disabled={locked}
-            title={locked ? "Save or cancel the other file first" : undefined}
+            title={locked ? t("memTab.saveOther") : undefined}
             onClick={start}
           >
-            <PencilIcon size={12} /> Edit
+            <PencilIcon size={12} /> {t("words.edit")}
           </Pill>
         )}
       </div>
       {editing ? (
         <div className="rounded-xl border border-line bg-card p-2">
           <textarea
-            aria-label={`Edit ${title} memory`}
+            aria-label={t("memTab.editNamed", { title })}
             className="memory-editor block w-full resize-y rounded-lg bg-transparent p-2 font-mono text-[12.5px] leading-[20px] outline-none"
             value={draft}
             rows={Math.min(24, Math.max(8, draft.split("\n").length + 1))}
@@ -462,7 +459,7 @@ function MemoryFileCard({
           )}
           {conflict && (
             <div role="alert" className="mx-1 mt-2 rounded-lg border border-line bg-elevated p-2.5 text-[12.5px]">
-              {botName} changed this file while you were editing.
+              {t("memTab.changedFile", { name: botName })}
               <div className="mt-2 flex flex-wrap gap-2">
                 <Pill
                   variant="soft"
@@ -470,26 +467,26 @@ function MemoryFileCard({
                   disabled={saving}
                   onClick={() => void save(conflict.revision)}
                 >
-                  Save mine over it
+                  {t("knowledge.saveOver")}
                 </Pill>
                 <Pill variant="soft" className="h-7 text-[12px]" onClick={useTheirs}>
-                  Load theirs
+                  {t("knowledge.loadTheirs")}
                 </Pill>
               </div>
             </div>
           )}
           <MemoryUnjudged lines={file.unjudged} />
           <div className="mt-2 flex items-center gap-2 px-1">
-            <span className="mr-auto text-[11.5px] text-muted">Markdown · ⌘S to save</span>
+            <span className="mr-auto text-[11.5px] text-muted">{t("memTab.markdownHint")}</span>
             <Pill variant="soft" className="h-7 text-[12px]" onClick={cancel}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <Pill
               className="h-7 text-[12px]"
               disabled={saving || (draft === file.text && !conflict)}
               onClick={() => void save()}
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? t("words.saving") : t("words.save")}
             </Pill>
           </div>
         </div>

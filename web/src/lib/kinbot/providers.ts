@@ -15,6 +15,7 @@ import {
   type ProviderTask,
 } from "./providersModel";
 import { openEventSource } from "../pageKey.ts";
+import { t } from "../i18n.ts";
 
 type Store = {
   /** Null until the gateway has answered once: nothing is hidden from a picker before that. */
@@ -75,8 +76,7 @@ export function loadProviderStates(): Promise<void> {
   loading ??= apiRequest<{ providers: ProviderInfo[] }>("/api/providers")
     .then(
       ({ providers }) => setProviders(providers),
-      (cause) =>
-        useProviders.setState({ error: cause instanceof Error ? cause.message : "Couldn't read the providers." }),
+      (cause) => useProviders.setState({ error: cause instanceof Error ? cause.message : t("sm.providersFailed") }),
     )
     .finally(() => {
       loading = null;

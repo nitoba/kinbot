@@ -101,7 +101,8 @@ import { T3Client } from "./t3rpc.mts";
 import { runImportCommand } from "./import-cli.mts";
 import { portBusyMessage, strangerOnPort } from "./port-busy.mts";
 import { ownerEnvironment } from "./unit-env.mts";
-import { replaceFile, writeUserFile } from "./safe-write.mts";
+import { createSavedExecutorStore } from "./executor-saved.mts";
+import { finishSaves, replaceFile, writeUserFile } from "./safe-write.mts";
 import {
   applyService,
   bunIsNewEnough,
@@ -899,6 +900,14 @@ async function rollbackCommand(flags: Flags) {
   }
 }
 
+/** (#174) Executor's token as `.env` had it, when that is where the saved one came from. */
+function executorEnvToken(keysDir: string): Record<string, string> {
+  const saved = createSavedExecutorStore(path.join(keysDir, "executor.json")).read();
+  if (!saved?.fromEnv) return {};
+  const key = saved.backend === "cloud" ? "EXECUTOR_CLOUD_TOKEN" : "EXECUTOR_TOKEN";
+  return process.env[`${key}_FILE`]?.trim() ? {} : { [key]: saved.token }; // a token file set since then is the one in use
+}
+
 /** (#170) Putting the old copies back would make a file that isn't there: a running session of an isolated bot isn't hiding it. */
 function bringsKeyBack(): boolean {
   if (!isolationEnabled(home)) return false;
@@ -928,7 +937,7 @@ async function oldKeyCopiesStale({ always = false } = {}): Promise<string[]> {
     isolated: isolationEnabled(home),
     warn: (line) => say(line),
   });
-  const env = envWithSecrets(places);
+  const env = envWithSecrets(places, executorEnvToken(keysDir));
   if (env !== null) await writeUserFile(envFile, env, { isolated: isolationEnabled(home), warn: say });
   await restartKeeping(keysDir); // a start of this version, before the older one is there, must not drop them again
   return settled.stale;
@@ -1578,6 +1587,7 @@ async function bridgeCommand(args: string[]) {
 
 // Every command reads KINBOT_HOME/.env, without overriding the real environment.
 // While bots are isolated, only Kinbot's own settings: a key that starts code (NODE_OPTIONS, PATH, CLOUDFLARED_PATH) is never taken from it
+await finishSaves(home); // (#248) a save of it a power cut stopped
 const fromEnvFile = envFileSettings(readEnvFile(), { isolated: isolationEnabled(home) });
 for (const [k, v] of Object.entries(fromEnvFile.settings)) if (process.env[k] === undefined) process.env[k] = v;
 // (#170) The secrets `.env` no longer carries are in the keys' folder; a line set in `.env` again wins (and moves there at the next start).

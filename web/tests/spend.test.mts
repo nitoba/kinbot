@@ -34,7 +34,7 @@ const {
   parseLimit,
   quotaRows,
   parseProviderUsage,
-  CLAUDE_VIA_T3_NOTE,
+  claudeViaT3Note,
 } = lib;
 
 const spend = (over = {}) => ({ tokens: 0, usd: 0, pricedTokens: 0, unpricedTokens: 0, turns: 0, ...over });
@@ -197,8 +197,8 @@ test("a provider that reports empty windows says no data, and Claude carries the
   });
   const { rows } = quotaRows(providers, {}, Date.now());
   assert.equal(rows[0].noData, true);
-  assert.equal(rows[0].note, CLAUDE_VIA_T3_NOTE);
-  assert.match(CLAUDE_VIA_T3_NOTE, /1\.6 to 1\.7 times/);
+  assert.equal(rows[0].note, claudeViaT3Note());
+  assert.match(claudeViaT3Note(), /1\.6 to 1\.7 times/);
   assert.equal(quotaRows(parseProviderUsage({ providers: [provider("codex", [])] }), {}, 0).rows[0].note, null);
 });
 

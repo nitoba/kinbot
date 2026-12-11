@@ -202,7 +202,7 @@ test("opening pages is “Opened N pages”, never “Searched the web”: it do
     [["fetch", "fetch"], ["web"]],
   );
   const labels = groups.map((group) => summarize(group, (ms) => `${ms} ms`).label);
-  assert.deepEqual(labels, ["Opened 2 pages", "Searched the web 1 times"]);
+  assert.deepEqual(labels, ["Opened 2 pages", "Searched the web 1 time"]);
   assert.equal(
     summarize(
       groupCalls(stepsByRun([call("navigate", { url: "https://a.test/x" }, { status: "running" })]).get("run-1")!)[0]!,

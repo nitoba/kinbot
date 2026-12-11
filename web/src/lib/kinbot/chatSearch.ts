@@ -5,6 +5,7 @@
 
 import { withoutChatRefMarkup } from "./chatRefs.ts";
 import { roomSnippetWords } from "../../../../server/room-preamble.mts";
+import { t } from "../i18n.ts";
 
 /** What T3 answers for a message hit. `source`: whose message it is. */
 export type MessageMatch = {
@@ -150,7 +151,8 @@ export function foldHits(matches: readonly MessageMatch[]): ChatHit[] {
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === "object" && value !== null;
-const failure = (error: unknown) => (error instanceof Error && error.message ? error.message : "Search unavailable");
+const failure = (error: unknown) =>
+  error instanceof Error && error.message ? error.message : t("words.searchUnavailable");
 
 /**
  * The threads whose user messages are a room's framed prompts, from the room list: `RoomSummary.threadIds`, plus the

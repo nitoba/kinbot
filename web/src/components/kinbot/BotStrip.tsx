@@ -8,6 +8,7 @@ import { ROSTER_SPOKEN, rosterState } from "../../lib/kinbot/sidebar";
 import type { Bot } from "../../lib/types";
 import { RosterFace } from "./RosterFace";
 import { useRosters } from "./useRosters";
+import { t } from "../../lib/i18n";
 
 export function BotStrip({
   bots,
@@ -33,7 +34,7 @@ export function BotStrip({
     tile?.scrollIntoView?.({ inline: "center", block: "nearest" });
   }, [viewing]);
   return (
-    <div ref={row} role="group" aria-label="Bots" className="kin-bot-strip scroll-thin">
+    <div ref={row} role="group" aria-label={t("words.bots")} className="kin-bot-strip scroll-thin">
       {bots.map((bot) => {
         const roster = rosters[bot.slug];
         const here = bot.slug === viewing;

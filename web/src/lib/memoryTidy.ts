@@ -1,7 +1,9 @@
 import type { TidyFrequency } from "./memory";
 import type { Bot, ScheduledTask } from "./types";
+import { t } from "./i18n.ts";
 
 /** The title T3 stores for the routine; the link is normally the id in bot.json. */
+// i18n-ok: the title the routine is found by
 export const MEMORY_TIDY_TITLE = "Tidy memory";
 
 export type TidyState = TidyFrequency | "custom";
@@ -26,8 +28,8 @@ export function tidyState(task: ScheduledTask | undefined): TidyState {
 }
 
 export function tidyScheduleText(state: TidyState): string {
-  if (state === "weekly") return "Mondays at 03:30";
-  if (state === "nightly") return "Every night at 03:30";
-  if (state === "custom") return "On its own schedule";
-  return "Only when you ask";
+  if (state === "weekly") return t("memTidy.mondays");
+  if (state === "nightly") return t("memTidy.nightly");
+  if (state === "custom") return t("memTidy.custom");
+  return t("memTidy.onlyAsk");
 }

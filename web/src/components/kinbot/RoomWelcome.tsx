@@ -4,6 +4,7 @@ import { openDialog, useApp } from "../../store";
 import { fillRoomComposer } from "../../lib/kinbot/composerFill";
 import { outsideBots } from "../../lib/kinbot/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
+import { t } from "../../lib/i18n";
 
 export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "description" | "members"> }) {
   const bots = useApp((s) => s.bots);
@@ -18,8 +19,8 @@ export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "de
       ? [
           {
             key: "ask",
-            title: `@${first.name} when should I plant tomatoes?`,
-            hint: "Ask a bot in the channel",
+            title: t("welcome.tomatoes", { name: first.name }),
+            hint: t("welcome.askBot"),
             run: () => fillRoomComposer(room.id, `@${first.name} `),
           },
         ]
@@ -28,15 +29,15 @@ export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "de
       ? [
           {
             key: "add",
-            title: `Add ${others.map((bot) => bot.name).join(" or ")}`,
-            hint: "Bring more bots into this room",
+            title: t("welcome.add", { names: others.map((bot) => bot.name).join(t("welcome.or")) }),
+            hint: t("welcome.bring"),
             run: edit,
           },
         ]
       : []),
     ...(room.description.trim()
       ? []
-      : [{ key: "topic", title: "Set the room topic", hint: "Helps bots stay on subject", run: edit }]),
+      : [{ key: "topic", title: t("welcome.topic"), hint: t("welcome.topicHint"), run: edit }]),
   ];
   return (
     <div
@@ -49,11 +50,8 @@ export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "de
       >
         <HashIcon size={32} />
       </span>
-      <h2 className="font-display text-[24px] leading-8 font-semibold">Welcome to #{room.name}</h2>
-      <p className="max-w-[460px] text-[13.5px] leading-[20px] text-muted">
-        Bots in a room read every message and answer in the channel. Call one with @, or add more bots for a shared
-        topic.
-      </p>
+      <h2 className="font-display text-[24px] leading-8 font-semibold">{t("welcome.welcome", { name: room.name })}</h2>
+      <p className="max-w-[460px] text-[13.5px] leading-[20px] text-muted">{t("welcome.text")}</p>
       <div className="mt-2 flex w-full flex-col gap-2 text-left">
         {starters.map((starter) => (
           <button

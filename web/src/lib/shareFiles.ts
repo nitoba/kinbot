@@ -9,6 +9,7 @@ import {
   type ShareFileMeta,
   type SharePayload,
 } from "./shareTarget.ts";
+import { t } from "./i18n.ts";
 
 export type ShareFileProblem = "too-large" | "too-many" | "unreadable" | "unsupported";
 export type ShareFileState = {
@@ -77,7 +78,7 @@ export function describeShareCount(states: ShareFileState[], send: File[]): stri
   if (send.length === 0) return "";
   const pictures = states.filter((state) => state.file && send.includes(state.file));
   const only = pictures.length > 0 && pictures.every((state) => isVisionImage(state.meta.mimeType));
-  return `${send.length} ${only ? (send.length === 1 ? "photo" : "photos") : send.length === 1 ? "file" : "files"}`;
+  return t("share.count", { kind: only ? "photo" : "file", n: send.length });
 }
 
 export function totalSize(files: File[]): string {
@@ -90,10 +91,9 @@ export function shareProblemText(state: ShareFileState, bot: string): string {
   if (state.problem === "too-large") {
     const shown = formatShareSize(size),
       limit = formatShareSize(MAX_SHARE_FILE_BYTES);
-    return `${name} is ${shown === limit ? `just over ${limit}` : shown}. The limit is ${limit}, so it won't be sent.`;
+    return shown === limit ? t("share.justOver", { name, limit }) : t("share.tooLarge", { name, size: shown, limit });
   }
-  if (state.problem === "too-many") return `${name}: only ${MAX_SHARE_FILES} files at a time, so it won't be sent.`;
-  if (state.problem === "unsupported")
-    return `${name} isn't a file ${bot || "the bot"} can read. Send it anyway as a plain file?`;
-  return `${name}: couldn't read this file, so it won't be sent.`;
+  if (state.problem === "too-many") return t("share.tooMany", { name, max: MAX_SHARE_FILES });
+  if (state.problem === "unsupported") return t("share.unsupported", { name, bot: bot || t("share.theBot") });
+  return t("share.unreadable", { name });
 }

@@ -246,7 +246,7 @@ export async function loadThreadMeta(threadId: string) {
 }
 
 export async function toggleReaction(threadId: string, itemId: string, emoji: string) {
-  if (threadTarget(threadId).environmentId) throw new Error("Reactions are not available on this linked machine");
+  if (threadTarget(threadId).environmentId) throw new Error(t("st.noReactions"));
   const meta = await api.toggleReaction(threadId, itemId, emoji);
   set((s) => ({
     threadMeta: {
@@ -806,7 +806,7 @@ export async function loadOlderMessages(threadId: string): Promise<boolean> {
     }));
     return Object.keys(older).length > 0;
   } catch (error) {
-    toast(error instanceof Error ? error.message : "Couldn't load earlier messages");
+    toast(error instanceof Error ? error.message : t("st.loadEarlierFailed"));
     return false;
   } finally {
     olderLoads.delete(threadId);
@@ -851,7 +851,7 @@ function subscribedThread(threadId: string, bounded: boolean) {
   void handle.done.catch((error: unknown) => {
     if (threadSubs.get(threadId)?.handle !== handle) return;
     // An error with no words (`new Error("")`) is still a failure: an empty message would read as "no error" (falsy).
-    const message = (error instanceof Error && error.message) || "Couldn't read this conversation";
+    const message = (error instanceof Error && error.message) || t("st.readFailed");
     const shown = pageShowsLoadError(threadId, useApp.getState().threadData[threadId]); // The page says it, with Try again
     // Still `loaded`: the chat shows what it has instead of a spinner that never ends.
     patchThread(threadId, (data) => ({ ...data, loaded: true, loadError: message }));
@@ -1011,7 +1011,7 @@ export async function uploadAttachment(
   if (onProgress && typeof XMLHttpRequest !== "undefined") await postWithProgress(target, file, headers, onProgress);
   else {
     const res = await fetch(target, { method: "POST", body: file, headers });
-    if (!res.ok) throw new Error(`upload failed (${res.status})`);
+    if (!res.ok) throw new Error(t("wd.uploadFailedCode", { status: res.status }));
   }
   return {
     type,
@@ -1032,12 +1032,12 @@ export async function sendMessage(
   messageId = uuid(),
   fresh = false,
 ) {
-  if (!threadId) throw new Error("This Bot has no conversation yet");
+  if (!threadId) throw new Error(t("st.noConversation"));
   if (attachments.some((attachment) => attachment.environmentId !== threadTarget(threadId).environmentId))
-    throw new Error("Upload attachments to the conversation’s machine before sending");
+    throw new Error(t("st.attachMachine"));
   if ((typeof navigator !== "undefined" && navigator.onLine === false) || get().offline) {
     queueOutboxMessage({ id: messageId, threadId, text, attachments, fresh });
-    toast("Offline — message queued and will send when connected");
+    toast(t("st.offlineQueued"));
     return;
   }
   await dispatchMessage(threadId, text, attachments, messageId, fresh);
@@ -1106,8 +1106,7 @@ export async function compactThread(threadId: string) {
   if (summarizing(threadId) || compactSent(threadId)) return;
   // A routine or another bot can start a turn between the render and the click: the UI's "busy" is not enough.
   const data = get().threadData[threadId];
-  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run)))
-    throw new Error("Summarizing is available once this turn finishes.");
+  if (Object.values(data?.runs ?? {}).some((run) => isActiveRun(run))) throw new Error(t("st.summarizeWait"));
   const messageId = uuid();
   compacts.set(threadId, { messageId, at: Date.now() });
   try {
@@ -1184,14 +1183,12 @@ export async function forceStopThread(threadId: string, runId: string) {
     "orchestration.forceStopThread",
     { threadId: threadTarget(threadId).threadId, runId },
   );
-  if (result?.outcome === "releasing") toast("Stopped. The agent is still shutting down.");
-  else if (result?.outcome === "shared")
-    toast("Stopped. The agent process kept running because other threads share it.");
+  if (result?.outcome === "releasing") toast(t("st.stoppedReleasing"));
+  else if (result?.outcome === "shared") toast(t("st.stoppedShared"));
 }
 
 function liveOnly(threadId: string) {
-  if (get().threadData[threadId]?.stale)
-    throw new Error("This is a saved copy. Try again once the conversation has loaded.");
+  if (get().threadData[threadId]?.stale) throw new Error(t("st.savedCopy"));
 }
 
 export async function respondRequest(
@@ -1261,7 +1258,7 @@ export async function answerSecret(
 export async function assetUrl(resource: Record<string, unknown>, environmentId?: string) {
   const target = typeof resource.threadId === "string" ? threadTarget(resource.threadId) : null;
   if (environmentId && target?.environmentId && environmentId !== target.environmentId)
-    throw new Error("The file belongs to a different machine");
+    throw new Error(t("st.otherMachine"));
   const scope = environmentId ?? target?.environmentId;
   const { relativeUrl } = await environmentT3(scope).call("assets.createUrl", {
     resource: target ? { ...resource, threadId: target.threadId } : resource,
@@ -1307,7 +1304,7 @@ export async function setThreadAutoSettle(threadId: string, enabled: boolean) {
 }
 export async function snoozeThread(threadId: string, snoozedUntil: string | null) {
   if (snoozedUntil && (!Number.isFinite(Date.parse(snoozedUntil)) || Date.parse(snoozedUntil) <= Date.now()))
-    throw new Error("Choose a future snooze time");
+    throw new Error(t("st.snoozePast"));
   await threadClient(threadId).dispatch({
     type: snoozedUntil ? "thread.snooze" : "thread.unsnooze",
     threadId: threadTarget(threadId).threadId,
@@ -1363,12 +1360,11 @@ export async function loadArchivedThreads() {
     }));
     schedulePreviews(); // Archived chats show their last message on All chats too
   } catch (error) {
-    set({ archiveError: error instanceof Error ? error.message : "Couldn't load archived conversations" });
+    set({ archiveError: error instanceof Error ? error.message : t("st.archiveFailed") });
   }
 }
 export async function loadOlderDone() {
-  if (!get().runtimeFeatures.shellOlderSettled)
-    throw new Error("This T3 server does not support older done conversations");
+  if (!get().runtimeFeatures.shellOlderSettled) throw new Error(t("st.noOlderDone"));
   const page = await t3.call<{ threads: ThreadShell[] }>("orchestration.getOlderSettledThreads", {
     before: get().olderSettledCursor ?? { settledAt: new Date().toISOString() },
     limit: 30,
@@ -1401,7 +1397,7 @@ let sideChatStarting = false;
 export async function startSideChat(bot: Bot, parentThreadId: string, prompt = "") {
   if (sideChatStarting) return false;
   if (!get().runtimeFeatures.sideChats || !canStartSideChat(get().threads[parentThreadId])) {
-    toast("Side chats aren't available in this conversation");
+    toast(t("st.noSideChats"));
     return false;
   }
   sideChatStarting = true;
@@ -1421,13 +1417,13 @@ export async function startSideChat(bot: Bot, parentThreadId: string, prompt = "
       },
       { timeoutMs: 30_000 },
     );
-    if (!(await threadArrives(threadId))) throw new Error("The side chat didn't reach this device. Try again.");
+    if (!(await threadArrives(threadId))) throw new Error(t("st.sideChatLost"));
     if (prompt) await sendMessage(bot.slug, prompt, [], threadId);
     set({ sideChat: { parentThreadId, threadId } });
     return true;
   } catch (error) {
     discard();
-    toast(error instanceof Error ? error.message : "Couldn't start a side chat");
+    toast(error instanceof Error ? error.message : t("st.sideChatFailed"));
     return false;
   } finally {
     sideChatStarting = false;
@@ -1489,7 +1485,7 @@ export async function navigateSearchHit(bot: Bot, hit: { threadId: string; messa
     entryId = result.match?.entryId;
   }
   if (!entryId) {
-    toast("Opened the conversation; this server did not identify the matching entry");
+    toast(t("st.entryUnknown"));
     return;
   }
   const id = entryId;
@@ -1508,7 +1504,7 @@ export async function navigateSearchHit(bot: Bot, hit: { threadId: string; messa
   const observer = new MutationObserver(reveal);
   const timer = setTimeout(() => {
     observer.disconnect();
-    toast("Opened the conversation; the matching entry could not be displayed");
+    toast(t("st.entryHidden"));
   }, 10000);
   function reveal() {
     if (!current()) {
@@ -1531,7 +1527,7 @@ export async function navigateSearchHit(bot: Bot, hit: { threadId: string; messa
       clearTimeout(timer);
     } else {
       const earlier = Array.from(document.querySelectorAll<HTMLButtonElement>(".chat-messages button")).find(
-        (button) => button.textContent === "Load earlier messages",
+        (button) => button.textContent === t("convo.loadEarlier"),
       );
       earlier?.click();
     }

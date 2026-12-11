@@ -12,6 +12,7 @@ import {
 import { openProjects } from "../store";
 import { ensureBoard, useBoard, type Kind } from "../lib/projects";
 import "./projects.css";
+import { t } from "../lib/i18n";
 
 export const KIND_ICON: Record<Kind, typeof BoxIcon> = {
   project: FolderKanbanIcon,
@@ -31,10 +32,10 @@ export function BoardItemChip({ id, children }: { id: string; children?: ReactNo
   const item = useBoard((s) => s.items[id]);
   const Icon = item ? KIND_ICON[item.kind] : FolderKanbanIcon;
   return (
-    <button className="projects-chat-chip" onClick={() => openProjects(id)} title="Open in Projects">
+    <button className="projects-chat-chip" onClick={() => openProjects(id)} title={t("boardChip.openIn")}>
       <Icon size={13} aria-hidden="true" />
       <span>{item?.title ?? children}</span>
-      {item?.kind === "task" && item.status === "done" && <CheckIcon size={12} aria-label="done" />}
+      {item?.kind === "task" && item.status === "done" && <CheckIcon size={12} aria-label={t("boardChip.done")} />}
     </button>
   );
 }

@@ -6,6 +6,7 @@ import { MAX_ZIP_BYTES, ZipDrop } from "./kinbot/ZipDrop"; // a drop zone and a 
 import { refreshBots, select } from "../store";
 import type { Bot, ScheduledTask } from "../lib/types";
 import { scheduleText } from "../lib/routines";
+import { t } from "../lib/i18n";
 
 type Report = { included: string[]; excluded: string[]; redacted: string[]; warnings: string[] };
 type Preview = {
@@ -25,14 +26,14 @@ type Preview = {
 
 async function responseJson<T>(response: Response): Promise<T> {
   const body = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(body.error || `Request failed (${response.status}).`);
+  if (!response.ok) throw new Error(body.error || t("words.requestFailed", { status: response.status }));
   return body as T;
 }
 function ReportView({ report }: { report: Report }) {
   return (
     <div className="space-y-3 text-[13px]">
       <div>
-        <strong>Included</strong>
+        <strong>{t("botZip.included")}</strong>
         <ul className="list-disc pl-5">
           {report.included.map((item, i) => (
             <li key={i} className="break-all">
@@ -42,7 +43,7 @@ function ReportView({ report }: { report: Report }) {
         </ul>
       </div>
       <div>
-        <strong>Excluded</strong>
+        <strong>{t("botZip.excluded")}</strong>
         <ul className="list-disc pl-5">
           {report.excluded.map((item, i) => (
             <li key={i} className="break-all">
@@ -53,7 +54,7 @@ function ReportView({ report }: { report: Report }) {
       </div>
       {report.redacted.length > 0 && (
         <div>
-          <strong>Redacted</strong>
+          <strong>{t("botZip.redacted")}</strong>
           <ul className="list-disc pl-5">
             {report.redacted.map((item, i) => (
               <li key={i} className="break-all">
@@ -92,7 +93,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
       setReport(manifest.report as Report);
       setArchive(blob);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not inspect this Bot.");
+      setError(e instanceof Error ? e.message : t("botZip.inspectFailed"));
     } finally {
       setBusy(false);
     }
@@ -101,7 +102,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
     setBusy(true);
     setError("");
     try {
-      if (!archive) throw new Error("Review the export first.");
+      if (!archive) throw new Error(t("botZip.reviewFirst"));
       const objectUrl = URL.createObjectURL(archive);
       const link = document.createElement("a");
       link.href = objectUrl;
@@ -109,18 +110,19 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
       link.click();
       URL.revokeObjectURL(objectUrl);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not export this Bot.");
+      setError(e instanceof Error ? e.message : t("botZip.exportFailed"));
     } finally {
       setBusy(false);
     }
   };
   return (
-    <Modal title={`Export ${bot.name}`} onClose={onClose} className="archive-dialog w-[480px] max-w-full">
+    <Modal
+      title={t("words.exportNamed", { name: bot.name })}
+      onClose={onClose}
+      className="archive-dialog w-[480px] max-w-full"
+    >
       <div className="min-h-0 space-y-3 overflow-y-auto p-4">
-        <p className="text-[13px]">
-          Review what will be included and excluded. Recognizable secrets are redacted, but the scan can miss secrets.
-          Review the ZIP before sharing it.
-        </p>
+        <p className="text-[13px]">{t("botZip.reviewText")}</p>
         {!report && (
           <button
             type="button"
@@ -128,7 +130,7 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
             disabled={busy}
             onClick={() => void inspect()}
           >
-            {busy && <Spinner />} Review export
+            {busy && <Spinner />} {t("botZip.review")}
           </button>
         )}
         {report && <ReportView report={report} />}
@@ -140,10 +142,10 @@ export function BotExportDialog({ bot, onClose }: { bot: Bot; onClose: () => voi
       </div>
       <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0">
         <Pill variant="soft" onClick={onClose}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill disabled={!report || busy} onClick={() => void download()}>
-          {busy && <Spinner />} Download ZIP
+          {busy && <Spinner />} {t("botZip.download")}
         </Pill>
       </div>
     </Modal>
@@ -174,7 +176,7 @@ export function BotImportPreview({
     setError("");
     setBusy(true);
     try {
-      if (chosen.size > MAX_ZIP_BYTES) throw new Error("Choose a ZIP smaller than 20 MB.");
+      if (chosen.size > MAX_ZIP_BYTES) throw new Error(t("botZip.tooBig"));
       const data = await responseJson<Preview>(
         await fetch("/api/bots/import/preview", {
           method: "POST",
@@ -185,7 +187,7 @@ export function BotImportPreview({
       setPreview(data);
       setName(data.name);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not validate ZIP.");
+      setError(e instanceof Error ? e.message : t("botZip.invalid"));
     } finally {
       setBusy(false);
     }
@@ -214,7 +216,7 @@ export function BotImportPreview({
       select(data.bot.slug);
       setReport(data.report);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Import incomplete. Try again.");
+      setError(e instanceof Error ? e.message : t("botZip.incomplete"));
     } finally {
       setBusy(false);
     }
@@ -226,14 +228,14 @@ export function BotImportPreview({
     }
   };
   return (
-    <Modal title="Import Bot from ZIP" onClose={close} className="archive-dialog w-[520px] max-w-full">
+    <Modal title={t("botZip.importTitle")} onClose={close} className="archive-dialog w-[520px] max-w-full">
       <div className="min-h-0 space-y-4 overflow-y-auto p-4">
         {!report && (
           <ZipDrop file={file} disabled={busy} onFile={(chosen) => void choose(chosen)} onRemove={removeFile} />
         )}
         {busy && (
           <p role="status" className="text-[13px]">
-            <Spinner /> {preview ? "Importing…" : "Validating ZIP…"}
+            <Spinner /> {preview ? t("botZip.importing") : t("botZip.validating")}
           </p>
         )}
         {error && (
@@ -253,7 +255,7 @@ export function BotImportPreview({
                 size={64}
               />
               <label className="flex-1 text-[13px]">
-                Bot name
+                {t("botZip.name")}
                 <input
                   autoFocus
                   value={name}
@@ -264,17 +266,19 @@ export function BotImportPreview({
               </label>
             </div>
             <details className="kin-disclosure">
-              <summary className="flex min-h-11 cursor-pointer items-center">Instructions</summary>
+              <summary className="flex min-h-11 cursor-pointer items-center">{t("words.instructions")}</summary>
               <pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">
-                {preview.instructions || "No instructions"}
+                {preview.instructions || t("botZip.noInstructions")}
               </pre>
             </details>
             <details className="kin-disclosure">
-              <summary className="flex min-h-11 cursor-pointer items-center">Memory</summary>
-              <pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">{preview.memory || "No memory"}</pre>
+              <summary className="flex min-h-11 cursor-pointer items-center">{t("words.memory")}</summary>
+              <pre className="mt-2 whitespace-pre-wrap break-words text-[12px]">
+                {preview.memory || t("botZip.noMemory")}
+              </pre>
             </details>
             <div className="text-[13px]">
-              <strong>Skills ({preview.skills.length})</strong>
+              <strong>{t("botZip.skills", { count: preview.skills.length })}</strong>
               {preview.skills.map((skill) => (
                 <div className="break-all" key={skill}>
                   {skill}
@@ -285,7 +289,7 @@ export function BotImportPreview({
             {!!preview.routines?.length && (
               <details className="kin-disclosure">
                 <summary className="flex min-h-11 cursor-pointer items-center">
-                  Routines ({preview.routines.length}) · come in paused
+                  {t("botZip.routines", { count: preview.routines.length })}
                 </summary>
                 <ul className="mt-2 space-y-3 text-[13px]">
                   {preview.routines.map((routine, index) => (
@@ -303,18 +307,18 @@ export function BotImportPreview({
         )}
         {report && (
           <>
-            <p role="status">Bot imported. Review these details before using it.</p>
+            <p role="status">{t("botZip.imported")}</p>
             <ReportView report={report} />
           </>
         )}
       </div>
       <div className="kin-modal-foot kin-modal-foot-end sticky bottom-0 shrink-0">
         <Pill variant="soft" disabled={busy} onClick={close}>
-          {report ? "Done" : "Cancel"}
+          {report ? t("words.done") : t("words.cancel")}
         </Pill>
         {!report && (
           <Pill disabled={!preview || !name.trim() || busy} onClick={() => void run()}>
-            Import Bot
+            {t("botZip.importBot")}
           </Pill>
         )}
       </div>

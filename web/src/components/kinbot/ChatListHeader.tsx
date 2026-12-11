@@ -19,6 +19,7 @@ import type { Bot } from "../../lib/types";
 import { Menu, type MenuItem } from "../ui";
 import { StatusFace } from "./StatusFace";
 import { Spinner } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 const DOT = {
   working: "bg-success",
@@ -41,16 +42,16 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
   const items: MenuItem[] = [
     {
-      label: detailsOpen ? "Hide details" : `Details for ${bot.name}`,
+      label: detailsOpen ? t("chatHead.hideDetails") : t("chatHead.detailsFor", { name: bot.name }),
       icon: <PanelRightIcon size={14} />,
       onSelect: () => setDetailsOpen(!detailsOpen),
     },
     {
-      label: "Open computer",
+      label: t("words.openComputer"),
       icon: <MonitorIcon size={14} />,
       onSelect: () => openDialog({ kind: "computer", slug: bot.slug }),
     },
-    { label: "All chats", icon: <MessageSquareTextIcon size={14} />, onSelect: openAllChats },
+    { label: t("words.allChats"), icon: <MessageSquareTextIcon size={14} />, onSelect: openAllChats },
   ];
   return (
     <header className="kin-list-head kin-lit flex flex-col gap-3 px-3 pt-3 pb-2">
@@ -72,7 +73,7 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
         <button
           ref={menuButton}
           type="button"
-          aria-label={`More about ${bot.name}`}
+          aria-label={t("chatHead.more", { name: bot.name })}
           aria-haspopup="menu"
           aria-expanded={!!menu}
           onClick={(event) => {
@@ -91,12 +92,12 @@ export function ChatListHeader({ bot, chats }: { bot: Bot; chats: BotChats }) {
           disabled={chats.creating || !chats.canCreate}
           className="flex h-9 min-w-0 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot px-3 text-[13px] font-semibold text-on-bot disabled:opacity-50"
         >
-          {chats.creating ? <Spinner size={13} /> : <SquarePenIcon size={14} aria-hidden="true" />} New chat
+          {chats.creating ? <Spinner size={13} /> : <SquarePenIcon size={14} aria-hidden="true" />} {t("words.newChat")}
         </button>
         <button
           type="button"
-          aria-label="Search chats"
-          title="Search chats"
+          aria-label={t("words.searchChats")}
+          title={t("words.searchChats")}
           onClick={() => openDialog("search")}
           className="grid size-9 shrink-0 place-items-center rounded-lg bg-fill-1 text-muted hover:bg-hover hover:text-fg"
         >

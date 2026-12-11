@@ -3,6 +3,7 @@
 import { create } from "zustand";
 import { exportTheme, parseTheme, type KinbotTheme } from "../../../../shared/theme.mts";
 import { api } from "../api";
+import { t as tr } from "../i18n.ts";
 
 export type StoredTheme = { theme: KinbotTheme; updatedAt: number };
 
@@ -34,7 +35,7 @@ export async function loadThemes(): Promise<void> {
 export async function saveTheme(theme: KinbotTheme): Promise<StoredTheme> {
   const stored = await api.putTheme(theme.id, exportTheme(theme));
   const entry = fromWire(stored);
-  if (!entry) throw new Error("The gateway sent back a theme Kinbot can't read.");
+  if (!entry) throw new Error(tr("themeLib.unreadable"));
   useThemes.setState((state) => ({ ...state, items: [entry, ...state.items.filter((t) => t.theme.id !== theme.id)] }));
   return entry;
 }

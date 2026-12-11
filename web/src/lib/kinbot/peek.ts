@@ -1,15 +1,11 @@
 // What the collapsed sidebar's hover card says about a bot (Guide · Sidebar): the line under its name (role, model,
 // access), what waits on the user, its latest activity and its counts. All of it is read from the thread shells and the
 // loaded thread items; a part with no source is left out rather than guessed. The card's own motion is sidebar.css.
-import {
-  ACCESS_LABEL,
-  effectiveAccessLevel,
-  globalRuntimeMode,
-  parseAccessLevel,
-} from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import type { Bot, ModelSelection, Provider, ThreadShell, TurnItem } from "../types.ts";
 import { requestQuestions, type Question } from "../runtimeRequests.ts";
 import { botChats, type ChatThread } from "./chats.ts";
+import { accessLabel } from "./accessWords.ts";
 import { modelChip } from "./chatStatus.ts";
 import { requestInfo, requestKindOf, sameRequest } from "./needsYou.ts";
 
@@ -34,7 +30,7 @@ export function peekMeta(
   settings: { autoReview?: boolean } | null | undefined,
 ): string {
   const main = bot.mainThreadId ? threads[bot.mainThreadId] : undefined;
-  const access = ACCESS_LABEL[effectiveAccessLevel(parseAccessLevel(bot.accessLevel), globalRuntimeMode(settings))];
+  const access = accessLabel(effectiveAccessLevel(parseAccessLevel(bot.accessLevel), globalRuntimeMode(settings)));
   return [bot.label, modelChip(main?.modelSelection, providers), access].filter(Boolean).join(" · ");
 }
 

@@ -10,8 +10,17 @@ import type { Bot } from "../../lib/types";
 import { BrowserView } from "./BrowserView";
 import { PlaceIcons, openFull } from "./BrowserPlaces";
 import { useBrowserWork } from "./useBrowserWork";
+import { t } from "../../lib/i18n";
 
-const WHERE = { beside: "in the panel", floating: "floating", window: "in a window" } as const;
+const WHERE = {
+  get beside() {
+    return t("bcard.inPanel");
+  },
+  floating: "floating",
+  get window() {
+    return t("bcard.inWindow");
+  },
+} as const;
 const opened = new Set<string>();
 
 export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: string; runId: string | null }) {
@@ -32,7 +41,7 @@ export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: stri
     openSurface({ slug, threadId });
   }, [latest, work.working, place, here, key, slug, threadId]);
   const count = work.run?.count ?? 0;
-  const actionsText = `${count} action${count === 1 ? "" : "s"}`;
+  const actionsText = t("bview.actions", { count });
   if (live && place === "chat") {
     return (
       <div className="kin-bv-cardwrap">
@@ -52,7 +61,7 @@ export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: stri
     return (
       <div className="kin-bv-row" data-place={place}>
         <GlobeIcon size={15} aria-hidden="true" />
-        <span>Using the browser</span>
+        <span>{t("bcard.using")}</span>
         <button
           type="button"
           onClick={() => (here || place === "window" ? choosePlace(place, target) : openSurface(target))}
@@ -66,9 +75,9 @@ export function BrowserCard({ bot, threadId, runId }: { bot: Bot; threadId: stri
   return (
     <div className="kin-bv-row" data-place="done">
       <EyeIcon size={15} aria-hidden="true" />
-      <span>Used the browser{work.run?.domain ? ` · ${work.run.domain}` : ""}</span>
+      <span>{t("bcard.used", { domain: work.run?.domain ? ` · ${work.run.domain}` : "" })}</span>
       <button type="button" onClick={() => openFull(target)}>
-        See what it did
+        {t("words.seeWhat")}
       </button>
       <small>{actionsText}</small>
     </div>

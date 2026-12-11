@@ -22,6 +22,7 @@ import { reducedMotion } from "../../lib/kinbot/faceMotion";
 import type { RedoLink } from "./WorkLog";
 import { WorkspaceFileContext } from "../WorkspaceResource";
 import { MaskedText } from "./SecretMark";
+import { fmt, t } from "../../lib/i18n";
 
 /** The element id of a turn's head: "redo of 10:43" and "Redone below ↓" scroll to it. */
 export const turnAnchor = (runId: string) => `kin-turn-${runId}`;
@@ -30,7 +31,7 @@ export const redoAnchor = (itemId: string) => `kin-redo-${itemId}`;
 /** "10:43", the way the boards write the time a turn started. */
 export const clock = (at: string) => {
   const ms = Date.parse(at);
-  return Number.isFinite(ms) ? new Date(ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" }) : "earlier";
+  return Number.isFinite(ms) ? fmt.date(new Date(ms), "time") : t("fmt.earlier");
 };
 
 /** Scrolls to an element of the conversation and lets the jump highlight say where it landed. */
@@ -77,7 +78,7 @@ function RowIcon({ row }: { row: EvidenceRow }) {
 /** What the right edge of a row shows: the tick of a row that checked out, a cross for one that failed, nothing for the rest. */
 function Mark({ row }: { row: EvidenceRow }) {
   if (row.status === "ok") return <Tick />;
-  if (row.status === "fail") return <XIcon size={15} aria-label="Failed" className="kin-did-cross" />;
+  if (row.status === "fail") return <XIcon size={15} aria-label={t("words.failed")} className="kin-did-cross" />;
   if (row.status === "pending") return <span className="kin-did-pending" aria-hidden="true" />;
   return <span className="kin-did-mark-gap" aria-hidden="true" />;
 }
@@ -108,7 +109,7 @@ export function EvidenceRowView({
         type="button"
         className="kin-did-link"
         onClick={() => workspace.openFile(row.openPath!)}
-        title={`Open ${row.label} in the Library`}
+        title={t("didParts.openLibrary", { label: row.label })}
       >
         {row.label}
       </button>
@@ -144,10 +145,10 @@ export function EvidenceRowView({
       {warn && onAsk && onRedo && (
         <span className="kin-did-actions">
           <button type="button" className="kin-did-action" onClick={() => onAsk(row)}>
-            <MessageSquareTextIcon size={14} aria-hidden="true" /> Ask {botName}
+            <MessageSquareTextIcon size={14} aria-hidden="true" /> {t("didParts.ask", { name: botName })}
           </button>
           <button type="button" className="kin-did-action" onClick={onRedo}>
-            <RotateCcwIcon size={14} aria-hidden="true" /> Redo
+            <RotateCcwIcon size={14} aria-hidden="true" /> {t("words.redo")}
           </button>
         </span>
       )}
@@ -178,7 +179,7 @@ export function RedoForm({
   return (
     <form
       className="kin-did-form"
-      aria-label="What's wrong?"
+      aria-label={t("didParts.whatWrong")}
       onSubmit={(event) => {
         event.preventDefault();
         if (ready) onRedo(note);
@@ -191,7 +192,7 @@ export function RedoForm({
       }}
     >
       <label htmlFor="kin-did-note" className="kin-did-form-label">
-        What's wrong? {botName} gets this with the task.
+        {t("didParts.whatWrongTo", { name: botName })}
       </label>
       <textarea
         id="kin-did-note"
@@ -201,7 +202,7 @@ export function RedoForm({
         maxLength={2000}
         onChange={(event) => setNote(event.target.value)}
         className="kin-did-field scroll-thin"
-        placeholder="The report is missing, or use the template in docs/templates…"
+        placeholder={t("didParts.example")}
       />
       {error && (
         <p role="alert" className="kin-did-error">
@@ -210,12 +211,12 @@ export function RedoForm({
       )}
       <div className="kin-did-form-foot">
         <button type="submit" className="kin-did-primary" disabled={!ready}>
-          <RotateCcwIcon size={14} aria-hidden="true" /> {busy ? "Sending…" : "Redo"}
+          <RotateCcwIcon size={14} aria-hidden="true" /> {busy ? t("words.sending") : t("words.redo")}
         </button>
         <button type="button" className="kin-did-secondary" onClick={onCancel}>
-          Cancel
+          {t("words.cancel")}
         </button>
-        <span className="kin-did-hint">Redo runs as a new turn in this chat</span>
+        <span className="kin-did-hint">{t("didParts.newTurn")}</span>
       </div>
     </form>
   );
@@ -228,7 +229,7 @@ export function RedoOf({ link }: { link: RedoLink }) {
     <>
       {" · "}
       <button type="button" className="kin-did-backlink" onClick={() => scrollToTurn(turnAnchor(link.ofRunId))}>
-        redo of {clock(link.ofAt)}
+        {t("didParts.redoOf", { time: clock(link.ofAt) })}
       </button>
       {note && (
         <span className="kin-did-quote" title={link.note}>

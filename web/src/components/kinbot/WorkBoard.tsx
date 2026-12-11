@@ -172,7 +172,10 @@ export function WorkBoardPage({ onBack }: { onBack?: () => void }) {
       )}
 
       <div
-        className={clsx("scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto", (loading || !nothing) && "p-3 sm:p-5")}
+        className={clsx(
+          "scroll-thin flex min-h-0 flex-1 flex-col overflow-y-auto",
+          (loading || !nothing) && "p-3 sm:p-5",
+        )}
       >
         {loading ? (
           <div className={clsx(!narrow && "work-grid")}>

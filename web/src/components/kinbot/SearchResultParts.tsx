@@ -105,7 +105,9 @@ export function ChatDetail({ chat, bot, query }: { chat: ChatResult; bot: string
 
 /** The right edge of a chat result: how many matches, or that it's archived. */
 export function ChatMeta({ chat }: { chat: ChatResult }) {
-  const parts = [chat.archived ? t("search.archived") : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(Boolean);
+  const parts = [chat.archived ? t("search.archived") : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(
+    Boolean,
+  );
   return <span className="tabular shrink-0 text-[12px] text-muted">{parts.join(" · ") || t("words.chat")}</span>;
 }
 
@@ -156,8 +158,7 @@ export function SearchFooter({ scope }: { scope: string }) {
     >
       {KEYS.map(([key, label]) => (
         <span key={key} className="flex items-center gap-1.5">
-          <kbd className="kin-kbd">{key}</kbd>{" "}
-          {t(`search.key.${label}`)}
+          <kbd className="kin-kbd">{key}</kbd> {t(`search.key.${label}`)}
         </span>
       ))}
       <span className="flex-1" />

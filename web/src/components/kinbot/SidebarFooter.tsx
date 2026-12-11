@@ -41,9 +41,7 @@ export function SidebarFooter({ update }: { update?: ReactNode }) {
           aria-label={t("sidebar.account")}
           className="-ml-3.5 flex h-full min-w-0 flex-1 items-center gap-3 rounded-xl pl-3.5 text-left hover:bg-hover"
         >
-          <span className="kin-you">
-            {name[0]?.toUpperCase()}
-          </span>
+          <span className="kin-you">{name[0]?.toUpperCase()}</span>
           <span className="min-w-0">
             <span className="block truncate text-[13px] leading-4 font-semibold">{name}</span>
             <span className="flex items-center gap-1.5 text-[11.5px] leading-4 text-text-subtle">

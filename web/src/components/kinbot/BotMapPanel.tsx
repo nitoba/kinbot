@@ -66,7 +66,9 @@ export function BotMapPanel({
         </span>
         <div>
           <h2 className="font-display text-[23px] leading-7 font-semibold text-balance">{bot.name}</h2>
-          {facts.length > 0 && <p className="mt-1 text-[13px] leading-[19px] text-balance text-muted">{facts.join(" · ")}</p>}
+          {facts.length > 0 && (
+            <p className="mt-1 text-[13px] leading-[19px] text-balance text-muted">{facts.join(" · ")}</p>
+          )}
         </div>
         <div className="flex items-center gap-2">
           <Pill
@@ -132,7 +134,11 @@ export function BotMapPanel({
                         {edge.lastTitle ?? SOURCE_LABEL[edge.lastSource]} · {timeAgo(edge.lastAt, now)}
                       </span>
                     </span>
-                    <span data-part="count" className="kf-badge" aria-label={t("mapPanel.exchanges", { count: edge.count })}>
+                    <span
+                      data-part="count"
+                      className="kf-badge"
+                      aria-label={t("mapPanel.exchanges", { count: edge.count })}
+                    >
                       {edge.count}
                     </span>
                     <span

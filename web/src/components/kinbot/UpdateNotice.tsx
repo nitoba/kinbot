@@ -11,10 +11,7 @@ export function UpdateNotice() {
   const { ready, dismissed, reloading, reload, dismiss } = useAppUpdate();
   if (!ready || dismissed) return null;
   return (
-    <div
-      role="status"
-      className="kin-update-notice kin-notice pop-in fixed z-[70]"
-    >
+    <div role="status" className="kin-update-notice kin-notice pop-in fixed z-[70]">
       <Tile tint="var(--action)" size={36}>
         <RefreshCwIcon className="kin-update-icon" size={18} aria-hidden="true" />
       </Tile>

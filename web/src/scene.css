@@ -91,7 +91,6 @@
   margin: 0;
   background: none;
   box-shadow: inset -11px 6px 0 0 color-mix(in srgb, var(--fg) 78%, transparent);
-  filter: drop-shadow(0 0 14px color-mix(in srgb, var(--fg) 34%, transparent));
 }
 .kin-scene[data-feel="sleeping"][data-size="card"] .kin-scene-orb {
   top: 47%;
@@ -100,32 +99,36 @@
   height: 24px;
   box-shadow: inset -6px 3px 0 0 color-mix(in srgb, var(--fg) 72%, transparent);
 }
+/* The top of a big circle, drawn in a box no bigger than the ground: a circle of its own would be a 3000 px layer. */
 .kin-scene-hill {
   position: absolute;
-  bottom: calc(var(--ground) - 2 * var(--radius));
-  left: calc(50% - var(--radius));
-  width: calc(2 * var(--radius));
-  height: calc(2 * var(--radius));
-  border-radius: 50%;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  height: var(--ground);
   background: radial-gradient(
-    closest-side,
-    var(--scene) 80%,
-    color-mix(in srgb, var(--bot) 5%, var(--scene)) 92%,
-    color-mix(in srgb, var(--bot) 17%, var(--scene)) 100%
+    circle var(--radius) at 50% var(--radius),
+    var(--scene) 84%,
+    color-mix(in srgb, var(--bot) 5%, var(--scene)) 93%,
+    color-mix(in srgb, var(--bot) 18%, var(--scene)) calc(100% - 2px),
+    color-mix(in srgb, var(--bot) 58%, var(--scene)) calc(100% - 1.4px),
+    color-mix(in srgb, var(--bot) 58%, var(--scene)) calc(100% - 0.6px),
+    transparent 100%
   );
-  box-shadow:
-    inset 0 1.5px 0 color-mix(in srgb, var(--bot) 52%, transparent),
-    0 -8px 50px color-mix(in srgb, var(--bot) 13%, transparent);
-  mask-image: linear-gradient(#000, #000 220px, transparent 320px);
 }
 .kin-scene-hill[data-back] {
-  bottom: calc(var(--ground) - 2 * var(--radius) + 20px);
-  translate: 46% 0;
-  opacity: 0.5;
+  height: calc(var(--ground) + 22px);
+  background: radial-gradient(
+    circle var(--radius) at 112% var(--radius),
+    var(--scene) 84%,
+    color-mix(in srgb, var(--bot) 11%, var(--scene)) calc(100% - 2px),
+    color-mix(in srgb, var(--bot) 34%, var(--scene)) calc(100% - 1.4px),
+    color-mix(in srgb, var(--bot) 34%, var(--scene)) calc(100% - 0.6px),
+    transparent 100%
+  );
 }
 .kin-scene[data-size="card"] .kin-scene-hill[data-back] {
-  bottom: calc(var(--ground) - 2 * var(--radius) + 14px);
-  translate: 24% 0;
+  height: calc(var(--ground) + 14px);
 }
 @container kin-scene (min-height: 640px) and (min-width: 720px) {
   .kin-scene-crew {
@@ -169,10 +172,21 @@
   position: relative;
   display: inline-block;
   line-height: 0;
-  filter: drop-shadow(0 0 22px color-mix(in srgb, var(--bot) 38%, transparent));
 }
-:root:not(.dark) .kin-scene-face {
-  filter: drop-shadow(0 6px 12px color-mix(in srgb, var(--bot) 26%, transparent));
+/* Its glow is a layer of its own: a filter would be drawn again at every blink. */
+.kin-scene-face::before {
+  content: "";
+  position: absolute;
+  inset: -26%;
+  border-radius: 50%;
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bot) 40%, transparent) 30%, transparent);
+  opacity: 0.55;
+}
+:root:not(.dark) .kin-scene-face::before {
+  opacity: 0.45;
+}
+.kin-scene-face > * {
+  position: relative;
 }
 .kin-scene-face .kin-face[data-lit]::before {
   content: none;
@@ -180,7 +194,7 @@
 .kin-scene-face:is([data-feel="sleeping"], [data-feel="happy"]) .kin-face mask path {
   display: none;
 }
-.kin-scene-lids {
+.kin-scene-face > .kin-scene-lids {
   position: absolute;
   inset: 0;
   fill: none;

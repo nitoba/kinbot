@@ -261,9 +261,7 @@ export function ExtraRow({
 }
 
 function Key({ children }: { children: string }) {
-  return (
-    <kbd className="kin-kbd">{children}</kbd>
-  );
+  return <kbd className="kin-kbd">{children}</kbd>;
 }
 
 /**
@@ -285,8 +283,7 @@ export function KeyHints({ decline, opens }: { decline: string | null; opens: bo
   );
 }
 
-const arrowButton =
-  "kf-btn kin-square";
+const arrowButton = "kf-btn kin-square";
 
 const asked = (item: NeedsItem, now: number) =>
   `${t(

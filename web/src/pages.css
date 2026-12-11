@@ -128,6 +128,10 @@
   margin: 0 -40px -36px;
   min-height: 520px;
 }
+/* With nothing above it, the scene reaches the top of the page. */
+.home-first:first-child {
+  margin-top: -36px;
+}
 .home-first-go {
   height: 42px;
   padding-inline: 20px;
@@ -195,7 +199,7 @@
 }
 @container (max-height: 150px) {
   .home-rest > .kin-scene {
-    display: none;
+    visibility: hidden;
   }
 }
 .home-panel[data-home-working="0"],
@@ -578,11 +582,8 @@
     inset 0 0 0 1px var(--hairline);
 }
 .kin-bot-button[data-selected] {
-  background: radial-gradient(
-    110% 190% at 0% 50%,
-    color-mix(in srgb, var(--bot) 17%, transparent),
-    transparent 72%
-  ),
+  background:
+    radial-gradient(110% 190% at 0% 50%, color-mix(in srgb, var(--bot) 17%, transparent), transparent 72%),
     var(--bg-active);
 }
 .kin-bot-button[data-selected]::before {
@@ -718,11 +719,7 @@
   align-items: center;
   gap: 14px;
   padding: 16px;
-  background: radial-gradient(
-    120% 190% at 0% 0%,
-    color-mix(in srgb, var(--bot) 26%, transparent),
-    transparent 78%
-  );
+  background: radial-gradient(120% 190% at 0% 0%, color-mix(in srgb, var(--bot) 26%, transparent), transparent 78%);
 }
 
 /* ---- Notices that float: a new version, a memory kept, a theme left out ---- */

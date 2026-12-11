@@ -61,11 +61,7 @@ function FilterButton({
           const box = event.currentTarget.getBoundingClientRect();
           setMenu(menu ? null : { x: box.left, y: box.bottom + 4 });
         }}
-        className={clsx(
-          "all-filter",
-          narrow ? "h-11" : "h-9",
-          quiet && "all-filter-quiet border-transparent",
-        )}
+        className={clsx("all-filter", narrow ? "h-11" : "h-9", quiet && "all-filter-quiet border-transparent")}
       >
         {faces}
         <span className="text-muted">{name}</span>

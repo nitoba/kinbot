@@ -126,7 +126,11 @@ export function AccountUsage() {
     return () => window.clearInterval(timer);
   }, []);
   // As many bars as last time, so the panel comes at its size and nothing moves.
-  const bars = useRemembered("home.usage", rows?.reduce((sum, row) => sum + Math.max(row.rings.length, 1), 0), 2);
+  const bars = useRemembered(
+    "home.usage",
+    rows?.reduce((sum, row) => sum + Math.max(row.rings.length, 1), 0),
+    2,
+  );
   return (
     <Panel title={t("home.usage.title")} className="min-w-0" data-home-usage={rows ? "" : undefined}>
       <Loading
@@ -139,39 +143,39 @@ export function AccountUsage() {
           </div>
         }
       >
-      {!rows ? (
-        <p role="status" className="text-[13px] text-muted">
-          {t("home.usage.failed")}
-        </p>
-      ) : rows.length === 0 ? (
-        <p className="text-[13px] text-muted">{t("home.usage.none")}</p>
-      ) : (
-        <ul className="home-usage flex flex-col gap-4">
-          {rows.flatMap((row) =>
-            row.noData
-              ? [<NoData key={row.id} row={row} />]
-              : [
-                  ...row.rings.map((ring, index) => (
-                    <Window
-                      key={`${row.id}:${ring.id}`}
-                      row={row}
-                      ring={ring}
-                      many={row.rings.length > 1}
-                      now={now}
-                      first={index === 0}
-                    />
-                  )),
-                  ...(row.note
-                    ? [
-                        <li key={`${row.id}:note`} className="-mt-2 text-[12px] leading-4 text-muted">
-                          {t("home.usage.claudeNote")}
-                        </li>,
-                      ]
-                    : []),
-                ],
-          )}
-        </ul>
-      )}
+        {!rows ? (
+          <p role="status" className="text-[13px] text-muted">
+            {t("home.usage.failed")}
+          </p>
+        ) : rows.length === 0 ? (
+          <p className="text-[13px] text-muted">{t("home.usage.none")}</p>
+        ) : (
+          <ul className="home-usage flex flex-col gap-4">
+            {rows.flatMap((row) =>
+              row.noData
+                ? [<NoData key={row.id} row={row} />]
+                : [
+                    ...row.rings.map((ring, index) => (
+                      <Window
+                        key={`${row.id}:${ring.id}`}
+                        row={row}
+                        ring={ring}
+                        many={row.rings.length > 1}
+                        now={now}
+                        first={index === 0}
+                      />
+                    )),
+                    ...(row.note
+                      ? [
+                          <li key={`${row.id}:note`} className="-mt-2 text-[12px] leading-4 text-muted">
+                            {t("home.usage.claudeNote")}
+                          </li>,
+                        ]
+                      : []),
+                  ],
+            )}
+          </ul>
+        )}
       </Loading>
     </Panel>
   );

@@ -372,10 +372,7 @@ export function SearchDialog() {
             className="h-[58px] min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-text-placeholder"
           />
         </span>
-        <kbd
-          aria-hidden="true"
-          className="kin-esc-chip kin-kbd shrink-0"
-        >
+        <kbd aria-hidden="true" className="kin-esc-chip kin-kbd shrink-0">
           Esc
         </kbd>
         <FilterStatus filter={filter} />
@@ -455,9 +452,7 @@ export function SearchDialog() {
                   <SparklesIcon size={18} />
                 </Tile>
               ) : r.kind === "app" || r.kind === "file" ? (
-                <Tile size={34}>
-                  {r.kind === "file" ? <FileTextIcon size={18} /> : <Grid2x2PlusIcon size={18} />}
-                </Tile>
+                <Tile size={34}>{r.kind === "file" ? <FileTextIcon size={18} /> : <Grid2x2PlusIcon size={18} />}</Tile>
               ) : r.kind === "routine" ? (
                 <Tile size={34}>
                   <ClockIcon size={18} />
@@ -506,10 +501,7 @@ export function SearchDialog() {
               )}
               {/* An action shows its shortcut, not "Action" */}
               {idx === i && (
-                <kbd
-                  aria-hidden="true"
-                  className="kin-enter-hint kin-kbd kin-swap shrink-0"
-                >
+                <kbd aria-hidden="true" className="kin-enter-hint kin-kbd kin-swap shrink-0">
                   <CornerDownLeftIcon size={11} />
                 </kbd>
               )}

@@ -24,6 +24,9 @@ How a Kinbot screen is made, so that every one of them has the finish of the app
 | How much is left | `Meter` | Draws itself from 0, then moves. |
 | A number that changes | `Count` | |
 | A banner, an error | `Note`, `ErrorNote` | Plain words, what to do, one button. |
+| A page, or a pane, with nothing in it | `ScenePage` (`kinbot/Scene.tsx`) | The hill with the person's own bots: `sleeping` when there is nothing to do, `happy` when all is done. The title, one line, one action over it. One per view. |
+| A panel of a page with nothing in it | `Scene size="card"` in the panel, with the words over it | As Home's "All clear". |
+| The bar at the top of a page | `PageBar`, with `RangeSwitch` for a period (`kinbot/PageBar.tsx`) | Icon tile, name, one line, controls at the right; on a phone the tile is the way back. |
 | Nothing here yet | `Empty` | A character, a title, one line, one action, inside a card. Never a line of text in a void. |
 | A tooltip | `Tip` | It names nothing: keep the `aria-label`. |
 | A dialog's foot | `ModalFooter` | |

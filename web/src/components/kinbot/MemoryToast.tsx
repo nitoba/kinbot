@@ -161,33 +161,15 @@ export function MemoryToaster() {
           </p>
         </div>
         {failed ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void undo()}
-            data-pill="tonal"
-            className="kf-btn"
-          >
+          <button type="button" disabled={busy} onClick={() => void undo()} data-pill="tonal" className="kf-btn">
             <RotateCcwIcon size={13} aria-hidden="true" /> {t("words.tryAgain")}
           </button>
         ) : undone ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void redo()}
-            data-pill="tonal"
-            className="kf-btn"
-          >
+          <button type="button" disabled={busy} onClick={() => void redo()} data-pill="tonal" className="kf-btn">
             <Redo2Icon size={13} aria-hidden="true" /> {t("words.redo")}
           </button>
         ) : (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void undo()}
-            data-pill="tonal"
-            className="kf-btn"
-          >
+          <button type="button" disabled={busy} onClick={() => void undo()} data-pill="tonal" className="kf-btn">
             <Undo2Icon size={13} aria-hidden="true" /> {t("words.undo")}{" "}
             <kbd className="text-[11px] text-text-subtle max-[640px]:hidden">⌘Z</kbd>
           </button>

@@ -79,7 +79,12 @@ export function BotMapOrbit({
       <span aria-hidden="true" className="map-pulse" style={{ left: center.x, top: center.y }} />
       <svg aria-hidden="true" className="map-lines" fill="none" strokeLinecap="round" style={botTokens(headColor)}>
         {lines.map((line, index) => {
-          const ends = trimmed(at.get(line.from), at.get(line.to), line.from === everyone[0]?.slug, line.to === everyone[0]?.slug);
+          const ends = trimmed(
+            at.get(line.from),
+            at.get(line.to),
+            line.from === everyone[0]?.slug,
+            line.to === everyone[0]?.slug,
+          );
           if (!ends) return null;
           return (
             <path
@@ -98,7 +103,12 @@ export function BotMapOrbit({
         })}
       </svg>
       {lines.map((line) => {
-        const ends = trimmed(at.get(line.from), at.get(line.to), line.from === everyone[0]?.slug, line.to === everyone[0]?.slug);
+        const ends = trimmed(
+          at.get(line.from),
+          at.get(line.to),
+          line.from === everyone[0]?.slug,
+          line.to === everyone[0]?.slug,
+        );
         if (!ends) return null;
         return (
           <span key={line.id} style={line.lead ? botTokens(headColor) : undefined}>
@@ -115,7 +125,11 @@ export function BotMapOrbit({
                 data-chip={line.id}
                 className="kin-map-chip map-chip"
                 data-lead={line.lead ? "" : undefined}
-                style={{ left: (ends[0].x + ends[1].x) / 2, top: (ends[0].y + ends[1].y) / 2, opacity: line.dim ? 0.3 : 1 }}
+                style={{
+                  left: (ends[0].x + ends[1].x) / 2,
+                  top: (ends[0].y + ends[1].y) / 2,
+                  opacity: line.dim ? 0.3 : 1,
+                }}
               >
                 ⇆ {line.count}
               </span>

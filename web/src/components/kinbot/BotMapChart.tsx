@@ -240,18 +240,8 @@ export function BotMapChart({
   };
 
   return (
-    <div
-      ref={stage}
-      className="map-chart"
-      data-layout={narrow ? "narrow" : "wide"}
-    >
-      <svg
-        aria-hidden="true"
-        className="map-lines"
-        fill="none"
-        strokeLinecap="round"
-        style={botTokens(headColor)}
-      >
+    <div ref={stage} className="map-chart" data-layout={narrow ? "narrow" : "wide"}>
+      <svg aria-hidden="true" className="map-lines" fill="none" strokeLinecap="round" style={botTokens(headColor)}>
         {lines.map((line, index) => {
           const from = spots.get(line.from);
           const to = spots.get(line.to);
@@ -292,10 +282,7 @@ export function BotMapChart({
             data-chip={line.id}
             data-lead={line.lead ? "" : undefined}
             aria-label={`${line.count} ${line.count === 1 ? "exchange" : "exchanges"}`}
-            className={clsx(
-              "kin-map-chip map-chip",
-              line.dim && "opacity-30",
-            )}
+            className={clsx("kin-map-chip map-chip", line.dim && "opacity-30")}
             style={{
               ...(line.lead ? botTokens(headColor) : {}),
               ["--kin-line-delay" as string]: `${Math.min(index, 8) * 40}ms`,
@@ -350,10 +337,7 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
     setName("");
   };
   return (
-    <form
-      onSubmit={submit}
-      className="map-add"
-    >
+    <form onSubmit={submit} className="map-add">
       <input
         aria-label={t("roomDialog.newSectionName")}
         value={name}
@@ -362,12 +346,7 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
         className="kf-input w-36"
         maxLength={60}
       />
-      <button
-        type="submit"
-        aria-label={t("map.addSection")}
-        data-pill="tonal"
-        className="kf-btn kin-square"
-      >
+      <button type="submit" aria-label={t("map.addSection")} data-pill="tonal" className="kf-btn kin-square">
         <PlusIcon size={14} aria-hidden="true" />
       </button>
     </form>
@@ -392,10 +371,7 @@ const swatch = (className: string, width: number, dash?: string) => (
 /** `reports`: the dashed lines are there to explain (a crew with no sections has none). */
 export function MapLegend({ color, reports = true }: { color: string | undefined; reports?: boolean }) {
   return (
-    <ul
-      aria-label={t("map.legend")}
-      className="map-legend"
-    >
+    <ul aria-label={t("map.legend")} className="map-legend">
       <li className="flex items-center gap-2" style={botTokens(color)}>
         {swatch("stroke-bot", 3.5)}
         {t("map.talkedLot")}

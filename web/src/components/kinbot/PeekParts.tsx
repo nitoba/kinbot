@@ -77,12 +77,7 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
       <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-fg">{ask.title ?? ask.chatTitle}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
         {ask.quick && <QuickAnswers ask={ask} quick={ask.quick} />}
-        <button
-          type="button"
-          onClick={() => onOpen(ask.threadId)}
-          data-pill="soft"
-          className="kin-peek-chip kf-btn"
-        >
+        <button type="button" onClick={() => onOpen(ask.threadId)} data-pill="soft" className="kin-peek-chip kf-btn">
           {question ? t("peekParts.answer") : t("peekParts.review")}
         </button>
       </div>
@@ -127,9 +122,7 @@ export function PeekActivityList({ items, onOpen }: { items: PeekActivity[]; onO
   if (!items.length) return null;
   return (
     <section aria-label={t("peekParts.activity")} className="kin-peek-activity">
-      <h3 className="px-2 pb-1 text-[12px] font-semibold text-muted">
-        {t("peekParts.activity")}
-      </h3>
+      <h3 className="px-2 pb-1 text-[12px] font-semibold text-muted">{t("peekParts.activity")}</h3>
       <ul className="flex flex-col gap-0.5">
         {items.map((item) => (
           <ActivityRow key={`${item.threadId}:${item.kind}`} item={item} onOpen={onOpen} />

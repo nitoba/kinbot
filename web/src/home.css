@@ -267,7 +267,6 @@
   margin-block: 0;
 }
 
-
 /* ---- Working now ---- */
 .home-work {
   position: relative;
@@ -448,7 +447,6 @@
     box-shadow: 0 4px 26px -10px color-mix(in srgb, var(--bot, var(--fg)) 55%, transparent);
   }
 }
-
 
 /* ---- Today: the day's routines on a line ---- */
 .home-tl {

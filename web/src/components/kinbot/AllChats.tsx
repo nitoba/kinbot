@@ -363,7 +363,9 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <PageBar
       icon={MessagesSquareIcon}
       title={t("words.allChats")}
-      sub={<span className="truncate">{sweep === "loading" && rows.length === 0 ? t("words.loadingChats") : subline}</span>}
+      sub={
+        <span className="truncate">{sweep === "loading" && rows.length === 0 ? t("words.loadingChats") : subline}</span>
+      }
       live
       narrow={narrow}
       onBack={onBack}
@@ -431,9 +433,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       className={clsx("px-3 md:px-5", searching && !selecting ? "pb-3" : "pb-24")}
     >
       {found
-        ? found.length > 0 && (
-            <ul className="all-group mt-2">{found.map((item) => rowFor(item.row, item))}</ul>
-          )
+        ? found.length > 0 && <ul className="all-group mt-2">{found.map((item) => rowFor(item.row, item))}</ul>
         : shownGroups.map((group) => (
             <section key={group.id} aria-label={group.label}>
               <h2 className="all-group-title">
@@ -511,7 +511,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       {!searching && filtered.length > shown && (
         <div className="grid place-items-center gap-1 px-4 pb-24 text-[12.5px] text-muted">
           <p className="tabular">{t("words.showingOf", { shown, total: filtered.length })}</p>
-          <Pill variant="soft" onClick={() => setPages({ key: pageKey, count: shown + PAGE })} className="max-md:min-h-11">
+          <Pill
+            variant="soft"
+            onClick={() => setPages({ key: pageKey, count: shown + PAGE })}
+            className="max-md:min-h-11"
+          >
             {t("words.loadMore")}
           </Pill>
         </div>
@@ -620,9 +624,7 @@ function SearchBox({
   narrow: boolean;
 }) {
   return (
-    <label
-      className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[38vw]")}
-    >
+    <label className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[38vw]")}>
       <SearchIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
       <input
         ref={ref}

@@ -139,9 +139,7 @@ export function NotificationsStep({
       data-notify-stage={stage}
       className={clsx(
         "flex items-start gap-3.5",
-        flat
-          ? "kin-swap w-full max-w-[440px]"
-          : clsx("kf-card", compact ? "p-4" : "p-[18px]"),
+        flat ? "kin-swap w-full max-w-[440px]" : clsx("kf-card", compact ? "p-4" : "p-[18px]"),
       )}
     >
       <span

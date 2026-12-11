@@ -20,8 +20,24 @@ const STRANGERS: Actor[] = [
 ];
 /** Where each one stands, the first in the middle: how far from it and how big. The hill's curve says how high. */
 const PLACES = {
-  page: { radius: 1500, spots: [[0, 108], [-124, 76], [122, 72], [-216, 56], [212, 58]] },
-  card: { radius: 560, spots: [[0, 60], [-68, 44], [67, 42]] },
+  page: {
+    radius: 1500,
+    spots: [
+      [0, 108],
+      [-124, 76],
+      [122, 72],
+      [-216, 56],
+      [212, 58],
+    ],
+  },
+  card: {
+    radius: 560,
+    spots: [
+      [0, 60],
+      [-68, 44],
+      [67, 42],
+    ],
+  },
 } as const;
 const STARS = Array.from({ length: 30 }, (_, index) => ({
   left: `${(index * 61.803 + 4) % 100}%`,

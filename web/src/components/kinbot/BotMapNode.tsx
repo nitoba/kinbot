@@ -99,10 +99,7 @@ export function BotNode({
         )}
       </button>
       {tip && (
-        <span
-          role="tooltip"
-          className="map-node-tip"
-        >
+        <span role="tooltip" className="map-node-tip">
           <span className="font-display font-semibold text-bot-text">{bot.name}</span> {tip}
         </span>
       )}

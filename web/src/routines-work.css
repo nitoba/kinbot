@@ -732,11 +732,7 @@ a.work-card:focus-visible {
   align-items: center;
   gap: 14px;
   padding: 16px 18px 12px;
-  background: radial-gradient(
-    110% 220% at 0% 0%,
-    color-mix(in srgb, var(--bot) 22%, transparent),
-    transparent 70%
-  );
+  background: radial-gradient(110% 220% at 0% 0%, color-mix(in srgb, var(--bot) 22%, transparent), transparent 70%);
 }
 .routine-run {
   display: inline-flex;

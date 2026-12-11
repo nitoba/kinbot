@@ -16,7 +16,9 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
   const nav = useRef<HTMLElement>(null);
   // One pill under the page that is open (pages.css draws it): it slides to the next one instead of jumping.
   const [pill, setPill] = useState<CSSProperties | null>(null);
+  const where = `${page}:${compact}`;
   useLayoutEffect(() => {
+    if (!where) return; // what moved the open page's row: measuring again is the point
     const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
     setPill((before) =>
       row
@@ -27,7 +29,7 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
           } as CSSProperties)
         : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
     );
-  }, [page, compact]);
+  }, [where]);
   return (
     <nav
       ref={nav}

@@ -176,11 +176,7 @@ export function AllChatRowItem(props: RowProps) {
       data-lit={cursor ? "" : undefined}
       data-state={row.archived ? undefined : (row.state ?? undefined)}
       ref={enterOnce}
-      className={clsx(
-        "kin-all-row group relative",
-        (cursor || checked) && "bg-active",
-        flash && "kin-flash",
-      )}
+      className={clsx("kin-all-row group relative", (cursor || checked) && "bg-active", flash && "kin-flash")}
     >
       {selecting ? (
         <>
@@ -188,10 +184,7 @@ export function AllChatRowItem(props: RowProps) {
           {face}
         </>
       ) : (
-        <span
-          className="relative grid shrink-0 place-items-center"
-          style={{ width: 44, height: 44 }}
-        >
+        <span className="relative grid shrink-0 place-items-center" style={{ width: 44, height: 44 }}>
           <span className={clsx(!narrow && "group-hover:opacity-0 group-focus-within:opacity-0")}>{face}</span>
           {!narrow && (
             <span className="absolute inset-0 hidden place-items-center group-hover:grid group-focus-within:grid">

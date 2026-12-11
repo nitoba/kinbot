@@ -7,7 +7,7 @@
 import { BootScreen } from "./BootScreen";
 import { t } from "../../lib/i18n";
 import { Component, useEffect, type ReactNode } from "react";
-import { Spinner, Pill } from "../ui";
+import { Pill } from "../ui";
 import { bypassGuide, dismissNote, useOnboarding } from "../../lib/kinbot/onboarding";
 import { storeShared } from "../../store/context";
 import { Onboarding } from "./Onboarding";

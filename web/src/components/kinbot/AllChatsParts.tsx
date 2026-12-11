@@ -57,10 +57,7 @@ export function SelectionBar({
         data-pill={danger ? "danger" : "tonal"}
         onClick={run}
         disabled={offline}
-        className={clsx(
-          "kf-btn shrink-0",
-          narrow && "min-h-11",
-        )}
+        className={clsx("kf-btn shrink-0", narrow && "min-h-11")}
       >
         {icon} {label}
         {count > 1 && eligible !== count && <span className="tabular text-muted">{eligible}</span>}
@@ -235,11 +232,7 @@ export function FilesGroup({
           const name = file.path.split("/").at(-1) ?? file.path;
           return (
             <li key={`${file.botSlug}:${file.path}`}>
-              <button
-                type="button"
-                onClick={() => onOpen(file)}
-                className="kin-all-row w-full gap-3.5 px-3 text-left"
-              >
+              <button type="button" onClick={() => onOpen(file)} className="kin-all-row w-full gap-3.5 px-3 text-left">
                 <Tile>
                   <FileTextIcon size={18} aria-hidden="true" />
                 </Tile>

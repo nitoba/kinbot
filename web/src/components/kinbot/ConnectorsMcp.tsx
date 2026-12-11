@@ -9,13 +9,12 @@
 import { clsx } from "clsx";
 import {
   ChevronRightIcon,
-  DatabaseIcon,
-  FolderIcon,
-  GlobeIcon,
+  InfoIcon,
   PlusIcon,
   RefreshCwIcon,
   SearchIcon,
   TerminalIcon,
+  TriangleAlertIcon,
 } from "../../icons";
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
@@ -57,7 +56,7 @@ import { compatNote, connectorBotsApi, applyBots, choiceOf, hasOwnServer } from 
 import { AddMcpDialog, type AddTab } from "./AddMcpDialog";
 import { ChooseBotsDialog } from "./BotChoice";
 import { McpFirstTime } from "./ConnectorsFirstTime";
-import { BotsOn, GroupHead, Tile } from "./ConnectorParts";
+import { BotsOn, GroupHead, Tile, toolGlyph } from "./ConnectorParts";
 import { BoneRow, Loading, useRemembered } from "./finish";
 import type { NeedItem } from "./ConnectorsNeeds";
 import { SettingBlock } from "./SettingRows";
@@ -66,12 +65,7 @@ const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
 
 /** The glyph's tile: files, a database, search, a web address or a command. */
-function glyphOf(name: string, server: McpServer): ReactNode {
-  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={18} />;
-  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={18} />;
-  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={18} />;
-  return server.command !== undefined ? <TerminalIcon size={18} /> : <GlobeIcon size={18} />;
-}
+const glyphOf = (name: string, server: McpServer) => toolGlyph(name, server);
 
 /** Where a tool runs, in a few words: on this computer, or at a web address (its host only; the whole address is behind the row). */
 function whereLine(server: McpServer): string {
@@ -493,21 +487,18 @@ export function ConnectorsMcp({
                       )}
                     </span>
                     {(compat || exception) && (
-                      <span className="kin-cx-chips">
-                        {compat && (
-                          <span
-                            data-compat
-                            title={t("connectors.tool.compatTitle")}
-                            className="rounded-full bg-warn-bg px-2 py-px text-[11px] font-medium text-warn-text"
-                          >
+                      <span className="kin-cx-aside" data-tone={compat ? "warn" : undefined}>
+                        {compat ? (
+                          <TriangleAlertIcon size={12} aria-hidden="true" />
+                        ) : (
+                          <InfoIcon size={12} aria-hidden="true" />
+                        )}
+                        {compat ? (
+                          <span data-compat title={t("connectors.tool.compatTitle")} className="truncate">
                             {compat}
                           </span>
-                        )}
-                        {exception && (
-                          <span
-                            data-exception
-                            className="rounded-full bg-fill-2 px-2 py-px text-[11px] font-medium text-text-subtle"
-                          >
+                        ) : (
+                          <span data-exception className="truncate">
                             {exception}
                           </span>
                         )}
@@ -515,7 +506,11 @@ export function ConnectorsMcp({
                     )}
                   </span>
                 </button>
-                {label && <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />}
+                {label ? (
+                  <ChooseBotsButton name={name} on={using.on} label={label} onChoose={setChoosing} />
+                ) : (
+                  <span className="kin-cx-faces" aria-hidden="true" />
+                )}
                 <span key={status.label} className="kin-cx-status kin-swap" data-tone={status.tone}>
                   {status.label}
                 </span>
@@ -528,6 +523,18 @@ export function ConnectorsMcp({
               </div>
               {open && (
                 <div id={panel} className="kin-cx-tool-panel kin-swap">
+                  {compat && (
+                    <p className="kin-cx-aside-full" data-tone="warn">
+                      <TriangleAlertIcon size={14} aria-hidden="true" />
+                      <span>{t("connectors.tool.compatTitle")}</span>
+                    </p>
+                  )}
+                  {exception && (
+                    <p className="kin-cx-aside-full">
+                      <InfoIcon size={14} aria-hidden="true" />
+                      <span>{exception}</span>
+                    </p>
+                  )}
                   {notice && (
                     <p data-signin-asked className="text-[12.5px] text-warn-text">
                       {t("connectors.tool.signInAsked")}
@@ -646,9 +653,7 @@ export function ConnectorsMcp({
         <Loading
           loading={!settled}
           label={t("connectors.tools.loading")}
-          skeleton={Array.from({ length: Math.max(1, toolCount) }, (_, index) => (
-            <BoneRow key={index} index={index} end={64} />
-          ))}
+          skeleton={<ToolsShape rows={Math.max(1, toolCount)} />}
         >
           {body}
         </Loading>
@@ -662,7 +667,7 @@ export function ConnectorsMcp({
         </div>
       )}
       {list?.supported && names.length > 0 && (
-        <p className="mt-3 px-1 text-[12.5px] leading-5 text-text-subtle">
+        <p className="mt-3 text-pretty text-[12.5px] leading-5 text-text-subtle">
           {remote ? t("connectors.tools.noteRemote", { machine: remote.label }) : t("connectors.tools.note")}
         </p>
       )}
@@ -726,4 +731,9 @@ export function ConnectorsMcp({
       {answering && <McpSignInDialog notice={answering} onClose={() => setAnswering(null)} />}
     </SettingBlock>
   );
+}
+
+/** The tools' rows while the list loads: as many as last time. */
+function ToolsShape({ rows }: { rows: number }) {
+  return Array.from({ length: rows }, (_, index) => <BoneRow key={index} index={index} end={64} />);
 }

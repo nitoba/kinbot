@@ -52,6 +52,8 @@ export const PT_SKILLS: Record<keyof typeof EN_SKILLS, string> = {
   "skills.store.offlineEmpty":
     "Sem internet, e a loja ainda não tem nada guardado. As habilidades instaladas continuam funcionando.",
   "skills.store.down": "O skills.sh não está respondendo. Tente de novo, ou adicione por um link do GitHub.",
+  "skills.store.downTitle": "A loja não respondeu",
+  "skills.store.offlineTitle": "A loja precisa de internet",
   "skills.store.loading": "Carregando as habilidades",
   "skills.store.noneFor": "Nenhuma habilidade com “{query}”",
   "skills.store.noneYet": "Ainda não há habilidades aqui",

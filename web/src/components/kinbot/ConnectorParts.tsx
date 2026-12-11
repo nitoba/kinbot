@@ -2,7 +2,8 @@
 // message box in the state sheet's words, and the loading rows. Each one moves when its state changes (lively UI rule,
 // docs/design/DESIGN.md): a pill that changes is a new element and swaps in, a face works while its bot does.
 import { clsx } from "clsx";
-import { XIcon } from "../../icons";
+import { DatabaseIcon, FolderIcon, GlobeIcon, SearchIcon, TerminalIcon, XIcon } from "../../icons";
+import type { McpServer } from "../../lib/mcp";
 import type { ReactNode } from "react";
 import type { Bot } from "../../lib/types";
 import { ActivityAvatar } from "../ActivityAvatar";
@@ -27,9 +28,9 @@ export function GroupHead({ title, children, aside }: { title: string; children:
 }
 
 /** A square tile for a connector's logo or glyph. */
-export function Tile({ children }: { children: ReactNode }) {
+export function Tile({ children, tint }: { children: ReactNode; tint?: "bot" | "warn" | "danger" | "success" }) {
   return (
-    <FinishTile className="kin-cx-icon-tile text-[15px] font-semibold" size={40}>
+    <FinishTile className="kin-cx-icon-tile text-[15px] font-semibold" size={40} tint={tint}>
       {children}
     </FinishTile>
   );
@@ -38,31 +39,37 @@ export function Tile({ children }: { children: ReactNode }) {
 /** The faces of the bots a connector is on, overlapped, then the words ("All bots", "Only Dev"). Each face acts out its bot's work. */
 export function BotsOn({ bots, label, className }: { bots: readonly Bot[]; label: string; className?: string }) {
   if (!label) return null;
-  const shown = bots.slice(0, 3);
   return (
     <span data-bots-on className={clsx("flex min-w-0 items-center gap-2 text-[12.5px] text-text-subtle", className)}>
-      {shown.length > 0 && (
-        <span aria-hidden="true" className="flex shrink-0 items-center">
-          {shown.map((bot, index) => (
-            <span
-              key={bot.slug}
-              className="kin-bot-face -ml-1.5 grid place-items-center first:ml-0"
-              style={{ zIndex: shown.length - index }}
-            >
-              <ActivityAvatar
-                threadId={bot.mainThreadId}
-                status={null}
-                shape={bot.shape}
-                color={bot.color}
-                material={bot.material}
-                picture={bot.avatarImage}
-                size={26}
-              />
-            </span>
-          ))}
-        </span>
-      )}
+      <Faces bots={bots} />
       <span>{label}</span>
+    </span>
+  );
+}
+
+/** Up to three faces, overlapping a little. */
+export function Faces({ bots, size = 26 }: { bots: readonly Bot[]; size?: number }) {
+  const shown = bots.slice(0, 3);
+  if (!shown.length) return null;
+  return (
+    <span aria-hidden="true" className="flex shrink-0 items-center">
+      {shown.map((bot, index) => (
+        <span
+          key={bot.slug}
+          className="kin-bot-face -ml-1.5 grid place-items-center first:ml-0"
+          style={{ zIndex: shown.length - index }}
+        >
+          <ActivityAvatar
+            threadId={bot.mainThreadId}
+            status={null}
+            shape={bot.shape}
+            color={bot.color}
+            material={bot.material}
+            picture={bot.avatarImage}
+            size={size}
+          />
+        </span>
+      ))}
     </span>
   );
 }
@@ -115,4 +122,12 @@ export function RowSkeletons({ rows, label }: { rows: number; label: string }) {
       ))}
     </div>
   );
+}
+
+/** A tool's glyph, from its name and how it runs: a folder, a database, a search, else a terminal or the web. */
+export function toolGlyph(name: string, server: Pick<McpServer, "command">, size = 18): ReactNode {
+  if (/file|folder|fs\b/i.test(name)) return <FolderIcon size={size} />;
+  if (/sql|postgres|mongo|redis|database|\bdb\b/i.test(name)) return <DatabaseIcon size={size} />;
+  if (/search|brave|exa|fetch/i.test(name)) return <SearchIcon size={size} />;
+  return server.command !== undefined ? <TerminalIcon size={size} /> : <GlobeIcon size={size} />;
 }

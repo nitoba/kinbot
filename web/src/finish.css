@@ -606,6 +606,10 @@
   .kf-btn[aria-busy="true"] {
     overflow: hidden;
   }
+  /* A button that is busy is also off for a second click, but it is the one at work: it keeps its full colour. */
+  .kf-btn[aria-busy="true"]:disabled {
+    opacity: 1;
+  }
   .kf-btn[aria-busy="true"]::after {
     content: "";
     position: absolute;

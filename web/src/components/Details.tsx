@@ -16,7 +16,6 @@ import {
   LibraryIcon,
   MonitorIcon,
   PlayIcon,
-  PlugIcon,
   PlusIcon,
   RepeatIcon,
   ShieldIcon,
@@ -30,6 +29,7 @@ import { CodingWorkRows } from "./MachinesPane";
 import { BotExportDialog } from "./BotArchive";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 import { BotMcpSection } from "./McpServers";
+import { DetailsApps } from "./kinbot/DetailsApps";
 import { t3 } from "../lib/t3";
 import { Avatar } from "./Avatar";
 import { botRole } from "../lib/botRoles";
@@ -505,55 +505,9 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   );
 }
 
-/** Executor's own approval, not a T3 permission mode: it decides whether app writes wait for the Bot. */
+/** Executor's apps and its own approval (kinbot/DetailsApps.tsx). */
 function ConnectedAppsSection({ bot }: { bot: Bot }) {
-  const executorUrl = useApp((s) => s.executorUrl);
-  const [busy, setBusy] = useState(false);
-  if (!executorUrl) return null;
-  const automatic = bot.executorApproval === "automatic";
-  const titleId = `connected-apps-title-${bot.slug}`;
-  const noteId = `${titleId}-note`;
-  const change = async (on: boolean) => {
-    if (busy) return;
-    setBusy(true);
-    try {
-      await updateBot(bot.slug, { executorApproval: on ? "automatic" : "ask" });
-    } catch (error) {
-      toast(error instanceof Error ? error.message : tr("details.appApprovalFailed"));
-    } finally {
-      setBusy(false);
-    }
-  };
-  return (
-    <div className="details-connected-apps">
-      <Section title={tr("details.connectedApps")}>
-        <Rows>
-          <Row
-            lead={
-              <Tile>
-                <PlugIcon size={18} />
-              </Tile>
-            }
-            title={<span id={titleId}>{tr("details.autoApproval")}</span>}
-            detail={<span id={noteId}>{tr("details.newSessions")}</span>}
-            end={
-              <Switch
-                checked={automatic}
-                onChange={(on) => void change(on)}
-                labelledBy={titleId}
-                describedBy={noteId}
-                busy={busy}
-                disabled={busy}
-              />
-            }
-          />
-        </Rows>
-        <p className={clsx("details-note", automatic && "text-attention")}>
-          {automatic ? tr("details.executorAll", { name: bot.name }) : tr("details.executorAsks", { name: bot.name })}
-        </p>
-      </Section>
-    </div>
-  );
+  return <DetailsApps bot={bot} />;
 }
 
 /** Which model answers here. Lives with the Bot's other settings rather than in the writing row. */

@@ -56,10 +56,6 @@ export const EN_TOOLS = {
   "tools.need.folder": "Pick a folder",
   "tools.need.key": "Needs an API key",
   "tools.need.signIn": "Sign in with {name}",
-  "tools.next.nothing": "nothing to set up",
-  "tools.next.folder": "pick a folder",
-  "tools.next.key": "needs an API key",
-  "tools.next.signIn": "opens {name}'s sign-in",
   "tools.popular.keyMissing": "Enter the API key.",
   "tools.popular.folderMissing": "Pick the folder it may use.",
   "tools.popular.search": "Search tools",
@@ -72,7 +68,6 @@ export const EN_TOOLS = {
   "tools.popular.requires": "Nothing to set up. It runs with {name}, which has to be installed on this computer.",
   "tools.popular.nothing": "Nothing to set up.",
   "tools.popular.missing": "One thing is missing",
-  "tools.popular.selected": "{name} selected · {next}",
   "tools.url": "URL",
   "tools.command": "Command",
   "tools.paste.lead":

@@ -49,6 +49,8 @@ export const EN_SKILLS = {
   "skills.store.offlineStale": "Offline · showing the store from {time}. Adding needs a connection.",
   "skills.store.offlineEmpty": "Offline, and the store has nothing saved yet. Installed skills keep working.",
   "skills.store.down": "skills.sh isn't answering. Try again, or add from a GitHub link.",
+  "skills.store.downTitle": "The store didn't answer",
+  "skills.store.offlineTitle": "The store needs the internet",
   "skills.store.loading": "Loading skills",
   "skills.store.noneFor": "No skills for “{query}”",
   "skills.store.noneYet": "No skills here yet",

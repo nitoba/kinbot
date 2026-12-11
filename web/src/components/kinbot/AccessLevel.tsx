@@ -31,7 +31,6 @@ import { needsConfirmation, setAccessLevel, setDefaultAccess } from "../../lib/k
 import { botOfProject, needsFullAccessConfirm } from "../../lib/kinbot/access";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
-import { Tile } from "./finish";
 import { Modal, Pill } from "../ui";
 import { AlwaysPopover, type AlwaysChoice } from "./AlwaysPopover";
 import { useRuleActions } from "./ruleActions";
@@ -122,11 +121,11 @@ export function AccessSection({ bot }: { bot: Bot }) {
               disabled={access.busy}
               onClick={() => access.choose(level)}
               data-selected={selected ? "" : undefined}
-              data-tone={LEVEL_TONE[level]}
+              data-tone={LEVEL_TINT[level]}
               className="kin-access-option kf-card"
               data-press=""
             >
-              <Tile tint={LEVEL_TONE[level]}>
+              <Tile tint={LEVEL_TINT[level]}>
                 <Icon size={18} />
               </Tile>
               <span className="min-w-0 flex-1">

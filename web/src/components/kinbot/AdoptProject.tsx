@@ -27,7 +27,6 @@ import type { AdoptableProject } from "../../lib/types";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { Select } from "./Select";
 import { ModalFooter } from "./ModalFooter";
-import { Empty } from "./finish";
 import { t } from "../../lib/i18n";
 
 const closeDialog = () => openDialog(null);

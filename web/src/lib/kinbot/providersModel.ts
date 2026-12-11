@@ -42,6 +42,10 @@ export type ProviderInfo = {
   account: ProviderAccount | null;
   canInstall: boolean;
   signIn: "t3" | "cli" | "none";
+  /** What can be done with it here (provider-accounts.mts). Absent from an older gateway. */
+  canSignOut?: boolean;
+  canAddAnother?: boolean;
+  canRemove?: boolean;
   task: ProviderTask | null;
 };
 
@@ -129,6 +133,44 @@ const providerHint = (id: string): string | undefined =>
 export function withHint(provider: ProviderInfo, row: ProviderRow, detail: string): string {
   const hint = row.status === "connected" || provider.task?.phase === "failed" ? undefined : providerHint(provider.id);
   return [hint, detail].filter(Boolean).join(" · ");
+}
+
+// ---------- the accounts, as Settings shows them ----------
+
+/** The order of the accounts: always the same, whatever order T3 lists them in. One this doesn't know comes after. */
+const ORDER = ["claudeAgent", "codex", "antigravity", "cursor", "opencode", "kiro", "pi"];
+const rank = (provider: ProviderInfo) => {
+  const at = ORDER.indexOf(provider.driver);
+  return at < 0 ? ORDER.length : at;
+};
+export const inOrder = (list: ProviderInfo[]): ProviderInfo[] =>
+  list.toSorted(
+    (a, b) =>
+      rank(a) - rank(b) ||
+      a.driver.localeCompare(b.driver) ||
+      // The first account of a provider, then the others.
+      Number(b.id === b.driver) - Number(a.id === a.driver) ||
+      a.id.localeCompare(b.id),
+  );
+
+/** An account set up here: signed in, or one sign-in away, or being installed right now. The rest wait in "Add account". */
+export const isSetUp = (provider: ProviderInfo) => {
+  const status = statusOf(provider);
+  return status === "connected" || status === "ready" || status === "needs-sign-in" || !!provider.task;
+};
+
+/** One entry per thing that can be connected (a driver), with the accounts of it that T3 has. */
+export function byDriver(list: ProviderInfo[]): { driver: string; accounts: ProviderInfo[] }[] {
+  const groups: { driver: string; accounts: ProviderInfo[] }[] = [];
+  for (const provider of inOrder(list)) {
+    const group = groups.find(({ driver, accounts }) =>
+      // Every agent of T3's registry is something else.
+      driver === "acpRegistry" ? accounts[0].id === provider.id : driver === provider.driver,
+    );
+    if (group) group.accounts.push(provider);
+    else groups.push({ driver: provider.driver, accounts: [provider] });
+  }
+  return groups;
 }
 
 // ---------- who can run a bot ----------
@@ -253,7 +295,14 @@ export function viewOf(provider: ProviderInfo | undefined, kind: FlowKind, asked
   }
   if (task.phase === "succeeded")
     return kind === "sign-in" ? { step: "connected", who: whoOf(provider?.account) } : { step: "installed" };
-  if (task.phase === "failed") return { step: "failed", message: task.message ?? t("provider.wrong") };
+  if (task.phase === "failed")
+    return {
+      step: "failed",
+      message:
+        kind === "sign-in" && /too long|expired/i.test(task.message ?? "")
+          ? t("provider.flow.expired")
+          : (task.message ?? t("provider.wrong")),
+    };
   if (task.phase === "cancelled") return { step: "cancelled" };
   if (kind === "install") {
     return {

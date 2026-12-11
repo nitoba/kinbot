@@ -225,6 +225,34 @@ export async function cancelSignIn(id: string) {
   return act(id, () => apiRequest<{ task: ProviderTask | null }>(path(id, "sign-in"), { method: "DELETE" }));
 }
 
+/** Another account of a provider that is here: its id, signed out. */
+export async function addAccount(driver: string, name: string): Promise<string> {
+  const { id } = await apiRequest<{ id: string }>("/api/providers", {
+    method: "POST",
+    body: JSON.stringify({ driver, name }),
+  });
+  await loadProviderStates();
+  return id;
+}
+
+/** Takes out an account `addAccount` made. The gateway refuses one that is signed in. */
+export async function removeAccount(id: string) {
+  await apiRequest(`/api/providers/${encodeURIComponent(id)}`, { method: "DELETE" });
+  await loadProviderStates();
+}
+
+/** Turns on a provider that is off in T3. */
+export async function turnOnProvider(id: string) {
+  await apiRequest(path(id, "turn-on"), { method: "POST" });
+  await loadProviderStates();
+}
+
+export async function signOutAccount(id: string) {
+  await apiRequest(path(id, "sign-out"), { method: "POST" });
+  forgetFinished(id);
+  await loadProviderStates();
+}
+
 export function resetProvidersForTest() {
   clearTimeout(retry);
   source?.close();

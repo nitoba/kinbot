@@ -365,7 +365,7 @@ function machine({
 }
 
 // ---- the name, https://kinbot.localhost (issue #88) ----
-// The installer asks first ("[S/n]", read from the terminal itself: KINBOT_TTY stands for it here), and a run with no terminal
+// The installer asks first ("[Y/n]", read from the terminal itself: KINBOT_TTY stands for it here), and a run with no terminal
 // doesn't ask and doesn't set the name up unless KINBOT_ADDRESS=on. Nothing is written, and no password is asked, on a no.
 
 /** A run that has a terminal answering `answer` ("" is Enter). The test default is KINBOT_ADDRESS=off, so it is cleared here. */
@@ -384,18 +384,14 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.match(
       result.stderr,
-      /Abrir o Kinbot em https:\/\/kinbot\.localhost\? Ele vai pedir a senha do seu computador uma vez\. \[S\/n\]/,
+      /Open Kinbot at https:\/\/kinbot\.localhost\? It asks for your computer password once\. \[Y\/n\]/,
     );
     const calls = m.log();
     const up = calls.indexOf("kinbot up");
     assert.ok(up >= 0 && calls.indexOf("kinbot address setup") > up, calls.join("\n"));
-    assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em https:\/\/kinbot\.localhost/);
-    assert.match(result.stdout, /O endereço antigo, http:\/\/127\.0\.0\.1:3780, continua funcionando/);
-    assert.doesNotMatch(
-      result.stdout,
-      /instale de novo|notificações ficam presos/,
-      "nobody has an old install to move",
-    );
+    assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at https:\/\/kinbot\.localhost/);
+    assert.match(result.stdout, /The old address, http:\/\/127\.0\.0\.1:3780, keeps working/);
+    assert.doesNotMatch(result.stdout, /install again|notifications get stuck/, "nobody has an old install to move");
     assert.ok(calls.includes("xdg-open https://kinbot.localhost/?welcome=1"), calls.join("\n"));
     rmSync(m.root, { recursive: true, force: true });
   },
@@ -416,7 +412,7 @@ test(
 
     const headless = machine();
     const printed = headless.run([], { SETUP_LINK: "URL#setup=abc" });
-    assert.match(printed.stdout, /abra este link no navegador.*\n\s+http:\/\/127\.0\.0\.1:3780\/\?welcome=1#setup=abc/);
+    assert.match(printed.stdout, /open this link in a browser.*\n\s+http:\/\/127\.0\.0\.1:3780\/\?welcome=1#setup=abc/);
     rmSync(headless.root, { recursive: true, force: true });
 
     // Anything that isn't a link to this app is never opened.
@@ -456,9 +452,9 @@ test(
     assert.ok(!m.log().some((line) => line.includes("address")), m.log().join("\n"));
     assert.match(
       result.stdout,
-      /Certo: o Kinbot fica em http:\/\/127\.0\.0\.1:3780\. Para ter o endereço com nome depois, num terminal: kinbot address setup/,
+      /OK: Kinbot stays at http:\/\/127\.0\.0\.1:3780\. For the named address later, in a terminal: kinbot address setup/,
     );
-    assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
+    assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at http:\/\/127\.0\.0\.1:3780/);
     assert.ok(m.log().includes("xdg-open http://127.0.0.1:3780/?welcome=1"), m.log().join("\n"));
     rmSync(m.root, { recursive: true, force: true });
   },
@@ -469,13 +465,13 @@ test("with no terminal there is nobody to ask: the name is skipped quietly, unle
   const result = m.run([], { KINBOT_ADDRESS: "" });
   assert.equal(result.status, 0, result.stderr);
   assert.ok(!m.log().some((line) => line.includes("address")), m.log().join("\n"));
-  assert.doesNotMatch(result.stderr + result.stdout, /Abrir o Kinbot em|Certo: o Kinbot fica/);
-  assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
+  assert.doesNotMatch(result.stderr + result.stdout, /Open Kinbot at|OK: Kinbot stays at/);
+  assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at http:\/\/127\.0\.0\.1:3780/);
   const on = machine();
   const forced = on.run([], { KINBOT_ADDRESS: "on" });
   assert.equal(forced.status, 0, forced.stderr);
   assert.ok(on.log().includes("kinbot address setup"), on.log().join("\n"));
-  assert.doesNotMatch(forced.stderr, /Abrir o Kinbot em/, "on means it was already decided");
+  assert.doesNotMatch(forced.stderr, /Open Kinbot at/, "on means it was already decided");
   rmSync(m.root, { recursive: true, force: true });
   rmSync(on.root, { recursive: true, force: true });
 });
@@ -486,11 +482,11 @@ test("when the name can't be set up the install still ends well, at the old addr
   assert.equal(result.status, 0, result.stderr);
   assert.match(
     result.stdout,
-    /Não consegui configurar o endereço com nome, e tudo bem: o Kinbot continua em http:\/\/127\.0\.0\.1:3780, como antes\./,
+    /Couldn't set up the named address, and that's fine: Kinbot stays at http:\/\/127\.0\.0\.1:3780, as before\./,
   );
-  assert.match(result.stdout, /O que foi mexido nesta tentativa foi desfeito/);
+  assert.match(result.stdout, /What this attempt changed was undone/);
   assert.match(result.stdout, /kinbot address setup/);
-  assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
+  assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at http:\/\/127\.0\.0\.1:3780/);
   assert.ok(m.log().includes("xdg-open http://127.0.0.1:3780/?welcome=1"), m.log().join("\n"));
   assert.ok(!m.log().includes("kinbot address status --json"), "no name to ask for");
   rmSync(m.root, { recursive: true, force: true });
@@ -500,9 +496,9 @@ test("a name that is set up but couldn't be checked (exit 4) is not announced as
   const m = machine({ browser: true });
   const result = withAnswer(m, "", { ADDRESS_EXIT: "4" });
   assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /foi configurado, mas não consegui conferir se ele responde \(falta o curl\)/);
-  assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
-  assert.doesNotMatch(result.stdout, /está em https:\/\/kinbot\.localhost/);
+  assert.match(result.stdout, /is set up, but it couldn't be checked \(curl is missing\)/);
+  assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at http:\/\/127\.0\.0\.1:3780/);
+  assert.doesNotMatch(result.stdout, /is at https:\/\/kinbot\.localhost/);
   assert.ok(m.log().includes("xdg-open http://127.0.0.1:3780/?welcome=1"), m.log().join("\n"));
   rmSync(m.root, { recursive: true, force: true });
 });
@@ -518,8 +514,8 @@ test("--no-address and KINBOT_ADDRESS=off leave the name alone, ask nothing and 
     const result = m.run([...args], { ...env, KINBOT_TTY: tty });
     assert.equal(result.status, 0, result.stderr);
     assert.ok(!m.log().some((line) => line.includes("address")), m.log().join("\n"));
-    assert.match(result.stdout, /Pronto! O Kinbot 0\.2\.0 está em http:\/\/127\.0\.0\.1:3780/);
-    assert.doesNotMatch(result.stdout + result.stderr, /endereço com nome|Abrir o Kinbot em/);
+    assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at http:\/\/127\.0\.0\.1:3780/);
+    assert.doesNotMatch(result.stdout + result.stderr, /named address|Open Kinbot at/);
     rmSync(m.root, { recursive: true, force: true });
   }
 });
@@ -543,9 +539,9 @@ const nothingWritten = (m: ReturnType<typeof machine>) => {
 
 /** The lines the installer says, in order, with the fake CLI's own output left out. */
 const said = (stdout: string) => stdout.split("\n").filter((line) => line !== "" && !line.startsWith("{"));
-const savedLine = () => `Pronto! O Kinbot ${VERSION} está em http://127.0.0.1:3780`;
+const savedLine = () => `Done! Kinbot ${VERSION} is at http://127.0.0.1:3780`;
 const pathHint = (m: ReturnType<typeof machine>) =>
-  `Para usar o comando kinbot no terminal, ponha ${m.bin} no seu PATH (ou rode ${m.bin}/kinbot).`;
+  `To use the kinbot command in a terminal, put ${m.bin} on your PATH (or run ${m.bin}/kinbot).`;
 
 test(
   "the installer asks Kinbot to download memory search, and a download that fails never stops the install (#112)",
@@ -555,11 +551,11 @@ test(
     if (!m.hasBun) return t.skip("needs bun on PATH");
     const worked = m.run([], { KINBOT_MEMORY_INSTALL: "" });
     assert.equal(worked.status, 0, worked.stderr);
-    assert.ok(said(worked.stdout).includes("Baixando a busca de memória dos bots..."));
+    assert.ok(said(worked.stdout).includes("Downloading the bots' memory search..."));
     assert.ok(m.log().includes("kinbot memory install"), "the fake CLI was asked to `memory install`");
     assert.ok(
-      said(worked.stdout).indexOf("Baixando a busca de memória dos bots...") <
-        said(worked.stdout).indexOf("Ligando o Kinbot..."),
+      said(worked.stdout).indexOf("Downloading the bots' memory search...") <
+        said(worked.stdout).indexOf("Starting Kinbot..."),
       "before it starts",
     );
     // Offline, or any failure: the install goes on and says the bots keep their files.
@@ -567,11 +563,11 @@ test(
     assert.equal(failed.status, 0, failed.stderr);
     assert.ok(
       said(failed.stdout).some((line) =>
-        line.startsWith("Não consegui baixar a busca de memória agora. Os bots continuam lendo os arquivos de memória"),
+        line.startsWith("Couldn't download memory search now. The bots keep reading their memory files"),
       ),
     );
     assert.ok(
-      said(failed.stdout).some((line) => line.startsWith("Pronto! O Kinbot")),
+      said(failed.stdout).some((line) => line.startsWith("Done! Kinbot")),
       "and it finishes",
     );
     // Off by choice: nothing is asked.
@@ -588,16 +584,16 @@ test("with nothing chosen, the installer installs for Bun, needs no Node, and re
   assert.equal(result.status, 0, result.stderr);
   assert.equal(result.stderr, "");
   assert.deepEqual(said(result.stdout), [
-    "Conferindo o Bun...",
-    `Bun ${spawnSync(path.join(m.tools, "bun"), ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
-    "Conferindo o T3 Code...",
-    "O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer.",
-    `Baixando o Kinbot ${VERSION}...`,
-    "Preparando o Kinbot...",
-    "Ligando o Kinbot...",
+    "Checking Bun...",
+    `Bun ${spawnSync(path.join(m.tools, "bun"), ["--version"], { encoding: "utf8" }).stdout.trim()} is ready.`,
+    "Checking T3 Code...",
+    "T3 Code is already running at http://t3.invalid:3773. Using it as it is.",
+    `Downloading Kinbot ${VERSION}...`,
+    "Preparing Kinbot...",
+    "Starting Kinbot...",
     savedLine(),
     pathHint(m),
-    "Abra o endereço acima no navegador para começar.",
+    "Open the address above in a browser to start.",
   ]);
   for (const name of ["kinbot"]) {
     assert.equal(m.wrapper(name), wrapperText(m, "bun"), name);
@@ -705,13 +701,13 @@ test("an unknown runtime or argument is refused before anything is written", pos
   const m = machine();
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   for (const [args, env, message] of [
-    [["--runtime", "deno"], {}, /Runtime desconhecido "deno" em --runtime\. Use node ou bun\./],
-    [["--runtime=deno"], {}, /Runtime desconhecido "deno" em --runtime/],
-    [[], { KINBOT_RUNTIME: "nodejs" }, /Runtime desconhecido "nodejs" em KINBOT_RUNTIME\. Use node ou bun\./],
-    [["--runtime"], {}, /--runtime precisa de um valor: node ou bun/],
-    [["--runtime", ""], {}, /Runtime desconhecido ""/],
-    [["--runtime", "--other"], {}, /Runtime desconhecido "--other"/],
-    [["--bun"], {}, /Argumento desconhecido "--bun"/],
+    [["--runtime", "deno"], {}, /unknown runtime "deno" in --runtime\. Use node or bun\./],
+    [["--runtime=deno"], {}, /unknown runtime "deno" in --runtime/],
+    [[], { KINBOT_RUNTIME: "nodejs" }, /unknown runtime "nodejs" in KINBOT_RUNTIME\. Use node or bun\./],
+    [["--runtime"], {}, /--runtime needs a value: node or bun/],
+    [["--runtime", ""], {}, /unknown runtime ""/],
+    [["--runtime", "--other"], {}, /unknown runtime "--other"/],
+    [["--bun"], {}, /unknown argument "--bun"/],
   ] as const) {
     const result = m.run([...args], { ...env });
     assert.equal(result.status, 1, `${args.join(" ")} ${JSON.stringify(env)}`);
@@ -733,29 +729,23 @@ test("the runtime asked for must be installed, and Node only when it is the runt
   // A Bun that is missing or too old, with Bun's installer out of reach, stops before anything is written.
   result = noBun.run();
   assert.equal(result.status, 1);
-  assert.equal(
-    result.stderr,
-    "kinbot install: não consegui baixar o instalador do Bun: https://bun.invalid/bun-install\n",
-  );
+  assert.equal(result.stderr, "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n");
   nothingWritten(noBun);
   result = oldBun.run();
   assert.equal(result.status, 1);
-  assert.equal(
-    result.stderr,
-    "kinbot install: não consegui baixar o instalador do Bun: https://bun.invalid/bun-install\n",
-  );
+  assert.equal(result.stderr, "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n");
   nothingWritten(oldBun);
 
   // Node chosen (the way back): Node has to be there. It is the one thing the installer doesn't install.
   const noNodeAgain = machine({ node: false });
   result = noNodeAgain.run(["--runtime", "node"]);
   assert.equal(result.status, 1);
-  assert.equal(result.stderr, "kinbot install: Precisa do Node.js 22.18 ou mais novo: https://nodejs.org\n");
+  assert.equal(result.stderr, "kinbot install: needs Node.js 22.18 or newer: https://nodejs.org\n");
   nothingWritten(noNodeAgain);
   // Bun installs the server dependencies for both runtimes, so Node without Bun gets Bun too.
   const noBunAgain = machine({ bun: false, bunInstaller: false });
   result = noBunAgain.run(["--runtime", "node"]);
-  assert.match(result.stderr, /não consegui baixar o instalador do Bun/);
+  assert.match(result.stderr, /couldn't download the Bun installer/);
   nothingWritten(noBunAgain);
 });
 
@@ -769,9 +759,9 @@ test("no Bun: Bun's official installer runs once, into ~/.bun, and the launcher 
     ["bun-installer BUN_INSTALL=unset"],
   );
   assert.deepEqual(said(result.stdout).slice(0, 3), [
-    "Conferindo o Bun...",
-    "Instalando o Bun (leva cerca de um minuto)...",
-    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
+    "Checking Bun...",
+    "Installing Bun (about a minute)...",
+    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} is ready.`,
   ]);
   for (const name of ["kinbot"]) {
     assert.equal(
@@ -831,7 +821,7 @@ for (const vitePlus of VITE_PLUS_HOMES)
         ["bun-installer BUN_INSTALL=unset"],
         "the shim never ran; Bun's installer put Bun in ~/.bun",
       );
-      assert.match(result.stdout, /gerenciador de versões/);
+      assert.match(result.stdout, /belongs to a version manager/);
       assert.equal(m.wrapper(), wrapperText(m, "bun").replace(`${m.tools}/bun`, m.freshBun));
     },
   );
@@ -959,7 +949,7 @@ test("--runtime node: vite-plus's `node` is never run; a real node further down 
   const alone = machine({ node: false });
   const none = alone.run(["--runtime", "node"], vitePlusNode(alone));
   assert.equal(none.status, 1);
-  assert.match(none.stderr, /node do seu PATH é do vite-plus/);
+  assert.match(none.stderr, /node on your PATH is vite-plus's/);
   assert.deepEqual(
     alone.log().filter((line) => line.startsWith("vp")),
     [],
@@ -1009,12 +999,12 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["t3-installer channel=stable", "t3 service install", "kinbot up"]);
     assert.deepEqual(
-      said(result.stdout).filter((line) => /T3|serviço/.test(line)),
+      said(result.stdout).filter((line) => /T3|service/.test(line)),
       [
-        "Conferindo o T3 Code...",
-        "Instalando o T3 Code (pode levar alguns minutos)...",
-        "Ligando o T3 Code como serviço...",
-        "T3 Code no ar.",
+        "Checking T3 Code...",
+        "Installing T3 Code (this can take a few minutes)...",
+        "Starting T3 Code as a service...",
+        "T3 Code is up.",
       ],
     );
     // `kinbot up` found the freshly installed t3: its folder is on the PATH it runs with.
@@ -1028,9 +1018,7 @@ test("T3 Code already answers (the desktop app): no service is installed and not
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(m.log(), ["kinbot up"]);
-  assert.ok(
-    said(result.stdout).includes("O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer."),
-  );
+  assert.ok(said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."));
   assert.equal(
     m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
     false,
@@ -1076,7 +1064,7 @@ test(
       m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
       false,
     );
-    assert.equal(said(result.stdout).includes("Instalando o T3 Code (pode levar alguns minutos)..."), false);
+    assert.equal(said(result.stdout).includes("Installing T3 Code (this can take a few minutes)..."), false);
     assert.deepEqual(
       readdirSync(path.join(m.home, ".t3", "runtime", "versions")),
       [server],
@@ -1107,7 +1095,7 @@ test("a `t3 service install` that fails stops the installer before Kinbot is put
   chmodSync(path.join(m.tools, "t3"), 0o755);
   const result = m.run();
   assert.equal(result.status, 1);
-  assert.match(result.stderr, /kinbot install: não consegui ligar o T3 Code como serviço\./);
+  assert.match(result.stderr, /kinbot install: couldn't start T3 Code as a service\./);
   assert.equal(
     existsSync(path.join(m.home, ".kinbot", "runtime")),
     false,
@@ -1142,12 +1130,12 @@ test("running it again redoes nothing and downloads nothing", posix, (t) => {
   ]);
   assert.equal(readlinkSync(path.join(m.home, ".kinbot", "runtime", "current")), linkAfterFirst);
   assert.deepEqual(said(second.stdout), [
-    "Conferindo o Bun...",
-    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} pronto.`,
-    "Conferindo o T3 Code...",
-    "O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer.",
-    `O Kinbot ${VERSION} já está baixado.`,
-    `O Kinbot ${VERSION} já está rodando.`,
+    "Checking Bun...",
+    `Bun ${spawnSync(m.freshBun, ["--version"], { encoding: "utf8" }).stdout.trim()} is ready.`,
+    "Checking T3 Code...",
+    "T3 Code is already running at http://t3.invalid:3773. Using it as it is.",
+    `Kinbot ${VERSION} is already downloaded.`,
+    `Kinbot ${VERSION} is already running.`,
     savedLine(),
     pathHint(m),
   ]);
@@ -1162,7 +1150,7 @@ test(
     const result = m.run();
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
-    assert.ok(said(result.stdout).includes(`Trocando o Kinbot 0.1.9 pelo ${VERSION}...`), result.stdout);
+    assert.ok(said(result.stdout).includes(`Replacing Kinbot 0.1.9 with ${VERSION}...`), result.stdout);
   },
 );
 
@@ -1180,7 +1168,7 @@ test(
     const result = m.run(["--runtime", "node"]);
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["kinbot up", "kinbot service restart"]);
-    assert.ok(said(result.stdout).includes(`Passando o Kinbot ${VERSION} para o node...`), result.stdout);
+    assert.ok(said(result.stdout).includes(`Moving Kinbot ${VERSION} to node...`), result.stdout);
     // Already on the runtime asked for, or none asked for: nothing restarts.
     for (const args of [["--runtime", "bun"], []]) {
       const same = bunGateway();
@@ -1196,8 +1184,8 @@ test("a move to Node whose restarted gateway still answers on Bun fails, instead
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   const result = m.run(["--runtime", "node"], { RESTART_RUNTIME: "bun" });
   assert.notEqual(result.status, 0, result.stdout);
-  assert.match(result.stderr + result.stdout, /não voltou no node: quem responde ainda é o bun/);
-  assert.ok(!said(result.stdout).some((line) => line.startsWith("Pronto!")), result.stdout);
+  assert.match(result.stderr + result.stdout, /didn't come back on node: the one answering still runs on bun/);
+  assert.ok(!said(result.stdout).some((line) => line.startsWith("Done!")), result.stdout);
   assert.equal(m.log().filter((line) => line === "sleep 1").length, 89, "waits for it first");
 });
 
@@ -1221,7 +1209,7 @@ test(
     assert.deepEqual(on.log(), ["kinbot up"]);
     // No screen (a server over ssh): the address is printed instead.
     const headless = machine({ browser: false });
-    assert.match(headless.run().stdout, /Abra o endereço acima no navegador/);
+    assert.match(headless.run().stdout, /Open the address above in a browser/);
   },
 );
 
@@ -1231,7 +1219,7 @@ test("a PORT in KINBOT_HOME/.env is the one the address, the health check and th
   writeFileSync(path.join(m.home, ".kinbot", ".env"), "T3_URL=x\nPORT=4001\n");
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(said(result.stdout).includes(`Pronto! O Kinbot ${VERSION} está em http://127.0.0.1:4001`), result.stdout);
+  assert.ok(said(result.stdout).includes(`Done! Kinbot ${VERSION} is at http://127.0.0.1:4001`), result.stdout);
   assert.ok(m.log().includes("xdg-open http://127.0.0.1:4001/?welcome=1"));
 });
 
@@ -1276,7 +1264,7 @@ test(
     assert.equal(m.wrapper(), wrapperText(m, "bun"));
     assert.ok(
       said(result.stdout).includes(
-        "Ele rodava no Node.js e agora roda no Bun. Para continuar no Node.js: install.sh --runtime node.",
+        "It ran on Node.js and runs on Bun now. To stay on Node.js: install.sh --runtime node.",
       ),
       result.stdout,
     );
@@ -1326,6 +1314,15 @@ test(
   },
 );
 
+/** A real node to run (under Bun, one on PATH that isn't a version manager's shim, as on a Mac with vite-plus's node), or null. */
+function unshimmedNode(): string | null {
+  try {
+    return stableRuntime("node");
+  } catch {
+    return null;
+  }
+}
+
 // A Node the way fnm hands it out: a per-shell folder (wiped at reboot) whose `node` links to the version's real binary.
 // The binaries are small scripts that run the real node, so each path can be told apart.
 function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
@@ -1345,7 +1342,8 @@ function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
 
 test("fnm: the launcher never names the per-shell node, only the real one behind it", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = stableRuntime("node");
+  const nodeBinary = unshimmedNode();
+  if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
   const env = { PATH: `${fnm.shell}${path.delimiter}${m.tools}` };
@@ -1364,7 +1362,8 @@ test("fnm: the launcher never names the per-shell node, only the real one behind
 
 test("a stable Node an earlier launcher names is kept, whatever `node` is first on PATH today", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = stableRuntime("node");
+  const nodeBinary = unshimmedNode();
+  if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
   assert.equal(
@@ -1390,13 +1389,8 @@ test(
       if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
       const result = m.run();
       assert.equal(result.status, 1, `${t3Desktop}: ${result.stdout}`);
-      assert.match(
-        result.stderr,
-        /o T3 Code está instalado, mas fechado\. Abra o T3 Code e rode este comando de novo\./,
-      );
-      assert.ok(
-        said(result.stdout).includes("O T3 Code está instalado, mas fechado. Abra o T3 Code; vou esperar um pouco..."),
-      );
+      assert.match(result.stderr, /T3 Code is installed but not open\. Open T3 Code and run this command again\./);
+      assert.ok(said(result.stdout).includes("T3 Code is installed but not open. Open T3 Code; waiting a little..."));
       assert.equal(m.log().filter((line) => line.startsWith("t3 ")).length, 0, `${t3Desktop}: ${m.log()}`);
       assert.equal(m.log().filter((line) => line === "sleep 1").length, 3, "waits a little, as asked");
       assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime")), false, "nothing of Kinbot is installed yet");
@@ -1409,9 +1403,7 @@ test("the closed desktop app is opened while the installer waits: it is used as 
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(
-    said(result.stdout).includes("O T3 Code já está rodando em http://t3.invalid:3773. Vou usar ele, sem mexer."),
-  );
+  assert.ok(said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."));
   assert.deepEqual(m.log(), ["sleep 1", "kinbot up"]);
 });
 
@@ -1422,7 +1414,7 @@ test("the desktop app is closed but its token is saved: Kinbot is installed with
   assert.equal(result.status, 0, result.stderr);
   assert.ok(
     said(result.stdout).includes(
-      "O T3 Code continua fechado. Sigo sem ele: o Kinbot conecta quando você abrir o T3 Code.",
+      "T3 Code is still closed. Going on without it: Kinbot connects when you open T3 Code.",
     ),
   );
   assert.deepEqual(
@@ -1442,9 +1434,7 @@ test("T3_URL in KINBOT_HOME/.env is where T3 Code is looked for; KINBOT_T3_URL s
     m.fetched().join("\n"),
   );
   assert.ok(
-    said(result.stdout).includes(
-      "O T3 Code já está rodando em http://t3-elsewhere.invalid:4000. Vou usar ele, sem mexer.",
-    ),
+    said(result.stdout).includes("T3 Code is already running at http://t3-elsewhere.invalid:4000. Using it as it is."),
   );
   assert.equal(m.run().status, 0);
   assert.equal(m.fetched().at(-2), "http://t3.invalid:3773/.well-known/t3/environment");
@@ -1511,12 +1501,12 @@ test(
     const lines = said(result.stdout);
     assert.ok(
       lines.includes(
-        "No Mac, o Kinbot roda enquanto você estiver logado. Para uso contínuo, deixe a sessão aberta e o Mac sem dormir (Ajustes › Bateria/Energia).",
+        "On a Mac, Kinbot runs while you are logged in. To keep it running, stay logged in and keep the Mac from sleeping (System Settings › Battery/Energy).",
       ),
       result.stdout,
     );
     assert.equal(
-      lines.some((line) => /linger|Mantendo o Kinbot ligado/.test(line)),
+      lines.some((line) => /linger|Keeping Kinbot running/.test(line)),
       false,
     );
   },
@@ -1526,7 +1516,7 @@ test("Darwin: the PATH hint is the line for ~/.zprofile (or ~/.bash_profile for 
   const m = machine({ darwin: mac });
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   const hint = (rc: string) => [
-    "Para usar o comando kinbot no terminal, rode a linha abaixo e abra um novo Terminal (ou rode " +
+    "To use the kinbot command in a terminal, run the line below and open a new Terminal (or run " +
       m.bin +
       "/kinbot):",
     `  echo 'export PATH="$HOME/.local/bin:$PATH"' >> ${rc}`,
@@ -1534,12 +1524,12 @@ test("Darwin: the PATH hint is the line for ~/.zprofile (or ~/.bash_profile for 
   const zsh = m.run([], { SHELL: "/bin/zsh" });
   assert.equal(zsh.status, 0, zsh.stderr);
   assert.deepEqual(
-    said(zsh.stdout).filter((line) => /^Para usar o comando kinbot|^ {2}echo/.test(line)),
+    said(zsh.stdout).filter((line) => /^To use the kinbot command|^ {2}echo/.test(line)),
     hint("~/.zprofile"),
   );
   const bash = m.run([], { SHELL: "/bin/bash" });
   assert.deepEqual(
-    said(bash.stdout).filter((line) => /^Para usar o comando kinbot|^ {2}echo/.test(line)),
+    said(bash.stdout).filter((line) => /^To use the kinbot command|^ {2}echo/.test(line)),
     hint("~/.bash_profile"),
   );
   // Already on PATH: no hint at all.
@@ -1562,13 +1552,13 @@ test("a Bun installer that fails points to Homebrew on a Mac and keeps the unzip
     if (darwin) {
       assert.match(
         result.stderr,
-        /kinbot install: o instalador do Bun falhou\. Instale o Bun pelo Homebrew \(brew install oven-sh\/bun\/bun\) e rode este comando de novo\./,
+        /kinbot install: the Bun installer failed\. Install Bun with Homebrew \(brew install oven-sh\/bun\/bun\) and run this command again\./,
       );
       assert.doesNotMatch(result.stderr, /dnf|apt/);
     } else {
       assert.match(
         result.stderr,
-        /Se faltar o programa unzip, instale-o \(sudo dnf install unzip, ou sudo apt install unzip\)/,
+        /If unzip is missing, install it \(sudo dnf install unzip, or sudo apt install unzip\)/,
       );
     }
   }
@@ -1588,8 +1578,8 @@ test(
       assert.match(
         result.stderr,
         darwin
-          ? new RegExp(`o T3 Code não respondeu em http://t3\\.invalid:3773\\. Veja: ${m.tools}/t3 service status\n`)
-          : /Veja: systemctl --user status t3code\n/,
+          ? new RegExp(`T3 Code didn't answer at http://t3\\.invalid:3773\\. See: ${m.tools}/t3 service status\n`)
+          : /See: systemctl --user status t3code\n/,
       );
     }
   },
@@ -1604,7 +1594,7 @@ test(
     if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
     const result = m.run();
     assert.equal(result.status, 1, result.stdout);
-    assert.match(result.stderr, /kinbot install: este é um Mac com processador Intel/);
+    assert.match(result.stderr, /kinbot install: this is an Intel Mac/);
     assert.match(result.stderr, /brew install --cask t3-code/);
     assert.match(result.stderr, /https:\/\/t3\.codes\/download/);
     assert.equal(
@@ -1817,7 +1807,7 @@ test(
           if (!box.hasNode || !real("bun")) return context.skip("needs node and bun on PATH");
           const result = box.run();
           assert.notEqual(result.status, 0, result.stdout);
-          assert.match(result.stderr + result.stdout, /a porta 3780 já está em uso por outro programa/);
+          assert.match(result.stderr + result.stdout, /port 3780 is already used by another program/);
           assert.equal(
             box.log().some((line) => line.startsWith("kinbot ")),
             false,
@@ -1829,7 +1819,7 @@ test(
     if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
     const result = m.run();
     assert.notEqual(result.status, 0, result.stdout);
-    assert.match(result.stderr + result.stdout, /a porta 3780 já está em uso por outro programa/);
+    assert.match(result.stderr + result.stdout, /port 3780 is already used by another program/);
     assert.match(result.stderr + result.stdout, /PORT=3790/);
     assert.equal(
       m.log().some((line) => line.startsWith("kinbot ")),

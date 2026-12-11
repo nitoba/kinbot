@@ -115,7 +115,11 @@ test(
       assert.equal(body.code, "isolation-untrusted", route);
       assert.match(body.found, /\.config is a link/);
       assert.equal(body.off, "kinbot isolation off");
-      assert.match(body.fix, /^rm '.*\/\.config' && mv (-T )?'.*\/dotfiles\/config' '.*\/\.config' && ln -s /);
+      // GNU mv -T on Linux; elsewhere (macOS) a check that nothing came back between the rm and the mv.
+      assert.match(
+        body.fix,
+        /^rm '.*\/\.config' && (mv -T |\[ ! -e '.*\/\.config' \] && mv )'.*\/dotfiles\/config' '.*\/\.config' && ln -s /,
+      );
     }
     const page = await fetch(closed.base, { headers: { accept: "text/html", "accept-language": "en" } });
     const html = await page.text();

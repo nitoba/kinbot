@@ -327,7 +327,7 @@ button.kin-profile-card:active {
 /* Models: an account's card. Its height is one whatever it holds (a meter, a count, a button), so the grid never jumps. */
 .kin-account {
   display: flex;
-  min-height: 130px;
+  min-height: 136px;
   flex-direction: column;
   justify-content: space-between;
   gap: 14px;

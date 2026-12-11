@@ -137,7 +137,7 @@ export function Avatar({
           role="img"
           title={roleName(role)}
           aria-label={roleName(role)}
-          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-pill text-pill-fg ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
+          className="kin-face-role absolute -right-0.5 -bottom-0.5 grid place-items-center rounded-full bg-[var(--pill)] text-[var(--pill-fg)] ring-2 ring-[var(--bg-sidebar)]" /* The star slides up while a status badge owns the bottom-right */
           data-raised={raised ? "" : undefined}
           style={{
             width: star,

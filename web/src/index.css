@@ -111,9 +111,10 @@
   --color-danger: var(--danger);
   --color-success: var(--success);
   --color-merged: var(--merged);
-  --color-pill: var(--pill);
-  --color-pill-fg: var(--pill-fg);
-  --color-pill-soft: var(--pill-soft);
+  /* The app's one main button and its quiet neighbour (finish.css): never a third colour beside the accent's. */
+  --color-pill: var(--action);
+  --color-pill-fg: var(--on-action);
+  --color-pill-soft: var(--surface-tile);
   --color-file-card-bg: var(--file-card-bg);
   --color-file-card-border: var(--file-card-border);
   --color-file-card-tile: var(--file-card-tile);

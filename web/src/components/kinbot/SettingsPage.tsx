@@ -21,11 +21,10 @@ import { useRouterView } from "../../lib/kinbot/routerStore";
 import { useApp } from "../../store";
 import { useThemeUi } from "../../lib/kinbot/themeUi"; // The theme editor widens the column
 import { onOtherProfile } from "../SettingsDialog";
-import { Spinner } from "../ui";
 import { SectionBody } from "./SettingsSections";
 import { SearchBox, SectionList, SideNav } from "./SettingsNav";
 import { ProfileLink } from "./SettingsProfile";
-import { PageHead } from "./finish";
+import { BoneRows, Loading, PageHead } from "./finish";
 import { SettingsHeadSlots, SettingsView } from "./SettingRows";
 import { t } from "../../lib/i18n";
 import { useAccount } from "../../lib/kinbot/account/accountStore";
@@ -141,9 +140,9 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
   const search = <SearchBox query={query} onChange={setQuery} wide={!narrow} summary={searchSummary(query, result)} />;
   const offline = connection !== "open";
   const body = !settings ? (
-    <div role="status" className="grid h-40 place-items-center">
-      <Spinner />
-    </div>
+    <Loading loading skeleton={<BoneRows rows={4} />}>
+      {null}
+    </Loading>
   ) : shown ? (
     <SettingsView.Provider value={{ query: query.trim(), hits }}>
       <CloudState.Provider value={cloud}>

@@ -5,7 +5,7 @@ import { clsx } from "clsx";
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { SECTIONS, type SettingRow } from "../../lib/kinbot/settingsModel";
 import type { FieldState } from "../../lib/kinbot/fieldSave";
-import { Switch } from "../ui";
+import { Pill, Switch } from "../ui";
 import { Select } from "../SettingsParts";
 import { Highlight } from "./Highlight";
 import { Row, Saved, SectionHead, Tile } from "./finish";
@@ -135,7 +135,7 @@ export function Setting({
   children?: ReactNode;
 }) {
   const { entry, query, hit } = useRow(id);
-  const failed = field?.state.kind === "error";
+  const failed = field?.state.kind === "error" ? field.state.message : null;
   const Icon = ROW_ICON[id];
   const words = hit ? query : null;
   return (
@@ -165,18 +165,24 @@ export function Setting({
               <Highlight text={entry.caution} query={words} />
             </div>
           )}
-          <div className="kf-row-detail">
-            <Highlight text={entry.helper} query={words} />
-          </div>
-          {failed && field && (
-            <div className="mt-1.5">
-              <FieldStatus field={field} />
+          {failed ? (
+            <div key="failed" role="alert" className="kf-row-detail kin-swap" data-tone="danger">
+              {t("field.failed", { message: failed })}
+            </div>
+          ) : (
+            <div className="kf-row-detail">
+              <Highlight text={entry.helper} query={words} />
             </div>
           )}
         </div>
       </div>
-      {children !== undefined && (
-        <div className={clsx("kf-row-end", stack && "w-full justify-start")}>
+      {(children !== undefined || failed) && (
+        <div className={clsx("kf-row-end", stack && "w-full flex-wrap justify-start")}>
+          {field && failed && (
+            <Pill variant="soft" className="kin-swap" onClick={() => void field.retry()}>
+              {t("field.tryAgain")}
+            </Pill>
+          )}
           {field && !failed && (
             <div className="kf-row-status">
               <FieldStatus field={field} />

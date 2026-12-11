@@ -22,6 +22,8 @@ export type NeedItem = {
 export function NeedsBox({ items }: { items: readonly NeedItem[] }) {
   const list = useListMotion<HTMLUListElement>();
   if (items.length === 0) return null;
+  // One main button: the first thing to sign in to. The others are quieter.
+  const first = items.find((item) => item.main)?.id;
   return (
     <Card
       as="section"
@@ -48,7 +50,7 @@ export function NeedsBox({ items }: { items: readonly NeedItem[] }) {
               <span className="kin-cx-need-line">{item.line}</span>
             </span>
             <Pill
-              variant={item.main ? "primary" : "soft"}
+              variant={item.id === first ? "primary" : "soft"}
               onClick={item.run}
               aria-label={t("connectors.needs.actionFor", { action: item.action, name: item.name })}
               className="kin-cx-need-action"

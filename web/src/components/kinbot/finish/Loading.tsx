@@ -218,7 +218,7 @@ export function BoneRows({ rows = 3, lead, end }: { rows?: number; lead?: "tile"
 }
 
 /** A card: a tile, two lines, and a meter or a line at its foot. */
-export function BoneCard({ height = 130, meter = true }: { height?: number; meter?: boolean }) {
+export function BoneCard({ height = 136, meter = true }: { height?: number; meter?: boolean }) {
   return (
     <div className="kf-card flex flex-col justify-between p-4" style={{ minHeight: height }}>
       <div className="flex items-center gap-3.5">

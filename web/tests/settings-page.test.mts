@@ -718,7 +718,7 @@ test("the isolation switch turns the sandbox on through the gateway and says whe
   assert.match(row("permissions.isolation").parentElement!.textContent!, /On\. Claude Code sessions that start now/);
   await click(labeled("Isolate bots from Kinbot's secrets"));
   await settle();
-  assert.equal(status("permissions.isolation"), "Couldn't save · T3 said no Try again");
+  assert.equal(status("permissions.isolation"), "Couldn't save · T3 said no");
   const note = $("[data-isolation]")!;
   assert.equal(note.getAttribute("role"), "alert");
 });
@@ -880,7 +880,7 @@ test("a failed write doesn't stop the writes behind it", async () => {
   await click(labeled("Projects board"));
   await click(labeled("User profiles"));
   await settle();
-  assert.equal(status("beta.projects"), "Couldn't save · Nope Try again");
+  assert.equal(status("beta.projects"), "Couldn't save · Nope");
   assert.equal(status("beta.profiles"), "Saved");
   assert.deepEqual(settings.beta, { projects: false, profiles: true });
 });
@@ -1186,7 +1186,7 @@ test("Saved arrives, stays a moment, then fades out before it goes", async () =>
   await blur(input);
   await settle();
   const saved = row("account.name").querySelector("[role=status]")!;
-  assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "\u2713 Saved");
+  assert.equal(saved.textContent!.replace(/\s+/g, " ").trim(), "Saved");
   assert.ok(saved.classList.contains("kin-swap"), "it arrives with the small rise");
   assert.ok(saved.querySelector(".kin-count"), "and the check pops");
   assert.ok(!saved.hasAttribute("data-leaving"));

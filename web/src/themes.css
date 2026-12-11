@@ -73,11 +73,11 @@ html {
   opacity: 0.45;
 }
 .kin-gbtn[data-primary] {
-  background: var(--pill);
-  color: var(--pill-fg);
+  background: var(--action);
+  color: var(--on-action);
 }
 .kin-gbtn[data-primary]:hover {
-  background: var(--pill);
+  background: var(--action);
   opacity: 0.9;
 }
 .kin-gbtn[data-danger] {

@@ -682,8 +682,8 @@
   height: 44px;
   place-items: center;
   border-radius: 999px;
-  background: var(--success);
-  color: var(--on-success, #0b0d10);
+  background: var(--action);
+  color: var(--on-action);
   transition: transform var(--motion-fast) var(--ease-kin);
 }
 .kin-cx-add-button:active {
@@ -765,15 +765,17 @@
     grid-template-columns: 1fr;
     gap: 0;
     overflow: hidden;
-    border: 1px solid var(--border-strong);
-    border-radius: 20px;
-    background: var(--surface-raised);
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
   }
   .kin-cx-tile {
     border: 0;
-    border-bottom: 1px solid var(--border);
+    border-bottom: 1px solid var(--hairline);
     border-radius: 0;
     background: transparent;
+    box-shadow: none;
   }
   .kin-cx-tile:last-child {
     border-bottom: 0;

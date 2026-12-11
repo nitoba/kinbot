@@ -43,8 +43,11 @@ export async function startSlowDoor(gateway: string, ms: number, port = 0) {
       onward.write(head);
       onward.pipe(socket).pipe(onward);
     });
-    onward.on("error", () => socket.destroy());
-    socket.on("error", () => onward.destroy());
+    for (const [side, other] of [
+      [onward, socket],
+      [socket, onward],
+    ])
+      for (const end of ["error", "close"]) side.on(end, () => other.destroy());
   });
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);

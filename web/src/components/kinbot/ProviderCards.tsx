@@ -58,7 +58,7 @@ export function ProviderCards() {
     />
   );
   const count = useRemembered("models.accounts", list ? here.length : undefined, 2);
-  const grid = "grid grid-cols-2 gap-3 max-md:grid-cols-1";
+  const grid = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3";
   return (
     <div>
       <SectionHead

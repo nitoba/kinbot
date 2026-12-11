@@ -183,6 +183,7 @@
   /* A dashed place for something that isn't there yet. */
   .kf-card[data-dashed] {
     border-style: dashed;
+    border-color: var(--edge-hover);
     background: transparent;
     box-shadow: none;
   }
@@ -242,8 +243,9 @@
   /* The column at the right is as wide as its widest control, for the whole group, so controls line up. */
   .kf-rows {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) fit-content(400px);
+    grid-template-columns: minmax(0, 1fr) fit-content(50%);
     overflow: clip;
+    container-type: inline-size;
   }
   .kf-rows > * {
     grid-column: 1 / -1;
@@ -375,14 +377,12 @@
   .kf-row[data-match] {
     background: var(--bot-bg);
   }
-  @media (max-width: 760px) {
-    .kf-rows {
-      grid-template-columns: minmax(0, 1fr) auto;
-    }
+  /* A narrow group (a phone, a small window): a control that needs room goes under its words; a switch, a button or a
+   * chevron stays beside them. */
+  @container (max-width: 520px) {
     .kf-row {
       padding-block: 13px;
     }
-    /* A control that needs room goes under its words; a switch, a button or a chevron stays beside them. */
     .kf-row:has(> .kf-row-end :is(.kin-select, .model-trigger, .settings-input, textarea, [role="radiogroup"])) {
       grid-template-columns: minmax(0, 1fr);
       row-gap: 12px;

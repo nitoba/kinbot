@@ -1186,7 +1186,7 @@ export function linkedSecretError(
     if (link && writable(path.dirname(file)))
       return withFix(
         linkedSecretMessage(file),
-        linkFix(file, { kinbotHome: plan.noSwappableLinks[0]! }) /* KINBOT_HOME comes first */,
+        linkFix(file, { kinbotHome: plan.noSwappableLinks[0]!, file: true }) /* KINBOT_HOME comes first */,
       );
   }
   return null;

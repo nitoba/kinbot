@@ -29,11 +29,15 @@ export const fixOf = (error: unknown): string | null =>
  * else the real folder or file is moved to where Kinbot reads it, and a link is left at the old place, so a dotfiles
  * repository still finds it there.
  */
-export function linkFix(link: string, { kinbotHome }: { kinbotHome: string }): string | null {
+export function linkFix(
+  link: string,
+  { kinbotHome, file = false }: { kinbotHome: string; file?: boolean },
+): string | null {
   let target: string;
   try {
     target = realpathSync(link);
   } catch {
+    if (file) return null; // a link to nothing (a disk that isn't there?): nothing safe to say about a file
     // A link to nothing: an empty folder in its place is all that was there.
     return lstatSync(link, { throwIfNoEntry: false })?.isSymbolicLink()
       ? `rm ${shellWord(link)} && mkdir -m 700 ${shellWord(link)}`
@@ -67,7 +71,8 @@ const moveInto = (from: string, to: string) =>
 /**
  * (#175) The command for a database kept as a link, or null. SQLite keeps its `-wal` (the last writes), `-shm` and
  * `-journal` beside the file the link leads to, so they move with it, with the service stopped so nothing opens it on the
- * way. Each step runs only if the one before worked: run again after a cut, it stops at the first one (the link is gone),
+ * way. The link goes last, replaced by a whole file in one step, so a move cut halfway never leaves half a database where
+ * Kinbot opens it. Each step runs only if the one before worked: run again after a cut, it stops at the first one that did,
  * and every file is still in one of the two places. With no service to stop, nothing moves.
  */
 export function databaseLinkFix(link: string): string | null {
@@ -85,9 +90,9 @@ export function databaseLinkFix(link: string): string | null {
   return [
     `${CLI_NAME} service stop`,
     `[ -L ${shellWord(link)} ]`,
-    `rm ${shellWord(link)}`,
+    `mv ${shellWord(target)} ${shellWord(`${link}.moving`)}`,
     ...companions,
-    moveInto(target, link),
+    `mv -f ${shellWord(`${link}.moving`)} ${shellWord(link)}`,
     `ln -s ${shellWord(link)} ${shellWord(target)}`,
     `${CLI_NAME} service start`,
   ].join(" && ");

@@ -646,9 +646,7 @@ export function ConnectorsMcp({
         <Loading
           loading={!settled}
           label={t("connectors.tools.loading")}
-          skeleton={Array.from({ length: Math.max(1, toolCount) }, (_, index) => (
-            <BoneRow key={index} index={index} end={64} />
-          ))}
+          skeleton={<ToolsShape rows={Math.max(1, toolCount)} />}
         >
           {body}
         </Loading>
@@ -726,4 +724,9 @@ export function ConnectorsMcp({
       {answering && <McpSignInDialog notice={answering} onClose={() => setAnswering(null)} />}
     </SettingBlock>
   );
+}
+
+/** The tools' rows while the list loads: as many as last time. */
+function ToolsShape({ rows }: { rows: number }) {
+  return Array.from({ length: rows }, (_, index) => <BoneRow key={index} index={index} end={64} />);
 }

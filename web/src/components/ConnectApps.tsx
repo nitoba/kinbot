@@ -646,11 +646,7 @@ export function ConnectApps({
                   </ErrorNote>
                 </div>
               )}
-              {!catalog && !catalogError && !(connectedOnly || installedOnly) && (
-                <Loading loading skeleton={<CardsShape count={query.trim() || category ? 6 : 3} />}>
-                  {null}
-                </Loading>
-              )}
+
               {connectedOnly || installedOnly ? (
                 <section className="apps-section">
                   <h2 className="apps-section-title">{t("apps.installed")}</h2>
@@ -675,6 +671,11 @@ export function ConnectApps({
                       <span role="status">{t("apps.count", { count: matches.length })}</span>
                     )}
                   </h2>
+                  {!catalog && !catalogError && (
+                    <Loading loading className="apps-shape-in" skeleton={<CardsShape count={6} bare />}>
+                      {null}
+                    </Loading>
+                  )}
                   {matches.slice(0, visibleCount).map(catalogRow)}
                   {catalog && !catalogError && !matches.length && !matchingSkills.length && (
                     <Empty
@@ -731,6 +732,12 @@ export function ConnectApps({
                       </button>
                       {installed.slice(0, 4).map(installedRow)}
                     </section>
+                  )}
+                  {/* The catalog comes after what is yours: its shapes sit where it will be, so nothing above moves. */}
+                  {!catalog && !catalogError && (
+                    <Loading loading skeleton={<CardsShape count={3} />}>
+                      {null}
+                    </Loading>
                   )}
                   {section(t("apps.browse"), (catalog ?? []).slice(0, 4), () => openShelf("__all"))}
                   {categories.map((name) =>
@@ -809,7 +816,9 @@ export function ConnectApps({
               status={
                 <Chip
                   dot
-                  tone={appTone(view.app) === "connected" ? "ok" : appTone(view.app) === "reconnect" ? "warn" : undefined}
+                  tone={
+                    appTone(view.app) === "connected" ? "ok" : appTone(view.app) === "reconnect" ? "warn" : undefined
+                  }
                 >
                   {statusLabel(view.app)}
                 </Chip>
@@ -873,7 +882,10 @@ export function ConnectApps({
                           }
                         />
                       )}
-                      <Tile size={34} tint={account.signIn !== "saved" ? "warn" : account.linked ? "success" : undefined}>
+                      <Tile
+                        size={34}
+                        tint={account.signIn !== "saved" ? "warn" : account.linked ? "success" : undefined}
+                      >
                         <span className="text-[13px] font-semibold">{account.name.slice(0, 1).toUpperCase()}</span>
                       </Tile>
                       <span className="apps-account-copy">
@@ -955,9 +967,7 @@ export function ConnectApps({
               >
                 <Tile
                   size={44}
-                  tint={
-                    view.connection.status === "expired" || view.connection.status === "cancelled" ? "warn" : "bot"
-                  }
+                  tint={view.connection.status === "expired" || view.connection.status === "cancelled" ? "warn" : "bot"}
                 >
                   {view.app ? (
                     <AppIcon name={view.app.name} src={view.app.icon} domain={view.app.domain} />
@@ -1063,12 +1073,14 @@ function AppHero({
 }
 
 /** Cards the size of the app cards, while the catalog comes. */
-function CardsShape({ count }: { count: number }) {
+function CardsShape({ count, bare }: { count: number; bare?: boolean }) {
   return (
     <div className="apps-shape-section" aria-hidden="true">
-      <span className="apps-shape-title">
-        <Bone width={112} height={10} radius={5} />
-      </span>
+      {!bare && (
+        <span className="apps-shape-title">
+          <Bone width={112} height={10} radius={5} />
+        </span>
+      )}
       {Array.from({ length: count }, (_, index) => (
         <div key={index} className="apps-shape-card">
           <span className="flex items-center gap-2.5">

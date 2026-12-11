@@ -1848,6 +1848,9 @@
   .connect-apps-sheet .apps-section > :not(.apps-row) {
     grid-column: 1 / -1;
   }
+  .connect-apps-sheet .apps-section > .apps-shape-in .apps-shape-section {
+    margin-bottom: 0;
+  }
   .connect-apps-sheet .apps-shape-title {
     grid-column: 1 / -1;
     padding: 6px 0 0;

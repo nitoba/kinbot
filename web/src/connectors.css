@@ -1177,14 +1177,30 @@
 @media (max-width: 760px) {
   .apps-hero {
     flex-wrap: wrap;
+    gap: 12px 14px;
   }
-  .apps-hero-status {
-    order: -1;
-    margin-left: auto;
+  .apps-hero-logo > span {
+    width: 52px;
+    height: 52px;
+    border-radius: 15px;
   }
   .apps-account-end :is(button) {
     height: 40px;
   }
+}
+/* The categories on a phone: the same chips as the desktop's (foundations.css), a little taller for a thumb. */
+.connect-apps-sheet .apps-filters button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: transparent;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--fg-muted);
+}
+.connect-apps-sheet .apps-filters button[aria-selected="true"] {
+  background: color-mix(in srgb, var(--action) 14%, transparent);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action) 70%, transparent);
+  color: var(--fg);
 }
 
 /* ---- Popular tools: cards a step above the dialog; the chosen one wears the main colour as a whole ---- */

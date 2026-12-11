@@ -277,7 +277,7 @@ function pageClock() {
       const until = now + ms;
       for (;;) {
         const [id, timer] =
-          [...due].filter(([, t]) => t.at <= until).sort((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
+          [...due].filter(([, t]) => t.at <= until).toSorted((a, b) => a[1].at - b[1].at || a[0] - b[0])[0] ?? [];
         if (!timer) break;
         due.delete(id!);
         now = timer.at;

@@ -183,7 +183,7 @@ afterEach(async () => {
 const render = (element) => act(async () => root.render(element));
 const settle = () =>
   act(async () => {
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    await new Promise((done) => setTimeout(done, 20));
   });
 const text = () => host.textContent.replace(/​/g, "");
 const button = (label: string) =>
@@ -411,8 +411,8 @@ test("before the first answer the tab shows placeholders, and a read that fails 
   const held: { release: (value: Response) => void } = { release: () => {} };
   globalThis.fetch = (url) =>
     url === "/api/bots/atlas/access"
-      ? new Promise<Response>((resolve) => {
-          held.release = resolve;
+      ? new Promise<Response>((answer) => {
+          held.release = answer;
         })
       : Promise.resolve(Response.json({ rules: {} }));
   await render(h(AccessTab, { bot }));

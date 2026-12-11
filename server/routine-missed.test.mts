@@ -217,12 +217,12 @@ test("an edit or a pause and resume while the gateway was away is no miss, even 
   const old = life(file, 500);
   await old.history.consumeTasks([t3Missed()]);
   assert.equal(old.missed.length, 1, "control: the first sight of T3's words is a miss");
-  const later = life(file, 900);
-  await later.history.consumeTasks([t3Missed({ nextRunAt: at(60 + 2880), updatedAt: at(800) })]);
-  await later.history.consumeTasks([
+  const afterwards = life(file, 900);
+  await afterwards.history.consumeTasks([t3Missed({ nextRunAt: at(60 + 2880), updatedAt: at(800) })]);
+  await afterwards.history.consumeTasks([
     t3Missed({ schedule: { type: "fixed_time", timeOfDay: "11:00" }, nextRunAt: at(180 + 2880), updatedAt: at(850) }),
   ]);
-  assert.equal(later.missed.length, 0);
+  assert.equal(afterwards.missed.length, 0);
 });
 
 test("a spend cap's pause and resume is no miss: the pause forgets the slot, the resume expects the next one", async (t) => {
@@ -230,12 +230,12 @@ test("a spend cap's pause and resume is no miss: the pause forgets the slot, the
   const seen = life(file, 30);
   await seen.history.consumeTasks([task()]);
   await seen.history.consumeTasks([task({ enabled: false, nextRunAt: null, updatedAt: at(35) })]); // the cap pauses it
-  const later = life(file, 700); // long after the slot
-  await later.history.consumeTasks([task({ enabled: false, nextRunAt: null, updatedAt: at(35) })]);
-  await later.history.consumeTasks([task({ nextRunAt: at(60 + 1440), updatedAt: at(699) })]); // the cap lifts: next run from now
-  await later.history.consumeTasks([task({ nextRunAt: at(60 + 1440), updatedAt: at(699) })]);
-  assert.deepEqual(later.missed, []);
-  assert.deepEqual(await statuses(later.history), []);
+  const afterwards = life(file, 700); // long after the slot
+  await afterwards.history.consumeTasks([task({ enabled: false, nextRunAt: null, updatedAt: at(35) })]);
+  await afterwards.history.consumeTasks([task({ nextRunAt: at(60 + 1440), updatedAt: at(699) })]); // the cap lifts: next run from now
+  await afterwards.history.consumeTasks([task({ nextRunAt: at(60 + 1440), updatedAt: at(699) })]);
+  assert.deepEqual(afterwards.missed, []);
+  assert.deepEqual(await statuses(afterwards.history), []);
 });
 
 test("a slot skipped because the previous run was still queued is no miss; a held one is a skip, with no push", async (t) => {

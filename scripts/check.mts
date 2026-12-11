@@ -8,7 +8,7 @@
 // (https://github.com/microsoft/TypeScript/issues/64431). Keep annotating such parameters' types.
 import { spawn, spawnSync } from "node:child_process";
 import { readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import path from "node:path";
 
 const root = fileURLToPath(new URL("../", import.meta.url));
@@ -16,8 +16,13 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const TEST_TIMEOUT_MS = 120000;
 // A file whose tests are done but that leaves something running (a timer, a socket, a server a failed hook never stopped)
 // would keep Node's runner waiting for ever: it ends once its tests have.
-const TEST_TIMEOUT = [`--test-timeout=${TEST_TIMEOUT_MS}`, "--test-force-exit"];
-// What the two above can't catch (a file that never finishes loading, a runner that hangs): a step past this is killed, with
+// And a file that never gets to its tests is ended, named, after a few minutes (test-file-limit.mts).
+const TEST_TIMEOUT = [
+  `--test-timeout=${TEST_TIMEOUT_MS}`,
+  "--test-force-exit",
+  `--import=${pathToFileURL(path.join(root, "scripts", "test-file-limit.mts")).href}`,
+];
+// What the three above can't catch (a runner that hangs): a step past this is killed, with
 // everything it started, and named. The longest step, the fixture tests on CI, takes about 6 minutes.
 const STEP_LIMIT_MS = 30 * 60_000;
 // A test whose code loops while allocating (say, a render loop under a test DOM) grows until the host
@@ -71,6 +76,11 @@ if (!["all", "web-tests", "fixture", "rest", "bun"].includes(part) || (shard && 
   process.exit(2);
 }
 const runs = (name: string) => part === "all" || part === name;
+// Every test in scripts/ (the fixture's, the sandbox's, the local PWA's) but the two `rest` runs: a list kept by hand left new ones out,
+// and they broke unseen.
+const scriptTests = readdirSync(path.join(root, "scripts"))
+  .filter((name) => name.endsWith(".test.mts") && !["verify-assets.test.mts", "release-notes.test.mts"].includes(name))
+  .map((name) => `scripts/${name}`);
 
 if (runs("web-tests")) {
   const files = readdirSync(path.join(root, "web", "tests"))
@@ -92,33 +102,7 @@ if (runs("rest")) {
     path.join(root, "server"),
   );
 }
-if (runs("fixture"))
-  await run("node", [
-    "--test",
-    ...TEST_TIMEOUT,
-    "scripts/fixture.test.mts",
-    "scripts/fixture-2.test.mts",
-    "scripts/fixture-3.test.mts",
-    "scripts/sandbox.test.mts",
-    "scripts/fixture-spend.test.mts",
-    "scripts/fixture-named.test.mts",
-    "scripts/fixture-connectors.test.mts",
-    "scripts/fixture-health.test.mts",
-    "scripts/fixture-connectors-add.test.mts",
-    "scripts/fixture-phone-signin.test.mts",
-    "scripts/fixture-silent.test.mts",
-    "scripts/fixture-approval-rules.test.mts",
-    "scripts/fixture-browser.test.mts",
-    "scripts/fixture-needs-resolve.test.mts",
-    "scripts/fixture-access.test.mts",
-    "scripts/fixture-bot-homes.test.mts",
-    "scripts/helper-bot-fixture.test.mts",
-    "scripts/fixture-memory.test.mts",
-    "scripts/fixture-did.test.mts",
-    "scripts/fixture-context.test.mts",
-    "scripts/fixture-models.test.mts",
-    "scripts/fixture-ui.test.mts",
-  ]); // the context meter's fixture; and the sandbox's own, the spend caps', the named run's the connectors' and the Health page's
+if (runs("fixture")) await run("node", ["--test", ...TEST_TIMEOUT, ...scriptTests]);
 if (runs("rest")) {
   // The usage-stats collector (telemetry/), a Cloudflare Worker: its type check and tests.
   await run("bun", ["check", "--no-script", "-p", "telemetry/tsconfig.json", "--no-pretty"]);
@@ -140,27 +124,7 @@ if (runs("bun")) {
     ],
     path.join(root, "server"),
   );
-  await run("bun", [
-    ...bunTest,
-    "./scripts/fixture.test.mts",
-    "./scripts/fixture-2.test.mts",
-    "./scripts/fixture-3.test.mts",
-    "./scripts/sandbox.test.mts",
-    "./scripts/fixture-spend.test.mts",
-    "./scripts/fixture-named.test.mts",
-    "./scripts/fixture-connectors.test.mts",
-    "./scripts/fixture-health.test.mts",
-    "./scripts/fixture-connectors-add.test.mts",
-    "./scripts/fixture-phone-signin.test.mts",
-    "./scripts/fixture-silent.test.mts",
-    "./scripts/fixture-approval-rules.test.mts",
-    "./scripts/fixture-browser.test.mts",
-    "./scripts/fixture-needs-resolve.test.mts",
-    "./scripts/fixture-access.test.mts",
-    "./scripts/fixture-bot-homes.test.mts",
-    "./scripts/helper-bot-fixture.test.mts",
-    "./scripts/fixture-ui.test.mts",
-  ]); // and the named run's the connectors' and the Health page's
+  await run("bun", [...bunTest, ...scriptTests.map((file) => `./${file}`)]);
 }
 // Kinbot's own code is linted and formatted; Kinbot's files keep their style.
 if (runs("rest")) {

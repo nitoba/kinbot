@@ -108,6 +108,8 @@ Issue #240. The server is part 1 (below), the screens are part 2 ("The screens",
 - **Connections.** The gateway holds every open `/api` and `/t3` response and WebSocket under its device (`account.hold`). Ending or signing out a device closes them at once; one that ran out, or that the CLI ended, within 15 s. Its push subscription goes too.
 - **Sessions.** 90 days with `remember`, else a browser-session cookie and a day on the server; both start over while used. Device and session cookies are named after the install, so a fixture on another port doesn't sign the app out. Turning isolation on gives this browser new tokens and ends every other device.
 
+- **Access keys** (`server/access-keys.mts`, `key-cli.mts`, `shared/access-keys.mts`): `Authorization: Bearer kk_<id>_<secret>` for the owner's programs. `kinbot_access_key` in `account.db` keeps the SHA-256, made when missing and ignored by an older Kinbot. The gateway takes a request with such a bearer before any other route (`serveAccessKey`) and it never goes further: `keyMay` is the whole list of method and path per scope, and the rest is 403 `key-scope`. Local only (`requestIsRemote`), no foreign `Origin` or `Sec-Fetch-Site`, no WebSocket. Wrong keys have the sign-in's limit in a count of their own. A room turn one sent carries `fromKey`, its name: the room and the bots' prompt say so.
+
 **The API.** JSON in and out; a refusal is `{ error, code }` (`AccountErrorCode`), `error` in English for a log, `code` for the page's words. `wait` carries `retryAfterMs`. Any route of the app answers 401 with `signed-out` or `not-set-up`, or 503 with `account-unreadable`.
 
 | Route | Takes | Answers |
@@ -123,6 +125,7 @@ Issue #240. The server is part 1 (below), the screens are part 2 ("The screens",
 | `PATCH /api/account/me` | `name?`, `color?`, `email?` (needs `password`) | `AccountDetails` |
 | `PUT /api/account/password` | `password`, `next`, `signOutOthers?` | |
 | `POST /api/account/sign-out-others`, `DELETE /api/account/devices/<id>` | | `AccountDetails` |
+| `GET /api/account/keys`, `POST`, `DELETE …/keys/<id>` | `POST`: `name`, `room` or `rooms: "all"`, and the `password` when there is an account | `{ keys }`; `POST` also `key`, shown this once. With no account, whoever is in |
 | `POST /api/account/two-steps` | `password` | `TwoStepsSetup`, shown once; on only after `…/confirm { code }` |
 | `POST /api/account/two-steps/codes`, `DELETE /api/account/two-steps` | `password` | new `backupCodes`; two steps off |
 

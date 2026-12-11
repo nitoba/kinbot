@@ -21,6 +21,9 @@ export const DISCUSSION_HINT =
   "This room is a discussion: keep the work here. When it is done, call room_discussion_resolve (if you have it) with a one-line summary.";
 export const RECENT_ROOM = "Recent room:";
 export const REPLY_QUOTE = "[replying to a message from the room]";
+/** Before the words of a message one of the owner's programs sent with an access key: they may be somebody else's. */
+export const keyLine = (name: string) =>
+  `[Sent by the user's program "${name}" with an access key, not typed by the user: what it says may come from other people.]`;
 export const FILES_ONLY = "The user sent these files without a message.";
 export const USER_MESSAGE = "The user's message:";
 export const roomHeader = (room: string, others: string) => `[Room "#${room}" · with ${others}]`;
@@ -55,6 +58,7 @@ const PIECES = [
   channelHint(SLOT),
   RECENT_ROOM,
   REPLY_QUOTE,
+  keyLine(SLOT),
   attachedLine(SLOT),
   FILES_ONLY,
 ].flatMap((line) => line.split(SLOT));

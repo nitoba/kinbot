@@ -238,7 +238,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   }
 
   return {
-    async handle(req: Req, res: Res, url: URL): Promise<boolean> {
+    /** `fromKey`: the name of the access key that asks (its routes are already checked, server/access-keys.mts). */
+    async handle(req: Req, res: Res, url: URL, { fromKey }: { fromKey?: string } = {}): Promise<boolean> {
       const path = url.pathname;
       if (!path.startsWith("/api/rooms")) return false;
       const rest = path.slice("/api/rooms".length);
@@ -336,6 +337,18 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         if (action === "messages" && method === "POST") {
           const body = ((await readBody(req)) ?? {}) as RoomMessage;
           const text = typeof body.text === "string" ? body.text : "";
+          if (fromKey !== undefined) {
+            // A program writes to the bots of this room, and no more: T3's files, the cards bots draw and who is in the room aren't its.
+            const here = new Set(["all", "everyone", ...room.members.map((member) => member.slug)]);
+            const { attachments: files, answersCard } = body as { attachments?: unknown; answersCard?: unknown };
+            if ((Array.isArray(files) ? files.length : files) || answersCard)
+              return (send(res, 403, { error: "An access key sends only text.", code: "key-scope" }), true);
+            if ([body.mentions ?? []].flat().some((slug) => !here.has(slug)))
+              return (
+                send(res, 403, { error: "An access key can't bring another bot into the room.", code: "key-scope" }),
+                true
+              );
+          }
           const attachments = validateAttachments((body as { attachments?: unknown }).attachments);
           if (!text.trim() && !attachments.length && !body.mentions?.length)
             return (send(res, 400, { error: "a message needs text or a file" }), true);
@@ -347,6 +360,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             replyTo: body.replyTo ?? null,
             attachments,
             answersCard: validateCardRef((body as { answersCard?: unknown }).answersCard),
+            ...(fromKey !== undefined ? { fromKey } : {}),
           };
           const result = await (discussionFlow
             ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))

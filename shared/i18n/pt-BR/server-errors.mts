@@ -3,6 +3,12 @@ import type { EN_SERVER_ERRORS } from "../en/server-errors.mts";
 
 export const PT_SERVER_ERRORS: Record<keyof typeof EN_SERVER_ERRORS, string> = {
   "srv.err.unknown": "Algo deu errado. Tente de novo.",
+  "srv.err.thisAccessKeyIsnTValid": "Esta chave de acesso não vale.",
+  "srv.err.thisAccessKeyCanTDo": "Esta chave de acesso não pode fazer isso.",
+  "srv.err.anAccessKeyOnlyWorksOn": "Uma chave de acesso só funciona neste computador.",
+  "srv.err.anAccessKeyIsnTFor": "Uma chave de acesso não serve para uma página.",
+  "srv.err.anAccessKeySendsOnlyText": "Uma chave de acesso só envia texto.",
+  "srv.err.anAccessKeyCanTBring": "Uma chave de acesso não pode trazer outro bot para a sala.",
   "srv.err.botNotFound": "Não encontrei esse bot.",
   "srv.err.thatIsnTOneOfThis": "Essa não é uma conversa deste bot.",
   "srv.err.theAccessLevelKeptChangingSo": "O nível de acesso continuou mudando, então nada foi enviado. Tente de novo.",

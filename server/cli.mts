@@ -93,6 +93,7 @@ import {
   settleKeys,
 } from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
+import { keyCommand } from "./key-cli.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
 import { binary, guardBinaries, lockedOf } from "./binaries.mts";
@@ -181,6 +182,12 @@ Usage: ${CLI_NAME} <command> [options]
                        --url <base>     The address to open it at (default this computer's)
                        --reset-2fa      The link also turns two steps off (lost phone and backup codes)
                      With no account yet: set the password the app asks for (reads it from the terminal or stdin).
+  key add <name>     An access key for one of your own programs on this computer, for rooms only. Shown once.
+                       --room <room>    The one room it reads and writes in (its id or name)
+                       --all-rooms      Every room
+                       --quiet          Print only the key, for a script to keep
+  key list [--json]  The access keys: what each is for, and when it was last used.
+  key remove <name>  Take one away. It stops working at once.
   isolation <status|off>      "Isolate bots from Kinbot's secrets": whether it is on, or turn it off
                        (puts T3 Code's Claude back and restarts ${PRODUCT_NAME}) when the app can't be reached.
   memory <install|status>     Memory search for the bots (ai-memory, a pinned release): download it, or say if it is there.
@@ -219,7 +226,7 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url"].includes(k))
+      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url", "room"].includes(k))
         flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
@@ -1621,6 +1628,17 @@ try {
   else if (command === "bridge") await bridgeCommand(args);
   else if (command === "password") await passwordCommand(flags);
   else if (command === "setup-link") await setupLinkCommand(flags);
+  else if (command === "key")
+    await keyCommand(args, flags, {
+      ready: () => existsSync(path.join(appKeysDir(homedir(), home), ACCOUNT_DB)),
+      open: accounts,
+      appDir: appDirOf(),
+      ask,
+      say,
+      explain,
+      fail,
+      cli: CLI_NAME,
+    });
   else if (command === "isolation") await isolationCommand(args);
   else if (command === "uninstall") await uninstallCommand(flags);
   else if (command === "memory")

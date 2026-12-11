@@ -131,6 +131,8 @@ export type RoomTurn = {
   attachments?: RoomAttachment[];
   /** (#204) This message is the answer to a card a member drew (`ui_show`): which thread and which tool call. The first answer to a card wins. */
   answersCard?: RoomCardRef;
+  /** A program of the owner's sent it, with the access key of this name (server/access-keys.mts): nobody typed it here. */
+  fromKey?: string;
 };
 
 export type Room = {

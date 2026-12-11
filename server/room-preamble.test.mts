@@ -18,7 +18,7 @@ const room = (extra: Partial<Room> = {}) =>
     parentId: null,
     ...extra,
   }) as unknown as Room;
-type Variant = { room?: Room; lines?: string[]; replyTo?: string; files?: boolean };
+type Variant = { room?: Room; lines?: string[]; replyTo?: string; files?: boolean; fromKey?: string };
 const prompt = (text: string, options: Variant = {}) =>
   promptFor({
     room: options.room ?? room(),
@@ -26,6 +26,7 @@ const prompt = (text: string, options: Variant = {}) =>
     message: {
       text,
       replyTo: options.replyTo ?? null,
+      fromKey: options.fromKey,
       attachments: options.files ? [{ name: "plan.pdf", type: "file" } as never] : [],
     },
     lines: options.lines ?? [],
@@ -47,6 +48,7 @@ const variants: Variant[] = [
   { room: room({ ...discussion, settings: { mode: "roundtable" } as Room["settings"] }) },
   { lines: ["User: is the backup done?", "Beta: [replying to User] not yet"] },
   { replyTo: "message-1" },
+  { fromKey: "discord" },
   { files: true },
   { room: room({ description: "Servers and backups", guidance: "Be brief" }) },
   {

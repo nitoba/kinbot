@@ -7,16 +7,28 @@ import { ChatAttachmentList } from "../ChatAttachments";
 import { MessageTime } from "../Cards";
 import { UserMessageText } from "../UserMessageText";
 import { YouMark } from "./DiscussionParts";
+import { KeyRoundIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
   return (
-    <div data-room-author="you" className="fade-up mt-3 flex items-start gap-2.5">
-      <YouMark size={32} />
+    <div data-room-author={turn.fromKey ? "key" : "you"} className="fade-up mt-3 flex items-start gap-2.5">
+      {turn.fromKey ? (
+        <span
+          aria-hidden="true"
+          className="grid size-8 shrink-0 place-items-center rounded-full bg-[var(--fill-2)] text-fg"
+        >
+          <KeyRoundIcon size={16} />
+        </span>
+      ) : (
+        <YouMark size={32} />
+      )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
-          <span className="text-[13px] font-medium">{t("words.you")}</span>
+          <span className="text-[13px] font-medium">
+            {turn.fromKey ? t("roomMessage.fromKey", { name: turn.fromKey }) : t("words.you")}
+          </span>
           <span className="text-[11px] text-faint">
             <MessageTime at={turn.at} />
           </span>

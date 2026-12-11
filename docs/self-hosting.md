@@ -100,6 +100,32 @@ An install from before accounts keeps working as it did until you create yours. 
 - **Plain http across a network** sends the password in the open. Use Tailscale, the Cloudflare link or your own https.
 - **From a checkout or a container:** `KINBOT_ACCOUNT_SETUP=off` in the environment starts a new install with no account, as before. `BOT_PASSWORD` does too.
 
+## Your own programs
+
+A script of yours on this computer (a chat bridge, a cron job) calls Kinbot with an **access key** instead of a sign-in. It works with or without an account, so make it before you create yours and nothing stops that day. Keys are yours to make: in Settings › Your account › Access keys, or
+
+```sh
+mkdir -p -m 700 ~/.config/kinbot/keys/scripts
+kinbot key add discord --room casa --quiet > ~/.config/kinbot/keys/scripts/discord
+```
+
+That folder is one isolated bots can't read. Anywhere else in your home, assume a bot can. The key is shown once and Kinbot keeps only its hash; `kinbot key list` says what each is for and when it was last used, and `kinbot key remove discord` stops it at once, open streams included.
+
+Every request carries it in one header, `Authorization: Bearer kk_…`. From a shell, without the key showing in the list of processes:
+
+```sh
+key() { sed 's/^/Authorization: Bearer /' ~/.config/kinbot/keys/scripts/discord; }
+key | curl -sS -H @- http://127.0.0.1:3780/api/rooms/<id>                                   # read the room
+key | curl -sS -H @- --json '{"text":"Hi, all"}' http://127.0.0.1:3780/api/rooms/<id>/messages   # write in it
+key | curl -sSN -H @- http://127.0.0.1:3780/api/events                                      # hear when it changes
+```
+
+- **What it can do:** with `--room`, those three things in that room. With `--all-rooms`, the same in every room, and `GET /api/rooms` to list them. Nothing else: no Vault, settings, account, approvals, bots, files or T3, and no other keys. Anything else answers 403.
+- **Messages** are text, shown in the room as *Your key "discord"*, and the bots are told a program sent them. They can't carry files, answer a bot's card or bring in a bot that isn't in the room. The bots there do act on what they read, so think about who can write what your script passes on.
+- **The stream** says `rooms` when a room the key sees changed (read it then), and nothing about the rest.
+- **Only on this computer**, and never from a web page: through Tailscale, a tunnel or another site it answers 403. A wrong or removed key answers 401, and 429 after five in a row; it doesn't lock your sign-in.
+- A new password leaves the keys as they are: remove the ones you don't know.
+
 ## Reaching it from your phone
 
 **Settings → Remote access** sets these up in one click, and so do `kinbot tailscale on` and `kinbot tunnel on`:

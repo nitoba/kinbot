@@ -85,14 +85,14 @@ export function AccountDialog({
   );
 }
 
-const Cancel = ({ onClose, label = t("account.cancel") }: { onClose: () => void; label?: string }) => (
+export const Cancel = ({ onClose, label = t("account.cancel") }: { onClose: () => void; label?: string }) => (
   <button type="button" className="acc-ghost" onClick={onClose}>
     {label}
   </button>
 );
 
 /** What a dialog does when a request is refused: the code's words in the banner, and the busy state ends. */
-function useAttempt() {
+export function useAttempt() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);

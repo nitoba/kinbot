@@ -49,6 +49,7 @@ import {
   EndOthersDialog,
 } from "./AccountDialogs";
 import { ManageTwoSteps, NewBackupCodes, TurnOffTwoSteps, TurnOnTwoSteps } from "./TwoStepsDialogs";
+import { AccessKeys } from "./AccessKeys";
 import { Badge } from "./SignIn";
 
 type Dialog =
@@ -102,6 +103,7 @@ function OpenAccount() {
           </GoButton>
         </section>
       </Target>
+      <AccessKeys />
       {passwordSession && (
         <Target id="account.sign-out">
           <section className="acc-row-card">
@@ -188,6 +190,7 @@ function ReadyAccount({ narrow }: { narrow: boolean }) {
         onEnd={(device) => setDialog({ kind: "end", device })}
         onOthers={() => setDialog({ kind: "others" })}
       />
+      <AccessKeys password narrow={narrow} />
       <SignOutCard />
       {dialog?.kind === "password" && <ChangePasswordDialog onClose={close} />}
       {dialog?.kind === "email" && <ChangeEmailDialog onClose={close} />}

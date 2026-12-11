@@ -23,6 +23,7 @@ import { discussionHint } from "./room-discussions.mts";
 import {
   attachedLine,
   FILES_ONLY,
+  keyLine,
   PANEL_MODE,
   RECENT_ROOM,
   REPLY_QUOTE,
@@ -53,6 +54,8 @@ export type RoomMessage = {
   attachments?: RoomAttachment[];
   /** (#204) The card this message answers. */
   answersCard?: RoomCardRef;
+  /** The name of the access key that sent it. */
+  fromKey?: string;
 };
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
@@ -198,6 +201,7 @@ export function promptFor({
   const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
   const body = lines.length > 0 ? `${RECENT_ROOM}\n${lines.join("\n")}` : "";
   const quote = message.replyTo ? REPLY_QUOTE : "";
+  const sentBy = message.fromKey ? keyLine(message.fromKey) : "";
   // The message being answered is always there in full, even when it waited in the queue behind a
   // turn the member already answered.
   const files = message.attachments ?? [];
@@ -215,6 +219,7 @@ export function promptFor({
     discussionHint(room),
     body,
     quote,
+    sentBy,
     attached,
     asked,
     turnLine(nameOf(member.slug)),
@@ -295,7 +300,9 @@ export function createRoomEngine({
         return {
           at: turn.at,
           author: { kind: "user" as const },
-          text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" "),
+          text: [turn.fromKey ? keyLine(turn.fromKey) : "", marker, clip(turn.text.trim(), 1_200)]
+            .filter(Boolean)
+            .join(" "),
         };
       });
     const people = [...room.members, ...room.formerMembers];
@@ -806,6 +813,7 @@ export function createRoomEngine({
         runs: [],
         ...(files.length > 0 ? { attachments: files } : {}),
         ...(message.answersCard ? { answersCard: message.answersCard } : {}),
+        ...(message.fromKey ? { fromKey: message.fromKey } : {}),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);

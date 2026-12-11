@@ -33,6 +33,9 @@ Every command below is in `server/cli.mts` (`kinbot help` prints the same list).
 | `kinbot tailscale <on\|off\|status>` | Private link for the person's tailnet, through Tailscale Serve. |
 | `kinbot tunnel <on\|off\|status>` | Public Cloudflare quick-tunnel link. Needs a password first. |
 | `kinbot password` | Sets the password the app asks for. Reads it from the terminal or stdin. Signs out every other device. |
+| `kinbot key add <name> --room <id or name>` | An access key for one of the owner's own programs on this computer, for that room only (or `--all-rooms`). Printed once; `--quiet` prints just the key. For the owner, never for a bot. |
+| `kinbot key list [--json]` | The access keys, what each is for and when it was last used. |
+| `kinbot key remove <name>` | Takes a key away. It stops working at once. |
 | `kinbot isolation <status\|off>` | Shows or turns off "Isolate bots from Kinbot's secrets". `off` is the fix when the API answers 503 to everything. |
 | `kinbot bridge <install\|uninstall\|status>` | Configures Antigravity's global MCP bridge. |
 | `kinbot profile …` | Manages extra user profiles. See `docs/self-hosting.md`. |

@@ -56,6 +56,14 @@ const PAGE_KEYS = `
   create table if not exists kinbot_page_key (key_hash text primary key, session_id text not null, created_at integer not null);
   create index if not exists kinbot_page_key_session on kinbot_page_key (session_id);
 `;
+// Access keys for the owner's own programs (server/access-keys.mts). Made when it is missing, like the table above. A key is
+// good whether there is an account or not, so making one, or a new password, leaves it as it is.
+const ACCESS_KEYS = `
+  create table if not exists kinbot_access_key (
+    id text primary key, name text not null unique collate nocase, hash text not null, scope text not null,
+    created_at integer not null, used_at integer
+  );
+`;
 /** The keys one session keeps, newest first: more than that is a device that signs in again and again. */
 const PAGE_KEYS_PER_SESSION = 8;
 
@@ -82,6 +90,15 @@ export type Device = {
 };
 /** A live session, and the device it is on. */
 export type LiveSession = { device: Device; sessionId: string; token: string };
+/** One access key of the owner's. `hash` is of the whole key; the key itself is nowhere. */
+export type AccessKeyRow = {
+  id: string;
+  name: string;
+  hash: string;
+  scope: string;
+  createdAt: number;
+  usedAt: number | null;
+};
 /** What ending devices takes with it: their open connections and their notifications. */
 export type Ended = { id: string; pushEndpoint: string | null }[];
 
@@ -114,6 +131,7 @@ export function openAccountStore(
     if (version() > ACCOUNT_SCHEMA) throw new AccountsTooNew();
     if (version() < ACCOUNT_SCHEMA) migrate();
     db.exec(PAGE_KEYS);
+    db.exec(ACCESS_KEYS);
   } catch (error) {
     db.close();
     throw error;
@@ -280,6 +298,40 @@ export function openAccountStore(
   }
   /** Turning two steps off (or on anew) forgets the devices that skip the code. */
   const forgetTrust = () => change(() => void run(`DELETE FROM "verification" WHERE identifier LIKE 'trust-device-%'`));
+
+  // ---------- access keys ----------
+
+  type KeyRow = Record<string, string | number | null>;
+  const toKey = (row: KeyRow): AccessKeyRow => ({
+    id: String(row.id),
+    name: String(row.name),
+    hash: String(row.hash),
+    scope: String(row.scope),
+    createdAt: Number(row.created_at),
+    usedAt: row.used_at === null ? null : Number(row.used_at),
+  });
+  const accessKeys = () => all<KeyRow>("SELECT * FROM kinbot_access_key ORDER BY created_at, name").map(toKey);
+  const accessKey = (id: string) => {
+    const row = get<KeyRow>("SELECT * FROM kinbot_access_key WHERE id = ?", id);
+    return row ? toKey(row) : null;
+  };
+  /** False when a key of that name exists already. */
+  const addAccessKey = (key: Pick<AccessKeyRow, "id" | "name" | "hash" | "scope">) =>
+    change(
+      () =>
+        run(
+          "INSERT OR IGNORE INTO kinbot_access_key (id, name, hash, scope, created_at) VALUES (?, ?, ?, ?, ?)",
+          key.id,
+          key.name,
+          key.hash,
+          key.scope,
+          now(),
+        ).changes === 1,
+    );
+  const removeAccessKey = (id: string) =>
+    change(() => run("DELETE FROM kinbot_access_key WHERE id = ?", id).changes === 1);
+  const touchAccessKey = (id: string) =>
+    change(() => void run("UPDATE kinbot_access_key SET used_at = ? WHERE id = ?", now(), id));
 
   // ---------- devices and sessions ----------
 
@@ -509,6 +561,11 @@ export function openAccountStore(
       change(() => void run("UPDATE kinbot_device SET push_endpoint = ? WHERE id = ?", endpoint, deviceId)),
     codePending,
     codesLockedUntil,
+    accessKeys,
+    accessKey,
+    addAccessKey,
+    removeAccessKey,
+    touchAccessKey,
     sweep,
     close: () => db.close(),
   };

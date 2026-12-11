@@ -130,6 +130,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("account.password", "account.settings.password", "account.row.password.help", "account"),
       row("account.two-steps", "account.settings.two", "account.settings.two.off", "account"),
       row("account.devices", "account.settings.devices", "account.settings.devices.sub", "account"),
+      row("account.keys", "account.keys.title", "account.keys.sub"),
       row("account.sign-out", "settings.row.general.sign-out", "settings.row.general.sign-out.help", "sign-out"),
     ],
   }),

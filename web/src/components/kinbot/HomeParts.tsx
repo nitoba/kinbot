@@ -195,7 +195,7 @@ export function BotCards({
               data-state={card.mood}
               style={botTokens(card.bot.color)}
               onClick={() => onOpen(card.bot)}
-              className="home-bot"
+              className="home-bot kin-lift"
             >
               <Face bot={card.bot} mood={card.mood} size={narrow ? 54 : 66} live />
               <span className="block max-w-full truncate text-[15px]">{botName(card.bot)}</span>
@@ -212,7 +212,7 @@ export function BotCards({
         {/* One bot only: its card and the invitation to make another share the row. */}
         {bots.length === 1 && (
           <li>
-            <button type="button" data-new-bot="" onClick={onNew} className="home-bot home-bot-new">
+            <button type="button" data-new-bot="" onClick={onNew} className="home-bot home-bot-new kin-lift">
               <span className="home-new-plus" aria-hidden="true">
                 <PlusIcon size={18} />
               </span>

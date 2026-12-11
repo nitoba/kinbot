@@ -25,7 +25,7 @@ const PLACES = {
 } as const;
 const STARS = Array.from({ length: 30 }, (_, index) => ({
   left: `${(index * 61.803 + 4) % 100}%`,
-  top: `${(index * index * 3.7 + index * 11) % 64}%`,
+  top: `${5 + ((index * index * 3.7 + index * 11) % 62)}%`,
   animationDelay: `${-((index * 0.83) % 5)}s`,
   scale: index % 7 === 0 ? "1.5" : "1",
 }));
@@ -45,9 +45,9 @@ export function useSceneBots(): Bot[] {
 
 /** A face with the board's soft eyes: closed asleep, smiling when happy. The engine's own are flat bars and slanted ones. */
 export function SceneFace({ bot, mood, size }: { bot: Actor; mood: SceneMood; size: number }) {
-  const drawn = !bot.avatarImage && !isObjectShape(bot.shape);
+  const drawn = !bot.avatarImage && !isObjectShape(bot.shape ?? "");
   return (
-    <span className="kin-scene-face" data-mood={drawn ? mood : undefined} aria-hidden="true">
+    <span className="kin-scene-face" data-feel={drawn ? mood : undefined} aria-hidden="true">
       <Avatar
         shape={bot.shape}
         color={bot.color}
@@ -74,22 +74,25 @@ export function Scene({
   bots,
   mood,
   size = "page",
+  guest,
   className,
 }: {
   bots: readonly Actor[];
   mood: SceneMood;
   size?: "page" | "card";
+  /** Someone else on the hill instead of the bots (Kinbot itself, while the app opens), 118 px wide. */
+  guest?: ReactNode;
   className?: string;
 }) {
   const { radius, spots } = PLACES[size];
-  const crew = (bots.length ? bots : STRANGERS).slice(0, spots.length);
+  const crew = guest ? [] : (bots.length ? bots : STRANGERS).slice(0, spots.length);
   return (
     <div
       aria-hidden="true"
-      data-mood={mood}
+      data-feel={mood}
       data-size={size}
       className={clsx("kin-scene", className)}
-      style={{ ...botTokens(crew[0]?.color), "--radius": `${radius}px` } as CSSProperties}
+      style={{ ...(crew[0] && botTokens(crew[0].color)), "--radius": `${radius}px` } as CSSProperties}
     >
       <div className="kin-scene-sky" />
       <div className="kin-scene-stars">
@@ -102,6 +105,7 @@ export function Scene({
       <div className="kin-scene-hill" data-back="" />
       <div className="kin-scene-hill" />
       <div className="kin-scene-crew">
+        {guest && <span className="kin-scene-guest">{guest}</span>}
         {crew.map((bot, index) => {
           const [x, wide] = spots[index]!;
           return (

@@ -234,19 +234,21 @@
 /* ---- The orbit: no sections yet ---- */
 .map-orbit {
   position: relative;
+  overflow: clip;
   min-width: 560px;
   height: 100%;
   min-height: 520px;
 }
 .map-ring {
   position: absolute;
-  border: 1px solid color-mix(in srgb, var(--bot) 20%, transparent);
+  border: 1.5px solid color-mix(in srgb, var(--bot) 30%, transparent);
   border-radius: 50%;
   mask-image: linear-gradient(#000, rgb(0 0 0 / 0.35));
 }
 .map-ring:first-child {
   border-style: dashed;
-  border-color: color-mix(in srgb, var(--bot) 26%, transparent);
+  border-color: color-mix(in srgb, var(--bot) 34%, transparent);
+  background: radial-gradient(closest-side, color-mix(in srgb, var(--bot) 12%, transparent), transparent);
 }
 .map-ring:nth-child(3) {
   border-color: color-mix(in srgb, var(--fg) 7%, transparent);
@@ -271,10 +273,10 @@
 .map-place > .map-node-box {
   width: max-content;
   max-width: none;
-  transform: translate(-50%, -45px);
+  transform: translate(-50%, -53px);
 }
 .map-place[data-center] > .map-node-box {
-  transform: translate(-50%, -59px);
+  transform: translate(-50%, -69px);
 }
 .map-spark {
   position: absolute;

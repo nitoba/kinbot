@@ -52,7 +52,7 @@ test("the hover card's button says a short word and tells a screen reader the wh
     await new Promise((resolve) => setTimeout(resolve, 600));
   });
   assert.ok(document.querySelector(".kin-peek"), document.body.innerHTML);
-  const open = document.querySelector(`.kin-peek [aria-label$="${name}"].bg-bot`);
+  const open = document.querySelector(`.kin-peek [aria-label$="${name}"][data-pill="primary"]`);
   assert.equal(open?.textContent?.trim(), "Open");
 });
 

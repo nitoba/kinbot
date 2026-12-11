@@ -662,7 +662,7 @@ test("when the exchanges can't be read the chart still draws and says so, with a
   await render();
   assert.equal(
     host.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, " "),
-    "Couldn't load exchanges · Retry",
+    "Couldn't load exchangesRetry",
   );
   assert.deepEqual(
     buttonsOf(team("Work")!).map((el) => el.dataset.bot),
@@ -697,7 +697,7 @@ test("an answer without the messages list counts as a failed source, not a crash
   await render();
   assert.equal(
     host.querySelector('[role="status"]')!.textContent!.replace(/\s+/g, " "),
-    "Couldn't load exchanges · Retry",
+    "Couldn't load exchangesRetry",
   );
   assert.deepEqual(
     lines().map(([, kind]) => kind),

@@ -83,7 +83,7 @@ export function BotMapPanel({
               select(bot.slug);
               setDetailsOpen(true);
             }}
-            className="size-9 px-0! max-md:size-11"
+            className="kin-square"
           >
             <SettingsIcon size={17} aria-hidden="true" />
           </Pill>

@@ -87,6 +87,7 @@
     border: 0;
     border-radius: 0;
     background: none;
+    box-shadow: none;
   }
   .home-panel-head,
   .home-panel > p,
@@ -368,6 +369,7 @@
   transition:
     border-color var(--motion-fast) ease-out,
     box-shadow var(--motion-in) ease-out,
+    translate var(--motion-fast) var(--ease-kin),
     transform 180ms var(--ease-kin);
 }
 /* The bot's own light from above, and the ground it stands on. */
@@ -390,7 +392,6 @@
 .home-bot:hover {
   border-color: color-mix(in srgb, var(--bot, var(--fg)) 48%, var(--edge));
   box-shadow: var(--shine), var(--lift-hover);
-  transform: translateY(-2px);
 }
 .home-bot:hover::before {
   transform: scale(1.2);

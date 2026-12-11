@@ -36,6 +36,7 @@ import { AllChatsPage } from "./components/kinbot/AllChats";
 import { RoutinesPage } from "./components/kinbot/Routines";
 import { MemoryPage } from "./components/kinbot/MemoryPage"; // (#66) What a bot knows about you
 import { MemoryToaster } from "./components/kinbot/MemoryToast"; // (#66) The Undo toast
+import { BootFailed, BootScreen } from "./components/kinbot/BootScreen";
 import { HomePage } from "./components/kinbot/Home";
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
@@ -174,37 +175,8 @@ export default function App() {
   useEffect(() => {
     boot();
   }, []);
-  if (auth === "unknown" || auth === "loading")
-    return (
-      <div className="grid h-full place-items-center bg-app">
-        <div role="status" className="flex items-center gap-2 text-[14px] text-muted">
-          <Spinner size={16} />
-          {tr("app.loading")}
-        </div>
-      </div>
-    );
-  if (auth === "error")
-    return (
-      <div className="grid h-full place-items-center bg-app">
-        <div className="flex w-full max-w-[340px] flex-col items-center px-5 text-center">
-          <h1 className="text-[22px] font-medium">{tr("app.loadFailed")}</h1>
-          <p role="alert" className="mt-2 text-[13.5px] text-muted">
-            {tr("app.checkConnection")}
-          </p>
-          <Pill
-            className="mt-5 h-10 w-full text-[14px]"
-            onClick={() => {
-              void boot();
-            }}
-          >
-            {tr("words.tryAgain")}
-          </Pill>
-          <a href={`${location.pathname}${location.search}`} className="mt-3 text-[13.5px] text-muted underline">
-            {tr("app.reload")}
-          </a>
-        </div>
-      </div>
-    );
+  if (auth === "unknown" || auth === "loading") return <BootScreen />;
+  if (auth === "error") return <BootFailed onRetry={() => void boot()} />;
   if (auth === "access") return <AccessLogin />;
   if (auth === "password") return <AccountGate legacy={<Login />} />;
   if (auth === "unreadable") return <UnreadableAccount />;

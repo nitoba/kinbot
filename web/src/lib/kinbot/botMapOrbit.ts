@@ -3,7 +3,7 @@
 export type OrbitPlace = { x: number; y: number };
 
 /** Room for a bot and its name at the edge of the stage. */
-const EDGE = { x: 96, top: 74, bottom: 118 };
+const EDGE = { x: 104, top: 84, bottom: 132 };
 
 export function botMapOrbit(count: number, { w, h }: { w: number; h: number }) {
   const rx = Math.max(150, Math.min(w / 2 - EDGE.x, 330));
@@ -13,11 +13,12 @@ export function botMapOrbit(count: number, { w, h }: { w: number; h: number }) {
   const places: OrbitPlace[] = count > 0 ? [center] : [];
   for (let index = 0; index < around; index++) {
     // The gap between the first and the last is at the bottom, under the middle one's name.
-    const angle = ((90 + (360 / around) * (index + 0.5)) * Math.PI) / 180;
+    // Two would stand on the middle one's own line: they go a little below it.
+    const degrees = around === 2 ? [160, 20][index]! : 90 + (360 / around) * (index + 0.5);
+    const angle = (degrees * Math.PI) / 180;
     places.push({
       x: Math.round(center.x + rx * Math.cos(angle)),
-      // Two would stand on the middle one's own line: they go a little below it, on the ring.
-      y: Math.round(center.y + ry * (around === 2 ? 0.34 : Math.sin(angle))),
+      y: Math.round(center.y + ry * Math.sin(angle)),
     });
   }
   return {

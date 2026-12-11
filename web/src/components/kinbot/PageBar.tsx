@@ -80,7 +80,7 @@ export function RangeSwitch<T extends string>({
           data-id={option.id}
           aria-pressed={value === option.id}
           onClick={() => onChange(option.id)}
-          className="kf-seg-item"
+          className="kf-seg-item max-sm:min-h-11"
         >
           {option.label}
         </button>

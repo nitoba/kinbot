@@ -54,7 +54,8 @@ function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
       disabled={busy}
       aria-pressed={answers[quick.questionId] === option.value}
       onClick={() => send(option.value)}
-      className="kin-peek-chip h-7 rounded-lg border border-line bg-elevated px-2.5 text-[12.5px] text-fg hover:bg-hover disabled:opacity-60"
+      data-pill="soft"
+      className="kin-peek-chip kf-btn"
     >
       {option.label}
     </button>
@@ -65,7 +66,7 @@ function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
 export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId: string) => void }) {
   const question = ask.kind === "question";
   return (
-    <div className="kin-peek-ask rounded-xl border border-warn bg-warn-bg px-3 py-2.5" data-kind={ask.kind}>
+    <div className="kin-peek-ask rounded-[14px] border border-warn bg-warn-bg px-3.5 py-3" data-kind={ask.kind}>
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-warn-text">
         <HandIcon size={13} aria-hidden="true" />
         <span>{question ? t("peekParts.waits") : t("peekParts.wants")}</span>
@@ -79,7 +80,8 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
         <button
           type="button"
           onClick={() => onOpen(ask.threadId)}
-          className="kin-peek-chip h-7 rounded-lg border border-line bg-elevated px-2.5 text-[12.5px] text-fg hover:bg-hover"
+          data-pill="soft"
+          className="kin-peek-chip kf-btn"
         >
           {question ? t("peekParts.answer") : t("peekParts.review")}
         </button>
@@ -108,8 +110,8 @@ function ActivityRow({ item, onOpen }: { item: PeekActivity; onOpen: (threadId: 
         className="kin-peek-row flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left hover:bg-hover"
         data-kind={item.kind}
       >
-        <span className="kin-peek-icon grid size-5 shrink-0 place-items-center rounded-md bg-fill-1 text-text-subtle">
-          <Icon size={12} aria-hidden="true" />
+        <span className="kin-peek-icon grid size-6 shrink-0 place-items-center rounded-[8px] bg-fill-2 text-muted">
+          <Icon size={13} aria-hidden="true" />
         </span>
         <span key={text} className="kin-swap min-w-0 flex-1 truncate text-[12.5px] text-fg">
           {working ? <ShimmerText className="kin-chat-live">{text}</ShimmerText> : text}
@@ -125,7 +127,7 @@ export function PeekActivityList({ items, onOpen }: { items: PeekActivity[]; onO
   if (!items.length) return null;
   return (
     <section aria-label={t("peekParts.activity")} className="kin-peek-activity">
-      <h3 className="px-2 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-text-subtle uppercase">
+      <h3 className="px-2 pb-1 text-[12px] font-semibold text-muted">
         {t("peekParts.activity")}
       </h3>
       <ul className="flex flex-col gap-0.5">
@@ -156,14 +158,14 @@ export function PeekCounts({ bot, chats }: { bot: Bot; chats: number }) {
   if (!parts.length) return null;
   return (
     <p
-      className="kin-peek-counts flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[11.5px] text-text-subtle"
+      className="kin-peek-counts flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[12px] text-muted"
       aria-label={t("peekParts.counts")}
     >
       {parts.map((part) => {
         const Icon = COUNT_ICON[part.id];
         return (
           <span key={part.id} className="inline-flex items-center gap-1">
-            <Icon size={11} aria-hidden="true" />
+            <Icon size={13} aria-hidden="true" />
             {part.text}
           </span>
         );

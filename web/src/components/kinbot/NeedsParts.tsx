@@ -286,7 +286,7 @@ export function KeyHints({ decline, opens }: { decline: string | null; opens: bo
 }
 
 const arrowButton =
-  "kf-btn size-9! px-0! max-sm:size-11!";
+  "kf-btn kin-square";
 
 const asked = (item: NeedsItem, now: number) =>
   `${t(

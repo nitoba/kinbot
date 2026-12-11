@@ -127,7 +127,7 @@
 }
 .kin-search-row > span:nth-child(2) > span:first-child {
   flex: 0 1 auto;
-  max-width: 55%;
+  max-width: 48%;
 }
 .kin-search-row > span:nth-child(2) > span:last-child {
   flex: 1 1 0;
@@ -239,18 +239,10 @@
   .kin-update-notice:hover .kin-update-icon {
     transform: rotate(90deg);
   }
-  .kin-update-icon[data-spinning] {
-    animation: kin-update-spin 900ms linear infinite;
-  }
 }
 @keyframes kin-install-bob {
   50% {
     transform: translateY(3px);
-  }
-}
-@keyframes kin-update-spin {
-  to {
-    transform: rotate(360deg);
   }
 }
 

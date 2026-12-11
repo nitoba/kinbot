@@ -96,7 +96,7 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
   };
 
   return (
-    <section aria-label={t("words.botMap")} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
+    <section aria-label={t("words.botMap")} className="map-page flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
       <PageBar
         icon={NetworkIcon}
         title={t("words.botMap")}

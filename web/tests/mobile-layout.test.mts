@@ -300,13 +300,13 @@ test("the Map page renders without remounting the sidebar and returns to chat", 
   const sidebar = host.querySelector(".chat-view")?.closest("main")?.previousElementSibling;
   assert.ok(sidebar);
   await act(async () => useApp.setState({ page: "map" }));
-  for (let attempt = 0; attempt < 50 && !host.querySelector('[aria-label="Bot map"]'); attempt++) {
+  for (let attempt = 0; attempt < 50 && !host.querySelector('section[aria-label="Bot map"]'); attempt++) {
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 10));
     });
   }
-  assert.ok(host.querySelector('[aria-label="Bot map"]'), "the page renders");
-  assert.equal(host.querySelector('[aria-label="Bot map"]')?.closest("main")?.previousElementSibling, sidebar);
+  assert.ok(host.querySelector('section[aria-label="Bot map"]'), "the page renders");
+  assert.equal(host.querySelector('section[aria-label="Bot map"]')?.closest("main")?.previousElementSibling, sidebar);
   await act(async () => useApp.setState({ page: null }));
   assert.ok(host.querySelector(".chat-view"), "the primary chat remains reachable");
 });

@@ -277,7 +277,7 @@ export function BotMapChart({
                 "transition-opacity",
               )}
               style={{ ["--kin-line-delay" as string]: `${Math.min(index, 8) * 40}ms` }}
-              opacity={line.dim ? 0.25 : 1}
+              opacity={line.dim ? 0.3 : 1}
             />
           );
         })}
@@ -366,7 +366,7 @@ function AddSection({ onAdd }: { onAdd: (name: string) => void }) {
         type="submit"
         aria-label={t("map.addSection")}
         data-pill="tonal"
-        className="kf-btn size-[38px] px-0!"
+        className="kf-btn kin-square"
       >
         <PlusIcon size={14} aria-hidden="true" />
       </button>
@@ -389,7 +389,8 @@ const swatch = (className: string, width: number, dash?: string) => (
   </svg>
 );
 
-export function MapLegend({ color }: { color: string | undefined }) {
+/** `reports`: the dashed lines are there to explain (a crew with no sections has none). */
+export function MapLegend({ color, reports = true }: { color: string | undefined; reports?: boolean }) {
   return (
     <ul
       aria-label={t("map.legend")}
@@ -403,10 +404,12 @@ export function MapLegend({ color }: { color: string | undefined }) {
         {swatch("stroke-bot", 2)}
         {t("map.talked")}
       </li>
-      <li className="flex items-center gap-2">
-        {swatch("stroke-line-strong", 1.25, "4 5")}
-        {t("map.reports")}
-      </li>
+      {reports && (
+        <li className="flex items-center gap-2">
+          {swatch("stroke-line-strong", 1.25, "4 5")}
+          {t("map.reports")}
+        </li>
+      )}
     </ul>
   );
 }

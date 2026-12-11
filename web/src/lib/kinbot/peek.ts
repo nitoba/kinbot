@@ -1,6 +1,7 @@
 // What the collapsed sidebar's hover card says about a bot (Guide · Sidebar): the line under its name (role, model,
 // access), what waits on the user, its latest activity and its counts. All of it is read from the thread shells and the
 // loaded thread items; a part with no source is left out rather than guessed. The card's own motion is sidebar.css.
+import { t } from "../i18n.ts";
 import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import type { Bot, ModelSelection, Provider, ThreadShell, TurnItem } from "../types.ts";
 import { requestQuestions, type Question } from "../runtimeRequests.ts";
@@ -146,16 +147,14 @@ export function elapsed(ms: number): string {
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, "0")}m`;
 }
 
-const part = (count: number, one: string, many: string) => `${count} ${count === 1 ? one : many}`;
-
 export type PeekCount = { id: "chats" | "routines" | "memories"; text: string };
 
 /** The counts under the activity: only the ones with something to say. */
 export function peekCounts(chats: number, routines: number, memories: number | null): PeekCount[] {
   const all: (PeekCount | null)[] = [
-    chats > 0 ? { id: "chats", text: part(chats, "chat", "chats") } : null,
-    routines > 0 ? { id: "routines", text: part(routines, "routine", "routines") } : null,
-    memories !== null && memories > 0 ? { id: "memories", text: part(memories, "memory", "memories") } : null,
+    chats > 0 ? { id: "chats", text: t("botsPage.chats", { count: chats }) } : null,
+    routines > 0 ? { id: "routines", text: t("routines.summary.count", { count: routines }) } : null,
+    memories !== null && memories > 0 ? { id: "memories", text: t("peekParts.memories", { count: memories }) } : null,
   ];
   return all.filter((count) => count !== null);
 }

@@ -14,7 +14,7 @@ import { BotNode, tipOf, type NodeHandlers } from "./BotMapNode";
 /** Past this many around the middle, rows read better than a ring. */
 export const ORBIT_LIMIT = 8;
 /** Where a line leaves a face: its radius and a little air. */
-const REACH = { lead: 68, bot: 50 };
+const REACH = { lead: 78, bot: 58 };
 
 export function BotMapOrbit({
   model,
@@ -92,7 +92,7 @@ export function BotMapOrbit({
               strokeWidth={line.kind === "a-lot" ? 3.5 : 2}
               className={clsx("kin-map-line", line.lead ? "stroke-bot" : "stroke-line-strong")}
               style={{ ["--kin-line-delay" as string]: `${Math.min(index, 8) * 60 + 240}ms` }}
-              opacity={line.dim ? 0.25 : 1}
+              opacity={line.dim ? 0.3 : 1}
             />
           );
         })}
@@ -147,7 +147,7 @@ export function BotMapOrbit({
           />
         </div>
       ))}
-      <MapLegend color={headColor} />
+      <MapLegend color={headColor} reports={false} />
     </div>
   );
 }

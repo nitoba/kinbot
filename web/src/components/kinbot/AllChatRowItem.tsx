@@ -52,7 +52,7 @@ const PILL: Record<ChatState | "archived", { label: string; className: string; i
   },
 };
 
-const matches = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
+const matches = (count: number) => t("memSearch.matches", { count });
 
 export function StatePill({ kind }: { kind: ChatState | "archived" }) {
   const pill = PILL[kind];
@@ -152,7 +152,7 @@ export function AllChatRowItem(props: RowProps) {
           event.preventDefault();
           props.onRename(String(new FormData(event.currentTarget).get("title") ?? "").trim());
         }}
-        className="kin-all-row gap-3" data-lit=""
+        className="kin-all-row gap-3 bg-active"
       >
         {face}
         <input
@@ -173,11 +173,12 @@ export function AllChatRowItem(props: RowProps) {
     <div
       style={style}
       data-chat-row={row.threadId}
-      data-lit={cursor || checked ? "" : undefined}
+      data-lit={cursor ? "" : undefined}
       data-state={row.archived ? undefined : (row.state ?? undefined)}
       ref={enterOnce}
       className={clsx(
         "kin-all-row group relative",
+        (cursor || checked) && "bg-active",
         flash && "kin-flash",
       )}
     >

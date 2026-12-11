@@ -59,7 +59,7 @@ export function SelectionBar({
         disabled={offline}
         className={clsx(
           "kf-btn shrink-0",
-          narrow && "h-11!",
+          narrow && "min-h-11",
         )}
       >
         {icon} {label}
@@ -227,7 +227,7 @@ export function FilesGroup({
   if (!files.length) return null;
   return (
     <section aria-label={t("words.files")} className="px-3 pb-6 md:px-5">
-      <h2 className="all-group-title static!">
+      <h2 className="all-group-title all-group-still">
         {t("words.files")} <span className="tabular font-normal text-text-subtle">{files.length}</span>
       </h2>
       <ul className="all-group">

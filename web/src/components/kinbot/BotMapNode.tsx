@@ -55,7 +55,7 @@ export function BotNode({
 }) {
   const status = useApp(() => botStatus(bot));
   const dot = STATUS_DOT[status];
-  const size = compact ? 28 : big ? 84 : lead ? 72 : 56;
+  const size = compact ? 28 : big ? 104 : lead ? 72 : fixed ? 72 : 56;
   return (
     <div className={clsx("map-node-box", faded && "opacity-30")} style={botTokens(bot.color)}>
       <button

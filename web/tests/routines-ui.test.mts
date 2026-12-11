@@ -1264,9 +1264,9 @@ test("the week: seven days, each routine at its time in its bot's colour, and a 
 
 test("on a phone the editor has the screen's only header: the page's own gives way to it", async () => {
   await render({ narrow: true, onBack: () => {} });
-  assert.ok(!host.querySelector("header").className.includes("hidden"), "the list has the page's header");
+  assert.ok(host.querySelector("header.kin-pagebar"), "the list has the page's header");
   await pick("backups");
-  assert.ok(host.querySelector("header").className.includes("hidden"), "the editor's own takes its place");
+  assert.ok(!host.querySelector("header.kin-pagebar"), "the editor's own takes its place");
   assert.equal(host.querySelectorAll('section[aria-label^="Edit "] header').length, 1);
 });
 

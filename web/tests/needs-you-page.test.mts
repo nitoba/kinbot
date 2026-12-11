@@ -531,14 +531,11 @@ test("a question has no reply box, and J and K cross-fade the detail (it is a ne
   assert.ok(!document.querySelector('textarea[aria-label^="Reply to"]'), "a question is answered in its card");
 });
 
-test("nothing waiting: the header says so, the counts are zero and the page offers what the bots do", async () => {
+test("nothing waiting: the header says so, and the page is one scene with no empty list beside it", async () => {
   await mountPage(false, []);
   assert.match(document.querySelector("header")!.textContent!, /Nothing is waiting on you/);
-  assert.deepEqual(
-    tabs().map((tab) => tab.textContent),
-    ["All0", "Approvals0", "Questions0", "Failed0"],
-  );
-  assert.ok(document.body.textContent!.includes("Nothing needs you"));
+  assert.equal(tabs().length, 0, "nothing to filter");
+  assert.ok(document.querySelector(".kin-scene-page h2")!.textContent!.includes("Nothing needs you"));
 });
 
 test("the all-clear page lists what the bots do in their colour, with how long each has been at it", async () => {

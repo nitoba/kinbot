@@ -29,6 +29,10 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+/* A hint's round target is taller than the line it is on; the bar keeps its height. */
+.kin-pagebar-sub > :not(span:first-child) {
+  margin-block: -14px;
+}
 .kin-pagebar-sub {
   display: flex;
   min-width: 0;
@@ -270,6 +274,9 @@
 }
 
 /* ---- Needs you: the list ---- */
+.needs-page:has(> .kin-scene-page) {
+  background: var(--bg-chat);
+}
 .needs-row {
   position: relative;
   isolation: isolate;
@@ -412,11 +419,13 @@
 .kin-all-row:hover {
   background: color-mix(in srgb, var(--fg) 4.5%, transparent);
 }
-.kin-all-row:is([data-state="running"], [data-lit])::before {
+.kin-all-row[data-state="running"]::before {
   opacity: 0.85;
 }
+/* The one the preview shows; a ticked one is only grey, or ten of them would be ten colours. */
 .kin-all-row[data-lit] {
-  background: color-mix(in srgb, var(--bot) var(--tint-fill), var(--surface-raised));
+  background: color-mix(in srgb, var(--fg) 7.5%, transparent);
+  box-shadow: inset 3px 0 0 var(--bot);
 }
 .kin-all-row .kin-face {
   transition: transform 220ms var(--ease-spring);
@@ -507,4 +516,363 @@
 .routine-idea:hover .routine-idea-plus {
   color: var(--fg);
   transform: rotate(90deg) scale(1.15);
+}
+
+/* ---- The sidebar ---- */
+.kin-nav {
+  position: relative;
+  isolation: isolate;
+}
+:root:not(.dark) .kin-nav::before {
+  background: color-mix(in srgb, var(--action) 9%, var(--bg-elevated));
+  box-shadow: var(--lift);
+}
+.kin-nav[data-pill-ready]::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  top: 0;
+  left: 0;
+  width: var(--pill-w);
+  height: var(--pill-h);
+  transform: var(--pill-at);
+  opacity: var(--pill-on, 1);
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--action) 9%, var(--bg-active));
+  box-shadow:
+    var(--shine),
+    inset 0 0 0 1px var(--hairline);
+  pointer-events: none;
+  transition:
+    transform 260ms cubic-bezier(0.3, 1.2, 0.4, 1),
+    height 200ms var(--ease-kin),
+    opacity 160ms ease-out;
+}
+/* The pill is the mark of the open page; the row's own would jump ahead of it. */
+.kin-nav[data-pill-ready] .kin-nav-row[data-current] {
+  background: transparent;
+}
+.kin-bots,
+.kin-rooms {
+  margin-top: 10px;
+}
+/* A face's halo is for the one that is open, at work or under the pointer: every row glowing says nothing. */
+.kin-bot-row .kin-face[data-lit]::before {
+  opacity: 0;
+  transition: opacity 200ms ease-out;
+}
+.kin-bot-row:is(:hover, [data-status="working"]) .kin-face[data-lit]::before,
+.kin-bot-button[data-selected] .kin-face[data-lit]::before {
+  opacity: 0.6;
+}
+.kin-bot-row .kin-face {
+  transition: transform 240ms var(--ease-spring);
+}
+.kin-bot-row:hover .kin-face {
+  transform: scale(1.05);
+}
+.kin-bot-button[data-selected],
+.kin-room-button[data-selected] {
+  box-shadow:
+    var(--shine),
+    inset 0 0 0 1px var(--hairline);
+}
+.kin-bot-button[data-selected] {
+  background: radial-gradient(
+    110% 190% at 0% 50%,
+    color-mix(in srgb, var(--bot) 17%, transparent),
+    transparent 72%
+  ),
+    var(--bg-active);
+}
+.kin-bot-button[data-selected]::before {
+  background: var(--bot);
+}
+.sidebar-header ~ * .kin-face-role,
+.kin-bot-row .kin-face-role {
+  background: var(--fg);
+  color: var(--bg-sidebar);
+}
+.kin-rooms-none {
+  display: flex;
+  height: 44px;
+  align-items: center;
+  gap: 12px;
+  margin: 0;
+  padding-left: 12px;
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-rooms-none > span {
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 11px;
+  font-size: 15px;
+  font-weight: 600;
+}
+.kin-you {
+  position: relative;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--action) 24%, var(--bg-sidebar));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action) 34%, transparent);
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 600;
+}
+.kin-install-icon.kf-tile {
+  --tint: var(--action);
+  width: 34px;
+  height: 34px;
+}
+
+/* ---- Search (⌘K) ---- */
+.search-dialog {
+  overflow: clip;
+  border: 1px solid var(--edge-hover);
+  border-radius: 24px;
+  background: var(--sheen), var(--bg-elevated);
+  box-shadow: var(--shine), var(--float);
+}
+.search-chip {
+  height: 32px;
+  flex-shrink: 0;
+  padding-inline: 13px;
+  border-radius: 10px;
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.search-chip:hover {
+  background: var(--bg-hover);
+  color: var(--fg);
+}
+.search-chip[aria-pressed="true"] {
+  background: var(--surface-tile);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+  color: var(--fg);
+}
+.kin-search-row {
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  overflow: clip;
+  width: 100%;
+  min-height: 52px;
+  align-items: center;
+  gap: 14px;
+  padding: 8px 12px;
+  border-radius: 14px;
+  text-align: left;
+}
+.kin-search-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    60% 200% at 0% 50%,
+    color-mix(in srgb, var(--bot-fill, var(--action)) var(--glow), transparent),
+    transparent 100%
+  );
+  opacity: 0;
+  transition: opacity 140ms ease-out;
+}
+.kin-search-row[aria-selected="true"] {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.kin-search-row[aria-selected="true"]::before {
+  opacity: 1;
+}
+.kin-search-row .kin-face[data-lit]::before {
+  content: none;
+}
+.kin-search-row > span:nth-child(2) > span:first-child {
+  font-size: 14.5px;
+  font-weight: 500;
+}
+.search-foot {
+  background: color-mix(in srgb, var(--fg) 2.5%, transparent);
+}
+
+/* ---- The bot's card beside the rail ---- */
+.kin-peek-card {
+  border: 1px solid color-mix(in srgb, var(--bot) 24%, var(--edge));
+  border-radius: 20px;
+  background: var(--sheen), var(--bg-elevated);
+  box-shadow: var(--shine), var(--float);
+}
+.kin-peek-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 16px;
+  background: radial-gradient(
+    120% 190% at 0% 0%,
+    color-mix(in srgb, var(--bot) 26%, transparent),
+    transparent 78%
+  );
+}
+
+/* ---- Notices that float: a new version, a memory kept, a theme left out ---- */
+.kin-notice {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 10px 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--bg-elevated);
+  box-shadow: var(--shine), var(--float);
+  color: var(--fg);
+}
+.kin-face-role {
+  background: var(--fg);
+  color: var(--bg-sidebar);
+}
+
+/* ---- A page arrives: it comes up a little, once ---- */
+@media (prefers-reduced-motion: no-preference) {
+  .all-page,
+  .routines-page,
+  .work-page,
+  .needs-page,
+  .map-page {
+    animation: kf-fade 200ms ease-out;
+  }
+  .kin-pagebar {
+    animation: kf-rise var(--motion-page) var(--ease-kin) backwards;
+  }
+  .all-page .all-group,
+  .routines-page .routine-row,
+  .routines-page .week,
+  .work-page .work-column,
+  .needs-page .needs-row {
+    animation: kf-rise var(--motion-page) var(--ease-kin) backwards;
+  }
+  :is(.all-page section:nth-of-type(2) .all-group, .work-column:nth-child(2), .routine-row:nth-of-type(2)) {
+    animation-delay: 45ms;
+  }
+  :is(.all-page section:nth-of-type(n + 3) .all-group, .work-column:nth-child(3), .routine-row:nth-of-type(n + 3)) {
+    animation-delay: 90ms;
+  }
+}
+
+/* ---- The phone's list: the pages as tiles, so the bots are in sight at once ---- */
+.kin-nav-tiles {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+  padding-inline: 16px;
+}
+:is(.kin-nav-tile, .kin-nav-tiles > .projects-nav) {
+  position: relative;
+  display: flex;
+  min-width: 0;
+  min-height: 92px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  color: var(--fg);
+  transition: transform 160ms var(--ease-kin);
+}
+.kin-nav-tile:active {
+  transform: scale(0.97);
+}
+.kin-nav-tile > span:last-of-type:not(.kin-nav-icon, .kin-bubble) {
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.kin-nav-tile > .kin-nav-icon {
+  color: var(--fg);
+}
+.kin-nav-tile[data-tone="warn"] > .kin-nav-icon {
+  background: color-mix(in srgb, var(--warn) var(--tint-tile), var(--surface-raised));
+  color: var(--warn-text);
+}
+.kin-nav-tile > .kin-bubble {
+  position: absolute;
+  top: 14px;
+  right: 12px;
+}
+.kin-nav-tile > .min-w-0 {
+  width: 100%;
+  flex: none;
+}
+.mobile-home .pinned-bot {
+  border-color: var(--edge);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+}
+.mobile-home .pinned-bots > div > button:last-child {
+  top: 50%;
+  right: 10px;
+  background: transparent;
+  opacity: 1;
+  translate: 0 -50%;
+}
+.mobile-new-bot {
+  background: var(--action);
+  color: var(--on-action);
+}
+.mobile-home .kin-face[data-lit]::before {
+  opacity: 0.35;
+}
+
+/* ---- Small things ---- */
+.kin-square {
+  width: 36px;
+  padding-inline: 0;
+}
+.all-group-still {
+  position: static;
+}
+.all-search-phone {
+  width: 100%;
+  height: 44px;
+}
+.kin-peek-chip.kf-btn {
+  height: 32px;
+  padding-inline: 12px;
+}
+.kin-notice-bad {
+  border-color: var(--danger);
+}
+.kin-notice-warn {
+  border-color: var(--warn);
+}
+.kin-mr-toast {
+  display: block;
+  padding: 0;
+}
+.kin-search-empty .kf-empty-art {
+  margin-bottom: 12px;
+}
+@media (max-width: 760px) {
+  .kin-square {
+    width: 44px;
+    height: 44px;
+  }
+  .all-bar {
+    border-bottom: 0;
+    padding-bottom: 2px;
+  }
 }

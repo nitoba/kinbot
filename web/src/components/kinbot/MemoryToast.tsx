@@ -133,14 +133,14 @@ export function MemoryToaster() {
       onFocus={hold}
       onBlur={release}
       className={clsx(
-        "kin-mr-toast pop-in fixed right-5 bottom-5 z-40 w-[min(420px,calc(100vw-32px))] overflow-hidden rounded-2xl border bg-elevated shadow-[var(--shadow-pop)] max-[640px]:right-4 max-[640px]:bottom-24 max-[640px]:left-4 max-[640px]:w-auto",
-        failed ? "border-danger" : "border-line",
+        "kin-mr-toast kin-notice pop-in fixed right-5 bottom-5 z-40 w-[min(420px,calc(100vw-32px))] overflow-hidden max-[640px]:right-4 max-[640px]:bottom-24 max-[640px]:left-4 max-[640px]:w-auto",
+        failed && "kin-notice-bad",
       )}
     >
       <div className="flex items-center gap-3 px-4 py-3">
         <span
           className={clsx(
-            "grid size-8 shrink-0 place-items-center rounded-full",
+            "grid size-9 shrink-0 place-items-center rounded-[11px]",
             failed ? "bg-danger-bg text-danger" : "bg-success-bg text-success-text",
           )}
         >
@@ -165,7 +165,8 @@ export function MemoryToaster() {
             type="button"
             disabled={busy}
             onClick={() => void undo()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
+            data-pill="tonal"
+            className="kf-btn"
           >
             <RotateCcwIcon size={13} aria-hidden="true" /> {t("words.tryAgain")}
           </button>
@@ -174,7 +175,8 @@ export function MemoryToaster() {
             type="button"
             disabled={busy}
             onClick={() => void redo()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
+            data-pill="tonal"
+            className="kf-btn"
           >
             <Redo2Icon size={13} aria-hidden="true" /> {t("words.redo")}
           </button>
@@ -183,7 +185,8 @@ export function MemoryToaster() {
             type="button"
             disabled={busy}
             onClick={() => void undo()}
-            className="inline-flex h-9 items-center gap-1.5 rounded-xl bg-fill-2 px-3 text-[13px] font-medium hover:bg-hover"
+            data-pill="tonal"
+            className="kf-btn"
           >
             <Undo2Icon size={13} aria-hidden="true" /> {t("words.undo")}{" "}
             <kbd className="text-[11px] text-text-subtle max-[640px]:hidden">⌘Z</kbd>

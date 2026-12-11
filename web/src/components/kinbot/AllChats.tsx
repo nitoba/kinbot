@@ -367,7 +367,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       live
       narrow={narrow}
       onBack={onBack}
-      className={narrow ? "border-0!" : undefined}
+      className="all-bar"
     >
       <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={narrow} />
     </PageBar>
@@ -621,7 +621,7 @@ function SearchBox({
 }) {
   return (
     <label
-      className={clsx("kf-search", narrow ? "h-11! w-full" : "w-[340px] max-w-[38vw]")}
+      className={clsx("kf-search", narrow ? "all-search-phone" : "w-[340px] max-w-[38vw]")}
     >
       <SearchIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
       <input

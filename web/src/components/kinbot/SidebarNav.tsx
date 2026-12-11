@@ -1,6 +1,6 @@
 // The sidebar's navigation, in the guide's order: Home, Needs you, All chats, Routines, Work, Bot map. The rail shows
 // the same items as icons. `before` is where a feature of Kinbot's own (Projects, when it is on) sits, after Home.
-import { type ReactNode } from "react";
+import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { clsx } from "clsx";
 import { useApp } from "../../store";
 import { AllChatsRow } from "./AllChatsRow";
@@ -13,8 +13,26 @@ import { t } from "../../lib/i18n";
 
 export function SidebarNav({ compact = false, extra }: { compact?: boolean; extra?: ReactNode }) {
   const page = useApp((state) => state.page);
+  const nav = useRef<HTMLElement>(null);
+  // One pill under the page that is open (pages.css draws it): it slides to the next one instead of jumping.
+  const [pill, setPill] = useState<CSSProperties | null>(null);
+  useLayoutEffect(() => {
+    const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+    setPill((before) =>
+      row
+        ? ({
+            "--pill-w": `${row.offsetWidth}px`,
+            "--pill-h": `${row.offsetHeight}px`,
+            "--pill-at": `translate(${row.offsetLeft}px, ${row.offsetTop}px)`,
+          } as CSSProperties)
+        : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
+    );
+  }, [page, compact]);
   return (
     <nav
+      ref={nav}
+      style={pill ?? undefined}
+      data-pill-ready={pill ? "" : undefined}
       aria-label={t("sidebar.navigation")}
       className={clsx("kin-nav", compact ? "flex flex-col items-center gap-0.5 pt-1" : "grid")}
     >

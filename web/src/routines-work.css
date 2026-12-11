@@ -54,11 +54,12 @@
   align-items: center;
   gap: 8px;
   margin: 0;
-  padding: 12px 14px;
-  border-radius: 14px;
-  background: var(--fill-1);
+  min-height: 66px;
+  padding: 14px 18px;
+  border: 1px dashed var(--edge-hover);
+  border-radius: 20px;
   color: var(--fg-muted);
-  font-size: 13px;
+  font-size: 13.5px;
   line-height: 18px;
 }
 .work-empty > svg {
@@ -82,6 +83,7 @@
 }
 a.work-card:hover {
   border-color: var(--tint);
+  box-shadow: var(--shine), var(--lift-hover);
   translate: 0 -2px;
 }
 a.work-card:active {
@@ -165,7 +167,7 @@ a.work-card:focus-visible {
 }
 .work-btn {
   display: inline-flex;
-  min-height: 32px;
+  min-height: 34px;
   align-items: center;
   justify-content: center;
   gap: 6px;
@@ -284,9 +286,10 @@ a.work-card:focus-visible {
   flex-direction: column;
   gap: 2px;
   padding: 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 20px;
-  background: var(--surface-raised);
+  border: 1px solid var(--edge);
+  border-radius: 22px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .work-day {
   margin: 0;
@@ -365,48 +368,15 @@ a.work-card:focus-visible {
   font-weight: 600;
 }
 .work-tab[data-active] {
-  background: var(--bg-chat);
+  background: var(--thumb);
   color: var(--fg);
 }
 
 /* ================= Routines ================= */
 
 /* The header's "New routine": a quiet button on a screen, the accent's round "+" on a phone. */
-.routines-new {
-  display: inline-flex;
-  min-height: 40px;
-  flex-shrink: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 0 14px;
-  border-radius: 12px;
-  background: var(--fill-2);
-  font-size: 13.5px;
-  font-weight: 500;
-  transition:
-    background-color var(--motion-fast) ease-out,
-    scale var(--motion-fast) ease-out;
-}
-.routines-new:hover:not(:disabled) {
-  background: var(--active);
-}
-.routines-new:active:not(:disabled) {
-  scale: 0.96;
-}
-.routines-new:disabled {
-  opacity: 0.5;
-}
-.routines-new-solid {
-  background: var(--bot);
-  color: var(--on-bot);
-  font-weight: 600;
-}
-.routines-new-solid:hover:not(:disabled) {
-  background: var(--bot);
-  filter: brightness(1.08);
-}
 @media (max-width: 767px) {
-  .routines-new:not(.routines-new-solid) {
+  .routines-new {
     width: 44px;
     height: 44px;
     justify-content: center;
@@ -431,9 +401,10 @@ a.work-card:focus-visible {
   flex-direction: column;
   gap: 14px;
   padding: 18px 16px 14px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-radius: 24px;
-  background: var(--surface-raised);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
 }
 .week-head {
   display: flex;
@@ -461,7 +432,23 @@ a.work-card:focus-visible {
   transition: background-color var(--motion-fast) ease-out;
 }
 .week-day[data-today] {
-  background: color-mix(in srgb, var(--fg) 6%, transparent);
+  background: color-mix(in srgb, var(--fg) 7%, transparent);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+/* Today's number is the one thing to find in the strip. */
+.week-day[data-today] .week-day-num {
+  display: grid;
+  width: 34px;
+  height: 30px;
+  place-items: center;
+  align-self: center;
+  margin-block: -3px 1px;
+  border-radius: 11px;
+  background: var(--action);
+  color: var(--on-action);
+}
+.week-day[data-past] :is(.week-day-num, .week-day-name) {
+  color: var(--fg-muted);
 }
 .week-day-name {
   font-size: 13px;
@@ -651,13 +638,65 @@ a.work-card:focus-visible {
 
 /* ---- Rows ---- */
 .routine-row {
-  background: var(--fill-1);
+  position: relative;
+  isolation: isolate;
+  display: flex;
+  min-height: 76px;
+  align-items: center;
+  gap: 12px;
+  overflow: clip;
+  padding: 12px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  transition:
+    border-color var(--motion-fast) ease-out,
+    box-shadow var(--motion-fast) ease-out,
+    transform 160ms var(--ease-kin);
+}
+/* Its bot's light, from the corner; stronger while it runs, gone while it is paused. */
+.routine-row::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  background: radial-gradient(
+    46% 190% at 0% 0%,
+    color-mix(in srgb, var(--bot) var(--glow), transparent),
+    transparent 100%
+  );
+  opacity: 0.55;
+  transform-origin: 0 0;
+  transition:
+    opacity 200ms ease-out,
+    transform 220ms var(--ease-kin);
+}
+.routine-row[data-status="paused"]::before {
+  opacity: 0;
 }
 .routine-row:hover {
-  background: color-mix(in srgb, var(--fg) 5%, var(--fill-1));
+  border-color: color-mix(in srgb, var(--bot) 40%, var(--edge-hover));
+  box-shadow: var(--shine), var(--lift-hover);
+  transform: translateY(-1px);
+}
+.routine-row:hover::before,
+.routine-row[data-status="running"]::before {
+  opacity: 1;
+  transform: scaleX(1.2);
+}
+.routine-row[data-status="failed"]:not([data-selected]) {
+  border-color: color-mix(in srgb, var(--danger) 46%, var(--edge));
+}
+.routine-row:is([data-status="needs-you"], [data-status="missed"], [data-status="blocked"]):not([data-selected]) {
+  border-color: color-mix(in srgb, var(--warn) 46%, var(--edge));
 }
 .routine-row[data-selected] {
-  background: color-mix(in srgb, var(--bot) 11%, var(--fill-1));
+  border-color: var(--bot);
+  background: var(--sheen), color-mix(in srgb, var(--bot) var(--tint-fill), var(--surface-raised));
+  box-shadow:
+    inset 0 0 0 0.5px var(--bot),
+    var(--lift);
 }
 /* The last seven runs: round, all the same size, and only the colour says how each went (its name says it too). The places
  * of the runs still to come are grey. */
@@ -693,7 +732,11 @@ a.work-card:focus-visible {
   align-items: center;
   gap: 14px;
   padding: 16px 18px 12px;
-  background: radial-gradient(130% 200% at 0% 0%, var(--bot-bg) 0%, transparent 62%);
+  background: radial-gradient(
+    110% 220% at 0% 0%,
+    color-mix(in srgb, var(--bot) 22%, transparent),
+    transparent 70%
+  );
 }
 .routine-run {
   display: inline-flex;
@@ -729,8 +772,8 @@ a.work-card:focus-visible {
   display: flex;
   gap: 2px;
   padding: 3px;
-  border-radius: 14px;
-  background: var(--rw-fill);
+  border-radius: 13px;
+  background: var(--surface-tile);
 }
 .routine-tab,
 .routine-segment-item {
@@ -751,7 +794,10 @@ a.work-card:focus-visible {
 }
 .routine-tab[aria-selected="true"],
 .routine-segment-item[aria-checked="true"] {
-  background: var(--bg-chat);
+  background: var(--thumb);
+  box-shadow:
+    0 1px 3px rgb(0 0 0 / 0.14),
+    inset 0 0 0 1px var(--hairline);
   color: var(--fg);
 }
 @media (max-width: 767px) {

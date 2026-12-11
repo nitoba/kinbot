@@ -22,7 +22,7 @@
   min-height: 0;
   overflow-x: visible;
   overflow-y: clip;
-  overflow-clip-margin: 4px;
+  overflow-clip-margin: 14px;
   opacity: 1;
   transition: opacity var(--motion-in) ease-out;
 }

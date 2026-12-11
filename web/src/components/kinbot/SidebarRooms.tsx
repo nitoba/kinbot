@@ -151,7 +151,10 @@ export function RoomsSection() {
           </div>
         ))}
         {list.length === 0 && (
-          <p className="section-empty px-2.5 py-2 text-[12.5px] text-text-subtle">{t("sidebar.noRooms")}</p>
+          <p className="kin-rooms-none">
+            <span aria-hidden="true">#</span>
+            {t("sidebar.noRooms")}
+          </p>
         )}
       </Fold>
       {nodes}

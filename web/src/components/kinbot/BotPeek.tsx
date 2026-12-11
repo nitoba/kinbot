@@ -24,6 +24,7 @@ import { timeAgo } from "../../lib/projects";
 import type { Bot } from "../../lib/types";
 import { PeekActivityList, PeekAskBlock, PeekCounts } from "./PeekParts";
 import { RosterFace } from "./RosterFace";
+import { Pill } from "../ui";
 import { useRosters } from "./useRosters";
 import { t } from "../../lib/i18n";
 
@@ -215,17 +216,17 @@ function PeekCard({
       }}
       onPointerEnter={onPointerEnter}
       onPointerLeave={onPointerLeave}
-      className="kin-peek fixed z-50 max-h-[calc(100dvh-24px)] w-[300px] overflow-x-hidden overflow-y-auto rounded-2xl border border-line bg-elevated shadow-[var(--shadow-pop)]"
+      className="kin-peek kin-peek-card fixed z-50 max-h-[calc(100dvh-24px)] w-[316px] overflow-x-hidden overflow-y-auto"
       style={{ ...botTokens(bot.color), left: box.right + 6, top }}
     >
-      <div className="flex items-center gap-3 bg-bot-bg px-3.5 py-3">
-        <RosterFace bot={bot} roster={roster} size={40} surface="elevated" />
+      <div className="kin-peek-head">
+        <RosterFace bot={bot} roster={roster} size={48} surface="elevated" />
         <div className="min-w-0 flex-1">
-          <div className="font-display truncate text-[16px] font-semibold text-fg">{bot.name}</div>
-          <div className="truncate text-[12.5px] text-text-subtle">{meta || t("words.bot")}</div>
+          <div className="font-display truncate text-[18px] leading-6 font-semibold text-fg">{bot.name}</div>
+          <div className="truncate text-[12.5px] text-muted">{meta || t("words.bot")}</div>
         </div>
       </div>
-      <div className="kin-peek-body flex flex-col gap-2.5 px-3.5 py-3">
+      <div className="kin-peek-body flex flex-col gap-3 px-4 py-3.5">
         {ask && <PeekAskBlock ask={ask} onOpen={go} />}
         <PeekActivityList items={activity} onOpen={go} />
         {!ask && activity.length === 0 && (
@@ -252,27 +253,26 @@ function PeekCard({
         )}
         <PeekCounts bot={bot} chats={chatCount} />
       </div>
-      <div className="flex gap-2 border-t border-line px-3.5 py-2.5">
-        <button
-          type="button"
+      <div className="flex gap-2 border-t border-line px-4 py-3">
+        <Pill
+          variant="soft"
           disabled={!bot.projectId}
           onClick={() => {
             onClose();
             createChat(bot).catch((error) => toast(error instanceof Error ? error.message : t("words.newChatFailed")));
           }}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg border border-line text-[12.5px] font-medium text-fg hover:bg-hover disabled:opacity-50"
+          className="flex-1"
         >
           <SquarePenIcon size={14} aria-hidden="true" /> {t("words.newChat")}
-        </button>
-        <button
-          type="button"
+        </Pill>
+        <Pill
           onClick={() => go(bot.mainThreadId ?? "")}
           disabled={!bot.mainThreadId}
           aria-label={t("words.openNamedBot", { name: bot.name })}
-          className="flex h-8 flex-1 items-center justify-center gap-1.5 rounded-lg bg-bot text-[12.5px] font-semibold text-on-bot disabled:opacity-50"
+          className="flex-1"
         >
           <ArrowUpRightIcon size={14} aria-hidden="true" /> {t("words.open")}
-        </button>
+        </Pill>
       </div>
     </div>
   );

@@ -64,7 +64,7 @@ function FilterButton({
         className={clsx(
           "all-filter",
           narrow ? "h-11" : "h-9",
-          quiet && "all-filter-quiet",
+          quiet && "all-filter-quiet border-transparent",
         )}
       >
         {faces}

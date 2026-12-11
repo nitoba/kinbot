@@ -66,7 +66,7 @@ const MODE_PILL: Record<MemoryMode, { label: string; tone: string; icon: typeof 
     get label() {
       return t("memCards.savesOwn");
     },
-    tone: "bg-success-bg text-success-text",
+    tone: "bg-bot-bg text-bot-text",
     icon: SparklesIcon,
   },
   "ask-all": {
@@ -264,7 +264,7 @@ export function WaitingList({
               <span
                 className={clsx(
                   "grid size-8 shrink-0 place-items-center rounded-full",
-                  entry.source.kind === "outside" ? "bg-warn-bg text-warn-text" : "bg-success-bg text-success-text",
+                  entry.source.kind === "outside" ? "bg-warn-bg text-warn-text" : "bg-bot-bg text-bot-text",
                 )}
               >
                 <Icon size={15} aria-hidden="true" />

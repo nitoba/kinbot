@@ -76,10 +76,10 @@
 .kin-ctx-pop {
   width: 360px;
   max-width: calc(100vw - 16px);
-  border: 1px solid var(--border);
-  border-radius: 14px;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  border: 1px solid var(--edge);
+  border-radius: 18px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
 }
 .kin-ctx-sheet {
   padding-bottom: max(16px, env(safe-area-inset-bottom));
@@ -148,22 +148,38 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 40px;
+  min-height: 38px;
   border-radius: 10px;
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 600;
 }
 .kin-ctx-act:disabled {
   opacity: 0.55;
   cursor: default;
 }
+.kin-ctx-act {
+  transition:
+    background-color var(--motion-fast) ease-out,
+    filter var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-ctx-act:not(:disabled):active {
+  scale: 0.975;
+}
 .kin-ctx-primary {
-  background: var(--success);
-  color: var(--bg-chat);
+  background: var(--action);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.18);
+  color: var(--on-action);
+}
+.kin-ctx-primary:not(:disabled):hover {
+  filter: brightness(1.06);
 }
 .kin-ctx-secondary {
-  background: var(--fill-2);
+  background: var(--surface-tile);
   color: var(--fg);
+}
+.kin-ctx-secondary:not(:disabled):hover {
+  background: color-mix(in srgb, var(--fg) 13%, var(--surface-raised));
 }
 .kin-ctx-why {
   margin: -4px 0 0;

@@ -172,7 +172,7 @@ test("the column's head wears the bot, its live line, New chat in the bot's colo
   assert.equal(text(".kin-list-head [role=status]"), "Busy in another chat");
   const create = env.buttonNamed("New chat");
   assert.ok(create, "New chat is there");
-  assert.ok(create.className.includes("bg-bot"), "in the bot's colour");
+  assert.equal(create.dataset.pill, "primary", "the main button, which wears the bot's colour here (--action)");
   assert.ok(document.querySelector('button[aria-label="Search chats"]'));
   assert.ok(document.querySelector(".kin-list-head .kin-face-badge"), "the face wears the bot's status");
 });
@@ -626,7 +626,7 @@ test("the bot's message wears its name, the time and how long it worked, then th
   assert.ok(list[3]!.querySelector("[data-icon=x]"), "a failed one is crossed");
   const face = top.querySelector<HTMLElement>(".kin-face")!;
   assert.equal(face.style.width, "32px", "the head's face is 32 px");
-  assert.ok(top.querySelector(".font-display")!.className.includes("text-[13px]"), "the name is 13 px");
+  assert.ok(top.querySelector(".font-display")!.className.includes("text-[14px]"), "the name is 14 px");
   // Each step carries its place in the sequence, so they arrive one after the other.
   assert.deepEqual(
     list.map((li) => (li as HTMLElement).style.getPropertyValue("--kin-step-i")),
@@ -1561,6 +1561,7 @@ test("an approval that has no time says nothing about expiring; one that has say
 // ---- the column, the chat list, the header and the bot's reply, in the CSS and classes the boards ask for ----
 
 const css = await readFile(new URL("../src/conversation.css", import.meta.url), "utf8");
+const composer = await readFile(new URL("../src/composer.css", import.meta.url), "utf8");
 const block = (selector: string) => {
   const start = css.indexOf(selector);
   assert.ok(start >= 0, `${selector} is styled`);
@@ -1569,7 +1570,7 @@ const block = (selector: string) => {
 
 test("the conversation is one 720 px column, and a bot's reply is plain 14 px text under its head", () => {
   assert.match(block(".chat-view .chat-messages"), /max-width: 752px/, "720 px of messages and the 16 px gutters");
-  assert.match(block(".chat-view .composer-content"), /max-width: 720px/);
+  assert.match(composer.slice(composer.indexOf(".composer-content {")), /^[^}]*max-width: 720px/);
   const reply = block('.kin-conv .kin-turn [data-message-body="markdown"] > .bubble');
   for (const rule of [/box-shadow: none/, /font-size: 14px/, /line-height: 22px/, /background: transparent/])
     assert.match(reply, rule, `the reply clears ${rule}`);

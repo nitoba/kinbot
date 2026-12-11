@@ -326,3 +326,19 @@
     display: none;
   }
 }
+
+/* A window too narrow for three columns: the panel floats over the conversation instead of crushing it. */
+@media (min-width: 761px) and (max-width: 1239px) and (not (pointer: coarse)) {
+  .kin-inset {
+    position: relative;
+  }
+  .kin-details-wrap.contents > .bot-details {
+    position: absolute;
+    z-index: 30;
+    inset: 0 0 0 auto;
+    box-shadow: var(--float);
+  }
+  .kin-details-wrap.contents > [role="separator"] {
+    display: none;
+  }
+}

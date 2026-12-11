@@ -339,7 +339,7 @@ export function LiveWork({
       <span role="status" className="sr-only">
         {t("chat.working", { bot: identity.name || bot.name })}
       </span>
-      <div className="flex items-center gap-3.5 px-0.5">
+      <div className="flex items-start gap-3.5">
         <ActivityAvatar
           threadId={threadId}
           status="working"
@@ -352,11 +352,11 @@ export function LiveWork({
         <span className="font-display text-[14px] leading-6 font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
-        <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">
+        <span aria-hidden="true" className="kin-worked tabular -ml-1.5 text-[12px] leading-6 text-muted">
           {ms !== null && elapsed(ms)}
         </span>
       </div>
-      <div className={clsx("kin-turn pt-1", !phone && "pl-[46px]")} style={botTokens(identity.color)}>
+      <div className={clsx("kin-turn kin-turn-first", !phone && "pl-[46px]")} style={botTokens(identity.color)}>
         <StepTimeline steps={list} />
         <WorkingLine runId={runId} phrase={phrase} />
       </div>

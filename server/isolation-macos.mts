@@ -332,7 +332,13 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
     `(deny file-read* ${otherBots})`,
   ];
   // What runs outside the sandbox from the session's folders: T3's git there, and the gateway's servers in .mcp.json.
+  // (#78 second review) And no `.git` of its own anywhere: a repository the bot makes in its folder (`git init sub`, a clone, a `.git`
+  // file or link) has a config git outside reads and obeys: T3's git, the owner's, recursing into it as a submodule once its index names
+  // it (`git status` runs its `core.fsmonitor`, a `filter.<x>.clean`; T3 asks with `--ignore-submodules=none`, and a `.gitmodules` the
+  // bot writes overrides any setting of the repository's). Only the session's own git folders are left out; a bare clone (`x.git`) works.
+  const ownGit = (name: string) => `(require-not (subpath (string-append ${param(name)} "/.git")))`;
   const ownDenies = [
+    `(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") ${ownGit("BOT")} ${ownGit("WORK")} (require-not ${sub("GITDIR")})))`,
     rule("deny file-write*", [
       ...lockedOwn("BOT"),
       ...lockedOwn("WORK"),

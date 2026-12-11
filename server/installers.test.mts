@@ -391,11 +391,7 @@ test(
     assert.ok(up >= 0 && calls.indexOf("kinbot address setup") > up, calls.join("\n"));
     assert.match(result.stdout, /Done! Kinbot 0\.2\.0 is at https:\/\/kinbot\.localhost/);
     assert.match(result.stdout, /The old address, http:\/\/127\.0\.0\.1:3780, keeps working/);
-    assert.doesNotMatch(
-      result.stdout,
-      /install again|notifications get stuck/,
-      "nobody has an old install to move",
-    );
+    assert.doesNotMatch(result.stdout, /install again|notifications get stuck/, "nobody has an old install to move");
     assert.ok(calls.includes("xdg-open https://kinbot.localhost/?welcome=1"), calls.join("\n"));
     rmSync(m.root, { recursive: true, force: true });
   },
@@ -733,17 +729,11 @@ test("the runtime asked for must be installed, and Node only when it is the runt
   // A Bun that is missing or too old, with Bun's installer out of reach, stops before anything is written.
   result = noBun.run();
   assert.equal(result.status, 1);
-  assert.equal(
-    result.stderr,
-    "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n",
-  );
+  assert.equal(result.stderr, "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n");
   nothingWritten(noBun);
   result = oldBun.run();
   assert.equal(result.status, 1);
-  assert.equal(
-    result.stderr,
-    "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n",
-  );
+  assert.equal(result.stderr, "kinbot install: couldn't download the Bun installer: https://bun.invalid/bun-install\n");
   nothingWritten(oldBun);
 
   // Node chosen (the way back): Node has to be there. It is the one thing the installer doesn't install.
@@ -1028,9 +1018,7 @@ test("T3 Code already answers (the desktop app): no service is installed and not
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
   assert.deepEqual(m.log(), ["kinbot up"]);
-  assert.ok(
-    said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."),
-  );
+  assert.ok(said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."));
   assert.equal(
     m.fetched().some((url) => url.includes("t3.invalid/t3-install.sh")),
     false,
@@ -1327,7 +1315,7 @@ test(
 );
 
 /** A real node to run (under Bun, one on PATH that isn't a version manager's shim, as on a Mac with vite-plus's node), or null. */
-function realNode(): string | null {
+function unshimmedNode(): string | null {
   try {
     return stableRuntime("node");
   } catch {
@@ -1354,7 +1342,7 @@ function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
 
 test("fnm: the launcher never names the per-shell node, only the real one behind it", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = realNode();
+  const nodeBinary = unshimmedNode();
   if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
@@ -1374,7 +1362,7 @@ test("fnm: the launcher never names the per-shell node, only the real one behind
 
 test("a stable Node an earlier launcher names is kept, whatever `node` is first on PATH today", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = realNode();
+  const nodeBinary = unshimmedNode();
   if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
@@ -1401,13 +1389,8 @@ test(
       if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
       const result = m.run();
       assert.equal(result.status, 1, `${t3Desktop}: ${result.stdout}`);
-      assert.match(
-        result.stderr,
-        /T3 Code is installed but not open\. Open T3 Code and run this command again\./,
-      );
-      assert.ok(
-        said(result.stdout).includes("T3 Code is installed but not open. Open T3 Code; waiting a little..."),
-      );
+      assert.match(result.stderr, /T3 Code is installed but not open\. Open T3 Code and run this command again\./);
+      assert.ok(said(result.stdout).includes("T3 Code is installed but not open. Open T3 Code; waiting a little..."));
       assert.equal(m.log().filter((line) => line.startsWith("t3 ")).length, 0, `${t3Desktop}: ${m.log()}`);
       assert.equal(m.log().filter((line) => line === "sleep 1").length, 3, "waits a little, as asked");
       assert.equal(existsSync(path.join(m.home, ".kinbot", "runtime")), false, "nothing of Kinbot is installed yet");
@@ -1420,9 +1403,7 @@ test("the closed desktop app is opened while the installer waits: it is used as 
   if (!m.hasNode || !m.hasBun) return t.skip("needs node and bun on PATH");
   const result = m.run();
   assert.equal(result.status, 0, result.stderr);
-  assert.ok(
-    said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."),
-  );
+  assert.ok(said(result.stdout).includes("T3 Code is already running at http://t3.invalid:3773. Using it as it is."));
   assert.deepEqual(m.log(), ["sleep 1", "kinbot up"]);
 });
 
@@ -1453,9 +1434,7 @@ test("T3_URL in KINBOT_HOME/.env is where T3 Code is looked for; KINBOT_T3_URL s
     m.fetched().join("\n"),
   );
   assert.ok(
-    said(result.stdout).includes(
-      "T3 Code is already running at http://t3-elsewhere.invalid:4000. Using it as it is.",
-    ),
+    said(result.stdout).includes("T3 Code is already running at http://t3-elsewhere.invalid:4000. Using it as it is."),
   );
   assert.equal(m.run().status, 0);
   assert.equal(m.fetched().at(-2), "http://t3.invalid:3773/.well-known/t3/environment");

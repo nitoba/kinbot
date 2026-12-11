@@ -1172,8 +1172,7 @@ for (const level of ["log", "info", "warn", "error", "debug"] as const) {
     );
 }
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
-if (isolatedAtStart)
-  await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
+if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {

@@ -18,10 +18,12 @@ function procBytes(hex: string, littleEndian: boolean): number[] | null {
   const bytes: number[] = [];
   for (let at = 0; at < hex.length; at += 8) {
     const word = [0, 2, 4, 6].map((i) => Number.parseInt(hex.slice(at + i, at + i + 2), 16));
-    bytes.push(...(littleEndian ? word.reverse() : word));
+    bytes.push(...(littleEndian ? word.toReversed() : word));
   }
   return bytes;
 }
+
+const groups = (part: string | undefined) => (part ? part.split(":") : []);
 
 /** The bytes of a textual address (`127.0.0.1`, `::1`, `::ffff:127.0.0.2`). */
 function textBytes(address: string): number[] | null {
@@ -34,7 +36,6 @@ function textBytes(address: string): number[] | null {
     text = `${text.slice(0, -v4.length)}${((a << 8) | b).toString(16)}:${((c << 8) | d).toString(16)}`;
   }
   const [head, tail] = text.split("::") as [string, string | undefined];
-  const groups = (part: string | undefined) => (part ? part.split(":") : []);
   const missing = 8 - groups(head).length - groups(tail).length;
   const all = [...groups(head), ...(tail !== undefined ? Array(missing).fill("0") : []), ...groups(tail)];
   if (all.length !== 8) return null;
@@ -47,7 +48,8 @@ function textBytes(address: string): number[] | null {
 /** One address, the same however it was written: an IPv4-mapped IPv6 address is its IPv4 one. */
 function sameForm(bytes: number[] | null): string | null {
   if (!bytes) return null;
-  const mapped = bytes.length === 16 && bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 255 && bytes[11] === 255;
+  const mapped =
+    bytes.length === 16 && bytes.slice(0, 10).every((b) => b === 0) && bytes[10] === 255 && bytes[11] === 255;
   return (mapped ? bytes.slice(12) : bytes).join(".");
 }
 
@@ -148,7 +150,8 @@ export function createPeerCheck({
         littleEndian,
       );
       const running = proxies();
-      trusted = !!peer && (peer.uid !== uid || (running.size > 0 && ownProxyHolds(peer.inode, running, procRoot, self)));
+      trusted =
+        !!peer && (peer.uid !== uid || (running.size > 0 && ownProxyHolds(peer.inode, running, procRoot, self)));
     }
     known.set(socket, trusted);
     return trusted;

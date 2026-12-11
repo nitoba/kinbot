@@ -199,7 +199,8 @@ test("the cloudflared this gateway started is believed; the same program not sta
       const forget = keep && child.pid ? keepProxy(child.pid) : () => {};
       child.on("exit", (code) => {
         forget();
-        code === 0 ? resolve() : reject(new Error(`exit ${code}`));
+        if (code === 0) resolve();
+        else reject(new Error(`exit ${code}`));
       });
     });
   await run(true);

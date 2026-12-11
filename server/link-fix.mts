@@ -79,7 +79,8 @@ export function databaseLinkFix(link: string): string | null {
   }
   if (!lstatSync(link).isSymbolicLink() || !lstatSync(target).isFile()) return null;
   const companions = ["-journal", "-wal", "-shm"].map(
-    (suffix) => `{ [ ! -e ${shellWord(target + suffix)} ] || mv -f ${shellWord(target + suffix)} ${shellWord(link + suffix)}; }`,
+    (suffix) =>
+      `{ [ ! -e ${shellWord(target + suffix)} ] || mv -f ${shellWord(target + suffix)} ${shellWord(link + suffix)}; }`,
   );
   return [
     `${CLI_NAME} service stop`,

@@ -9,6 +9,7 @@ import {
 import { CameraIcon, FolderIcon, ImageIcon, PlusIcon } from "../icons";
 import { takeAttachmentFiles } from "../lib/chatBehavior";
 import { IconButton } from "./ui";
+import { t } from "../lib/i18n";
 
 /** One extra line in the composer's menu: a side chat, a fresh session, starting a room over. */
 export type ComposerAction = {
@@ -122,7 +123,7 @@ export function ComposerActions({
         ref={trigger}
         onClick={() => setOpen((current) => !current)}
         className="size-9 bg-hover"
-        aria-label="Composer actions"
+        aria-label={t("composerMenu.label")}
         aria-haspopup="menu"
         aria-expanded={open}
       >
@@ -134,7 +135,7 @@ export function ComposerActions({
           <div
             ref={menu}
             role="menu"
-            aria-label="Composer actions"
+            aria-label={t("composerMenu.label")}
             onKeyDown={onKeyDown}
             className="chat-attachment-menu pop-in absolute bottom-11 left-0 z-50 w-[200px] max-w-[calc(100vw-3rem)] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
           >
@@ -144,7 +145,7 @@ export function ComposerActions({
               onClick={() => choose(fileInput.current)}
               className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
             >
-              <FolderIcon size={14} /> {mobile ? "Choose File" : "Attach files"}
+              <FolderIcon size={14} /> {mobile ? t("composerMenu.chooseFile") : t("words.attachFiles")}
             </button>
             {mobile && (
               <>
@@ -154,7 +155,7 @@ export function ComposerActions({
                   onClick={() => choose(cameraInput.current)}
                   className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
                 >
-                  <CameraIcon size={14} /> Take Photo
+                  <CameraIcon size={14} /> {t("words.takePhotoTitle")}
                 </button>
                 <button
                   role="menuitem"
@@ -162,7 +163,7 @@ export function ComposerActions({
                   onClick={() => choose(libraryInput.current)}
                   className="flex h-8 w-full items-center gap-2.5 rounded-lg px-2.5 text-[13px] hover:bg-hover"
                 >
-                  <ImageIcon size={14} /> Photo or Video
+                  <ImageIcon size={14} /> {t("composerMenu.photoOrVideo")}
                 </button>
               </>
             )}
@@ -185,7 +186,7 @@ export function ComposerActions({
         <>
           <input
             ref={libraryInput}
-            aria-label="Photo library"
+            aria-label={t("composerMenu.photoLibrary")}
             type="file"
             accept="image/*,video/*"
             multiple
@@ -194,7 +195,7 @@ export function ComposerActions({
           />
           <input
             ref={cameraInput}
-            aria-label="Take photo"
+            aria-label={t("composerMenu.takePhoto")}
             type="file"
             accept="image/*"
             capture="environment"
@@ -205,7 +206,7 @@ export function ComposerActions({
       )}
       <input
         ref={fileInput}
-        aria-label="Files"
+        aria-label={t("composerMenu.files")}
         type="file"
         multiple
         hidden

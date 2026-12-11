@@ -47,6 +47,7 @@ import {
   transcribeWithService,
   voiceServiceApi,
 } from "./voiceService";
+import { t } from "../i18n.ts";
 
 type Handle = { stop: () => void; abort: () => void };
 type Setup = ReturnType<typeof dictationSetup>;
@@ -65,13 +66,13 @@ async function serviceOrNote(): Promise<"use" | DictationNotice | null> {
   if (typeof navigator !== "undefined" && navigator.onLine === false)
     return {
       kind: "fallback",
-      text: "You're offline, so the transcription service isn't used. Dictating on this device.",
+      text: t("dict.offlineService"),
     };
   const broken = serviceFailureNow();
   if (broken)
     return {
       kind: "fallback",
-      text: `The transcription service didn't work: ${broken} Dictating on this device until it does.`,
+      text: t("dict.serviceBroken", { reason: broken }),
     };
   return "use";
 }
@@ -154,7 +155,7 @@ export function useDictation({
       try {
         const pcm = await recording!.stop();
         const spoken = pcm.length < SPEECH_SAMPLE_RATE / 4 ? "" : await run(pcm);
-        if (!spoken) return toast(`Didn't hear anything (${lang})`);
+        if (!spoken) return toast(t("dict.heardNothing", { lang }));
         latest.current.setText(appendDictation(latest.current.getText(), spoken, lang));
       } catch (error) {
         const message = error instanceof Error && error.message ? error.message : failure;
@@ -175,7 +176,7 @@ export function useDictation({
     try {
       recording = await startRecording(() => void finish());
     } catch (error) {
-      return toast(`Could not start voice input: ${error instanceof Error ? error.message : error}`);
+      return toast(t("dict.startFailed", { reason: error instanceof Error ? error.message : String(error) }));
     }
     if (!mounted.current) return recording.cancel();
     active.current = handle;
@@ -209,14 +210,14 @@ export function useDictation({
           hear(fixed, mode, context);
         },
         onError: (message) => toast(message),
-        onLimit: () => toast("Dictation stopped after 5 minutes."),
+        onLimit: () => toast(t("dict.limit")),
         onEnd: () => {
           done(handle);
           if (mounted.current) setTranscribing(false);
         },
       });
     } catch (error) {
-      return toast(`Could not start voice input: ${error instanceof Error ? error.message : error}`);
+      return toast(t("dict.startFailed", { reason: error instanceof Error ? error.message : String(error) }));
     }
     if (!mounted.current) return session.cancel();
     active.current = handle;
@@ -243,12 +244,12 @@ export function useDictation({
           clearServiceFailure();
           return text;
         },
-        "The transcription service couldn't transcribe that.",
+        t("dict.serviceFailed"),
         (message) => {
           noteServiceFailure(message);
           say({
             kind: "fallback",
-            text: `The transcription service didn't work: ${message} The next dictation uses this device.`,
+            text: t("dict.serviceNext", { reason: message }),
           });
         },
       );
@@ -262,7 +263,7 @@ export function useDictation({
         setup,
         "cloud",
         async (pcm) => fixTerms(await transcribeInCloud(pcm, lang), mode === "mixed" ? context : []),
-        `${PROVIDER_LABELS[cloud.provider]} couldn't transcribe that.`,
+        t("dict.cloudFailed", { provider: PROVIDER_LABELS[cloud.provider] }),
       );
 
     // 3. T3 Code, then 4. the browser.
@@ -271,13 +272,12 @@ export function useDictation({
       t3: t3Voice && !!globalThis.MediaRecorder,
       preferT3: readVoiceSettings().t3,
     });
-    if (!engine)
-      return say({ kind: "error", text: "Voice input isn't available in this browser. You can still type." });
+    if (!engine) return say({ kind: "error", text: t("dict.noBrowser") });
     if (engine === "t3") {
       const language = speechLanguage(lang);
       const problem = await speechStatus().then(
         (status) => speechProblem(status, language),
-        () => "Couldn't reach T3 Code's transcription.",
+        () => t("dict.t3Unreachable"),
       );
       if (!problem)
         return recorded(
@@ -285,10 +285,10 @@ export function useDictation({
           "t3",
           async (pcm) =>
             mode === "mixed" ? fixTerms(await transcribe(pcm, language), context) : transcribe(pcm, language),
-          "T3 Code couldn't transcribe that.",
+          t("dict.t3Failed"),
         );
       if (!Recognition) return toast(problem);
-      toast(`${problem} Using the browser's voice input.`);
+      toast(t("dict.usingBrowser", { problem }));
     }
     const problem = await requestMicrophone();
     if (problem) return say(micNotice(problem));
@@ -317,15 +317,16 @@ export function useDictation({
       else if (event.error === "network")
         say({
           kind: "error",
-          text: "This browser's voice input needs a connection, and there isn't one right now. Type, or try again when you're back online.",
+          text: t("dict.needsNetwork"),
         });
       else if (event.error === "language-not-supported")
         say({
           kind: "error",
-          text: `This browser can't listen in ${lang}. Pick another language in Settings › Voice.`,
+          text: t("dict.noLanguage", { lang }),
         });
-      else if (event.error !== "no-speech" && event.error !== "aborted") toast(`Voice input error: ${event.error}`);
-      else if (event.error === "no-speech" && !heard) toast(`Didn't hear anything (${lang})`);
+      else if (event.error !== "no-speech" && event.error !== "aborted")
+        toast(t("dict.voiceError", { error: event.error }));
+      else if (event.error === "no-speech" && !heard) toast(t("dict.heardNothing", { lang }));
     });
     onRecognition(recognition, "end", () => done(handle));
     setListening(true);
@@ -334,7 +335,7 @@ export function useDictation({
       recognition.start();
     } catch (error) {
       done(handle);
-      toast(`Could not start voice input: ${error instanceof Error ? error.message : error}`);
+      toast(t("dict.startFailed", { reason: error instanceof Error ? error.message : String(error) }));
     }
   };
 

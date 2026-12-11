@@ -20,6 +20,7 @@ import type { RoomView } from "../../lib/rooms";
 import { saveRoom, toast } from "../../store";
 import { Modal } from "../ui";
 import { Popup } from "./Popup";
+import { t } from "../../lib/i18n";
 
 const ICON: Record<Responder, IconComponent> = {
   lead: CrownIcon,
@@ -38,7 +39,7 @@ function Options({
   onPick: (id: Responder) => void;
 }) {
   const { view } = useRouterView();
-  const leadName = room.members.find((member) => member.slug === room.settings.lead)?.name ?? "the lead";
+  const leadName = room.members.find((member) => member.slug === room.settings.lead)?.name ?? t("words.theLead");
   const options = responderOptions({ leadName, router: view, current: room.settings.defaultResponder });
   return (
     <>
@@ -100,7 +101,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
     if (id === saved) return;
     setPending(id); // the check slides at once; a refused write puts it back
     saveRoom(room.id, { settings: { defaultResponder: id } })
-      .catch(() => toast("Couldn't change who answers"))
+      .catch(() => toast(t("routerMenu.changeFailed")))
       .finally(() => setPending(null));
   };
 
@@ -110,9 +111,9 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
   };
 
   const list = (
-    <div role="menu" aria-label="When nobody is @mentioned" className="flex flex-col gap-0.5">
+    <div role="menu" aria-label={t("routerMenu.nobody")} className="flex flex-col gap-0.5">
       <div className="px-2.5 pt-1 pb-1 text-[11.5px] font-medium text-text-subtle max-md:text-[14px] max-md:text-fg">
-        When nobody is @mentioned
+        {t("routerMenu.nobody")}
       </div>
       <Options room={room} chosen={chosen} onPick={pick} />
     </div>
@@ -127,7 +128,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
         data-responder={chosen}
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Who answers when nobody is @mentioned"
+        title={t("routerMenu.whoAnswers")}
         onClick={toggle}
         className="kin-router-pill flex h-8 items-center gap-1.5 rounded-lg border border-line bg-fill-1 pr-2 pl-2.5 text-[12.5px] text-fg hover:bg-hover"
       >
@@ -144,7 +145,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
         (narrow ? (
           <Modal
             bare
-            label="When nobody is @mentioned"
+            label={t("routerMenu.nobody")}
             onClose={() => setOpen(false)}
             className="kin-router-sheet w-[420px] max-w-full"
           >
@@ -154,7 +155,7 @@ export function RoomRouterMenu({ room }: { room: Pick<RoomView, "id" | "members"
           <Popup
             anchor={anchor}
             onClose={() => setOpen(false)}
-            label="When nobody is @mentioned"
+            label={t("routerMenu.nobody")}
             autoFocus
             className="kin-router-menu w-[300px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
           >

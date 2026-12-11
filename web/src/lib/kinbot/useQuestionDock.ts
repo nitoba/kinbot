@@ -3,7 +3,7 @@
 // card of Needs you and Home use. The rules themselves are in questionDock.ts. What the composer's text is (a message, or the
 // answer) is decided only in composerField.ts: nothing here writes the field except through `move`. QuestionDock.tsx only draws.
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties } from "react";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import { botOfProject } from "./access";
 import { botTokens } from "./botTokens";
 import { getRecord, setRecord, subscribeRecords, turn, type FieldEvent, type FieldStep } from "./composerField";

@@ -6,6 +6,7 @@ import { selectThread, setDetailsOpen, useApp } from "../../store";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { memoryFooter, useMemoryCount } from "../../lib/kinbot/useMemoryCount";
 import { useBotChats } from "../../lib/kinbot/useBotChats";
+import { t } from "../../lib/i18n";
 import type { Bot } from "../../lib/types";
 import { ChatItems } from "./ChatItems";
 import { ChatListHeader } from "./ChatListHeader";
@@ -18,7 +19,7 @@ export function ChatList({ bot }: { bot: Bot }) {
 
   return (
     <aside
-      aria-label={`${bot.name}'s chats`}
+      aria-label={t("switcher.botChats", { name: bot.name })}
       className="kin-chat-list flex h-full w-[288px] shrink-0 flex-col border-r border-line bg-chat"
       style={botTokens(bot.color)}
     >

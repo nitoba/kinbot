@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Modal } from "./ui";
 import { findSelection, paragraphSelection, sentenceSelection } from "../lib/reply";
 import "./QuoteSelectionSheet.css";
+import { t } from "../lib/i18n";
 
 /** How long a selection rests before screen readers hear its size, so dragging a handle stays quiet. */
 const ANNOUNCE_DELAY = 400;
@@ -58,32 +59,32 @@ export function QuoteSelectionSheet({
   // One announcement per pause: moving a handle must not narrate every character.
   useEffect(() => {
     const timer = window.setTimeout(
-      () => setAnnouncement(count ? `${count} character${count === 1 ? "" : "s"} selected` : "No text selected"),
+      () => setAnnouncement(count ? t("quote.characters", { count }) : t("quote.none")),
       ANNOUNCE_DELAY,
     );
     return () => window.clearTimeout(timer);
   }, [count]);
   const caret = () => field.current?.selectionEnd ?? 0;
   return (
-    <Modal title="Reply to part" onClose={onClose} initialFocus={field} className="quote-selection-sheet">
+    <Modal title={t("quote.title")} onClose={onClose} initialFocus={field} className="quote-selection-sheet">
       <p id={instruction} className="quote-selection-instruction">
-        Select the text you want to reply to. Use touch handles, or Shift + arrow keys.
+        {t("quote.instruction")}
       </p>
-      <div className="quote-selection-quick" role="group" aria-label="Quick selection">
+      <div className="quote-selection-quick" role="group" aria-label={t("quote.quick")}>
         <button type="button" onClick={() => pick(sentenceSelection(text, caret()))}>
-          Sentence
+          {t("quote.sentence")}
         </button>
         <button type="button" onClick={() => pick(paragraphSelection(text, caret()))}>
-          Paragraph
+          {t("quote.paragraph")}
         </button>
         <button type="button" onClick={() => pick([0, text.length])}>
-          All
+          {t("quote.all")}
         </button>
       </div>
       <textarea
         ref={field}
         className="quote-selection-text"
-        aria-label="Message text to select"
+        aria-label={t("quote.textLabel")}
         aria-describedby={instruction}
         inputMode="none"
         readOnly
@@ -98,16 +99,16 @@ export function QuoteSelectionSheet({
         }}
       />
       <div className="quote-selection-footer">
-        <p className="quote-selection-preview">{selection || "No text selected"}</p>
+        <p className="quote-selection-preview">{selection || t("quote.none")}</p>
         <span className="sr-only" aria-live="polite">
           {announcement}
         </span>
         <span id={emptyHint} className="sr-only">
-          No text selected
+          {t("quote.none")}
         </span>
         <div>
           <button type="button" onClick={onClose}>
-            Cancel
+            {t("quote.cancel")}
           </button>
           <button
             type="button"
@@ -115,7 +116,7 @@ export function QuoteSelectionSheet({
             aria-describedby={selection ? undefined : emptyHint}
             onClick={() => onQuote(selection)}
           >
-            Quote selection
+            {t("quote.quote")}
           </button>
         </div>
       </div>

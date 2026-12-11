@@ -4,6 +4,7 @@
 import { RefreshCwIcon, XIcon } from "../../icons";
 import { useAppUpdate } from "../../lib/kinbot/appUpdate";
 import { Pill, RoundButton } from "../ui";
+import { t } from "../../lib/i18n";
 
 export function UpdateNotice() {
   const { ready, dismissed, reloading, reload, dismiss } = useAppUpdate();
@@ -19,19 +20,19 @@ export function UpdateNotice() {
         size={15}
         aria-hidden="true"
       />
-      <span className="text-[13px] font-medium">New version</span>
+      <span className="text-[13px] font-medium">{t("updateNotice.newVersion")}</span>
       <span aria-hidden="true" className="text-text-subtle">
         ·
       </span>
       <Pill onClick={reload} disabled={reloading}>
         <span key={String(reloading)} className="kin-swap">
-          {reloading ? "Reloading…" : "Reload"}
+          {reloading ? t("words.reloading") : t("words.reload")}
         </span>
       </Pill>
       <RoundButton
         className="size-7 border-0 bg-transparent"
-        title="Later"
-        aria-label="Later"
+        title={t("words.later")}
+        aria-label={t("words.later")}
         onClick={dismiss}
         disabled={reloading}
       >

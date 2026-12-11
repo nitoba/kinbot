@@ -7,6 +7,7 @@
 // it answers, so nothing goes stale, nothing is capped mid-sentence, and a long conversation costs nothing until the
 // bot decides to read it. The transcript hides the block and draws it as a chip.
 import { mentionQueryAt } from "../../../../server/mention-rules.mts";
+import { t } from "../i18n.ts";
 
 export type ChatRef = { threadId: string; title: string };
 export type ChatRefStatus = "ok" | "archived" | "deleted";
@@ -21,7 +22,7 @@ export const cleanTitle = (title: string) =>
     .replace(/[<>"\r\n]+/g, " ")
     .replace(/\s+/g, " ")
     .trim()
-    .slice(0, MAX_TITLE) || "Chat";
+    .slice(0, MAX_TITLE) || t("words.chat");
 
 /** The refs a draft can keep: a valid id, a clean title, no repeats, at most MAX_CHAT_REFS. */
 export function cleanRefs(refs: readonly ChatRef[]): ChatRef[] {
@@ -61,10 +62,11 @@ export function parseChatRefs(text: string): { refs: ChatRef[]; text: string } {
 // A block's lines as steps of one character each; a RegExp step is a slot that repeats (an id, a title).
 const ID = /[\w:%.-]/;
 const TITLE = /[^<>"\n]/;
+// i18n-ok: written to the bot, in English
 const BLOCK_LINES: (string | RegExp)[][] = [
   ['<chat-reference thread="', ID, '" title="', TITLE, '">'],
-  ['The person points you at another conversation of yours, "', TITLE, '": t3-thread://v1/', ID],
-  ["Open it with t3_thread_read (threadId ", ID, ") and use what it says as context for this message."],
+  ['The person points you at another conversation of yours, "', TITLE, '": t3-thread://v1/', ID], // i18n-ok
+  ["Open it with t3_thread_read (threadId ", ID, ") and use what it says as context for this message."], // i18n-ok
   ["</chat-reference>"],
 ].map((line) => line.flatMap<string | RegExp>((piece) => (typeof piece === "string" ? [...piece] : [piece])));
 const CLOSE_LINE = BLOCK_LINES[3]!;
@@ -122,8 +124,12 @@ export function chatRefStatus(
 }
 
 export const REF_PROBLEM: Record<Exclude<ChatRefStatus, "ok">, string> = {
-  archived: "This conversation was archived. Remove it to send.",
-  deleted: "This conversation was deleted. Remove it to send.",
+  get archived() {
+    return t("chatRefs.archivedProblem");
+  },
+  get deleted() {
+    return t("chatRefs.deletedProblem");
+  },
 };
 
 /** The first reference that can't be sent, with why. */

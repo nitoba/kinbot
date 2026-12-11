@@ -12,6 +12,7 @@ const directory = await mkdtemp(join(tmpdir(), "bot-clipboard-"));
 const bundle = await buildOnce({
   configFile: false,
   logLevel: "silent",
+  ssr: { noExternal: true }, // t3.ts speaks through i18n.ts, which imports React
   build: { ssr: fileURLToPath(new URL("../src/lib/t3.ts", import.meta.url)), write: false },
 });
 const entry = entryChunk(bundle);

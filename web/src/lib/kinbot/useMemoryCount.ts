@@ -4,9 +4,9 @@
 import { useEffect, useState } from "react";
 import { memoryApi } from "../memory";
 import { countFacts } from "./knowledge";
+import { t } from "../i18n.ts";
 
-export const memoryFooter = (count: number) =>
-  count === 0 ? "Nothing remembered yet" : `Remembers ${count} ${count === 1 ? "thing" : "things"} about you`;
+export const memoryFooter = (count: number) => t("memCount.line", { count });
 
 export function useMemoryCount(slug: string): number | null {
   const [count, setCount] = useState<{ slug: string; value: number } | null>(null);

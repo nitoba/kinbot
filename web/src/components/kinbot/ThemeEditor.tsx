@@ -46,15 +46,41 @@ import { ThemeAdvanced } from "./ThemeAdvanced";
 import { ThemeColourPicker } from "./ThemeColourPicker";
 import { ThemePreview, Swatches } from "./ThemeParts";
 import { ShapeRows } from "./ThemeShape";
+import { t as tr } from "../../lib/i18n";
 
 const TABS = [
-  { id: "simple", label: "Simple" },
-  { id: "advanced", label: "Advanced" },
-  { id: "shape", label: "Shape and type" },
+  {
+    id: "simple",
+    get label() {
+      return tr("themeEditorUi.simple");
+    },
+  },
+  {
+    id: "advanced",
+    get label() {
+      return tr("words.advanced");
+    },
+  },
+  {
+    id: "shape",
+    get label() {
+      return tr("themeEditorUi.shape");
+    },
+  },
 ] as const;
 const MODES = [
-  { id: "dark", label: "Dark" },
-  { id: "light", label: "Light" },
+  {
+    id: "dark",
+    get label() {
+      return tr("words.dark");
+    },
+  },
+  {
+    id: "light",
+    get label() {
+      return tr("words.light");
+    },
+  },
 ] as const;
 
 const hexOf = (value: string) => value.toUpperCase();
@@ -75,8 +101,8 @@ function Simple({
   const results = contrastOfDraft(theme, mode);
   const count = problems(results);
   const rows = [
-    { id: "canvas", title: "Background", hint: "The canvas. Sidebar, cards and lines are worked out from it." },
-    { id: "accent", title: "Accent", hint: "Buttons, links, the focus ring and selected things." },
+    { id: "canvas", title: tr("themeRole.canvas"), hint: tr("themeEditorUi.canvasHint") },
+    { id: "accent", title: tr("words.accent"), hint: tr("themeEditorUi.accentHint") },
   ] as const;
   const otherHas = (["dark", "light"] as const).filter((m) => theme.faces[m]);
   const otherProblems = otherHas.filter((m) => m !== mode && problems(contrastOfDraft(theme, m)).count > 0);
@@ -114,33 +140,25 @@ function Simple({
           )}
         </div>
       ))}
-      <h4 className="kin-simple-head">Worked out for you</h4>
+      <h4 className="kin-simple-head">{tr("themeEditorUi.worked")}</h4>
       <Swatches roles={deriveRoles(roles.canvas, roles.accent, mode)} />
-      {note && (
-        <p className="kin-simple-note">Colours you set by hand in Advanced were let go, so they follow these two.</p>
-      )}
+      {note && <p className="kin-simple-note">{tr("themeEditorUi.letGo")}</p>}
       {count.count === 0 ? (
         <div className="kin-ok" role="status">
           <CheckIcon size={14} aria-hidden="true" />
-          {otherProblems.length
-            ? `All text is easy to read in ${mode}.`
-            : `All text is easy to read in ${otherHas.length > 1 ? "dark and light" : mode}.`}
+          {tr("themeEditor.readableIn", { mode: !otherProblems.length && otherHas.length > 1 ? "both" : mode })}
         </div>
       ) : (
         <div className="kin-ok" data-level={count.blocked ? "block" : "warn"} role="status">
           <TriangleAlertIcon size={14} aria-hidden="true" />
-          <span className="flex-1">
-            {count.count} {count.count === 1 ? "colour is" : "colours are"} hard to read.
-          </span>
+          <span className="flex-1">{tr("themeEditor.hard", { count: count.count })}</span>
           <button type="button" className="kin-gbtn" onClick={() => setDraft((t) => makeAllReadable(t, mode))}>
-            Make it readable
+            {tr("words.makeReadable")}
           </button>
         </div>
       )}
       {otherProblems.length > 0 && (
-        <p className="kin-simple-note">
-          The {otherProblems[0]} face has colours that are hard to read. Switch to it to fix them.
-        </p>
+        <p className="kin-simple-note">{tr("themeEditor.otherFace", { mode: otherProblems[0]! })}</p>
       )}
     </div>
   );
@@ -202,22 +220,22 @@ export function ThemeEditor({
         await saveSettings({ palette: ready.base, themeId: ready.id }).catch(() => {});
       if (!mounted.current) return;
       setState("saved");
-      toast(`Saved “${draft.name}”.`);
+      toast(tr("themeEditorUi.saved", { name: draft.name }));
       // The check shows for a moment (360 ms), then the new card flies into Yours.
       window.setTimeout(() => mounted.current && onSaved(stored.theme), reducedMotion() ? 0 : 360);
     } catch (e) {
       setState("idle");
-      setError((e as Error).message || "Couldn't save the theme. Try again.");
+      setError((e as Error).message || tr("words.themeSaveFailed"));
     }
   }
 
-  const label = blocked ? `Fix ${blockers.length} to save` : "";
+  const label = blocked ? tr("themeEditorUi.fixToSave", { count: blockers.length }) : "";
   const nameField = (
     <label className="kin-name">
       <input
         value={draft.name}
         maxLength={MAX_NAME}
-        aria-label="Theme name"
+        aria-label={tr("themeEditorUi.name")}
         onChange={(event) => setDraft((t) => ({ ...t, name: event.target.value }))}
       />
       <PencilIcon size={13} aria-hidden="true" />
@@ -232,12 +250,12 @@ export function ThemeEditor({
     >
       {state === "saved" ? (
         <>
-          <CheckIcon size={14} aria-hidden="true" /> Saved
+          <CheckIcon size={14} aria-hidden="true" /> {tr("words.saved")}
         </>
       ) : state === "saving" ? (
-        "Saving…"
+        tr("words.saving")
       ) : (
-        "Save theme"
+        tr("themeEditorUi.saveTheme")
       )}
     </Pill>
   );
@@ -249,52 +267,51 @@ export function ThemeEditor({
           type="button"
           className="kin-gbtn kin-crumb-back"
           onClick={leave}
-          aria-label={narrow ? "Back to Appearance" : undefined}
+          aria-label={narrow ? tr("themeEditorUi.backAppearance") : undefined}
         >
-          <ArrowLeftIcon size={14} aria-hidden="true" /> {!narrow && "Appearance"}
+          <ArrowLeftIcon size={14} aria-hidden="true" /> {!narrow && tr("words.appearance")}
         </button>
         {narrow ? (
           nameField
         ) : (
           <>
             <ChevronRightIcon size={13} aria-hidden="true" />
-            <b>Edit theme</b>
+            <b>{tr("themeEditorUi.editTheme")}</b>
             <span className="flex-1" />
           </>
         )}
         {narrow && saveButton}
       </div>
       <div className="kin-editor-grid">
-        <div className="kin-editor-panel" role="region" aria-label="Theme editor">
+        <div className="kin-editor-panel" role="region" aria-label={tr("themeEditorUi.editor")}>
           {!narrow && (
             <div className="kin-editor-name">
               {nameField}
-              <button type="button" className="kin-x" aria-label="Close the editor" onClick={leave}>
+              <button type="button" className="kin-x" aria-label={tr("themeEditorUi.closeEditor")} onClick={leave}>
                 <XIcon size={16} aria-hidden="true" />
               </button>
             </div>
           )}
           <div className="kin-editor-tabs">
-            <Segmented items={TABS} value={tab} onChange={setTab} label="Editor sections" />
+            <Segmented items={TABS} value={tab} onChange={setTab} label={tr("themeEditorUi.sections")} />
           </div>
           {tab !== "shape" && (
             <div className="kin-editor-mode">
-              <span>Editing</span>
+              <span>{tr("themeEditorUi.editing")}</span>
               <Segmented
                 items={MODES.map((m) => ({ ...m, label: modeProblems(m.id) ? `${m.label} •` : m.label }))}
                 value={mode}
                 onChange={setMode}
-                label="Face being edited"
+                label={tr("themeEditorUi.face")}
               />
             </div>
           )}
           <div className="kin-editor-body scroll-thin" key={tab}>
             {tab !== "shape" && lacks && (
               <p className="kin-simple-note">
-                This theme has no {mode} face yet, so it shows{" "}
-                {mode === "dark" ? "the preset's dark" : "the preset's light"} colours. Changing one adds it.{" "}
+                {tr("themeEditor.noFace", { mode })}{" "}
                 <button type="button" className="kin-link" onClick={() => setDraft((t) => addFace(t, mode))}>
-                  Add {mode} face
+                  {tr("themeEditor.addFace", { mode })}
                 </button>
               </p>
             )}
@@ -304,9 +321,7 @@ export function ThemeEditor({
             )}
             {tab === "shape" && (
               <div className="kin-shape">
-                <p className="kin-simple-note">
-                  Kept on this Kinbot for every device. They change the whole app, not only this theme.
-                </p>
+                <p className="kin-simple-note">{tr("themeEditorUi.kept")}</p>
                 <div className="settings-card overflow-hidden rounded-[14px]">
                   <ShapeRows settings={settings} />
                 </div>
@@ -322,15 +337,20 @@ export function ThemeEditor({
             <button
               type="button"
               className="kin-gbtn"
-              aria-label="Reset all"
-              title="Back to the preset's colours"
+              aria-label={tr("themeEditorUi.resetAll")}
+              title={tr("themeEditorUi.resetHint")}
               disabled={!faceOf(draft, mode).roles || Object.keys(faceOf(draft, mode).roles).length === 0}
               onClick={() => setDraft((t) => resetFace(t, mode))}
             >
-              <RotateCcwIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">Reset</span>
+              <RotateCcwIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">{tr("words.reset")}</span>
             </button>
-            <button type="button" className="kin-gbtn" aria-label="Export" onClick={() => onExport(named(draft))}>
-              <DownloadIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">Export</span>
+            <button
+              type="button"
+              className="kin-gbtn"
+              aria-label={tr("words.export")}
+              onClick={() => onExport(named(draft))}
+            >
+              <DownloadIcon size={14} aria-hidden="true" /> <span className="kin-foot-label">{tr("words.export")}</span>
             </button>
             <span className="flex-1" />
             {label && (
@@ -341,13 +361,13 @@ export function ThemeEditor({
             {!narrow && saveButton}
           </div>
           {leaving && (
-            <div className="kin-leave" role="alertdialog" aria-label="Discard changes?">
-              <span>Discard your changes to “{draft.name}”?</span>
+            <div className="kin-leave" role="alertdialog" aria-label={tr("knowledge.discardAsk")}>
+              <span>{tr("themeEditorUi.discard", { name: draft.name })}</span>
               <button type="button" className="kin-gbtn" onClick={() => setLeaving(false)}>
-                Keep editing
+                {tr("knowledge.keepEditing")}
               </button>
               <button type="button" className="kin-gbtn" data-danger onClick={onClose}>
-                Discard
+                {tr("words.discard")}
               </button>
             </div>
           )}

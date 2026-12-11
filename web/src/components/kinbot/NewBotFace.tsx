@@ -1,6 +1,7 @@
 // "New bot" step 1, the face and the name ("07 · Modal · New bot · 1 Face and name"): the big live preview with
 // its three moods, the name, the shape, the colour and the way into the avatar editor. The colour is the bot's
 // own through botTokens, so the preview, the chosen swatch and the dots all follow the pick.
+import { shapeName } from "../../lib/kinbot/avatarWords";
 import { t } from "../../lib/i18n";
 import { useState, type ReactNode, type Ref } from "react";
 import { clsx } from "clsx";
@@ -105,7 +106,7 @@ export function FaceStep({
       type="button"
       data-shape={shape}
       disabled={disabled}
-      aria-label={t("newbot.shapeOf", { shape })}
+      aria-label={t("newbot.shapeOf", { shape: shapeName(shape) })}
       aria-pressed={plain && avatar.shape === shape}
       onClick={() => pickShape(shape)}
       className={clsx(tile, plain && avatar.shape === shape && tileOn)}

@@ -2,6 +2,7 @@ import type { CloudTranscription, CloudTranscriptionPatch } from "./cloudSpeech"
 import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPreview } from "./types";
 import type { AccessLevel } from "../../../shared/access-level.mts";
 import type { WhatsNewAnswer } from "../../../shared/whats-new.mts";
+import { t } from "./i18n.ts";
 
 type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
 
@@ -17,7 +18,7 @@ async function session(): Promise<Session> {
       response.redirected ||
       response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== "application/json"
     )
-      throw new Error("Couldn't verify your session.");
+      throw new Error(t("api.noSession"));
     const value: unknown = await response.json();
     if (
       !value ||
@@ -29,7 +30,7 @@ async function session(): Promise<Session> {
       !("accessLogin" in value) ||
       typeof value.accessLogin !== "boolean"
     )
-      throw new Error("Couldn't verify your session.");
+      throw new Error(t("api.noSession"));
     return {
       authenticated: value.authenticated,
       passwordRequired: value.passwordRequired,
@@ -51,6 +52,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
     throw Object.assign(new Error(body.error ?? `HTTP ${res.status}`), {
       status: res.status,
       ...(typeof body.code === "string" ? { code: body.code } : {}),
+      ...(typeof body.detail === "string" ? { detail: body.detail } : {}), // the English, when the gateway said it in the owner's language
       ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
     });
   return body as T;
@@ -219,6 +221,11 @@ export type EditProfilePatch = {
 };
 
 export const api = {
+  profileLink: (id: string) =>
+    req<{ url: string }>(`/api/profiles/${encodeURIComponent(id)}/open`, {
+      headers: { accept: "application/json" },
+      cache: "no-store",
+    }).then((r) => r.url),
   profiles: (signal?: AbortSignal) => req<ProfileDirectory | null>("/api/profiles", { signal, cache: "no-store" }),
   profileConnections: (signal?: AbortSignal) =>
     req<{ connections: Record<string, ProfileConnection> }>("/api/profile-connections", { signal, cache: "no-store" }),
@@ -357,7 +364,7 @@ export const api = {
     if (bot) params.set("bot", bot);
     params.set("limit", String(limit));
     if (typeof beforeId === "number") params.set("beforeId", String(beforeId));
-    return req<{ entries: AuditEntry[] }>(`/api/audit?${params.toString()}`).then((r) => r.entries);
+    return req<{ entries: AuditEntry[] }>(`/api/audit?${params.toString()}`).then((r) => r.entries); // i18n-ok
   },
   revokeMcpToken: (slug: string) =>
     req<{ ok: boolean; revoked: number }>(`/api/bots/${encodeURIComponent(slug)}/mcp-token/revoke`, {
@@ -385,7 +392,7 @@ export const api = {
         reachable?: boolean;
         projects?: Array<{ id: string; title: string; workspaceRoot?: string; matching?: boolean }>;
       }>;
-    }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" });
+    }>(`/api/handoff/options?${params.toString()}`, { cache: "no-store" }); // i18n-ok
   },
   handoffStart: (input: {
     sourceEnvironmentId?: string;

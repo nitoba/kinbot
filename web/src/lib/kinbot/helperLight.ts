@@ -38,12 +38,13 @@ export function lightPaths(card: Box, trunk: Box | null, tree: Box | null): Ligh
   const dx = trunkLeftOfCard ? 1 : -1;
   const tx = trunkCentre - card.left;
   const ty = (trunk?.top ?? card.top) - card.top;
+  // i18n-ok: SVG path data
   const lap = `M${n(x)} ${j}V${q}Q${n(x)} 0.5 ${n(x + dx * q)} 0.5H${n(far - dx * q)}Q${n(far)} 0.5 ${n(far)} ${q}V${n(h - q)}Q${n(far)} ${n(h - 0.5)} ${n(far - dx * q)} ${n(h - 0.5)}H${n(x + dx * q)}Q${n(x)} ${n(h - 0.5)} ${n(x)} ${n(h - q)}V${j}`;
-  if (!trunk || !tree) return { lap, full: lap, out: `M${n(x)} ${j}h0` };
+  if (!trunk || !tree) return { lap, full: lap, out: `M${n(x)} ${j}h0` }; // i18n-ok: SVG path data
   return {
     lap,
-    full: `M${n(tx)} ${n(ty)}V${j}H${n(x)}${lap.slice(lap.indexOf("V"))}`,
-    out: `M${n(x)} ${j}H${n(tx)}V${n(tree.bottom - card.top - 6)}`,
+    full: `M${n(tx)} ${n(ty)}V${j}H${n(x)}${lap.slice(lap.indexOf("V"))}`, // i18n-ok: SVG path data
+    out: `M${n(x)} ${j}H${n(tx)}V${n(tree.bottom - card.top - 6)}`, // i18n-ok: SVG path data
   };
 }
 

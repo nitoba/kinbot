@@ -80,8 +80,17 @@ export const vaultApi = {
     }),
 };
 
-export const exportUrl = (type: "login" | "contact") =>
-  `/api/vault/export.csv${type === "contact" ? "?type=contact" : ""}`;
+/** Saves the CSV. Asked for with fetch, which sends the page's key: no address opens every password by itself (#245). */
+export async function exportCsv(type: "login" | "contact"): Promise<void> {
+  const res = await fetch(`/api/vault/export.csv${type === "contact" ? "?type=contact" : ""}`, { cache: "no-store" });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const url = URL.createObjectURL(await res.blob());
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = type === "contact" ? "bot-vault-contacts.csv" : "bot-vault-logins.csv";
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
 
 /** Same rule as the gateway: the website's hostname without a leading "www.". */
 export function siteDomain(website: string | undefined | null): string {

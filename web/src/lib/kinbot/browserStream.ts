@@ -2,6 +2,7 @@
 // packages/client-runtime serverBrowserStream.ts is the contract) and the state they add up to. The picture itself (binary
 // frames) is not here: the surface paints it. Pure, so every state of the sheet can be reached from a test.
 import type { Controller, StreamLink } from "./browserState.ts";
+import { t } from "../i18n.ts";
 
 export type StreamDialog = {
   dialogId?: string;
@@ -271,7 +272,7 @@ export function reduceStream(state: StreamState, action: StreamAction): StreamSt
           ...state,
           ...cleared,
           link: "failed",
-          reason: action.reason || "This connection cannot watch or control this browser.",
+          reason: action.reason || t("bstream.cantWatch"),
         };
       if (action.code === CLOSE.setup)
         return { ...state, ...cleared, link: "unavailable", setup: state.setup ?? setupFrom(action.reason) };
@@ -309,8 +310,8 @@ export const retryDelay = (failures: number) => Math.min(500 * 2 ** Math.max(0, 
 /** The three checks of "Couldn’t reach the browser": your connection, T3 Code, the browser itself. */
 export function checks({ network, t3 }: { network: boolean; t3: boolean }): { label: string; ok: boolean }[] {
   return [
-    { label: "your connection", ok: network },
+    { label: t("bstream.yourConnection"), ok: network },
     { label: "T3 Code", ok: t3 },
-    { label: "the browser", ok: false },
+    { label: t("bstream.theBrowser"), ok: false },
   ];
 }

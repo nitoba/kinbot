@@ -2,7 +2,7 @@
 // handshake, in plain words when it fails), save the ones that work, and make them on for the bots chosen. A server that fails the check
 // stops the run with the reason and "Add anyway", because a server that is offline or needs a sign-in is still the person's to add.
 // Import is the one that saves first (the gateway holds the secrets it copies, so the browser has none to test with) and checks after.
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/i18n.ts";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { applyBots, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
 import { asInput, mcpApi, notifyMcpChange, type McpServerInput } from "../../lib/mcp";

@@ -21,6 +21,7 @@ import { SheetChatRow } from "./SheetChatRow";
 import { SheetMenu } from "./SheetMenu";
 import { SheetUndo } from "./SheetUndo";
 import { Spinner } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 type Archived = { threadId: string; title: string };
 
@@ -29,7 +30,7 @@ async function restoreChat(bot: Bot, done: Archived) {
   try {
     await archiveChat(bot, done.threadId, false);
   } catch {
-    toast(`Couldn't bring “${done.title}” back.`);
+    toast(t("sheetChats.restoreFailed", { title: done.title }));
   }
 }
 
@@ -58,7 +59,7 @@ export function SheetChats({
     setSwiped(null);
     void archiveChat(bot, chat.threadId, true).then(
       () => setUndo({ threadId: chat.threadId, title: chat.title }),
-      () => toast("Couldn't archive the chat."),
+      () => toast(t("words.archiveChatFailed")),
     );
   };
   // Closing the sheet (or looking at another bot) doesn't take Undo away: it moves to the app's own toast.
@@ -66,7 +67,11 @@ export function SheetChats({
     () => () => {
       const done = pending.current;
       if (done)
-        toast(`“${done.title}” archived`, { href: "#", label: "Undo", open: () => void restoreChat(bot, done) });
+        toast(t("words.titleArchived", { title: done.title }), {
+          href: "#",
+          label: t("words.undo"),
+          open: () => void restoreChat(bot, done),
+        });
     },
     [bot],
   );
@@ -123,10 +128,11 @@ export function SheetChats({
     >
       {chats.creating ? <Spinner size={14} /> : <SquarePenIcon size={15} aria-hidden="true" />}
       {wide ? (
-        "New chat"
+        t("words.newChat")
       ) : (
         <>
-          New<span className="sr-only"> chat</span>
+          {t("sheetChats.newShort")}
+          <span className="sr-only"> {t("sheetChats.chatShort")}</span>
         </>
       )}
     </button>
@@ -165,8 +171,8 @@ export function SheetChats({
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder={`Search ${bot.name} chats`}
-            aria-label={`Search ${bot.name}'s chats`}
+            placeholder={t("sheetChats.searchNamed", { name: bot.name })}
+            aria-label={t("sheetChats.searchNamedLabel", { name: bot.name })}
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -178,13 +184,13 @@ export function SheetChats({
       </div>
       <nav
         ref={list}
-        aria-label={`${bot.name}'s chats`}
+        aria-label={t("words.chatsOf", { name: bot.name })}
         className="kin-sheet-list scroll-thin min-h-0 flex-1 overflow-y-auto px-3"
         onScroll={() => swiped && setSwiped(null)}
       >
         {/* Always here, filled when the words find nothing anywhere, so a screen reader hears it. */}
         <p role="status" className={noMatch ? "fade-up px-2 pt-4 text-[13px] leading-5 text-muted" : undefined}>
-          {noMatch ? `No chats match “${query.trim()}”.` : ""}
+          {noMatch ? t("sheetChats.noMatch", { query: query.trim() }) : ""}
         </p>
         {groups.map((group) => (
           <section key={group.id} aria-label={group.label}>
@@ -202,18 +208,15 @@ export function SheetChats({
             <span className="kin-sheet-invite-icon" aria-hidden="true">
               <MessagesSquareIcon size={20} />
             </span>
-            <h3 className="text-[15px] font-semibold text-fg">Keep topics apart</h3>
-            <p className="text-[13px] leading-5 text-muted">
-              Start a new chat for each topic. {bot.name} remembers you in all of them, and you can come back to Main
-              anytime.
-            </p>
+            <h3 className="text-[15px] font-semibold text-fg">{t("sheetChats.apart")}</h3>
+            <p className="text-[13px] leading-5 text-muted">{t("sheetChats.apartText", { name: bot.name })}</p>
             {newChat("h-10 text-[14px] font-semibold", true)}
           </div>
         )}
         {chats.showArchived && chats.archived.length > 0 && (
-          <section ref={archivedPart} aria-label="Archived chats">
+          <section ref={archivedPart} aria-label={t("words.archivedChats")}>
             <h3 className="kin-group-head">
-              <span>Archived</span>
+              <span>{t("words.archived")}</span>
               <span className="tabular">{chats.archived.length}</span>
             </h3>
             <ul className="flex flex-col gap-0.5">{chats.archived.map(row)}</ul>
@@ -228,7 +231,7 @@ export function SheetChats({
           className="kin-sheet-archived"
         >
           <ArchiveIcon size={16} aria-hidden="true" />
-          <span className="flex-1 text-left">Archived</span>
+          <span className="flex-1 text-left">{t("words.archived")}</span>
           <span className="tabular text-text-subtle">{chats.archived.length}</span>
           {chats.showArchived ? (
             <ChevronDownIcon size={16} aria-hidden="true" />
@@ -240,7 +243,7 @@ export function SheetChats({
       <div role="status" className="kin-sheet-toast-slot">
         {undo && (
           <SheetUndo
-            message={`“${undo.title}” archived`}
+            message={t("words.titleArchived", { title: undo.title })}
             onUndo={() => {
               setUndo(null);
               void restoreChat(bot, undo);

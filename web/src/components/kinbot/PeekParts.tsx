@@ -13,6 +13,7 @@ import { useWorkingPhrase } from "./ChatItems";
 import { ShimmerText } from "./Shimmer";
 import { useNow } from "./useNeedsYou";
 import { useMemoryCount } from "../../lib/kinbot/useMemoryCount";
+import { t } from "../../lib/i18n";
 
 type Quick = NonNullable<PeekAsk["quick"]>;
 
@@ -34,7 +35,7 @@ function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
     void draft
       .send(() => answerQuestion(ask.threadId, ask.requestId, next))
       .then((sent) => {
-        if (!sent) toast("Couldn't send the answer.");
+        if (!sent) toast(t("peekParts.answerFailed"));
       });
   };
   if (response === "submitted")
@@ -43,7 +44,7 @@ function QuickAnswers({ ask, quick }: { ask: PeekAsk; quick: Quick }) {
         className="kin-peek-sent inline-flex h-7 items-center gap-1 text-[12.5px] font-medium text-fg"
         role="status"
       >
-        <CheckIcon size={13} aria-hidden="true" /> Sent
+        <CheckIcon size={13} aria-hidden="true" /> {t("words.sentDone")}
       </span>
     );
   return quick.options.map((option) => (
@@ -67,8 +68,10 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
     <div className="kin-peek-ask rounded-xl border border-warn bg-warn-bg px-3 py-2.5" data-kind={ask.kind}>
       <div className="flex items-center gap-1.5 text-[12px] font-semibold text-warn-text">
         <HandIcon size={13} aria-hidden="true" />
-        <span>{question ? "Waits on your answer" : "Wants your approval"}</span>
-        {ask.count > 1 && <span className="tabular ml-auto font-normal">+{ask.count - 1} more</span>}
+        <span>{question ? t("peekParts.waits") : t("peekParts.wants")}</span>
+        {ask.count > 1 && (
+          <span className="tabular ml-auto font-normal">{t("peekParts.more", { count: ask.count - 1 })}</span>
+        )}
       </div>
       <p className="mt-1 line-clamp-2 text-[13px] leading-[18px] text-fg">{ask.title ?? ask.chatTitle}</p>
       <div className="mt-2 flex flex-wrap gap-1.5">
@@ -78,7 +81,7 @@ export function PeekAskBlock({ ask, onOpen }: { ask: PeekAsk; onOpen: (threadId:
           onClick={() => onOpen(ask.threadId)}
           className="kin-peek-chip h-7 rounded-lg border border-line bg-elevated px-2.5 text-[12.5px] text-fg hover:bg-hover"
         >
-          {question ? "Answer…" : "Review…"}
+          {question ? t("peekParts.answer") : t("peekParts.review")}
         </button>
       </div>
     </div>
@@ -94,8 +97,8 @@ function ActivityRow({ item, onOpen }: { item: PeekActivity; onOpen: (threadId: 
   const text = working
     ? phrase
       ? `${phrase}…`
-      : `Working on ${item.title}`
-    : `${item.kind === "failed" ? "Failed" : "Finished"} · ${item.title}`;
+      : t("peekParts.workingOn", { title: item.title })
+    : `${item.kind === "failed" ? t("words.failed") : t("words.finished")} · ${item.title}`;
   const when = working ? (item.at ? elapsed(now - Date.parse(item.at)) : "") : item.at ? timeAgo(item.at, now) : "";
   return (
     <li>
@@ -121,8 +124,10 @@ function ActivityRow({ item, onOpen }: { item: PeekActivity; onOpen: (threadId: 
 export function PeekActivityList({ items, onOpen }: { items: PeekActivity[]; onOpen: (threadId: string) => void }) {
   if (!items.length) return null;
   return (
-    <section aria-label="Activity" className="kin-peek-activity">
-      <h3 className="px-2 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-text-subtle uppercase">Activity</h3>
+    <section aria-label={t("peekParts.activity")} className="kin-peek-activity">
+      <h3 className="px-2 pb-1 text-[10.5px] font-semibold tracking-[0.06em] text-text-subtle uppercase">
+        {t("peekParts.activity")}
+      </h3>
       <ul className="flex flex-col gap-0.5">
         {items.map((item) => (
           <ActivityRow key={`${item.threadId}:${item.kind}`} item={item} onOpen={onOpen} />
@@ -152,7 +157,7 @@ export function PeekCounts({ bot, chats }: { bot: Bot; chats: number }) {
   return (
     <p
       className="kin-peek-counts flex flex-wrap items-center gap-x-3 gap-y-1 px-2 text-[11.5px] text-text-subtle"
-      aria-label="Counts"
+      aria-label={t("peekParts.counts")}
     >
       {parts.map((part) => {
         const Icon = COUNT_ICON[part.id];

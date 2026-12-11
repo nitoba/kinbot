@@ -6,6 +6,7 @@ import type { Bot } from "../types";
 import type { ExecutorApp } from "../executor";
 import type { McpList, McpServer } from "../mcp";
 import { plainText } from "../../../../shared/plain-text.mts";
+import type { ExecutorCopies } from "../../../../shared/executor-copies.mts";
 import { maskedSummary } from "../../../../shared/mcp-import.mts";
 import { appLine, appTone } from "./connectApps.ts";
 
@@ -108,6 +109,24 @@ export const executorSetupApi = {
       json("PUT", input),
     ),
   disconnect: () => request("/api/executor/settings", parseSettings, json("DELETE")),
+};
+
+/** (#174) The old copies of the token. Null from a gateway that doesn't say. */
+const parseCopies = (value: unknown): ExecutorCopies | null =>
+  record(value) && typeof value.found === "boolean"
+    ? {
+        found: value.found,
+        inUse: value.inUse === true,
+        bots: Array.isArray(value.bots) ? value.bots.filter((slug) => typeof slug === "string") : [],
+        worktrees: typeof value.worktrees === "number" ? value.worktrees : 0,
+        env: value.env === true,
+      }
+    : null;
+
+export const executorCopiesApi = {
+  get: (signal?: AbortSignal) => request("/api/executor/copies", parseCopies, { signal }),
+  /** The person revoked the old token. */
+  revoked: () => request("/api/executor/copies/revoked", parseCopies, json("POST", {})),
 };
 
 // ---------- the Executor card ----------

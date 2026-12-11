@@ -18,7 +18,7 @@ export function NeedsYouRow({ large, compact, current }: { large?: boolean; comp
       current={current}
       onClick={() => openNeeds()}
       count={{ value: count, tone: "warn" }}
-      description={count ? `${count} waiting for you` : undefined}
+      description={count ? t("wd.waitingForYou", { count }) : undefined}
     />
   );
 }

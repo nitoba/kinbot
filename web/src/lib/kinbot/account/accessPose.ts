@@ -1,6 +1,6 @@
 // What Kinbot says and how he looks while someone makes their access, by where the cursor is: the guide's first step and the
 // dialog for an install from before accounts say the same. He looks away while a password is typed, and winks at a peek.
-import { t } from "../../i18n";
+import { t } from "../../i18n.ts";
 import type { CrewPose } from "../crewReactions";
 
 export type AccessFocus = "name" | "email" | "password" | "repeat" | null;

@@ -1,6 +1,8 @@
 // Settings › Permissions › Isolation › "Replace the keys a bot could have copied": what the gateway answers
 // (`GET` and `POST /api/isolation/rotation`, server/rotate-keys-routes.mts) and the words each state of the step uses.
 import { apiRequest } from "../api";
+import { fmt, getLocale, t } from "../i18n.ts";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 
 export type RotationStepState = "pending" | "running" | "done" | "partial" | "skipped" | "failed" | "rolled-back";
 export type RotationStep = {
@@ -35,7 +37,7 @@ export type RotationBlock =
 export type BlockedSession = { slug: string; name: string; program: string; cwd: string; own: boolean };
 
 const PROGRAMS: Record<string, string> = {
-  claude: "Claude Code",
+  claude: "Claude Code", // i18n-ok
   codex: "Codex",
   opencode: "OpenCode",
   kiro: "Kiro",
@@ -45,8 +47,8 @@ const PROGRAMS: Record<string, string> = {
 /** The line for one session in the list of what stops the step. */
 export const sessionLine = (session: BlockedSession) =>
   session.own
-    ? `A session you started yourself in ${session.cwd}: close it.`
-    : `Has a ${PROGRAMS[session.program] ?? session.program} session running outside the sandbox. Restart its chat thread in T3 Code.`;
+    ? t("rot.ownSession", { cwd: session.cwd })
+    : t("rot.botSession", { program: PROGRAMS[session.program] ?? session.program });
 export type RotationState = {
   available: boolean;
   reason?: string;
@@ -87,7 +89,8 @@ export function rotationView({
   return state?.blocked ? "blocked" : "offer";
 }
 
-const day = (at: string) => at.slice(0, 10);
+// English keeps the plain 2026-12-09 it always showed; Portuguese writes the date its own way.
+const day = (at: string) => (getLocale() === "en" ? at.slice(0, 10) : fmt.date(new Date(at), "date"));
 
 /** The title and the line under it. */
 export function rotationWords(
@@ -102,71 +105,71 @@ export function rotationWords(
       return {
         title:
           blocked?.kind === "peers"
-            ? "Replace the keys on one computer"
+            ? t("rot.t.peers")
             : blocked?.bots.every((session) => session.own)
-              ? "Close these sessions first"
+              ? t("rot.t.closeFirst")
               : blocked?.bots.some((session) => session.own)
-                ? "Restart or close these first"
-                : "Restart these bots first",
+                ? t("rot.t.restartOrClose")
+                : t("rot.t.restartBots"),
         lead: blocked?.message ?? "",
       };
     case "running":
       return {
-        title: "Replacing the keys…",
-        lead: "Kinbot locks the vault again with a new key and checks it opens before it switches. Keep this page open.",
+        title: t("rot.t.running"),
+        lead: t("rot.l.running"),
       };
     case "done": {
       const items = outcome?.vaultItems;
       return {
-        title: "The keys are replaced",
-        lead: `${recovered ? "Kinbot was stopped in the middle of this replacement, and finished it when it started again. " : ""}Your vault opens with the new key${items ? ` and its ${items === 1 ? "1 saved item reads" : `${items} saved items read`} the same` : ""}. A bot that is running gets its new key when its chat thread restarts.${outcome?.needsRecovery === "cleanup" ? ` ${outcome.error ?? ""}` : ""}`,
+        title: t("rot.t.done"),
+        lead: `${recovered ? `${t("rot.l.recovered")} ` : ""}${items ? t("rot.l.doneItems", { count: items }) : t("rot.l.done")}${outcome?.needsRecovery === "cleanup" ? ` ${outcome.error ?? ""}` : ""}`,
       };
     }
     case "failed":
       return {
-        title: "The keys weren't replaced",
-        lead: `Nothing was changed: your vault and your bots keep their old keys. ${outcome?.error ?? ""}`.trim(),
+        title: t("rot.t.failed"),
+        lead: `${t("rot.l.failed")} ${outcome?.error ?? ""}`.trim(),
       };
     case "rolled-back":
       return {
-        title: "Kinbot put everything back",
-        lead: `Something went wrong halfway, so Kinbot undid it. Your vault opens with the old key, as before. ${outcome?.error ?? ""}`.trim(),
+        title: t("rot.t.rolledBack"),
+        lead: `${t("rot.l.rolledBack")} ${outcome?.error ?? ""}`.trim(),
       };
     case "stuck":
       return {
-        title: "A replacement was cut off",
-        lead:
-          outcome?.error ??
-          "Kinbot was stopped in the middle of replacing the keys. When Kinbot starts again it finishes or undoes it, and your vault stays readable. Trying again does that now.",
+        title: t("rot.t.stuck"),
+        lead: outcome?.error ?? t("rot.l.stuck"),
       };
     default:
       return {
-        title: "Replace the keys a bot could have copied",
+        title: t("rot.t.offer"),
         lead: `${
           last?.result === "done"
-            ? `Last replaced on ${day(last.at)}. `
+            ? `${t("rot.l.lastDone", { date: day(last.at) })} `
             : last
-              ? `The last try (${day(last.at)}) ${last.result === "failed" ? "changed nothing" : "was undone"}. `
+              ? `${t(last.result === "failed" ? "rot.l.lastNothing" : "rot.l.lastUndone", { date: day(last.at) })} `
               : ""
-        }Before isolation was on, a bot could have copied Kinbot's keys. Replacing the vault key and the keys bots and webhooks use makes any copy of the old ones useless. It doesn't cover T3 Code's key or your Kinbot password (both below), and a bot session that was already running when isolation went on has to be restarted first.`,
+        }${t("rot.l.offer")}`,
       };
   }
 }
 
 /** The sentence for bots still holding a key Kinbot replaced. */
 export const staleSentence = (names: string[]) =>
-  `${names.join(", ")} ${names.length === 1 ? "is" : "are"} still using the old key. Restart ${names.length === 1 ? "its" : "their"} chat ${names.length === 1 ? "thread" : "threads"} in T3 Code.`;
+  t("rot.stale", { count: names.length, names: getLocale() === "en" ? names.join(", ") : fmt.list(names) }); // English keeps the plain commas it had
+
+/** What a step is called: the gateway sends English, the page says it by the step's id. */
+export const stepLabel = (step: Pick<RotationStep, "id">) => t(`rot.step.${step.id}` as MessageKey);
+export const itemLabel = (item: Pick<RotationItem, "id">) => t(`rot.item.${item.id}` as MessageKey);
+/** The line under it. The password's is said here; the others are still the gateway's. */
+export const itemNote = (item: Pick<RotationItem, "id" | "note">, passwordInEnv: boolean) =>
+  item.id === "password" ? t(passwordInEnv ? "rot.note.passwordEnv" : "rot.note.password") : item.note;
 
 /** What the card shows while a run is going: the gateway answers once, at the end, so these say "working", not how far. */
-export const RUNNING_STEPS: RotationStep[] = [
-  { id: "check", label: "Check the new vault opens", state: "running" },
-  { id: "swap", label: "Switch to the new key", state: "running" },
-  { id: "bots", label: "Give bots their new keys", state: "running" },
-  { id: "webhook", label: "Replace the webhook key", state: "running" },
-  {
-    id: "t3",
-    label: "T3 Code's key",
-    state: "skipped",
-    detail: "Kinbot can't replace this one. The steps are shown when it's done.",
-  },
+export const runningSteps = (): RotationStep[] => [
+  { id: "check", label: stepLabel({ id: "check" }), state: "running" },
+  { id: "swap", label: stepLabel({ id: "swap" }), state: "running" },
+  { id: "bots", label: stepLabel({ id: "bots" }), state: "running" },
+  { id: "webhook", label: stepLabel({ id: "webhook" }), state: "running" },
+  { id: "t3", label: stepLabel({ id: "t3" }), state: "skipped", detail: t("rot.step.t3.running") },
 ];

@@ -2,6 +2,7 @@
 // reading contrast it makes. A colour that reads at 4.5:1 or more is "AA"; one that reads badly is amber with "Make it
 // readable"; one that cannot be saved is red with "Fix", and Save stays off until it reads. The badge flips when its state
 // changes, a row that turns red shakes 2 px, and "Fix" slides the colour to the nearest readable one.
+import { groupLabel, roleHint, roleLabel } from "../../lib/kinbot/themeWords";
 import { CheckIcon, CircleXIcon, RotateCcwIcon, SearchIcon, TriangleAlertIcon } from "../../icons";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { parseColor, toHex } from "../../../../shared/theme-color.mts";
@@ -12,6 +13,7 @@ import type { FaceMode } from "../../../../shared/theme-presets.mts";
 import { badgeFor, isChanged, problems, resetRole, setRole, type RowBadge } from "../../lib/kinbot/themeEditor";
 import { slideColour, useBurst, useShake } from "../../lib/kinbot/themeMotion";
 import { ThemeColourPicker } from "./ThemeColourPicker";
+import { t as tr } from "../../lib/i18n";
 
 const shown = (value: string) => {
   const c = parseColor(value);
@@ -81,33 +83,35 @@ function Row({
           <span className="kin-role-swatch" style={{ background: value }} aria-hidden="true" />
           <span className="kin-role-text">
             <span className="kin-role-label">
-              {role.label}
-              {changed && <i className="kin-role-dot" title="Changed from the preset" aria-label="changed" />}
+              {roleLabel(role.id)}
+              {changed && (
+                <i className="kin-role-dot" title={tr("themeAdv.changedPreset")} aria-label={tr("themeAdv.changed")} />
+              )}
             </span>
-            <span className="kin-role-hint">{role.hint}</span>
+            <span className="kin-role-hint">{roleHint(role.id)}</span>
           </span>
         </button>
         {badge && <Badge badge={badge} />}
         {badge?.level === "block" && (
           <button type="button" className="kin-fixbtn" onClick={() => fix(badge.fixes)}>
-            Fix
+            {tr("words.fix")}
           </button>
         )}
         <code className="kin-role-value">{shown(value)}</code>
       </div>
       {open && (
         <div className="kin-role-body">
-          <ThemeColourPicker value={value} label={role.label} onChange={onChange} />
+          <ThemeColourPicker value={value} label={roleLabel(role.id)} onChange={onChange} />
           {changed && (
             <button type="button" className="kin-role-reset" onClick={onReset}>
-              <RotateCcwIcon size={12} aria-hidden="true" /> Back to the preset
+              <RotateCcwIcon size={12} aria-hidden="true" /> {tr("themeAdv.backPreset")}
             </button>
           )}
           {badge && badge.level === "warn" && (
             <div className="kin-role-warn" role="status">
               <span>{badge.reason}</span>
               <button type="button" className="kin-gbtn" onClick={() => fix(badge.fixes)}>
-                Make it readable
+                {tr("words.makeReadable")}
               </button>
             </div>
           )}
@@ -141,7 +145,9 @@ export function ThemeAdvanced({
   const results = useMemo(() => checkRoles(resolveFace(theme, mode)), [theme, mode]);
   const count = problems(results);
   const query = filter.trim().toLowerCase();
-  const list = ROLES.filter((r) => !query || `${r.label} ${r.hint} ${r.group}`.toLowerCase().includes(query));
+  const list = ROLES.filter(
+    (r) => !query || `${roleLabel(r.id)} ${roleHint(r.id)} ${groupLabel(r.group)}`.toLowerCase().includes(query),
+  );
   const top = useRef<HTMLDivElement>(null);
 
   // A part of the preview that was clicked scrolls its row into view.
@@ -158,13 +164,13 @@ export function ThemeAdvanced({
           <input
             value={filter}
             onChange={(event) => setFilter(event.target.value)}
-            placeholder="Find a colour"
-            aria-label="Find a colour"
+            placeholder={tr("themeAdv.find")}
+            aria-label={tr("themeAdv.find")}
           />
         </label>
         {count.count > 0 && (
           <span className="kin-badge" data-level={count.blocked ? "block" : "warn"} role="status">
-            <TriangleAlertIcon size={12} aria-hidden="true" /> {count.count} to fix
+            <TriangleAlertIcon size={12} aria-hidden="true" /> {tr("themeAdv.toFix", { count: count.count })}
           </span>
         )}
       </div>
@@ -172,8 +178,8 @@ export function ThemeAdvanced({
         const rows = list.filter((r) => r.group === group);
         if (!rows.length) return null;
         return (
-          <section key={group} className="kin-adv-group" aria-label={group}>
-            <h4>{group}</h4>
+          <section key={group} className="kin-adv-group" aria-label={groupLabel(group)}>
+            <h4>{groupLabel(group)}</h4>
             {rows.map((r) => (
               <Row
                 key={r.id}
@@ -191,7 +197,7 @@ export function ThemeAdvanced({
           </section>
         );
       })}
-      {!list.length && <p className="kin-adv-empty">No colour matches “{filter.trim()}”.</p>}
+      {!list.length && <p className="kin-adv-empty">{tr("themeAdv.noMatch", { query: filter.trim() })}</p>}
     </div>
   );
 }

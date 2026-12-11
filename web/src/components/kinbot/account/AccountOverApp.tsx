@@ -1,6 +1,7 @@
 // What the account puts over the running app: the sign-in when the session ended, and "Choose a new password" when the link of
 // `kinbot password` is opened where the person is still signed in (they forgot it, and Settings asks for the current one). The
 // app stays mounted under either. A link that says it makes the first access has nothing to do here, so it is dropped.
+import { reloadSignedIn } from "../../../lib/pageKey";
 import { useEffect } from "react";
 import { createPortal } from "react-dom";
 import { dropLink, useLink } from "../../../lib/kinbot/account/accountLink";
@@ -45,7 +46,7 @@ function LinkOverApp({ token, good }: { token: string; good: boolean }) {
             toast(t("account.error.bad-link"));
           }}
           // Every device was signed out, this one too: in with the new password or at the door, the page starts over.
-          onSaved={() => window.location.reload()}
+          onSaved={reloadSignedIn}
         />
       ) : (
         <UsedLink kind="password" signedUp action={t("account.link.back")} onSignIn={dropLink} />

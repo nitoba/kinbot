@@ -5,7 +5,7 @@ import { selectThread, toast, useApp } from "../../store";
 import { chatDraft } from "../chatDrafts";
 import type { Bot } from "../types";
 import { makeChat, nameNewChat } from "./chatActions";
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import { clearHomeBox } from "./homeBox";
 
 /**

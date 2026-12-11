@@ -10,6 +10,16 @@ import {
 import { Pill } from "./ui";
 import { WorkFeedback } from "./QueuedWork";
 
+import { fmt, t } from "../lib/i18n";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
+
+const GOAL_STATUS: Record<string, MessageKey> = {
+  active: "goal.status.active",
+  paused: "goal.status.paused",
+  budget_limited: "goal.status.budget_limited",
+  complete: "goal.status.complete",
+};
+const goalStatus = (status: string) => (GOAL_STATUS[status] ? t(GOAL_STATUS[status]) : status.replaceAll("_", " "));
 export const GoalCard = memo(function GoalCard({
   threadId,
   state,
@@ -25,18 +35,20 @@ export const GoalCard = memo(function GoalCard({
   if (!source || !goal) return null;
   return (
     <section
-      aria-label="Persistent goal"
+      aria-label={t("goal.persistent")}
       className="my-2 w-full max-w-[560px] rounded-[18px] border border-line bg-card p-3.5"
     >
       <div className="mb-2 flex items-center justify-between text-[13px]">
-        <span>Goal</span>
-        <span className="text-[12px] text-muted">{goal.status.replaceAll("_", " ")}</span>
+        <span>{t("goal.title")}</span>
+        <span className="text-[12px] text-muted">{goalStatus(goal.status)}</span>
       </div>
       <p className="text-[14px] leading-5 [overflow-wrap:anywhere]">{goal.objective}</p>
       {(goal.tokensUsed !== null || goal.timeUsedSeconds !== null) && (
         <p className="mt-2 text-[12px] text-muted">
           {goal.tokensUsed !== null &&
-            `${goal.tokensUsed.toLocaleString()}${goal.tokenBudget !== null ? ` / ${goal.tokenBudget.toLocaleString()}` : ""} tokens`}
+            (goal.tokenBudget !== null
+              ? t("goal.tokensOf", { used: fmt.number(goal.tokensUsed), budget: fmt.number(goal.tokenBudget) })
+              : t("goal.tokens", { used: fmt.number(goal.tokensUsed) }))}
           {goal.tokensUsed !== null && goal.timeUsedSeconds !== null && " · "}
           {goal.timeUsedSeconds !== null &&
             `${Math.floor(goal.timeUsedSeconds / 60)}m ${Math.floor(goal.timeUsedSeconds % 60)}s`}
@@ -50,7 +62,7 @@ export const GoalCard = memo(function GoalCard({
               disabled={action.disabled}
               onClick={() => void action.send(messageCommand(threadId, `/goal ${control}`, !!activeWork(state)))}
             >
-              {control === "resume" ? "Resume" : control === "pause" ? "Pause" : "Clear goal"}
+              {control === "resume" ? t("goal.resume") : control === "pause" ? t("goal.pause") : t("goal.clear")}
             </Pill>
           ))}
         </div>

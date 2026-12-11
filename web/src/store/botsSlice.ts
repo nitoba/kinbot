@@ -1,4 +1,5 @@
 import { forgetAside } from "../lib/kinbot/composerField";
+import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts";
 import { modeUnderRules } from "../../../shared/approval-rules.mts";
@@ -54,6 +55,7 @@ import { providerStates } from "../lib/kinbot/providers"; // Which providers can
 import { confirmedRuns, runs } from "../lib/kinbot/providersModel";
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
+import { t } from "../lib/i18n.ts";
 
 // ---------- routine alerts & runs ----------
 /** Per-routine records from the gateway. A failure leaves the cached copy and the legacy rules in place. */
@@ -429,7 +431,7 @@ export async function createBot(input: {
 }) {
   // requestId
   const model = input.model ?? defaultModel();
-  if (!model) throw new Error("No agent provider is ready on T3");
+  if (!model) throw new Error(t("st.noProvider"));
   const bot = await mutateBots(async () => {
     const { environmentId, ...rest } = input;
     const created = await api.createBot({
@@ -441,8 +443,7 @@ export async function createBot(input: {
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
     // The error carries the bot the gateway made, so a caller can keep it by its slug.
-    if (!created.mainThreadId)
-      throw Object.assign(new Error("The Bot was created but T3 didn't start its conversation"), { bot: created });
+    if (!created.mainThreadId) throw Object.assign(new Error(t("st.botNoStart")), { bot: created });
     return created;
   });
   select(bot.slug);
@@ -492,7 +493,7 @@ export async function adoptProject(input: {
   const model = defaultModel();
   // a new conversation starts on this model, and without one the gateway would pick its own (maybe a provider that can't
   // run). An existing thread keeps the model it has, so it needs none.
-  if (!model && !input.threadId) throw new Error("Sign in to a provider first, so this Bot has a model to think with.");
+  if (!model && !input.threadId) throw new Error(t("st.signInFirst"));
   const bot = await mutateBots(async () => {
     const { environmentId, ...rest } = input;
     const created = await api.adoptProject({
@@ -503,7 +504,7 @@ export async function adoptProject(input: {
     });
     if (isCustomColor(input.color)) rememberColor(input.color);
     publishBots(await api.bots());
-    if (!created.mainThreadId) throw new Error("The Bot was made but T3 didn't start its conversation");
+    if (!created.mainThreadId) throw new Error(t("st.botMadeNoStart"));
     return created;
   });
   select(bot.slug);
@@ -527,7 +528,7 @@ export function deleteBot(slug: string) {
   return mutateBots(async () => {
     const bot = get().bots[slug];
     if (!bot) return;
-    if (bot.adopted) throw new Error("This Bot was made from a project. Turn it back into a plain project instead.");
+    if (bot.adopted) throw new Error(t("st.adoptedBot"));
     const { bots } = await api.deleteBot(slug);
     publishBots(bots);
     keepBoot({
@@ -585,7 +586,7 @@ export async function setBotModel(slug: string, model: ModelSelection) {
 }
 
 // ---------- avatar drawing & model helpers ----------
-const DRAWING_JOB_TITLE_CONST = "Avatar drawing";
+const DRAWING_JOB_TITLE_CONST = "Avatar drawing"; // i18n-ok: the title Kinbot gives the drawing chat
 void DRAWING_JOB_TITLE_CONST;
 
 export function avatarDrawingModel(bot: Bot, s = get()) {
@@ -604,10 +605,10 @@ export async function startAvatarDrawing(bot: Bot, description: string, options 
     main?.archivedAt ||
     main?.lineage.relationshipToParent === "subagent"
   ) {
-    throw new Error("Drawing needs a newer T3 Code, with side chats.");
+    throw new Error(t("st.drawNeedsNewer"));
   }
   const model = avatarDrawingModel(bot);
-  if (!model) throw new Error("No model is available to draw with.");
+  if (!model) throw new Error(t("st.drawNoModel"));
   const { drawingsOf, DRAWING_JOB_TITLE } = await import("../lib/avatarDrawing");
   await discardAvatarDrawing(drawingsOf(get().threads, bot));
   const jobId = uuid();
@@ -645,7 +646,7 @@ export async function startAvatarDrawing(bot: Bot, description: string, options 
           { timeoutMs: 30_000 },
         );
         try {
-          if (!(await threadArrives(threadId))) throw new Error("The drawing didn't reach this device. Try again.");
+          if (!(await threadArrives(threadId))) throw new Error(t("st.drawLost"));
           await sendMessage(bot.slug, drawingPrompt(description, index + 1, options), [], threadId);
         } catch (error) {
           await t3.dispatch({ type: "thread.delete", threadId }).catch(() => {});
@@ -685,7 +686,7 @@ export function readDrawingOption(thread: ThreadShell): Promise<DrawingOption> {
     })
     .catch((): DrawingOption => {
       drawingReads.delete(key);
-      return { status: "failed", thread, error: "Couldn't read the drawing. Try again." };
+      return { status: "failed", thread, error: t("st.drawUnread") };
     });
   drawingReads.set(key, read);
   return read;
@@ -757,10 +758,10 @@ export function resolvedSnoozes(presets = get().snoozePresets, now = new Date())
       date.setMinutes(date.getMinutes() + preset.minutes);
       label =
         preset.minutes < 60
-          ? `For ${preset.minutes} minutes`
+          ? t("st.snoozeMinutes", { count: preset.minutes })
           : preset.minutes === 60
-            ? "For 1 hour"
-            : `For ${preset.minutes / 60} hours`;
+            ? t("st.snoozeHour")
+            : t("st.snoozeHours", { count: preset.minutes / 60 });
     } else {
       const [hours, minutes] = preset.time.split(":").map(Number);
       date.setHours(hours, minutes, 0, 0);
@@ -769,7 +770,15 @@ export function resolvedSnoozes(presets = get().snoozePresets, now = new Date())
         const day = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day);
         date.setDate(date.getDate() + ((day - date.getDay() + 7) % 7 || 7));
       }
-      label = `${preset.day[0].toUpperCase()}${preset.day.slice(1)} at ${preset.time}`;
+      const dayName =
+        preset.day === "today"
+          ? t("st.today")
+          : preset.day === "tomorrow"
+            ? t("st.tomorrow")
+            : t(
+                `routines.dayName.${["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"].indexOf(preset.day)}` as MessageKey,
+              );
+      label = t("st.snoozeDayAt", { day: dayName, time: preset.time });
     }
     return date > now ? [{ label, snoozedUntil: date.toISOString() }] : [];
   });

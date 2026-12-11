@@ -36,11 +36,13 @@ import {
   GroupHeading,
   SearchEmpty,
   SearchFooter,
+  filterLabel,
 } from "./kinbot/SearchResultParts";
 import { executorApi, type ExecutorApp } from "../lib/executor";
 import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
 import type { RoomSummary } from "../lib/rooms";
+import { t } from "../lib/i18n";
 
 type Filter = SearchFilter;
 const FILTERS: Filter[] = ["All", "Messages", "Bots", "Rooms", "Routines", "Files", "Apps"];
@@ -125,7 +127,9 @@ export function SearchDialog() {
         jobs.push(
           searchFiles(t3Search, Object.values(bots), needle).then((r) => {
             failures.push(
-              ...r.failures.map((failure) => `${bots[failure.botSlug ?? ""]?.name ?? "Files"}: ${failure.message}`),
+              ...r.failures.map(
+                (failure) => `${bots[failure.botSlug ?? ""]?.name ?? t("words.files")}: ${failure.message}`,
+              ),
             );
             if (current)
               setFiles(
@@ -192,7 +196,10 @@ export function SearchDialog() {
     }
     if (filter === "All" || filter === "Rooms") {
       for (const room of Object.values(rooms)) {
-        const detail = `${room.members.length} bots · ${room.mode === "roundtable" ? "Roundtable" : "Panel"}`;
+        const detail = t("search.roomBots", {
+          count: room.members.length,
+          mode: room.mode === "roundtable" ? t("search.roundtable") : t("search.panel"),
+        });
         if (matching(room.name) || matching(room.description))
           found.push({ kind: "room", key: `room:${room.id}`, room, detail });
       }
@@ -239,7 +246,10 @@ export function SearchDialog() {
             kind: "app",
             key: `app:${app.id}`,
             title: app.name,
-            detail: app.status === "connected" || app.status === "ready" ? "Installed app" : "Connection needed",
+            detail:
+              app.status === "connected" || app.status === "ready"
+                ? t("search.installedApp")
+                : t("search.connectionNeeded"),
           });
     if (filter === "All") {
       // The Actions group (lib/kinbot/searchActions): all of it for an empty query, else what matches
@@ -350,8 +360,8 @@ export function SearchDialog() {
                 setFilter(FILTERS[(FILTERS.indexOf(filter) + (e.shiftKey ? FILTERS.length - 1 : 1)) % FILTERS.length]!);
               }
             }}
-            placeholder="Search"
-            aria-label="Search Bots and messages"
+            placeholder={t("words.search")}
+            aria-label={t("search.placeholder")}
             autoComplete="off"
             autoCorrect="off"
             spellCheck={false}
@@ -370,7 +380,7 @@ export function SearchDialog() {
         <button
           type="button"
           className="search-close hidden"
-          aria-label="Close search"
+          aria-label={t("search.close")}
           onClick={() => openDialog(null)}
         >
           <XIcon size={20} aria-hidden="true" />
@@ -380,7 +390,7 @@ export function SearchDialog() {
         style={{ order: 1 }}
         className="search-filters flex gap-1.5 overflow-x-auto px-3 py-2"
         role="group"
-        aria-label="Filter results"
+        aria-label={t("search.filterResults")}
       >
         {FILTERS.map((name) => (
           <button
@@ -396,7 +406,7 @@ export function SearchDialog() {
               filter === name ? "bg-fill-2 font-medium text-fg" : "text-muted hover:bg-hover",
             )}
           >
-            {name}
+            {filterLabel(name)}
           </button>
         ))}
         {/* The lit chip is filled, the rest are bare */}
@@ -410,12 +420,12 @@ export function SearchDialog() {
         }
         style={{ order: 2 }}
         role="listbox"
-        aria-label="Search results"
+        aria-label={t("search.results")}
         className="search-results scroll-thin max-h-[380px] overflow-y-auto p-1.5"
       >
         {loading && (
           <p role="status" className="px-3 py-2 text-[13px] text-muted">
-            Searching…
+            {t("words.searching")}
           </p>
         )}
         {errors.length > 0 && (
@@ -426,7 +436,9 @@ export function SearchDialog() {
         {/* Results come in groups (Chats, Files, Actions, ...), a chat shows its match count and the excerpt lit up */}
         {results.map((r, idx) => (
           <Fragment key={r.key}>
-            {(idx === 0 || groupOf(results[idx - 1]!) !== groupOf(r)) && <GroupHeading label={groupOf(r)} />}
+            {(idx === 0 || groupOf(results[idx - 1]!) !== groupOf(r)) && (
+              <GroupHeading label={filterLabel(groupOf(r))} />
+            )}
             <button
               role="option"
               aria-selected={idx === i}
@@ -484,14 +496,14 @@ export function SearchDialog() {
               ) : (
                 <span className="text-[11.5px] text-faint">
                   {r.kind === "bot"
-                    ? "Bot"
+                    ? t("words.bot")
                     : r.kind === "room"
-                      ? "Room"
+                      ? t("words.room")
                       : r.kind === "file"
-                        ? "File"
+                        ? t("words.file")
                         : r.kind === "app"
-                          ? "App"
-                          : "Routine"}
+                          ? t("words.app")
+                          : t("words.routine")}
                 </span>
               )}
               {/* An action shows its shortcut, not "Action" */}
@@ -529,14 +541,17 @@ export function SearchDialog() {
               input.current?.focus({ preventScroll: true });
             }}
             onAll={() => {
-              setFilter("All");
+              setFilter("All"); // i18n-ok: the filter's own name
               input.current?.focus({ preventScroll: true });
             }}
           />
         </div>
       )}
       <SearchFooter
-        scope={`Searching ${Object.values(bots).length} ${Object.values(bots).length === 1 ? "bot" : "bots"}, their chats and files`}
+        scope={t("search.scope", {
+          count: Object.values(bots).length,
+          noun: Object.values(bots).length === 1 ? "bot" : "bots",
+        })}
       />
       {resource && (
         <WorkspaceResourceViewer

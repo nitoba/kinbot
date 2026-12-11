@@ -16,7 +16,7 @@ export function AllChatsRow({ large, compact, current }: { large?: boolean; comp
       current={current}
       onClick={openAllChats}
       count={{ value: count, tone: "neutral" }}
-      description={count ? `${count} open ${count === 1 ? "chat" : "chats"}` : undefined}
+      description={count ? t("allChats.openCount", { count }) : undefined}
     />
   );
 }

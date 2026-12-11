@@ -10,6 +10,7 @@ import { botOfProject } from "./access";
 import { botDefaultModel } from "./botModel";
 import { forgetChatLinks } from "./chatLinks";
 import { isBotChat, NEW_CHAT_TITLE, titleFromMessage } from "./chats";
+import { t } from "../i18n.ts";
 
 /**
  * A new chat with the bot, created by the gateway at the bot's access level as it is now and tagged as a chat, then
@@ -24,9 +25,9 @@ export async function createChat(bot: Bot) {
 
 /** The new chat, made and on this device, without opening it. */
 export async function makeChat(bot: Bot) {
-  if (!bot.projectId) throw new Error(`${bot.name} has no T3 project yet.`);
+  if (!bot.projectId) throw new Error(t("chatActions.noProject", { name: bot.name }));
   const threadId = await createChatOnce(bot);
-  if (!(await threadArrives(threadId))) throw new Error("The new chat didn't reach this device. Try again.");
+  if (!(await threadArrives(threadId))) throw new Error(t("chatActions.notArrived"));
   return threadId;
 }
 
@@ -54,7 +55,7 @@ async function createChatOnce(bot: Bot) {
 
 export async function renameChat(threadId: string, title: string) {
   const clean = title.replace(/\s+/g, " ").trim();
-  if (!clean) throw new Error("A chat needs a name.");
+  if (!clean) throw new Error(t("chatActions.needsName"));
   await t3.dispatch({ type: "thread.metadata.update", threadId, title: clean.slice(0, 120) });
 }
 
@@ -118,7 +119,7 @@ export async function archiveChat(bot: Bot, threadId: string, archived: boolean)
 /** Deletes an archived chat from T3 for good. Open chats must be archived first. */
 export async function deleteChat(bot: Bot, threadId: string) {
   const thread = useApp.getState().threads[threadId] ?? useApp.getState().archivedThreads[threadId];
-  if (!thread?.archivedAt) throw new Error("Archive the chat before deleting it.");
+  if (!thread?.archivedAt) throw new Error(t("chatActions.archiveFirst"));
   await removeChat(bot, threadId);
 }
 

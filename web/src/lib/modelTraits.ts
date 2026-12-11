@@ -3,6 +3,7 @@
 // packages/provider-core/src/modelShortName.ts and apps/web/src/components/chat/providerIconUtils.ts.
 // Model option descriptors, their current values and labels, and model display names.
 import type { ModelSelection, ProviderModel, ProviderOptionDescriptor, ProviderOptionSelection } from "./types";
+import { t } from "./i18n.ts";
 
 export type SelectDescriptor = Extract<ProviderOptionDescriptor, { type: "select" }>;
 export type BooleanDescriptor = Extract<ProviderOptionDescriptor, { type: "boolean" }>;
@@ -72,7 +73,11 @@ export function getProviderOptionCurrentLabel(
 ): string | undefined {
   if (!descriptor) return undefined;
   if (descriptor.type === "boolean")
-    return typeof descriptor.currentValue === "boolean" ? (descriptor.currentValue ? "On" : "Off") : undefined;
+    return typeof descriptor.currentValue === "boolean"
+      ? descriptor.currentValue
+        ? t("sm.on")
+        : t("words.off")
+      : undefined;
   const currentValue = getProviderOptionCurrentValue(descriptor);
   return descriptor.options.find((option) => option.id === currentValue)?.label;
 }

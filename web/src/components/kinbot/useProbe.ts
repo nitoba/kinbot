@@ -3,6 +3,7 @@
 // being set in an effect: a result for another address is never shown.
 import { useEffect, useState } from "react";
 import { probeApi, probeTarget, type ProbeResult } from "../../lib/kinbot/connectorsAdd";
+import { t } from "../../lib/i18n.ts";
 
 export type ProbeView = { kind: "idle" } | { kind: "checking" } | { kind: "result"; probe: ProbeResult };
 
@@ -19,7 +20,7 @@ export function useProbe(address: string, delayMs = 500): { view: ProbeView; aga
         (probe) => setFound({ key, probe }),
         () => {
           if (!request.signal.aborted)
-            setFound({ key, probe: { status: "unreachable", reason: "Kinbot couldn't ask just now." } });
+            setFound({ key, probe: { status: "unreachable", reason: t("spendLib.probeFailed") } });
         },
       );
     }, delayMs);

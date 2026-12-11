@@ -7,6 +7,7 @@ import { loadChatLinks, useChatLinks } from "../../lib/kinbot/chatLinks";
 import { tokensLabel } from "../../lib/kinbot/contextUsage";
 import type { Bot } from "../../lib/types";
 import { selectThread, useApp } from "../../store";
+import { t } from "../../lib/i18n";
 
 export function ContextDivider({
   before,
@@ -22,14 +23,14 @@ export function ContextDivider({
     before !== null && after !== null
       ? ` · ${tokensLabel(before)} → ${tokensLabel(after)}`
       : after !== null
-        ? ` · ${tokensLabel(after)} now`
+        ? t("ctx.tokensNow", { tokens: tokensLabel(after) })
         : "";
   return (
-    <div className="kin-ctx-divider" role="separator" aria-label={`Summarized here${counts}`}>
+    <div className="kin-ctx-divider" role="separator" aria-label={t("ctx.summarized", { counts })}>
       <div className="kin-ctx-divider-line">
         <span className="kin-ctx-divider-pill">
           <SparklesIcon size={12} aria-hidden="true" />
-          <span>Summarized here{counts}</span>
+          <span>{t("ctx.summarized", { counts })}</span>
           {summary && (
             <button
               type="button"
@@ -37,7 +38,7 @@ export function ContextDivider({
               aria-expanded={shown}
               onClick={() => setShown((value) => !value)}
             >
-              {shown ? "Hide summary" : "See summary"}
+              {shown ? t("ctx.hideSummary") : t("ctx.seeSummary")}
             </button>
           )}
         </span>
@@ -61,9 +62,9 @@ export function ContinuedFromRow({ bot, threadId, title }: { bot: Bot; threadId:
   return (
     <p className="kin-ctx-link-row">
       <ArrowLeftIcon size={14} aria-hidden="true" />
-      <span>Continued from</span>
+      <span>{t("ctx.continuedFrom")}</span>
       <ChatLink bot={bot} threadId={threadId} title={live || title} />
-      <span className="kin-ctx-link-note">· {bot.name} got a short summary</span>
+      <span className="kin-ctx-link-note">{t("ctx.gotSummary", { name: bot.name })}</span>
     </p>
   );
 }
@@ -79,8 +80,8 @@ export function ContinuedInRow({ bot, threadId }: { bot: Bot; threadId: string }
   return (
     <p className="kin-ctx-link-row">
       <ArrowRightIcon size={14} aria-hidden="true" />
-      <span>Continued in</span>
-      <ChatLink bot={bot} threadId={to} title={title || "the new chat"} />
+      <span>{t("ctx.continuedIn")}</span>
+      <ChatLink bot={bot} threadId={to} title={title || t("ctx.newChat")} />
     </p>
   );
 }

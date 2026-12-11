@@ -2,7 +2,7 @@
 // ("07 · Modal · New bot · 2 Role and model"). The role is the bot's one-line job, the model is Kinbot's own
 // picker, the access level is Kinbot's per-bot level (set once the bot exists) and the instructions its
 // standing instructions.
-import { t } from "../../lib/i18n";
+import { fmt, t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import {
   BookOpenIcon,
@@ -17,7 +17,8 @@ import {
   type IconComponent,
 } from "../../icons";
 import { useRef, type KeyboardEvent } from "react";
-import { ACCESS_DESCRIPTION, ACCESS_LABEL, ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
+import { ACCESS_LEVELS, type AccessLevel } from "../../../../shared/access-level.mts";
+import { accessDescription, accessLabel } from "../../lib/kinbot/accessWords";
 import { ModelPicker } from "../ModelPicker";
 import { ProviderNeeds } from "./ProviderNeeds";
 import {
@@ -132,11 +133,11 @@ export function RoleStep({
                 draft.access === level ? "bg-active text-fg" : "text-muted hover:bg-hover",
               )}
             >
-              {ACCESS_LABEL[level]}
+              {accessLabel(level)}
             </button>
           ))}
         </div>
-        <p className="text-[12px] text-muted">{ACCESS_DESCRIPTION[draft.access]}</p>
+        <p className="text-[12px] text-muted">{accessDescription(draft.access)}</p>
       </div>
       <div className={field}>
         <label
@@ -160,7 +161,7 @@ export function RoleStep({
             role={tooLong ? "alert" : undefined}
             className={clsx("text-right text-[11.5px]", tooLong ? "text-danger" : "text-muted")}
           >
-            {draft.instructions.length.toLocaleString()} / {BOT_INSTRUCTIONS_MAX.toLocaleString()}
+            {fmt.number(draft.instructions.length)} / {fmt.number(BOT_INSTRUCTIONS_MAX)}
           </p>
         )}
       </div>

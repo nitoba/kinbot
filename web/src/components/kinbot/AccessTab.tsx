@@ -16,15 +16,10 @@ import {
   ServerIcon,
 } from "../../icons";
 import { useEffect, useRef, useState } from "react";
-import {
-  ACCESS_LABEL,
-  effectiveAccessLevel,
-  globalRuntimeMode,
-  parseAccessLevel,
-} from "../../../../shared/access-level.mts";
+import { effectiveAccessLevel, globalRuntimeMode, parseAccessLevel } from "../../../../shared/access-level.mts";
 import {
   ACCESS_POLL_MS,
-  LEVEL_SHORT,
+  levelShort,
   NEW_FOLDER_MS,
   NEW_TAG_MS,
   enabledMcpServers,
@@ -37,6 +32,7 @@ import {
   type AccessView,
 } from "../../lib/kinbot/accessView";
 import { getAccessView } from "../../lib/kinbot/accessApi";
+import { accessLabel } from "../../lib/kinbot/accessWords";
 import { exposed, useRunningSessions } from "../../lib/kinbot/runningSessions";
 import { loadApprovalRules, rulesOf, useApprovalRules } from "../../lib/kinbot/approvalRules";
 import { t } from "../../lib/i18n";
@@ -78,8 +74,7 @@ export function useAccessView(slug: string, skip: boolean) {
           }
           setAnswer(next);
         },
-        (cause: unknown) =>
-          live && setError(cause instanceof Error ? cause.message : "Couldn't read what this bot can reach"),
+        (cause: unknown) => live && setError(cause instanceof Error ? cause.message : t("acc.readFailed")),
       );
     void load();
     const poll = window.setInterval(() => document.visibilityState !== "hidden" && void load(), ACCESS_POLL_MS);
@@ -137,7 +132,7 @@ function AccessBody({ bot }: { bot: Bot }) {
   if (answer.remote)
     return (
       <div className="kin-acc">
-        <RemoteCard machine="another computer" name={bot.name} />
+        <RemoteCard machine={t("acc.anotherComputer")} name={bot.name} />
       </div>
     );
   const view = answer;
@@ -170,7 +165,7 @@ function AccessBody({ bot }: { bot: Bot }) {
           />
         )}
       </div>
-      <AccessSection title="Folders" index={1}>
+      <AccessSection title={t("acc.sec.folders")} index={1}>
         {view.folders.map((folder) => (
           <AccessRow
             key={folder.path}
@@ -184,18 +179,18 @@ function AccessBody({ bot }: { bot: Bot }) {
             mono
             fresh={fresh[folder.path] !== undefined}
             title={folder.path}
-            tag={`${fresh[folder.path] !== undefined ? "new · " : ""}${folderTag(folder)}`}
+            tag={`${fresh[folder.path] !== undefined ? t("acc.newTag") : ""}${folderTag(folder)}`}
           >
             {folder.path}
           </AccessRow>
         ))}
         {view.reach === "as-you" && (
-          <AccessRow icon={<FolderIcon size={15} />} tag="read & write">
-            Everything you can open
+          <AccessRow icon={<FolderIcon size={15} />} tag={t("acc.tag.write")}>
+            {t("acc.everything")}
           </AccessRow>
         )}
         {view.reach === "own-folders" && (
-          <AccessRow icon={<EyeIcon size={15} />} tag="read only">
+          <AccessRow icon={<EyeIcon size={15} />} tag={t("acc.tag.read")}>
             {t(pending ? "access.reads.later" : "access.reads")}
           </AccessRow>
         )}
@@ -227,54 +222,55 @@ function AccessBody({ bot }: { bot: Bot }) {
           <AccessRow icon={<BanIcon size={15} />}>{t("access.project.yours")}</AccessRow>
         )}
       </AccessSection>
-      <AccessSection title="Network" index={2}>
-        <AccessRow icon={<GlobeIcon size={15} />} tag="on">
-          Any website
+      <AccessSection title={t("acc.sec.network")} index={2}>
+        <AccessRow icon={<GlobeIcon size={15} />} tag={t("acc.tag.on")}>
+          {t("acc.anyWebsite")}
         </AccessRow>
       </AccessSection>
-      <AccessSection title="Apps and secrets" index={3}>
-        <AccessRow icon={<MessagesSquareIcon size={15} />} tag={view.conversations}>
+      <AccessSection title={t("acc.sec.apps")} index={3}>
+        <AccessRow
+          icon={<MessagesSquareIcon size={15} />}
+          tag={t(view.conversations === "own" ? "acc.tag.own" : "acc.tag.all")}
+        >
           {t(view.conversations === "own" ? "access.conversations.own" : "access.conversations.all")}
         </AccessRow>
         {view.executor && executorUrl && (
-          <AccessRow icon={<BlocksIcon size={15} />} tag="app">
-            Connected apps · through Kinbot
+          <AccessRow icon={<BlocksIcon size={15} />} tag={t("acc.tag.app")}>
+            {t("acc.executor")}
           </AccessRow>
         )}
         {servers.map((name) => (
           <AccessRow
             key={name}
             icon={name.toLowerCase().includes("mail") ? <MailIcon size={15} /> : <ServerIcon size={15} />}
-            tag="app"
-            title={`MCP server ${name}`}
+            tag={t("acc.tag.app")}
+            title={t("acc.mcpTitle", { name })}
           >
-            {name} · MCP server
+            {t("acc.mcpRow", { name })}
           </AccessRow>
         ))}
-        <AccessRow icon={<KeyRoundIcon size={15} />} tag="vault">
-          {view.vault.logins
-            ? `Vault · ${view.vault.logins} login${view.vault.logins === 1 ? "" : "s"} it can fill`
-            : "Vault · nothing saved yet"}
-          {view.vault.tokens ? ` · ${view.vault.tokens} token${view.vault.tokens === 1 ? "" : "s"} it can read` : ""}
+        <AccessRow icon={<KeyRoundIcon size={15} />} tag={t("acc.tag.vault")}>
+          {view.vault.logins ? t("acc.vaultLogins", { count: view.vault.logins }) : t("acc.vaultNone")}
+          {view.vault.tokens ? t("acc.vaultTokens", { count: view.vault.tokens }) : ""}
         </AccessRow>
       </AccessSection>
-      <AccessSection title="What it does on its own" index={4}>
+      <AccessSection title={t("acc.sec.alone")} index={4}>
         <AccessRow
           icon={<GaugeIcon size={15} />}
-          tag="level"
+          tag={t("acc.tag.level")}
           onClick={() => useApp.setState({ detailsTab: "details" })}
-          title="Change the level in Details"
+          title={t("acc.levelHint")}
         >
-          {ACCESS_LABEL[level]}: {LEVEL_SHORT[level]}
+          {accessLabel(level)}: {levelShort(level)}
         </AccessRow>
         {never.map((rule) => (
           <AccessRow key={rule.id} icon={<BanIcon size={15} />} tone="never">
-            Never: {shortScope(rule.scope)}
+            {t("acc.never", { scope: shortScope(rule.scope) })}
           </AccessRow>
         ))}
         {allow.map((rule) => (
           <AccessRow key={rule.id} icon={<CheckIcon size={15} />} tone="always">
-            Always: {shortScope(rule.scope)}
+            {t("acc.always", { scope: shortScope(rule.scope) })}
           </AccessRow>
         ))}
       </AccessSection>

@@ -36,6 +36,7 @@ import { KinbotMark } from "../KinbotMark";
 type Phase = "password" | "code" | "backup" | "forgot" | "lost";
 
 export const LOCALES: readonly { id: Locale; label: string }[] = [
+  // i18n-ok: a language's own name
   { id: "pt-BR", label: "Português" },
   { id: "en", label: LANGUAGE_NAMES.en },
 ];

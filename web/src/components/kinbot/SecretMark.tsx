@@ -5,6 +5,7 @@
 import { EyeIcon, EyeOffIcon } from "../../icons";
 import { createContext, memo, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { REVEAL_MS, revealSecret, splitSecretMarks, type RevealState } from "../../lib/kinbot/secrets";
+import { t } from "../../lib/i18n";
 
 const FADE_MS = 160;
 const FAILED_MS = 3_000;
@@ -59,7 +60,7 @@ export const SecretMark = memo(function SecretMark({
       },
       (error: unknown) => {
         if (!live.current) return;
-        setState({ kind: "failed", message: error instanceof Error ? error.message : "Couldn't show this one." });
+        setState({ kind: "failed", message: error instanceof Error ? error.message : t("secretMark.failed") });
         timers.current.push(window.setTimeout(() => live.current && setState({ kind: "hidden" }), FAILED_MS));
       },
     );
@@ -71,7 +72,7 @@ export const SecretMark = memo(function SecretMark({
       data-state={shown ? (leaving ? "leaving" : "shown") : state.kind}
       data-testid="secret-mark"
     >
-      <span className="kin-secret-dots" aria-hidden={shown} aria-label={shown ? undefined : "Hidden secret"}>
+      <span className="kin-secret-dots" aria-hidden={shown} aria-label={shown ? undefined : t("secretMark.hidden")}>
         ••••••••
       </span>
       {shown && (
@@ -85,8 +86,8 @@ export const SecretMark = memo(function SecretMark({
           className="kin-secret-eye"
           onClick={show}
           disabled={state.kind === "asking"}
-          aria-label={shown ? "Hide the secret" : `Show the secret for ${REVEAL_MS / 1000} seconds`}
-          title={state.kind === "failed" ? state.message : shown ? "Hide" : "Show for 10 seconds"}
+          aria-label={shown ? t("secretMark.hide") : t("secretMark.showFor", { seconds: REVEAL_MS / 1000 })}
+          title={state.kind === "failed" ? state.message : shown ? t("words.hide") : t("secretMark.show10")}
         >
           {shown ? <EyeOffIcon size={12} aria-hidden="true" /> : <EyeIcon size={12} aria-hidden="true" />}
         </button>

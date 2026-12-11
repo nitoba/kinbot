@@ -8,6 +8,7 @@ import { validateAvatar as validateLegacyAvatar, type AvatarMotion as LegacyMood
 import gallery from "../../../server/object-avatars.json";
 import type { AvatarState } from "./character";
 import type { Bot } from "./types";
+import { t } from "./i18n.ts";
 
 // Object looks from Open Bot Avatar. Definitions can come from agents, and the renderer writes
 // them with innerHTML, so only validateAvatar's rebuilt output ever reaches it.
@@ -74,7 +75,7 @@ export function importDefinition(
   try {
     parsed = JSON.parse(json);
   } catch {
-    return { ok: false, error: "That isn't valid JSON." };
+    return { ok: false, error: t("avatarDrawLib.badJson") };
   }
   const result = validateObject(parsed);
   if (!result.ok) return { ok: false, error: result.errors[0] };

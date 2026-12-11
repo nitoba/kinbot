@@ -1,6 +1,7 @@
 // The small dialogs of Settings › Your account (board "39 · Sua conta"): change the password, change the e-mail, end a device,
 // sign out of the others, and make the account on an install from before accounts. Each asks for what it needs, keeps what was
 // typed when it fails, and says why in the page's words (one per refusal `code`).
+import { reloadSignedIn } from "../../../lib/pageKey";
 import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from "react";
 import { BotIcon, KeyRoundIcon, MailIcon, UserRoundIcon } from "../../../icons";
 import { t } from "../../../lib/i18n";
@@ -399,7 +400,7 @@ export function CreateAccessDialog({ onClose, reason }: { onClose: () => void; r
         ...(confirms ? { appPassword } : {}),
         ...(choosing ? { password } : {}),
       });
-      window.location.reload();
+      reloadSignedIn();
     });
   if (intro)
     return (

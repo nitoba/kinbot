@@ -10,6 +10,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { formatBytes, isCheckId } from "../shared/health.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 import { mayRun } from "./binaries.mts";
 import { candidateDirs, dropInSettingPath, locate, unitKind, withDirOnPath } from "./health-path.mts";
 import { CLI_SPECS } from "./providers-cli.mts";
@@ -56,50 +57,30 @@ export type FolderEdit = { changed: boolean; file: string; target: string; previ
  * and puts `previous` back with `restoreFolderEdit` when any step fails.
  */
 export async function addFolderToService(dir: unknown, control: ServiceControl): Promise<FolderEdit> {
-  if (control.platform === "win32")
-    throw fail(
-      409,
-      `On Windows, run \`kinbot service install\` from a terminal where the command works: it writes that terminal's PATH into the service.`,
-    );
-  if (typeof dir !== "string" || !path.isAbsolute(dir)) throw fail(400, "Which folder? It has to be a full path.");
+  if (control.platform === "win32") throw fail(409, tr("hd.winService"));
+  if (typeof dir !== "string" || !path.isAbsolute(dir)) throw fail(400, tr("hd.fullPath"));
   const known = candidateDirs(control.userHome, { platform: control.platform, env: control.env });
-  if (!known.includes(dir)) throw fail(400, "That folder isn't one Kinbot looks in for programs.");
+  if (!known.includes(dir)) throw fail(400, tr("hd.notKnown"));
   // Only a folder that holds a provider's command can be added: this is a fix for a missing command, never a way to widen PATH.
   const holds = Object.values(CLI_SPECS)
     .map((spec) => locate(spec.bin, [dir], control.platform))
     .find(Boolean);
-  if (!holds) throw fail(400, "None of the AI providers' commands is in that folder.");
-  if (!mayRun(holds.file))
-    throw fail(
-      409,
-      `Bots can change ${dir}, so ${PRODUCT_NAME} won't run programs from it while bots are isolated. Install the command in a system folder instead.`,
-    );
+  if (!holds) throw fail(400, tr("hd.noCommand"));
+  if (!mayRun(holds.file)) throw fail(409, tr("hd.botsCanChange", { dir, product: PRODUCT_NAME }));
   const file = control.file();
   const kind = unitKind(control.platform);
-  if (!file || !kind || !control.installed())
-    throw fail(
-      409,
-      `${PRODUCT_NAME} isn't installed as a background service on this computer, so there is no service PATH to fix.`,
-    );
+  if (!file || !kind || !control.installed()) throw fail(409, tr("hd.notInstalledService", { product: PRODUCT_NAME }));
   // A link (dotfiles managers make them) is followed: the real file is edited, and the link stays where it is.
   const target = await fs.realpath(file).catch(() => {
-    throw fail(409, "The service's file couldn't be found.");
+    throw fail(409, tr("hd.fileMissing"));
   });
   const dropIn = dropInSettingPath(file);
-  if (dropIn)
-    throw fail(
-      409,
-      `${dropIn} sets the service's PATH and wins over the service file, so editing the file would change nothing. Add ${dir} there instead.`,
-    );
+  if (dropIn) throw fail(409, tr("hd.dropIn", { dropIn, dir }));
   const before = await fs.readFile(target, "utf8").catch(() => {
-    throw fail(409, "The service's file couldn't be read.");
+    throw fail(409, tr("hd.fileUnreadable"));
   });
   const after = withDirOnPath(before, dir, kind);
-  if (after === null)
-    throw fail(
-      409,
-      `The service's file isn't in the form ${PRODUCT_NAME} wrote, so it was left alone. Run \`kinbot service install\` to write it again.`,
-    );
+  if (after === null) throw fail(409, tr("hd.fileForeign", { product: PRODUCT_NAME }));
   if (after === before) return { changed: false, file, target, previous: before };
   // The old file is kept where a bot can't write, so a bad edit can be put back by hand.
   const keep = path.join(control.home, "runtime", "backups", "service");
@@ -141,47 +122,50 @@ export function createHealthRoutes({
   async function act(name: ActionName, param: unknown): Promise<{ message: string; restarting?: boolean }> {
     if (name === "checkpoint-kinbot") {
       const entry = await data.checkpoint("person");
-      if (!entry.ok) throw fail(409, entry.error ?? "The log couldn't be emptied.");
-      return { message: `The log went from ${formatBytes(entry.before)} to ${formatBytes(entry.after)}.` };
+      if (!entry.ok) throw fail(409, entry.error ?? tr("hd.checkpointFailed"));
+      return {
+        message: tr("hd.logWent", {
+          before: formatBytes(entry.before, ownerLocale()),
+          after: formatBytes(entry.after, ownerLocale()),
+        }),
+      };
     }
     if (name === "backup-kinbot") {
       const backup = await data.backupKinbot();
-      return { message: `Copied ${PRODUCT_NAME}'s database (${formatBytes(backup.bytes)}).` };
+      return { message: tr("hd.copied", { product: PRODUCT_NAME, size: formatBytes(backup.bytes, ownerLocale()) }) };
     }
     if (name === "trim-kinbot") {
       const result = await data.trimKinbot();
       return {
-        message: `Removed ${result.removed.audit} old activity entries. ${PRODUCT_NAME}'s data went from ${formatBytes(result.before)} to ${formatBytes(result.after)}. A copy was made first.`,
+        message: tr("hd.removed", {
+          count: result.removed.audit,
+          product: PRODUCT_NAME,
+          before: formatBytes(result.before, ownerLocale()),
+          after: formatBytes(result.after, ownerLocale()),
+        }),
       };
     }
     if (name === "fix-path") {
       const edit = await addFolderToService(param, service);
-      if (!edit.changed) return { message: "That folder is already in the service's PATH." };
+      if (!edit.changed) return { message: tr("hd.alreadyInPath") };
       try {
         await service.reload();
         await service.verify(param as string);
         await service.restart();
       } catch (error) {
         await restoreFolderEdit(edit, service);
-        throw fail(
-          409,
-          `Couldn't add the folder (${(error as Error).message}), so the service's file was put back as it was.`,
-        );
+        throw fail(409, tr("hd.addFailed", { reason: (error as Error).message }));
       }
       // The restart happens a moment after this answer, and nothing says "added" until the new gateway sees the command.
-      return { message: `Restarting ${PRODUCT_NAME} so it can see the folder…`, restarting: true };
+      return { message: tr("hd.restartingSee", { product: PRODUCT_NAME }), restarting: true };
     }
-    if (!service.installed() || !service.managed())
-      throw fail(
-        409,
-        `${PRODUCT_NAME} isn't running as a background service, so it can't restart itself. Close it and open it again.`,
-      );
+    if (!service.installed() || !service.managed()) throw fail(409, tr("hd.notService", { product: PRODUCT_NAME }));
     try {
       await service.restart();
     } catch (error) {
-      throw fail(409, `Couldn't schedule the restart: ${(error as Error).message}`);
+      throw fail(409, tr("hd.scheduleFailed", { reason: (error as Error).message }));
     }
-    return { message: `${PRODUCT_NAME} is restarting.`, restarting: true };
+    return { message: tr("hd.restarting", { product: PRODUCT_NAME }), restarting: true };
   }
 
   return {
@@ -192,7 +176,7 @@ export function createHealthRoutes({
       try {
         const allow = actionId ? "POST" : "GET";
         if (req.method !== allow) {
-          send(res, 405, { error: `Use ${allow}` }, { allow });
+          send(res, 405, { error: tr("hd.useMethod", { method: allow }) }, { allow });
           return true;
         }
         if (report) {
@@ -202,13 +186,13 @@ export function createHealthRoutes({
         if (checkId) {
           const id = decodeURIComponent(checkId);
           const row = isCheckId(id) ? await health.check(id) : null;
-          if (!row) send(res, 404, { error: "No such check." });
+          if (!row) send(res, 404, { error: tr("hd.noCheck") });
           else send(res, 200, row, noStore);
           return true;
         }
         const name = decodeURIComponent(actionId);
         if (!(ACTIONS as readonly string[]).includes(name)) {
-          send(res, 404, { error: "No such action." });
+          send(res, 404, { error: tr("hd.noAction") });
           return true;
         }
         if (!checkOrigin(req)) {
@@ -216,7 +200,7 @@ export function createHealthRoutes({
           return true;
         }
         if (LOCAL_ONLY.has(name) && isRemote(req)) {
-          send(res, 403, { error: "Do this on the computer Kinbot runs on." });
+          send(res, 403, { error: tr("hd.onThatComputer") });
           return true;
         }
         requireJson(req);
@@ -226,7 +210,7 @@ export function createHealthRoutes({
         send(res, 200, { ok: true, ...result }, noStore);
       } catch (error) {
         const status = (error as { status?: number }).status ?? 500;
-        send(res, status, { error: status === 500 ? "That didn't work." : (error as Error).message });
+        send(res, status, { error: status === 500 ? tr("hd.didntWork") : (error as Error).message });
       }
       return true;
     },

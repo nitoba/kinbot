@@ -159,7 +159,128 @@ export async function writeUserFile(
   if (linked && !isolated) return fs.writeFile(file, content, { mode });
   if (linked)
     warn(`${file} was a link; with bots isolated, Kinbot replaced it with a plain file instead of writing through it.`);
+  await saveHidden(file, content, { mode, isolated });
+}
+
+/** KINBOT_HOME's files a session hides by name and Kinbot saves with `saveHidden`. */
+const SAVED_HIDDEN = [".env", "t3-token", "profiles.json", "personal-profile.json"];
+/** A save on its way, in `profiles/` beside the file: the wrapper hides that folder whole. */
+const savingFile = (file: string) => path.join(path.dirname(file), "profiles", `.saving-${path.basename(file)}`);
+
+/** Writes over the file itself. One write, filled out with new lines to the old length, so a reader never sees a mix. */
+async function overwrite(file: string, content: string, mode: number) {
+  const handle = await fs.open(file, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
+  try {
+    const stats = await handle.stat();
+    if (!stats.isFile() || stats.nlink > 1) throw refuse(file, "it is not a plain file, or it has another name");
+    const bytes = Buffer.from(content);
+    const filled = Buffer.concat([bytes, Buffer.alloc(Math.max(0, stats.size - bytes.length), "\n")]);
+    for (let at = 0; at < filled.length;) at += (await handle.write(filled, at, filled.length - at, at)).bytesWritten;
+    await handle.truncate(bytes.length);
+    if ((stats.mode & 0o777) !== mode) await handle.chmod(mode);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Whether `file` can be written over: a plain file with one name. A bot can plant a link, or a second name for it. */
+const plainFile = async (file: string) => {
+  const stats = await fs.lstat(file).catch(missing);
+  return Boolean(stats?.isFile() && stats.nlink === 1);
+};
+
+/**
+ * Saves one of KINBOT_HOME's files that the isolation wrapper hides by name (#248). The wrapper mounts an empty file over it when a
+ * session starts, and that mount stays on the file that was there: one renamed over it shows up in the sessions already
+ * running. So with bots isolated the file is written over, never replaced. What a cut write would damage is first kept
+ * whole in `profiles/`, which is hidden whole, and `finishSaves` ends it at the next start.
+ */
+export async function saveHidden(
+  file: string,
+  content: string,
+  { mode = 0o600, isolated }: { mode?: number; isolated: boolean },
+) {
+  const saving = savingFile(file);
+  if (isolated && SAVED_HIDDEN.includes(path.basename(file)) && (await plainFile(file))) {
+    await fs.mkdir(path.dirname(saving), { recursive: true, mode: 0o700 });
+    if ((await fs.lstat(path.dirname(saving))).isDirectory()) {
+      const before = await fs.readFile(file, "utf8");
+      await replaceFile(saving, JSON.stringify({ pid: process.pid, before, content }), 0o600);
+      try {
+        const kept = await fs.open(saving, "r+");
+        await kept.sync().finally(() => kept.close());
+        await overwrite(file, content, mode);
+      } catch (error) {
+        // It failed (a full disk): the file goes back to what it was, so a later start doesn't save this on its own. One
+        // that can't go back keeps its copy, for `finishSaves`.
+        const same = async () => (await fs.readFile(file, "utf8")) === before;
+        if (!(await same().catch(() => false))) await overwrite(file, before, mode).catch(() => {});
+        if (await same().catch(() => false)) await fs.rm(saving, { force: true }).catch(() => {});
+        throw error;
+      }
+      return fs.rm(saving, { force: true });
+    }
+  }
   await replaceFile(file, content, mode);
+  await fs.rm(saving, { force: true }).catch(() => {});
+}
+
+/**
+ * Whether `now` is what a save of `content` over `before` leaves when it is cut: nothing written yet, or a part. Each byte is
+ * the new one, the old one or a zero, and the file only gets shorter at the end. When it was saved says nothing: a cut save
+ * is as new as an edit by hand. Anything else is an edit made since.
+ */
+function cutSave(now: Buffer, before: Buffer, content: Buffer) {
+  const filled = Buffer.concat([content, Buffer.alloc(Math.max(0, before.length - content.length), "\n")]);
+  if (now.length !== content.length && (now.length < before.length || now.length > filled.length)) return false;
+  return now.every((byte, at) => byte === filled[at] || byte === before[at] || byte === 0);
+}
+
+/** Ends a save of KINBOT_HOME's files a crash or a power cut stopped. At the start of the gateway and of every command. */
+export async function finishSaves(kinbotHome: string) {
+  for (const name of SAVED_HIDDEN) {
+    const file = path.join(kinbotHome, name);
+    const saving = savingFile(file);
+    try {
+      const stats = await fs.lstat(saving).catch(missing);
+      if (!stats?.isFile()) continue;
+      const { pid, before, content } = readSaving(await fs.readFile(saving, "utf8"));
+      // Another process is saving it right now.
+      if (pid !== process.pid && Date.now() - stats.mtimeMs < 10_000 && alive(pid)) continue;
+      const cut =
+        before !== null &&
+        content !== null &&
+        (await plainFile(file)) &&
+        cutSave(await fs.readFile(file), Buffer.from(before), Buffer.from(content));
+      if (cut) await overwrite(file, content, 0o600);
+      else
+        console.warn(`A save of ${file} that was cut off was dropped: the file changed since, or the copy is damaged.`);
+      await fs.rm(saving, { force: true });
+    } catch (error) {
+      console.warn(`Couldn't finish saving ${file}:`, error instanceof Error ? error.message : error);
+    }
+  }
+}
+
+const asText = (value: unknown) => (typeof value === "string" ? value : null);
+function readSaving(text: string) {
+  try {
+    const saved = JSON.parse(text) as { pid?: unknown; before?: unknown; content?: unknown } | null;
+    return { pid: saved?.pid, before: asText(saved?.before), content: asText(saved?.content) };
+  } catch {
+    return { pid: null, before: null, content: null };
+  }
+}
+
+function alive(pid: unknown) {
+  if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return (error as NodeJS.ErrnoException).code === "EPERM";
+  }
 }
 
 /**

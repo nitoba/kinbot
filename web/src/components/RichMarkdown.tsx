@@ -32,6 +32,7 @@ import { MarkdownCodeBlock } from "./MarkdownCodeBlock";
 import { MermaidDiagram } from "./MermaidDiagram";
 import "katex/dist/katex.min.css";
 import "./MermaidDiagram.css";
+import { t } from "../lib/i18n";
 
 export type RichMarkdownProps = {
   children: string;
@@ -219,8 +220,8 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
             type="search"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Filter table…"
-            aria-label="Filter table rows"
+            placeholder={t("table.filter")}
+            aria-label={t("table.filterLabel")}
             className="w-44 bg-transparent text-[12px] outline-none placeholder:text-faint"
           />
           <span className="text-[11px] text-muted">
@@ -232,7 +233,7 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
         ref={scroll}
         className="md-table-scroll"
         role={scrollable ? "group" : undefined}
-        aria-label={scrollable ? "Table" : undefined}
+        aria-label={scrollable ? t("table.label") : undefined}
         aria-describedby={scrollable ? hintId : undefined}
         tabIndex={scrollable ? 0 : undefined}
         onScroll={() => {
@@ -268,7 +269,7 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
       </div>
       {scrollable && (
         <p className="md-table-hint" id={hintId}>
-          Scroll horizontally for more columns.
+          {t("table.scrollHint")}
         </p>
       )}
     </div>

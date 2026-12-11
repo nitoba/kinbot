@@ -4,6 +4,7 @@ import { ChevronRightIcon } from "../icons";
 import { botTextColor } from "../lib/character";
 import { botReferenceKey, openExchange, select, useApp } from "../store";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
 
 /** Every mention and relationship chip shares one focus ring, visible on both light and dark themes. */
 export const MENTION_FOCUS = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent";
@@ -25,7 +26,7 @@ export function BotMention({
         type="button"
         className={`bot-mention kin-mention rounded-sm hover:underline ${MENTION_FOCUS}`}
         onClick={() => select(botReferenceKey(bot))}
-        aria-label={`Open ${bot.name}'s chat`}
+        aria-label={t("mentionUi.openChat", { name: bot.name })}
       >
         @{bot.name}
       </button>
@@ -36,7 +37,9 @@ export function BotMention({
       className={`bot-mention inline-flex max-w-full items-baseline gap-1 whitespace-nowrap rounded-md align-baseline font-medium hover:bg-hover hover:underline ${MENTION_FOCUS}`}
       style={muted ? undefined : { color: botTextColor(bot.color) }}
       onClick={() => (exchange ? openExchange(botReferenceKey(bot)) : select(botReferenceKey(bot)))}
-      aria-label={exchange ? `Open exchange with ${bot.name}` : `Open ${bot.name}'s chat`}
+      aria-label={
+        exchange ? t("mentionUi.openExchange", { name: bot.name }) : t("mentionUi.openChat", { name: bot.name })
+      }
     >
       <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={14} className="self-center" />
       <span className="truncate">{bot.name}</span>
@@ -74,20 +77,18 @@ export function BotLink({
 export function BotEvent({ bots, count }: { bots: Bot[]; count: number }) {
   const first = bots[0];
   if (!first) return null;
-  const messages = `${count} ${count === 1 ? "message" : "messages"}`;
+  const messages = t("did.messagesWith", { count });
   if (bots.length === 1) {
     return (
       <div className="flex justify-center py-2">
         <button
           type="button"
           onClick={() => openExchange(botReferenceKey(first))}
-          aria-label={`Open ${messages} with ${first.name}`}
+          aria-label={t("mentionUi.openWith", { messages, name: first.name })}
           className={`flex min-h-11 items-center gap-2 rounded-full px-3 text-[12.5px] text-muted hover:bg-hover ${MENTION_FOCUS}`}
         >
           <Avatar shape={first.shape} color={first.color} picture={first.avatarImage} size={20} />
-          <span>
-            {messages} with {first.name}
-          </span>
+          <span>{t("mentionUi.with", { messages, name: first.name })}</span>
           <ChevronRightIcon size={15} aria-hidden="true" />
         </button>
       </div>
@@ -95,7 +96,7 @@ export function BotEvent({ bots, count }: { bots: Bot[]; count: number }) {
   }
   return (
     <div className="bot-event fade-up flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 px-2 py-2 text-center text-[12.5px] text-muted">
-      <span>{messages} with</span>
+      <span>{t("mentionUi.withShort", { messages })}</span>
       {bots.map((bot, index) => (
         <span key={bot.slug} className="inline-flex items-center gap-1.5">
           {index > 0 && <span>{index === bots.length - 1 ? "and" : ","}</span>}

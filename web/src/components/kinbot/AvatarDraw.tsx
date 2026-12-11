@@ -14,6 +14,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import { objectShape } from "../../lib/objectAvatars";
 import { ShimmerText, Skeleton } from "./Shimmer";
 import { ModalFooter } from "./ModalFooter";
+import { t } from "../../lib/i18n";
 
 const isWorking = (option: DrawingOption) =>
   option.status === "drawing" || option.status === "checking" || option.status === "fixing";
@@ -35,7 +36,7 @@ function Card({
   disabled: boolean;
   onChoose: () => void;
 }) {
-  const label = count > 1 ? `Option ${index + 1} of ${count}` : "Drawing";
+  const label = count > 1 ? t("words.optionOf", { index: index + 1, count }) : t("words.drawing");
   if (card.kind === "ready") {
     return (
       <button
@@ -58,11 +59,11 @@ function Card({
         className="kin-draw-card"
         data-failed
         role="img"
-        aria-label={`${label}: couldn't draw it`}
+        aria-label={t("words.couldntDraw", { label })}
         title={card.error}
       >
         <TriangleAlertIcon size={22} aria-hidden="true" />
-        <span className="kin-draw-note">Couldn't draw it</span>
+        <span className="kin-draw-note">{t("avatarDraw.failed")}</span>
       </span>
     );
   }
@@ -74,7 +75,9 @@ function Card({
       aria-label={`${label}: ${card.fixing ? "fixing" : "drawing"}`}
     >
       <Skeleton width={72} height={72} radius={24} />
-      <ShimmerText className="kin-draw-note">{card.fixing ? "Fixing…" : "Drawing…"}</ShimmerText>
+      <ShimmerText className="kin-draw-note">
+        {card.fixing ? t("avatarDraw.fixing") : t("avatarDraw.drawing")}
+      </ShimmerText>
     </span>
   );
 }
@@ -127,15 +130,17 @@ export function DrawView({
       await draw.use(picked.definition, material);
       onUsed();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't use this avatar");
+      setError(cause instanceof Error ? cause.message : t("words.useFailed"));
       setUsing(false);
     }
   };
   return (
     <>
       <p className="kin-modal-note">
-        Describe it. A model draws {drawing?.options.length || DRAWING_OPTIONS} options in {name ? `${name}'s` : "its"}{" "}
-        colour; eyes and moods are added for you.
+        {t("avatarDraw.describe", {
+          count: drawing?.options.length || DRAWING_OPTIONS,
+          whose: name ? t("avatarDraw.ofName", { name }) : t("avatarDraw.itsOwn"),
+        })}
       </p>
       <form
         className="kin-draw-prompt"
@@ -146,25 +151,29 @@ export function DrawView({
         }}
       >
         <input
-          aria-label="Describe the new object"
+          aria-label={t("words.describeObject")}
           autoFocus
           value={text}
           maxLength={200}
           disabled={disabled}
-          placeholder="Describe it, like a fox with a scarf"
+          placeholder={t("words.describeExample")}
           onChange={(event) => setText(event.target.value)}
         />
         <button type="submit" className="kin-draw-go" disabled={disabled || busy || !text.trim()}>
-          {drawing ? "Draw again" : "Draw it"}
+          {drawing ? t("avatarDraw.again") : t("words.drawIt")}
         </button>
       </form>
       {(failure || error) && (
         <p role="alert" className="kin-draw-error">
-          {error || `Couldn't draw ${drawing?.description ? `“${drawing.description}”` : "your object"}: ${failure}`}
+          {error ||
+            t("avatarDraw.failedWhy", {
+              name: drawing?.description ? `“${drawing.description}”` : t("words.yourObject"),
+              why: failure,
+            })}
         </p>
       )}
       {cards.length > 0 && (
-        <div className="kin-draw-options" style={botTokens(color)} role="group" aria-label="Options">
+        <div className="kin-draw-options" style={botTokens(color)} role="group" aria-label={t("avatarDraw.options")}>
           {cards.map((card, index) => (
             <Card
               key={index}
@@ -183,13 +192,15 @@ export function DrawView({
         <p className={clsx("avatar-draw-model", "kin-draw-model")}>
           {draw.model && (
             <>
-              Drawn with {draw.model}
-              {drawing && options.length > 0 && ` · ${done} of ${options.length} ready`}
+              {t("avatarDraw.drawnWith", {
+                model: draw.model,
+                ready: drawing && options.length > 0 ? t("avatarDraw.readyCount", { done, total: options.length }) : "",
+              })}
               {draw.changeModel && (
                 <>
                   {" · "}
                   <button type="button" disabled={disabled} onClick={draw.changeModel}>
-                    Change
+                    {t("words.change")}
                   </button>
                 </>
               )}
@@ -198,19 +209,19 @@ export function DrawView({
         </p>
         {drawing && busy && (
           <Pill variant="ghost" disabled={disabled || !options.length} onClick={draw.discard}>
-            Stop
+            {t("words.stop")}
           </Pill>
         )}
         {drawing && !busy && (
           <Pill variant="ghost" disabled={disabled} onClick={draw.discard}>
-            Discard
+            {t("words.discard")}
           </Pill>
         )}
         <Pill variant="soft" disabled={disabled} onClick={onBack}>
-          Back
+          {t("words.back")}
         </Pill>
         <button type="button" className="kin-draw-use" disabled={disabled || !picked} onClick={() => void use()}>
-          Use this face
+          {t("avatarDraw.useFace")}
         </button>
       </ModalFooter>
     </>

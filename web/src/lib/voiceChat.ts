@@ -1,4 +1,5 @@
 // A voice call over the ordinary conversation: speech becomes a normal message
+import { t } from "./i18n.ts";
 // and the Bot's finished reply is read aloud, then the microphone reopens.
 
 export type VoicePhase = "listening" | "sending" | "thinking" | "speaking" | "muted" | "ended" | "error";
@@ -52,23 +53,22 @@ export async function requestMicrophone() {
         (status) => status.state,
         () => "unknown",
       )) ?? "unknown";
-    const detail = `(${name || "Error"}: ${message}; site permission: ${state})`;
+    const detail = t("vc.detail", { name: name || "Error", message, state });
     if (name === "NotAllowedError" || name === "SecurityError") {
-      if (/system/i.test(message)) return `Your phone is blocking the microphone for this browser. ${detail}`;
-      if (state === "denied")
-        return `The browser has blocked the microphone for this site. Open the site's settings from the address bar and allow or reset Microphone. ${detail}`;
-      return `Microphone access is blocked and the browser gave no prompt. ${detail}`;
+      if (/system/i.test(message)) return t("vc.phoneBlocked", { detail });
+      if (state === "denied") return t("vc.siteBlocked", { detail });
+      return t("vc.blockedNoPrompt", { detail });
     }
-    if (name === "NotFoundError") return `No microphone was found on this device. ${detail}`;
-    return `Couldn't start the microphone. ${detail}`;
+    if (name === "NotFoundError") return t("vc.noMicFound", { detail });
+    return t("vc.micFailed", { detail });
   }
 }
-const NEEDS_INPUT = "I need your input on screen.";
+const needsInput = () => t("vc.needsInput");
 
 /** What a listener should hear: prose, without Markdown syntax or anything unreadable. */
 export function speakableText(markdown: string, limit = 2000) {
   return markdown
-    .replace(/```[\s\S]*?```/g, " Code block. ")
+    .replace(/```[\s\S]*?```/g, ` ${t("vc.codeBlock")} `)
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/https?:\/\/\S+/g, " link ")
@@ -171,10 +171,10 @@ export class VoiceSession {
       this.update({
         phase: "error",
         error: BLOCKED.has(event.error)
-          ? "Allow microphone access to use voice chat."
+          ? t("vc.allowMic")
           : event.error === "audio-capture"
-            ? "The microphone isn't available. Hang up and try again."
-            : `Voice error: ${event.error}. Hang up and try again.`,
+            ? t("vc.micMissing")
+            : t("vc.voiceError", { error: event.error }),
       });
     };
     recognition.onend = () => {
@@ -191,7 +191,7 @@ export class VoiceSession {
       if (this.quickEnds >= MAX_QUICK_ENDS)
         this.update({
           phase: "error",
-          error: "Voice recognition isn't responding on this device. Hang up and try again.",
+          error: t("vc.noResponse"),
         });
       else
         (
@@ -206,7 +206,7 @@ export class VoiceSession {
     try {
       recognition.start();
     } catch {
-      this.update({ phase: "error", error: "Voice recognition stopped. Hang up and try again." });
+      this.update({ phase: "error", error: t("vc.stopped") });
     }
   }
 
@@ -219,7 +219,7 @@ export class VoiceSession {
       await this.deps.send(text);
       if (this.state.phase === "sending") this.update({ phase: "thinking", heard: "" });
     } catch {
-      if (!this.ended) this.update({ phase: "error", error: "Couldn't send that. Hang up and try again." });
+      if (!this.ended) this.update({ phase: "error", error: t("vc.sendFailed") });
     }
   }
 
@@ -231,7 +231,7 @@ export class VoiceSession {
     if (waiting) {
       if (!this.announced) {
         this.announced = true;
-        this.say(NEEDS_INPUT, false);
+        this.say(needsInput(), false);
       }
       return;
     }

@@ -5,6 +5,7 @@ import { spawn as nodeSpawn } from "node:child_process";
 import { binary } from "./binaries.mts";
 import { shellQuote } from "./launchd.mts";
 import type { run } from "./release.mts";
+import { tr } from "./owner-language.mts";
 
 type Exec = typeof run;
 
@@ -68,11 +69,11 @@ export async function scheduleRestart({
     return;
   }
   if (platform === "darwin") {
-    if (!file) throw new Error("The service's file wasn't found.");
+    if (!file) throw new Error(tr("hd.noServiceFile"));
     spawn("/bin/sh", ["-c", macReloadScript({ domain, label, file })]);
     return;
   }
-  throw new Error("Restarting from here isn't supported on this system.");
+  throw new Error(tr("hd.noRestartHere"));
 }
 
 /** What the service manager says the unit's environment is, so a PATH it didn't take is noticed before the restart. */

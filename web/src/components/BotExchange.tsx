@@ -9,6 +9,7 @@ import { botMainThreadKey, openExchange, retryThread, sendMessage, useApp, watch
 import { botExchange, observedPeerStreak } from "../lib/botMessages";
 import { startsDay, useLocalCalendar } from "../lib/messageTime";
 import type { Bot } from "../lib/types";
+import { t } from "../lib/i18n";
 
 /** The streak at which two Bots talking to each other is worth telling the user about. */
 const ADVISORY_STREAK = 8;
@@ -82,7 +83,7 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
     // The Bot's own machine: a Bot hosted elsewhere gets the message there, not on this one.
     void sendMessage(bot.slug, "Continue", [], botMainThreadKey(bot) ?? threadId)
       .then(() => setDismissed(true))
-      .catch(() => setError("Could not send. Try again."))
+      .catch(() => setError(t("exchange.sendFailed")))
       .finally(() => {
         sending.current = false;
         setContinuing(false);
@@ -92,7 +93,7 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
     <section
       data-popover
       className="bot-exchange absolute inset-0 z-30 flex flex-col bg-chat"
-      aria-label={`Bot exchange between ${bot.name} and ${other.name}`}
+      aria-label={t("exchange.label", { first: bot.name, second: other.name })}
     >
       <header className="flex min-h-[60px] shrink-0 items-center justify-center px-12">
         <div className="flex min-w-0 items-center gap-2 rounded-full bg-elevated px-3 py-2 text-[13.5px]">
@@ -102,34 +103,34 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
           <Avatar shape={other.shape} color={other.color} picture={other.avatarImage} size={22} />
           <span className="truncate">{other.name}</span>
         </div>
-        <IconButton className="absolute right-3" onClick={() => openExchange(null)} aria-label="Close exchange">
+        <IconButton className="absolute right-3" onClick={() => openExchange(null)} aria-label={t("exchange.close")}>
           <XIcon size={17} />
         </IconButton>
       </header>
-      <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto" aria-label="Bot exchange transcript">
+      <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto" aria-label={t("exchange.transcript")}>
         <div className="mx-auto flex max-w-[960px] flex-col gap-2 px-5 py-6">
           {loading && (
             <div className="flex justify-center py-6 text-muted" role="status">
               <Spinner />
-              <span className="sr-only">Loading exchange</span>
+              <span className="sr-only">{t("exchange.loading")}</span>
             </div>
           )}
           {failed.length > 0 && (
             <div className="rounded-xl border border-line p-3 text-[13px]" role="status">
               <div className="flex flex-wrap items-center justify-between gap-x-3">
-                <p>Some exchange history could not be loaded. Available messages are shown.</p>
+                <p>{t("exchange.partial")}</p>
                 <button
                   type="button"
                   className="inline-flex min-h-11 items-center rounded-lg px-2 underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   onClick={retry}
                 >
-                  Retry
+                  {t("words.retry")}
                 </button>
               </div>
             </div>
           )}
           {loaded && failed.length === 0 && !entries.length && (
-            <p className="py-8 text-center text-[13px] text-muted">No messages between these Bots yet.</p>
+            <p className="py-8 text-center text-[13px] text-muted">{t("exchange.none")}</p>
           )}
           {entries.map((entry, index) => {
             const sender = entry.senderThreadId === bot.mainThreadId ? bot : other;
@@ -156,12 +157,10 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
             <div
               className="mt-2 rounded-xl border border-line p-4 text-[13px]"
               role="region"
-              aria-label={`Bot-to-bot advisory: ${ADVISORY_STREAK} messages observed`}
+              aria-label={t("exchange.advisory", { count: ADVISORY_STREAK })}
             >
-              <p className="font-medium">{ADVISORY_STREAK} bot-to-bot messages observed</p>
-              <p className="mt-1">
-                Continue posts a new message from you to {bot.name}. It cannot resume a specific send.
-              </p>
+              <p className="font-medium">{t("exchange.observed", { count: ADVISORY_STREAK })}</p>
+              <p className="mt-1">{t("exchange.continueText", { name: bot.name })}</p>
               <div className="mt-2 flex flex-wrap gap-2">
                 <button
                   type="button"
@@ -170,14 +169,14 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
                   className="min-h-11 min-w-11 rounded-lg border border-line bg-elevated px-4 text-[13px] font-medium hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent disabled:opacity-60"
                   onClick={continueExchange}
                 >
-                  {continuing ? "Sending…" : `Send "Continue" to ${bot.name}`}
+                  {continuing ? t("words.sending") : t("exchange.sendContinue", { name: bot.name })}
                 </button>
                 <button
                   type="button"
                   className="min-h-11 min-w-11 rounded-lg px-3 underline hover:bg-hover focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
                   onClick={() => setDismissed(true)}
                 >
-                  Dismiss
+                  {t("common.dismiss")}
                 </button>
               </div>
               {error && (
@@ -195,7 +194,7 @@ export function BotExchange({ bot, other }: { bot: Bot; other: Bot }) {
           onClick={() => openExchange(null)}
           className="rounded-full bg-elevated px-5 py-2.5 text-[14px] hover:bg-hover"
         >
-          Close Chat
+          {t("exchange.closeChat")}
         </button>
       </footer>
     </section>

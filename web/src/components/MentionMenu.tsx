@@ -2,6 +2,7 @@ import { memo, type ReactNode } from "react";
 import clsx from "clsx";
 import { Avatar } from "./Avatar";
 import type { MentionBot } from "../lib/mentionMenu";
+import { t } from "../lib/i18n";
 
 export interface MentionMenuProps {
   bots: MentionBot[];
@@ -29,12 +30,12 @@ export const MentionMenu = memo(function MentionMenu({
     <div
       id={id}
       role="listbox"
-      aria-label="Bot suggestions"
+      aria-label={t("mention.suggestions")}
       className="pop-in scroll-thin absolute bottom-full left-0 right-0 z-30 mb-2 max-h-[min(240px,40dvh)] overflow-y-auto rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
     >
       {bots.length === 0 && !extra ? (
         <div className="px-3 py-2 text-[13px] text-muted select-none" role="status">
-          No Bots match
+          {t("mention.none")}
         </div>
       ) : (
         bots.map((bot, index) => {

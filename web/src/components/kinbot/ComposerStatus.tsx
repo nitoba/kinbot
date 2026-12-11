@@ -113,6 +113,7 @@ export function ComposerStatus({
           disabled={stop.disabled}
           aria-label={t("chat.stop")}
           title={t("chat.stop")}
+          // i18n-ok: a key name
           aria-keyshortcuts={escStops ? "Escape" : undefined}
           className={clsx(
             "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",

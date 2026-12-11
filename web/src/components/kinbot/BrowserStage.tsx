@@ -17,6 +17,7 @@ import { checks, type StreamState } from "../../lib/kinbot/browserStream";
 import { clock } from "../../lib/kinbot/browserActions";
 import { fitBox, type Holder, type Overlay } from "../../lib/kinbot/browserState";
 import { FileButton } from "./FileButton";
+import { t } from "../../lib/i18n";
 
 /** After this long without a picture, "Try again" appears (the sheet: 10 s). */
 export const TRY_AGAIN_AFTER_MS = 10_000;
@@ -126,10 +127,10 @@ export function BrowserOverlays({
         body,
         credentials: "include",
       });
-      if (!response.ok) throw new Error((await response.text()) || "The upload was refused.");
+      if (!response.ok) throw new Error((await response.text()) || t("bstage.uploadRefused"));
       setUpload({ busy: false, error: null });
     } catch (error) {
-      setUpload({ busy: false, error: error instanceof Error ? error.message : "The upload failed." });
+      setUpload({ busy: false, error: error instanceof Error ? error.message : t("bstage.uploadFailed") });
     }
   };
 
@@ -140,19 +141,19 @@ export function BrowserOverlays({
     <div ref={box} className="kin-bv-over">
       {overlay === "connecting" && (
         <div className="kin-bv-shimmer" data-delay="">
-          <Card icon={<MonitorIcon size={18} />} title={`Connecting to ${name}’s browser…`} />
+          <Card icon={<MonitorIcon size={18} />} title={t("bstage.connecting", { name })} />
         </div>
       )}
       {overlay === "reconnecting" && (
         <div className="kin-bv-dim">
           <Card
             icon={<WifiOffIcon size={18} />}
-            title="Reconnecting…"
-            detail={last ? `The last picture is from ${last}` : undefined}
+            title={t("words.reconnecting")}
+            detail={last ? t("bstage.lastPicture", { last }) : undefined}
           >
             {late && (
               <button type="button" className="kin-bv-light" onClick={onTryAgain}>
-                Try again
+                {t("words.tryAgain")}
               </button>
             )}
           </Card>
@@ -160,29 +161,25 @@ export function BrowserOverlays({
       )}
       {overlay === "paused" && (
         <div className="kin-bv-dim" data-blur="">
-          <Card icon={<PauseIcon size={18} />} title={small ? "Paused" : "Paused · scroll to watch"} />
+          <Card icon={<PauseIcon size={18} />} title={small ? t("words.paused") : t("bstage.pausedScroll")} />
         </div>
       )}
       {overlay === "closed" && (
         <div className="kin-bv-dim">
-          <Card
-            icon={<XIcon size={18} />}
-            title="The tab closed"
-            detail="T3 closes a browser tab left idle. The timeline is kept."
-          />
+          <Card icon={<XIcon size={18} />} title={t("bstage.tabClosed")} detail={t("bstage.tabClosedText")} />
         </div>
       )}
       {overlay === "unavailable" && (
         <div className="kin-bv-solid">
           <Card
             icon={<MonitorOffIcon size={18} />}
-            title="Can’t show the browser"
+            title={t("bstage.cantShow")}
             detail={
               stream.setup
                 ? stream.setup.need === "sandbox"
-                  ? "This computer blocks the sandbox T3’s browser runs in. Run this once on it, then try again:"
-                  : "This computer is missing libraries T3’s browser needs. Run this once on it, then try again:"
-                : (stream.reason ?? "T3 Code isn’t open on this computer.")
+                  ? t("bstage.sandbox")
+                  : t("bstage.libraries")
+                : (stream.reason ?? t("bstage.notOpen"))
             }
           >
             {stream.setup && <code className="kin-bv-code">{stream.setup.command}</code>}
@@ -193,11 +190,11 @@ export function BrowserOverlays({
         <div className="kin-bv-solid">
           <Card
             icon={<UnplugIcon size={18} />}
-            title="Couldn’t reach the browser"
+            title={t("bstage.cantReach")}
             detail={
               stream.checked ? (
                 <>
-                  Checked:{" "}
+                  {t("bstage.checked")}{" "}
                   {checks({ network: stream.checked.network, t3: t3Open }).map((check, index) => (
                     <span key={check.label}>
                       {index > 0 && " · "}
@@ -214,7 +211,7 @@ export function BrowserOverlays({
             }
           >
             <button type="button" className="kin-bv-light" onClick={onTryAgain}>
-              Reconnect
+              {t("words.reconnect")}
             </button>
           </Card>
         </div>
@@ -223,18 +220,20 @@ export function BrowserOverlays({
         <div className="kin-bv-dim">
           <Card
             icon={<MessageSquareWarningIcon size={18} />}
-            title={dialog.authChallengeId ? "The page asks you to sign in" : <>The page asks: “{dialog.message}”</>}
-            detail={you ? undefined : `${name} will answer, or take control to answer yourself.`}
+            title={
+              dialog.authChallengeId ? t("bstage.asksSignIn") : <>{t("bstage.pageAsks", { message: dialog.message })}</>
+            }
+            detail={you ? undefined : t("bstage.willAnswer", { name })}
           >
             {!you && (
               <button type="button" className="kin-bv-light" onClick={onTake}>
-                Take control to respond
+                {t("words.takeRespond")}
               </button>
             )}
             {you && dialog.type === "prompt" && (
               <input
                 className="kin-bv-field"
-                aria-label="Your answer"
+                aria-label={t("bstage.yourAnswer")}
                 value={prompt}
                 onChange={(event) => setPrompt(event.target.value)}
               />
@@ -243,14 +242,14 @@ export function BrowserOverlays({
               <>
                 <input
                   className="kin-bv-field"
-                  aria-label="User name"
+                  aria-label={t("bstage.userName")}
                   autoComplete="off"
                   value={login.username}
                   onChange={(event) => setLogin({ ...login, username: event.target.value })}
                 />
                 <input
                   className="kin-bv-field"
-                  aria-label="Password"
+                  aria-label={t("words.password")}
                   type="password"
                   autoComplete="off"
                   value={login.password}
@@ -264,7 +263,7 @@ export function BrowserOverlays({
                   type="button"
                   onClick={() => send({ type: "dialog", accept: false, authChallengeId: dialog.authChallengeId })}
                 >
-                  Cancel
+                  {t("words.cancel")}
                 </button>
                 <button
                   type="button"
@@ -278,7 +277,7 @@ export function BrowserOverlays({
                     })
                   }
                 >
-                  {dialog.authChallengeId ? "Sign in" : "OK"}
+                  {dialog.authChallengeId ? t("words.signIn") : "OK"}
                 </button>
               </div>
             )}
@@ -289,18 +288,18 @@ export function BrowserOverlays({
         <div className="kin-bv-dim">
           <Card
             icon={<MessageSquareWarningIcon size={18} />}
-            title={stream.chooser.multiple ? "The page asks for files." : "The page asks for a file."}
-            detail={you ? undefined : "Take control to respond."}
+            title={stream.chooser.multiple ? t("bstage.asksFiles") : t("bstage.asksFile")}
+            detail={you ? undefined : t("bstage.takeRespondDot")}
           >
             {!you && (
               <button type="button" className="kin-bv-light" onClick={onTake}>
-                Take control to respond
+                {t("words.takeRespond")}
               </button>
             )}
             {you && (
               <div className="kin-bv-actions">
                 <button type="button" onClick={() => void answerChooser([])}>
-                  Cancel
+                  {t("words.cancel")}
                 </button>
                 <FileButton
                   className="kin-bv-light"
@@ -309,7 +308,7 @@ export function BrowserOverlays({
                   disabled={upload.busy}
                   onFiles={(files) => void answerChooser(files)}
                 >
-                  {stream.chooser.multiple ? "Choose files" : "Choose file"}
+                  {stream.chooser.multiple ? t("bstage.chooseFiles") : t("bstage.chooseFile")}
                 </FileButton>
               </div>
             )}
@@ -324,7 +323,7 @@ export function BrowserOverlays({
       {menu && fit && stream.viewport && (
         <ul
           role="listbox"
-          aria-label="Choose an option"
+          aria-label={t("bstage.chooseOption")}
           className="kin-bv-select"
           style={{
             left: fit.left + (menu.x / stream.viewport.width) * fit.width,
@@ -352,13 +351,9 @@ export function BrowserOverlays({
       )}
       {firstTime && !overlay && (
         <div className="kin-bv-dim" data-delay="">
-          <Card
-            icon={<EyeIcon size={18} />}
-            title={`You’ll see what ${name} sees`}
-            detail="Including pages it’s signed in to. What it types shows as a count."
-          >
+          <Card icon={<EyeIcon size={18} />} title={t("bstage.youllSee", { name })} detail={t("bstage.youllSeeText")}>
             <button type="button" className="kin-bv-light" onClick={onGotIt}>
-              Got it
+              {t("words.gotIt")}
             </button>
           </Card>
         </div>

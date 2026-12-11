@@ -35,6 +35,7 @@ const KNOWN: ReadonlySet<string> = new Set<AccountErrorCode>([
   "two-steps-on",
   "two-steps-off",
   "account-unreadable",
+  "localhost-taken",
   "needs-account",
 ]);
 

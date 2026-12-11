@@ -28,6 +28,8 @@ import { reducedMotion } from "../../lib/kinbot/faceMotion";
 import { saveTheme, useThemes } from "../../lib/kinbot/themeStore";
 import { Modal, Pill } from "../ui";
 import { ThemeThumb } from "./ThemeParts";
+import { t as tr } from "../../lib/i18n";
+import { reportedLabel, themeErrorText } from "../../lib/kinbot/themeWords";
 
 type Step =
   | { kind: "empty" }
@@ -42,22 +44,29 @@ const READ_MS = 420;
 const kb = (bytes: number) => `${Math.ceil(bytes / 1024)} KB`;
 
 function summary(report: ImportReport) {
-  const faces = report.faces.length === 2 ? "dark and light" : (report.faces[0] ?? "dark");
+  const faces = tr("themeImport.faces", { faces: report.faces.length === 2 ? "both" : (report.faces[0] ?? "dark") });
   const lines: { icon: React.ReactNode; text: string; tone?: "warn" }[] = [
-    { icon: <PaletteIcon size={13} />, text: `${report.mapped + report.kept} colours, ${faces}` },
+    { icon: <PaletteIcon size={13} />, text: tr("themeImport.colours", { count: report.mapped + report.kept, faces }) },
   ];
   if (report.fixed.length)
     lines.push({
       icon: <WandSparklesIcon size={13} />,
-      text: `${report.fixed.length} made readable: ${report.fixed.join(", ")}`,
+      text: tr("themeImport.readable", {
+        count: report.fixed.length,
+        names: report.fixed.map(reportedLabel).join(", "),
+      }),
       tone: "warn",
     });
   if (report.cssKept || report.cssRemoved.length)
     lines.push({
       icon: <CodeIcon size={13} />,
-      text: `${report.cssKept ? "CSS kept" : "CSS not kept"}${report.cssRemoved.length ? `, with ${report.cssRemoved.length} ${report.cssRemoved.length === 1 ? "part" : "parts"} removed (${report.cssRemoved.join(", ")})` : ""}`,
+      text: tr("themeImport.css", {
+        kept: report.cssKept ? "yes" : "no",
+        removed: report.cssRemoved.length,
+        parts: report.cssRemoved.join(", "),
+      }),
     });
-  lines.push({ icon: <ShieldCheckIcon size={13} />, text: "Nothing that loads from the internet" });
+  lines.push({ icon: <ShieldCheckIcon size={13} />, text: tr("themeImportUi.noInternet") });
   return lines;
 }
 
@@ -100,7 +109,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
       event.preventDefault();
       depth.current += 1;
       const first = event.dataTransfer?.items?.[0];
-      setDragging(event.dataTransfer?.files?.[0]?.name ?? (first?.kind === "file" ? "A theme file" : null));
+      setDragging(event.dataTransfer?.files?.[0]?.name ?? (first?.kind === "file" ? tr("themeImportUi.aFile") : null));
     },
     onDragOver: (event: DragEvent) => event.preventDefault(),
     onDragLeave: () => {
@@ -122,20 +131,21 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
       await saveTheme(theme);
       onAdded(theme);
     } catch (error) {
-      setFailed((error as Error).message || "Couldn't save the theme. Try again.");
+      setFailed((error as Error).message || tr("words.themeSaveFailed"));
       setBusy(false);
     }
   }
 
   const another = (
     <button type="button" className="kin-gbtn" onClick={() => input.current?.click()}>
-      <FolderOpenIcon size={14} aria-hidden="true" /> {step.kind === "error" ? "Choose another file" : "Choose file"}
+      <FolderOpenIcon size={14} aria-hidden="true" />{" "}
+      {step.kind === "error" ? tr("themeImportUi.another") : tr("bstage.chooseFile")}
     </button>
   );
   const zoneState = dragging ? "drag" : step.kind === "reading" ? "reading" : "empty";
 
   return (
-    <Modal onClose={onClose} title="Import a theme" className="w-[min(560px,96vw)]">
+    <Modal onClose={onClose} title={tr("themeImportUi.title")} className="w-[min(560px,96vw)]">
       <input
         ref={input}
         type="file"
@@ -163,27 +173,27 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
               </span>
               <b>
                 {zoneState === "drag"
-                  ? "Drop to read it"
+                  ? tr("themeImportUi.dropRead")
                   : step.kind === "reading"
-                    ? `Reading ${step.name}…`
-                    : "Drop a theme file here"}
+                    ? tr("themeImportUi.reading", { name: step.name })
+                    : tr("themeImportUi.drop")}
               </b>
               <span>
                 {zoneState === "drag"
                   ? (dragging ?? "")
                   : step.kind === "reading"
-                    ? "Checking colours and contrast"
-                    : `.json from T3 Code or Kinbot, up to ${kb(MAX_FILE_BYTES)}`}
+                    ? tr("themeImportUi.checking")
+                    : tr("themeImportUi.formats", { size: kb(MAX_FILE_BYTES) })}
               </span>
             </div>
             <div className="kin-import-actions">
               {another}
               <button type="button" className="kin-gbtn" onClick={() => setStep({ kind: "paste" })}>
-                <ClipboardIcon size={14} aria-hidden="true" /> Paste JSON
+                <ClipboardIcon size={14} aria-hidden="true" /> {tr("words.pasteJson")}
               </button>
               <span className="flex-1" />
               <button type="button" className="kin-gbtn" onClick={onClose}>
-                Cancel
+                {tr("words.cancel")}
               </button>
             </div>
           </>
@@ -193,7 +203,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
           <>
             <textarea
               className="kin-paste"
-              aria-label="Theme JSON"
+              aria-label={tr("themeImportUi.json")}
               placeholder='{ "name": "My theme", "canvas": "#101214", "accent": "#2bd5a0" }'
               spellCheck={false}
               value={text}
@@ -202,14 +212,16 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
             />
             <div className="kin-import-actions">
               <button type="button" className="kin-gbtn" onClick={() => setStep({ kind: "empty" })}>
-                Back
+                {tr("words.back")}
               </button>
               <span className="flex-1" />
               <Pill
                 disabled={!text.trim()}
-                onClick={() => void load("pasted text", () => readThemeText(text, "Pasted theme"))}
+                onClick={() =>
+                  void load(tr("themeImportUi.pastedText"), () => readThemeText(text, tr("themeImportUi.pastedTheme")))
+                }
               >
-                Read it
+                {tr("themeImportUi.readIt")}
               </Pill>
             </div>
           </>
@@ -221,19 +233,19 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
               <div className="kin-err" role="alert">
                 <TriangleAlertIcon size={15} aria-hidden="true" />
                 <span>
-                  <b>{step.error.title}</b>
-                  <span>{step.error.detail}</span>
+                  <b>{themeErrorText(step.error).title}</b>
+                  <span>{themeErrorText(step.error).detail}</span>
                 </span>
               </div>
             </div>
             <div className="kin-import-actions">
               {another}
               <button type="button" className="kin-gbtn" onClick={() => setStep({ kind: "paste" })}>
-                <ClipboardIcon size={14} aria-hidden="true" /> Paste JSON
+                <ClipboardIcon size={14} aria-hidden="true" /> {tr("words.pasteJson")}
               </button>
               <span className="flex-1" />
               <button type="button" className="kin-gbtn" onClick={onClose}>
-                Cancel
+                {tr("words.cancel")}
               </button>
             </div>
           </>
@@ -244,12 +256,13 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
         {step.kind === "conflict" && (
           <>
             <p className="kin-conflict">
-              You already have “{step.theme.name}”. Replace it, or keep both as “
-              {uniqueNameFor(
-                step.theme,
-                items.map((t) => t.theme),
-              )}
-              ”?
+              {tr("themeImportUi.have", {
+                name: step.theme.name,
+                other: uniqueNameFor(
+                  step.theme,
+                  items.map((t) => t.theme),
+                ),
+              })}
             </p>
             {failed && (
               <p role="alert" className="kin-conflict text-danger-text">
@@ -258,7 +271,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
             )}
             <div className="kin-import-actions">
               <button type="button" className="kin-gbtn" onClick={onClose}>
-                Cancel
+                {tr("words.cancel")}
               </button>
               <span className="flex-1" />
               <button
@@ -273,7 +286,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
                   void add(copy);
                 }}
               >
-                Keep both
+                {tr("themeImportUi.keepBoth")}
               </button>
               <button
                 type="button"
@@ -282,7 +295,7 @@ export function ThemeImport({ onClose, onAdded }: { onClose: () => void; onAdded
                 disabled={busy}
                 onClick={() => void add(step.theme)}
               >
-                Replace
+                {tr("words.replace")}
               </button>
             </div>
           </>
@@ -336,35 +349,37 @@ function Ready({
         </ul>
         <div className="kin-ready-name">
           <b>{theme.name}</b>
-          <span>From {source === "t3" ? "T3 Code" : "Kinbot"} · v1</span>
+          <span>{tr("themeImportUi.from", { source: source === "t3" ? "T3 Code" : "Kinbot" })}</span>
         </div>
       </div>
       {open && (
         <details className="kin-disclosure kin-changes" open>
-          <summary>What changed</summary>
+          <summary>{tr("themeImportUi.whatChanged")}</summary>
           <ul>
-            {report.fixed.length > 0 && <li>Moved to read at 4.5:1: {report.fixed.join(", ")}.</li>}
+            {report.fixed.length > 0 && <li>{tr("themeImportUi.moved", { names: report.fixed.join(", ") })}</li>}
             {report.kept > 0 && (
               <li>
-                {report.kept} T3-only {report.kept === 1 ? "colour" : "colours"} kept for the export.
+                {tr("themeImportUi.keptT3", { count: report.kept, noun: report.kept === 1 ? "colour" : "colours" })}
               </li>
             )}
             {report.dropped.length > 0 && (
               <li>
-                Left out (not colours Kinbot knows): {report.dropped.slice(0, 8).join(", ")}
-                {report.dropped.length > 8 ? "…" : ""}.
+                {tr("themeImportUi.leftOut", {
+                  names: report.dropped.slice(0, 8).join(", "),
+                  more: report.dropped.length > 8 ? "…" : "",
+                })}
               </li>
             )}
             {report.unreadable.length > 0 && (
-              <li>
-                Colours written in a way Kinbot can't check were left out: {report.unreadable.slice(0, 8).join(", ")}.
-              </li>
+              <li>{tr("themeImportUi.unchecked", { names: report.unreadable.slice(0, 8).join(", ") })}</li>
             )}
-            {report.cssRemoved.length > 0 && <li>Removed from the CSS: {report.cssRemoved.join(", ")}.</li>}
+            {report.cssRemoved.length > 0 && (
+              <li>{tr("themeImportUi.removedCss", { names: report.cssRemoved.join(", ") })}</li>
+            )}
             {!report.fixed.length &&
               !report.dropped.length &&
               !report.unreadable.length &&
-              !report.cssRemoved.length && <li>Nothing was changed.</li>}
+              !report.cssRemoved.length && <li>{tr("themeImportUi.nothingChanged")}</li>}
           </ul>
         </details>
       )}
@@ -375,14 +390,14 @@ function Ready({
       )}
       <div className="kin-import-actions">
         <button type="button" className="kin-gbtn" aria-expanded={open} onClick={() => setOpen((v) => !v)}>
-          See the changes
+          {tr("themeImportUi.seeChanges")}
         </button>
         <span className="flex-1" />
         <button type="button" className="kin-gbtn" onClick={onCancel}>
-          Cancel
+          {tr("words.cancel")}
         </button>
         <Pill loading={busy} onClick={() => void onAdd(theme)}>
-          Add theme
+          {tr("themeImportUi.add")}
         </Pill>
       </div>
     </>

@@ -4,10 +4,11 @@ import * as transport from "./t3";
 export function workspaceClient(threadId: string | null) {
   if (threadId && "threadClient" in transport && typeof transport.threadClient === "function") {
     const client: unknown = transport.threadClient(threadId);
-    if (!(client instanceof transport.T3Client)) throw new Error("The workspace transport is unavailable.");
+    if (!(client instanceof transport.T3Client)) throw new Error("The workspace transport is unavailable."); // i18n-ok: a diagnostic
     return client;
   }
   if (threadId?.startsWith("environment:"))
+    // i18n-ok: a diagnostic
     throw new Error("Remote workspace access needs the environment-scoped transport from Package 1.");
   return transport.t3;
 }

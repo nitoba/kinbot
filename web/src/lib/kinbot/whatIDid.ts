@@ -14,6 +14,7 @@ import { claimedFiles, sameFile } from "./claimedFiles.ts";
 import { isBrowserItem, domainOf } from "./browserActions.ts";
 import { callTime, describeCall, type CallDescription } from "./toolCall.ts";
 import { elapsed } from "./workLog.ts";
+import { t } from "../i18n.ts";
 
 /** What the gateway says about one path (`server/evidence.mts`). */
 export type FileCheck =
@@ -148,12 +149,12 @@ function messageOf(
   const channel =
     text(input.channel) || text(input.room) || text(input.chat) || text(input.to) || text(input.recipient);
   const label = to
-    ? `Sent to ${to}`
+    ? t("didLib.sentTo", { to })
     : channel
-      ? `${/@/.test(channel) ? "Sent to" : "Posted in"} ${channel}`
+      ? `${/@/.test(channel) ? t("didLib.sentToShort") : t("didLib.postedIn")} ${channel}`
       : name === "t3_thread_send"
-        ? "Sent a message to another chat"
-        : "Sent a message";
+        ? t("didLib.sentChat")
+        : t("didLib.sentMessage");
   return { id: item.id, label, quote, failed: Boolean(state), ordinal: item.ordinal };
 }
 
@@ -335,16 +336,17 @@ export type WhatIDidBlock = {
   paths: string[];
 };
 
-const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const plural = (n: number, kind: "line" | "file" | "command" | "page" | "message" | "toolCall" | "thing") =>
+  t("did.count", { n, kind });
 
 function fileMeta(file: FileEvent, check: FileCheck | undefined): string {
   if (file.op === "created") {
     if (check?.state === "present")
-      return check.lines !== null ? `new · ${plural(check.lines, "line")}` : `new · ${bytes(check.size)}`;
-    return "new";
+      return t("did.newFile", { what: check.lines !== null ? plural(check.lines, "line") : bytes(check.size) });
+    return t("did.new");
   }
-  if (file.op === "deleted") return "deleted";
-  return file.added + file.removed > 0 ? `+${file.added} −${file.removed}` : "edited";
+  if (file.op === "deleted") return t("did.deleted");
+  return file.added + file.removed > 0 ? `+${file.added} −${file.removed}` : t("did.edited");
 }
 
 function bytes(size: number): string {
@@ -422,14 +424,14 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     };
     const check = file.inside ? checks?.get(file.inside) : undefined;
     if (file.failed)
-      return { ...base, meta: "failed", status: "fail", note: "This change didn't go through.", look: !turnFailed };
+      return { ...base, meta: t("did.failed"), status: "fail", note: t("didLib.notThrough"), look: !turnFailed };
     if (file.op === "deleted")
-      return { ...base, meta: "deleted", status: "ok", note: null, look: false, openPath: null };
+      return { ...base, meta: t("did.deleted"), status: "ok", note: null, look: false, openPath: null };
     if (machine)
       return {
         ...base,
         meta: fileMeta(file, undefined),
-        detail: `on ${machine} · couldn't check from here`,
+        detail: t("did.onMachine", { machine }),
         status: "unchecked",
         note: null,
         look: false,
@@ -439,7 +441,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       return {
         ...base,
         meta: fileMeta(file, undefined),
-        detail: "outside this bot's folder · couldn't check from here",
+        detail: t("did.outside"),
         status: "unchecked",
         note: null,
         look: false,
@@ -451,8 +453,8 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       return { ...base, meta: fileMeta(file, check), status: "ok", note: null, look: false };
     // Changed in the turn and gone now: something deleted it (a later command of the turn, or someone after).
     if (deletedByCommand(file))
-      return { ...base, meta: "deleted", status: "ok", note: null, look: false, openPath: null };
-    return { ...base, meta: "deleted later", status: "unchecked", note: null, look: false, openPath: null };
+      return { ...base, meta: t("did.deleted"), status: "ok", note: null, look: false, openPath: null };
+    return { ...base, meta: t("did.deletedLater"), status: "unchecked", note: null, look: false, openPath: null };
   };
   for (const file of evidence.files) rows.push(fileRow(file));
 
@@ -472,7 +474,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       rows.push({
         ...base,
         meta: "",
-        detail: `on ${machine} · couldn't check from here`,
+        detail: t("did.onMachine", { machine }),
         status: "unchecked",
         note: null,
         look: false,
@@ -492,7 +494,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       rows.push({
         ...base,
         meta: "",
-        detail: "outside this bot's folder · couldn't check from here",
+        detail: t("did.outside"),
         status: "unchecked",
         note: null,
         look: false,
@@ -500,22 +502,27 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       });
     else if (!claim.sure)
       // "I added notes.md" is not sure enough to say it lied: a quiet row, never the amber one.
-      rows.push({ ...base, meta: "not confirmed", status: "quiet", note: null, look: false, openPath: null });
+      rows.push({ ...base, meta: t("did.notConfirmed"), status: "quiet", note: null, look: false, openPath: null });
     else {
       rows.push({
         ...base,
         meta: "",
         status: "warn",
-        note: `${botName} said it created this file, but it isn't there.`,
+        note: t("didLib.saidCreated", { name: botName }),
         look: true,
         openPath: null,
       });
-      flagged.push(`${claim.path}: ${botName} said it created this file, but it isn't there`);
+      flagged.push(t("didLib.flagged", { path: claim.path, name: botName }));
     }
   }
 
   for (const command of evidence.commands) {
-    const exit = command.exitCode !== null ? `exit ${command.exitCode}` : command.failed ? "failed" : "done";
+    const exit =
+      command.exitCode !== null
+        ? t("did.exit", { code: command.exitCode })
+        : command.failed
+          ? t("did.failed")
+          : t("did.done");
     const took = command.ms !== null && command.ms >= 1000 ? ` · ${callTime(command.ms, elapsed)}` : "";
     const failed = command.failed && !command.stopped;
     // A failed command in a turn that went on is not a problem by itself (a grep that finds nothing exits 1): it is red, and
@@ -527,15 +534,15 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       group: "commands",
       kind: "command",
       fileKind: null,
-      label: command.command || "A command",
-      detail: failed ? "failed" : null,
-      meta: command.stopped ? "stopped" : `${exit}${took}`,
+      label: command.command || t("didLib.aCommand"),
+      detail: failed ? t("did.failed") : null,
+      meta: command.stopped ? t("did.stopped") : `${exit}${took}`,
       status: failed ? "fail" : command.stopped ? "unchecked" : "ok",
       note: null,
       look,
       openPath: null,
     });
-    if (look) flagged.push(`${command.command || "A command"}: ${exit}`);
+    if (look) flagged.push(`${command.command || t("didLib.aCommand")}: ${exit}`);
   }
 
   for (const tool of evidence.tools)
@@ -546,7 +553,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       fileKind: null,
       label: tool.label,
       detail: tool.target,
-      meta: tool.failed ? "failed" : "done",
+      meta: tool.failed ? t("did.failed") : t("did.done"),
       status: tool.failed ? "fail" : "ok",
       note: null,
       look: false,
@@ -560,7 +567,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       fileKind: null,
       label: page.host,
       detail: null,
-      meta: page.failed ? "failed" : "visited",
+      meta: page.failed ? t("did.failed") : t("did.visited"),
       status: page.failed ? "fail" : "ok",
       note: null,
       look: false,
@@ -574,7 +581,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       fileKind: null,
       label: message.label,
       detail: message.quote,
-      meta: message.failed ? "not sent" : "sent",
+      meta: message.failed ? t("did.notSent") : t("did.sent"),
       status: message.failed ? "fail" : "ok",
       note: null,
       look: false,
@@ -584,7 +591,12 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
   if (rows.length === 0) return null;
 
   const order = ["files", "commands", "tools", "pages"] as const;
-  const titles = { files: "Files", commands: "Commands", tools: "Tools and apps", pages: "Pages and messages" };
+  const titles = {
+    files: t("words.files"),
+    commands: t("didLib.commands"),
+    tools: t("didLib.toolsApps"),
+    pages: t("didLib.pagesMessages"),
+  };
   const groups = order.flatMap((key) => {
     const list = rows.filter((row) => row.group === key);
     return list.length ? [{ key, title: titles[key], rows: list }] : [];
@@ -596,7 +608,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
     count("command") ? plural(count("command"), "command") : "",
     count("page") ? plural(count("page"), "page") : "",
     count("message") ? plural(count("message"), "message") : "",
-    count("tool") ? plural(count("tool"), "tool call") : "",
+    count("tool") ? plural(count("tool"), "toolCall") : "",
   ].filter(Boolean);
   const total = rows.length;
   const looks = rows.filter((row) => row.look).length;
@@ -612,16 +624,16 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
   else tone = "checked";
 
   const badge: Record<Tone, string | null> = {
-    checked: "Checked",
-    look: `${looks} to look at`,
-    unchecked: `${notChecked} not checked`,
-    stopped: "Stopped",
-    offline: "Can't check offline",
-    error: "Couldn't check",
+    checked: t("didLib.checked"),
+    look: t("did.toLook", { count: looks }),
+    unchecked: t("did.notChecked", { count: notChecked }),
+    stopped: t("words.stopped"),
+    offline: t("didLib.offline"),
+    error: t("didLib.couldnt"),
     checking: null,
   };
   const summary = turnFailed
-    ? `${plural(total, "thing")} before it stopped`
+    ? t("did.beforeStopped", { things: plural(total, "thing") })
     : parts.length === 1
       ? parts[0]!
       : `${plural(total, "thing")} · ${parts.join(", ")}`;

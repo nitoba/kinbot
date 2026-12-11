@@ -6,6 +6,7 @@ import { rememberShareRecipient } from "./shareRecent";
 import { classifyShareFiles, describeShareCount, filesToSend } from "./shareFiles";
 import { sendShare, type ShareProgress } from "./shareSend";
 import { browserShareStorage, discardShare, readShare, shareBase } from "./shareTarget";
+import { t } from "./i18n.ts";
 
 export const SHARE_QUEUE_KEY = "kinbot.share.queue.v1";
 
@@ -59,7 +60,7 @@ function write(list: QueuedShare[]) {
     if (list.length === 0) localStorage.removeItem(SHARE_QUEUE_KEY);
     else localStorage.setItem(SHARE_QUEUE_KEY, JSON.stringify(list));
   } catch {
-    throw new Error("This device couldn't keep the share for later.");
+    throw new Error(t("share.keepFailed"));
   }
   changed();
 }
@@ -96,7 +97,7 @@ async function drain(): Promise<number> {
       // A bot that is gone, or a share the cache lost, is a send that can never happen: drop it and say so.
       if (!bot || read.state !== "ready") {
         cancelQueuedShare(entry.id);
-        toast("A queued share couldn't be sent: it is no longer available.");
+        toast(t("share.queuedGone"));
         continue;
       }
       const states = classifyShareFiles(read.payload, read.files);
@@ -107,9 +108,9 @@ async function drain(): Promise<number> {
       rememberShareRecipient(bot.slug);
       await discardShare(browserShareStorage(), shareBase(location.href), entry.id).catch(() => {});
       const what = describeShareCount(states, files);
-      toast(`Sent${what ? ` ${what}` : ""} to ${bot.name}`, {
+      toast(what ? t("share.sentCountTo", { what, name: bot.name }) : t("share.sentTo", { name: bot.name }), {
         href: "#",
-        label: "Open chat",
+        label: t("share.openChat"),
         open: () => selectThread(bot, bot.mainThreadId!),
       });
       for (const fn of sentListeners) fn(entry.id);

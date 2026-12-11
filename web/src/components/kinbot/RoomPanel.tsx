@@ -24,6 +24,7 @@ import { Faces, YouMark } from "./DiscussionParts";
 import { useRoomMenu } from "../Rooms";
 import { NewDiscussion } from "./NewDiscussion";
 import { useNow } from "./useNeedsYou";
+import { t } from "../../lib/i18n";
 
 export function RoomPanel({ room }: { room: RoomView }) {
   const summary = useApp((s) => s.rooms[room.id]);
@@ -40,7 +41,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
     [room.members, discussions, threads],
   );
   return (
-    <aside data-room-panel="" aria-label={`${room.name} room`} className="kin-room-panel">
+    <aside data-room-panel="" aria-label={t("roomPanel.label", { name: room.name })} className="kin-room-panel">
       <div className="flex flex-col gap-3 px-4 pt-[18px] pb-3.5">
         <div className="flex items-center gap-2.5">
           <span
@@ -59,14 +60,14 @@ export function RoomPanel({ room }: { room: RoomView }) {
                 onClick={() => openDialog({ kind: "room", id: room.id })}
                 className="truncate text-left text-[12.5px] text-muted hover:text-fg"
               >
-                Add a topic so bots know the subject
+                {t("roomPanel.addTopic")}
               </button>
             )}
           </div>
           {summary && (
             <button
               type="button"
-              aria-label={`More about ${room.name}`}
+              aria-label={t("roomPanel.more", { name: room.name })}
               aria-haspopup="menu"
               onClick={(event) => {
                 const box = event.currentTarget.getBoundingClientRect();
@@ -78,7 +79,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
             </button>
           )}
         </div>
-        <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label="Members">
+        <ul className="m-0 flex list-none flex-col gap-1.5 p-0" aria-label={t("roomPanel.members")}>
           {room.members.map((member) => {
             const status = memberStatus(member, rows, room.name);
             return (
@@ -106,13 +107,13 @@ export function RoomPanel({ room }: { room: RoomView }) {
           })}
           <li className="flex items-center gap-2.5">
             <YouMark />
-            <span className="text-[13px] font-semibold">You</span>
+            <span className="text-[13px] font-semibold">{t("words.you")}</span>
             <button
               type="button"
               onClick={() => openDialog({ kind: "room", id: room.id })}
               className="ml-auto rounded px-1 text-[12px] text-[var(--text-subtle)] hover:text-fg focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
             >
-              + Add bot
+              {t("roomPanel.addBot")}
             </button>
           </li>
         </ul>
@@ -130,10 +131,8 @@ export function RoomPanel({ room }: { room: RoomView }) {
             >
               <MessageSquareIcon size={18} />
             </span>
-            <p className="text-[13.5px] font-semibold">No discussions yet</p>
-            <p className="text-[12.5px] leading-[18px] text-muted">
-              When a bot's work takes more than one message, it opens a discussion here.
-            </p>
+            <p className="text-[13.5px] font-semibold">{t("roomPanel.noDiscussions")}</p>
+            <p className="text-[12.5px] leading-[18px] text-muted">{t("roomPanel.noDiscussionsHint")}</p>
           </div>
         ) : (
           groups.map(({ group, rows: list }) => (
@@ -169,7 +168,7 @@ export function RoomPanel({ room }: { room: RoomView }) {
           onClick={() => setCreating(true)}
           className="flex h-[34px] w-full items-center justify-center gap-1.5 rounded-lg bg-[var(--fill-2)] text-[13px] font-medium hover:bg-active focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
         >
-          <PlusIcon size={14} aria-hidden="true" /> New discussion
+          <PlusIcon size={14} aria-hidden="true" /> {t("words.newDiscussion")}
         </button>
       </div>
       {creating && <NewDiscussion room={room} onClose={() => setCreating(false)} />}
@@ -191,11 +190,11 @@ function DiscussionRowItem({
 }) {
   const { discussion, group, waiting } = row;
   const meta = waiting
-    ? "Waiting for you"
+    ? t("words.waitingForYou")
     : discussion.state.state === "resolved"
       ? discussion.state.summary
       : discussion.running
-        ? `${repliesLabel(discussion.replies)} · working…`
+        ? t("roomPanel.working", { replies: repliesLabel(discussion.replies) })
         : repliesLabel(discussion.replies);
   return (
     <button
@@ -220,7 +219,7 @@ function DiscussionRowItem({
         <span className="flex items-center gap-1.5">
           <span className={clsx("min-w-0 flex-1 truncate text-[13.5px] font-medium")}>{discussion.title}</span>
           {discussion.follow === "muted" && (
-            <BellOffIcon size={11} className="shrink-0 text-faint" aria-label="Muted" />
+            <BellOffIcon size={11} className="shrink-0 text-faint" aria-label={t("words.muted")} />
           )}
           <span className="shrink-0 text-[11px] text-muted">{rowStamp(rowTime(discussion), now)}</span>
         </span>
@@ -233,7 +232,7 @@ function DiscussionRowItem({
           </span>
           {waiting && (
             <span className="shrink-0 rounded-[5px] bg-[var(--warn-bg)] px-1.5 py-px text-[10.5px] font-semibold text-[var(--warn-text)]">
-              {waiting.kind === "approval" ? "Approval" : "Question"}
+              {waiting.kind === "approval" ? t("words.approval") : t("words.question")}
             </span>
           )}
         </span>

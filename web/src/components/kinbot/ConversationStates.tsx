@@ -30,6 +30,7 @@ import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
 import { Skeleton, Spinner } from "./Shimmer";
 import { StatusFace } from "./StatusFace";
+import { t } from "../../lib/i18n";
 
 /** After this long a skeleton says it is still waiting, so a slow T3 does not read as a frozen page. */
 export const SLOW_MS = 2000;
@@ -42,7 +43,7 @@ export function LoadingChat() {
     return () => window.clearTimeout(timer);
   }, []);
   return (
-    <div role="status" aria-label="Loading chat" className="kin-loading-chat py-4">
+    <div role="status" aria-label={t("convStates.loading")} className="kin-loading-chat py-4">
       <div className="shimmer-container flex flex-col gap-6" aria-hidden="true">
         <div className="flex justify-end">
           <Skeleton width="62%" height={64} radius={18} />
@@ -65,7 +66,7 @@ export function LoadingChat() {
           </div>
         </div>
       </div>
-      {slow && <p className="kin-swap mt-6 text-[12.5px] text-muted">Still loading · T3 is slow to answer</p>}
+      {slow && <p className="kin-swap mt-6 text-[12.5px] text-muted">{t("convStates.slow")}</p>}
     </div>
   );
 }
@@ -88,10 +89,8 @@ export function LoadFailedChat({
   return (
     <div role="alert" className="kin-state-in mx-auto flex max-w-[440px] flex-col items-center py-16 text-center">
       <StatusFace bot={bot} status="failed" size={64} badge={false} />
-      <h2 className="font-display mt-4 text-[18px] font-semibold text-fg">Couldn't load this chat</h2>
-      <p className="mt-2 text-[13.5px] leading-5 text-muted">
-        T3 Code didn't answer for “{title}”. Nothing was lost; your messages are on your machine.
-      </p>
+      <h2 className="font-display mt-4 text-[18px] font-semibold text-fg">{t("convStates.loadFailed")}</h2>
+      <p className="mt-2 text-[13.5px] leading-5 text-muted">{t("convStates.noAnswer", { title })}</p>
       <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
         <button
           type="button"
@@ -103,7 +102,7 @@ export function LoadFailedChat({
           }}
           className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg bg-fill-2 px-4 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
         >
-          {retrying ? <Spinner size={13} /> : <RotateCwIcon size={14} aria-hidden="true" />} Try again
+          {retrying ? <Spinner size={13} /> : <RotateCwIcon size={14} aria-hidden="true" />} {t("words.tryAgain")}
         </button>
         {local && (
           <a
@@ -112,7 +111,7 @@ export function LoadFailedChat({
             rel="noreferrer"
             className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg border border-line px-4 text-[13px] font-medium text-fg hover:bg-hover"
           >
-            <ExternalLinkIcon size={14} aria-hidden="true" /> Open in T3 Code
+            <ExternalLinkIcon size={14} aria-hidden="true" /> {t("convStates.openT3")}
           </a>
         )}
       </div>
@@ -135,14 +134,13 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
       <WifiOffIcon size={15} aria-hidden="true" className="shrink-0" />
       <p className="min-w-0 flex-1">
         <strong className="font-semibold">
-          Can't reach T3 Code{since !== null ? ` since ${clockTime(new Date(since))}` : ""}
+          {t("convStates.cantReach", {
+            since: since !== null ? t("convStates.since", { time: clockTime(new Date(since)) }) : "",
+          })}
         </strong>
         <span className="max-sm:hidden">
           {" "}
-          ·{" "}
-          {waiting > 0
-            ? `${waiting === 1 ? "1 message" : `${waiting} messages`} will go out when it's back`
-            : "your draft stays here until it's back"}
+          · {waiting > 0 ? t("convStates.willSend", { count: waiting }) : t("convStates.draftStays")}
         </span>
       </p>
       <button
@@ -150,7 +148,7 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
         onClick={onRetry}
         className="kin-state-btn inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
       >
-        <RotateCwIcon size={13} aria-hidden="true" /> Retry now
+        <RotateCwIcon size={13} aria-hidden="true" /> {t("convStates.retryNow")}
       </button>
     </div>
   );
@@ -174,7 +172,7 @@ export function OutboxBubbles({ threadId }: { threadId: string }) {
   return (
     <>
       {entries.map((entry) => (
-        <WaitingBubble key={entry.id} kind="outbox" text={entry.text} label={<>Queued · sends when T3 is back</>} />
+        <WaitingBubble key={entry.id} kind="outbox" text={entry.text} label={<>{t("convStates.queued")}</>} />
       ))}
     </>
   );
@@ -201,11 +199,15 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
         const text =
           sender?.text ||
           message?.text ||
-          (message?.attachments.length ? message.attachments.map((a) => a.name).join(", ") : "Message unavailable");
+          (message?.attachments.length
+            ? message.attachments.map((a) => a.name).join(", ")
+            : t("convStates.messageGone"));
         // A redo's block is for the bot: the person sees their note, under "Redo".
         const redo = sender ? null : parseRedo(text); // only the person's own message is a redo
-        const shownText = redo?.redo ? redo.note.trim() || "Marked this as not right" : text;
-        const from = sender ? `${sender.kind === "routine" ? "Routine" : "From"} · ${sender.label} · ` : "";
+        const shownText = redo?.redo ? redo.note.trim() || t("convStates.notRight") : text;
+        const from = sender
+          ? `${sender.kind === "routine" ? t("words.routine") : t("words.from")} · ${sender.label} · `
+          : "";
         return (
           <WaitingBubble
             key={run.id}
@@ -214,7 +216,7 @@ export function QueuedBubbles({ bot, threadId }: { bot: Bot; threadId: string })
             label={
               <>
                 <ClockIcon size={12} aria-hidden="true" />
-                {from}In line · {bot.name} reads it after this step
+                {t("convStates.inLine", { from, name: bot.name })}
               </>
             }
           />
@@ -238,11 +240,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
       }
     } catch (error) {
       toast(
-        error instanceof Error
-          ? error.message
-          : kind === "reopen"
-            ? "Couldn't reopen the chat."
-            : "Couldn't start a new chat.",
+        error instanceof Error ? error.message : kind === "reopen" ? t("words.reopenFailed") : t("words.newChatFailed"),
       );
     } finally {
       setBusy(null);
@@ -252,13 +250,13 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
     <div className="chat-composer shrink-0 px-5 pb-5" style={botTokens(bot.color)}>
       <div
         role="region"
-        aria-label="This chat is archived"
+        aria-label={t("words.chatArchived")}
         className="kin-state-in mx-auto flex w-full max-w-[820px] flex-wrap items-center gap-3 rounded-[22px] border border-line bg-elevated px-4 py-3"
       >
         <ArchiveIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
         <div className="min-w-0 flex-1 basis-56">
-          <p className="text-[14px] font-semibold text-fg">This chat is archived</p>
-          <p className="text-[12.5px] text-muted">Reopen it to continue, or start a new chat that links back here.</p>
+          <p className="text-[14px] font-semibold text-fg">{t("words.chatArchived")}</p>
+          <p className="text-[12.5px] text-muted">{t("convStates.reopenHint")}</p>
         </div>
         <button
           type="button"
@@ -266,7 +264,8 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
           onClick={() => void run("fork")}
           className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
         >
-          {busy === "fork" ? <Spinner size={13} /> : <GitBranchIcon size={14} aria-hidden="true" />} New chat from here
+          {busy === "fork" ? <Spinner size={13} /> : <GitBranchIcon size={14} aria-hidden="true" />}{" "}
+          {t("convStates.newFromHere")}
         </button>
         <button
           type="button"
@@ -274,7 +273,7 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
           onClick={() => void run("reopen")}
           className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg bg-bot px-4 text-[13px] font-semibold text-on-bot disabled:opacity-60"
         >
-          {busy === "reopen" ? <Spinner size={13} /> : <ArchiveIcon size={14} aria-hidden="true" />} Reopen
+          {busy === "reopen" ? <Spinner size={13} /> : <ArchiveIcon size={14} aria-hidden="true" />} {t("words.reopen")}
         </button>
       </div>
     </div>
@@ -284,27 +283,51 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
 const STARTERS = [
   {
     icon: CalendarDaysIcon,
-    title: "Plan my week",
-    hint: "from my calendar and inbox",
-    prompt: "Plan my week from my calendar and inbox.",
+    get title() {
+      return t("convStates.planTitle");
+    },
+    get hint() {
+      return t("convStates.planSub");
+    },
+    get prompt() {
+      return t("convStates.planPrompt");
+    },
   },
   {
     icon: RepeatIcon,
-    title: "Every morning at 7:30",
-    hint: "send me a short brief",
-    prompt: "Every morning at 7:30, send me a short brief.",
+    get title() {
+      return t("convStates.morningTitle");
+    },
+    get hint() {
+      return t("convStates.morningSub");
+    },
+    get prompt() {
+      return t("convStates.morningPrompt");
+    },
   },
   {
     icon: ServerIcon,
-    title: "Check my server",
-    hint: "and tell me what's slow",
-    prompt: "Check my server and tell me what's slow.",
+    get title() {
+      return t("convStates.serverTitle");
+    },
+    get hint() {
+      return t("convStates.serverSub");
+    },
+    get prompt() {
+      return t("convStates.serverPrompt");
+    },
   },
   {
     icon: UserRoundIcon,
-    title: "Learn about me",
-    hint: "ask me 5 quick questions",
-    prompt: "Learn about me: ask me 5 quick questions.",
+    get title() {
+      return t("convStates.learnTitle");
+    },
+    get hint() {
+      return t("convStates.learnSub");
+    },
+    get prompt() {
+      return t("convStates.learnPrompt");
+    },
   },
 ] as const;
 
@@ -318,10 +341,8 @@ export function ChatWelcome({ bot, threadId }: { bot: Bot; threadId: string | nu
       <div className="kin-welcome-face">
         <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={104} state="idle" />
       </div>
-      <h2 className="font-display mt-4 text-[24px] font-semibold text-fg">Hi, I'm {bot.name}</h2>
-      <p className="mt-2 max-w-[420px] text-[14px] leading-5 text-muted">
-        I remember what you tell me, run routines for you and always ask before anything risky.
-      </p>
+      <h2 className="font-display mt-4 text-[24px] font-semibold text-fg">{t("convStates.hi", { name: bot.name })}</h2>
+      <p className="mt-2 max-w-[420px] text-[14px] leading-5 text-muted">{t("convStates.intro")}</p>
       <ul className="mt-6 grid w-full grid-cols-2 gap-2.5 max-sm:grid-cols-1">
         {STARTERS.map((starter, index) => (
           <li key={starter.title} className="kin-starter" style={{ ["--kin-step-i" as string]: index }}>

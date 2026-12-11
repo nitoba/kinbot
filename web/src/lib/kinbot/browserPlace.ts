@@ -1,11 +1,33 @@
 // The four places the Browser view lives in, and the one switch between them (#119). It is a preference of this
 // device: a phone is always the card in the chat (which opens full screen), a desktop remembers the last place it chose.
+import { t } from "../i18n.ts";
+
 export type Place = "chat" | "beside" | "floating" | "window";
 export const PLACES: readonly { id: Place; label: string }[] = [
-  { id: "chat", label: "In the chat" },
-  { id: "beside", label: "Beside the chat" },
-  { id: "floating", label: "Floating" },
-  { id: "window", label: "Window" },
+  {
+    id: "chat",
+    get label() {
+      return t("bplaceLib.inChat");
+    },
+  },
+  {
+    id: "beside",
+    get label() {
+      return t("words.besideChat");
+    },
+  },
+  {
+    id: "floating",
+    get label() {
+      return t("words.floating");
+    },
+  },
+  {
+    id: "window",
+    get label() {
+      return t("words.window");
+    },
+  },
 ];
 export const PLACE_KEY = "kinbot.browser.place";
 export const PRIVACY_KEY = "kinbot.browser.privacy";

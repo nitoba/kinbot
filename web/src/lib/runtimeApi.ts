@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { automatedMessage } from "./automatedMessage";
+import { dataError } from "./dataError";
 import { t3, threadClient, threadTarget, uuid, type StreamHandle } from "./t3";
+import { t } from "./i18n.ts";
 
 // The v0.1.5 projection is returned directly by RPC, wrapped by the stream.
 // Decode only fields used here; do not opt into compact/deduplicated bodies.
@@ -255,7 +257,7 @@ function decoded<T>(value: unknown, parse: (value: unknown) => T | null): T[] {
 export function decodeWorkProjection(value: unknown): WorkState {
   const p = record(value),
     thread = record(p.thread);
-  if (typeof thread.id !== "string" || !Array.isArray(p.runs)) throw new Error("Conversation work unavailable");
+  if (typeof thread.id !== "string" || !Array.isArray(p.runs)) throw dataError("conversation-work-unavailable");
   const itemPlans = rows(p.turnItems).flatMap((item) => {
     const plan = decodePlan(item);
     return plan ? [plan] : [];
@@ -390,7 +392,7 @@ export function queuedSender(
     const named = message.senderThreadId ? names.thread(message.senderThreadId) : undefined;
     return {
       kind: "agent",
-      label: named ?? prefix?.[1] ?? "Another thread",
+      label: named ?? prefix?.[1] ?? t("tr.anotherThread"),
       text: prefix ? message.text.slice(prefix[0].length) : message.text,
     };
   }
@@ -648,7 +650,7 @@ function acknowledgeMessage(command: WorkCommand) {
   }
 }
 export async function readWorkDiff(threadId: string, checkpoint: Checkpoint, full = false): Promise<string> {
-  if (checkpoint.status !== "ready" || checkpoint.turn === null) throw new Error("Checkpoint files unavailable");
+  if (checkpoint.status !== "ready" || checkpoint.turn === null) throw dataError("checkpoint-files-unavailable");
   const toTurnCount = checkpoint.turn;
   const result = record(
     await t3.call<unknown>(full ? "orchestration.getFullThreadDiff" : "orchestration.getTurnDiff", {
@@ -657,7 +659,7 @@ export async function readWorkDiff(threadId: string, checkpoint: Checkpoint, ful
       ...(!full ? { fromTurnCount: Math.max(0, toTurnCount - 1) } : {}),
     }),
   );
-  if (typeof result.diff !== "string") throw new Error("Changes unavailable");
+  if (typeof result.diff !== "string") throw dataError("changes-unavailable");
   return result.diff;
 }
 export async function readRollbackFiles(
@@ -665,7 +667,7 @@ export async function readRollbackFiles(
   checkpoint: Checkpoint,
   toTurnCount: number,
 ): Promise<string[]> {
-  if (checkpoint.turn === null) throw new Error("Checkpoint range unavailable");
+  if (checkpoint.turn === null) throw dataError("checkpoint-range-unavailable");
   const result = record(
     await t3.call<unknown>("orchestration.getTurnDiff", {
       threadId,
@@ -673,11 +675,11 @@ export async function readRollbackFiles(
       toTurnCount,
     }),
   );
-  if (typeof result.diff !== "string") throw new Error("Checkpoint preview unavailable");
+  if (typeof result.diff !== "string") throw dataError("checkpoint-preview-unavailable");
   const headers = result.diff.split("\n").filter((line) => line.startsWith("diff --git "));
   const paths = Array.from(result.diff.matchAll(/^diff --git a\/(.*?) b\/(.*)$/gm), (match) => match[2]);
   if (headers.length !== paths.length || (result.diff.trim() && !paths.length))
-    throw new Error("Checkpoint paths unavailable");
+    throw dataError("checkpoint-paths-unavailable");
   return [...new Set(paths)];
 }
 export async function readPR(projectId: string, pr: WorkPR): Promise<WorkPR> {
@@ -712,15 +714,15 @@ export async function readPR(projectId: string, pr: WorkPR): Promise<WorkPR> {
 /** Merged or closed: nothing left to wait on. */
 export const prDone = (pr: WorkPR) => /^(merged|closed)$/i.test(pr.state);
 export type PRTone = "merged" | "open" | "draft" | "closed" | "unknown";
-const PR_STATES: Record<string, [string, PRTone]> = {
-  merged: ["Merged", "merged"],
-  closed: ["Closed", "closed"],
-  open: ["Open", "open"],
+const PR_STATES: Record<string, [() => string, PRTone]> = {
+  merged: [() => t("pr.merged"), "merged"],
+  closed: [() => t("pr.closed"), "closed"],
+  open: [() => t("pr.open"), "open"],
 };
-const PR_CHECKS: Record<string, string> = {
-  passing: "Checks passing",
-  failing: "Checks failing",
-  pending: "Checks running",
+const PR_CHECKS: Record<string, () => string> = {
+  passing: () => t("pr.checksPassing"),
+  failing: () => t("pr.checksFailing"),
+  pending: () => t("pr.checksRunning"),
 };
 /** What a PR chip says: "PR #11 · Merged", "PR #4 · Open · Checks failing". */
 export function prStatus(pr: WorkPR): {
@@ -730,8 +732,8 @@ export function prStatus(pr: WorkPR): {
 } {
   const known = PR_STATES[pr.state.toLowerCase()];
   const [state, tone]: [string, PRTone] =
-    known?.[1] === "open" && pr.draft ? ["Draft", "draft"] : (known ?? ["", "unknown"]);
-  const checks = tone === "open" || tone === "draft" ? (PR_CHECKS[pr.checks.toLowerCase()] ?? "") : "";
+    known?.[1] === "open" && pr.draft ? [t("pr.draft"), "draft"] : known ? [known[0](), known[1]] : ["", "unknown"];
+  const checks = tone === "open" || tone === "draft" ? (PR_CHECKS[pr.checks.toLowerCase()]?.() ?? "") : "";
   return {
     label: [`PR #${pr.number}`, state, checks].filter(Boolean).join(" · "),
     tone,

@@ -2,6 +2,8 @@
 // them. A check is one row: a state, one plain sentence and at most one action. The numbers that decide a state (how big
 // is too big) live here too, so the page's meters and the gateway's verdicts can never disagree.
 
+import { translate, type Locale, type MessageKey } from "./i18n/index.mts";
+
 /**
  * ok: works. warn and problem: something to look at, and always with something to do. optional: a feature that is off, and off
  * is a fine choice (remote access): a muted mark, a sentence, maybe a "Set up", and never counted anywhere.
@@ -128,7 +130,7 @@ export function limitsFrom(raw: string | undefined, base: HealthLimits = DEFAULT
 }
 
 /** How a size reads: "2.1 GB", "340 MB", "12 KB". Binary units, the way a file manager shows them. */
-export function formatBytes(bytes: number): string {
+export function formatBytes(bytes: number, locale: Locale = "en"): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
   if (bytes < KiB) return `${Math.round(bytes)} B`;
   const units = ["KB", "MB", "GB", "TB"];
@@ -138,7 +140,7 @@ export function formatBytes(bytes: number): string {
     value /= KiB;
     unit += 1;
   }
-  return `${value >= 100 ? Math.round(value) : Math.round(value * 10) / 10} ${units[unit]}`;
+  return `${new Intl.NumberFormat(locale).format(value >= 100 ? Math.round(value) : Math.round(value * 10) / 10)} ${units[unit]}`;
 }
 
 /** The state of a size that grows: ok below `warn`, a warning from it, a problem from `problem`. */
@@ -179,25 +181,29 @@ export const issueCount = (report: Pick<HealthReport, "checks"> | null | undefin
   (report?.checks ?? []).filter(needsLook).length;
 
 /** The page's one line under its title. */
-export function summaryLine(report: Pick<HealthReport, "checks"> | null | undefined): string {
-  if (!report) return "Checking…";
+export function summaryLine(report: Pick<HealthReport, "checks"> | null | undefined, locale: Locale = "en"): string {
+  if (!report) return translate(locale, "words.checkingMore");
   const problems = report.checks.filter((check) => check.state === "problem").length;
   const warnings = report.checks.filter((check) => check.state === "warn").length;
-  if (!problems && !warnings) return "Everything looks fine";
+  if (!problems && !warnings) return translate(locale, "hl.allFine");
   const parts = [
-    problems ? `${problems} ${problems === 1 ? "problem" : "problems"}` : null,
-    warnings ? `${warnings} to look at` : null,
+    problems ? translate(locale, "hl.problems", { count: problems }) : null,
+    warnings ? translate(locale, "needsMenu.toLook", { count: warnings }) : null,
   ].filter(Boolean);
   return parts.join(" · ");
 }
 
 /** The groups of the page, in order. */
 export const GROUPS: { id: HealthGroup; title: string }[] = [
-  { id: "kinbot", title: "Kinbot and T3 Code" },
-  { id: "providers", title: "AI providers" },
-  { id: "reach", title: "Notifications and access" },
-  { id: "data", title: "Space and memory" },
+  { id: "kinbot", title: "Kinbot and T3 Code" }, // i18n-ok: the English; the page says it with groupTitle
+  { id: "providers", title: "AI providers" }, // i18n-ok
+  { id: "reach", title: "Notifications and access" }, // i18n-ok
+  { id: "data", title: "Space and memory" }, // i18n-ok
 ];
+
+/** A group's name in a language. */
+export const groupTitle = (id: HealthGroup, locale: Locale = "en"): string =>
+  translate(locale, id === "providers" ? "healthPage.providers" : (`hl.g.${id}` as MessageKey));
 
 /** A check id the gateway answers for: `provider:<T3's instance id>` or one of the fixed ones. */
 export const isCheckId = (id: unknown): id is string =>

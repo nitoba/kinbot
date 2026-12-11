@@ -62,7 +62,7 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
         });
       })
       .then((source) => {
-        if (!isAssetSource(source)) throw new Error("Invalid asset response");
+        if (!isAssetSource(source)) throw new Error("Invalid asset response"); // i18n-ok: a diagnostic for the console
         if (live) setUrl(source);
       })
       .catch(() => {
@@ -73,19 +73,19 @@ export function WorkspaceMessageImage({ src, alt }: { src?: string | Blob; alt?:
     };
   }, [path, threadId, attempt]);
   if (!path || !workspace) {
-    if (!remote) return <span>{alt ?? "Image unavailable"}</span>;
+    if (!remote) return <span>{alt ?? t("res.imageUnavailable")}</span>;
     return <InlineImage buttonRef={ref} src={remote} alt={alt} onOpen={open} viewer={viewer} />;
   }
   if (error)
     return (
       <span role="status">
-        Couldn't load image.{" "}
+        {t("res.imageFailed")}{" "}
         <button className="underline" onClick={() => setAttempt((value) => value + 1)}>
-          Retry
+          {t("res.retry")}
         </button>
       </span>
     );
-  if (!url) return <span role="status">Loading image…</span>;
+  if (!url) return <span role="status">{t("res.imageLoading")}</span>;
   return (
     <InlineImage
       buttonRef={ref}
@@ -125,7 +125,7 @@ function InlineImage({
         ref={buttonRef}
         className="chat-inline-image"
         onClick={onOpen}
-        aria-label={alt ? `Open image: ${alt}` : "Open image"}
+        aria-label={alt ? t("res.openImageAlt", { alt }) : t("res.openImage")}
         title={alt || undefined}
       >
         <img src={src} alt={alt ?? ""} onError={onError} draggable={false} />
@@ -142,7 +142,8 @@ type ResourceState =
 
 /** Diagnose the failing boundary without logging signed URLs or file contents. */
 function reportResourceFailure(stage: string, resource: LibraryResource | null, fileKind: string, error: unknown) {
-  const message = error instanceof Error ? error.message.replace(/\?[^\s]*/g, "?[redacted]") : "Unknown resource error";
+  const message =
+    error instanceof Error ? error.message.replace(/\?[^\s]*/g, "?[redacted]") : "Unknown resource error"; /* i18n-ok */
   console.error("[workspace-resource]", { stage, resourceType: resource?._tag, fileKind, message });
 }
 
@@ -206,7 +207,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     (async () => {
       if (resource._tag === "workspace-file") workspaceClient(resource.threadId);
       const url = await workspaceAssetUrl(resource, ownerThreadId);
-      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response");
+      if (!url.startsWith("/t3/")) throw new Error("Invalid asset response"); // i18n-ok: a diagnostic for the console
       // Media elements report HTTP/decode failures themselves and support
       // streaming/range requests. Do not prefetch or buffer the complete file.
       if (["image", "video", "audio"].includes(resolvedFileKind)) {
@@ -227,7 +228,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
         if (live) setState({ kind: "error", url, tooBig: true });
         return;
       }
-      if (!response.ok) throw new Error(`Asset HTTP ${response.status}`);
+      if (!response.ok) throw new Error(`Asset HTTP ${response.status}`); // i18n-ok: a diagnostic for the console
       if (["pdf", "sheet", "doc"].includes(resolvedFileKind)) {
         const bytes = await response.arrayBuffer();
         if (live) setState({ kind: "ready", url, content: null, bytes });
@@ -252,18 +253,14 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
     setState((current) => ({ kind: "error", url: current.kind === "ready" ? current.url : undefined }));
   };
   const original = state.kind === "ready" ? state.url : state.kind === "error" ? state.url : undefined;
-  const rowsLabel =
-    rowCount &&
-    (rowCount.truncated
-      ? "1,000+ rows"
-      : `${rowCount.count.toLocaleString("en-US")} ${rowCount.count === 1 ? "row" : "rows"}`);
+  const rowsLabel = rowCount && (rowCount.truncated ? t("res.rowsPlus") : t("res.rows", { count: rowCount.count }));
   const headerActions = (
     <div className="workspace-file-actions">
       {resolvedFileKind === "pdf" && state.kind === "ready" && (
-        <div role="group" aria-label="Zoom" className="workspace-zoom-pill">
+        <div role="group" aria-label={t("res.zoom")} className="workspace-zoom-pill">
           <IconButton
             className="size-7"
-            aria-label="Zoom out"
+            aria-label={t("res.zoomOut")}
             disabled={zoomPercent <= PDF_ZOOM_PERCENT.min}
             onClick={() => setZoomPercent((value) => Math.max(PDF_ZOOM_PERCENT.min, value - PDF_ZOOM_PERCENT.step))}
           >
@@ -272,7 +269,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           <span aria-live="polite">{zoomPercent}%</span>
           <IconButton
             className="size-7"
-            aria-label="Zoom in"
+            aria-label={t("res.zoomIn")}
             disabled={zoomPercent >= PDF_ZOOM_PERCENT.max}
             onClick={() => setZoomPercent((value) => Math.min(PDF_ZOOM_PERCENT.max, value + PDF_ZOOM_PERCENT.step))}
           >
@@ -286,8 +283,8 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           href={original}
           target="_blank"
           rel="noreferrer"
-          aria-label="Download original file"
-          title="Download original file"
+          aria-label={t("res.download")}
+          title={t("res.download")}
           className="grid size-8 shrink-0 place-items-center rounded-full text-muted transition-colors hover:bg-hover hover:text-fg"
         >
           <DownloadIcon size={16} />
@@ -316,7 +313,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
         <div className="scroll-thin min-h-0 flex-1 overflow-auto">
           {state.kind === "loading" && (
             <p role="status" className="p-6 text-center text-[14px] text-muted">
-              Loading file…
+              {t("res.loadingFile")}
             </p>
           )}
           {state.kind === "error" && state.tooBig && (
@@ -326,16 +323,12 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
           )}
           {state.kind === "error" && !state.tooBig && (
             <div role="alert" className="p-6 text-center text-[14px] text-muted">
-              <p>
-                {navigator.onLine === false
-                  ? "You're offline. Reload to open this file once you're back online."
-                  : "Couldn't open this file. It may be unavailable or access may have expired."}
-              </p>
+              <p>{navigator.onLine === false ? t("res.offline") : t("res.openFailed")}</p>
               <button
                 className="mt-3 rounded-full bg-active px-4 py-2 text-fg"
                 onClick={() => setAttempt((value) => value + 1)}
               >
-                Retry
+                {t("res.retry")}
               </button>
             </div>
           )}
@@ -348,7 +341,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
                   controls
                   aria-label={title}
                   className="mx-auto my-6 max-w-full"
-                  onError={(event) => failed(new Error(`Media error ${event.currentTarget.error?.code ?? "unknown"}`))}
+                  onError={(event) => failed(new Error(`Media error ${event.currentTarget.error?.code ?? "unknown"}`))} // i18n-ok: a diagnostic for the console
                 />
               )}
               {resolvedFileKind === "video" && (
@@ -357,7 +350,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
                   preload="metadata"
                   controls
                   className="mx-auto max-h-full max-w-full"
-                  onError={(event) => failed(new Error(`Media error ${event.currentTarget.error?.code ?? "unknown"}`))}
+                  onError={(event) => failed(new Error(`Media error ${event.currentTarget.error?.code ?? "unknown"}`))} // i18n-ok: a diagnostic for the console
                 />
               )}
               {resolvedFileKind === "pdf" && state.bytes && (
@@ -393,7 +386,7 @@ function ResourceSheet({ resource, title, fileKind, onClose, renderText, scopeTh
                 </div>
               )}
               {resolvedFileKind === "file" && (
-                <p className="p-6 text-center text-[14px] text-muted">Preview isn't available for this file.</p>
+                <p className="p-6 text-center text-[14px] text-muted">{t("res.noPreview")}</p>
               )}
             </>
           )}
@@ -428,7 +421,7 @@ export function ResourceComposer({
   const [sending, setSending] = useState(false);
   const [sent, setSent] = useState(0);
   const [error, setError] = useState("");
-  const placeholder = `Message about “${title}”`;
+  const placeholder = t("res.messageAbout", { title });
   // A send keeps the viewer open, so say so briefly instead of leaving the composer silent.
   useEffect(() => {
     if (!sent) return;
@@ -450,11 +443,7 @@ export function ResourceComposer({
       }
       setSent((count) => count + 1);
     } catch {
-      setError(
-        navigator.onLine === false
-          ? "You're offline. Try again when connected."
-          : "Couldn't send your message. Try again.",
-      );
+      setError(navigator.onLine === false ? t("res.sendOffline") : t("res.sendFailed"));
     } finally {
       setSending(false);
     }
@@ -481,8 +470,8 @@ export function ResourceComposer({
           className="max-h-40 min-w-0 flex-1 resize-none bg-transparent py-1 text-[15px] leading-5 outline-none placeholder:text-muted"
         />
         <IconButton
-          aria-label="Send"
-          title="Send"
+          aria-label={t("res.send")}
+          title={t("res.send")}
           disabled={!text.trim() || sending}
           onClick={() => void send()}
           className="size-11 shrink-0 rounded-full bg-active text-fg hover:opacity-90 disabled:opacity-40"
@@ -492,7 +481,7 @@ export function ResourceComposer({
       </div>
       <div className="resource-composer-status">
         <span role="status" className="resource-composer-note">
-          {sending ? "Sending…" : sent ? "Sent" : null}
+          {sending ? t("res.sending") : sent ? t("res.sent") : null}
         </span>
         {error && (
           <span role="alert" className="resource-composer-note text-danger">
@@ -527,7 +516,7 @@ function CsvPreview({ text }: { text: string }) {
           ))}
         </tbody>
       </table>
-      {body.length > 500 && <p role="status">Preview shows the first 500 rows. Open the original for all rows.</p>}
+      {body.length > 500 && <p role="status">{t("res.first500")}</p>}
     </div>
   );
 }

@@ -1,6 +1,6 @@
 // What the page does about the session itself: sign out, and pick the app's streams up again after signing back in over it.
 import { api, signOutTarget } from "../../api";
-import { t } from "../../i18n";
+import { t } from "../../i18n.ts";
 import { allT3Clients } from "../../t3";
 import { forgetDeviceCopy, refreshBots, tellSignedOut, toast } from "../../../store";
 import { resumeGatewayEvents } from "../../../store/events";

@@ -3,6 +3,7 @@
 // sends a recording through it. A failure is `VoiceServiceFailure` with the plain words the gateway or this file chose.
 import type { DictationMode, ServiceTestResult, VoiceServiceView } from "../../../../shared/voice.mts";
 import { encodeWav } from "../cloudSpeech";
+import { t } from "../i18n.ts";
 
 export type { ServiceTestResult, VoiceServiceView };
 
@@ -20,13 +21,11 @@ async function call<T>(method: string, body?: unknown, path = "/api/voice/servic
       body: body === undefined ? undefined : JSON.stringify(body),
     });
   } catch {
-    throw new VoiceServiceFailure("Kinbot isn't answering. Check this device's connection and try again.");
+    throw new VoiceServiceFailure(t("vs.noAnswer"));
   }
   const parsed: unknown = await response.json().catch(() => null);
   if (!response.ok || !record(parsed))
-    throw new VoiceServiceFailure(
-      record(parsed) && typeof parsed.error === "string" ? parsed.error : "Something went wrong. Try again.",
-    );
+    throw new VoiceServiceFailure(record(parsed) && typeof parsed.error === "string" ? parsed.error : t("vs.wrong"));
   return parsed as T;
 }
 
@@ -62,7 +61,8 @@ export async function transcribeWithService(
   });
   let response: Response;
   try {
-    response = await fetch(`/api/voice/service/transcribe?${query}`, {
+    const url = `/api/voice/service/transcribe?${query}`; // i18n-ok
+    response = await fetch(url, {
       method: "POST",
       headers: { "content-type": "audio/wav" },
       body: new Blob([encodeWav(pcm)], { type: "audio/wav" }),
@@ -70,16 +70,14 @@ export async function transcribeWithService(
     });
   } catch (error) {
     if (signal?.aborted) throw error;
-    throw new VoiceServiceFailure("Kinbot isn't answering, so the recording wasn't transcribed.");
+    throw new VoiceServiceFailure(t("vs.noAnswerRecording"));
   }
   const body: unknown = await response.json().catch(() => null);
   if (!response.ok)
     throw new VoiceServiceFailure(
-      record(body) && typeof body.error === "string"
-        ? body.error
-        : `The service couldn't transcribe that (HTTP ${response.status}).`,
+      record(body) && typeof body.error === "string" ? body.error : t("vs.http", { status: response.status }),
     );
-  if (!record(body) || typeof body.text !== "string") throw new VoiceServiceFailure("No transcript came back.");
+  if (!record(body) || typeof body.text !== "string") throw new VoiceServiceFailure(t("vs.noTranscript"));
   return body.text.trim();
 }
 

@@ -16,6 +16,7 @@ import { Spinner } from "../ui";
 import { DiscussionPanel } from "./DiscussionPanel";
 import { HelperPanelHost } from "./HelperPanelHost";
 import { RoomPanel } from "./RoomPanel";
+import { t } from "../../lib/i18n";
 
 export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () => void }) {
   const room = useApp((s) => (s.roomView?.id === roomId ? s.roomView : null));
@@ -49,7 +50,7 @@ export function RoomWorkspace({ roomId, onBack }: { roomId: string; onBack?: () 
         <button
           type="button"
           className="kin-room-scrim"
-          aria-label="Close the room panel"
+          aria-label={t("workspace.closePanel")}
           onClick={() => setRoomPanelShown(false)}
         />
       )}
@@ -71,8 +72,8 @@ export function RoomPanelToggle({ count }: { count: number }) {
     <button
       type="button"
       className="kin-room-panel-toggle pointer-events-auto relative grid size-8 place-items-center rounded-full border border-line bg-chat/80 text-muted backdrop-blur hover:bg-hover"
-      aria-label={count > 0 ? `Members and discussions, ${count} waiting for you` : "Members and discussions"}
-      title="Members and discussions"
+      aria-label={count > 0 ? t("workspace.waiting", { count }) : t("workspace.members")}
+      title={t("workspace.members")}
       onClick={() => setRoomPanelShown(!shown)}
     >
       <MessagesSquareIcon size={15} aria-hidden="true" />

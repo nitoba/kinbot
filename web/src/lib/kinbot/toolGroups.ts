@@ -23,27 +23,27 @@ export function groupCalls(steps: readonly WorkStep[]): WorkStep[][] {
 }
 
 const DONE: Record<StepKind, (n: number) => string> = {
-  command: (n) => `Ran ${n} commands`,
-  edit: (n) => `Edited ${n} files`,
-  read: (n) => `Read ${n} files`,
-  search: (n) => `Searched the files ${n} times`,
-  web: (n) => `Searched the web ${n} times`,
-  fetch: (n) => `Opened ${n} pages`,
-  tool: (n) => `Used ${n} tools`,
-  app: (n) => `Used ${n} app calls`,
+  command: (n) => t("tg.command", { count: n }),
+  edit: (n) => t("tg.edit", { count: n }),
+  read: (n) => t("tg.read", { count: n }),
+  search: (n) => t("tg.search", { count: n }),
+  web: (n) => t("tg.web", { count: n }),
+  fetch: (n) => t("tg.fetch", { count: n }),
+  tool: (n) => t("tg.tool", { count: n }),
+  app: (n) => t("tg.app", { count: n }),
   agent: (n) => t("log.helperGroup", { count: n }),
 };
 
-const LIVE: Record<StepKind, string> = {
-  command: "Running commands…",
-  edit: "Editing files…",
-  read: "Reading files…",
-  search: "Searching the files…",
-  web: "Searching the web…",
-  fetch: "Opening pages…",
-  tool: "Using tools…",
-  app: "Using apps…",
-  agent: "Working…",
+const LIVE: Record<StepKind, () => string> = {
+  command: () => t("tg.liveCommand"),
+  edit: () => t("tg.liveEdit"),
+  read: () => t("tg.liveRead"),
+  search: () => t("tg.liveSearch"),
+  web: () => t("tg.liveWeb"),
+  fetch: () => t("tg.liveFetch"),
+  tool: () => t("tg.liveTool"),
+  app: () => t("tg.liveApp"),
+  agent: () => t("tg.liveAgent"),
 };
 
 export type GroupSummary = {
@@ -80,13 +80,13 @@ export function summarize(steps: readonly WorkStep[], elapsed: (ms: number) => s
   const shown = state === "running" || state === "waiting" ? (current ?? steps[0]!) : steps[0]!;
   const label =
     state === "running"
-      ? LIVE[kind]
+      ? LIVE[kind]()
       : state === "waiting"
         ? wordsFor(shown.words, "waiting")
         : DONE[kind](steps.length);
   let meta: string | null = null;
   if (running || waiting) meta = String(steps.length);
-  else if (failed) meta = `${failed} failed`;
+  else if (failed) meta = t("tools.group.failedCount", { count: failed });
   else {
     const starts = steps.map((step) => step.startMs).filter((value): value is number => value !== null);
     const ends = steps.map((step) => step.endMs).filter((value): value is number => value !== null);

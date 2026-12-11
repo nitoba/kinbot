@@ -390,16 +390,17 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   // session's own (`HEADRX`: its git folders' `HEAD`, reflog, worktrees' and remotes' `HEAD`); the folders that hold those can't be
   // moved out (`KEEPRX`) or get a `commondir` (`GITRX`), and nothing in a `.git` is cloned (`clonefile` copies a whole tree, `HEAD` and
   // all, under a new name). A bare clone (`x.git`) and a multi-commit cherry-pick or revert don't work.
-  // (#78 fourth review) And each of those folders lacks, for good, one thing git needs to take it for a repository (`NESTRX`): the
-  // reflog's and a worktree's get no `objects` or `config` (of any kind: git only asks that `objects` be executable, so a file with
-  // `chmod +x` passes), a remote's no `refs`. Behind a link (`ln -s .git/logs x`), the owner's git there found a repository and ran its
-  // fsmonitor and filters.
+  // (#78 fourth review) Behind a link (`ln -s .git/logs x`), one of those folders made a repository where it stood was found by the
+  // owner's git there, which ran its fsmonitor and filters. So each lacks for good one thing git needs (`NESTRX`): the reflog's and a
+  // worktree's get no `objects` or `config` (of any kind: git only asks that `objects` be executable, so a file with `chmod +x` passes),
+  // a remote's no `refs`; and none of them, nor the folders on the way, is made or removed in the session (`KEEPRX`: a folder moved in
+  // whole brings its names along, and a rename and a `mkdir` are the same to the sandbox), so the wrapper makes the ones git uses first.
   const ownGit = (name: string) => `(require-not (subpath (string-append ${param(name)} "/.git")))`;
   const ownDenies = [
     `(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") ${ownGit("BOT")} ${ownGit("WORK")} (require-not ${sub("GITDIR")})))`,
     `(deny file-write* (require-all (regex #"/[Hh][Ee][Aa][Dd]$") (require-not (regex (param "HEADRX")))))`,
     `(deny file-write* (regex (param "NESTRX")))`,
-    `(deny file-write-unlink (regex (param "KEEPRX")))`,
+    `(deny file-write-create file-write-unlink (regex (param "KEEPRX")))`,
     `(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))`,
     rule("deny file-write*", [
       ...lockedOwn("BOT"),
@@ -586,6 +587,18 @@ HR="^$R$D?/HEAD$"
 KR="^$R($D|/worktrees|(/logs)?/refs(/remotes)?)$"
 # What each of those never holds, so git never takes it for a repository (it needs HEAD, objects and refs): none of them uses the name.
 NR="^$R((/logs|/worktrees/[^/]+(/logs)?)/([Oo][Bb][Jj][Ee][Cc][Tt][Ss]|[Cc][Oo][Nn][Ff][Ii][Gg])|(/logs)?/refs/remotes/[^/]+/[Rr][Ee][Ff][Ss])$"
+# Those folders, and the ones on the way to them, the session neither makes nor removes (KR): one moved in whole would bring the names
+# above with it. So they are made now, as git there needs them: the reflog's, each remote's in the config, the worktree's reflog.
+mkgit() {
+  [ -d "$1" ] && [ ! -L "$1" ] || return 0
+  sed -n 's/^[[:space:]]*\\[remote "\\([A-Za-z0-9_][A-Za-z0-9._/-]*\\)"\\].*$/\\1/p' "$1/config" 2>/dev/null | {
+    r=$1; set -- "$r/logs/refs/remotes" "$r/refs/remotes"
+    case "$xw/" in "$r"/worktrees/?*/) set -- "$@" "$xw/logs" ;; esac
+    while IFS= read -r n; do case "/$n/" in */./*|*/../*|*//*) ;; *) set -- "$@" "$r/refs/remotes/$n" "$r/logs/refs/remotes/$n" ;; esac; done
+    "$SANDBOX" -p ${quote(MKDIR_PROFILE)} -D DIR="$r" /bin/mkdir -p -- "$@" 2>/dev/null
+  }
+}
+[ -n "$k$q" ] && { mkgit "\${o:-${NONE}}/.git"; mkgit "$W/.git"; mkgit "\${xg:-${NONE}}"; }
 ${relay && attachments ? relayStep(relay, attachments, { timeout: MAC_TIMEOUT, mark: "export KINBOT_T3_TOOLS=1" }) : ""}
 export KINBOT_ISOLATED=1 ${SETUP_MARK}="$SETUP/\${k:+bot}\${q:+project}/\${A:-hidden}"
 exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" -D HEADRX="$HR" -D KEEPRX="$KR" -D NESTRX="$NR" "$CLAUDE" "$@"

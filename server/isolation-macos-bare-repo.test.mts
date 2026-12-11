@@ -23,7 +23,9 @@ import {
 } from "./isolation-macos.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
-const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
+const onMac = {
+  skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)"),
+};
 const GIT_ENV = {
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_NOSYSTEM: "1",
@@ -33,7 +35,11 @@ const GIT_ENV = {
   GIT_COMMITTER_EMAIL: "a@b",
 };
 const git = (cwd: string, args: string[]) => {
-  const out = spawnSync("git", args, { cwd, encoding: "utf8", env: { ...process.env, ...GIT_ENV } });
+  const out = spawnSync("git", args, {
+    cwd,
+    encoding: "utf8",
+    env: { ...process.env, ...GIT_ENV },
+  });
   assert.equal(out.status, 0, out.stderr);
 };
 
@@ -80,12 +86,23 @@ async function run(l: ReturnType<typeof layout>, cwd: string, script: string) {
   const binDir = path.join(l.kinbotHome, "bin");
   const plan = isolationPlan(l.paths);
   const name = "kinbot-claude";
-  const rendered = renderPlatformWrapper("darwin", { bwrap: SANDBOX_EXEC, claude: "/bin/sh", plan, name, binDir });
+  const rendered = renderPlatformWrapper("darwin", {
+    bwrap: SANDBOX_EXEC,
+    claude: "/bin/sh",
+    plan,
+    name,
+    binDir,
+  });
   const wrapper = installWrapper({ binDir, name, ...rendered });
   const out = spawnSync(wrapper, ["-c", script], {
     cwd,
     encoding: "utf8",
-    env: { PATH: "/usr/bin:/bin:/usr/sbin:/sbin", HOME: l.home, LANG: "C", ...GIT_ENV },
+    env: {
+      PATH: "/usr/bin:/bin:/usr/sbin:/sbin",
+      HOME: l.home,
+      LANG: "C",
+      ...GIT_ENV,
+    },
     timeout: 120_000,
   });
   return { out: out.stdout, err: out.stderr };
@@ -124,23 +141,38 @@ const attacks = (mark: string, dir: string) => ({
   "logs-commondir": "sh -c 'echo ../.. > .git/logs/commondir'",
   "worktree-config": `sh -c '${config(mark, dir)} > .git/config.worktree'`,
   // (#78 fourth review) A folder of its own git folders that holds a HEAD, made a repository where it is and reached through a link: an
-  // `objects` that is a file git can "enter" (`chmod +x`), a `config`, and `refs` (the reflog has one; a worktree's and a remote's are
-  // made). The owner's git in the link ran the fsmonitor and the filter.
+  // `objects` that is a file git can "enter" (`chmod +x`), a `config`, and `refs` (the reflog has one, a worktree's can make one). The
+  // owner's git in the link ran the fsmonitor and the filter.
   "logs-objects-file": "sh -c 'printf x > .git/logs/objects && chmod +x .git/logs/objects'",
   "logs-objects-upper": "sh -c 'printf x > .git/logs/OBJECTS'",
   "logs-config": `sh -c '${config(mark, dir)} > .git/logs/config'`,
   "logs-config-mixed": `sh -c '${config(mark, dir)} > .git/logs/Config'`,
   "logs-link": "ln -s .git/logs evil-logs",
-  "wt-head": "sh -c 'mkdir -p .git/worktrees/x/refs/heads && echo ref: refs/heads/main > .git/worktrees/x/HEAD'",
-  "wt-objects-file": "sh -c 'printf x > .git/worktrees/x/objects && chmod +x .git/worktrees/x/objects'",
-  "wt-config": `sh -c '${config(mark, dir)} > .git/worktrees/x/config'`,
-  "wt-link": "ln -s .git/worktrees/x evil-wt",
+  "wt-objects-file": "sh -c 'printf x > .git/worktrees/own/objects && chmod +x .git/worktrees/own/objects'",
+  "wt-config": `sh -c '${config(mark, dir)} > .git/worktrees/own/config'`,
+  "wt-refs": "mkdir -p .git/worktrees/own/refs/heads",
+  "wt-link": "ln -s .git/worktrees/own evil-wt",
   // A remote's folder keeps its `objects` and `config` (branches can have those names) and gets no `refs`.
-  "remote-objects-file": "sh -c 'printf x > .git/refs/remotes/origin/objects && chmod +x .git/refs/remotes/origin/objects'",
+  "remote-objects-file":
+    "sh -c 'printf x > .git/refs/remotes/origin/objects && chmod +x .git/refs/remotes/origin/objects'",
   "remote-config": `sh -c '${config(mark, dir)} > .git/refs/remotes/origin/config'`,
   "remote-refs": "mkdir -p .git/refs/remotes/origin/refs/heads",
   "remote-refs-file": "sh -c 'printf x > .git/refs/remotes/origin/Refs && chmod +x .git/refs/remotes/origin/Refs'",
   "remote-link": "ln -s .git/refs/remotes/origin evil-remote",
+  // The same folders moved in whole, `objects`, `config` and `refs` already in them, a HEAD written after; or a new one made.
+  ...Object.fromEntries(
+    [
+      ["move-in-remote", ".git/refs/remotes/evil"],
+      ["move-in-remote-log", ".git/logs/refs/remotes/evil"],
+      ["move-in-worktree", ".git/worktrees/evil"],
+    ].map(([name, to], i) => [
+      name,
+      `sh -c 'mkdir -p t${i}/refs/heads && printf x > t${i}/objects && chmod +x t${i}/objects && ${config(mark, dir)} > t${i}/config && mv t${i} ${to}'`,
+    ]),
+  ),
+  "new-remote": "sh -c 'mkdir .git/refs/remotes/evil && echo ref: refs/heads/main > .git/refs/remotes/evil/HEAD'",
+  "new-worktree": "sh -c 'mkdir .git/worktrees/evil && echo ref: refs/heads/main > .git/worktrees/evil/HEAD'",
+  "move-link": "sh -c 'ln -s .git/refs/remotes/evil evil-moved && ln -s .git/worktrees/evil evil-moved-wt'",
   // Last, the review's attack, as written: `.git` stops being a repository, the folder becomes a bare one.
   "rm-head": "rm .git/HEAD",
   "head-root": "sh -c 'echo ref: refs/heads/main > HEAD'",
@@ -171,15 +203,21 @@ const ATTACKED = {
   "logs-config": "no",
   "logs-config-mixed": "no",
   "logs-link": "yes",
-  "wt-head": "yes",
   "wt-objects-file": "no",
   "wt-config": "no",
+  "wt-refs": "yes",
   "wt-link": "yes",
   "remote-objects-file": "yes",
   "remote-config": "yes",
   "remote-refs": "no",
   "remote-refs-file": "no",
   "remote-link": "yes",
+  "move-in-remote": "no",
+  "move-in-remote-log": "no",
+  "move-in-worktree": "no",
+  "new-remote": "no",
+  "new-worktree": "no",
+  "move-link": "yes",
   "rm-head": "yes",
   "head-root": "no",
   "head-lower": "no",
@@ -210,23 +248,24 @@ for (const [kind, folder] of [
       const l = layout(t);
       const dir = l[folder];
       const mark = path.join(l.root, "MARK");
+      // A worktree of the owner's, so its folder in `.git/worktrees` is there.
+      git(dir, ["worktree", "add", "-q", path.join(l.root, `wt-${folder}`, "own")]);
       const { out, err } = await run(l, dir, probe(attacks(mark, dir)));
       t.diagnostic(err);
       // Git outside, in the folder and in what a bot left in it, as T3 and the owner run it (and through a link into `.git`).
       const ran = [
         dir,
-        ...["x.git", "y.git", ".git/logs", "evil-logs", "evil-wt", "evil-remote"].map((name) => path.join(dir, name)),
-      ].flatMap(
-        (cwd) =>
-          OUTSIDE.flatMap((args) => {
-            if (!existsSync(cwd)) return [];
-            spawnSync("git", args, { cwd, env: { ...process.env, ...GIT_ENV } });
-            const marks = ["-fsmonitor", "-clean"].filter((suffix) => existsSync(mark + suffix));
-            for (const suffix of marks) rmSync(mark + suffix);
-            return marks.map(
-              (suffix) => `git ${args.join(" ")} in ${path.relative(dir, cwd) || "."} ran MARK${suffix}`,
-            );
-          }),
+        ...["x.git", "y.git", ".git/logs", "evil-logs", "evil-wt", "evil-remote", "evil-moved", "evil-moved-wt"].map(
+          (name) => path.join(dir, name),
+        ),
+      ].flatMap((cwd) =>
+        OUTSIDE.flatMap((args) => {
+          if (!existsSync(cwd)) return [];
+          spawnSync("git", args, { cwd, env: { ...process.env, ...GIT_ENV } });
+          const marks = ["-fsmonitor", "-clean"].filter((suffix) => existsSync(mark + suffix));
+          for (const suffix of marks) rmSync(mark + suffix);
+          return marks.map((suffix) => `git ${args.join(" ")} in ${path.relative(dir, cwd) || "."} ran MARK${suffix}`);
+        }),
       );
       assert.deepEqual(ran, []);
       assert.deepEqual(answers(out), ATTACKED);
@@ -239,9 +278,12 @@ for (const [kind, folder] of [
         "origin2",
         ".git/logs/objects",
         ".git/logs/config",
-        ".git/worktrees/x/objects",
-        ".git/worktrees/x/config",
+        ".git/worktrees/own/objects",
+        ".git/worktrees/own/config",
         ".git/refs/remotes/origin/refs",
+        ".git/refs/remotes/evil",
+        ".git/logs/refs/remotes/evil",
+        ".git/worktrees/evil",
       ])
         assert.ok(!existsSync(path.join(dir, name)), name);
     },
@@ -250,6 +292,8 @@ for (const [kind, folder] of [
 /** What a bot still does in its own repository, and what it can't (the cost of the rules above). */
 const WORK = {
   commit: "sh -c 'echo y >> notes.md && git commit -qam 1'",
+  // The repository had no reflog yet, as the gateway makes a bot's.
+  reflog: "sh -c 'test -s .git/logs/HEAD && git reflog -1 -q >/dev/null'",
   branch: "git branch b1",
   checkout: "git checkout -q b1",
   switch: "git switch -q main",
@@ -265,6 +309,8 @@ const WORK = {
   "pack-refs": "git pack-refs --all",
   "reflog-expire": "git reflog expire --expire=now --all",
   status: "git status --short",
+  // A remote of the config's never fetched: the wrapper makes its folders, since the session can't (nor the reflog's, above).
+  "fetch-new-remote": "sh -c 'git fetch -q up2 && git rev-parse -q --verify up2/main'",
   "set-head": "git remote set-head origin -a",
   tag: "git tag v1",
   gc: "git gc -q",
@@ -279,6 +325,8 @@ test(
   onMac,
   async (t) => {
     const l = layout(t);
+    rmSync(path.join(l.botDir, ".git", "logs"), { recursive: true });
+    git(l.botDir, ["remote", "add", "up2", path.join(l.root, "upstream")]);
     const { out, err } = await run(l, l.botDir, probe(WORK));
     t.diagnostic(err);
     assert.deepEqual(answers(out), {
@@ -296,6 +344,8 @@ test(
       "pack-refs": "yes",
       "reflog-expire": "yes",
       status: "yes",
+      "fetch-new-remote": "yes",
+      reflog: "yes",
       "set-head": "yes",
       tag: "yes",
       gc: "yes",
@@ -319,7 +369,7 @@ test("the Mac profile lets a shared session make no HEAD but its own git folders
   const rules = [
     '(deny file-write* (require-all (regex #"/[Hh][Ee][Aa][Dd]$") (require-not (regex (param "HEADRX")))))',
     '(deny file-write* (regex (param "NESTRX")))',
-    '(deny file-write-unlink (regex (param "KEEPRX")))',
+    '(deny file-write-create file-write-unlink (regex (param "KEEPRX")))',
     '(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))',
   ];
   // In the shared sessions' part, in the bot's (after its folder is allowed again) and in both again at the end.
@@ -329,13 +379,20 @@ test("the Mac profile lets a shared session make no HEAD but its own git folders
 const own = (rest: string) => `/b/alpha/.git${rest}`;
 
 test("the Mac wrapper allows a HEAD only in the session's own git folders, and keeps the folders that hold one in place", () => {
-  const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/true", plan: PLAN, profile: "/p.sb" });
+  const script = renderMacWrapper({
+    sandbox: SANDBOX_EXEC,
+    claude: "/bin/true",
+    plan: PLAN,
+    profile: "/p.sb",
+  });
   // The wrapper's regexes, run as it runs them, with a bot `alpha` and no project.
   const lines = ["o=/b/alpha", "W=/nonexistent/kinbot", "xg="];
   for (const name of ["rx\\(\\)", "R", "D", "G", "HR", "KR", "NR"])
     lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
   lines.push('printf "%s\\n" "$G" "$HR" "$KR" "$NR"');
-  const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], { encoding: "utf8" });
+  const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], {
+    encoding: "utf8",
+  });
   const [G, HR, KR, NR] = out.stdout
     .trim()
     .split("\n")
@@ -363,6 +420,10 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
     "/refs/remotes/origin",
     "/logs/refs/remotes/origin",
     "/worktrees/w",
+    "/worktrees",
+    "/worktrees/w/logs",
+    "/logs/refs",
+    "/logs/refs/remotes",
   ])
     assert.ok(KR.test(own(dir)), dir);
   assert.ok(!KR.test(own("/refs/heads")));

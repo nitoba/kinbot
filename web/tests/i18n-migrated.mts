@@ -368,7 +368,6 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/SearchResultParts.tsx",
   "web/src/components/kinbot/SecretMark.tsx",
   "web/src/components/kinbot/SettingRows.tsx",
-  "web/src/components/kinbot/SettingsKit.tsx",
   "web/src/components/kinbot/SheetChatRow.tsx",
   "web/src/components/kinbot/SheetChats.tsx",
   "web/src/components/kinbot/SheetUndo.tsx",

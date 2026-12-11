@@ -1326,6 +1326,15 @@ test(
   },
 );
 
+/** A real node to run (under Bun, one on PATH that isn't a version manager's shim, as on a Mac with vite-plus's node), or null. */
+function realNode(): string | null {
+  try {
+    return stableRuntime("node");
+  } catch {
+    return null;
+  }
+}
+
 // A Node the way fnm hands it out: a per-shell folder (wiped at reboot) whose `node` links to the version's real binary.
 // The binaries are small scripts that run the real node, so each path can be told apart.
 function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
@@ -1345,7 +1354,8 @@ function fnmNode(m: ReturnType<typeof machine>, nodeBinary: string) {
 
 test("fnm: the launcher never names the per-shell node, only the real one behind it", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = stableRuntime("node");
+  const nodeBinary = realNode();
+  if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
   const env = { PATH: `${fnm.shell}${path.delimiter}${m.tools}` };
@@ -1364,7 +1374,8 @@ test("fnm: the launcher never names the per-shell node, only the real one behind
 
 test("a stable Node an earlier launcher names is kept, whatever `node` is first on PATH today", posix, (t) => {
   const m = machine({ node: false });
-  const nodeBinary = stableRuntime("node");
+  const nodeBinary = realNode();
+  if (!nodeBinary) return t.skip("needs a node on PATH that isn't a version manager's shim");
   if (!m.hasBun) return t.skip("needs bun on PATH");
   const fnm = fnmNode(m, nodeBinary);
   assert.equal(

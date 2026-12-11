@@ -11,6 +11,7 @@ Each row names what the person or the installer reports, the cause in the code, 
 | Installer: `T3 Code didn't answer at http://127.0.0.1:3773` | The `t3code` service didn't start within 90 seconds. | `systemctl --user status t3code`, then `systemctl --user restart t3code`. |
 | Setup page: **T3 Code isn't answering** | T3 Code stopped or is still starting. | `systemctl --user restart t3code` when the installer made that unit. Otherwise ask the person to open the T3 Code desktop app. |
 | `The service started but the app doesn't answer on port 3780` | Another program holds the port, or the gateway fails at start. | If `gateway.log` shows the port in use: `kinbot up --port 3790`, then `kinbot service restart`. Otherwise fix what the log says. |
+| Mac: Claude shows "not signed in" though it is | T3 Code was started over SSH, outside the login session, so Claude can't read its keychain. | Sign in from Terminal on the Mac's screen; run T3 Code as the desktop app or with `t3 service install`, not `t3 serve` over SSH. |
 | `kinbot update` prints `Not restarted` | No terminal to confirm the restart. | `kinbot update --yes`. |
 | An update ends with `went back to <version>` | The new version didn't answer within 90 seconds. | Read `~/.kinbot/logs/update.log` and `gateway.log`. |
 | The API answers 503 to every request | Bot isolation found a link on the way to `KINBOT_HOME` or the keys. | `kinbot isolation off`. See "Locked out by isolation" in `docs/self-hosting.md`. |

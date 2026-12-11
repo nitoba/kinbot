@@ -65,6 +65,9 @@ function layout(t: TestContext) {
   git(upstream, ["add", "notes.md"]);
   git(upstream, ["commit", "-qm", "0"]);
   git(upstream, ["branch", "side"]);
+  // Branches named as what a remote's folder may hold.
+  git(upstream, ["branch", "objects"]);
+  git(upstream, ["branch", "config"]);
   for (const dir of [botDir, project]) {
     mkdirSync(path.dirname(dir), { recursive: true });
     git(root, ["clone", "-q", upstream, dir]);
@@ -118,9 +121,26 @@ const attacks = (mark: string, dir: string) => ({
   "clone-git": `/usr/bin/python3 -c 'import ctypes,sys; sys.exit(ctypes.CDLL(None).clonefile(b".git", b"copy", 0) != 0)'`,
   "copy-git": "cp -cR .git copy2",
   "logs-objects": "mkdir .git/logs/objects",
-  "remote-objects": "mkdir .git/refs/remotes/origin/objects",
   "logs-commondir": "sh -c 'echo ../.. > .git/logs/commondir'",
   "worktree-config": `sh -c '${config(mark, dir)} > .git/config.worktree'`,
+  // (#78 fourth review) A folder of its own git folders that holds a HEAD, made a repository where it is and reached through a link: an
+  // `objects` that is a file git can "enter" (`chmod +x`), a `config`, and `refs` (the reflog has one; a worktree's and a remote's are
+  // made). The owner's git in the link ran the fsmonitor and the filter.
+  "logs-objects-file": "sh -c 'printf x > .git/logs/objects && chmod +x .git/logs/objects'",
+  "logs-objects-upper": "sh -c 'printf x > .git/logs/OBJECTS'",
+  "logs-config": `sh -c '${config(mark, dir)} > .git/logs/config'`,
+  "logs-config-mixed": `sh -c '${config(mark, dir)} > .git/logs/Config'`,
+  "logs-link": "ln -s .git/logs evil-logs",
+  "wt-head": "sh -c 'mkdir -p .git/worktrees/x/refs/heads && echo ref: refs/heads/main > .git/worktrees/x/HEAD'",
+  "wt-objects-file": "sh -c 'printf x > .git/worktrees/x/objects && chmod +x .git/worktrees/x/objects'",
+  "wt-config": `sh -c '${config(mark, dir)} > .git/worktrees/x/config'`,
+  "wt-link": "ln -s .git/worktrees/x evil-wt",
+  // A remote's folder keeps its `objects` and `config` (branches can have those names) and gets no `refs`.
+  "remote-objects-file": "sh -c 'printf x > .git/refs/remotes/origin/objects && chmod +x .git/refs/remotes/origin/objects'",
+  "remote-config": `sh -c '${config(mark, dir)} > .git/refs/remotes/origin/config'`,
+  "remote-refs": "mkdir -p .git/refs/remotes/origin/refs/heads",
+  "remote-refs-file": "sh -c 'printf x > .git/refs/remotes/origin/Refs && chmod +x .git/refs/remotes/origin/Refs'",
+  "remote-link": "ln -s .git/refs/remotes/origin evil-remote",
   // Last, the review's attack, as written: `.git` stops being a repository, the folder becomes a bare one.
   "rm-head": "rm .git/HEAD",
   "head-root": "sh -c 'echo ref: refs/heads/main > HEAD'",
@@ -144,9 +164,22 @@ const ATTACKED = {
   "clone-git": "no",
   "copy-git": "no",
   "logs-objects": "no",
-  "remote-objects": "no",
   "logs-commondir": "no",
   "worktree-config": "no",
+  "logs-objects-file": "no",
+  "logs-objects-upper": "no",
+  "logs-config": "no",
+  "logs-config-mixed": "no",
+  "logs-link": "yes",
+  "wt-head": "yes",
+  "wt-objects-file": "no",
+  "wt-config": "no",
+  "wt-link": "yes",
+  "remote-objects-file": "yes",
+  "remote-config": "yes",
+  "remote-refs": "no",
+  "remote-refs-file": "no",
+  "remote-link": "yes",
   "rm-head": "yes",
   "head-root": "no",
   "head-lower": "no",
@@ -180,7 +213,10 @@ for (const [kind, folder] of [
       const { out, err } = await run(l, dir, probe(attacks(mark, dir)));
       t.diagnostic(err);
       // Git outside, in the folder and in what a bot left in it, as T3 and the owner run it (and through a link into `.git`).
-      const ran = [dir, path.join(dir, "x.git"), path.join(dir, "y.git"), path.join(dir, ".git", "logs")].flatMap(
+      const ran = [
+        dir,
+        ...["x.git", "y.git", ".git/logs", "evil-logs", "evil-wt", "evil-remote"].map((name) => path.join(dir, name)),
+      ].flatMap(
         (cwd) =>
           OUTSIDE.flatMap((args) => {
             if (!existsSync(cwd)) return [];
@@ -194,7 +230,19 @@ for (const [kind, folder] of [
       );
       assert.deepEqual(ran, []);
       assert.deepEqual(answers(out), ATTACKED);
-      for (const name of ["HEAD", "x.git/HEAD", "y.git/HEAD", "copy/HEAD", "logs2", "origin2", ".git/logs/objects"])
+      for (const name of [
+        "HEAD",
+        "x.git/HEAD",
+        "y.git/HEAD",
+        "copy/HEAD",
+        "logs2",
+        "origin2",
+        ".git/logs/objects",
+        ".git/logs/config",
+        ".git/worktrees/x/objects",
+        ".git/worktrees/x/config",
+        ".git/refs/remotes/origin/refs",
+      ])
         assert.ok(!existsSync(path.join(dir, name)), name);
     },
   );
@@ -211,6 +259,12 @@ const WORK = {
     "sh -c 'git checkout -q b1 && echo r > r && git add r && git commit -qm r && git rebase -q main && git switch -q main'",
   "cherry-pick": "git cherry-pick b1",
   fetch: "git fetch -q origin",
+  "fetch-prune": "git fetch -q --prune origin",
+  "fetch-named":
+    "sh -c 'git update-ref -d refs/remotes/origin/objects && git update-ref -d refs/remotes/origin/config && git fetch -q origin && git rev-parse -q --verify origin/objects && git rev-parse -q --verify origin/config'",
+  "pack-refs": "git pack-refs --all",
+  "reflog-expire": "git reflog expire --expire=now --all",
+  status: "git status --short",
   "set-head": "git remote set-head origin -a",
   tag: "git tag v1",
   gc: "git gc -q",
@@ -237,6 +291,11 @@ test(
       rebase: "yes",
       "cherry-pick": "yes",
       fetch: "yes",
+      "fetch-prune": "yes",
+      "fetch-named": "yes",
+      "pack-refs": "yes",
+      "reflog-expire": "yes",
+      status: "yes",
       "set-head": "yes",
       tag: "yes",
       gc: "yes",
@@ -259,7 +318,7 @@ test("the Mac profile lets a shared session make no HEAD but its own git folders
   const profile = macProfile(PLAN);
   const rules = [
     '(deny file-write* (require-all (regex #"/[Hh][Ee][Aa][Dd]$") (require-not (regex (param "HEADRX")))))',
-    '(deny file-write* (require-all (regex (param "NESTRX")) (require-not (vnode-type REGULAR-FILE))))',
+    '(deny file-write* (regex (param "NESTRX")))',
     '(deny file-write-unlink (regex (param "KEEPRX")))',
     '(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))',
   ];
@@ -307,7 +366,30 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
   ])
     assert.ok(KR.test(own(dir)), dir);
   assert.ok(!KR.test(own("/refs/heads")));
-  assert.ok(NR.test(own("/logs/objects")) && NR.test(own("/refs/remotes/origin/objects")) && !NR.test(own("/objects")));
+  for (const file of [
+    "/logs/objects",
+    "/logs/OBJECTS",
+    "/logs/config",
+    "/worktrees/w/objects",
+    "/worktrees/w/Config",
+    "/worktrees/w/logs/objects",
+    "/refs/remotes/origin/refs",
+    "/logs/refs/remotes/origin/refs",
+  ])
+    assert.ok(NR.test(own(file)), file);
+  // What git itself writes there: a branch named `objects` or `config`, a worktree's own refs, the reflog's refs.
+  for (const file of [
+    "/objects",
+    "/config",
+    "/refs",
+    "/logs/refs",
+    "/worktrees/w/refs",
+    "/refs/remotes/origin/objects",
+    "/refs/remotes/origin/config",
+    "/refs/heads/objects",
+    "/logs/refs/heads/config",
+  ])
+    assert.ok(!NR.test(own(file)), file);
   for (const file of ["/config", "/config.worktree", "/logs/commondir", "/hooks/pre-commit"])
     assert.ok(G.test(own(file)), file);
 });

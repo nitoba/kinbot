@@ -388,13 +388,17 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   // (#78 third review) Nor a bare repository: with `.git/HEAD` gone, git takes the folder itself for one when it holds `HEAD`, `objects`
   // and `refs`, and obeys the `config` beside them. So no file named `HEAD` (in any case: APFS finds `head` for `HEAD`) is made but the
   // session's own (`HEADRX`: its git folders' `HEAD`, reflog, worktrees' and remotes' `HEAD`); the folders that hold those can't be
-  // moved out (`KEEPRX`), get no `objects` folder or `commondir` (`NESTRX`, `GITRX`), and nothing in a `.git` is cloned (`clonefile`
-  // copies a whole tree, `HEAD` and all, under a new name). A bare clone (`x.git`) and a multi-commit cherry-pick or revert don't work.
+  // moved out (`KEEPRX`) or get a `commondir` (`GITRX`), and nothing in a `.git` is cloned (`clonefile` copies a whole tree, `HEAD` and
+  // all, under a new name). A bare clone (`x.git`) and a multi-commit cherry-pick or revert don't work.
+  // (#78 fourth review) And each of those folders lacks, for good, one thing git needs to take it for a repository (`NESTRX`): the
+  // reflog's and a worktree's get no `objects` or `config` (of any kind: git only asks that `objects` be executable, so a file with
+  // `chmod +x` passes), a remote's no `refs`. Behind a link (`ln -s .git/logs x`), the owner's git there found a repository and ran its
+  // fsmonitor and filters.
   const ownGit = (name: string) => `(require-not (subpath (string-append ${param(name)} "/.git")))`;
   const ownDenies = [
     `(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") ${ownGit("BOT")} ${ownGit("WORK")} (require-not ${sub("GITDIR")})))`,
     `(deny file-write* (require-all (regex #"/[Hh][Ee][Aa][Dd]$") (require-not (regex (param "HEADRX")))))`,
-    `(deny file-write* (require-all (regex (param "NESTRX")) (require-not (vnode-type REGULAR-FILE))))`,
+    `(deny file-write* (regex (param "NESTRX")))`,
     `(deny file-write-unlink (regex (param "KEEPRX")))`,
     `(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))`,
     rule("deny file-write*", [
@@ -580,7 +584,8 @@ D="(/logs|/worktrees/[^/]+(/logs)?|(/logs)?/refs/remotes/[^/]+)"
 G="^$R(/(config|config\\.worktree|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree)|$D/commondir)$"
 HR="^$R$D?/HEAD$"
 KR="^$R($D|/worktrees|(/logs)?/refs(/remotes)?)$"
-NR="^$R$D/objects$"
+# What each of those never holds, so git never takes it for a repository (it needs HEAD, objects and refs): none of them uses the name.
+NR="^$R((/logs|/worktrees/[^/]+(/logs)?)/([Oo][Bb][Jj][Ee][Cc][Tt][Ss]|[Cc][Oo][Nn][Ff][Ii][Gg])|(/logs)?/refs/remotes/[^/]+/[Rr][Ee][Ff][Ss])$"
 ${relay && attachments ? relayStep(relay, attachments, { timeout: MAC_TIMEOUT, mark: "export KINBOT_T3_TOOLS=1" }) : ""}
 export KINBOT_ISOLATED=1 ${SETUP_MARK}="$SETUP/\${k:+bot}\${q:+project}/\${A:-hidden}"
 exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" -D HEADRX="$HR" -D KEEPRX="$KR" -D NESTRX="$NR" "$CLAUDE" "$@"

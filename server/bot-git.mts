@@ -19,6 +19,7 @@ export const BOT_TOOL_FILES = [".mcp.json", ".codex/config.toml", ".pi/mcp.json"
 
 const GIT_IGNORE_ENTRIES = [
   ".bot/tmp/",
+  ".bot/tools/", // (#159) the bot's own global installs (isolation.mts, BOT_TOOLS_DIR)
   ".bot/*.tmp",
   "*.tmp",
   ".DS_Store",

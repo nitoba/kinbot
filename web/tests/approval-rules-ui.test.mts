@@ -188,6 +188,8 @@ after(() => {
 
 const realFetch = globalThis.fetch;
 const gatewayCalls: string[] = [];
+/** The page's requests to the gateway that haven't answered yet. */
+const inflight = new Set<Promise<unknown>>();
 beforeEach(() => {
   stubT3();
   gatewayCalls.length = 0;
@@ -205,7 +207,10 @@ beforeEach(() => {
     ) {
       gatewayCalls.push(`${init?.method ?? "GET"} ${url} ${typeof init?.body === "string" ? init.body : ""}`.trim());
       order.push(`gateway ${init?.method ?? "GET"} ${url}`);
-      return realFetch(gatewayBase + url, init);
+      const answer = realFetch(gatewayBase + url, init);
+      inflight.add(answer);
+      void answer.catch(() => {}).finally(() => inflight.delete(answer));
+      return answer;
     }
     return Response.json([]);
   }) as typeof fetch;
@@ -237,7 +242,19 @@ const choose = async (name: RegExp) => {
   const items = await openMenu();
   await env.click(items.find((item) => name.test(item.textContent!)));
 };
-const settle = () => env.mod.act(async () => void (await new Promise((resolve) => setTimeout(resolve, 80))));
+/**
+ * Until the page has heard back from the gateway: no request in flight for two passes in a row (an answer can start the next one),
+ * however long a loaded machine takes, never a fixed wait.
+ */
+const settle = async () => {
+  for (let quiet = 0; quiet < 2;) {
+    await env.mod.act(async () => {
+      await Promise.allSettled(inflight);
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    });
+    quiet = inflight.size === 0 ? quiet + 1 : 0;
+  }
+};
 
 // ---------- #62: the card ----------
 

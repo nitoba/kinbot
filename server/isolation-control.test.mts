@@ -5,6 +5,7 @@ import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, st
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
+import { withFix } from "./link-fix.mts";
 import {
   createIsolation,
   createIsolationRoutes,
@@ -81,7 +82,14 @@ test("turning it on writes the wrapper and points T3's Claude instance at it wit
   const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" }, codex: { driver: "codex" } });
   const isolation = make(t3);
   const status = await isolation.enable();
-  assert.deepEqual(status, { supported: true, enabled: true, active: true, wrappers: [wrapper], error: null });
+  assert.deepEqual(status, {
+    supported: true,
+    enabled: true,
+    active: true,
+    wrappers: [wrapper],
+    error: null,
+    fix: null,
+  });
   assert.equal(t3.updates().length, 1);
   assert.deepEqual(t3.updates()[0].payload, {
     patch: {},
@@ -174,11 +182,13 @@ test("a link a bot could swap on the way to what the gateway trusts refuses the 
   const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
   const status = await make(t3, {
     check: () => {
-      throw new Error("/h/.config is a link (or not a folder) on the way to the keys' folder");
+      throw withFix("/h/.config is a link (or not a folder) on the way to the keys' folder", "rm '/h/.config' && …");
     },
   }).enable();
   assert.equal(status.enabled, false);
   assert.match(status.error ?? "", /\.config is a link/);
+  assert.equal(status.fix, "rm '/h/.config' && …", "(#161) the change that fixes it comes with the error");
+  assert.equal((await make(t3).status()).fix, "rm '/h/.config' && …", "and stays while the error does");
   assert.equal(t3.updates().length, 0);
   assert.ok(!existsSync(wrapper));
   assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).enabled, false);

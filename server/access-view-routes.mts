@@ -19,6 +19,7 @@ export function createAccessViewRoutes({
   vault,
   executorFor,
   containersFor,
+  hardenedFor,
   since,
   masking,
   now = Date.now,
@@ -35,6 +36,8 @@ export function createAccessViewRoutes({
   executorFor: (slug: string) => boolean;
   /** (#168) Whether the owner lets this bot use Podman and Docker. */
   containersFor?: (slug: string) => Promise<boolean>;
+  /** (#167) Whether Claude's own sandbox is on in the bot's settings (`hardeningActive`). */
+  hardenedFor?: (bot: { slug: string; workspaceRoot: string }) => Promise<boolean>;
   since: () => string | null;
   masking: () => { running: boolean; known: number };
   now?: () => number;
@@ -57,6 +60,7 @@ export function createAccessViewRoutes({
               vault: await vault(),
               executor: executorFor(bot.slug),
               containers: (await containersFor?.(bot.slug)) ?? false,
+              hardened: (await hardenedFor?.(bot)) ?? true,
             });
         return (send(res, 200, answer, noStore), true);
       }

@@ -25,6 +25,7 @@ import { REMOTE_IMPORT_MESSAGE, createMcpImportRoutes } from "./mcp-import-route
 import { requestIsRemote } from "./providers-routes.mts";
 import { MASK, importServers, readSource, readSources, sourceFile, viewSources } from "./mcp-sources.mts";
 import { parseToml } from "./toml-lite.mts";
+import { later } from "./test-cleanup.mts";
 /** A fake key built at run time, so no key-shaped text sits in the source (push protection reads it as a real one). */
 const joined = (...parts: string[]) => parts.join("");
 
@@ -307,7 +308,7 @@ test("each preset builds what it says it needs, and asks for nothing else", () =
 
 async function home(t: TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), "mcp-sources-"));
-  t.after(() => rm(dir, { recursive: true, force: true }));
+  later(t, () => rm(dir, { recursive: true, force: true }));
   const put = async (relative: string, content: string | object) => {
     const file = path.join(dir, relative);
     await mkdir(path.dirname(file), { recursive: true });
@@ -501,7 +502,7 @@ test("reading never writes: every file is the same bytes and mode afterwards", a
   assert.deepEqual(after, before);
   // Nothing new appeared beside them either.
   assert.deepEqual(
-    (await readSources({ home: h.dir })).map((s) => s.found),
+    (await readSources(context)).map((s) => s.found),
     [true, true, true, true],
   );
 });
@@ -628,7 +629,8 @@ async function serve(t: TestContext, { origin = true, saved = [] as [string, unk
     }
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(
+  later(
+    t,
     () =>
       new Promise((resolve) => {
         server.closeAllConnections();
@@ -964,7 +966,7 @@ test("Import is unavailable for a profile of its own: a plain message, nothing r
     if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
+  later(t, () => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const listed = await (await fetch(`${base}/api/mcp/import/sources`)).json();
   assert.deepEqual(listed, {
@@ -1079,7 +1081,7 @@ test("a remote device (a tunnel, the tailnet) can't list this computer's other a
     if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) res.writeHead(404).end();
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
+  later(t, () => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const list = (headers: Record<string, string> = {}) => fetch(`${base}/api/mcp/import/sources`, { headers });
   const run = (headers: Record<string, string> = {}) =>

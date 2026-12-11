@@ -1,10 +1,11 @@
 // the gateway refreshes its list of bots' worktrees as soon as T3 makes one, not at the next 45 s round.
 import assert from "node:assert/strict";
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
 import path from "node:path";
 import { test } from "node:test";
 import { watchWorktreeRoots } from "./worktree-watch.mts";
+import { later } from "./test-cleanup.mts";
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const until = async (done: () => boolean, ms = 3_000) => {
@@ -14,7 +15,7 @@ const until = async (done: () => boolean, ms = 3_000) => {
 
 function setup(t: { after: (fn: () => void) => void }) {
   const root = mkdtempSync(path.join(tmpdir(), "worktree-watch-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const worktrees = path.join(root, "worktrees");
   const calls: number[] = [];
   const started = Date.now();
@@ -24,8 +25,9 @@ function setup(t: { after: (fn: () => void) => void }) {
 test("a new worktree refreshes the list at once, and again while T3 records its thread", async (t) => {
   const { worktrees, calls, refresh } = setup(t);
   mkdirSync(path.join(worktrees, "alpha"), { recursive: true });
+  if (process.platform === "darwin") await wait(300); // FSEvents also tells a new watcher of what was made just before it
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [30, 150, 400], rescanMs: 50 });
-  t.after(() => watcher.close());
+  later(t, () => watcher.close());
   await wait(100);
   assert.equal(calls.length, 0, "nothing is refreshed while nothing happens");
   const before = Date.now();
@@ -38,7 +40,7 @@ test("a new worktree refreshes the list at once, and again while T3 records its 
 test("a project folder T3 makes later is watched too, and a worktrees folder that doesn't exist yet is found", async (t) => {
   const { worktrees, calls, refresh } = setup(t);
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [20], rescanMs: 40 });
-  t.after(() => watcher.close());
+  later(t, () => watcher.close());
   await wait(120);
   // T3 makes its folder with the first worktree: the project folder, then the worktree.
   mkdirSync(path.join(worktrees, "beta"), { recursive: true });
@@ -79,7 +81,7 @@ test("a folder that was removed loses its watcher, and one made again under that
   const fake = fakeWatch();
   mkdirSync(path.join(worktrees, "alpha"), { recursive: true });
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [10], rescanMs: 30, watch: fake.watch });
-  t.after(() => watcher.close());
+  later(t, () => watcher.close());
   const alpha = path.join(worktrees, "alpha");
   assert.ok(fake.live().includes(alpha), "watched at first");
   rmSync(alpha, { recursive: true });
@@ -108,7 +110,7 @@ test("a link in the worktrees' folder is never followed: what it points to isn't
   mkdirSync(elsewhere);
   symlinkSync(elsewhere, path.join(worktrees, "linked"));
   const watcher = watchWorktreeRoots({ roots: [worktrees], refresh, delaysMs: [10], rescanMs: 30, watch: fake.watch });
-  t.after(() => watcher.close());
+  later(t, () => watcher.close());
   await wait(150);
   assert.deepEqual(
     fake.live().toSorted(),
@@ -127,6 +129,6 @@ test("a link in the worktrees' folder is never followed: what it points to isn't
   symlinkSync(real, front);
   const second = fakeWatch();
   const viaLink = watchWorktreeRoots({ roots: [front], refresh, delaysMs: [10], rescanMs: 30, watch: second.watch });
-  t.after(() => viaLink.close());
+  later(t, () => viaLink.close());
   assert.deepEqual(second.live().toSorted(), [path.join(real, "beta"), real].toSorted());
 });

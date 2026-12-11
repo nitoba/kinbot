@@ -75,8 +75,9 @@ export function createCloudTranscription({
       if ((e as NodeJS.ErrnoException).code === "ENOENT") return structuredClone(DEFAULTS);
       throw e;
     }
+    // Reading never makes a key: a new one wouldn't open what is sealed here (#162).
     const saved = decrypt(
-      await loadOrCreateKey(keyFile),
+      await loadOrCreateKey(keyFile, { create: false }),
       JSON.parse(text) as VaultEnvelope,
     ) as unknown as Partial<Stored>;
     const models = { ...DEFAULTS.models };

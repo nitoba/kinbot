@@ -8,10 +8,11 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createChatLinksRoutes, createChatLinksStore, MAX_LINKS, parseLinks, parsePair } from "./chat-links.mts";
+import { later } from "./test-cleanup.mts";
 
 function tempFile(t: TestContext) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-chat-links-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return path.join(dir, "app", "chat-links.json");
 }
 const onDisk = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -82,7 +83,7 @@ async function serve(t: TestContext, origin = true) {
       .catch((error) => send(res, error.status ?? 500, { error: error.message }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
     fetch(`${base}/api/chat-links`, {

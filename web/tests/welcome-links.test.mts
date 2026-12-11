@@ -30,6 +30,6 @@ test("the install commands and release links name Kinbot's repository", () => {
     assert.match(page, /curl -fsSL https:\/\/raw\.githubusercontent\.com\/nitoba\/kinbot\/main\/install\.sh \| sh/);
     assert.match(page, /https:\/\/github\.com\/nitoba\/kinbot\/releases\/latest/);
   }
-  assert.match(docs, /git clone https:\/\/github\.com\/nitoba\/kinbot\.git\ncd kinbot/);
+  assert.match(docs, /git clone https:\/\/github\.com\/nitoba\/kinbot\.git\r?\ncd kinbot/); // a Windows checkout has CRLF here
   assert.equal(STAR_URL, "https://github.com/nitoba/kinbot");
 });

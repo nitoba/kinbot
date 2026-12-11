@@ -11,3 +11,6 @@ web/tests/**/*.mts text eol=lf
 web/plugins/*.ts text eol=lf
 docs/install.md text eol=lf
 skills/** text eol=lf
+# The /welcome pages ship as they are checked out: the same bytes from a Windows build as from any other.
+web/public/welcome/**/*.html text eol=lf
+web/public/welcome/**/*.txt text eol=lf

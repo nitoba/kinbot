@@ -139,7 +139,7 @@ If the terminal says `kinbot: command not found`, type `~/.local/bin/kinbot` in 
 
 | What you see | What to do |
 |---|---|
-| **T3 Code isn't answering** in the first step | Wait. Kinbot asks again every 10 seconds, or click **Try again**. If you use the T3 Code desktop app, open it. Otherwise restart your computer, or type `systemctl --user restart t3code`. |
+| **T3 Code isn't answering** in the first step | Wait. Kinbot asks again every 10 seconds, or click **Try again**. If you use the T3 Code desktop app, open it. Otherwise restart your computer, or type `t3 service restart`. |
 | The installer stops and asks you to open T3 Code | Open the T3 Code desktop app, then run the install command again. |
 | The installer says it couldn't set up the address, or <https://kinbot.localhost> doesn't open | Kinbot still opens at <http://127.0.0.1:3780>. Type `kinbot doctor` to see which part broke, and `kinbot address setup` to try again. The password is asked again, so run it in a terminal you can type in. |
 | The browser warns about the certificate at <https://kinbot.localhost> | Your computer doesn't trust the certificate yet, or Chrome needs `certutil` to read it (`sudo dnf install nss-tools`, or `sudo apt install libnss3-tools`). Type `kinbot address setup` and give the password. |

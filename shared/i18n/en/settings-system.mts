@@ -127,4 +127,35 @@ export const EN_SETTINGS_SYSTEM = {
   "health.backup.data": "Your data: {folder}",
   "health.backup.keys": "The keys: {folder}",
   "health.backup.why": "Without the keys, a restored backup can't open your saved passwords.",
+  // ---------- the keys' folder that started again (#162), and copies of hidden folders (#175) ----------
+  "health.keys.title": "Kinbot's keys",
+  "health.keys.repaired":
+    "On {date} a link stood where Kinbot keeps its keys, and Kinbot made a real folder there. Some of what was in it couldn't be kept.",
+  "health.keys.moved":
+    "On {date} Kinbot found its data in a new place, and no keys' folder that opens its vault. It started without the keys it had.",
+  "health.keys.show": "What was lost",
+  "health.keys.allGone": "Everything in the old keys' folder is missing here:",
+  "health.keys.someGone": "These couldn't be kept:",
+  "health.keys.what.access": "the password set in the app, and the Tailscale and tunnel routes",
+  "health.keys.what.push": "the push subscriptions: each phone turns notifications on again",
+  "health.keys.what.account": "your account: Kinbot asks you to make it again",
+  "health.keys.what.sessions": "every sign-in: each device signs in again",
+  "health.keys.what.rules": "the approval rules",
+  "health.keys.what.bots": "each bot's model and app approval",
+  "health.keys.what.containers": "which bots may use Podman and Docker",
+  "health.keys.what.router": "the room router's key",
+  "health.keys.what.voice": "the transcription service's key",
+  "health.keys.what.vault": "the vault key: the vault stays locked until it is back",
+  "health.keys.what.secrets": "the secrets that moved out of .env",
+  "health.keys.from":
+    "If {folder} is still there, stop Kinbot, copy what it holds into {keys}, and start Kinbot again.",
+  "health.keys.back":
+    "If you have the old folder (in ~/.config/kinbot/keys, or in a backup), stop Kinbot, copy what it holds into {keys}, and start Kinbot again.",
+  "health.keys.done": "This row goes away when you delete {file}.",
+  "health.copies.title": "Copies of hidden folders",
+  "health.copies.message":
+    "{count, plural, one {A copy of a folder Kinbot hides from bots is still where bots can read it.} other {# copies of folders Kinbot hides from bots are still where bots can read them.}}",
+  "health.copies.show": "Which",
+  "health.copies.how":
+    "They were renamed before isolation went on, so the sandbox doesn't hide them. Delete them, or move them out of Kinbot's folder.",
 } as const;

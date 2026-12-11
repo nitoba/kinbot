@@ -10,6 +10,7 @@ import { createRoomDiscussionFlow } from "./room-routes.mts";
 import { answeringTurn, createRoomMcpTools, ROOM_TOOLS } from "./room-mcp.mts";
 import { createRoomEngine, promptFor } from "./room-turn.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
+import { later } from "./test-cleanup.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -29,7 +30,7 @@ async function setup(
   }: { hasPending?: () => Promise<boolean>; projection?: (threadId: string) => Promise<unknown> } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-mcp-"));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
+  later(t, () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const launched: any[] = [];
   const sent: { roomId: string; text: string }[] = [];
   const rpc = {
@@ -43,6 +44,7 @@ async function setup(
   };
   realT3(rpc);
   const engine = {
+    leave: () => {},
     isBusy: () => false,
     send: async (roomId: string, message: { text: string }) => {
       sent.push({ roomId, text: message.text });
@@ -328,7 +330,7 @@ test("a Bot can open a discussion as soon as its message is dispatched, before t
     defaults: async () => ({}),
     pollMs: 5,
   });
-  t.after(() => engine.stop(channel.id));
+  later(t, () => engine.stop(channel.id));
   await engine.send(channel.id, { text: "@Alpha update the server" });
   const opened = await answer;
   assert.equal(opened.error, false, opened.text);
@@ -363,7 +365,7 @@ async function queuedBehind(
     defaults: async () => ({}),
     pollMs: 5,
   });
-  t.after(() => engine.stop(channel.id));
+  later(t, () => engine.stop(channel.id));
   await engine.send(channel.id, { text: "@Alpha update the server" });
   const settled = async () => {
     for (let tries = 0; (await rooms.get(channel.id))!.turns[0].status === "running"; tries += 1) {

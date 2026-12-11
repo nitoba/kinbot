@@ -340,10 +340,25 @@ async function seed(root: string, scenario = "basic") {
       path.join(keys, "bot-homes.json"),
       JSON.stringify(
         Object.fromEntries(
-          samplesFor(scenario).map(({ slug }) => [
-            slug,
-            { projectId: `project-${slug}`, mainThreadId: `thread-${slug}` },
-          ]),
+          samplesFor(scenario).map((sample) => {
+            const { slug } = sample;
+            const home = { projectId: `project-${slug}`, mainThreadId: `thread-${slug}` };
+            // A bot on another machine is so in the gateway's record (#237), as homeOf writes it.
+            const elsewhere = (sample as { activeEnvironmentId?: string }).activeEnvironmentId;
+            return [
+              slug,
+              elsewhere
+                ? {
+                    ...home,
+                    homeEnvironmentId: elsewhere,
+                    activeEnvironmentId: elsewhere,
+                    placements: {
+                      [elsewhere]: { environmentId: elsewhere, ...home, role: "active", updatedAt: STAMP },
+                    },
+                  }
+                : home,
+            ];
+          }),
         ),
       ) + "\n",
     );

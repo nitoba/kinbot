@@ -14,15 +14,14 @@ import path from "node:path";
 const root = fileURLToPath(new URL("../", import.meta.url));
 // No single test takes more than a few seconds, so one that runs for 2 minutes is hung: fail it.
 const TEST_TIMEOUT_MS = 120000;
-// A file whose tests are done but that leaves something running (a timer, a socket, a server a failed hook never stopped)
-// would keep Node's runner waiting for ever: it ends once its tests have.
-// And a file that never gets to its tests is ended, named, after a few minutes (test-file-limit.mts).
+// A file that never gets to its tests, or that leaves something running after them (a server a failed hook never stopped), is
+// ended, named, after a few minutes (test-file-limit.mts). Not `--test-force-exit`: it drops, in silence, the tests that come after
+// an `await` at the top of a file.
 const TEST_TIMEOUT = [
   `--test-timeout=${TEST_TIMEOUT_MS}`,
-  "--test-force-exit",
   `--import=${pathToFileURL(path.join(root, "scripts", "test-file-limit.mts")).href}`,
 ];
-// What the three above can't catch (a runner that hangs): a step past this is killed, with
+// What those can't catch (a runner that hangs): a step past this is killed, with
 // everything it started, and named. The longest step, the fixture tests on CI, takes about 6 minutes.
 const STEP_LIMIT_MS = 30 * 60_000;
 // A test whose code loops while allocating (say, a render loop under a test DOM) grows until the host

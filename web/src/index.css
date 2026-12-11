@@ -1526,7 +1526,7 @@ button {
   font-weight: 600;
   text-align: right;
 }
-@media (max-width: 560px) {
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .usage-legend > div {
     grid-template-columns: 30px minmax(0, 1fr) 64px;
   }

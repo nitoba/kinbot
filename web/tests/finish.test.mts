@@ -54,11 +54,12 @@ const owners: Case[] = (
   own: ROLE_IDS,
 }));
 
+const step = (what: string, ratio: number, least: number) =>
+  assert.ok(ratio >= least, `${what} is ${ratio.toFixed(3)}:1, and has to be ${least}`);
+
 for (const { name, roles, dark, own } of [...presets, ...owners])
   test(`every step can be seen: ${name}`, () => {
     const d = depthOf(roles, dark, own);
-    const step = (what: string, ratio: number, least: number) =>
-      assert.ok(ratio >= least, `${what} is ${ratio.toFixed(3)}:1, and has to be ${least}`);
     if (dark) step("the card over the page", contrastRatio(d.card, d.ground), 1.05);
     step("a control on the card", contrastRatio(d.control, d.card), 1.06);
     step("a tile on the card", contrastRatio(d.tile, d.card), 1.1);

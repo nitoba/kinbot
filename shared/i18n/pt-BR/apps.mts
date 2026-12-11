@@ -43,7 +43,7 @@ export const PT_APPS: Record<keyof typeof EN_APPS, string> = {
   "apps.noneYet": "Nenhum aplicativo conectado ainda.",
   "apps.allApps": "Todos os aplicativos",
   "apps.results": "Resultados",
-  "apps.count": "{count, plural, one {# aplicativo} other {# aplicativos}}",
+  "apps.count": "{count, plural, =0 {nenhum aplicativo} one {# aplicativo} other {# aplicativos}}",
   "apps.noResults": "Nada combina com “{query}”.",
   "apps.more": "Mostrar mais",
   "apps.noneAvailable": "Nenhum aplicativo disponível agora.",

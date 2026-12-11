@@ -1781,134 +1781,210 @@
     display: flex;
     flex: none;
     align-items: center;
-    gap: 8px;
-    padding: 0 20px 12px;
+    gap: 10px;
+    padding: 2px 20px 14px;
   }
   .kin-apps-bar > .apps-search {
     position: static;
     flex: none;
-    width: 260px;
-    height: 36px;
-    padding-inline: 12px;
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    background: var(--fill-1);
+    width: 264px;
+    height: 38px;
+    padding-inline: 11px 8px;
+    border-radius: 11px;
     box-shadow: none;
   }
   .kin-apps-bar > .apps-search input {
-    font-size: 13px;
+    font-size: 13.5px;
   }
-  .kin-apps-bar > .apps-filters {
+  .kin-apps-bar > .kin-strip {
+    flex: 1;
+  }
+  .kin-apps-bar .apps-filters {
     flex: 1;
     min-width: 0;
+    gap: 6px;
     padding: 0;
   }
-  .kin-apps-bar > .apps-filters button {
-    height: 30px;
-    padding: 0 10px;
-    border-radius: 15px;
+  /* The categories: outlined chips; the chosen one wears the main colour with a check, as the skills store's do (33). */
+  .kin-apps-bar .apps-filters button {
+    display: inline-flex;
+    height: 32px;
+    align-items: center;
+    gap: 5px;
+    padding: 0 12px;
+    border-radius: 16px;
     background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border);
+    box-shadow: inset 0 0 0 1px var(--edge);
     color: var(--fg-muted);
-    font-size: 12.5px;
+    font-size: 13px;
     font-weight: 500;
+    transition:
+      background-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      transform var(--motion-fast) var(--ease-kin);
   }
-  .kin-apps-bar > .apps-filters button[aria-selected="true"] {
-    background: var(--fill-2);
-    box-shadow: none;
+  .kin-apps-bar .apps-filters button:hover {
+    box-shadow: inset 0 0 0 1px var(--edge-hover);
+    color: var(--fg);
+  }
+  .kin-apps-bar .apps-filters button:active {
+    transform: scale(0.97);
+  }
+  .kin-apps-bar .apps-filters button[aria-selected="true"] {
+    background: color-mix(in srgb, var(--action) 14%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--action) 70%, transparent);
     color: var(--fg);
   }
   .connect-apps-sheet .apps-catalog {
-    padding: 0 20px 16px;
+    padding: 2px 20px 20px;
   }
-  .connect-apps-sheet .apps-section {
+  .connect-apps-sheet :is(.apps-section, .apps-shape-section) {
     display: grid;
     grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 10px;
-    margin-bottom: 14px;
+    gap: 12px;
+    margin-bottom: 22px;
   }
   .connect-apps-sheet .apps-section > :not(.apps-row) {
     grid-column: 1 / -1;
   }
+  .connect-apps-sheet .apps-shape-title {
+    grid-column: 1 / -1;
+    padding: 6px 0 0;
+  }
   .connect-apps-sheet .apps-section-title {
-    padding: 4px 0;
-    color: var(--fg-muted);
-    font-size: 12.5px;
+    gap: 4px;
+    padding: 4px 0 0;
+    color: var(--fg);
+    font-size: 14px;
     font-weight: 600;
   }
-  .connect-apps-sheet .apps-row {
+  .connect-apps-sheet button.apps-section-title > svg {
+    color: var(--fg-muted);
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  .connect-apps-sheet button.apps-section-title:hover > svg {
+    transform: translateX(2px);
+  }
+  .connect-apps-sheet .apps-section-title > span {
+    font-size: 12.5px;
+  }
+  /* An app: a card a step above the dialog, its logo on a white tile, a quiet line, and its one button at the foot. */
+  .connect-apps-sheet :is(.apps-row, .apps-shape-card) {
+    position: relative;
+    display: flex;
     flex-direction: column;
     align-items: stretch;
-    gap: 12px;
-    min-height: 0;
-    padding: 14px;
-    border-radius: 12px;
-    background: var(--bg-chat);
-    box-shadow: inset 0 0 0 1px var(--border);
+    justify-content: space-between;
+    gap: 14px;
+    min-height: 128px;
+    padding: 16px;
+    border: 1px solid var(--edge);
+    border-radius: 18px;
+    background: var(--sheen), var(--surface-control);
+    box-shadow: var(--shine), var(--lift);
   }
-  .connect-apps-sheet .apps-row[data-tone="connected"] {
-    box-shadow: inset 0 0 0 1px var(--bot-ring);
+  .connect-apps-sheet .apps-row {
+    --tint: var(--fg-muted);
+    isolation: isolate;
+    overflow: clip;
+    transition:
+      transform 160ms var(--ease-kin),
+      border-color var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+    animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
   }
+  .connect-apps-sheet .apps-row[data-glow]::before {
+    content: "";
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: radial-gradient(
+      100% 140% at 0% 0%,
+      color-mix(in srgb, var(--tint) 15%, transparent),
+      color-mix(in srgb, var(--tint) 4%, transparent) 42%,
+      transparent 70%
+    );
+    transform-origin: 0 0;
+    transition: transform 220ms var(--ease-kin);
+    pointer-events: none;
+  }
+  .connect-apps-sheet .apps-row:hover {
+    transform: translateY(-2px);
+    border-color: var(--edge-hover);
+    box-shadow: var(--shine), var(--lift-hover);
+  }
+  .connect-apps-sheet .apps-row[data-glow]:hover {
+    border-color: color-mix(in srgb, var(--tint) 40%, var(--edge-hover));
+  }
+  .connect-apps-sheet .apps-row:hover::before {
+    transform: scale(1.14);
+  }
+  .connect-apps-sheet .apps-row:active {
+    transform: scale(0.985);
+  }
+  /* Connected: its line is green; a sign-in that ran out waits for the person, so the whole edge is amber. */
   .connect-apps-sheet .apps-row[data-tone="reconnect"] {
-    box-shadow: inset 0 0 0 1px var(--danger);
+    border-color: color-mix(in srgb, var(--warn) 75%, var(--edge));
   }
   .connect-apps-sheet .apps-row-main {
     flex: none;
-    gap: 10px;
+    align-items: flex-start;
+    gap: 12px;
     padding: 0;
   }
+  .connect-apps-sheet .apps-row-main::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+  }
   .connect-apps-sheet .apps-row-main > span:first-child {
-    width: 34px;
-    height: 34px;
-    border-radius: 10px;
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.18);
+  }
+  .connect-apps-sheet .apps-row-copy {
+    padding-top: 1px;
   }
   .connect-apps-sheet .apps-row-copy > span {
     overflow: hidden;
-    font-size: 13.5px;
+    font-size: 14px;
     font-weight: 600;
-    line-height: 18px;
+    line-height: 19px;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .connect-apps-sheet .apps-row-copy small {
-    -webkit-line-clamp: 1;
-    margin-top: 1px;
-    font-size: 12px;
-    line-height: 16px;
+    -webkit-line-clamp: 2;
+    margin-top: 2px;
+    font-size: 12.5px;
+    line-height: 17px;
+    overflow-wrap: anywhere;
   }
   .connect-apps-sheet .apps-row[data-tone="connected"] small {
+    -webkit-line-clamp: 1;
     color: var(--success-text);
+    word-break: break-all;
+  }
+  .connect-apps-sheet .apps-section:has(.apps-empty) {
+    display: flex;
+    flex-direction: column;
   }
   .connect-apps-sheet .apps-row[data-tone="reconnect"] small {
-    color: var(--danger-text);
+    color: var(--warn-text);
   }
   .connect-apps-sheet .apps-row > button:last-child {
+    position: relative;
+    z-index: 1;
     align-self: flex-start;
-    height: 30px;
-    padding: 0 14px;
-    border-radius: 8px;
-    background: transparent;
-    box-shadow: inset 0 0 0 1px var(--border-strong);
-    color: var(--fg);
-    font-size: 13px;
-    font-weight: 500;
+    gap: 5px;
   }
-  .connect-apps-sheet .apps-row > button:last-child:hover {
-    background: var(--bg-hover);
-  }
-  .connect-apps-sheet .apps-row[data-tone="idle"] > button:last-child {
-    background: var(--bot);
-    box-shadow: none;
-    color: var(--on-bot);
-    font-weight: 600;
-  }
-  .connect-apps-sheet .apps-row[data-tone="reconnect"] > button:last-child {
-    background: var(--fill-1);
-    box-shadow: none;
-  }
-  .connect-apps-sheet .apps-row > button:disabled {
-    opacity: 0.5;
-    color: inherit;
+  .connect-apps-sheet .apps-section > .apps-empty,
+  .connect-apps-sheet .apps-catalog > .apps-empty {
+    grid-column: 1 / -1;
+    padding: 40px 16px;
   }
 }
 

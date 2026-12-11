@@ -42,3 +42,14 @@ export function appAction(app: ExecutorApp): "Manage" | "Reconnect" | "Connect" 
 export function loginsNote(backend: "cloud" | "self-hosted"): string {
   return t(backend === "self-hosted" ? "apps.loginsHere" : "apps.loginsExecutor");
 }
+
+/** The colour of an app a person knows by it (Gmail's red, Calendar's blue), for its tile and its card's glow; the rest have none. */
+const TINTS: [RegExp, string][] = [
+  [/gmail|\bmail\b/i, "#ff4d4d"],
+  [/calendar|agenda/i, "#2e8cff"],
+  [/drive|sheets/i, "#1fb86a"],
+  [/docs|outlook|teams|linear|trello|jira/i, "#5b8cff"],
+  [/slack|figma|canva/i, "#c25be0"],
+  [/discord/i, "#7c83fd"],
+];
+export const appTint = (name: string): string | undefined => TINTS.find(([pattern]) => pattern.test(name))?.[1];

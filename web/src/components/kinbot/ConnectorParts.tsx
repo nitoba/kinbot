@@ -27,9 +27,9 @@ export function GroupHead({ title, children, aside }: { title: string; children:
 }
 
 /** A square tile for a connector's logo or glyph. */
-export function Tile({ children }: { children: ReactNode }) {
+export function Tile({ children, tint }: { children: ReactNode; tint?: "bot" | "warn" | "danger" | "success" }) {
   return (
-    <FinishTile className="kin-cx-icon-tile text-[15px] font-semibold" size={40}>
+    <FinishTile className="kin-cx-icon-tile text-[15px] font-semibold" size={40} tint={tint}>
       {children}
     </FinishTile>
   );

@@ -662,7 +662,7 @@ export function ConnectorsMcp({
         </div>
       )}
       {list?.supported && names.length > 0 && (
-        <p className="mt-3 px-1 text-[12.5px] leading-5 text-text-subtle">
+        <p className="mt-3 text-pretty text-[12.5px] leading-5 text-text-subtle">
           {remote ? t("connectors.tools.noteRemote", { machine: remote.label }) : t("connectors.tools.note")}
         </p>
       )}

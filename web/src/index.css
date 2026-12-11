@@ -1331,11 +1331,8 @@ button {
   gap: 8px;
   height: 44px;
   padding-inline: 14px;
-  border: 1px solid var(--border-strong);
   border-radius: 30px;
-  background: var(--bg-card);
-  box-shadow: 0 0 0 8px var(--bg-elevated);
-  color: var(--fg-muted);
+  box-shadow: 0 0 0 8px var(--surface-raised);
 }
 .apps-search input {
   background: transparent;
@@ -1343,56 +1340,6 @@ button {
   min-width: 0;
   flex: 1;
   font-size: 15px;
-}
-.apps-detail {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  align-items: center;
-  padding: 16px 22px 28px;
-  min-height: 0;
-}
-.apps-detail > span:first-child {
-  width: 60px;
-  height: 60px;
-  border-radius: 14px;
-}
-.apps-detail > span:first-child img {
-  width: 42px;
-  height: 42px;
-}
-.apps-detail h2 {
-  font-size: 23px;
-  font-weight: 600;
-  margin: 12px 0;
-}
-.apps-detail > p {
-  font-size: 15px;
-  color: var(--fg-muted);
-  line-height: 23px;
-  text-align: center;
-  width: 100%;
-}
-.apps-detail-action {
-  margin-top: auto;
-  padding-top: 28px;
-}
-.apps-detail-action button {
-  background: var(--pill);
-  color: var(--pill-fg);
-  height: 46px;
-  padding-inline: 24px;
-  font-size: 16px;
-}
-.apps-account-detail > h3 {
-  align-self: start;
-  margin: 28px 0 8px;
-  color: var(--fg-muted);
-  font-size: 14px;
-}
-.apps-account-detail fieldset {
-  width: 100%;
-  margin-top: 16px;
 }
 .connected-count {
   white-space: nowrap;
@@ -1923,11 +1870,8 @@ button {
   line-height: 21px;
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .bot-modal-backdrop > .connect-apps-sheet {
-    background: #131122;
-  }
   .connect-apps-sheet .apps-search {
-    box-shadow: 0 0 0 8px #131122;
+    box-shadow: 0 0 0 8px var(--surface-raised);
   }
   .connect-apps-sheet .bot-modal-header {
     padding-inline: 18px;
@@ -2368,34 +2312,6 @@ button {
   }
 }
 
-.apps-detail > p {
-  text-align: left;
-}
-.apps-account-detail fieldset {
-  background: var(--bg-card);
-  border: 0;
-  padding: 0 16px 12px;
-  border-radius: 18px;
-}
-.apps-account-detail fieldset legend {
-  font-size: 12px;
-  padding-top: 8px;
-}
-.apps-account-detail fieldset > p {
-  font-size: 12px;
-  margin-block: 10px;
-}
-.apps-account-detail fieldset > div {
-  min-height: 52px;
-  border-top: 1px solid var(--border);
-  margin: 0;
-}
-.apps-account-detail fieldset > button:last-child {
-  margin-top: 8px;
-  background: transparent;
-  color: var(--accent);
-}
-
 .vault-contact-caption {
   color: var(--fg-muted);
   font-size: 13px;
@@ -2708,57 +2624,13 @@ button {
     font-size: 18px !important;
   }
 }
+/* A desktop: the header, then the bar, then the list, then the foot (foundations.css draws the rest). */
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
-  .connect-apps-sheet {
-    width: min(900px, calc(100vw - 64px));
-  }
   .connect-apps-sheet > .bot-modal-header {
     order: 0;
   }
-  .connect-apps-sheet .connected-count {
-    height: 28px;
-    padding-inline: 10px;
-    font-size: 12px;
-  }
-  .connect-apps-sheet .apps-search {
-    position: static;
-    order: 1;
-    flex-shrink: 0;
-    height: 36px;
-    margin: 16px 24px 12px;
-    box-shadow: none;
-  }
-  .connect-apps-sheet .apps-filters {
-    order: 2;
-    padding: 0 24px 12px;
-  }
   .connect-apps-sheet .apps-catalog {
     order: 3;
-    padding: 0 24px 24px;
-  }
-  .connect-apps-sheet .apps-section {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    column-gap: 24px;
-  }
-  .connect-apps-sheet .apps-section-title,
-  .connect-apps-sheet .apps-notice {
-    grid-column: 1 / -1;
-  }
-  .connect-apps-sheet .apps-row {
-    min-height: 56px;
-  }
-  .connect-apps-sheet .apps-row-copy > span {
-    font-size: 14px;
-  }
-  .connect-apps-sheet .apps-row-copy small {
-    font-size: 12px;
-  }
-  .connect-apps-sheet .apps-row > button:last-child {
-    height: 28px;
-  }
-  .connect-apps-sheet .apps-section:has(.apps-empty) {
-    display: flex;
   }
 }
 

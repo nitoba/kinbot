@@ -1,5 +1,6 @@
 import { ScrollStrip } from "./kinbot/ScrollStrip";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import {
   CheckIcon,
   ChevronLeftIcon,
@@ -7,16 +8,20 @@ import {
   ExternalLinkIcon,
   LockIcon,
   PlugIcon,
+  PlusIcon,
+  RefreshCwIcon,
   SearchIcon,
+  SearchXIcon,
 } from "../icons";
 import { t } from "../lib/i18n";
-import { Modal, Pill, Spinner } from "./ui";
+import { Modal, Pill } from "./ui";
+import { Bone, Chip, Empty, ErrorNote, Loading, Note, Tile } from "./kinbot/finish";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, type ProviderSkill } from "../lib/skillsApi";
 import { openDialog, openSettings, useApp } from "../store"; // openSettings
 import { AppIcon } from "./AppIcon";
-import { appAction, appLine, appTone, loginsNote } from "../lib/kinbot/connectApps"; // The app cards (delivery 8)
+import { appAction, appLine, appTint, appTone, loginsNote } from "../lib/kinbot/connectApps"; // The app cards (delivery 8)
 import {
   executorApi,
   executorConnectionConfirmed as confirmed,
@@ -46,6 +51,12 @@ const ACRONYMS = new Set(["ai", "api", "crm", "erp", "hr", "it", "seo", "sql"]);
 /** Executor's categories are lowercase slugs; the catalog displays them as titles. */
 const categoryLabel = (name: string) =>
   name.replace(/\p{L}+/gu, (word) => (ACRONYMS.has(word) ? word.toUpperCase() : word[0].toUpperCase() + word.slice(1)));
+
+/** An app's card glows in the app's own colour where a person knows it (Gmail's red), like its tile on the Connectors page. */
+const glow = (name: string) => {
+  const tint = appTint(name);
+  return tint ? { "data-glow": "", style: { "--tint": tint } as CSSProperties } : {};
+};
 
 const message = (error: unknown) => (error instanceof Error ? error.message : t("apps.failed"));
 const CATALOG_PAGE_SIZE = 30;
@@ -392,7 +403,7 @@ export function ConnectApps({
     const app = installedFor(entry);
     const connected = app?.status === "connected";
     return (
-      <div className="apps-row" key={entry.id} data-tone={app ? appTone(app) : "idle"}>
+      <div className="apps-row" key={entry.id} data-tone={app ? appTone(app) : "idle"} {...glow(entry.name)}>
         {/* Colours the card */}
         <button
           className="apps-row-main"
@@ -414,11 +425,18 @@ export function ConnectApps({
         </button>
         <Pill
           variant="soft"
-          disabled={busy !== null}
+          disabled={busy !== null && busy !== `install:${entry.id}`}
+          loading={busy === `install:${entry.id}`}
           onClick={() => (app ? showApp(app) : addApp(entry))}
           aria-label={t(connected ? "apps.connectedTo" : "apps.connectNamed", { name: entry.name })}
         >
-          {busy === `install:${entry.id}` ? <Spinner /> : app ? actionLabel(app) : t("apps.action.connect")}
+          {app ? (
+            actionLabel(app)
+          ) : (
+            <>
+              <PlusIcon size={14} aria-hidden="true" /> {t("apps.action.connect")}
+            </>
+          )}
         </Pill>
       </div>
     );
@@ -427,7 +445,7 @@ export function ConnectApps({
     const entry = entryFor(app);
     // The card says who it is signed in as and offers Manage / Reconnect (lib/kinbot/connectApps.ts); `data-tone` colours it
     return (
-      <div className="apps-row" key={app.id} data-tone={appTone(app)}>
+      <div className="apps-row" key={app.id} data-tone={appTone(app)} {...glow(app.name)}>
         <button className="apps-row-main" aria-label={t("apps.open", { name: app.name })} onClick={() => showApp(app)}>
           <AppIcon name={app.name} src={[app.icon, entry?.icon]} domain={app.domain} />
           <span className="apps-row-copy">
@@ -491,8 +509,10 @@ export function ConnectApps({
               }}
               aria-pressed={connectedOnly}
             >
-              {statusPending ? (
-                <Spinner />
+              {statusPending && connectedCount === null ? (
+                <span className="shimmer-container inline-flex" aria-hidden="true">
+                  <Bone width={72} height={9} radius={5} />
+                </span>
               ) : connectedCount === null ? (
                 t("apps.status.unknown")
               ) : (
@@ -507,50 +527,52 @@ export function ConnectApps({
         )}
         {/* The dialog's sentence */}
         {statusError && (
-          <div
-            role="alert"
-            className="m-4 flex flex-wrap items-center gap-2 rounded-xl border border-line p-3 text-[13px] text-danger"
-          >
-            <span className="min-w-0 flex-1 break-words">{t("apps.loadFailed", { error: statusError })}</span>
-            <Pill variant="soft" onClick={retryList} disabled={statusPending}>
-              {t("apps.retry")}
-            </Pill>
+          <div className="apps-banner">
+            <ErrorNote retry={t("apps.retry")} onRetry={retryList} busy={statusPending}>
+              {t("apps.loadFailed", { error: statusError })}
+            </ErrorNote>
           </div>
         )}
         {error && (
-          <div
-            role="alert"
-            className="m-4 flex flex-wrap items-center gap-2 rounded-xl border border-line p-3 text-[13px] text-danger"
-          >
-            <span className="min-w-0 flex-1 break-words">{error}</span>
-            <Pill variant="soft" onClick={retry} disabled={busy !== null}>
-              {t("apps.retry")}
-            </Pill>
+          <div className="apps-banner">
+            <ErrorNote retry={t("apps.retry")} onRetry={retry} busy={busy !== null}>
+              {error}
+            </ErrorNote>
           </div>
         )}
         {!status && !statusError && (
-          <div className="grid flex-1 place-items-center py-16 text-muted">
-            <Spinner size={18} />
-          </div>
+          <Loading
+            loading
+            className="apps-loading"
+            skeleton={initialUrl ? <DetailShape /> : <CatalogShape />}
+            label={t("connectors.apps.loading")}
+          >
+            {null}
+          </Loading>
         )}
         {status && (!status.configured || !status.hasToken) && (
-          <div className="dialog-body mx-auto max-w-[420px] px-5 py-12 text-center">
-            <span className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl bg-card text-muted">
-              <PlugIcon size={20} />
-            </span>
-            <div className="text-[15px] font-medium">{t("apps.setUp")}</div>
-            <p className="mt-2 text-[13px] text-muted">
-              {bot ? t("apps.setUpText", { name: bot.name }) : t("apps.setUpTextAll")}
-            </p>
-            <Pill
-              className="mx-auto mt-5 max-md:h-11"
-              onClick={() => {
-                onClose();
-                openSettings("connectors");
-              }}
+          <div className="dialog-body grid flex-1 place-items-center px-5 py-10">
+            <Empty
+              art={
+                <Tile size={56} tint="bot">
+                  <PlugIcon size={26} />
+                </Tile>
+              }
+              title={t("apps.setUp")}
+              action={
+                <Pill
+                  className="max-md:h-11"
+                  onClick={() => {
+                    onClose();
+                    openSettings("connectors");
+                  }}
+                >
+                  {t("apps.openConnectors")}
+                </Pill>
+              }
             >
-              {t("apps.openConnectors")}
-            </Pill>
+              {bot ? t("apps.setUpText", { name: bot.name }) : t("apps.setUpTextAll")}
+            </Empty>
           </div>
         )}
         {/* No Executor yet: a way to set it up, not an empty list */}
@@ -558,8 +580,8 @@ export function ConnectApps({
           <>
             {/* The search and the chips share one row on a desktop (foundations.css, .kin-apps-bar); a phone keeps them apart */}
             <div className="kin-apps-bar">
-              <div className="apps-search">
-                <SearchIcon size={18} />
+              <div className="apps-search kf-search">
+                <SearchIcon size={16} aria-hidden="true" />
                 <input
                   aria-label={t("apps.search")}
                   autoComplete="off"
@@ -570,7 +592,7 @@ export function ConnectApps({
                   placeholder={connectedOnly || installedOnly ? t("apps.searchInstalled") : t("apps.searchAll")}
                 />
                 {query && (
-                  <button onClick={() => setQuery("")} aria-label={t("apps.clearSearch")}>
+                  <button className="apps-search-clear" onClick={() => setQuery("")} aria-label={t("apps.clearSearch")}>
                     ×
                   </button>
                 )}
@@ -594,6 +616,9 @@ export function ConnectApps({
                       restoreScroll.current = 0;
                     }}
                   >
+                    {!connectedOnly && category === name && (
+                      <CheckIcon size={13} aria-hidden="true" className="apps-filter-check" />
+                    )}
                     {name ? categoryLabel(name) : t("apps.all")}
                   </button>
                 ))}
@@ -601,32 +626,45 @@ export function ConnectApps({
             </div>
             <div ref={catalogScroll} className="apps-catalog scroll-thin">
               {incompleteStatus && (
-                <div role="status" className="apps-notice">
-                  {t("apps.incomplete")}{" "}
-                  <Pill variant="soft" onClick={retryList} disabled={statusPending}>
-                    {t("apps.retry")}
-                  </Pill>
+                <div className="apps-banner-in">
+                  <Note
+                    tone="warn"
+                    action={
+                      <Pill variant="soft" onClick={retryList} loading={statusPending}>
+                        <RefreshCwIcon size={13} aria-hidden="true" /> {t("apps.retry")}
+                      </Pill>
+                    }
+                  >
+                    {t("apps.incomplete")}
+                  </Note>
                 </div>
               )}
               {catalogError && (
-                <div role="alert" className="apps-notice">
-                  {t("apps.searchFailed", { error: catalogError })}{" "}
-                  <Pill variant="soft" onClick={retryList} disabled={statusPending}>
-                    {t("apps.retrySearch")}
-                  </Pill>
+                <div className="apps-banner-in">
+                  <ErrorNote retry={t("apps.retrySearch")} onRetry={retryList} busy={statusPending}>
+                    {t("apps.searchFailed", { error: catalogError })}
+                  </ErrorNote>
                 </div>
               )}
-              {!catalog && !catalogError && (
-                <div className="grid place-items-center py-8 text-muted">
-                  <Spinner />
-                </div>
+              {!catalog && !catalogError && !(connectedOnly || installedOnly) && (
+                <Loading loading skeleton={<CardsShape count={query.trim() || category ? 6 : 3} />}>
+                  {null}
+                </Loading>
               )}
               {connectedOnly || installedOnly ? (
                 <section className="apps-section">
                   <h2 className="apps-section-title">{t("apps.installed")}</h2>
                   {installed.filter((app) => installedOnly || app.status === "connected").map(installedRow)}
                   {connectedCount !== null && !installed.some((app) => installedOnly || app.status === "connected") && (
-                    <p className="apps-notice">{query ? t("apps.noneMatch") : t("apps.noneYet")}</p>
+                    <Empty
+                      className="apps-empty"
+                      art={
+                        <Tile size={48}>
+                          <PlugIcon size={22} />
+                        </Tile>
+                      }
+                      title={query ? t("apps.noneMatch") : t("apps.noneYet")}
+                    />
                   )}
                 </section>
               ) : query.trim() || category ? (
@@ -639,10 +677,22 @@ export function ConnectApps({
                   </h2>
                   {matches.slice(0, visibleCount).map(catalogRow)}
                   {catalog && !catalogError && !matches.length && !matchingSkills.length && (
-                    <p className="apps-notice apps-empty">
-                      <SearchIcon size={22} aria-hidden="true" />
-                      <span>{t("apps.noResults", { query: query.trim() })}</span>
-                    </p>
+                    <Empty
+                      className="apps-empty"
+                      art={
+                        <Tile size={48}>
+                          <SearchXIcon size={22} />
+                        </Tile>
+                      }
+                      title={t("apps.noResults", { query: query.trim() })}
+                      action={
+                        query.trim() ? (
+                          <Pill variant="soft" onClick={() => setQuery("")}>
+                            {t("apps.clearSearch")}
+                          </Pill>
+                        ) : undefined
+                      }
+                    />
                   )}
                   {visibleCount < matches.length && (
                     <Pill variant="soft" onClick={() => setVisibleCount((count) => count + CATALOG_PAGE_SIZE)}>
@@ -652,7 +702,17 @@ export function ConnectApps({
                 </section>
               ) : (
                 <>
-                  {catalog?.length === 0 && <p className="apps-notice">{t("apps.noneAvailable")}</p>}
+                  {catalog?.length === 0 && (
+                    <Empty
+                      className="apps-empty"
+                      art={
+                        <Tile size={48}>
+                          <PlugIcon size={22} />
+                        </Tile>
+                      }
+                      title={t("apps.noneAvailable")}
+                    />
+                  )}
                   {installed.length > 0 && (
                     <section className="apps-section">
                       <button
@@ -690,8 +750,10 @@ export function ConnectApps({
                     <span>{t("apps.matches", { count: matchingSkills.length })}</span>
                   </button>
                   {matchingSkills.slice(0, 3).map((skill) => (
-                    <button key={skill.key} className="apps-row-main" onClick={() => setSkillsOpen(true)}>
-                      <PlugIcon size={24} />
+                    <button key={skill.key} className="apps-row-main apps-skill" onClick={() => setSkillsOpen(true)}>
+                      <Tile size={36}>
+                        <PlugIcon size={18} />
+                      </Tile>
                       <span className="apps-row-copy">
                         <span>{skill.title}</span>
                         <small>
@@ -720,49 +782,65 @@ export function ConnectApps({
           </>
         )}
         {status?.hasToken && view.kind === "catalog" && (
-          <div className="apps-detail">
-            <AppIcon name={view.entry.name} src={view.entry.icon} />
-            <h2>{view.entry.name}</h2>
-            <p>{view.entry.description}</p>
-            <div className="apps-detail-action">
-              <Pill disabled={busy !== null} onClick={() => addApp(view.entry)}>
-                {busy ? <Spinner /> : t("apps.action.connect")}
-              </Pill>
-            </div>
+          <div className="apps-detail dialog-body scroll-thin">
+            <AppHero
+              name={view.entry.name}
+              icon={view.entry.icon}
+              description={view.entry.description}
+              action={
+                <Pill loading={busy !== null} onClick={() => addApp(view.entry)}>
+                  <PlusIcon size={15} aria-hidden="true" /> {t("apps.action.connect")}
+                </Pill>
+              }
+            />
+            <p className="apps-detail-foot">
+              <LockIcon size={12} aria-hidden="true" />
+              {loginsNote(status.backend)}
+            </p>
           </div>
         )}
         {status?.hasToken && view.kind === "app" && (
-          <div className="apps-detail apps-account-detail dialog-body scroll-thin min-h-0 flex-1 overflow-y-auto px-4 py-4">
-            <AppIcon name={view.app.name} src={[view.app.icon, entryFor(view.app)?.icon]} domain={view.app.domain} />
-            <h2>{view.app.name}</h2>
-            <p className="apps-detail-description">{entryFor(view.app)?.description}</p>
-            <h3>{t("apps.accounts")}</h3>
-            <p className="mb-4 text-[13px] text-muted">{statusLabel(view.app)}</p>
+          <div className="apps-detail apps-account-detail dialog-body scroll-thin">
+            <AppHero
+              name={view.app.name}
+              icon={[view.app.icon, entryFor(view.app)?.icon]}
+              domain={view.app.domain}
+              description={entryFor(view.app)?.description}
+              status={
+                <Chip
+                  dot
+                  tone={appTone(view.app) === "connected" ? "ok" : appTone(view.app) === "reconnect" ? "warn" : undefined}
+                >
+                  {statusLabel(view.app)}
+                </Chip>
+              }
+            />
             {view.app.error && (
-              <p role="status" className="mb-4 text-[13px] text-attention">
+              <Note tone="warn" className="apps-detail-note">
                 {t("apps.accountsUnchecked")}
-              </p>
+              </Note>
             )}
+            <h3 className="apps-detail-head">{t("apps.accounts")}</h3>
             {view.app.status === "ready" && !view.app.requirements.length && (
-              <p className="text-[14px]">{t("apps.noAccountNeeded")}</p>
+              <Note tone="success" className="apps-detail-note">
+                {t("apps.noAccountNeeded")}
+              </Note>
             )}
             {view.app.requirements.map((requirement) => (
               <fieldset
                 key={`${requirement.scope}:${requirement.id}`}
                 disabled={busy !== null}
-                className="mb-4 min-w-0 rounded-xl border border-line p-3"
+                className="apps-req kf-card"
               >
-                <legend className="max-w-full break-words px-1 text-[14px] font-medium">{requirement.name}</legend>
-                <p className="mb-3 text-[12px] text-muted">
+                <legend className="apps-req-name">{requirement.name}</legend>
+                <p className="apps-req-hint">
                   {requirement.scope === "user" ? t("apps.forYou") : t("apps.forEveryone")} ·{" "}
                   {requirement.cardinality === "many" ? t("apps.chooseMany") : t("apps.chooseOne")}
                 </p>
-                {requirement.accounts.length === 0 && (
-                  <p className="mb-3 text-[13px] text-muted">{t("apps.noAccounts")}</p>
-                )}
+                {requirement.accounts.length === 0 && <p className="apps-req-none">{t("apps.noAccounts")}</p>}
                 {requirement.accounts.map((account) => (
-                  <div key={account.id} className="mb-3 flex flex-wrap items-center gap-2">
-                    <label className="flex min-h-11 min-w-0 flex-1 items-center gap-2 text-[14px]">
+                  <div key={account.id} className="apps-account" data-linked={account.linked ? "" : undefined}>
+                    <label className="apps-account-main">
                       {/* The app's radio and checkbox, not the browser's */}
                       {requirement.cardinality === "one" ? (
                         <Radio
@@ -795,102 +873,153 @@ export function ConnectApps({
                           }
                         />
                       )}
-                      <span className="min-w-0 break-words">
-                        {account.name}
+                      <Tile size={34} tint={account.signIn !== "saved" ? "warn" : account.linked ? "success" : undefined}>
+                        <span className="text-[13px] font-semibold">{account.name.slice(0, 1).toUpperCase()}</span>
+                      </Tile>
+                      <span className="apps-account-copy">
+                        <span className="apps-account-name">{account.name}</span>
                         {account.linked && account.signIn === "saved" && (
-                          <span className="ml-2 text-[12px] text-success">{t("apps.accountConnected")}</span>
+                          <span className="apps-account-line" data-tone="ok">
+                            {t("apps.accountConnected")}
+                          </span>
                         )}
                         {account.signIn !== "saved" && (
-                          <span className="ml-2 text-[12px] text-muted">{t("connectors.status.needsSignIn")}</span>
+                          <span className="apps-account-line" data-tone="warn">
+                            {t("connectors.status.needsSignIn")}
+                          </span>
                         )}
                       </span>
                     </label>
-                    {requirement.cardinality === "one" && account.linked && (
-                      <Pill
-                        variant="soft"
-                        onClick={() =>
-                          void perform(
-                            "link",
-                            () => executorApi.link(view.app.id, requirement, account, false),
-                            (app) => {
-                              publishApp(app);
-                              setView({ kind: "app", app });
-                            },
-                          )
-                        }
-                      >
-                        {t("apps.unlink")}
-                      </Pill>
-                    )}
-                    {account.signIn !== "saved" && (
-                      <Pill variant="soft" onClick={() => connect(view.app, requirement, account)}>
-                        {t("apps.action.reconnect")}
-                      </Pill>
-                    )}
+                    {(requirement.cardinality === "one" && account.linked) || account.signIn !== "saved" ? (
+                      <span className="apps-account-end">
+                        {requirement.cardinality === "one" && account.linked && (
+                          <Pill
+                            variant="ghost"
+                            onClick={() =>
+                              void perform(
+                                "link",
+                                () => executorApi.link(view.app.id, requirement, account, false),
+                                (app) => {
+                                  publishApp(app);
+                                  setView({ kind: "app", app });
+                                },
+                              )
+                            }
+                          >
+                            {t("apps.unlink")}
+                          </Pill>
+                        )}
+                        {account.signIn !== "saved" && (
+                          <Pill variant="soft" onClick={() => connect(view.app, requirement, account)}>
+                            {t("apps.action.reconnect")}
+                          </Pill>
+                        )}
+                      </span>
+                    ) : null}
                   </div>
                 ))}
-                <Pill onClick={() => connect(view.app, requirement)}>{t("apps.newAccount")}</Pill>
+                <button
+                  type="button"
+                  className="apps-account-add"
+                  data-busy={busy === "connect" ? "" : undefined}
+                  onClick={() => connect(view.app, requirement)}
+                >
+                  <Tile size={34} tint="bot">
+                    <PlusIcon size={16} />
+                  </Tile>
+                  <span>{t("apps.newAccount")}</span>
+                  <ChevronRightIcon size={17} aria-hidden="true" className="apps-account-chevron" />
+                </button>
               </fieldset>
             ))}
           </div>
         )}
         {status?.hasToken && view.kind === "connection" && (
-          <div className="dialog-body scroll-thin min-h-0 flex-1 overflow-y-auto px-5 py-6">
+          <div className="apps-detail apps-flow dialog-body scroll-thin">
             {confirmed(view.connection, view.app) ? (
-              <div role="status" className="flex items-center gap-2 text-[15px]">
-                <CheckIcon size={18} className="text-success" />
-                {t("signin.connected")}
+              <div role="status" className="apps-flow-card kf-card" data-tone="success">
+                <Tile size={44} tint="success">
+                  <CheckIcon size={22} />
+                </Tile>
+                <div className="apps-flow-copy">
+                  <h2>{t("signin.connected")}</h2>
+                  {view.app && <p>{view.app.name}</p>}
+                </div>
               </div>
             ) : (
-              <>
-                <h2 className="text-[16px] font-medium">{t(`apps.flow.${view.connection.status}`)}</h2>
-                <p className="mt-2 text-[13px] leading-5 text-muted">
-                  {view.connection.status === "pending"
-                    ? t("apps.flow.pendingText")
-                    : view.connection.status === "completed"
-                      ? t("apps.flow.completedText")
-                      : t("apps.flow.againText")}
-                </p>
-                {view.connection.error && (
-                  <p role="status" className="mt-3 text-[13px] text-attention">
-                    {t("apps.flow.attention")}
+              <div
+                className="apps-flow-card kf-card"
+                data-tone={
+                  view.connection.status === "expired" || view.connection.status === "cancelled" ? "warn" : undefined
+                }
+              >
+                <Tile
+                  size={44}
+                  tint={
+                    view.connection.status === "expired" || view.connection.status === "cancelled" ? "warn" : "bot"
+                  }
+                >
+                  {view.app ? (
+                    <AppIcon name={view.app.name} src={view.app.icon} domain={view.app.domain} />
+                  ) : (
+                    <PlugIcon size={20} />
+                  )}
+                </Tile>
+                <div className="apps-flow-copy">
+                  <h2>{t(`apps.flow.${view.connection.status}`)}</h2>
+                  <p>
+                    {view.connection.status === "pending"
+                      ? t("apps.flow.pendingText")
+                      : view.connection.status === "completed"
+                        ? t("apps.flow.completedText")
+                        : t("apps.flow.againText")}
                   </p>
-                )}
-                <div className="mt-5 flex flex-wrap gap-2">
-                  {view.connection.status === "pending" && (
-                    <Pill onClick={() => window.open(view.connection.url, "_blank", "noopener,noreferrer")}>
-                      {t("apps.flow.continue")} <ExternalLinkIcon size={12} />
-                    </Pill>
+                  {view.connection.error && (
+                    <p role="status" className="apps-flow-attention">
+                      {t("apps.flow.attention")}
+                    </p>
                   )}
-                  <Pill variant="soft" onClick={() => void checkConnection(view)} disabled={busy !== null}>
-                    {busy === "check" && <Spinner />}
-                    {t("tools.oauth.checkAgain")}
-                  </Pill>
-                  {(view.connection.status === "expired" || view.connection.status === "cancelled") && view.app && (
+                  <div className="apps-flow-actions">
+                    {view.connection.status === "pending" && (
+                      <Pill onClick={() => window.open(view.connection.url, "_blank", "noopener,noreferrer")}>
+                        {t("apps.flow.continue")} <ExternalLinkIcon size={13} aria-hidden="true" />
+                      </Pill>
+                    )}
                     <Pill
-                      disabled={busy !== null}
-                      onClick={() => {
-                        const requirement = view.app?.requirements.find(
-                          (item) => item.id === view.connection.requirement && item.scope === view.connection.scope,
-                        );
-                        if (view.app && requirement) connect(view.app, requirement, view.reconnect);
-                      }}
+                      variant="soft"
+                      onClick={() => void checkConnection(view)}
+                      disabled={busy !== null && busy !== "check"}
+                      loading={busy === "check"}
                     >
-                      {t("sheet.startAgain")}
+                      {t("tools.oauth.checkAgain")}
                     </Pill>
-                  )}
+                    {(view.connection.status === "expired" || view.connection.status === "cancelled") && view.app && (
+                      <Pill
+                        disabled={busy !== null}
+                        onClick={() => {
+                          const requirement = view.app?.requirements.find(
+                            (item) => item.id === view.connection.requirement && item.scope === view.connection.scope,
+                          );
+                          if (view.app && requirement) connect(view.app, requirement, view.reconnect);
+                        }}
+                      >
+                        {t("sheet.startAgain")}
+                      </Pill>
+                    )}
+                  </div>
                 </div>
-              </>
+              </div>
             )}
             {view.app && (
               <Pill
-                variant="soft"
-                className="mt-5"
+                variant="ghost"
+                className="apps-flow-back"
                 onClick={() => {
                   if (view.app) showApp(view.app);
                 }}
               >
                 {t("apps.manageAccounts")}
+                <ChevronRightIcon size={15} aria-hidden="true" />
               </Pill>
             )}
           </div>
@@ -898,5 +1027,103 @@ export function ConnectApps({
       </Modal>
       {skillsOpen && <SkillsDialog initialQuery={query} onClose={() => setSkillsOpen(false)} />}
     </>
+  );
+}
+
+/** The head of an app's page: its logo on a card that glows in its colour, its name, what it is for, and its state. */
+function AppHero({
+  name,
+  icon,
+  domain,
+  description,
+  status,
+  action,
+}: {
+  name: string;
+  icon?: string | null | (string | null | undefined)[];
+  domain?: string | null;
+  description?: string;
+  status?: ReactNode;
+  /** The one thing to do with it, at the head's right. */
+  action?: ReactNode;
+}) {
+  return (
+    <div className="apps-hero kf-card" {...glow(name)} data-glow="">
+      <span className="apps-hero-logo">
+        <AppIcon name={name} src={icon} domain={domain} />
+      </span>
+      <span className="apps-hero-copy">
+        <h2 className="font-display">{name}</h2>
+        {description && <p>{description}</p>}
+      </span>
+      {status && <span className="apps-hero-status">{status}</span>}
+      {action && <span className="apps-hero-action">{action}</span>}
+    </div>
+  );
+}
+
+/** Cards the size of the app cards, while the catalog comes. */
+function CardsShape({ count }: { count: number }) {
+  return (
+    <div className="apps-shape-section" aria-hidden="true">
+      <span className="apps-shape-title">
+        <Bone width={112} height={10} radius={5} />
+      </span>
+      {Array.from({ length: count }, (_, index) => (
+        <div key={index} className="apps-shape-card">
+          <span className="flex items-center gap-2.5">
+            <Bone width={36} height={36} radius={10} />
+            <span className="flex flex-1 flex-col gap-2">
+              <Bone width={index % 2 ? 96 : 76} height={11} radius={5} />
+              <Bone width="80%" height={9} radius={5} />
+            </span>
+          </span>
+          <Bone width={96} height={32} radius={10} />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** The whole list's shape while Executor answers: the search, the chips and the first cards. */
+function CatalogShape() {
+  return (
+    <div className="apps-shape">
+      <div className="apps-shape-bar">
+        <Bone width={260} height={36} radius={11} />
+        {[56, 84, 72, 64].map((width, index) => (
+          <Bone key={index} width={width} height={30} radius={15} />
+        ))}
+      </div>
+      <div className="apps-catalog">
+        <CardsShape count={3} />
+        <CardsShape count={3} />
+      </div>
+    </div>
+  );
+}
+
+/** An app's page while it is found. */
+function DetailShape() {
+  return (
+    <div className="apps-detail" aria-hidden="true">
+      <div className="apps-hero kf-card">
+        <Bone width={60} height={60} radius={16} />
+        <span className="flex flex-1 flex-col gap-2.5">
+          <Bone width={140} height={16} radius={7} />
+          <Bone width="70%" height={10} radius={5} />
+        </span>
+      </div>
+      <span className="apps-detail-head">
+        <Bone width={72} height={10} radius={5} />
+      </span>
+      <div className="apps-req kf-card">
+        <Bone width={120} height={11} radius={5} />
+        <div className="mt-4 flex items-center gap-3">
+          <Bone width={34} height={34} radius={10} />
+          <Bone width={180} height={11} radius={5} />
+        </div>
+      </div>
+    </div>
   );
 }

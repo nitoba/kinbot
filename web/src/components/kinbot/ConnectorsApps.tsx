@@ -3,10 +3,11 @@
 // it. An app that needs the person goes up to the "Needs you" box instead. Adding an app and signing in to one are
 // Executor's own flows (the Connect apps dialog); this page opens them where they belong.
 import { clsx } from "clsx";
-import { BrandGithubIcon, ChevronRightIcon, KeyRoundIcon, PlusIcon } from "../../icons";
+import { BrandGithubIcon, ChevronRightIcon, CloudIcon, KeyRoundIcon, PlusIcon, ServerIcon } from "../../icons";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { t } from "../../lib/i18n";
 import { executorApi, type ExecutorStatus } from "../../lib/executor";
+import { appTint } from "../../lib/kinbot/connectApps";
 import {
   appRows,
   botsLabel,
@@ -139,7 +140,7 @@ function ManageExecutor({
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-[13px]">
         <span className="text-text-subtle">{t("connectors.manage.token")}</span>
         {settings.source === "app" ? (
-          <span role="img" className="font-mono text-[12.5px]" aria-label={t("connectors.manage.tokenHint")}>
+          <span role="img" className="kin-cx-token" aria-label={t("connectors.manage.tokenHint")}>
             {settings.tokenHint}
           </span>
         ) : (
@@ -361,7 +362,13 @@ export function ConnectorsApps({
           {tiles.length > 0 && (
             <ul className="kin-cx-tiles">
               {tiles.map((row) => (
-                <li key={row.id} data-app={row.id} className="kin-cx-tile">
+                <li
+                  key={row.id}
+                  data-app={row.id}
+                  data-glow={appTint(row.name) ? "" : undefined}
+                  style={appTint(row.name) ? ({ "--tint": appTint(row.name) } as React.CSSProperties) : undefined}
+                  className="kin-cx-tile kf-card"
+                >
                   <button
                     type="button"
                     aria-label={t("connectors.app.open", { name: row.name, line: row.line })}
@@ -411,7 +418,13 @@ export function ConnectorsApps({
           <ChevronRightIcon size={18} aria-hidden="true" className="shrink-0 text-text-subtle" />
         </button>
 
-        <div className="kin-cx-exec kin-cx-card settings-card">
+        <div
+          data-glow=""
+          data-tone={problem ? (problem.kind === "token" ? "danger" : "warn") : undefined}
+          data-open={managing || replacing ? "" : undefined}
+          style={{ "--tint": "var(--bot)" } as React.CSSProperties}
+          className="kin-cx-exec kin-cx-card kf-card"
+        >
           {problem && (
             <div className="border-b border-line px-4 py-3">
               <Notice
@@ -433,7 +446,13 @@ export function ConnectorsApps({
               onClick={toggleManage}
               className="flex min-w-0 flex-1 items-center gap-3 text-left"
             >
-              <Tile>E</Tile>
+              <Tile tint="bot">
+                {current.backend === "cloud" ? (
+                  <CloudIcon size={20} aria-hidden="true" />
+                ) : (
+                  <ServerIcon size={20} aria-hidden="true" />
+                )}
+              </Tile>
               <span className="min-w-0 flex-1">
                 <span className="block text-[14px] font-semibold">{executorTitle(current)}</span>
                 <span className="block text-[12.5px] leading-[17px] text-text-subtle max-md:hidden">
@@ -485,7 +504,7 @@ export function ConnectorsApps({
             />
           )}
           {replacing && (
-            <div className="border-t border-line bg-fill-1">
+            <div className="border-t">
               <ExecutorSetup current={current} onSaved={saved} onCancel={() => setReplacing(false)} />
             </div>
           )}
@@ -573,19 +592,9 @@ function AppsShape({ tiles }: { tiles: number }) {
   );
 }
 
-/** The tint of an app's tile, for the ones whose colour a person knows; the rest wear the neutral one. */
-const TINTS: [RegExp, string][] = [
-  [/gmail|\bmail\b/i, "#ff4d4d"],
-  [/calendar|agenda/i, "#2e8cff"],
-  [/drive|sheets/i, "#1fb86a"],
-  [/docs|outlook|teams|linear|trello|jira/i, "#5b8cff"],
-  [/slack|figma/i, "#c25be0"],
-  [/discord/i, "#7c83fd"],
-];
-
 /** An app's logo on a tinted tile. GitHub's own mark is black, which a dark tile would hide: Kinbot's is drawn instead. */
 function AppGlyph({ row }: { row: Pick<AppRow, "name" | "app"> }): ReactNode {
-  const tint = TINTS.find(([pattern]) => pattern.test(row.name))?.[1];
+  const tint = appTint(row.name);
   return (
     <span className="kin-cx-app-glyph" style={tint ? ({ "--tile": tint } as React.CSSProperties) : undefined}>
       {/^github$/i.test(row.name) ? (

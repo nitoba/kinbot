@@ -79,9 +79,9 @@ function Row({
       style={botTokens(bot.color)}
       data-selected={selected ? "" : undefined}
       className={clsx(
-        "kin-routine-row routine-row flex items-center gap-3 rounded-2xl border px-3.5 py-3",
+        "kin-routine-row routine-row",
+        selected && "border-bot",
         // The routine open in the editor is marked in its bot's colour; a state is the colour of the last column's words.
-        selected ? "border-bot" : "border-line",
         !view.enabled && !selected && "opacity-90",
       )}
     >

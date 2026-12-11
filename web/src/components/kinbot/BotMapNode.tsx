@@ -32,6 +32,8 @@ export function BotNode({
   bot,
   lead = false,
   compact = false,
+  big = false,
+  fixed = false,
   selected,
   faded,
   tip,
@@ -41,6 +43,10 @@ export function BotNode({
   lead?: boolean;
   /** The small form in the "No section" strip. */
   compact?: boolean;
+  /** The one in the middle of the orbit. */
+  big?: boolean;
+  /** It has nowhere to be dragged to. */
+  fixed?: boolean;
   selected: boolean;
   faded: boolean;
   /** "14 with Atlas · 3 with Pesquisa", shown while the pointer is on the bot. */
@@ -49,14 +55,14 @@ export function BotNode({
 }) {
   const status = useApp(() => botStatus(bot));
   const dot = STATUS_DOT[status];
-  const size = compact ? 22 : lead ? 64 : 48;
+  const size = compact ? 28 : big ? 104 : lead ? 72 : fixed ? 72 : 56;
   return (
-    <div className={clsx("relative max-w-full", faded && "opacity-30 transition-opacity")} style={botTokens(bot.color)}>
+    <div className={clsx("map-node-box", faded && "opacity-30")} style={botTokens(bot.color)}>
       <button
         type="button"
         data-bot={bot.slug}
         aria-pressed={selected}
-        draggable={!lead}
+        draggable={!lead && !fixed}
         onClick={() => handlers.onPick(bot.slug)}
         onPointerEnter={(event) => {
           if (event.pointerType === "mouse") handlers.onHover(bot.slug);
@@ -70,58 +76,30 @@ export function BotNode({
         onBlur={() => handlers.onHover(null)}
         onDragStart={(event) => handlers.onDragStart(bot.slug, event)}
         onDragEnd={handlers.onDragEnd}
-        className={clsx(
-          "relative z-10 rounded-xl text-center transition-colors focus-visible:outline-2 focus-visible:outline-focus",
-          compact
-            ? "flex max-w-full items-center gap-2 px-2 py-1"
-            : "flex w-[132px] flex-col items-center gap-1.5 px-1 py-2",
-          !lead && "cursor-grab active:cursor-grabbing",
-          selected ? "bg-bot-bg" : "hover:bg-hover",
-        )}
+        data-compact={compact ? "" : undefined}
+        data-lead={lead ? "" : undefined}
+        className={clsx("map-node", !lead && !fixed && "cursor-grab active:cursor-grabbing")}
       >
-        <span
-          data-map-face={bot.slug}
-          className={clsx(
-            "relative grid place-items-center rounded-full",
-            !compact && "p-1.5",
-            (lead || selected) && !compact && "ring-2 ring-bot-ring bg-bot-bg",
-          )}
-        >
-          <StatusFace bot={bot} status={faceStatusOf(status)} size={size} threadId={bot.mainThreadId} still />
+        <span data-map-face={bot.slug} className="map-node-face">
+          <StatusFace bot={bot} status={faceStatusOf(status)} size={size} threadId={bot.mainThreadId} still={!big} />
           {dot && !compact && (
             <span
               role="img"
               aria-label={dot.label}
-              className={clsx("absolute right-0 bottom-0 size-3 rounded-full ring-2 ring-chat", dot.className)}
+              className={clsx("absolute right-1 bottom-1 size-3 rounded-full ring-2 ring-chat", dot.className)}
             />
           )}
         </span>
-        <span
-          className={clsx(
-            "font-display font-semibold",
-            compact ? "min-w-0 truncate text-[12.5px] text-fg" : "line-clamp-2 max-w-full break-words",
-            !compact && (lead ? "text-[16px] leading-5" : "text-[14px] leading-4"),
-          )}
-        >
-          {bot.name}
-        </span>
-        {!compact &&
-          (lead ? (
-            <span className="flex max-w-full items-center gap-1.5">
-              <span className="shrink-0 rounded-md bg-bot-bg px-2 py-0.5 text-[11.5px] font-medium text-bot-text">
-                {t("words.lead")}
-              </span>
-              {bot.label && <span className="min-w-0 truncate text-[11.5px] text-muted">{bot.label}</span>}
-            </span>
-          ) : (
-            bot.label && <span className="max-w-[108px] truncate text-[11.5px] text-text-subtle">{bot.label}</span>
-          ))}
+        <span className="map-node-name">{bot.name}</span>
+        {!compact && (lead || bot.label) && (
+          <span className="map-node-sub">
+            {lead && <span className="map-node-lead">{t("words.lead")}</span>}
+            {bot.label && <span className="min-w-0 truncate">{bot.label}</span>}
+          </span>
+        )}
       </button>
       {tip && (
-        <span
-          role="tooltip"
-          className="pointer-events-none absolute top-full left-1/2 z-30 mt-1 w-max max-w-[260px] -translate-x-1/2 rounded-lg border border-line bg-elevated px-2.5 py-1.5 text-[12px] text-muted shadow-lg"
-        >
+        <span role="tooltip" className="map-node-tip">
           <span className="font-display font-semibold text-bot-text">{bot.name}</span> {tip}
         </span>
       )}

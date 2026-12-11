@@ -68,7 +68,7 @@ export function InstallView({
         aria-expanded={explains ? note : undefined}
         className="kin-install-row flex w-full min-w-0 items-center gap-2.5 rounded-[10px] px-2.5 py-[7px] text-left enabled:hover:bg-hover"
       >
-        <span className="kin-install-icon grid size-8 shrink-0 place-items-center rounded-[10px] bg-fill-1 text-bot-text">
+        <span className="kin-install-icon kf-tile" data-tint="own">
           <DownloadIcon size={15} aria-hidden="true" />
         </span>
         <span className="min-w-0 flex-1">

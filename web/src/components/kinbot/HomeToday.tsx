@@ -78,7 +78,7 @@ export function TodayPanel({ routines, narrow }: { routines: HomeModel["routines
     >
       {rows.length === 0 ? (
         <div className="home-today-empty">
-          <span aria-hidden="true" className="home-row-tile" data-tone="success">
+          <span aria-hidden="true" className="home-row-tile kf-tile" data-tint="success">
             <CalendarClockIcon size={18} />
           </span>
           <span className="min-w-0 flex-1">

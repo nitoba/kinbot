@@ -192,6 +192,7 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "search.key.filter": "filtrar",
   "search.key.close": "fechar",
   "search.roomBots": "{count} bots · {mode}",
+  "search.archived": "arquivada",
   "search.roundtable": "Mesa-redonda",
   "search.panel": "Painel",
   "search.installedApp": "Aplicativo instalado",

@@ -126,6 +126,7 @@ export const EN_WORK_DONE = {
   "peekParts.review": "Review…",
   "peekParts.workingOn": "Working on {title}",
   "peekParts.activity": "Activity",
+  "peekParts.memories": "{count, plural, one {# memory} other {# memories}}",
   "peekParts.counts": "Counts",
   "botTalk.direct": "Direct message",
   "botTalk.last24": "last 24 h",

@@ -25,6 +25,8 @@ import { uuid } from "../../lib/t3";
 import { respondRequest, sendMessage, toast, useApp } from "../../store";
 import type { ApprovalHandle } from "./approvalKeys";
 import { StatusFace } from "./StatusFace";
+import { Tile } from "./finish";
+import { Pill } from "../ui";
 import { EXTRA_ICON, EXTRA_LABEL, type NeedsExtra } from "./NeedsExtras";
 
 export const KIND_LABEL: Record<"approval" | "question" | "failed" | "stuck" | "missed", string> = {
@@ -74,19 +76,26 @@ export const domId = (id: string) => `needs-${id}`;
 /** The hand tile of the header: amber, because the hand always means something is waiting on you. */
 export function HandTile({ size = 44 }: { size?: number }) {
   return (
-    <span
-      aria-hidden="true"
-      style={{ width: size, height: size }}
-      className="kin-hand-tile grid shrink-0 place-items-center rounded-xl bg-warn-bg text-warn-text"
-    >
+    <Tile size={size} tint="warn" className="kin-hand-tile">
       <HandIcon size={Math.round(size * 0.5)} />
-    </span>
+    </Tile>
   );
 }
 
-export function PageHeader({ narrow, onBack, total }: { narrow: boolean; onBack: () => void; total: number }) {
+export function PageHeader({
+  narrow,
+  onBack,
+  total,
+  bar = false,
+}: {
+  narrow: boolean;
+  onBack: () => void;
+  total: number;
+  /** Across the whole page, as the other pages have it. */
+  bar?: boolean;
+}) {
   return (
-    <header className="shrink-0 px-4 pt-3 pb-3">
+    <header className={clsx("shrink-0", bar ? "border-b border-line px-5 py-3" : "px-4 pt-3.5 pb-3")}>
       <div className="flex items-center gap-3">
         {narrow && (
           <button
@@ -173,9 +182,9 @@ export function NeedsRow({
         onClick={onPick}
         className="kin-needs-row needs-row"
       >
-        <KindFace item={item} size={40} />
+        <KindFace item={item} size={42} />
         <span className="min-w-0 flex-1">
-          <span className="flex min-w-0 items-baseline gap-2 text-[13px] leading-[18px]">
+          <span className="flex min-w-0 items-baseline gap-2 text-[12.5px] leading-[18px]">
             <span aria-hidden="true" className="needs-kind" data-kind={item.kind}>
               {KIND_LABEL[item.kind]}
             </span>
@@ -224,7 +233,7 @@ export function ExtraRow({
         onClick={onPick}
         className="kin-needs-row needs-row"
       >
-        <span aria-hidden="true" className="home-row-tile needs-extra-tile">
+        <span aria-hidden="true" className="home-row-tile kf-tile needs-extra-tile" data-tint="warn">
           <Icon size={20} />
         </span>
         <span className="min-w-0 flex-1">
@@ -252,11 +261,7 @@ export function ExtraRow({
 }
 
 function Key({ children }: { children: string }) {
-  return (
-    <kbd className="min-w-[18px] rounded border border-line bg-fill-1 px-1 text-center font-mono text-[10.5px] leading-4 text-fg">
-      {children}
-    </kbd>
-  );
+  return <kbd className="kin-kbd">{children}</kbd>;
 }
 
 /**
@@ -278,8 +283,7 @@ export function KeyHints({ decline, opens }: { decline: string | null; opens: bo
   );
 }
 
-const arrowButton =
-  "grid shrink-0 place-items-center rounded-lg border border-line text-muted hover:bg-hover hover:text-fg disabled:opacity-40 size-9 max-sm:size-11";
+const arrowButton = "kf-btn kin-square";
 
 const asked = (item: NeedsItem, now: number) =>
   `${t(
@@ -324,6 +328,7 @@ export function DetailBar({
     <>
       <button
         type="button"
+        data-pill="soft"
         className={arrowButton}
         aria-label={t("needs.previous")}
         disabled={position <= 1}
@@ -333,6 +338,7 @@ export function DetailBar({
       </button>
       <button
         type="button"
+        data-pill="soft"
         className={arrowButton}
         aria-label={t("needs.next")}
         disabled={position >= total}
@@ -379,13 +385,9 @@ export function DetailBar({
       <span className="tabular ml-1 text-[12.5px] text-muted">{t("needs.position", { position, total })}</span>
       <span className="flex-1" />
       {onOpen && (
-        <button
-          type="button"
-          onClick={onOpen}
-          className="flex h-10 shrink-0 items-center gap-1.5 rounded-xl border border-line px-3.5 whitespace-nowrap text-[13.5px] transition-[background-color,transform] duration-[var(--motion-fast)] hover:bg-hover active:scale-[0.97]"
-        >
-          <ArrowUpRightIcon size={14} aria-hidden="true" /> {openLabel}
-        </button>
+        <Pill variant="soft" onClick={onOpen}>
+          <ArrowUpRightIcon size={15} aria-hidden="true" /> {openLabel}
+        </Pill>
       )}
     </header>
   );

@@ -27,8 +27,10 @@ import {
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { hasOpenOverlay } from "../../lib/kinbot/overlayExit";
 import { threadTarget } from "../../lib/t3";
-import { Avatar } from "../Avatar";
 import { StatusFace } from "./StatusFace";
+import { ScenePage, useSceneBots } from "./Scene";
+import { Pill } from "../ui";
+import { Tile } from "./finish";
 import { PendingThreadCards } from "../RunControls";
 import { useWorkRows } from "../useWorkOverview";
 import { lastBotMessage } from "../../lib/kinbot/needsDetail";
@@ -201,13 +203,14 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     return () => window.removeEventListener("keydown", onKey);
   }, [order, selectedId, selected, narrow, showItem, onBack, approving, approval, decline, armed]);
 
+  const others = useWaitingOnBots().length > 0;
   const position = selectedEntry ? order.indexOf(selectedEntry) + 1 : 0;
   const listPane = (
     <section
       aria-label={t("needs.title")}
       className={clsx(
         "needs-page flex min-h-0 flex-col bg-sidebar",
-        narrow ? "min-w-0 flex-1" : "w-[360px] min-w-0 shrink-0 overflow-hidden border-r border-line",
+        narrow ? "min-w-0 flex-1" : "w-[372px] min-w-0 shrink-0 overflow-hidden border-r border-line",
       )}
     >
       <PageHeader narrow={narrow} onBack={onBack} total={counts.all + budget} />
@@ -326,6 +329,14 @@ export function NeedsYouPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       </div>
     );
   }
+  // Nothing to list at all: the page is one scene, not an empty column beside another.
+  if (counts.all + budget === 0 && !resolved.length && !others)
+    return (
+      <section aria-label={t("needs.title")} className="needs-page flex min-w-0 flex-1 flex-col bg-app">
+        <PageHeader narrow={false} onBack={onBack} total={0} bar />
+        <AllClear />
+      </section>
+    );
   return (
     <div className="flex min-w-0 flex-1">
       {listPane}
@@ -382,14 +393,16 @@ function FilterEmpty({
   if (filter === "all") return quiet ? null : <p className="px-3 pt-6 text-[13px] text-muted">{t("needs.nothing")}</p>;
   return (
     <div className="kin-swap flex flex-col items-center gap-1 px-4 pt-16 text-center text-[13px] text-muted">
-      <CircleCheckIcon size={26} aria-hidden="true" className="mb-2" />
+      <Tile size={44} tint="success" className="kin-count mb-3">
+        <CircleCheckIcon size={22} />
+      </Tile>
       <p className="font-display text-[16px] font-semibold text-fg">{t(`needs.empty.${filter}`)}</p>
       {total > 0 && (
         <>
           <p>{t("needs.stillNeed", { count: total })}</p>
-          <button type="button" onClick={onShowAll} className={richButton("outline", "mt-3")}>
+          <Pill variant="soft" onClick={onShowAll} className="mt-3">
             {t("needs.showAll")}
-          </button>
+          </Pill>
         </>
       )}
     </div>
@@ -585,10 +598,14 @@ function ItemBody({ item }: { item: NeedsItem }) {
  * What waits on another bot, not on you (issue #63): a helper's question its own bot answers. It isn't counted and has no keys;
  * it is here so a thread that waits is never invisible, and it leaves the list the moment the bot answers.
  */
-function WaitingOnBots() {
+function useWaitingOnBots() {
   const rows = useWorkRows();
   const now = useNow();
-  const waiting = useMemo(() => waitingOnBots(rows, now), [rows, now]);
+  return useMemo(() => waitingOnBots(rows, now), [rows, now]);
+}
+
+function WaitingOnBots() {
+  const waiting = useWaitingOnBots();
   if (!waiting.length) return null;
   return (
     <section aria-label={t("needs.otherBots")} data-waiting-on-bots="">
@@ -655,69 +672,55 @@ function ResolvedToday({ list }: { list: readonly Resolved[] }) {
   );
 }
 
-/** Nothing waiting: say so, and show what the bots are doing meanwhile. */
+/** Nothing waiting: the bots, happy, and what they are doing meanwhile. */
 function AllClear() {
   const rows = useWorkRows();
   const now = useNow();
-  const bots = useApp((state) => state.bots);
-  const faces = Object.values(bots)
-    .filter((bot) => !bot.hidden)
-    .slice(0, 3);
+  const bots = useSceneBots();
   const working = rows.filter((row) => row.group === "working").slice(0, 4);
   return (
-    <div className="grid flex-1 grid-cols-1 place-items-center overflow-y-auto p-6">
-      <div className="flex w-full max-w-[420px] flex-col items-center text-center">
-        {/* The first bot large in the middle, the others smaller on either side. */}
-        <div className="mb-4 flex items-end justify-center -space-x-2" aria-hidden="true">
-          {[faces[1], faces[0], faces[2]].map((bot, index) =>
-            bot ? (
-              <Avatar
-                key={bot.slug}
-                shape={bot.shape}
-                color={bot.color}
-                material={bot.material}
-                picture={bot.avatarImage}
-                size={faces.length > 1 && index === 1 ? 72 : 44}
-                state="happy"
-              />
-            ) : null,
-          )}
-        </div>
-        <h2 className="font-display text-[20px] font-semibold">{t("needs.allClear")}</h2>
-        <p className="mt-1 text-[13.5px] leading-5 text-muted">
+    <ScenePage
+      bots={bots}
+      mood="happy"
+      title={t("needs.allClear")}
+      text={
+        <>
           {t("needs.allClearText")}
           {working.length > 0 && ` ${t("needs.meanwhile")}`}
-        </p>
-        {working.length > 0 && (
-          <ul className="mt-4 flex w-full flex-col gap-1.5 text-left">
-            {working.map((row) => (
-              <li key={row.id} style={botTokens(row.bot.color)}>
-                <button
-                  type="button"
-                  onClick={() =>
-                    row.inApp
-                      ? selectThread(row.bot, row.id)
-                      : window.open(threadLink(row.id), "_blank", "noopener,noreferrer")
-                  }
-                  className="flex min-h-11 w-full items-center gap-2.5 rounded-xl border border-line bg-card px-3 py-2 text-[13px] hover:bg-hover"
-                >
-                  <StatusFace bot={row.bot} status="working" size={24} />
-                  <span className="max-w-[50%] shrink-0 truncate font-display font-semibold text-bot-text">
+        </>
+      }
+    >
+      {working.length > 0 && (
+        <ul className="mt-6 flex w-full max-w-[460px] flex-col gap-2 text-left">
+          {working.map((row) => (
+            <li key={row.id} style={botTokens(row.bot.color)}>
+              <button
+                type="button"
+                onClick={() =>
+                  row.inApp
+                    ? selectThread(row.bot, row.id)
+                    : window.open(threadLink(row.id), "_blank", "noopener,noreferrer")
+                }
+                className="home-work items-center"
+              >
+                <StatusFace bot={row.bot} status="working" size={34} badge={false} />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate font-display text-[13.5px] font-semibold text-bot-text">
                     {row.bot.name}
                   </span>
-                  <span className="min-w-0 flex-1 truncate text-left text-muted">{row.title}</span>
-                  <StuckChip threadId={row.id} />
-                  {factsOf(row).startedAt && (
-                    <span className="tabular shrink-0 font-mono text-[11.5px] text-faint">
-                      {durationText(now - Date.parse(factsOf(row).startedAt!))}
-                    </span>
-                  )}
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-    </div>
+                  <span className="block truncate text-[13px] text-muted">{row.title}</span>
+                </span>
+                <StuckChip threadId={row.id} />
+                {factsOf(row).startedAt && (
+                  <span className="tabular shrink-0 text-[12.5px] text-muted">
+                    {durationText(now - Date.parse(factsOf(row).startedAt!))}
+                  </span>
+                )}
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </ScenePage>
   );
 }

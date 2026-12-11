@@ -6,15 +6,17 @@ import { FileTextIcon, SearchIcon } from "../../icons";
 import type { ChatResult } from "../../lib/kinbot/allChats";
 import { excerpt, type FileHit } from "../../lib/kinbot/chatSearch";
 import { shortcutLabel } from "../../lib/kinbot/searchActions";
+import { Pill } from "../ui";
 import { Highlight } from "./Highlight";
+import { KinbotMark } from "./KinbotMark";
 import { t } from "../../lib/i18n";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 
-export const matchesLabel = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
+export const matchesLabel = (count: number) => t("memSearch.matches", { count });
 
 export function GroupHeading({ label }: { label: string }) {
   return (
-    <div role="presentation" className="px-2.5 pt-2 pb-1 text-[11.5px] font-semibold text-muted">
+    <div role="presentation" className="px-3 pt-3 pb-1.5 text-[12.5px] font-semibold text-muted">
       {label}
     </div>
   );
@@ -37,34 +39,28 @@ export function SearchEmpty({
 }) {
   const shown = query.length > 40 ? `${query.slice(0, 40)}…` : query;
   return (
-    <div className="kin-search-empty fade-up grid min-h-[120px] place-content-center justify-items-center gap-1.5 py-8 text-center">
-      <SearchIcon size={26} aria-hidden="true" className="mb-1.5 text-muted" />
-      <p className="text-[14.5px] font-medium text-fg">
+    <div className="kin-search-empty fade-up grid min-h-[220px] place-content-center justify-items-center gap-1 px-6 py-9 text-center">
+      <span className="kf-empty-art">
+        {query ? <KinbotMark size={60} mood="thinking" follow /> : <SearchIcon size={30} aria-hidden="true" />}
+      </span>
+      <p className="text-[15px] font-semibold text-balance text-fg">
         {shown ? t("searchParts.nothing", { query: shown }) : t("searchParts.noMatches")}
       </p>
-      <p className="max-w-[360px] text-[12.5px] text-muted">
+      <p className="max-w-[360px] text-[13px] text-balance text-muted">
         {filter === "All"
           ? t("searchParts.searched")
           : t("searchParts.onlySearched", { filter: filterLabel(filter).toLowerCase() })}
       </p>
-      <div className="mt-2 flex gap-2">
+      <div className="mt-3 flex gap-2">
         {query && (
-          <button
-            type="button"
-            onClick={onClear}
-            className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
-          >
+          <Pill variant="soft" onClick={onClear}>
             {t("words.clearSearch")}
-          </button>
+          </Pill>
         )}
         {filter !== "All" && (
-          <button
-            type="button"
-            onClick={onAll}
-            className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
-          >
+          <Pill variant="soft" onClick={onAll}>
             {t("searchParts.everything")}
-          </button>
+          </Pill>
         )}
       </div>
     </div>
@@ -74,7 +70,7 @@ export function SearchEmpty({
 /** An action's shortcut, where the app really gets it; none for a key the browser keeps (Ctrl N off a Mac). */
 export function ActionKeys({ keys }: { keys?: string }) {
   const label = keys ? shortcutLabel(keys) : null;
-  return label ? <kbd className="font-mono text-[11px] text-faint">{label}</kbd> : null;
+  return label ? <kbd className="kin-kbd">{label}</kbd> : null;
 }
 
 /**
@@ -109,8 +105,10 @@ export function ChatDetail({ chat, bot, query }: { chat: ChatResult; bot: string
 
 /** The right edge of a chat result: how many matches, or that it's archived. */
 export function ChatMeta({ chat }: { chat: ChatResult }) {
-  const parts = [chat.archived ? "archived" : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(Boolean);
-  return <span className="text-[11.5px] text-faint">{parts.join(" · ") || t("words.chat")}</span>;
+  const parts = [chat.archived ? t("search.archived") : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(
+    Boolean,
+  );
+  return <span className="tabular shrink-0 text-[12px] text-muted">{parts.join(" · ") || t("words.chat")}</span>;
 }
 
 export function FileIcon() {
@@ -156,12 +154,11 @@ export function SearchFooter({ scope }: { scope: string }) {
   return (
     <div
       style={{ order: 3 }}
-      className="search-foot hidden items-center gap-4 border-t border-line bg-sidebar px-[18px] py-2.5 text-[11.5px] text-muted md:flex"
+      className="search-foot hidden items-center gap-4 border-t border-line px-[18px] py-3 text-[12px] text-muted md:flex"
     >
       {KEYS.map(([key, label]) => (
         <span key={key} className="flex items-center gap-1.5">
-          <kbd className="rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-text-subtle">{key}</kbd>{" "}
-          {t(`search.key.${label}`)}
+          <kbd className="kin-kbd">{key}</kbd> {t(`search.key.${label}`)}
         </span>
       ))}
       <span className="flex-1" />

@@ -4,7 +4,7 @@
 // (`lib/kinbot/botTalk.ts`). Replaces Kinbot's `components/BotMap.tsx`, which stays untouched and unused.
 import { useMemo, useState } from "react";
 import { clsx } from "clsx";
-import { ArrowLeftIcon, NetworkIcon, PlusIcon } from "../../icons";
+import { NetworkIcon, PlusIcon } from "../../icons";
 import { buildBotMapModel, modelBots, reportLines } from "../../lib/kinbot/botMap";
 import { addSection, deleteSection, moveBot, moveSection } from "../../lib/kinbot/botMapActions";
 import { mapLines } from "../../lib/kinbot/botMapLayout";
@@ -12,7 +12,11 @@ import { edgesOf, rangeOf, talkEdges, TALK_RANGES, type TalkRange } from "../../
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { Bot } from "../../lib/types";
 import { archivedInT3, openDialog, toast, useApp } from "../../store";
-import { Avatar } from "../Avatar";
+import { Pill } from "../ui";
+import { Note } from "./finish";
+import { PageBar, RangeSwitch } from "./PageBar";
+import { ScenePage } from "./Scene";
+import { BotMapOrbit, ORBIT_LIMIT } from "./BotMapOrbit";
 import { ShimmerText } from "./Shimmer";
 import { BotMapChart, type SectionEdit } from "./BotMapChart";
 import { BotMapPanel } from "./BotMapPanel";
@@ -76,29 +80,28 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
       ),
   };
 
+  // With no sections there are no teams to lay out in rows: the crew stands around the main bot.
+  const orbit =
+    !narrow && !editing && model.teams.length === 0 && model.leads.length + model.unsectioned.length <= ORBIT_LIMIT + 1;
+  const chart = {
+    model,
+    lines:
+      talk.status === "loading" || talk.status === "failed" ? lines.filter((line) => line.kind === "reports") : lines,
+    edges,
+    active,
+    selected: pinned,
+    nameOf: (slug: string) => bySlug[slug]?.name ?? slug,
+    onPick: setSelected,
+    onHover: setHovered,
+  };
+
   return (
-    <section aria-label={t("words.botMap")} className="flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
-      <header className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 border-b border-line px-3 py-2.5 sm:px-5">
-        {narrow ? (
-          <button
-            type="button"
-            aria-label={t("words.back")}
-            onClick={onBack}
-            className="grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
-          >
-            <ArrowLeftIcon size={20} aria-hidden="true" />
-          </button>
-        ) : (
-          <span
-            aria-hidden="true"
-            className="grid size-9 shrink-0 place-items-center rounded-[11px] bg-fill-2 text-muted"
-          >
-            <NetworkIcon size={18} />
-          </span>
-        )}
-        <div className="min-w-0 flex-[1_1_180px]">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.botMap")}</h1>
-          <p className="truncate text-[12.5px] text-muted">
+    <section aria-label={t("words.botMap")} className="map-page flex min-h-0 min-w-0 flex-1 flex-col bg-chat">
+      <PageBar
+        icon={NetworkIcon}
+        title={t("words.botMap")}
+        sub={
+          <span className="truncate">
             {t("mapPage.who", { range: phrase })}
             {stillCounting && (
               <>
@@ -110,81 +113,67 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
                 </ShimmerText>
               </>
             )}
-          </p>
-        </div>
+          </span>
+        }
+        narrow={narrow}
+        onBack={onBack}
+      >
         {visible.length >= MIN_BOTS && (
           <>
-            <div role="group" aria-label={t("mapPage.range")} className="flex gap-0.5 rounded-lg bg-elevated p-[3px]">
-              {TALK_RANGES.map((option) => (
-                <button
-                  key={option.id}
-                  type="button"
-                  aria-pressed={range === option.id}
-                  onClick={() => setRange(option.id)}
-                  className={clsx(
-                    "h-7 rounded-md px-3 text-[12.5px] font-medium max-md:h-9",
-                    range === option.id ? "bg-fill-2 text-fg" : "text-muted hover:text-fg",
-                  )}
-                >
-                  {option.label}
-                </button>
-              ))}
-            </div>
-            <button
-              type="button"
+            <RangeSwitch label={t("mapPage.range")} options={TALK_RANGES} value={range} onChange={setRange} />
+            <Pill
+              variant="tonal"
               aria-pressed={editing}
               onClick={() => setEditing((value) => !value)}
-              className={clsx(
-                "h-9 rounded-lg px-3.5 text-[13px] font-medium max-md:h-11",
-                editing ? "bg-fg text-chat" : "bg-elevated text-fg hover:bg-hover",
-              )}
+              className="max-md:h-11"
             >
               {editing ? t("words.done") : t("mapPage.editSections")}
-            </button>
+            </Pill>
           </>
         )}
-      </header>
+      </PageBar>
 
       {visible.length < MIN_BOTS ? (
         <TooFew bots={visible} />
       ) : (
         <>
           {(talk.status === "failed" || talk.status === "partial") && (
-            <div role="status" className="shrink-0 border-b border-line px-5 py-2 text-[12.5px] text-muted">
-              {talk.status === "failed" ? t("mapPage.loadFailed") : t("mapPage.loadSomeFailed")} ·{" "}
-              <button
-                type="button"
-                onClick={talk.retry}
-                className="font-medium text-fg underline-offset-2 hover:underline"
+            <div className="shrink-0 px-5 pt-3">
+              <Note
+                tone="warn"
+                action={
+                  <Pill variant="soft" onClick={talk.retry}>
+                    {t("words.retry")}
+                  </Pill>
+                }
               >
-                {t("words.retry")}
-              </button>
+                {talk.status === "failed" ? t("mapPage.loadFailed") : t("mapPage.loadSomeFailed")}
+              </Note>
             </div>
           )}
           <div className={clsx("min-h-0 flex-1", narrow ? "scroll-thin overflow-y-auto" : "flex")}>
-            <div className={clsx("min-w-0", narrow ? "px-3 py-4" : "scroll-thin flex-1 overflow-auto px-5 py-6")}>
-              <BotMapChart
-                model={model}
-                lines={
-                  talk.status === "loading" || talk.status === "failed"
-                    ? lines.filter((line) => line.kind === "reports")
-                    : lines
-                }
-                edges={edges}
-                active={active}
-                selected={pinned}
-                editing={editing}
-                narrow={narrow}
-                nameOf={(slug) => bySlug[slug]?.name ?? slug}
-                headColor={model.head?.color}
-                onPick={setSelected}
-                onHover={setHovered}
-                onMove={(slug, section) => report(moveBot(slug, section))}
-                edit={edit}
-              />
+            <div
+              className={clsx("map-sky min-w-0", narrow ? "px-3 py-4" : "flex-1")}
+              style={botTokens(model.head?.color)}
+            >
+              <MapSky />
+              <div className={clsx(!narrow && "scroll-thin map-scroll")}>
+                {orbit ? (
+                  <BotMapOrbit {...chart} headColor={model.head?.color ?? visible[0]?.color} />
+                ) : (
+                  <BotMapChart
+                    {...chart}
+                    editing={editing}
+                    narrow={narrow}
+                    headColor={model.head?.color}
+                    onMove={(slug, section) => report(moveBot(slug, section))}
+                    edit={edit}
+                  />
+                )}
+              </div>
             </div>
             {panelBot && (
-              <div className={clsx("shrink-0 border-line", narrow ? "border-t" : "flex w-[340px] flex-col border-l")}>
+              <div className={clsx("shrink-0 border-line", narrow ? "border-t" : "flex w-[348px] flex-col border-l")}>
                 <BotMapPanel
                   key={panelBot.slug}
                   bot={panelBot}
@@ -209,36 +198,35 @@ export function BotMapPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
 /** "ONE OR TWO BOTS" in the state sheet: the map waits for a team. */
 function TooFew({ bots }: { bots: Bot[] }) {
   return (
-    <div className="grid flex-1 place-items-center px-6 py-10">
-      <div className="flex max-w-sm flex-col items-center gap-2.5 text-center">
-        <div className="flex items-center">
-          {bots.map((bot, index) => (
-            <span key={bot.slug} className={clsx(index > 0 && "-ml-2")}>
-              <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={48} still />
-            </span>
-          ))}
-          <span
-            aria-hidden="true"
-            className={clsx(
-              "size-12 rounded-full border-[1.5px] border-dashed border-line-strong",
-              bots.length > 0 && "-ml-2",
-            )}
-          />
-        </div>
-        <h2 className="text-[13.5px] font-semibold">{t("mapPage.team")}</h2>
-        <p className="text-[12.5px] text-muted">
-          {bots[0] ? t("mapPage.addOne", { name: bots[0].name }) : t("mapPage.addAny")}
-        </p>
-        <button
-          type="button"
-          onClick={() => openDialog("new-bot")}
-          style={botTokens(bots[0]?.color)}
-          className="mt-1 flex h-8 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot max-md:h-11"
-        >
-          <PlusIcon size={14} aria-hidden="true" />
+    <ScenePage
+      bots={bots}
+      mood="idle"
+      title={t("mapPage.team")}
+      text={bots[0] ? t("mapPage.addOne", { name: bots[0].name }) : t("mapPage.addAny")}
+      action={
+        <Pill onClick={() => openDialog("new-bot")} className="max-md:h-11">
+          <PlusIcon size={15} aria-hidden="true" />
           {t("mapPage.addBot")}
-        </button>
-      </div>
+        </Pill>
+      }
+    />
+  );
+}
+
+const STARS = Array.from({ length: 46 }, (_, index) => ({
+  left: `${(index * 61.803 + 7) % 100}%`,
+  top: `${(index * index * 2.9 + index * 17) % 100}%`,
+  animationDelay: `${-((index * 0.83) % 5)}s`,
+  scale: index % 6 === 0 ? "1.6" : "1",
+}));
+
+/** What the crew floats in: stars, and the main bot's light. It only draws. */
+function MapSky() {
+  return (
+    <div aria-hidden="true" className="map-stars">
+      {STARS.map((star) => (
+        <i key={star.left} style={star} />
+      ))}
     </div>
   );
 }

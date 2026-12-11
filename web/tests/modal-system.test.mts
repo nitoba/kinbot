@@ -172,8 +172,9 @@ test("Settings → Permissions: a bot on the default has its effective level sel
     bots: { atlas: bot("atlas", "Atlas"), dev: bot("dev", "Dev", { accessLevel: "full-access" }) },
   });
   await env.mount(h(mod.AccessPerBot));
-  // The segment shows the short word; the name a screen reader hears is the level's, and says it is the default.
-  assert.deepEqual(checked("Atlas"), ["Reviewdefault"], "the default level is selected and says so");
+  // The segment shows the short word; the name a screen reader hears says it is the default, and so does the line under the bot's.
+  assert.deepEqual(checked("Atlas"), ["Review"], "the default level is selected");
+  assert.match(document.querySelector(".kin-bot-row")!.textContent!, /Default · Auto-review/);
   assert.deepEqual(names("Atlas"), ["Auto-review is the default"]);
   assert.deepEqual(checked("Dev"), ["Full"], "a level of its own is selected and is not 'default'");
   assert.deepEqual(names("Dev"), ["Full access"]);

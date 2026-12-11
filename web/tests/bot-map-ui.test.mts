@@ -404,7 +404,7 @@ test("the panel starts on the lead and follows the bot that is clicked, listing 
   await click(panel()!.querySelector('[data-other="pesquisa"]'));
   assert.equal(panel()!.querySelector("h2")!.textContent, "Pesquisa");
   // "Open Pesquisa" opens its chat.
-  await click(byText("Open Pesquisa", panel()!));
+  await click(panel()!.querySelector('[aria-label="Open Pesquisa"]'));
   assert.equal(useApp.getState().selected, "pesquisa");
   assert.equal(useApp.getState().page, null);
 });

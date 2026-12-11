@@ -27,6 +27,8 @@ import { UpdateOutcome } from "./UpdateOutcome";
 
 const message = (error: unknown) => (error instanceof Error ? error.message : t("updates.wentWrong"));
 
+const dateOf = (at: string) => fmt.date(new Date(at), "monthDay");
+
 /** Up to three of your bots, the first one bigger and in the middle. With no bot yet, Kinbot's own face. */
 function Faces({ state }: { state: AvatarState }) {
   const bots = useApp((app) => app.bots);
@@ -259,7 +261,6 @@ export function UpdatesSection() {
   const installed = history?.phase === "done" && history.to === current?.version ? history : null;
   const other = installed ? null : history;
   const versions = useRemembered("updates.versions", info ? Number(!!current) + Number(!!other) : undefined, 0);
-  const dateOf = (at: string) => fmt.date(new Date(at), "monthDay");
 
   return (
     <>

@@ -453,6 +453,7 @@ import {
   PASSWORD_KEEPS_ISOLATION,
   requestAuthed,
 } from "./isolation-control.mts";
+import { helperSandbox } from "./isolation-macos.mts";
 
 /** A new Bot as the app posts it. objectAvatarPatch and decodeAvatarImage check the avatar fields. */
 type NewBot = {
@@ -1007,7 +1008,7 @@ const isolationPaths: IsolationPaths = {
 // While bots are isolated, `git`, `tailscale`, `t3` and the rest run only from where no bot can change them
 guardBinaries({ isolated: () => isolationEnabled(dataRoot), locked: () => lockedOf(isolationPlan(isolationPaths)) });
 // (#116) With bots isolated, the gateway's git in a bot's repository runs in a sandbox of that bot's own.
-useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => findBwrap() });
+useBotGitSandbox({ isolated: () => isolationEnabled(dataRoot), bwrap: () => helperSandbox() });
 /**
  * What the wrapper hides must be there and be no link a bot could swap before a wrapped session starts: a file it
  * could make or swap (`.env`, `profiles.json`, the vault key before first use) would be read here as Kinbot's own.
@@ -3936,7 +3937,7 @@ const skillsRecords = createSkillRecords(path.join(dataRoot, "skills-cache", "re
 const skillsPlacer = createSkillsPlacer({
   dataRoot,
   isolated: () => isolationEnabled(dataRoot),
-  bwrap: () => findBwrap(),
+  bwrap: () => helperSandbox(),
 });
 const skillsStore = createSkillsStore({
   dataRoot,

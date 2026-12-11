@@ -127,6 +127,8 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "isolation.criteria.notYet": "ainda não",
   // Details › Access
   "access.sshKeys": "Este bot pode ler suas chaves SSH (~/.ssh)",
+  "access.sshKeysMac":
+    "No Mac este bot não lê suas chaves SSH (~/.ssh): o ssh continua usando o seu agente e os servidores que você já conhece",
   "access.project.yours":
     "Suas próprias sessões do T3 neste projeto também não usam suas chaves GPG nem o seu acesso à AWS",
   "access.unhardened":

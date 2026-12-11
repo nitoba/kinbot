@@ -161,11 +161,26 @@ export const GAPS: readonly Gap[] = [
     note: "Done in #170: the vault key, the tokens and the secrets in .env live in the keys' folder; the old copies stay, hidden by name, only while an older version can come back.",
   },
   {
-    id: "macos-windows",
-    sources: ["macOS e Windows", "macOS com `sandbox-exec`"],
-    title: "macOS and Windows have no layer",
+    id: "macos",
+    sources: ["macOS com `sandbox-exec`"],
+    title: "macOS has no layer",
+    status: "closed",
+    issues: [],
+    note: "Done in #78: a sandbox-exec profile from the same plan, tested on a real Mac. What it can't do that Linux does is the gap macos-limits.",
+  },
+  {
+    id: "macos-limits",
+    sources: ["macOS:"],
+    title: "What sandbox-exec can't do that bubblewrap does",
     status: "tracked",
-    issues: [78, 171],
+    issues: [276],
+  },
+  {
+    id: "windows",
+    sources: ["Windows:"],
+    title: "Windows has no layer",
+    status: "tracked",
+    issues: [171],
   },
   {
     id: "git-no-bwrap",
@@ -256,8 +271,8 @@ export type CriteriaAnswer = {
 
 /** Days isolation has to run on this computer, with no broken bot, before criterion 4 is met. */
 export const SOAK_DAYS = 14;
-/** Whether a macOS sandbox exists (`sandbox-exec`, #78 U11). */
-export const MACOS_SANDBOX = false;
+/** Whether a macOS sandbox exists (`sandbox-exec`, #78 U11: `server/isolation-macos.mts`, tested on a real Mac). */
+export const MACOS_SANDBOX = true;
 
 export type CriteriaFacts = {
   platform: string;
@@ -305,7 +320,9 @@ export function evaluateCriteria(facts: CriteriaFacts, gaps: readonly Gap[] = GA
           : "Ready: git runs in the sandbox once isolation is on"
         : linux
           ? "Needs bubblewrap on this computer"
-          : "Only on Linux for now (macOS: #78)",
+          : facts.platform === "darwin"
+            ? "Needs sandbox-exec on this Mac"
+            : "Only on Linux and macOS for now",
     },
     {
       id: "masking",
@@ -333,7 +350,7 @@ export function evaluateCriteria(facts: CriteriaFacts, gaps: readonly Gap[] = GA
       id: "macos",
       label: "macOS has its own sandbox",
       state: MACOS_SANDBOX ? "met" : "pending",
-      detail: MACOS_SANDBOX ? "sandbox-exec is in use" : "Not built yet (#78)",
+      detail: MACOS_SANDBOX ? "Bots on a Mac run in sandbox-exec, from the same list" : "Not built yet (#78)",
     },
   ];
   const met = criteria.filter((criterion) => criterion.state === "met").length;

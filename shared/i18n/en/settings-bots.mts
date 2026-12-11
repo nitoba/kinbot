@@ -123,6 +123,8 @@ export const EN_SETTINGS_BOTS = {
   "isolation.criteria.notYet": "not yet",
   // Details › Access
   "access.sshKeys": "This bot can read your SSH keys (~/.ssh)",
+  "access.sshKeysMac":
+    "On a Mac this bot can't read your SSH keys (~/.ssh): ssh still uses your agent and the hosts you know",
   "access.project.yours": "Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either",
   "access.unhardened":
     "Claude's own sandbox isn't set up for this bot: its .claude/settings.local.json is tracked by git or isn't JSON. Its commands can still write your home folder, and make a start-up file such as ~/.zlogin or a server in ~/.claude.json that runs later as you.",

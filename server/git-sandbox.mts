@@ -5,12 +5,14 @@
 // own, as the skills store copies a skill (#128): an empty root with `/usr` read-only, the runtime and the helper's code read-only, a
 // private `/tmp`, no network, and the bot's folder the one thing writable, bound from a handle opened without following a link. The
 // owner's home isn't there at all, so a link to it points at nothing and the race stops mattering. The checks stay, as a second wall.
-// With isolation off (and on macOS, where there is no bubblewrap) a bot already runs as the owner, unsandboxed: the gateway runs the
-// same code in its own process, and the race is still there (docs/design/ISOLATION.md).
+// On macOS the helper runs in a `sandbox-exec` profile of the same shape (`macHelperProfile`). With isolation off a bot already runs as
+// the owner, unsandboxed: the gateway runs the same code in its own process, and the race is still there (docs/design/ISOLATION.md).
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, constants, lstatSync, openSync, readlinkSync, realpathSync } from "node:fs";
+import { closeSync, constants, lstatSync, mkdtempSync, openSync, readlinkSync, realpathSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { macHelperProfile } from "./isolation-macos.mts";
 import { currentRuntime, runtimeArgs } from "./runtime.mts";
 import { UnsafeRepository } from "./safe-git.mts";
 
@@ -22,8 +24,10 @@ export type BotGitAnswer = { ok: true; value: unknown } | { ok: false; unsafe: b
 type SandboxSettings = {
   /** Read on every call: isolation can be turned on and off while the gateway runs. */
   isolated: () => boolean;
-  /** The `bwrap` no bot can change (`findBwrap`), or null. */
+  /** The `bwrap` no bot can change (`findBwrap`), or `sandbox-exec` on macOS (`helperSandbox`), or null. */
   bwrap: () => string | null;
+  /** (#78) On macOS the helper runs in a `sandbox-exec` profile (`macHelperProfile`) instead. */
+  platform?: NodeJS.Platform;
   runtime?: string;
   runtimeFlags?: string[];
   helper?: string;
@@ -128,7 +132,8 @@ export async function runInGitSandbox<T>(call: BotGitCall): Promise<T> {
   if (!current) throw new Error("The git sandbox isn't set up.");
   const binary = current.bwrap();
   if (!binary) throw refuse("Bots are isolated but bubblewrap isn't there, so Kinbot ran no git in the bot's folder.");
-  if (!bindsFromHandle(binary))
+  const mac = (current.platform ?? process.platform) === "darwin";
+  if (!mac && !bindsFromHandle(binary))
     throw refuse(
       "This bubblewrap is too old to run git in a bot's folder safely (it needs --bind-fd, version 0.8 or later).",
     );
@@ -149,11 +154,29 @@ export async function runInGitSandbox<T>(call: BotGitCall): Promise<T> {
   // The helper's code: its folder and `shared/` beside it (the product name), nothing else of the install.
   const code = path.dirname(helper);
   const binds = [runtime, code, path.join(path.dirname(code), "shared")];
-  const args = gitSandboxArgs({ botDir, binds, runtime, runtimeFlags, helper });
+  // macOS: a temp folder of its own (the user's is shared with the gateway, T3 and the owner's sessions), the profile, and the real path.
+  let tmp: string | null = null;
+  try {
+    if (mac) tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "kinbot-git-")));
+  } catch (error) {
+    closeSync(fd);
+    throw refuse(`Couldn't make a temp folder for the git sandbox: ${(error as Error).message}`);
+  }
+  const args = tmp
+    ? [
+        "-p",
+        macHelperProfile({ botDir, reads: [path.dirname(runtime), ...binds], tmp }),
+        runtime,
+        ...runtimeFlags,
+        helper,
+      ]
+    : gitSandboxArgs({ botDir, binds, runtime, runtimeFlags, helper });
+  const done = () => tmp && rmSync(tmp, { recursive: true, force: true });
   return await new Promise<T>((resolve, reject) => {
     const child = spawn(binary, args, {
       stdio: ["pipe", "pipe", "pipe", fd],
-      env: { PATH: "/usr/bin:/bin", HOME: "/tmp", TMPDIR: "/tmp", LANG: "C.UTF-8" },
+      env: { PATH: "/usr/bin:/bin", HOME: tmp ?? "/tmp", TMPDIR: tmp ?? "/tmp", LANG: "C.UTF-8" },
+      ...(tmp ? { cwd: "/" } : {}),
     });
     closeSync(fd);
     let out = "";
@@ -163,10 +186,12 @@ export async function runInGitSandbox<T>(call: BotGitCall): Promise<T> {
     child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (err = (err + chunk).slice(-2000)));
     child.on("error", (error) => {
       clearTimeout(timer);
+      done();
       reject(refuse(`Couldn't start the git sandbox: ${error.message}`));
     });
     child.on("close", () => {
       clearTimeout(timer);
+      done();
       let answer: BotGitAnswer;
       try {
         answer = JSON.parse(out.trim().split("\n").at(-1) ?? "");

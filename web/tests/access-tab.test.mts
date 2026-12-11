@@ -383,17 +383,24 @@ test("isolation on but T3 not launching the sandbox yet: the hidden and read-onl
   assert.doesNotMatch(text(), /can't read what's hidden/);
 });
 
-test("a computer that can't isolate says so: macOS, and a Linux without bubblewrap", async () => {
+test("a computer that can't isolate says so with the reason: a Mac whose sandbox-exec won't start, and a Linux without bubblewrap", async () => {
   answers = [
     view({
       platform: "darwin",
-      isolation: { supported: false, reason: "no", enabled: false, active: false, error: null },
+      isolation: {
+        supported: false,
+        reason: "sandbox-exec cannot start here.",
+        enabled: false,
+        active: false,
+        error: null,
+      },
     }),
   ];
   await render(h(AccessTab, { bot }));
   await settle();
-  assert.match(text(), /Isolation isn't available on macOS yet/);
-  assert.match(text(), /Keep bots with sensitive work on Linux, or limit them with Never rules/);
+  assert.match(text(), /Isolation isn't available here/);
+  assert.match(text(), /sandbox-exec cannot start here\./);
+  assert.doesNotMatch(text(), /macOS yet/);
   await act(async () => root.unmount());
   root = createRoot(host);
   answers = [
@@ -551,7 +558,7 @@ test("the criteria card: each criterion with its state and what the gateway read
   assert.equal(rows.length, 5);
   assert.deepEqual(
     rows.map((row) => row.getAttribute("data-state")),
-    ["met", "met", "met", "pending", "pending"],
+    ["met", "met", "met", "pending", "met"],
   );
   assert.match(rows[0]!.textContent, /Every gap in ISOLATION\.md closed or tracked/);
   assert.match(rows[3]!.textContent, /Two weeks on with no broken bot on Linux/);
@@ -559,7 +566,7 @@ test("the criteria card: each criterion with its state and what the gateway read
   assert.match(rows[4]!.textContent, /macOS has its own sandbox/);
   assert.match(
     host.querySelector(".kin-crit-foot")!.textContent,
-    /3 of 5 · new installs still start with isolation off/,
+    /4 of 5 · new installs still start with isolation off/,
   );
   // Read again when the switch changes.
   criteria = evaluateCriteria({
@@ -575,4 +582,12 @@ test("the criteria card: each criterion with its state and what the gateway read
   await render(h(IsolationCriteria, { key: "b" }));
   await settle();
   assert.match(host.querySelectorAll(".kin-crit-row")[3]!.textContent, /On for 3 days of 14/);
+});
+
+test("on a Mac the isolated bot's tab says its SSH keys are hidden, and ssh still works through the agent", async () => {
+  answers = [view({ platform: "darwin" })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /On a Mac this bot can't read your SSH keys/);
+  assert.doesNotMatch(text(), /This bot can read your SSH keys/);
 });

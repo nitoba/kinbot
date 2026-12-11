@@ -9,6 +9,7 @@ import "./details.css"; // The Details panel beside a conversation
 import "./dialogs.css"; // The dialogs around a conversation
 import "./rooms.css";
 import "./composer.css"; // The composer: the place to write, its tools and Send
+import "./dictation.css"; // Local dictation: the models, the offer over the composer, the microphone's notes
 import "./questions.css"; // The bot's question that rises from behind the composer (#227)
 import "./scroll-strip.css";
 import { LocaleBoundary } from "./components/LocaleBoundary";

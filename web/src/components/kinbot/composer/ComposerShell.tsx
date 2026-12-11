@@ -60,12 +60,17 @@ export function ComposerShell({
           </div>
         </div>
       </div>
-      {!compact && (
-        <p className="kin-cmp-foot" aria-hidden="true">
-          <kbd>Enter</kbd> {t("composer.keySends")} <span>·</span> <kbd>Shift</kbd> <kbd>Enter</kbd>{" "}
-          {t("composer.keyBreaks")}
-        </p>
-      )}
+      {!compact &&
+        (dictating ? (
+          <p className="kin-cmp-foot" aria-hidden="true">
+            <kbd>Esc</kbd> {t("dm.mic.discards")}
+          </p>
+        ) : (
+          <p className="kin-cmp-foot" aria-hidden="true">
+            <kbd>Enter</kbd> {t("composer.keySends")} <span>·</span> <kbd>Shift</kbd> <kbd>Enter</kbd>{" "}
+            {t("composer.keyBreaks")}
+          </p>
+        ))}
     </div>
   );
 }

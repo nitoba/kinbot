@@ -293,8 +293,9 @@ export function browserRecognition(): (() => RecognitionLike) | null {
 
 export const VOICE_SETTINGS_KEY = "bot.voice";
 export const VOICE_SETTINGS_EVENT = "bot-voice-settings-changed";
-/** `t3`: dictate through T3 Code even when the browser can recognise speech. */
-export type VoiceSettings = { voice: string | null; rate: number; lang: string; t3: boolean };
+/** `t3`: dictate through T3 Code (its local model) even when the browser can recognise speech. `chosen`: the person picked
+ * the way (this computer or the browser), in Settings › Voice or in the offer over the composer, so it isn't offered again. */
+export type VoiceSettings = { voice: string | null; rate: number; lang: string; t3: boolean; chosen: boolean };
 
 /** The browser's language. A saved language only overrides it. */
 export function defaultVoiceLang(): string {
@@ -307,18 +308,19 @@ export function readVoiceSettings(): VoiceSettings {
   try {
     const value: unknown = JSON.parse(localStorage.getItem(VOICE_SETTINGS_KEY) ?? "null");
     if (value && typeof value === "object") {
-      const { voice, rate, lang, t3 } = value as Partial<VoiceSettings>;
+      const { voice, rate, lang, t3, chosen } = value as Partial<VoiceSettings>;
       return {
         voice: typeof voice === "string" ? voice : null,
         rate: typeof rate === "number" && rate >= 0.5 && rate <= 2 ? rate : 1,
         lang: typeof lang === "string" ? lang : "",
         t3: t3 === true,
+        chosen: chosen === true || t3 === true,
       };
     }
   } catch {
     /* Storage may be unavailable or hold an older value. */
   }
-  return { voice: null, rate: 1, lang: "", t3: false };
+  return { voice: null, rate: 1, lang: "", t3: false, chosen: false };
 }
 
 export function saveVoiceSettings(patch: Partial<VoiceSettings>): VoiceSettings {

@@ -9,3 +9,4 @@ export * from "./Row";
 export * from "./Tile";
 export * from "./Tip";
 export * from "./motion";
+export * from "./Grade";

@@ -32,6 +32,7 @@
   --attention: #d6368c;
   --danger: #e5484d;
   --success: #3fa45b;
+  --info: #2f74d8; /* a second good state, beside success: grade B of a speech model */
   --merged: #8250df;
   --pill: #1b1830;
   --pill-fg: #ffffff;
@@ -75,6 +76,7 @@
   --overlay: #000000b2;
   --shadow-pop: 0 0 0 0.5px #f2f0fb21;
   --merged: #a371f7;
+  --info: #5b9df5;
   color-scheme: dark;
 }
 

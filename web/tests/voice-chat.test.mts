@@ -313,7 +313,7 @@ test("a chosen language is saved, announced to other views, and read back", (t) 
   saveVoiceSettings({ lang: "es-ES", voice: null });
   assert.deepEqual(
     readVoiceSettings(),
-    { voice: null, rate: 1.25, lang: "es-ES", t3: false },
+    { voice: null, rate: 1.25, lang: "es-ES", t3: false, chosen: false },
     "a language change keeps the speed",
   );
   assert.equal(JSON.parse(store.get(VOICE_SETTINGS_KEY)).lang, "es-ES");

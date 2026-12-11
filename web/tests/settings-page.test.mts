@@ -573,7 +573,7 @@ test("a search says politely how much it found, as the words change", async () =
   await type(labeled<HTMLInputElement>("Search settings")!, "theme");
   assert.equal(searchSummary()!.textContent, "2 settings in 1 section");
   await type(labeled<HTMLInputElement>("Search settings")!, "model");
-  assert.equal(searchSummary()!.textContent, "7 settings in 5 sections");
+  assert.equal(searchSummary()!.textContent, "8 settings in 5 sections");
   await type(labeled<HTMLInputElement>("Search settings")!, "dark mode");
   assert.equal(searchSummary()!.textContent, "", "no results has its own status");
 });
@@ -1076,6 +1076,7 @@ function controls(scope: ParentNode, skip: (el: HTMLElement) => boolean = () => 
 /** What the modal had that the page names differently or no longer has, and why. Everything else is on the page as it was. */
 const CHANGED: Record<string, string> = {
   Close: "the page has no close button",
+  "Transcribe on T3 Code": "Voice's \"On this computer\", with T3's local speech models (board 40 · Dictation)",
   Back: "the page's Back is the history step",
   "Export logins (CSV)": "the page offers the exports once the vault has something saved",
   "Export contact info (CSV)": "the page offers the exports once the vault has something saved",

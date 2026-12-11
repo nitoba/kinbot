@@ -18,8 +18,6 @@ export const PT_REST_VOICE: Record<keyof typeof EN_REST_VOICE, string> = {
     "A entrada por voz deste navegador precisa de internet, e agora não há. Digite, ou tente de novo quando voltar.",
   "dict.noLanguage": "Este navegador não entende {lang}. Escolha outro idioma em Configurações › Voz.",
   "dict.voiceError": "Erro na entrada por voz: {error}",
-  "dict.howToAllow":
-    "Na barra de endereço, abra as configurações do site (o ícone ao lado do endereço) e deixe o Microfone em Permitir. No celular: menu do navegador › Configurações › Configurações do site › Microfone. Depois tente de novo.",
   "dict.noMic":
     "O Kinbot não consegue usar o microfone. Permita o microfone para este site nas configurações do navegador.",
   "vc.detail": "({name}: {message}; permissão do site: {state})",

@@ -2562,6 +2562,21 @@ button.acc-row:active .acc-pillbtn {
     width: 100%;
   }
 }
+@container kf-narrow (max-width: 640px) {
+  .acc-protect {
+    grid-template-columns: auto 1fr;
+  }
+  .acc-protect-act {
+    grid-column: 1 / -1;
+    justify-items: stretch;
+  }
+  .acc-hero-side {
+    width: 100%;
+    grid-auto-flow: column;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
 @media (max-width: 900px) {
   .acc-protect {
     grid-template-columns: auto 1fr;

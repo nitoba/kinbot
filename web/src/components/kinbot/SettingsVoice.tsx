@@ -22,7 +22,7 @@ import { useDictation } from "../../lib/kinbot/useDictation";
 import { Select } from "../SettingsParts";
 import { useVoiceSettings } from "../VoiceDock";
 import { Pill, Switch } from "../ui";
-import { BoneCards, ErrorNote, Loading, Section } from "./finish";
+import { Bone, ErrorNote, Loading, Section } from "./finish";
 import { Slider } from "./Slider";
 import { Chips, DictationNoticeBar } from "./DictationPanel";
 import { Setting, SettingsCard, Target } from "./SettingRows";
@@ -447,7 +447,20 @@ function TranscriptionCard() {
         <Loading
           loading={!view}
           label={t("voice.loading")}
-          skeleton={<BoneCards count={2} height={76} meter={false} className="kin-choices" />}
+          skeleton={
+            <div className="kin-choices">
+              {[0, 1].map((index) => (
+                <div key={index} className="kf-card kin-choice h-[78px]">
+                  <Bone width={38} height={38} radius={11} className="shrink-0" />
+                  <div className="kin-choice-copy flex flex-col gap-2">
+                    <Bone width="52%" height={11} radius={6} />
+                    <Bone width="86%" height={9} radius={5} />
+                  </div>
+                  <Bone width={22} height={22} radius={22} />
+                </div>
+              ))}
+            </div>
+          }
         >
           <div role="radiogroup" aria-label={t("voice.transcription")} className="kin-choices">
             <Target id="voice.device">

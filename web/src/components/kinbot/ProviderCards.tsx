@@ -69,7 +69,10 @@ export function ProviderCards() {
   const grid = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,280px),1fr))] gap-3";
   return (
     <div>
-      <SectionHead title={t("models.accounts")} action={here.length > 0 && add("tonal")} />
+      <SectionHead
+        title={t("models.accounts")}
+        action={(!list || here.length > 0) && !(error && !list) && add("tonal")}
+      />
       <Loading
         loading={!list && !error}
         label={t("provider.loading")}

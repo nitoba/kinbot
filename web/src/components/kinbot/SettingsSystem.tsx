@@ -8,7 +8,7 @@ import { changeSettings, toast } from "../../store";
 import { BETA_FEATURES, onOtherProfile } from "../SettingsDialog";
 import { PRIVACY_URL, blockedText } from "../UsageStats";
 import { Pill, Switch } from "../ui";
-import { BoneRows, BoneText, ErrorNote, Inset, Loading, Row, Rows, Section, Tile } from "./finish";
+import { Bone, BoneFace, BoneRows, BoneText, ErrorNote, Inset, Loading, Row, Rows, Section, Tile } from "./finish";
 import { KinbotMark } from "./KinbotMark";
 import { Hero } from "./SettingsKit";
 import { entryOf, SettingsCard, SwitchSetting, Target } from "./SettingRows";
@@ -107,7 +107,33 @@ export function UsageStatsSection() {
   if (!status)
     return (
       <Target id="usage-stats.share">
-        <Loading loading label={t("stats.loading")} skeleton={<BoneRows rows={1} lead="face" end={38} />}>
+        <Loading
+          loading
+          label={t("stats.loading")}
+          skeleton={
+            <>
+              <div className="kf-card kin-hero">
+                <div className="kin-hero-main">
+                  <BoneFace size={64} />
+                  <div className="kin-hero-copy flex flex-col gap-3">
+                    <Bone width={280} height={18} radius={8} className="max-w-full" />
+                    <Bone width={240} height={10} radius={5} className="max-w-full" />
+                  </div>
+                  <Bone width={38} height={22} radius={11} />
+                </div>
+              </div>
+              <div className="mb-3 flex h-9 items-end">
+                <Bone width={150} height={13} radius={6} className="mb-1.5" />
+              </div>
+              <div className="settings-card mb-8 p-2">
+                <Inset className="kin-code-well">
+                  <BoneText lines={9} width="62%" />
+                </Inset>
+              </div>
+              <BoneRows rows={2} end={60} />
+            </>
+          }
+        >
           {null}
         </Loading>
       </Target>

@@ -24,6 +24,7 @@ import {
   type UserProfile,
 } from "../lib/api";
 import { Modal, Pill } from "./ui";
+import { Card, ErrorNote } from "./kinbot/finish";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
 import { NumberField } from "./kinbot/NumberField";
 import { t } from "../lib/i18n"; // The app's number field, not the browser's
@@ -145,7 +146,7 @@ function T3Connection({
     ? t("profiles.retrying", { seconds: Math.ceil(connection.retryInMs / 1000) })
     : null;
   return (
-    <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2 text-xs">
+    <div className="kf-inset mt-3.5 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[12.5px] leading-[18px]">
       <div className="min-w-0">
         <div className="truncate font-medium" title={connection?.label ?? undefined}>
           T3 Code{connection?.label ? ` · ${connection.label}` : ""}
@@ -162,10 +163,10 @@ function T3Connection({
           <span aria-hidden="true" className={`size-2 rounded-full ${color}`} />
           {state ? connectionLabels[state] : loading ? t("words.checkingMore") : t("profiles.statusUnavailable")}
         </span>
-        {unavailable && <span className="font-medium text-attention">{t("profiles.gatewayDown")}</span>}
+        {unavailable && <span className="font-medium text-warn-text">{t("profiles.gatewayDown")}</span>}
       </div>
       {(diagnostic || retryText) && (
-        <div role="status" className="w-full text-[11.5px] text-danger">
+        <div role="status" className="w-full text-[12px] text-danger-text">
           {[diagnostic, retryText].filter(Boolean).join(" · ")}
         </div>
       )}
@@ -250,21 +251,17 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
       onBack={!busy && title !== t("profiles.manage") && title !== t("profiles.choose") ? manage : undefined}
       className="w-[min(94vw,610px)]"
     >
-      <div className="space-y-4 p-4 sm:p-6">
-        {error && (
-          <p role="alert" className="rounded-xl bg-danger/10 px-3 py-2 text-[13px] text-danger">
-            {error}
-          </p>
-        )}
+      <div className="space-y-4 px-5 pt-1 pb-5">
+        {error && <ErrorNote>{error}</ErrorNote>}
         {pane === "manage" || pane === "pick" ? (
           <>
             {pane === "manage" && (
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[13px] text-muted">{t("profiles.intro")}</p>
+                <p className="text-[13.5px] leading-5 text-muted">{t("profiles.intro")}</p>
                 <Pill
                   variant="soft"
                   className="shrink-0"
-                  disabled={checking}
+                  loading={checking}
                   onClick={() => setCheckCount((count) => count + 1)}
                 >
                   <RefreshCwIcon size={13} /> {checking ? t("words.checkingMore") : t("profiles.checkConnections")}
@@ -279,20 +276,26 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                   const canOpenT3 =
                     connection && ["connected", "unchecked", "token-required"].includes(connection.status);
                   return (
-                    <li key={profile.id} className="rounded-xl border border-line bg-card p-3">
-                      <div className="flex min-w-0 items-center gap-3">
+                    <Card
+                      as="li"
+                      key={profile.id}
+                      tint={palette[profile.color ?? "slate"]}
+                      selected={profile.id === directory.current}
+                      className="p-4"
+                    >
+                      <div className="flex min-w-0 items-center gap-3.5">
                         <ProfileIcon profile={profile} />
                         <div className="min-w-0">
-                          <div className="truncate font-medium" title={profile.name}>
+                          <div className="truncate text-[15px] leading-5 font-semibold" title={profile.name}>
                             {profile.name}
                           </div>
                           {profile.id === directory.current && (
-                            <div className="text-xs text-muted">{t("profiles.currentProfile")}</div>
+                            <div className="text-[12.5px] text-muted">{t("profiles.currentProfile")}</div>
                           )}
                         </div>
                       </div>
                       <T3Connection connection={connection} loading={checking} archived={profile.archived} />
-                      <div className="mt-3 flex flex-wrap items-center gap-2 text-[12.5px]">
+                      <div className="mt-3.5 flex flex-wrap items-center gap-2">
                         {profile.archived ? (
                           <>
                             <Pill
@@ -318,7 +321,8 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                               )
                             ) : connection?.gateway === "unavailable" ? null : (
                               <a
-                                className="rounded-lg px-2 py-1.5 hover:bg-hover"
+                                data-pill="soft"
+                                className="kf-btn"
                                 href={profileDestination(profile)}
                                 onClick={(event) => {
                                   if (event.metaKey || event.ctrlKey || event.shiftKey) return;
@@ -331,7 +335,8 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             )}
                             {pane === "manage" && canOpenT3 && (
                               <a
-                                className="inline-flex items-center gap-1 rounded-lg bg-pill-soft px-2 py-1.5 hover:bg-active"
+                                data-pill="soft"
+                                className="kf-btn"
                                 href={connection.url}
                                 target="_blank"
                                 rel="noopener noreferrer"
@@ -341,7 +346,8 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             )}
                             {connection?.gateway !== "unavailable" && (
                               <a
-                                className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-hover"
+                                data-pill="ghost"
+                                className="kf-btn"
                                 href={profileDestination(profile)}
                                 onClick={(event) => {
                                   event.preventDefault();
@@ -365,21 +371,21 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             {pane === "manage" && (
                               <button
                                 type="button"
-                                className="rounded-lg p-2 hover:bg-hover"
+                                className="kf-icon-btn"
                                 aria-label={t("profiles.editNamed", { name: profile.name })}
                                 onClick={() => openPane({ edit: profile })}
                               >
-                                <PencilIcon size={14} />
+                                <PencilIcon size={16} />
                               </button>
                             )}
                             {pane === "manage" && profile.id !== "personal" && (
                               <button
                                 type="button"
-                                className="rounded-lg p-2 hover:bg-hover"
+                                className="kf-icon-btn"
                                 aria-label={t("profiles.archiveNamed", { name: profile.name })}
                                 onClick={() => openPane({ archive: profile })}
                               >
-                                <ArchiveIcon size={14} />
+                                <ArchiveIcon size={16} />
                               </button>
                             )}
                             {pane === "manage" &&
@@ -392,7 +398,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                           </>
                         )}
                       </div>
-                    </li>
+                    </Card>
                   );
                 })}
             </ul>
@@ -401,8 +407,8 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                 <Checkbox checked={startup} onChange={(event) => setStartup(event.target.checked)} />{" "}
                 {t("profiles.onStartup")}
               </label>
-              <Pill variant="soft" onClick={() => openPane("add")}>
-                <PlusIcon size={15} /> {t("profiles.add")}
+              <Pill onClick={() => openPane("add")}>
+                <PlusIcon size={14} /> {t("profiles.add")}
               </Pill>
             </div>
           </>
@@ -452,7 +458,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           />
         ) : "delete" in pane ? (
           <>
-            <p className="text-[13px] leading-5 text-muted">{t("profiles.deleteText", { name: pane.delete.name })}</p>
+            <p className="text-[13.5px] leading-5 text-muted">{t("profiles.deleteText", { name: pane.delete.name })}</p>
             <div className="flex justify-end gap-2">
               <Pill variant="soft" onClick={manage} disabled={busy}>
                 {t("words.cancel")}
@@ -468,7 +474,9 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           </>
         ) : (
           <>
-            <p className="text-[13px] leading-5 text-muted">{t("profiles.archiveText", { name: pane.archive.name })}</p>
+            <p className="text-[13.5px] leading-5 text-muted">
+              {t("profiles.archiveText", { name: pane.archive.name })}
+            </p>
             <div className="flex justify-end gap-2">
               <Pill variant="soft" onClick={manage} disabled={busy}>
                 {t("words.cancel")}
@@ -535,7 +543,7 @@ function ProfileForm({
         <ProfileIcon
           profile={{ id: "", url: "", name: form.name || t("words.newOne"), color: form.color, avatar: form.avatar }}
         />
-        <label className="grid flex-1 gap-1 text-[13px]">
+        <label className="grid flex-1 gap-2 text-[13px] font-medium">
           {t("profiles.name")}
           <input
             className="settings-input w-full"
@@ -547,9 +555,9 @@ function ProfileForm({
           />
         </label>
       </div>
-      {!profile && <p className="text-[13px] leading-5 text-muted">{t("profiles.eachHas")}</p>}
+      {!profile && <p className="text-[13.5px] leading-5 text-muted">{t("profiles.eachHas")}</p>}
       <fieldset disabled={busy}>
-        <legend className="mb-2 text-[13px]">{t("profiles.color")}</legend>
+        <legend className="mb-2.5 text-[13px] font-medium">{t("profiles.color")}</legend>
         <div className="flex flex-wrap gap-2">
           {(Object.keys(palette) as ProfileColor[]).map((color) => (
             <label key={color} className="relative">
@@ -572,7 +580,7 @@ function ProfileForm({
         </div>
       </fieldset>
       <fieldset disabled={busy}>
-        <legend className="mb-2 text-[13px]">{t("profiles.avatarLabel")}</legend>
+        <legend className="mb-2.5 text-[13px] font-medium">{t("profiles.avatarLabel")}</legend>
         <div className="flex flex-wrap gap-2">
           {avatarChoices().map(([avatar, label]) => {
             const Icon = avatar === "initials" ? undefined : avatarIcons[avatar];
@@ -595,8 +603,8 @@ function ProfileForm({
         </div>
       </fieldset>
       {!profile && (
-        <div className="space-y-3 rounded-lg border border-line p-3">
-          <label className="grid gap-1 text-[13px]">
+        <div className="kf-inset space-y-3.5 p-4">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.t3Url")}
             <input
               className="settings-input w-full"
@@ -608,7 +616,7 @@ function ProfileForm({
               onChange={(event) => set("t3Url", event.target.value)}
             />
           </label>
-          <label className="grid gap-1 text-[13px]">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.t3Token")}
             <input
               className="settings-input w-full"
@@ -620,7 +628,7 @@ function ProfileForm({
               onChange={(event) => set("token", event.target.value)}
             />
           </label>
-          <label className="grid gap-1 text-[13px]">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.secretsDir")}
             <input
               className="settings-input w-full"
@@ -635,19 +643,19 @@ function ProfileForm({
           <details className="kin-disclosure text-[12.5px] text-muted">
             <summary className="cursor-pointer">{t("profiles.separate")}</summary>
             <p className="mt-2">{t("profiles.separatePort")}</p>
-            <pre className="mt-1 overflow-auto rounded-lg bg-card p-2">
+            <pre className="mt-1 kf-inset overflow-auto">
               {'t3 serve --base-dir "$HOME/.t3-extra" --host 127.0.0.1 --port 4773 --no-browser'}
             </pre>
             <p className="mt-2">{t("profiles.separateToken")}</p>
-            <pre className="mt-1 overflow-auto rounded-lg bg-card p-2">
+            <pre className="mt-1 kf-inset overflow-auto">
               {'t3 auth session issue --base-dir "$HOME/.t3-extra" --ttl 365d --token-only'}
             </pre>
           </details>
         </div>
       )}
       {profile && profile.id !== "personal" && (
-        <div className="space-y-3 rounded-lg border border-line p-3">
-          <label className="grid gap-1 text-[13px]">
+        <div className="kf-inset space-y-3.5 p-4">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.port")}
             <NumberField
               inputClassName="settings-input w-full"
@@ -660,7 +668,7 @@ function ProfileForm({
               onValue={(value) => set("port", value)}
             />
           </label>
-          <label className="grid gap-1 text-[13px]">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.t3Url")}
             <input
               className="settings-input w-full"
@@ -671,7 +679,7 @@ function ProfileForm({
               onChange={(event) => set("t3Url", event.target.value)}
             />
           </label>
-          <label className="grid gap-1 text-[13px]">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.secretsDir")}
             <input
               className="settings-input w-full"
@@ -682,7 +690,7 @@ function ProfileForm({
               onChange={(event) => set("t3SecretsDir", event.target.value)}
             />
           </label>
-          <label className="grid gap-1 text-[13px]">
+          <label className="grid gap-2 text-[13px] font-medium">
             {t("profiles.newTokenForUrl")}
             <input
               className="settings-input w-full"
@@ -732,8 +740,8 @@ function RenewTokenForm({
         onSave(token);
       }}
     >
-      <p className="text-[13px] leading-5 text-muted">{t("profiles.renewText", { name: profile.name })}</p>
-      <label className="grid gap-1 text-[13px]">
+      <p className="text-[13.5px] leading-5 text-muted">{t("profiles.renewText", { name: profile.name })}</p>
+      <label className="grid gap-2 text-[13px] font-medium">
         {t("profiles.newToken")}
         <input
           className="settings-input w-full"

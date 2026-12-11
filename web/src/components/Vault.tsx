@@ -14,6 +14,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "../icons";
+import { ErrorNote } from "./kinbot/finish";
 import { IconButton, Modal, Pill, Spinner, Switch } from "./ui";
 import { toast, useApp } from "../store";
 import {
@@ -378,8 +379,8 @@ function Sheet({
         </span>
       }
     >
-      <div className="dialog-body scroll-thin px-4 py-4">{children}</div>
-      {footer && <div className="dialog-footer flex items-center gap-2 border-t border-line px-4 py-3">{footer}</div>}
+      <div className="dialog-body scroll-thin px-5 pt-1 pb-5">{children}</div>
+      {footer && <div className="dialog-footer flex items-center gap-2">{footer}</div>}
     </Modal>
   );
 }
@@ -456,7 +457,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
       }
     >
       {item.type === "login" ? (
-        <div className="overflow-hidden rounded-xl border border-line">
+        <div className="kin-detail settings-card">
           <ViewRow label={t("words.website")}>
             {siteUrl(item.website) ? (
               <a
@@ -534,7 +535,7 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
           {item.botCanRead && <ViewRow label={t("words.bots")}>{t("vaultUi.canRead")}</ViewRow>}
         </div>
       ) : (
-        <div className="overflow-hidden rounded-xl border border-line">
+        <div className="kin-detail settings-card">
           {item.label && <ViewRow label={t("words.label")}>{item.label}</ViewRow>}
           <ViewRow label={t("words.name")}>
             {item.name || <span className="text-muted">{t("words.none")}</span>}
@@ -577,13 +578,13 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
             )}
           </ViewRow>
           <ViewRow label={t("words.type")}>
-            <span className="capitalize">{item.kind ?? "home"}</span>
+            <span>{t(`vault.kind.${item.kind ?? "home"}`)}</span>
           </ViewRow>
           {item.hints && <ViewRow label={t("words.hints")}>{item.hints}</ViewRow>}
         </div>
       )}
       {item.type === "login" && item.domain && !item.botCanRead && (
-        <div className="mt-3 text-[12px] text-muted">{t("vaultUi.fillsOn", { domain: item.domain })}</div>
+        <div className="mt-3 text-[12.5px] text-muted">{t("vaultUi.fillsOn", { domain: item.domain })}</div>
       )}
     </Sheet>
   );
@@ -591,10 +592,10 @@ export function ItemDialog({ id, onEdit, onClose }: { id: string; onEdit: () => 
 
 function ViewRow({ label, children, action }: { label: string; children: ReactNode; action?: ReactNode }) {
   return (
-    <div className="flex items-start gap-3 border-b border-line px-3.5 py-2.5 last:border-0">
+    <div className="kin-detail-row flex min-h-[58px] items-center gap-3 px-4 py-2.5">
       <div className="min-w-0 flex-1">
-        <div className="text-[11.5px] text-muted">{label}</div>
-        <div className="mt-0.5 min-w-0 text-[13.5px] break-words">{children}</div>
+        <div className="text-[12px] leading-4 text-muted">{label}</div>
+        <div className="mt-0.5 min-w-0 text-[14px] leading-5 break-words">{children}</div>
       </div>
       {action && <div className="flex shrink-0 items-center gap-0.5 self-center">{action}</div>}
     </div>
@@ -603,9 +604,9 @@ function ViewRow({ label, children, action }: { label: string; children: ReactNo
 
 function CopyButton({ onClick }: { onClick: () => void }) {
   return (
-    <IconButton className="size-7" onClick={onClick} aria-label={t("words.copy")}>
-      <CopyIcon size={13} />
-    </IconButton>
+    <button type="button" className="kf-icon-btn" onClick={onClick} aria-label={t("words.copy")}>
+      <CopyIcon size={16} aria-hidden="true" />
+    </button>
   );
 }
 
@@ -624,7 +625,7 @@ export function Field({
 }) {
   return (
     <label className={`vault-field vault-field-${label.toLowerCase().replace(/[^a-z]+/g, "-")}`}>
-      <span className="mb-1 block text-[12px] text-muted">
+      <span className="mb-1.5 block text-[13px] font-medium">
         <span className={desktopLabel ? "vault-mobile-label" : undefined}>{label}</span>
         {desktopLabel && <span className="vault-desktop-label">{desktopLabel}</span>}
       </span>
@@ -791,7 +792,7 @@ export function ContactFields({
             className={inputClass}
           />
         </Field>
-        <Field label={t("vaultUi.street")} desktopLabel="Address">
+        <Field label={t("vaultUi.street")} desktopLabel={t("words.address")}>
           <input
             {...f("street")}
             autoComplete="address-line1"
@@ -817,18 +818,16 @@ export function ContactFields({
           <input {...f("zip")} placeholder={t("vaultUi.zip")} autoComplete="postal-code" className={inputClass} />
         </Field>
       </div>
-      <div className="flex gap-1">
+      <div className="kf-seg kin-kind-seg">
         {(["home", "work", "other"] satisfies NonNullable<ContactInput["kind"]>[]).map((kind) => (
           <button
             key={kind}
             type="button"
             onClick={() => onChange({ ...value, kind })}
-            className={clsx(
-              "h-8 rounded-full px-3 text-[13px] capitalize",
-              (value.kind ?? "home") === kind ? "bg-pill text-pill-fg" : "bg-pill-soft hover:bg-active",
-            )}
+            aria-pressed={(value.kind ?? "home") === kind}
+            className="kf-seg-item"
           >
-            {kind}
+            {t(`vault.kind.${kind}`)}
           </button>
         ))}
       </div>
@@ -982,10 +981,10 @@ export function EditDialog({
                 />
               </Field>
               <p className="vault-hints-helper">{t("vaultUi.tellWhen")}</p>
-              <div className="flex items-center gap-3 rounded-xl bg-card px-3 py-2.5">
+              <div className="kf-inset flex items-center gap-4">
                 <span className="min-w-0 flex-1">
-                  <span className="block text-[13.5px]">{t("vaultUi.apiToken")}</span>
-                  <span className="block text-[12px] text-muted">{t("vaultUi.apiTokenText")}</span>
+                  <span className="block text-[14px] leading-5 font-medium">{t("vaultUi.apiToken")}</span>
+                  <span className="block text-[12.5px] leading-[18px] text-muted">{t("vaultUi.apiTokenText")}</span>
                 </span>
                 <Switch
                   checked={login.botCanRead === true}
@@ -1072,8 +1071,8 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         </>
       }
     >
-      <p className="text-[13px] text-muted">{t("vaultUi.howExport")}</p>
-      <p className="mt-2 text-[13px] text-muted">{t("vaultUi.local")}</p>
+      <p className="text-[13.5px] leading-5 text-muted">{t("vaultUi.howExport")}</p>
+      <p className="mt-2 text-[13.5px] leading-5 text-muted">{t("vaultUi.local")}</p>
       <input
         ref={input}
         type="file"
@@ -1085,7 +1084,7 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
         <FileUpIcon size={14} /> {t("vaultUi.chooseCsv")}
       </Pill>
       {parsed && (
-        <div className="mt-4 rounded-xl border border-line px-3.5 py-3 text-[13px]">
+        <div className="kf-inset mt-4 text-[13px]">
           <div className="truncate font-medium">{parsed.fileName}</div>
           <div className="mt-0.5 text-muted">
             {t("vaultUi.fileSummary", { format: formatName(parsed.format), logins, contacts, skipped: parsed.skipped })}
@@ -1093,8 +1092,12 @@ export function ImportDialog({ onClose }: { onClose: () => void }) {
           <div className="mt-2 text-[12px] text-muted">{t("vaultUi.updates")}</div>
         </div>
       )}
-      {error && <div className="mt-3 text-[13px] text-danger">{error}</div>}
-      <p className="mt-4 text-[12px] text-muted">{t("vaultUi.deleteFile")}</p>
+      {error && (
+        <div className="mt-3">
+          <ErrorNote>{error}</ErrorNote>
+        </div>
+      )}
+      <p className="mt-4 text-[12.5px] leading-[18px] text-muted">{t("vaultUi.deleteFile")}</p>
     </Sheet>
   );
 }

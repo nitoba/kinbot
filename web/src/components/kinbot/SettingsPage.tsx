@@ -158,9 +158,13 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     <NoMatch query={query} />
   );
   const banner = offline && (
-    <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
-      {t("settings.offline")}
-    </Note>
+    <div className="kin-late">
+      <div>
+        <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
+          {t("settings.offline")}
+        </Note>
+      </div>
+    </div>
   );
 
   if (narrow) {

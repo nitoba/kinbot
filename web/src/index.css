@@ -1517,14 +1517,14 @@ button {
 .settings-input {
   padding-inline: 12px;
 }
-:where(.settings-modal, .vault-sheet) [data-pill] {
+.settings-modal [data-pill] {
   height: 34px;
   max-width: 100%;
   flex-shrink: 0;
   padding-inline: 16px;
   font-size: 14px;
 }
-:where(.settings-modal, .vault-sheet) [data-pill="soft"]:hover {
+.settings-modal [data-pill="soft"]:hover {
   background-color: var(--bg-hover);
 }
 .settings-modal .settings-content {

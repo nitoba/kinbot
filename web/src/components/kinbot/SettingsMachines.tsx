@@ -11,7 +11,7 @@ import { MACHINE_STATUS } from "../MachineBadge";
 import { CodingWorkRows, PairRow, ROUTE, ago } from "../MachinesPane";
 import { Pill } from "../ui";
 import { FieldStatus, Target } from "./SettingRows";
-import { BoneRows, Chip, Loading, Note, Row, Tile, useRemembered, type ChipTone } from "./finish";
+import { BoneRows, Chip, Loading, Note, Row, Slot, Tile, useRemembered, type ChipTone } from "./finish";
 import { Group, Panel } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 import { t } from "../../lib/i18n";
@@ -279,11 +279,11 @@ export function MachinesSection() {
   const count = useRemembered("machines.list", machines?.length, 1);
   return (
     <>
-      {!state.loading && !state.linksSupported && (
+      <Slot open={!state.loading && !state.linksSupported}>
         <Note tone="warn" title={t("machines.noShare")} className="mb-6">
           {t("machines.needs019")}
         </Note>
-      )}
+      </Slot>
       <Target id="machines.linked">
         <Group
           title={t("machines.linked")}

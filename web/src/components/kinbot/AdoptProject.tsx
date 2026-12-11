@@ -26,6 +26,7 @@ import type { AdoptableProject } from "../../lib/types";
 import { FaceStep, Moods, PreviewCard } from "./NewBotFace";
 import { Select } from "./Select";
 import { ModalFooter } from "./ModalFooter";
+import { Empty } from "./finish";
 import { t } from "../../lib/i18n";
 
 // i18n-ok: class names
@@ -177,7 +178,7 @@ export function AdoptProjectDialog() {
       ) : (
         <>
           {open!.length === 0 ? (
-            blocked.length === 0 && <p className="kin-adopt-state">{t("adoptUi.allBots")}</p>
+            blocked.length === 0 && <Empty mood="happy" title={t("adoptUi.allBots")} />
           ) : (
             <div className="kin-adopt-list" role="radiogroup" aria-label={t("words.projects")}>
               {open!.map((project) => (

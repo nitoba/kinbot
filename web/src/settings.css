@@ -83,9 +83,38 @@
     scrollbar-gutter: stable;
   }
   @container kf-narrow (max-width: 600px) {
-    .kin-set-col {
-      padding-inline: 24px;
+    .kin-set-page > div {
+      padding-inline: 26px !important;
     }
+    /* A computer's button and its state go under its words. */
+    .kf-rows > .kf-row[data-machine] {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 10px;
+    }
+    .kf-row[data-machine] > .kf-row-end {
+      padding-left: 52px;
+      justify-content: flex-start;
+    }
+  }
+  @media (max-width: 640px) {
+    .kf-rows > .kf-row[data-machine] {
+      grid-template-columns: minmax(0, 1fr);
+      row-gap: 10px;
+    }
+    .kf-row[data-machine] > .kf-row-end {
+      padding-left: 52px;
+      justify-content: flex-start;
+    }
+  }
+  /* "No connection" takes its room only once it has lasted: a page that is just opening connects before that. */
+  .kin-late {
+    display: grid;
+    grid-template-rows: minmax(0, 1fr);
+    animation: kin-late 220ms var(--ease-kin) 900ms backwards;
+  }
+  .kin-late > div {
+    min-height: 0;
+    overflow: hidden;
   }
   /* A phone's list: bigger rows. */
   .kin-set-phone-row {
@@ -172,6 +201,31 @@
   }
   /* A phone: who at the top, the switch beside it, the words and the button across. */
   @media (max-width: 520px) {
+    .kin-hero-main {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 14px 16px;
+      padding: 18px;
+    }
+    .kin-hero-art {
+      justify-self: start;
+    }
+    .kin-hero-main > .switch {
+      grid-area: 1 / 2;
+    }
+    .kin-hero-copy,
+    .kin-hero-main > .kf-btn,
+    .kin-hero-main > :last-child:not(.switch) {
+      grid-column: 1 / -1;
+    }
+    .kin-hero-main > .kf-btn {
+      width: 100%;
+    }
+    .kin-hero-foot {
+      padding-inline: 18px;
+    }
+  }
+  @container kf-narrow (max-width: 480px) {
     .kin-hero-main {
       display: grid;
       grid-template-columns: minmax(0, 1fr) auto;
@@ -309,6 +363,14 @@
     flex: 1;
   }
 }
+@container kf-narrow (max-width: 560px) {
+  .kin-address {
+    flex-basis: 100%;
+  }
+  .kin-address ~ .kf-btn {
+    flex: 1;
+  }
+}
 .kin-qr {
   display: block;
   flex-shrink: 0;
@@ -355,6 +417,29 @@
   .kin-open-row:hover {
     background: color-mix(in srgb, var(--fg) 4%, transparent);
   }
+}
+/* An item's fields, one under the other. */
+.kin-detail {
+  overflow: clip;
+}
+.kin-detail-row {
+  position: relative;
+}
+.kin-detail-row + .kin-detail-row::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 16px;
+  left: 16px;
+  height: 1px;
+  background: var(--hairline);
+}
+.kin-kind-seg {
+  align-self: end;
+}
+.kin-kind-seg .kf-seg-item[aria-pressed="true"] {
+  background: var(--thumb);
+  box-shadow: inset 0 0 0 1px var(--hairline);
 }
 /* The seconds a password stays on the page. */
 .kin-countdown {
@@ -875,6 +960,12 @@ button.kin-profile-card:active {
     animation: kin-account-new 900ms var(--ease-kin) both;
   }
 }
+@keyframes kin-late {
+  from {
+    grid-template-rows: minmax(0, 0fr);
+    opacity: 0;
+  }
+}
 @keyframes kin-account-hop {
   0%,
   100% {
@@ -910,7 +1001,7 @@ button.kin-profile-card:active {
 
 /* Usage stats: exactly what is sent. */
 .kin-code-well {
-  max-height: 300px;
+  height: 300px;
   overflow: auto;
   padding: 14px 16px;
 }

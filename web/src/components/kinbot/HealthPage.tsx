@@ -231,9 +231,13 @@ export function HealthPage({ narrow, onBack }: { narrow: boolean; onBack: () => 
             checks={checks}
           />
           {connection !== "open" && (
-            <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
-              {t("healthPage.unreachable")}
-            </Note>
+            <div className="kin-late">
+              <div>
+                <Note tone="warn" icon={<WifiOffIcon size={16} />} className="mb-5">
+                  {t("healthPage.unreachable")}
+                </Note>
+              </div>
+            </div>
           )}
           {error && !report && (
             <div className="mb-5">

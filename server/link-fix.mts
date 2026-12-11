@@ -51,5 +51,43 @@ export function linkFix(link: string, { kinbotHome }: { kinbotHome: string }): s
   if (!lstatSync(link).isSymbolicLink()) return null; // a file where a folder goes: nothing safe to say in one line
   // Moving it into a folder inside itself can't work.
   if (inside(target, path.dirname(path.resolve(link)))) return null;
-  return `rm ${shellWord(link)} && mv ${shellWord(target)} ${shellWord(link)} && ln -s ${shellWord(link)} ${shellWord(target)}`;
+  return `rm ${shellWord(link)} && ${moveInto(target, link)} && ln -s ${shellWord(link)} ${shellWord(target)}`;
+}
+
+/**
+ * `mv` that never puts `from` inside `to`: between the `rm` and the `mv` another program may make `to` again (a desktop
+ * session makes `~/.config` all the time), and a plain `mv` would then nest the folder one level down. GNU `mv -T` replaces
+ * an empty one and stops at a full one; elsewhere the move only runs while nothing is there.
+ */
+const moveInto = (from: string, to: string) =>
+  process.platform === "linux"
+    ? `mv -T ${shellWord(from)} ${shellWord(to)}`
+    : `[ ! -e ${shellWord(to)} ] && mv ${shellWord(from)} ${shellWord(to)}`;
+
+/**
+ * (#175) The command for a database kept as a link, or null. SQLite keeps its `-wal` (the last writes), `-shm` and
+ * `-journal` beside the file the link leads to, so they move with it, with the service stopped so nothing opens it on the
+ * way. Each step runs only if the one before worked: run again after a cut, it stops at the first one (the link is gone),
+ * and every file is still in one of the two places. With no service to stop, nothing moves.
+ */
+export function databaseLinkFix(link: string): string | null {
+  let target: string;
+  try {
+    target = realpathSync(link);
+  } catch {
+    return null;
+  }
+  if (!lstatSync(link).isSymbolicLink() || !lstatSync(target).isFile()) return null;
+  const companions = ["-journal", "-wal", "-shm"].map(
+    (suffix) => `{ [ ! -e ${shellWord(target + suffix)} ] || mv -f ${shellWord(target + suffix)} ${shellWord(link + suffix)}; }`,
+  );
+  return [
+    `${CLI_NAME} service stop`,
+    `[ -L ${shellWord(link)} ]`,
+    `rm ${shellWord(link)}`,
+    ...companions,
+    moveInto(target, link),
+    `ln -s ${shellWord(link)} ${shellWord(target)}`,
+    `${CLI_NAME} service start`,
+  ].join(" && ");
 }

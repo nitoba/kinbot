@@ -417,7 +417,7 @@ import { assertAppKeys, isolationTrustError, prepareAppKeys } from "./app-keys.m
 import { answerClosedPage, ISOLATION_OFF } from "./closed-page.mts";
 import { readStartedEmpty } from "./keys-kept.mts";
 import { findLeftovers } from "./leftovers.mts";
-import { fixOf, linkFix } from "./link-fix.mts";
+import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
@@ -1173,9 +1173,7 @@ for (const level of ["log", "info", "warn", "error", "debug"] as const) {
 }
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart)
-  await unlinkedDatabase(path.join(appDir, "kinbot.db"), {
-    fix: (link) => linkFix(link, { kinbotHome: dataRoot }),
-  }).catch(holdClosed);
+  await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
 db.migrateFromJson(appDir);
 function recordAudit(entry: AuditInput) {

@@ -27,7 +27,7 @@ import { isolationPlan, linkedSecretError } from "./isolation.mts";
 import { keyOpensVault } from "./keys-move.mts";
 import { readStartedEmpty, STARTED_EMPTY } from "./keys-kept.mts";
 import { findLeftovers } from "./leftovers.mts";
-import { linkFix } from "./link-fix.mts";
+import { databaseLinkFix, linkFix } from "./link-fix.mts";
 import { checkFoldersBelow, replaceFile, replaceFileSync, unlinkedDatabase } from "./safe-write.mts";
 import { createCloudTranscription } from "./cloud-transcription.mts";
 import { encrypt, firstSealed, loadOrCreateKey, refuseNewKeys } from "./vault.mts";
@@ -45,8 +45,8 @@ function install(t: TestContext) {
   return { root, home, kinbotHome, appDir };
 }
 
-const sh = (command: string) => {
-  const result = spawnSync("bash", ["-c", command], { encoding: "utf8" });
+const sh = (command: string, env: NodeJS.ProcessEnv = process.env) => {
+  const result = spawnSync("bash", ["-c", command], { encoding: "utf8", env });
   assert.equal(result.status, 0, result.stderr);
 };
 
@@ -117,6 +117,21 @@ test("#161: a link to nothing is offered an empty folder; nothing is offered whe
   symlinkSync(path.join(a.root, "a"), path.join(up, "loop"));
   assert.equal(linkFix(path.join(up, "loop"), { kinbotHome: a.kinbotHome }), null, "a folder can't move inside itself");
   assert.equal(linkFix(`${a.root}/it's`, { kinbotHome: a.kinbotHome }), null);
+});
+
+test("#161: a folder made again where the link was, between the rm and the mv, is not nested into", (t) => {
+  if (process.platform !== "linux") return t.skip("GNU mv -T");
+  const a = install(t);
+  const dotfiles = path.join(a.root, "dotfiles", "config");
+  mkdirSync(path.join(dotfiles, "fish"), { recursive: true });
+  writeFileSync(path.join(dotfiles, "fish", "config.fish"), "set x 1\n");
+  const link = path.join(a.home, ".config");
+  symlinkSync(dotfiles, link);
+  const fix = linkFix(link, { kinbotHome: a.kinbotHome })!;
+  // A desktop program makes ~/.config again right after the rm: an empty folder is taken over, a full one stops the move.
+  sh(fix.replace(" && mv ", ` && mkdir '${link}' && mv `));
+  assert.equal(readFileSync(path.join(link, "fish", "config.fish"), "utf8"), "set x 1\n");
+  assert.ok(!existsSync(path.join(link, "config")), "not nested");
 });
 
 // ---------- #162 ----------
@@ -380,13 +395,56 @@ test("#175: SQLite's companions are never links, and a linked database is refuse
   writeFileSync(real, "");
   symlinkSync(real, db);
   await assert.rejects(
-    unlinkedDatabase(db, { fix: (link) => linkFix(link, { kinbotHome: a.kinbotHome }), warn: quiet }),
+    unlinkedDatabase(db, { fix: databaseLinkFix, warn: quiet }),
     (error: Error & { fix?: string }) => {
       assert.match(error.message, /kinbot\.db: it is a link/);
-      assert.equal(error.fix, `rm '${db}' && mv '${real}' '${db}' && ln -s '${db}' '${real}'`);
+      assert.equal(error.fix, databaseLinkFix(db));
+      assert.match(error.fix!, /-wal/);
       return true;
     },
   );
+});
+
+test("#175: the command for a linked database moves its last writes (-wal) with it, with the service stopped", (t) => {
+  if (process.platform === "win32") return t.skip("links");
+  const a = install(t);
+  const db = path.join(a.appDir, "kinbot.db");
+  const real = path.join(a.root, "disk", "kinbot.db");
+  mkdirSync(path.dirname(real));
+  writeFileSync(real, "pages");
+  writeFileSync(`${real}-wal`, "the last writes");
+  writeFileSync(`${real}-shm`, "index");
+  symlinkSync(real, db);
+  const fix = databaseLinkFix(db)!;
+  assert.ok(fix.startsWith("kinbot service stop && "), fix);
+  // A stand-in for the CLI that notes what it was asked.
+  const bin = path.join(a.root, "bin");
+  mkdirSync(bin);
+  const said = path.join(a.root, "said");
+  writeFileSync(path.join(bin, "kinbot"), `#!/bin/sh\necho "$*" >> '${said}'\n`, { mode: 0o755 });
+  const env = { ...process.env, PATH: `${bin}:${process.env.PATH}` };
+  sh(fix, env);
+  assert.equal(readFileSync(said, "utf8"), "service stop\nservice start\n");
+  assert.ok(lstatSync(db).isFile());
+  assert.equal(readFileSync(db, "utf8"), "pages");
+  assert.equal(readFileSync(`${db}-wal`, "utf8"), "the last writes");
+  assert.equal(readFileSync(`${db}-shm`, "utf8"), "index");
+  assert.ok(!existsSync(`${real}-wal`));
+  assert.ok(lstatSync(real).isSymbolicLink(), "the old place leads to it");
+  // Run again (a cut, or by mistake): it stops before touching anything.
+  const again = spawnSync("bash", ["-c", fix], { encoding: "utf8", env });
+  assert.notEqual(again.status, 0);
+  assert.equal(readFileSync(db, "utf8"), "pages");
+  assert.equal(readFileSync(`${db}-wal`, "utf8"), "the last writes");
+  // With no service to stop, nothing moves.
+  rmSync(db);
+  rmSync(real);
+  writeFileSync(real, "pages");
+  symlinkSync(real, db);
+  writeFileSync(path.join(bin, "kinbot"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  assert.notEqual(spawnSync("bash", ["-c", databaseLinkFix(db)!], { env }).status, 0);
+  assert.ok(lstatSync(db).isSymbolicLink());
+  assert.equal(readFileSync(real, "utf8"), "pages");
 });
 
 test("#175: Health lists a renamed copy of a hidden folder or file, and nothing else", async (t) => {

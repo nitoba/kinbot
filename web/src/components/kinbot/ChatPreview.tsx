@@ -94,7 +94,12 @@ export function ChatPreview({
         )}
         {messages.map((message) =>
           message.role === "user" ? (
-            <div key={message.id} className="flex justify-end">
+            <div key={message.id} className="flex flex-col items-end gap-1">
+              {message.fromKey && (
+                <p className="text-[11.5px] font-medium text-muted">
+                  {t("roomMessage.fromKey", { name: message.fromKey })}
+                </p>
+              )}
               <p className="max-w-[300px] rounded-2xl rounded-br-[5px] bg-fill-2 px-3 py-2 text-[13px] break-words whitespace-pre-wrap text-fg">
                 <Highlight text={message.text} query={query} />
               </p>

@@ -87,10 +87,10 @@ test("every pane of the modal has a section, and the old call sites' pane ids le
 test("the account's rows are there once there is an account, and its invitation only until then (issue #240)", () => {
   const account = sectionOf("account")!;
   const before = rowsOf(account, { "no-account": true }).map((row) => row.id);
-  assert.deepEqual(before, ["account.name", "account.invite"]);
+  assert.deepEqual(before, ["account.name", "account.invite", "account.keys"]);
   assert.deepEqual(
     rowsOf(account, { "no-account": true, "sign-out": true }).map((row) => row.id),
-    ["account.name", "account.invite", "account.sign-out"],
+    ["account.name", "account.invite", "account.keys", "account.sign-out"],
     "an install with a password has a session to leave",
   );
   const after = rowsOf(account, { account: true, "sign-out": true }).map((row) => row.id);
@@ -100,6 +100,7 @@ test("the account's rows are there once there is an account, and its invitation 
     "account.password",
     "account.two-steps",
     "account.devices",
+    "account.keys",
     "account.sign-out",
   ]);
   // The name and Sign out left General for it.

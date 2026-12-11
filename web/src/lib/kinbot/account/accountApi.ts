@@ -2,6 +2,7 @@
 // owner's account", and the types in shared/account.mts. A refusal is `{ error, code }`: it becomes an `AccountError` whose
 // `code` is what the page has words for. A request that never got an answer is `network`, and one the gateway answered with
 // something that isn't its own JSON (a proxy's page) is `unknown`: neither is ever shown as "wrong password".
+import type { AccessKey, AccessKeyScope, FoundKey } from "../../../../../shared/access-keys.mts";
 import type { AccountDetails, AccountErrorCode, AccountState, TwoStepsSetup } from "../../../../../shared/account.mts";
 
 export type AccountFailure = AccountErrorCode | "network" | "unknown";
@@ -10,12 +11,15 @@ export class AccountError extends Error {
   readonly code: AccountFailure;
   readonly status: number;
   readonly retryAfterMs: number;
-  constructor(code: AccountFailure, status: number, retryAfterMs = 0, message?: string) {
+  /** With `keys-found`: the access keys to say yes to. */
+  readonly keys: FoundKey[];
+  constructor(code: AccountFailure, status: number, retryAfterMs = 0, message?: string, keys: FoundKey[] = []) {
     super(message ?? code);
     this.name = "AccountError";
     this.code = code;
     this.status = status;
     this.retryAfterMs = retryAfterMs;
+    this.keys = keys;
   }
 }
 
@@ -36,6 +40,10 @@ const KNOWN: ReadonlySet<string> = new Set<AccountErrorCode>([
   "two-steps-off",
   "account-unreadable",
   "localhost-taken",
+  "key-name",
+  "key-taken",
+  "key-room",
+  "keys-found",
   "needs-account",
 ]);
 
@@ -68,6 +76,7 @@ async function call<T>(path: string, method = "GET", body?: unknown, signal?: Ab
     response.status,
     wait,
     typeof record?.error === "string" ? record.error : undefined,
+    Array.isArray(record?.keys) ? (record.keys as FoundKey[]) : [],
   );
 }
 
@@ -80,6 +89,8 @@ export type NewAccount = {
   token?: string;
   password?: string;
   appPassword?: string;
+  /** The access keys the owner was shown and keeps, by id. */
+  keys?: string[];
 };
 
 export const accountApi = {
@@ -102,6 +113,10 @@ export const accountApi = {
   signOutOthers: () => call<AccountDetails>("/api/account/sign-out-others", "POST"),
   endDevice: (id: string) =>
     call<AccountDetails | { ok: true }>(`/api/account/devices/${encodeURIComponent(id)}`, "DELETE"),
+  keys: () => call<{ keys: AccessKey[] }>("/api/account/keys"),
+  addKey: (input: { name: string; password?: string } & AccessKeyScope) =>
+    call<{ key: string; keys: AccessKey[] }>("/api/account/keys", "POST", input),
+  removeKey: (id: string) => call<{ keys: AccessKey[] }>(`/api/account/keys/${encodeURIComponent(id)}`, "DELETE"),
   twoStepsBegin: (password: string) => call<TwoStepsSetup>("/api/account/two-steps", "POST", { password }),
   twoStepsConfirm: (code: string) => call<{ ok: true }>("/api/account/two-steps/confirm", "POST", { code }),
   twoStepsCodes: (password: string) =>

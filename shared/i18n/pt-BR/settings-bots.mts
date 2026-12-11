@@ -60,6 +60,7 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "helperBots.help.ask": "O bot pede, e você decide em Precisa de você.",
   "helperBots.help.never": "Os bots não podem criar novos bots.",
   "isolation.readFailed": "Não deu para ler o estado desta configuração: {reason}",
+  "isolation.keysFirst": "Não foi ligado: veja antes as suas chaves de acesso.",
   "isolation.checking": "Verificando este computador…",
   "isolation.unavailable": "Não está disponível aqui. {reason}",
   "isolation.notApplied": "Não aplicado: {reason}",

@@ -275,6 +275,7 @@ export const EN_ROOMS = {
   "routerMenu.changeFailed": "Couldn't change who answers",
   "routerMenu.nobody": "When nobody is @mentioned",
   "routerMenu.whoAnswers": "Who answers when nobody is @mentioned",
+  "roomMessage.fromKey": "Your key “{name}”",
   "roomMessage.queued": "Queued · the room is answering first",
   "roomMessage.noBot": "No Bot received these files.",
   "roomMessage.newSince": "New since {time}",

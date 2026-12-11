@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
+import { programLines, programMessage } from "./room-preamble.mts";
 import { createThreadMeta, createThreadPreviews, latestPreview, previewText, type TurnItem } from "./thread-meta.mts";
 
 const message = (ordinal: number, type: string, fields?: Partial<TurnItem>): TurnItem => ({
@@ -84,6 +85,8 @@ test("a room member thread's preview shows the person's words; every other messa
     ),
     "Attachment",
   );
+  const program = `${framed.slice(0, framed.indexOf("The user's message:"))}${programMessage("discord")}\n${programLines("Check it")}\n\nIt's your turn, Alpha.`;
+  assert.equal(preview(message(1, "user_message", { text: program }), true), "discord: Check it");
   const own = [
     ["Rolled a 6!\n\nIt's your turn, Ana. Roll the dice.", "Rolled a 6! It's your turn, Ana. Roll the dice."],
     ["message:\nfix the build", "message: fix the build"],

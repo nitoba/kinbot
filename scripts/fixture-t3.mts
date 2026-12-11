@@ -1,5 +1,6 @@
 // Deliberately small protocol-2 stub. Nothing here calls an agent or a real T3.
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, symlinkSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import http from "node:http";
 import { createRequire } from "node:module";
 import type { AddressInfo } from "node:net";
@@ -818,7 +819,6 @@ export async function startFakeT3(
     FixtureSocket,
     Map<string, { tag: string; threadId?: string; omitIdleSubagents?: boolean }>
   >();
-  let nextAttachment = 0;
   const providerTurns: ProviderTurn[] = [];
   let sequence = 0;
   let settingsDown = false; // Connectors, see /fixture/mcp-settings
@@ -1737,6 +1737,14 @@ export async function startFakeT3(
               threadRuns.push(run);
             }
             const entries = items.get(thread.id)!;
+            // As T3 does: the conversation takes a copy of a new upload, under an id of its own.
+            payload.attachments = (payload.attachments ?? []).map((attachment: { id?: unknown }) => {
+              const upload = attachments.get(String(attachment.id));
+              if (!upload || !String(attachment.id).startsWith("pending-")) return attachment;
+              const claimed = `thread-${randomUUID()}${String(attachment.id).slice("pending-".length + 36)}`;
+              attachments.set(claimed, upload);
+              return { ...attachment, id: claimed };
+            });
             entries.push(
               item(thread.id, entries.length + 1, "user_message", {
                 messageId: payload.messageId,
@@ -2013,7 +2021,9 @@ export async function startFakeT3(
         }
         if (tag === "attachments.createUploadUrl") {
           if (payload.sizeBytes > 8 * 1024 * 1024) return fail(ws, id, "Fixture upload limit is 8 MiB");
-          const attachmentId = `upload-${++nextAttachment}`;
+          // T3's own ids for a new upload: `pending-<uuid>`, then a file's extension.
+          const extension = /\.([a-z0-9]{1,10})$/i.exec(payload.name ?? "")?.[1]?.toLowerCase() ?? "bin";
+          const attachmentId = `pending-${randomUUID()}${payload.type === "image" ? "" : `-${extension}`}`;
           attachments.set(attachmentId, {
             bytes: Buffer.alloc(0),
             mimeType: payload.mimeType || "application/octet-stream",

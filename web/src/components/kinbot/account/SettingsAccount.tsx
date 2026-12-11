@@ -49,6 +49,7 @@ import {
   EndOthersDialog,
 } from "./AccountDialogs";
 import { ManageTwoSteps, NewBackupCodes, TurnOffTwoSteps, TurnOnTwoSteps } from "./TwoStepsDialogs";
+import { AccessKeys } from "./AccessKeys";
 import { Badge } from "./SignIn";
 
 type Dialog =
@@ -67,7 +68,7 @@ export function AccountSection({ narrow = false }: { settings?: Settings; narrow
   const failure = useAccount((store) => store.failure);
   useEffect(() => void refreshAccountState(), []);
   if (status === "ready") return <ReadyAccount narrow={narrow} />;
-  if (status === "none") return <OpenAccount />;
+  if (status === "none") return <OpenAccount narrow={narrow} />;
   if (failure && !status)
     return (
       <Alert tone="bad" live="assertive">
@@ -80,7 +81,7 @@ export function AccountSection({ narrow = false }: { settings?: Settings; narrow
 // ---------- no account yet ----------
 
 /** An install from before accounts: the name as it was kept, and the invitation. Nothing here locks anything. */
-function OpenAccount() {
+function OpenAccount({ narrow }: { narrow: boolean }) {
   const settings = useApp((s) => s.settings);
   const [dialog, setDialog] = useState(false);
   const passwordSession = useAccount((store) => store.state?.appPassword);
@@ -102,6 +103,7 @@ function OpenAccount() {
           </GoButton>
         </section>
       </Target>
+      <AccessKeys narrow={narrow} />
       {passwordSession && (
         <Target id="account.sign-out">
           <section className="acc-row-card">
@@ -188,6 +190,7 @@ function ReadyAccount({ narrow }: { narrow: boolean }) {
         onEnd={(device) => setDialog({ kind: "end", device })}
         onOthers={() => setDialog({ kind: "others" })}
       />
+      <AccessKeys password narrow={narrow} />
       <SignOutCard />
       {dialog?.kind === "password" && <ChangePasswordDialog onClose={close} />}
       {dialog?.kind === "email" && <ChangeEmailDialog onClose={close} />}

@@ -184,6 +184,7 @@ export function createRoomMcpTools({
         anchor: { turnId: turn.id, slug },
         plan: typeof args.plan === "string" ? args.plan : undefined,
         text: turn.text.trim() || fallbackText(args),
+        fromKey: turn.fromKey,
       });
       log(`${slug}: room_discussion_open ${channel.name} › ${discussion.title}`);
       return toolJson({

@@ -24,6 +24,10 @@ import {
   attachedLine,
   FILES_ONLY,
   PANEL_MODE,
+  programAttached,
+  programFilesOnly,
+  programLines,
+  programMessage,
   RECENT_ROOM,
   REPLY_QUOTE,
   roomHeader,
@@ -53,6 +57,8 @@ export type RoomMessage = {
   attachments?: RoomAttachment[];
   /** (#204) The card this message answers. */
   answersCard?: RoomCardRef;
+  /** The name of the access key that sent it. */
+  fromKey?: string;
 };
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
@@ -156,13 +162,15 @@ export function speakersFor(
   return lead ? [lead] : available.slice(0, 1);
 }
 
-/** Lines the member has not seen: the room history after its last turn, newest 24. */
+const LINES = 24;
+/** Lines the member has not seen: the room history after its last turn, newest 24, at most half of them programs'. */
 export function linesFor(room: Room, member: RoomMember, history: RoomLine[] = []): string[] {
   const since = Date.parse(member.lastTurnAt ?? "");
-  return history
-    .filter((line) => !Number.isFinite(since) || (Date.parse(line.at) || 0) > since)
-    .slice(-24)
-    .map(formatRoomLine);
+  const unseen = history.filter((line) => !Number.isFinite(since) || (Date.parse(line.at) || 0) > since);
+  const programs = unseen.filter((line) => line.author.kind === "program").slice(-LINES / 2);
+  const others = unseen.filter((line) => line.author.kind !== "program").slice(programs.length - LINES);
+  const kept = new Set([...programs, ...others]);
+  return unseen.filter((line) => kept.has(line)).map(formatRoomLine);
 }
 
 /**
@@ -201,11 +209,19 @@ export function promptFor({
   // The message being answered is always there in full, even when it waited in the queue behind a
   // turn the member already answered.
   const files = message.attachments ?? [];
-  const attached =
-    files.length > 0
-      ? attachedLine(files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", "))
+  const named = files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", ");
+  const words = message.text.trim();
+  const { fromKey } = message;
+  const attached = !named ? "" : fromKey ? programAttached(fromKey, named) : attachedLine(named);
+  const asked = words
+    ? fromKey
+      ? `${programMessage(fromKey)}\n${programLines(words)}`
+      : `${USER_MESSAGE}\n${words}`
+    : files.length > 0
+      ? fromKey
+        ? programFilesOnly(fromKey)
+        : FILES_ONLY
       : "";
-  const asked = message.text.trim() ? `${USER_MESSAGE}\n${message.text.trim()}` : files.length > 0 ? FILES_ONLY : "";
   return [
     header,
     intro,
@@ -294,7 +310,7 @@ export function createRoomEngine({
         const marker = files.length > 0 ? `[attached: ${files.join(", ")}]` : "";
         return {
           at: turn.at,
-          author: { kind: "user" as const },
+          author: turn.fromKey ? { kind: "program" as const, name: turn.fromKey } : { kind: "user" as const },
           text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" "),
         };
       });
@@ -498,7 +514,7 @@ export function createRoomEngine({
           : [];
         // The user's messages from this one on are not history: this one is quoted in full below,
         // and later ones are still waiting in the queue.
-        const before = history.filter((line) => line.author.kind !== "user" || line.at < turn.at);
+        const before = history.filter((line) => line.author.kind === "bot" || line.at < turn.at);
         if (state.abort) throw new StoppedError();
         const files = claimed.get(member.slug) ?? message.attachments ?? [];
         const dispatchMessage = () =>
@@ -658,7 +674,15 @@ export function createRoomEngine({
       // (#125) Only a person's message that names nobody, in a room set to the router, is its to decide; a mention wins before it is asked.
       const routed: Routed =
         room.settings.defaultResponder === "router" && router && !namedSpeakers(room, message, nameOf)
-          ? await router.route({ room, text: message.text, history, before: turn.at, nameOf, fromPerson: true })
+          ? await router.route({
+              room,
+              text: message.text,
+              history,
+              before: turn.at,
+              nameOf,
+              fromPerson: true,
+              fromKey: message.fromKey,
+            })
           : null;
       let speakers = speakersFor(room, message, nameOf, routed);
       if (roundtable) {
@@ -806,6 +830,7 @@ export function createRoomEngine({
         runs: [],
         ...(files.length > 0 ? { attachments: files } : {}),
         ...(message.answersCard ? { answersCard: message.answersCard } : {}),
+        ...(message.fromKey ? { fromKey: message.fromKey } : {}),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);

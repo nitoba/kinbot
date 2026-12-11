@@ -24,7 +24,7 @@ import {
 } from "../../lib/kinbot/roomDiscussions";
 import { mentionsInText } from "../../../../server/mention-rules.mts";
 import type { MemberView, RoomView } from "../../lib/rooms";
-import { YouMark } from "./DiscussionParts";
+import { KeyMark, YouMark } from "./DiscussionParts";
 import { t } from "../../lib/i18n";
 
 /** The discussion's room is named `<channel> › <title>`; when the channel list has not arrived, the title is what is after it. */
@@ -67,14 +67,18 @@ export function DiscussionPanel({
 
   const timeline = useMemo(() => {
     type Row =
-      | { kind: "user"; id: string; at: string; text: string }
+      | { kind: "user"; id: string; at: string; text: string; fromKey?: string }
       | { kind: "reply"; id: string; at: string; line: (typeof lines)[number] }
       | { kind: "card"; id: string; at: string; card: (typeof cards)[number] }
       | { kind: "note"; id: string; at: string; text: string };
     const rows: Row[] = [
-      ...(room?.turns ?? [])
-        .slice(1)
-        .map((turn) => ({ kind: "user" as const, id: `turn:${turn.id}`, at: turn.at, text: turn.text })),
+      ...(room?.turns ?? []).slice(1).map((turn) => ({
+        kind: "user" as const,
+        id: `turn:${turn.id}`,
+        at: turn.at,
+        text: turn.text,
+        fromKey: turn.fromKey,
+      })),
       ...lines
         .filter((line) => !line.pass)
         .map((line) => ({ kind: "reply" as const, id: `reply:${line.id}`, at: line.at, line })),
@@ -191,7 +195,7 @@ export function DiscussionPanel({
           <div ref={scroller} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5">
             {root && (
               <div data-origin-quote="" className="flex items-start gap-2 rounded-lg bg-[var(--fill-2)] px-2.5 py-2">
-                <YouMark size={18} />
+                {root.fromKey ? <KeyMark size={18} /> : <YouMark size={18} />}
                 <p className="min-w-0 flex-1 text-[12.5px] leading-[18px] text-[var(--text-subtle)] line-clamp-3 break-words">
                   {root.text}
                 </p>
@@ -200,10 +204,12 @@ export function DiscussionPanel({
             {timeline.map((row) =>
               row.kind === "user" ? (
                 <div key={row.id} className="flex items-start gap-2.5">
-                  <YouMark />
+                  {row.fromKey ? <KeyMark /> : <YouMark />}
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-baseline gap-1.5">
-                      <span className="text-[12.5px] font-semibold">{t("words.you")}</span>
+                      <span className="text-[12.5px] font-semibold">
+                        {row.fromKey ? t("roomMessage.fromKey", { name: row.fromKey }) : t("words.you")}
+                      </span>
                       <span className="text-[10.5px] text-muted">
                         <MessageTime at={row.at} />
                       </span>

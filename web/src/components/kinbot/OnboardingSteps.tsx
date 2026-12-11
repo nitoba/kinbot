@@ -21,8 +21,8 @@ const RETRY_S = 10;
 
 // ---------- 1 · T3 Code ----------
 
-/** What a person can do from a terminal if "Try again" isn't enough: the unit's name is the installer's own (install.sh). */
-const RESTART = "systemctl --user restart t3code";
+/** What a person can do from a terminal if "Try again" isn't enough: T3 Code's own command, the same on Linux and on a Mac. */
+const RESTART = "t3 service restart";
 
 /** Asks every T3 link whether it is alive; one that isn't reconnects now instead of at its next retry. */
 const pingT3 = () => {
@@ -115,7 +115,8 @@ export function T3Step() {
               <p>{t("onboarding.t3.restart")}</p>
               <code>{RESTART}</code>
               <p>
-                {t("onboarding.t3.missing")} <code>t3 service install</code> {t("onboarding.t3.missingAfter")}
+                {t("onboarding.t3.missing")} <code>t3 service install</code> {t("onboarding.t3.missingAfter")}{" "}
+                {t("onboarding.t3.desktop")}
               </p>
             </details>
             <span className="kin-ob-quiet">{t("onboarding.t3.again", { seconds })}</span>
@@ -163,7 +164,7 @@ export function AppStep() {
           onClick: () => step.skip("app", t("onboarding.app.later")),
           quiet: true,
         }
-      : kind === "firefox"
+      : kind === "firefox" || kind === "safari"
         ? { label: t("onboarding.providers.skip"), onClick: () => step.skip("app"), quiet: true }
         : settled || phone
           ? { label: t("onboarding.continue"), onClick: () => step.next("app") }
@@ -219,6 +220,17 @@ export function AppStep() {
           <div className="kin-ob-card-main">
             <p className="kin-ob-card-title">{t("onboarding.app.firefox")}</p>
             <p className="kin-ob-card-text">{t("onboarding.app.firefoxText")}</p>
+          </div>
+        </Card>
+      )}
+      {!settled && kind === "safari" && (
+        <Card data-app="safari">
+          <span className="kin-ob-icon">
+            <DownloadIcon size={18} aria-hidden="true" />
+          </span>
+          <div className="kin-ob-card-main">
+            <p className="kin-ob-card-title">{t("onboarding.app.safari")}</p>
+            <p className="kin-ob-card-text">{t("onboarding.app.safariText")}</p>
           </div>
         </Card>
       )}

@@ -19,7 +19,7 @@ import {
 } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
-import { test } from "node:test";
+import { test as nodeTest } from "node:test";
 import { appKeysDir } from "./app-keys.mts";
 import { claudeFolderName, isMountPoint, renameFolder, renameDatabase, replacePathInText } from "./import-home.mts";
 import {
@@ -45,6 +45,9 @@ import {
 import { manualSteps, repointT3, type T3Port, type T3Project, type T3Thread } from "./import-t3.mts";
 import { testDir } from "./testdirs.mts";
 import { run } from "./release.mts";
+
+// The import is Linux only (systemd): on a Mac the command refuses, and these would too.
+const test = process.platform === "darwin" ? nodeTest.skip : nodeTest;
 
 const STEPS = [
   "stop",

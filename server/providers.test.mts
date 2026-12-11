@@ -1,6 +1,7 @@
 // The providers API against the fake T3 (scenario `providers`: signed in, signed out, disabled, not installed) and
 // fake CLIs. No real T3, no real `claude` or `codex`, nothing outside a temp folder.
 import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -14,7 +15,8 @@ import { T3Client } from "./t3rpc.mts";
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
-    return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    if (process.platform === "linux") return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
+    return !execFileSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).startsWith("Z");
   } catch {
     return false;
   }
@@ -289,7 +291,7 @@ test("cancelling a CLI sign-in kills the process and answers once it is gone", a
 });
 
 test("a pending sign-in expires: it is stopped and says why", async (t) => {
-  const { providers, fakeClaude, root, events } = await setup(t, { ttlMs: 150 });
+  const { providers, fakeClaude, root, events } = await setup(t, { ttlMs: 1_000 });
   fakeClaude();
   const task = await providers.signIn("claudeAgent");
   assert.ok(task.expiresAt);

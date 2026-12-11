@@ -1,8 +1,11 @@
 // (#84) The temp folders the tests make under TMPDIR, removed when the test process ends. They used to stay: a real-Mac run
 // left about 274 `kb-*` folders behind. A folder a test made unremovable is left, never an error at exit.
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdtempSync, realpathSync, rmSync } from "node:fs";
+import os from "node:os";
 import path from "node:path";
+
+/** The temp folder by its real path: macOS's `/var/folders/…` is a link to `/private/var/…`, and code that resolves paths names that. */
+export const tmpdir = () => realpathSync(os.tmpdir());
 
 const made: string[] = [];
 

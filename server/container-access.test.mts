@@ -15,7 +15,7 @@ import {
 } from "node:fs";
 import http from "node:http";
 import net, { type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";

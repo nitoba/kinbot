@@ -502,7 +502,7 @@ test("reading never writes: every file is the same bytes and mode afterwards", a
   assert.deepEqual(after, before);
   // Nothing new appeared beside them either.
   assert.deepEqual(
-    (await readSources({ home: h.dir })).map((s) => s.found),
+    (await readSources(context)).map((s) => s.found),
     [true, true, true, true],
   );
 });

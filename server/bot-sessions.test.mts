@@ -580,11 +580,15 @@ test(
   },
 );
 
-test("the wrapper's mark changes with what it hides and not with which Claude it runs; one from before it has none", (t) => {
-  const l = install(t);
-  const render = (over: Partial<typeof l.plan>, claudeAt = l.program) =>
-    setupOf(renderWrapper({ bwrap: "/usr/bin/bwrap", claude: claudeAt, plan: { ...l.plan, ...over } }));
-  assert.equal(render({}), render({}, "/opt/claude/versions/9.9.9"));
-  assert.notEqual(render({}), render({ hideDirs: [...l.plan.hideDirs, l.own] }));
-  assert.equal(setupOf("#!/bin/sh\nBWRAP='/usr/bin/bwrap'\n"), null);
-});
+test(
+  "the wrapper's mark changes with what it hides and not with which Claude it runs; one from before it has none",
+  { skip: !bwrap.ok && bwrap.reason },
+  (t) => {
+    const l = install(t);
+    const render = (over: Partial<typeof l.plan>, claudeAt = l.program) =>
+      setupOf(renderWrapper({ bwrap: "/usr/bin/bwrap", claude: claudeAt, plan: { ...l.plan, ...over } }));
+    assert.equal(render({}), render({}, "/opt/claude/versions/9.9.9"));
+    assert.notEqual(render({}), render({ hideDirs: [...l.plan.hideDirs, l.own] }));
+    assert.equal(setupOf("#!/bin/sh\nBWRAP='/usr/bin/bwrap'\n"), null);
+  },
+);

@@ -318,11 +318,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
               <h2 className="text-[16px] font-medium">{t("roomView.gone")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.goneHint")}</p>
               {onBack && (
-                <button
-                  type="button"
-                  onClick={onBack}
-                  className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
-                >
+                <button type="button" onClick={onBack} className="kf-btn mt-4" data-pill="primary">
                   {t("words.goBack")}
                 </button>
               )}
@@ -338,11 +334,7 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
             <div className="mx-auto flex w-full max-w-[320px] flex-col items-center">
               <h2 className="text-[16px] font-medium">{t("roomView.loadFailed")}</h2>
               <p className="mt-1 text-[13.5px] text-muted">{t("roomView.tryMoment")}</p>
-              <button
-                type="button"
-                onClick={() => void loadRoom(roomId)}
-                className="mt-3 rounded-full bg-pill px-4 py-1.5 text-[13px] text-pill-fg"
-              >
+              <button type="button" onClick={() => void loadRoom(roomId)} className="kf-btn mt-4" data-pill="primary">
                 {t("words.tryAgain")}
               </button>
               <details className="kin-disclosure mt-3 w-full text-left">
@@ -937,7 +929,7 @@ function RoomComposer({
   }, [confirmReset]);
 
   return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
+    <div className="chat-composer shrink-0">
       <div className="composer-content mx-auto w-full max-w-[720px]">
         {/* The boards' 720 px column */}
         {error && (
@@ -953,10 +945,7 @@ function RoomComposer({
           onDismiss={dictation.dismissNotice}
         />
         <QuestionDock dock={dock} />
-        <div
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
-        >
+        <div data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
           <ComposerQuestionNotes dock={dock} />
           {mention && sections && suggestions.length > 0 && (
             <RoomMentionMenu
@@ -1026,7 +1015,7 @@ function RoomComposer({
           )}
           <PendingAttachments items={attachments.items} onRemove={attachments.remove} />
           {offline && <p className="px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
-          <div className={`composer-controls flex items-end gap-1.5 p-1.5${wide ? " kin-composer-wide" : ""}`}>
+          <div className={`composer-controls${wide ? " kin-composer-wide" : ""}`}>
             <ComposerActions
               mobile={mobile}
               onFiles={attachments.addFiles}
@@ -1067,7 +1056,7 @@ function RoomComposer({
               aria-expanded={mention ? true : undefined}
               aria-activedescendant={mention && suggestions.length > 0 ? `${listId}-opt-${mention.index}` : undefined}
               enterKeyHint={mobile ? "enter" : undefined}
-              className="scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
+              className="kin-composer-input scroll-thin max-h-[160px] min-h-9 resize-none bg-transparent text-[14px] leading-[22px] outline-none placeholder:text-faint"
               onFocus={() => setFocused(true)}
               onBlur={() => {
                 setFocused(false);
@@ -1145,7 +1134,7 @@ function RoomComposer({
                 aria-pressed={dictation.listening}
                 aria-busy={dictation.transcribing}
                 disabled={dictation.transcribing}
-                className={`composer-dictate size-9 ${dictation.listening ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse" : "bg-hover text-muted"}`}
+                className={`composer-dictate${dictation.listening ? " animate-pulse" : ""}`}
                 title={dictation.transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
                 aria-label={dictation.transcribing ? t("composer.transcribing") : t("composer.voiceInput")}
               >
@@ -1157,7 +1146,7 @@ function RoomComposer({
               <IconButton
                 onClick={onStop}
                 disabled={stopping}
-                className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+                className="kin-send"
                 title={t("words.stop")}
                 aria-label={t("words.stop")}
               >
@@ -1179,7 +1168,7 @@ function RoomComposer({
                     attachments.busy ||
                     (!text.trim() && attachments.ready.length === 0)
                   }
-                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+                  className="kin-send"
                   title={offline ? t("composer.offlineSend") : t("words.send")}
                   aria-label={offline ? t("composer.offlineSend") : t("words.send")}
                 >

@@ -61,8 +61,8 @@ export function ApprovalRulesPerBot() {
 export function BotRulesSection({ bot }: { bot: Bot }) {
   useEffect(() => void loadApprovalRules(), []);
   return (
-    <div className="kin-bot-rules mt-3 rounded-2xl bg-card" data-kin-trusted="" data-setting="bot-rules">
-      <div className="px-3 pt-2.5 text-[12.5px] text-muted">{t("rules.title")}</div>
+    <div className="kin-bot-rules kf-card mt-3" data-kin-trusted="" data-setting="bot-rules">
+      <div className="px-4 pt-3 text-[12.5px] font-semibold text-muted">{t("rules.title")}</div>
       <BotRules bot={bot} compact />
     </div>
   );

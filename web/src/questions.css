@@ -19,11 +19,6 @@
   }
   /* the composer above the card: its own shadow over the card, and a small nudge when the question arrives */
   .kin-qd ~ .composer-shell {
-    position: relative;
-    z-index: 2;
-    box-shadow:
-      0 -6px 18px rgb(0 0 0 / 0.22),
-      0 8px 24px rgb(0 0 0 / 0.16);
     animation: kin-qd-nudge 300ms var(--qd-out);
   }
   @keyframes kin-qd-nudge {
@@ -441,10 +436,4 @@
       transition: none !important;
     }
   }
-}
-
-/* The send button while its text is an answer wears the asking bot's colour (unlayered: it beats the button's own). */
-.composer-controls button[data-answer]:not(:disabled) {
-  background: var(--bot);
-  color: var(--on-bot, #0b0d10);
 }

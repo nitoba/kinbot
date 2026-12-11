@@ -239,12 +239,28 @@
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
   min-height: min(640px, 76dvh);
   padding-bottom: max(16px, env(safe-area-inset-bottom));
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-bottom: 0;
   border-radius: 28px 28px 0 0;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
   outline: none;
+}
+/* Beside a mouse it is a dialog: it floats, with all its corners and nothing to drag. */
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-sheet-backdrop:has(> .kin-sheet) {
+    align-items: center;
+  }
+  .kin-sheet {
+    max-height: min(760px, calc(100dvh - 80px));
+    border-bottom: 1px solid var(--edge);
+    border-radius: 24px;
+  }
+  .kin-sheet .kin-sheet-grabber {
+    visibility: hidden;
+    height: 0;
+    margin: 8px auto;
+  }
 }
 .kin-sheet-head {
   flex: none;
@@ -276,10 +292,6 @@
   height: 40px;
   margin-top: 0;
   border-radius: 12px;
-}
-/* The tile of a chat that isn't open is a step darker than the sheet, as on the boards. */
-.kin-sheet .kin-chat-icon:not(.bg-bot-bg) {
-  background: var(--fill-2);
 }
 .kin-sheet .kin-chat-title {
   font-size: 15px;
@@ -652,11 +664,11 @@
 }
 .kin-room-panel {
   width: 288px;
-  border-right: 1px solid var(--border);
+  border-right: 1px solid var(--hairline);
 }
 .kin-disc-panel {
   width: 380px;
-  border-left: 1px solid var(--border);
+  border-left: 1px solid var(--hairline);
 }
 .kin-room-scrim,
 .kin-room-panel-toggle {
@@ -713,32 +725,42 @@
   align-items: center;
   gap: 10px;
   padding: 7px 10px 7px 10px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 13px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
   text-align: left;
+  --face-ring-base: var(--surface-raised);
 }
 @media (prefers-reduced-motion: no-preference) {
   .kin-disc-card {
-    transition: background-color 150ms var(--ease-kin);
+    transition:
+      border-color 150ms var(--ease-kin),
+      transform 150ms var(--ease-kin);
   }
 }
 .kin-disc-card:hover {
-  background: var(--bg-hover);
-  --face-ring-tint: var(--bg-hover);
+  border-color: var(--edge-hover);
+}
+.kin-disc-card:hover .kin-disc-chevron {
+  transform: translateX(3px);
+}
+.kin-disc-card:active {
+  transform: scale(0.985);
 }
 .kin-disc-card:focus-visible {
   outline: 2px solid var(--focus);
   outline-offset: 2px;
 }
 .kin-disc-card-open {
-  border-color: var(--border-strong);
-  background: var(--fill-2);
-  --face-ring-base: var(--fill-2);
+  border-color: var(--edge-hover);
+  background: var(--surface-tile);
+  --face-ring-base: var(--surface-tile);
   --face-ring-tint: transparent;
 }
 .kin-disc-card-needs {
-  border-color: var(--warn);
-  background: var(--warn-bg);
+  border-color: color-mix(in srgb, var(--warn) 70%, var(--edge));
+  background: color-mix(in srgb, var(--warn) 12%, var(--surface-raised));
 }
 
 /* The strip on top of the composer: who is at work. */
@@ -748,7 +770,6 @@
   min-height: 33px;
   justify-content: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
 }
 
 /* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules

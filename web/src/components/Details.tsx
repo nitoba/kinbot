@@ -4,9 +4,10 @@ import clsx from "clsx";
 import {
   ArrowLeftIcon,
   ArrowRightLeftIcon,
+  BellIcon,
   BrainIcon,
+  ChartColumnIcon,
   ChevronLeftIcon,
-  ChevronRightIcon,
   ChevronsRightIcon,
   CircleUserIcon,
   ClockIcon,
@@ -15,9 +16,12 @@ import {
   LibraryIcon,
   MonitorIcon,
   PlayIcon,
+  PlugIcon,
   PlusIcon,
+  RepeatIcon,
   ShieldIcon,
   TrashIcon,
+  UploadIcon,
 } from "../icons";
 import { api } from "../lib/api";
 import { ModelLabel, ModelPicker, modelDisplayName } from "./ModelPicker";
@@ -40,6 +44,10 @@ import { AuditTimeline } from "./AuditTimeline";
 import { subagentStatus, threadIdentity } from "../lib/threadFamily";
 import { AvatarEditorDialog } from "./AvatarEditor";
 import { IconButton, Pill, Switch } from "./ui";
+import { botTokens } from "../lib/kinbot/botTokens";
+import { isBotChat } from "../lib/kinbot/chats";
+import { Card, Chip, Row, Rows, Tile } from "./kinbot/finish";
+import { ShimmerText, Skeleton } from "./kinbot/Shimmer";
 import {
   botMainThreadKey,
   botStatus,
@@ -142,7 +150,9 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   useApp((s) => s.threadData);
   const width = useApp((s) => s.detailsWidth);
   const archived = useApp((s) => s.bots[bot.slug]?.mainThreadId !== bot.mainThreadId);
-  const identity = threadId ? threadIdentity(bot, threadId, threads) : bot;
+  // One of the bot's own chats is the bot; a helper's conversation wears the helper's face.
+  const ownChat = !!threadId && !!threads[threadId] && isBotChat(bot, threads[threadId]!);
+  const identity = threadId && !ownChat ? threadIdentity(bot, threadId, threads) : bot;
   // Beta → "Settle Bot threads in T3 Code" settles every quiet Bot, so on the main thread settled just means idle.
   const mainSettledByBeta = useApp((s) => s.settings?.beta?.settleBotThreads === true) && threadId === bot.mainThreadId;
   const [showRoutines, setShowRoutines] = useState(false);
@@ -231,10 +241,10 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
   return (
     <aside
       className={clsx(
-        "bot-details flex h-full shrink-0 flex-col border-l border-line bg-details",
+        "bot-details flex h-full shrink-0 flex-col bg-details",
         (showRoutines || openRoutine) && "routine-page",
       )}
-      style={{ width }}
+      style={{ width, ...botTokens(identity.color) }}
       aria-label={tr("details.conversationDetails")}
     >
       <div className="details-header flex h-[52px] shrink-0 items-center justify-end px-3">
@@ -288,7 +298,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
         <div className="details-content scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-6">
           <div
             className={clsx(
-              "details-profile flex flex-col items-center pt-1 pb-4",
+              "details-profile flex flex-col items-center",
               (tab !== "details" || showRoutines) && "details-profile-mobile-hidden",
             )}
           >
@@ -296,14 +306,14 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
               disabled={archived || threadId !== bot.mainThreadId}
               onClick={() => setPicker(true)}
               title={tr("details.changeAvatar")}
-              className="rounded-full transition-transform enabled:hover:scale-105"
+              className="details-face rounded-full"
             >
               <Avatar
                 shape={identity.shape}
                 color={identity.color}
                 material={identity.material}
                 picture={identity.avatarImage}
-                size={88}
+                size={84}
                 role={role}
               />
             </button>
@@ -314,7 +324,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 onChange={(e) => setDraft(e.target.value)}
                 onBlur={commit}
                 onKeyDown={(e) => e.key === "Enter" && commit()}
-                className="mt-3 w-full bg-transparent text-center text-[18px] font-medium outline-none"
+                className="details-name w-full bg-transparent text-center outline-none"
               />
             ) : (
               <button
@@ -323,21 +333,21 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                   setEditing("name");
                   setDraft(bot.name);
                 }}
-                className="mt-3 max-w-full rounded-lg px-2 text-[18px] font-medium [overflow-wrap:anywhere] enabled:hover:bg-hover"
+                className="details-name max-w-full rounded-lg px-2 [overflow-wrap:anywhere] enabled:hover:bg-hover"
               >
                 {identity.name}
               </button>
             )}
             {editing === "name" && <KinbotNameNote name={draft} />}
-            {role && (
-              <span className="mt-1 rounded-full bg-pill-soft px-2 py-0.5 text-[11px] text-muted">{roleName(bot)}</span>
-            )}
-            {threadId && threads[threadId] && (
-              <p className="mt-1 text-[12px] text-muted">
-                {subagentStatus(botThreadStatus(bot, threadId))}
-                {!mainSettledByBeta && threads[threadId]?.settledOverride === "settled" ? " · Settled" : ""}
-              </p>
-            )}
+            <p className="details-status">
+              {role && <span className="details-role">{roleName(bot)}</span>}
+              {threadId && threads[threadId] && (
+                <span>
+                  {subagentStatus(botThreadStatus(bot, threadId))}
+                  {!mainSettledByBeta && threads[threadId]?.settledOverride === "settled" ? " · Settled" : ""}
+                </span>
+              )}
+            </p>
             {editing === "label" ? (
               <input
                 autoFocus
@@ -346,7 +356,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                 onBlur={commit}
                 onKeyDown={(e) => e.key === "Enter" && commit()}
                 placeholder={tr("details.addLabel")}
-                className="mt-1 w-full bg-transparent text-center text-[13px] text-muted outline-none"
+                className="details-label w-full bg-transparent text-center outline-none"
               />
             ) : (
               <button
@@ -355,7 +365,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                   setEditing("label");
                   setDraft(bot.label ?? "");
                 }}
-                className="mt-0.5 rounded-lg px-2 text-[13px] text-muted enabled:hover:bg-hover"
+                className="details-label rounded-lg px-2 enabled:hover:bg-hover"
               >
                 {archived ? tr("details.archivedBot") : bot.label || tr("details.addLabel")}
               </button>
@@ -372,11 +382,7 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
             )}
           </div>
 
-          <div
-            className="details-tabs mb-4 flex justify-center gap-1"
-            role="tablist"
-            aria-label={tr("details.sections")}
-          >
+          <div className="details-tabs" role="tablist" aria-label={tr("details.sections")}>
             {tabs.map((entry, index) => {
               const Icon = entry.icon;
               return (
@@ -394,46 +400,49 @@ export function Details({ bot, threadId }: { bot: Bot; threadId: string | null }
                   title={entry.label}
                   onClick={() => useApp.setState({ detailsTab: entry.id })}
                   onKeyDown={(event) => onTabKeyDown(event, index)}
-                  className={clsx(
-                    "details-tab inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[13px]",
-                    tab === entry.id ? "bg-active text-fg" : "text-muted hover:text-fg",
-                  )}
+                  className="details-tab"
                 >
-                  <Icon size={14} className="details-tab-icon" />
+                  <Icon size={16} className="details-tab-icon" />
                   <span className="details-tab-label">{entry.label}</span>
                 </button>
               );
             })}
           </div>
 
-          <div role="tabpanel" id={`details-panel-${tab}`} aria-labelledby={`details-tab-${tab}`}>
+          <div
+            key={tab}
+            role="tabpanel"
+            id={`details-panel-${tab}`}
+            aria-labelledby={`details-tab-${tab}`}
+            className="details-panel"
+          >
             {tab === "details" && (
               <>
                 {!showRoutines && (
-                  <div className="profile-actions mb-6 hidden overflow-hidden rounded-[20px] bg-card px-4">
+                  <div className="profile-actions kf-rows settings-card mb-6">
                     <ProfileAction
-                      icon={<ClockIcon size={20} />}
+                      icon={<ClockIcon size={19} />}
                       label={tr("words.routines")}
                       detail={tr("details.routinesOn", { count: tasks.filter((t) => t.enabled).length })}
                       onClick={() => setShowRoutines(true)}
                     />
                     <ProfileAction
-                      icon={<FileTextIcon size={20} />}
+                      icon={<FileTextIcon size={19} />}
                       label={tr("words.instructions")}
                       onClick={() => useApp.setState({ detailsTab: "instructions" })}
                     />
                     <ProfileAction
-                      icon={<BrainIcon size={20} />}
+                      icon={<BrainIcon size={19} />}
                       label={tr("words.memory")}
                       onClick={() => useApp.setState({ detailsTab: "memory" })}
                     />
                     <ProfileAction
-                      icon={<LibraryIcon size={20} />}
+                      icon={<LibraryIcon size={19} />}
                       label={tr("words.library")}
                       onClick={() => useApp.setState({ detailsTab: "library" })}
                     />
                     <ProfileAction
-                      icon={<MonitorIcon size={20} />}
+                      icon={<MonitorIcon size={19} />}
                       label={tr("words.computer")}
                       detail={botStatus(bot) === "working" ? tr("words.workingState") : tr("words.idle")}
                       onClick={() => useApp.setState({ detailsTab: "computer" })}
@@ -518,29 +527,30 @@ function ConnectedAppsSection({ bot }: { bot: Bot }) {
   return (
     <div className="details-connected-apps">
       <Section title={tr("details.connectedApps")}>
-        <div className="rounded-2xl bg-card px-3.5 py-3">
-          <div className="flex items-center gap-3">
-            <div className="min-w-0 flex-1">
-              <div id={titleId} className="text-[17px]">
-                {tr("details.autoApproval")}
-              </div>
-              <p id={noteId} className="mt-1 text-[12px] leading-relaxed text-muted">
-                {tr("details.newSessions")}
-              </p>
-            </div>
-            <Switch
-              checked={automatic}
-              onChange={(on) => void change(on)}
-              labelledBy={titleId}
-              describedBy={noteId}
-              busy={busy}
-              disabled={busy}
-            />
-          </div>
-          <p className={`mt-3 text-[13px] leading-relaxed ${automatic ? "text-attention" : "text-muted"}`}>
-            {automatic ? tr("details.executorAll", { name: bot.name }) : tr("details.executorAsks", { name: bot.name })}
-          </p>
-        </div>
+        <Rows>
+          <Row
+            lead={
+              <Tile>
+                <PlugIcon size={18} />
+              </Tile>
+            }
+            title={<span id={titleId}>{tr("details.autoApproval")}</span>}
+            detail={<span id={noteId}>{tr("details.newSessions")}</span>}
+            end={
+              <Switch
+                checked={automatic}
+                onChange={(on) => void change(on)}
+                labelledBy={titleId}
+                describedBy={noteId}
+                busy={busy}
+                disabled={busy}
+              />
+            }
+          />
+        </Rows>
+        <p className={clsx("details-note", automatic && "text-attention")}>
+          {automatic ? tr("details.executorAll", { name: bot.name }) : tr("details.executorAsks", { name: bot.name })}
+        </p>
       </Section>
     </div>
   );
@@ -562,7 +572,7 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
   return (
     <div className="details-model">
       <Section title={tr("words.model")}>
-        <div className="flex min-h-11 items-center rounded-2xl bg-card px-2.5 py-1.5">
+        <div className="details-model-card kf-card">
           <ModelPicker
             value={model}
             onChange={change}
@@ -633,8 +643,8 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
   return (
     <div className="details-machine">
       <Section title={tr("details.activeMachine")}>
-        <div className="rounded-2xl bg-card px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2 text-[13.5px]">
+        <div className="kf-card p-3.5">
+          <div className="flex items-center justify-between gap-2 text-[14px]">
             <span className="font-medium">{current?.label ?? tr("words.thisMachine")}</span>
             <span className="text-[12px] text-muted">{offline ? tr("words.offline") : tr("words.online")}</span>
           </div>
@@ -645,7 +655,7 @@ export function BotMachineSection({ bot }: { bot: Bot }) {
                 aria-label={tr("details.destination")}
                 value={target || others[0].environmentId}
                 onChange={setTarget}
-                className="h-8 flex-1 rounded-lg border border-line bg-elevated px-2 text-[12.5px]"
+                className="settings-select flex-1"
                 options={others.map((m) => ({ value: m.environmentId, label: m.label }))}
               />
               {offline ? (
@@ -679,7 +689,7 @@ function CodingWorkSection({ bot }: { bot: Bot }) {
   return (
     <div className="details-coding-work">
       <Section title={tr("details.whereCoding")}>
-        <div className="overflow-hidden rounded-2xl bg-card">
+        <div className="kf-card overflow-hidden">
           <CodingWorkRows
             value={bot.codingWork ?? null}
             machines={machines}
@@ -695,6 +705,7 @@ function CodingWorkSection({ bot }: { bot: Bot }) {
 /** This Bot's token use this week; the line opens Settings → Usage. */
 function BotUsageLine({ bot }: { bot: Bot }) {
   const [total, setTotal] = useState<number | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
     let live = true;
     readBotUsage(7)
@@ -704,24 +715,36 @@ function BotUsageLine({ bot }: { bot: Bot }) {
             data.rows.filter((row) => row.bot === bot.slug).reduce((sum, row) => sum + totalIn(row) + row.output, 0),
           );
       })
-      .catch(() => {});
+      .catch(() => live && setFailed(true));
     return () => {
       live = false;
     };
   }, [bot.slug]);
-  if (total === null) return null;
+  if (failed) return null;
   return (
-    <div className="details-usage mb-5">
+    <div className="details-usage">
       <Section title={tr("words.usage")}>
-        <button
-          onClick={() => {
-            useApp.setState({ settingsPane: "usage" });
-            openDialog("settings");
-          }}
-          className="flex min-h-11 w-full items-center rounded-2xl bg-card px-3.5 text-left text-[13px] text-muted enabled:hover:text-fg"
-        >
-          {tr("details.weekTokens", { tokens: formatTokens(total) })}
-        </button>
+        <Rows>
+          <Row
+            lead={
+              <Tile>
+                <ChartColumnIcon size={18} />
+              </Tile>
+            }
+            // Its room is there before the number is.
+            title={
+              total === null ? (
+                <Skeleton width={150} height={12} radius={6} />
+              ) : (
+                tr("details.weekTokens", { tokens: formatTokens(total) })
+              )
+            }
+            onClick={() => {
+              useApp.setState({ settingsPane: "usage" });
+              openDialog("settings");
+            }}
+          />
+        </Rows>
       </Section>
     </div>
   );
@@ -750,8 +773,8 @@ function AvatarDialog({ bot, onClose }: { bot: Bot; onClose: () => void }) {
 
 function Section({ title, children, action }: { title: string; children: React.ReactNode; action?: React.ReactNode }) {
   return (
-    <div className="mb-5">
-      <div className="mb-1.5 flex items-center px-1 text-[12.5px] text-muted">
+    <div className="details-section">
+      <div className="details-section-head">
         {title}
         <span className="ml-auto">{action}</span>
       </div>
@@ -772,15 +795,12 @@ function ProfileAction({
   onClick: () => void;
 }) {
   return (
-    <button
-      className="flex w-full items-center gap-3 border-b border-line py-4 text-left last:border-0"
+    <Row
+      lead={<Tile>{icon}</Tile>}
+      title={<span className="text-[16px]">{label}</span>}
+      end={detail && <span className="text-[14px]">{detail}</span>}
       onClick={onClick}
-    >
-      <span className="text-muted">{icon}</span>
-      <span className="flex-1 text-[17px]">{label}</span>
-      <span className="text-[15px] text-muted">{detail}</span>
-      <ChevronRightIcon size={18} className="text-muted" />
-    </button>
+    />
   );
 }
 
@@ -810,25 +830,23 @@ function DetailsTab({
               onClick={onCreate}
               disabled={!bot.projectId}
               aria-label={tr("words.newRoutine")}
-              className="flex min-h-9 items-center gap-1 text-fg disabled:opacity-40"
+              className="details-section-act"
             >
               <PlusIcon size={14} /> {tr("words.new")}
             </button>
           }
         >
           {tasks.length === 0 ? (
-            <div
-              className={clsx(
-                "rounded-2xl px-3.5 py-3 leading-relaxed text-muted",
-                routinesOnly
-                  ? "flex min-h-[calc(100dvh-322px)] items-center justify-center text-center text-[18px]"
-                  : "bg-card text-[13px]",
-              )}
-            >
-              {tr("details.routinesHint")}
+            <div className={clsx("kf-card", routinesOnly && "flex min-h-[calc(100dvh-322px)] items-center")}>
+              <div className="details-empty">
+                <Tile size={44}>
+                  <ClockIcon size={22} />
+                </Tile>
+                <p>{tr("details.routinesHint")}</p>
+              </div>
             </div>
           ) : (
-            <div className="overflow-hidden rounded-2xl bg-card">
+            <div className="kf-rows settings-card">
               {tasks.map((t) => (
                 <RoutineRow key={t.id} task={t} onOpen={() => onOpenRoutine(t.id)} />
               ))}
@@ -845,41 +863,47 @@ function DetailsTab({
           )}
           <div className="notifications-setting">
             <Section title={tr("words.notifications")}>
-              <div className="overflow-hidden rounded-2xl bg-card">
-                <div className="flex items-center gap-3 px-3.5 py-3">
-                  <div className="notifications-label hidden min-w-0 flex-1 text-[17px]">
-                    {tr("words.notifications")}
-                  </div>
-                  <div className="notifications-inline min-w-0 flex-1 text-[13px] text-muted">
-                    {tr("details.notifyHint")}
-                  </div>
-                  <Switch
-                    checked={bot.notifications !== false}
-                    onChange={(v) => updateBot(bot.slug, { notifications: v })}
-                    label={tr("words.notifications")}
-                  />
-                </div>
+              <Rows>
+                <Row
+                  lead={
+                    <Tile>
+                      <BellIcon size={18} />
+                    </Tile>
+                  }
+                  title={tr("words.notifications")}
+                  detail={tr("details.notifyHint")}
+                  end={
+                    <Switch
+                      checked={bot.notifications !== false}
+                      onChange={(v) => updateBot(bot.slug, { notifications: v })}
+                      label={tr("words.notifications")}
+                    />
+                  }
+                />
                 <DevicePushRow />
-              </div>
-              <p className="notifications-below hidden">{tr("details.notifyTitle")}</p>
+              </Rows>
             </Section>
           </div>
           <Section title={tr("words.folder")}>
-            <div className="flex items-center gap-2 rounded-2xl bg-card px-3.5 py-3 font-mono text-[11.5px] text-muted">
-              <FolderIcon size={13} className="shrink-0" />
+            <div className="kf-inset flex items-center gap-2.5 font-mono text-[12px] text-muted">
+              <FolderIcon size={15} className="shrink-0" />
               <span className="truncate" title={bot.workspaceRoot}>
                 {bot.workspaceRoot}
               </span>
             </div>
           </Section>
           <Section title={tr("words.share")}>
-            <button
-              type="button"
-              onClick={() => setExporting(true)}
-              className="min-h-11 w-full rounded-2xl bg-card px-3.5 text-left text-[13px] hover:bg-hover"
-            >
-              {tr("details.exportBot")}
-            </button>
+            <Rows>
+              <Row
+                lead={
+                  <Tile>
+                    <UploadIcon size={18} />
+                  </Tile>
+                }
+                title={tr("details.exportBot")}
+                onClick={() => setExporting(true)}
+              />
+            </Rows>
           </Section>
           {exporting && <BotExportDialog bot={bot} onClose={() => setExporting(false)} />}
           <AuditTimeline bot={bot} />
@@ -902,29 +926,14 @@ function DevicePushRow() {
         ? "On"
         : tr("words.off");
   return (
-    <button
-      type="button"
+    <Row
+      title={tr("details.pushDevice")}
+      end={stateLabel && <Chip tone={status?.subscribed ? "ok" : undefined}>{stateLabel}</Chip>}
       onClick={() => {
         useApp.setState({ settingsPane: "notifications" });
         openDialog("settings");
       }}
-      className="flex min-h-10 w-full items-center justify-between border-t border-line px-3.5 py-2.5 text-left text-[12.5px] text-muted transition-colors hover:bg-hover hover:text-fg"
-    >
-      <span>{tr("details.pushDevice")}</span>
-      <span className="flex items-center gap-1.5 font-medium">
-        {stateLabel && (
-          <span
-            className={clsx(
-              "rounded-full px-2 py-0.5 text-[11px]",
-              status?.subscribed ? "bg-active text-fg" : "text-muted",
-            )}
-          >
-            {stateLabel}
-          </span>
-        )}
-        <ChevronRightIcon size={14} className="text-muted" />
-      </span>
-    </button>
+    />
   );
 }
 
@@ -973,18 +982,23 @@ function RoutineRow({ task, onOpen }: { task: ScheduledTask; onOpen: () => void 
     }
   };
   return (
-    <div className="border-b border-line last:border-0">
-      <div className="flex items-center gap-3 px-3.5 py-2.5">
-        <button onClick={onOpen} className="min-w-0 flex-1 text-left hover:text-muted">
-          <span className="block truncate text-[13.5px]">{task.title}</span>
-          <span
-            className={clsx(
-              "block text-[12px]",
-              needsAttention ? "text-attention" : failed ? "text-danger" : "text-muted",
-            )}
-          >
-            {stateText}
-            {scheduleText(task, timezone)}
+    <div>
+      <div className="kf-row details-routine">
+        <button onClick={onOpen} className="kf-row-main text-left">
+          <Tile tint={needsAttention ? "warn" : failed ? "danger" : task.enabled ? "bot" : undefined}>
+            <RepeatIcon size={18} />
+          </Tile>
+          <span className="kf-row-copy">
+            <span className="block truncate text-[14px] leading-5 font-medium">{task.title}</span>
+            <span
+              className={clsx(
+                "block text-[12.5px] leading-[18px]",
+                needsAttention ? "text-attention" : failed ? "text-danger" : "text-muted",
+              )}
+            >
+              {stateText}
+              {scheduleText(task, timezone)}
+            </span>
           </span>
         </button>
         <span className={pending ? "opacity-50" : ""}>
@@ -1151,7 +1165,7 @@ function RoutineDetail({
       </div>
       <div className="mb-4 flex flex-col items-center gap-2 pt-2 text-center">
         <span className="grid size-12 place-items-center rounded-2xl bg-card text-muted">
-          <ClockIcon size={20} />
+          <ClockIcon size={19} />
         </span>
         <div className="max-w-full break-words text-[16px] font-medium">{task.title}</div>
         <div className="text-[13px] text-muted">
@@ -1624,7 +1638,7 @@ function BrowserTab({ bot }: { bot: Bot }) {
   const open = () => openDialog({ kind: "computer", slug: bot.slug });
   return (
     <div>
-      <button onClick={open} className="block w-full overflow-hidden rounded-2xl border border-line bg-card text-left">
+      <Card onClick={open} tint="var(--bot)" className="block w-full overflow-hidden">
         {tab && bot.mainThreadId ? (
           <ComputerScreen
             threadId={bot.mainThreadId}
@@ -1634,14 +1648,14 @@ function BrowserTab({ bot }: { bot: Bot }) {
             className="pointer-events-none aspect-[16/10] w-full"
           />
         ) : (
-          <div className="grid aspect-[16/10] place-items-center text-center text-[13px] text-muted">
-            <div>
-              <MonitorIcon size={22} className="mx-auto mb-2 opacity-60" />
-              {tabs === null ? tr("details.waking") : tr("details.asleep")}
-            </div>
+          <div className="details-empty aspect-[16/10]">
+            <Tile size={44}>
+              <MonitorIcon size={22} />
+            </Tile>
+            <p>{tabs === null ? <ShimmerText>{tr("details.waking")}</ShimmerText> : tr("details.asleep")}</p>
           </div>
         )}
-      </button>
+      </Card>
       <div className="mt-2 flex items-center px-1 text-[12px] text-muted">
         <span className="min-w-0 flex-1 truncate">
           {tab ? tab.title || tab.url : tr("details.screen", { name: bot.name })}

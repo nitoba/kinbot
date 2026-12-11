@@ -573,7 +573,7 @@ export function BotMcpSection({ bot }: { bot: Bot }) {
         </button>
       </div>
       <SignInBanners notices={notices} />
-      <div className="overflow-hidden rounded-2xl bg-card">
+      <div className="kf-card overflow-hidden">
         {!list &&
           (error ? (
             <p role="alert" className="px-3.5 py-3 text-[13px] text-danger">
@@ -1154,7 +1154,7 @@ function WhichBots({
         {t("tools.edit.whichBots")}
         {unsaved && <span className="text-muted"> · {t("tools.edit.saveFirst")}</span>}
       </div>
-      <div className="overflow-hidden rounded-2xl bg-card">
+      <div className="kf-card overflow-hidden">
         {bots.map(({ bot, projectId }) => {
           const own = list.projects[projectId]?.[name];
           const replaced = own?.url !== undefined || own?.command !== undefined;

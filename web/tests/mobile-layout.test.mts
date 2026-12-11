@@ -403,7 +403,7 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const trigger = [...host.querySelectorAll("button")].find((button) => button.textContent?.trim() === "Export Bot…");
   assert.ok(trigger, "Details has an Export Bot… action");
-  assert.ok(trigger.className.includes("min-h-11"), "Export Bot… keeps a 44px target");
+  assert.ok(trigger.classList.contains("kf-row"), "Export Bot… is a whole row (66 px, finish.css)");
   await act(async () => trigger.click());
   const dialog = document.querySelector<HTMLElement>('[role="dialog"]');
   assert.ok(dialog);
@@ -411,7 +411,7 @@ test("mobile Details offers the ZIP export next to the folder it reads", async (
   assert.ok([...dialog.querySelectorAll("button")].some((button) => button.textContent?.trim() === "Review export"));
 });
 
-test("mobile Details has accessible Back button with 44px target and non-cyclic Library style", async () => {
+test("mobile Details has an accessible Back button with a 44px target", async () => {
   useApp.setState({ detailsTab: "library", detailsOpen: true });
   await act(async () => root.render(h(Details, { bot, threadId: "main" })));
   const back = host.querySelector(".details-back");
@@ -422,30 +422,6 @@ test("mobile Details has accessible Back button with 44px target and non-cyclic 
   assert.equal(getComputedStyle(back).width, "44px");
   assert.equal(getComputedStyle(back).height, "44px");
   style.remove();
-
-  const indexSheet = sheets.find(({ name }) => name === "index.css");
-  assert.ok(indexSheet);
-  const libRule = indexSheet.css.nodes.find(
-    (rule): rule is Rule => rule.type === "rule" && rule.selector === ".dark .bot-details:has(.library-view)",
-  );
-  assert.ok(libRule, "library-view rule exists in dark mode");
-  assert.equal(
-    libRule.nodes.some(
-      (d): d is Declaration => d.type === "decl" && d.prop === "--bg-details" && d.value.includes("var(--bg-details)"),
-    ),
-    false,
-  );
-  assert.equal(
-    libRule.nodes.some(
-      (d): d is Declaration =>
-        d.type === "decl" && d.prop === "--bg-elevated" && d.value.includes("var(--bg-elevated)"),
-    ),
-    false,
-  );
-  assert.equal(
-    libRule.nodes.find((d): d is Declaration => d.type === "decl" && d.prop === "--bg-card")?.value,
-    "var(--bg-elevated)",
-  );
 });
 
 test("coarse landscape retains content scrolling and bounded Settings/dialog declarations", () => {

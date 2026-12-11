@@ -318,7 +318,7 @@ export function ChatComposer({
     const el = ta.current;
     if (el) {
       el.style.height = "0px";
-      el.style.height = Math.min(el.scrollHeight, 120) + "px";
+      el.style.height = Math.min(el.scrollHeight, 160) + "px";
     }
   }, [text, draft]);
 
@@ -334,9 +334,9 @@ export function ChatComposer({
   };
 
   return (
-    <div className="chat-composer shrink-0 px-5 pb-5">
+    <div className="chat-composer shrink-0">
       <div
-        className="composer-content mx-auto w-full max-w-[720px]" /* The boards' 720 px column */
+        className="composer-content mx-auto w-full"
         onDragOver={(e) => e.preventDefault()}
         onDrop={(e) => {
           e.preventDefault();
@@ -352,11 +352,7 @@ export function ChatComposer({
         />
         {/* (#75) The live words with the English terms as chips, the clock, the notices */}
         <QuestionDock dock={dock} />
-        <div
-          ref={shellRef}
-          data-question={dock.mode === "open" ? "" : undefined}
-          className="composer-shell relative rounded-[22px] border border-line bg-elevated focus-within:border-line-strong"
-        >
+        <div ref={shellRef} data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
           {mention && !archived && optionCount > 0 && (
             <MentionMenu
               id={mentionListId}
@@ -477,10 +473,7 @@ export function ChatComposer({
             </div>
           )}
           {offline && <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
-          <div
-            className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide")}
-            data-expanded={replying}
-          >
+          <div className={clsx("composer-controls", wideComposer && "kin-composer-wide")} data-expanded={replying}>
             <ComposerActions
               mobile={mobile}
               onFiles={addFiles}
@@ -610,7 +603,7 @@ export function ChatComposer({
                 (embedded ? t("composer.askSide") : (placeholder ?? t("composer.askBot", { name: bot.name })))
               }
               // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
-              className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
+              className="kin-composer-input scroll-thin max-h-[160px] min-h-9 resize-none bg-transparent text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
             {!inVoiceChat && (
               <IconButton
@@ -618,12 +611,7 @@ export function ChatComposer({
                 aria-pressed={listening}
                 aria-busy={transcribing}
                 disabled={transcribing}
-                className={clsx(
-                  "composer-dictate size-9",
-                  listening
-                    ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse"
-                    : "bg-hover text-muted",
-                )}
+                className={clsx("composer-dictate", listening && "animate-pulse")}
                 title={transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
                 aria-label={
                   transcribing ? t("composer.transcribing") : t("composer.voiceInputWith", { label: dictation.label })
@@ -660,7 +648,7 @@ export function ChatComposer({
                     specialSend.disabled ||
                     atts.some((item) => item.state === "uploading")
                   }
-                  className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
+                  className="kin-send"
                   title={
                     offline
                       ? t("composer.offlineSend")
@@ -700,11 +688,7 @@ function ComposerRunAction({
   if (running) return stopInStatus ? null : <StopAllButton threadId={threadId} working={working} />; // Stop lives in the composer's status line
   if (hasDraft || inVoiceChat) return null;
   return (
-    <IconButton
-      onClick={onVoiceChat}
-      className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-      title={t("composer.voiceChat")}
-    >
+    <IconButton onClick={onVoiceChat} className="kin-voice-start" title={t("composer.voiceChat")}>
       <AudioLinesIcon size={17} />
     </IconButton>
   );

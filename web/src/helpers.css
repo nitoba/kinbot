@@ -26,11 +26,12 @@
     width: 100%;
     max-width: 720px;
     min-width: 0;
-    margin-block: 6px;
+    margin-block: 12px;
     overflow: hidden;
-    border: 1px solid var(--border-strong);
-    border-radius: 20px;
-    background: var(--surface-raised);
+    border: 1px solid color-mix(in srgb, var(--tint) 16%, var(--edge));
+    border-radius: 22px;
+    background: var(--sheen), var(--surface-raised);
+    box-shadow: var(--shine), var(--lift);
     color: var(--fg);
   }
   .dark .kin-ht {

@@ -32,7 +32,7 @@ export function DateSep({ at }: { at: string }) {
   const date = new Date(at);
   if (Number.isNaN(date.getTime())) return null;
   return (
-    <div className="py-3 text-center text-[12px] text-muted">
+    <div className="kin-day">
       <time dateTime={at} title={fullDay(date)}>
         {dayLabel(date)}
       </time>

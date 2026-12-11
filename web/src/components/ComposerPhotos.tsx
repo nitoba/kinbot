@@ -32,7 +32,7 @@ export function CameraButton({ onFiles, onBlocked }: { onFiles: (files: File[]) 
   };
   return (
     <>
-      <IconButton onClick={() => void open()} className="composer-camera size-9 bg-hover" aria-label={t("photos.take")}>
+      <IconButton onClick={() => void open()} className="composer-camera" aria-label={t("photos.take")}>
         <CameraIcon size={18} />
       </IconButton>
       <input

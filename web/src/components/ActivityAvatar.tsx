@@ -96,7 +96,7 @@ export function ActivityAvatar({
   quietWaiting?: boolean;
   /** The watchdog flagged a chat this face stands for (a bot's row), whatever thread it is drawn with. */ stuck?: boolean;
   /** Wear the status badge. */ badge?: boolean;
-  /** Act out every kind of work as the one full-size working pose, not the engine's folded effects. */ workPose?: boolean;
+  /** Act out every kind of work as the one full-size working pose, not the engine's folded effects (a speck, at a list's size). A face with a badge does. */ workPose?: boolean;
 }) {
   const object = useObjectDefinition(props, quietWaiting === true);
   const showsWaiting = object && !isLegacyDefinition(object);
@@ -110,7 +110,7 @@ export function ActivityAvatar({
     ? PAUSED_STATE
     : stuck
       ? STUCK_STATE
-      : workPose && badgeForState(face.state) === "working"
+      : (workPose ?? badge) && badgeForState(face.state) === "working"
         ? "working"
         : face.state;
   return (

@@ -1,10 +1,15 @@
 // a room with no messages yet: what it is for and three ways to start (the "New room, first time" frame).
-import { HashIcon } from "../../icons";
+import type { CSSProperties } from "react";
+import { ArrowUpRightIcon, AtSignIcon, HashIcon, UserPlusIcon, type IconComponent } from "../../icons";
 import { openDialog, useApp } from "../../store";
 import { fillRoomComposer } from "../../lib/kinbot/composerFill";
 import { outsideBots } from "../../lib/kinbot/roomDiscussions";
 import type { RoomView } from "../../lib/rooms";
 import { t } from "../../lib/i18n";
+import { Avatar } from "../Avatar";
+import { Card, Tile } from "./finish";
+
+const STARTER_ICONS: Record<string, IconComponent> = { ask: AtSignIcon, add: UserPlusIcon, topic: HashIcon };
 
 export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "description" | "members"> }) {
   const bots = useApp((s) => s.bots);
@@ -42,28 +47,38 @@ export function RoomWelcome({ room }: { room: Pick<RoomView, "id" | "name" | "de
   return (
     <div
       data-room-welcome=""
-      className="mx-auto flex w-full max-w-[520px] flex-col items-center gap-3.5 py-10 text-center"
+      className="kin-chat-state mx-auto flex w-full max-w-[560px] flex-col items-center text-center"
     >
-      <span
-        className="grid size-[72px] place-items-center rounded-[22px] bg-[var(--fill-2)] text-muted"
-        aria-hidden="true"
-      >
-        <HashIcon size={32} />
-      </span>
-      <h2 className="font-display text-[24px] leading-8 font-semibold">{t("welcome.welcome", { name: room.name })}</h2>
-      <p className="max-w-[460px] text-[13.5px] leading-[20px] text-muted">{t("welcome.text")}</p>
-      <div className="mt-2 flex w-full flex-col gap-2 text-left">
-        {starters.map((starter) => (
-          <button
-            key={starter.key}
-            type="button"
-            onClick={starter.run}
-            className="flex flex-col gap-0.5 rounded-xl border border-line px-3.5 py-3 text-left hover:bg-hover focus-visible:outline-2 focus-visible:outline-[var(--focus)]"
-          >
-            <span className="text-[13px] font-medium">{starter.title}</span>
-            <span className="text-[12px] text-muted">{starter.hint}</span>
-          </button>
+      {/* Who is in it, side by side in their own light */}
+      <div className="kin-room-crew" aria-hidden="true">
+        {room.members.slice(0, 5).map((member, index) => (
+          <span key={member.slug} style={{ "--i": index } as CSSProperties}>
+            <Avatar shape={member.shape} color={member.color} picture={member.avatarImage} size={72} state="happy" />
+          </span>
         ))}
+      </div>
+      <h2 className="font-display mt-6 text-[28px] leading-9 font-semibold tracking-[-0.015em] text-balance">
+        {t("welcome.welcome", { name: room.name })}
+      </h2>
+      <p className="mt-1.5 max-w-[460px] text-[14px] leading-[22px] text-balance text-muted">{t("welcome.text")}</p>
+      <div className="mt-7 flex w-full flex-col gap-2.5 text-left">
+        {starters.map((starter, index) => {
+          const Icon = STARTER_ICONS[starter.key] ?? HashIcon;
+          return (
+            <div key={starter.key} className="kin-starter" style={{ "--kin-step-i": index } as CSSProperties}>
+              <Card onClick={starter.run} className="flex w-full items-center gap-3.5 p-3.5">
+                <Tile>
+                  <Icon size={18} aria-hidden="true" />
+                </Tile>
+                <span className="min-w-0 flex-1">
+                  <span className="block text-[14px] leading-5 font-medium">{starter.title}</span>
+                  <span className="block text-[12.5px] leading-[18px] text-muted">{starter.hint}</span>
+                </span>
+                <ArrowUpRightIcon size={15} aria-hidden="true" className="kin-starter-go" />
+              </Card>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

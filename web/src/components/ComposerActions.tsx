@@ -122,7 +122,7 @@ export function ComposerActions({
       <IconButton
         ref={trigger}
         onClick={() => setOpen((current) => !current)}
-        className="size-9 bg-hover"
+        data-composer-plus=""
         aria-label={t("composerMenu.label")}
         aria-haspopup="menu"
         aria-expanded={open}

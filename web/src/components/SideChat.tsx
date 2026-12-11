@@ -129,9 +129,9 @@ export function SideChatList({ parentThreadId }: { parentThreadId: string }) {
   const chats = sideChatsOf(threads, parentThreadId);
   if (!chats.length) return null;
   return (
-    <section aria-label={t("sideChat.list")} className="mb-5">
-      <h3 className="mb-2 px-1 text-[12.5px] text-muted">{t("sideChat.list")}</h3>
-      <div className="overflow-hidden rounded-2xl bg-card p-1">
+    <section aria-label={t("sideChat.list")} className="details-section">
+      <h3 className="details-section-head">{t("sideChat.list")}</h3>
+      <div className="kf-card overflow-hidden p-1.5">
         {chats.map((chat) => (
           <button
             key={chat.id}

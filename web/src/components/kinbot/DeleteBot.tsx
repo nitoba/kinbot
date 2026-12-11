@@ -2,10 +2,10 @@
 // is kept, a name to type before the red button works, and "Archive instead" (hide the bot, keep everything) beside it.
 // An adopted bot is never deleted: it goes back to being a plain project (ReleaseBotDialog, unchanged).
 import { useState, type FormEvent } from "react";
-import { TrashIcon } from "../../icons";
+import { CheckIcon, TrashIcon, XIcon } from "../../icons";
 import { Avatar } from "../Avatar";
 import { ReleaseBotDialog } from "../NewBotDialog";
-import { Modal, Pill, Spinner } from "../ui";
+import { Modal, Pill } from "../ui";
 import { deleteBot, openDialog, toast, updateBot, useApp } from "../../store";
 import { ModalFooter } from "./ModalFooter";
 import { t } from "../../lib/i18n";
@@ -17,12 +17,13 @@ export function confirmsDelete(typed: string, name: string) {
 
 function Group({ tone, title, items }: { tone: "danger" | "success"; title: string; items: string[] }) {
   return (
-    <section className="flex flex-col gap-1.5 rounded-lg bg-fill-1 px-3 py-2.5 text-[12.5px] text-muted">
-      <h3 className={tone === "danger" ? "font-semibold text-danger-text" : "font-semibold text-success-text"}>
-        {title}
-      </h3>
+    <section data-tone={tone}>
+      <h3>{title}</h3>
       {items.map((item) => (
-        <div key={item}>· {item}</div>
+        <div key={item}>
+          {tone === "danger" ? <XIcon size={12} aria-hidden="true" /> : <CheckIcon size={12} aria-hidden="true" />}
+          <span>{item}</span>
+        </div>
       ))}
     </section>
   );
@@ -72,7 +73,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
     <Modal
       onClose={close}
       label={t("deleteBot.label", { name: bot.name })}
-      className="kin-delete-bot w-[460px] max-w-full"
+      className="kin-delete-bot w-[520px] max-w-full"
       bare
     >
       <form onSubmit={submit} className="flex min-h-0 flex-col">
@@ -94,16 +95,22 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
             </span>
           </span>
           <h2 className="kin-modal-title">{t("words.deleteAsk", { name: bot.name })}</h2>
-          <p className="text-[13.5px] text-muted">{t("newBotDialog.deleteText")}</p>
+          <p className="text-[13.5px] leading-5 text-pretty text-muted">{t("newBotDialog.deleteText")}</p>
         </div>
         <div className="flex min-h-0 flex-col gap-2 overflow-y-auto px-[22px] pb-4">
-          <Group
-            tone="danger"
-            title={t("words.deletedHead")}
-            items={[t("deleteBot.chats"), t("deleteBot.instructions")]}
-          />
-          <Group tone="success" title={t("deleteBot.kept")} items={[t("deleteBot.folder"), t("deleteBot.messages")]} />
-          <label className="mt-1.5 flex flex-col gap-1.5">
+          <div className="dlg-fate">
+            <Group
+              tone="danger"
+              title={t("words.deletedHead")}
+              items={[t("deleteBot.chats"), t("deleteBot.instructions")]}
+            />
+            <Group
+              tone="success"
+              title={t("deleteBot.kept")}
+              items={[t("deleteBot.folder"), t("deleteBot.messages")]}
+            />
+          </div>
+          <label className="mt-3 flex flex-col gap-1.5">
             <span className="text-[12.5px] font-medium text-muted">
               {t("deleteBot.typeConfirm", { name: bot.name })}
             </span>
@@ -114,7 +121,7 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
               autoComplete="off"
               autoCapitalize="off"
               spellCheck={false}
-              className="h-[38px] rounded-lg border border-line bg-fill-1 px-3 text-[14px] outline-none focus-visible:border-focus focus-visible:ring-2 focus-visible:ring-focus max-md:h-12 max-md:text-[16px]"
+              className="kf-input max-md:h-12 max-md:text-[16px]"
             />
           </label>
         </div>
@@ -122,8 +129,8 @@ export function DeleteBotDialog({ slug }: { slug: string }) {
           <Pill variant="soft" disabled={busy} onClick={() => void archive()}>
             {t("deleteBot.archiveInstead")}
           </Pill>
-          <Pill variant="danger" type="submit" disabled={!ready || busy}>
-            {busy ? <Spinner /> : <TrashIcon size={14} aria-hidden="true" />} {t("words.delete")}
+          <Pill variant="danger" type="submit" loading={busy} disabled={!ready}>
+            <TrashIcon size={14} aria-hidden="true" /> {t("words.delete")}
           </Pill>
         </ModalFooter>
       </form>

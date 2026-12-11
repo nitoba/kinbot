@@ -20,7 +20,7 @@ export function ChatList({ bot }: { bot: Bot }) {
   return (
     <aside
       aria-label={t("switcher.botChats", { name: bot.name })}
-      className="kin-chat-list flex h-full w-[288px] shrink-0 flex-col border-r border-line bg-chat"
+      className="kin-chat-list flex h-full w-[288px] shrink-0 flex-col bg-chat"
       style={botTokens(bot.color)}
     >
       <ChatListHeader bot={bot} chats={chats} />
@@ -34,13 +34,13 @@ export function ChatList({ bot }: { bot: Bot }) {
             useApp.setState({ detailsTab: "memory" });
             setDetailsOpen(true);
           }}
-          className="kin-chat-foot flex h-11 shrink-0 items-center gap-2 border-t border-line px-3 text-left text-[12.5px] text-muted hover:bg-hover hover:text-fg"
+          className="kin-chat-foot"
         >
-          <BrainIcon size={14} aria-hidden="true" />
+          <BrainIcon size={15} aria-hidden="true" />
           <span key={remembered} className="kin-swap min-w-0 flex-1 truncate">
             {memoryFooter(remembered)}
           </span>
-          <ChevronRightIcon size={14} aria-hidden="true" />
+          <ChevronRightIcon size={14} aria-hidden="true" className="kin-chat-foot-go" />
         </button>
       )}
       {menu.overlays}

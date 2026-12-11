@@ -153,7 +153,7 @@ export function NewBotDialog() {
             onChange={(e) => setName(e.target.value)}
             onKeyDown={(e) => e.key === "Enter" && create()}
             placeholder={t("words.nameBot")}
-            className="new-bot-name mt-4 h-10 w-full rounded-xl border border-line bg-transparent text-center text-[14px] outline-none placeholder:text-faint focus:border-line-strong"
+            className="kf-input new-bot-name mt-4 w-full text-center"
           />
           <input
             aria-label={t("newBotDialog.whatFor")}
@@ -240,7 +240,7 @@ export function NewBotDialog() {
                   disabled={busy}
                   onChange={(e) => setSectionName(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && create()}
-                  className="h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                  className="kf-input w-full"
                 />
               )}
               <div
@@ -277,7 +277,7 @@ export function NewBotDialog() {
                   onChange={(e) => setDoes(e.target.value)}
                   rows={2}
                   placeholder={t("newBotDialog.shouldDoExample")}
-                  className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                  className="kf-input !h-auto px-3 mt-1 w-full py-2"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">
@@ -288,7 +288,7 @@ export function NewBotDialog() {
                   onChange={(e) => setDoesNot(e.target.value)}
                   rows={2}
                   placeholder={t("newBotDialog.shouldNotExample")}
-                  className="mt-1 w-full rounded-xl border border-line bg-transparent px-3 py-2 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                  className="kf-input !h-auto px-3 mt-1 w-full py-2"
                 />
               </label>
               <label className="block text-[12.5px] text-muted">
@@ -299,7 +299,7 @@ export function NewBotDialog() {
                   onChange={(e) => setStyle(e.target.value)}
                   onKeyDown={(e) => e.key === "Enter" && create()}
                   placeholder={t("newBotDialog.howTalkExample")}
-                  className="mt-1 h-9 w-full rounded-xl border border-line bg-transparent px-3 text-[13px] outline-none placeholder:text-faint focus:border-line-strong"
+                  className="kf-input mt-1 w-full"
                 />
               </label>
               {instructions.length > BOT_INSTRUCTIONS_MAX * 0.9 && (
@@ -399,7 +399,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
         </Pill>
       }
     >
-      <div className="edit-bot-body dialog-body p-4">
+      <div className="edit-bot-body dialog-body px-5 pt-2 pb-4">
         <button
           type="button"
           className="edit-bot-avatar relative mx-auto mb-5 block"
@@ -411,7 +411,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
             <PencilIcon size={20} />
           </span>
         </button>
-        <label className="edit-bot-label block text-muted" htmlFor="edit-bot-name">
+        <label className="edit-bot-label dlg-label mb-1.5 block !text-muted" htmlFor="edit-bot-name">
           {t("words.name")}
         </label>
         <input
@@ -420,13 +420,14 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           onChange={(e) => setName(e.target.value)}
           onKeyDown={(e) => e.key === "Enter" && save()}
           autoComplete="off"
-          className="edit-bot-name h-10 w-full rounded-xl border border-line bg-transparent px-3 text-[14px] outline-none focus:border-line-strong"
+          className="kf-input edit-bot-name w-full"
         />
         <KinbotNameNote name={name} />
-        <p className="edit-bot-label text-muted">{t("words.appearance")}</p>
+        <p className="edit-bot-label dlg-label mt-4 mb-1.5 !text-muted">{t("words.appearance")}</p>
         <button
           type="button"
-          className="edit-bot-appearance flex w-full items-center justify-between rounded-2xl bg-card p-4 text-left"
+          className="edit-bot-appearance kf-card flex w-full items-center justify-between p-4 text-left text-[14px] font-medium"
+          data-press=""
           onClick={() => setPicker(true)}
         >
           {t("words.avatar")}
@@ -443,7 +444,7 @@ export function RenameBotDialog({ slug }: { slug: string }) {
           onClose={() => setPicker(false)}
         />
       )}
-      <div className="edit-bot-footer flex justify-end gap-2 p-3">
+      <div className="edit-bot-footer flex justify-end gap-2 px-5 pb-5">
         <Pill variant="soft" onClick={close}>
           {t("words.cancel")}
         </Pill>

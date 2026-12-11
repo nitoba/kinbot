@@ -38,14 +38,14 @@
   --pill-soft: #1b183014;
   --overlay: #00000080;
   --shadow-pop: 0 12px 40px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.12);
-  --file-card-bg: #f1f1ef;
-  --file-card-border: rgb(19 17 34 / 0.05);
-  --file-card-tile: #d6d6d3;
-  --file-card-line: #a9a9a6;
-  --file-card-grid: #bfbfbc;
-  --file-card-tile-edge: rgb(19 17 34 / 0.08);
-  --file-card-wave: #cfcfcc;
-  --file-card-pill: rgb(19 17 34 / 0.06);
+  --file-card-bg: var(--surface-raised);
+  --file-card-border: var(--edge);
+  --file-card-tile: var(--surface-tile);
+  --file-card-line: color-mix(in srgb, var(--fg) 34%, var(--surface-raised));
+  --file-card-grid: color-mix(in srgb, var(--fg) 22%, var(--surface-raised));
+  --file-card-tile-edge: var(--hairline);
+  --file-card-wave: color-mix(in srgb, var(--fg) 14%, var(--surface-raised));
+  --file-card-pill: var(--surface-tile);
   color-scheme: light;
 }
 
@@ -75,14 +75,6 @@
   --overlay: #000000b2;
   --shadow-pop: 0 0 0 0.5px #f2f0fb21;
   --merged: #a371f7;
-  --file-card-bg: #252525;
-  --file-card-border: #2e2e2e;
-  --file-card-tile: #343434;
-  --file-card-line: #626262;
-  --file-card-grid: #535353;
-  --file-card-tile-edge: #464646;
-  --file-card-wave: #363636;
-  --file-card-pill: #393939;
   color-scheme: dark;
 }
 
@@ -180,41 +172,8 @@ button {
   background: color-mix(in srgb, var(--accent) 30%, transparent);
 }
 
-/* The Details panel is 280–480px wide, so its tabs adapt to the panel, not the viewport.
-   At narrow widths every destination stays visible: inactive tabs show their icon, the
-   selected tab keeps its label. No hidden carousel and no wrapped second row. */
 .details-content {
   container-type: inline-size;
-}
-.details-tab-icon {
-  display: none;
-}
-@container (max-width: 440px) {
-  .details-tabs {
-    gap: 3px;
-  }
-  .details-tab {
-    min-width: 30px;
-    min-height: 32px;
-    gap: 0;
-    padding: 6px 7px;
-    justify-content: center;
-  }
-  .details-tab-icon {
-    display: inline-flex;
-    width: 15px;
-    height: 15px;
-  }
-  .details-tab-label {
-    display: none;
-  }
-  .details-tab[aria-selected="true"] {
-    gap: 5px;
-    padding-inline: 8px;
-  }
-  .details-tab[aria-selected="true"] .details-tab-label {
-    display: inline;
-  }
 }
 
 /* A button is one line, whatever the language or the name in it, and its icon keeps its size: a label with no room takes an
@@ -337,18 +296,18 @@ button {
 .md code {
   font-family: var(--font-mono);
   font-size: 0.93em;
-  background: var(--bg-active);
-  border-radius: 4px;
-  padding: 0 4px;
+  background: color-mix(in srgb, var(--fg) 8%, transparent);
+  border-radius: 6px;
+  padding: 1px 5px;
   box-decoration-break: clone;
   -webkit-box-decoration-break: clone;
 }
 .md pre {
-  background: var(--bg-card-inner);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 8px 12px;
-  font-size: 13px;
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
+  padding: 12px 14px;
+  font-size: 12.5px;
   line-height: 20px;
   overflow-x: auto;
   margin: 0;
@@ -364,41 +323,57 @@ button {
   min-width: 0;
   max-width: 100%;
 }
-.md-code-block[data-code-language]:not([data-code-language=""]) pre {
-  border-radius: 12px;
-  padding: 6px 10px;
-  font-size: 12px;
+/* A block in a language says which, on a line of its own over the code; the copy button is at its end. */
+.md-code-block[data-code-language]:not([data-code-language=""])::before {
+  content: attr(data-code-language);
+  position: absolute;
+  top: 10px;
+  left: 14px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
   line-height: 18px;
+  pointer-events: none;
+}
+.md-code-block[data-code-language]:not([data-code-language=""]) pre {
+  padding-top: 36px;
 }
 .code-copy-button {
   position: absolute;
   top: 6px;
   right: 6px;
   display: grid;
-  place-items: center;
   width: 28px;
   height: 28px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
+  place-items: center;
+  border-radius: 8px;
   color: var(--fg-muted);
-  background: var(--bg-elevated);
+  background: var(--surface-inset);
   opacity: 0;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
-.md-code-block[data-code-language]:not([data-code-language=""]) .code-copy-button {
-  top: 4px;
-  right: 4px;
+.code-copy-button:active {
+  scale: 0.9;
+}
+.md-code-block[data-copy-state="copied"] .code-copy-button {
+  color: var(--success-text);
 }
 .md-code-block:is(:hover, :focus-within) .code-copy-button,
+.md-code-block[data-code-language]:not([data-code-language=""]) .code-copy-button,
 .md-code-block[data-copy-state]:not([data-copy-state="idle"]) .code-copy-button {
   opacity: 1;
 }
 .code-copy-button:hover {
   color: var(--fg);
-  background: var(--bg-active);
+  background: var(--surface-tile);
 }
 .code-copy-button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
 }
 .code-copy-error {
   display: block;
@@ -408,12 +383,12 @@ button {
   color: var(--fg-muted);
 }
 @media (hover: none) {
-  .md-code-block pre {
-    min-height: 48px;
+  .md-code-block:is(:not([data-code-language]), [data-code-language=""]) pre {
+    padding-right: 48px;
   }
   .code-copy-button {
     width: 40px;
-    height: 40px;
+    height: 34px;
     top: 4px;
     right: 4px;
     opacity: 1;
@@ -828,34 +803,6 @@ button {
   .chat-view .stack-left {
     gap: 7px;
   }
-  .chat-composer {
-    padding: 8px 16px 16px;
-  }
-  .composer-shell {
-    border-radius: 28px;
-    background: var(--bg-elevated);
-    border-color: var(--border-strong);
-  }
-  .composer-controls {
-    align-items: flex-end;
-    gap: 4px;
-    padding: 3px;
-  }
-  .composer-controls textarea {
-    min-height: 34px;
-    padding: 6px;
-    line-height: 22px;
-  }
-  .composer-controls > button,
-  .composer-controls button[aria-label="Composer actions"] {
-    width: 34px;
-    height: 34px;
-    flex-shrink: 0;
-  }
-  .composer-controls > button[title="Start voice input"][aria-pressed="false"] {
-    background: var(--bg-hover);
-    color: var(--fg-muted);
-  }
   .composer-settings-model {
     flex-wrap: wrap;
     gap: 8px;
@@ -866,9 +813,6 @@ button {
   .chat-pending-attachment .composer-remove-attachment {
     width: 32px;
     height: 32px;
-  }
-  .chat-composer textarea {
-    font-size: 17px !important;
   }
   .bot-details {
     width: 100%;
@@ -897,27 +841,13 @@ button {
   .details-content {
     padding: 0 16px 32px;
   }
-  .details-profile {
-    padding: 12px 0 24px;
-  }
   .details-profile-mobile-hidden {
     display: none;
-  }
-  .details-profile > button:nth-child(2) {
-    margin-top: 18px;
-    font-size: 23px;
-    font-weight: 600;
   }
   .details-profile .profile-edit {
     display: inline-flex;
     height: 38px;
     font-size: 16px;
-  }
-  .details-tabs {
-    display: none;
-  }
-  .profile-actions {
-    display: block;
   }
   .profile-routines .routine-section {
     display: none;
@@ -977,22 +907,6 @@ button {
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .notifications-setting > div > div:first-child {
-    display: none;
-  }
-  .notifications-setting .notifications-label {
-    display: block;
-  }
-  .notifications-setting .notifications-inline {
-    display: none;
-  }
-  .notifications-setting .notifications-below {
-    display: block;
-    margin: 10px 16px 0;
-    font-size: 15px;
-    line-height: 21px;
-    color: var(--fg-faint);
-  }
   .search-dialog {
     position: fixed;
     inset: 0;
@@ -1159,31 +1073,6 @@ button {
   .chat-messages .bubble {
     padding-inline: 12px;
   }
-  .chat-composer {
-    padding-inline: 16px;
-    padding-bottom: 16px;
-  }
-  .composer-content {
-    max-width: 960px;
-  }
-  .composer-controls {
-    padding: 5px;
-  }
-  .composer-controls textarea {
-    min-height: 32px;
-    padding-block: 5px;
-  }
-  .composer-controls > button,
-  .composer-controls button[aria-label="Composer actions"] {
-    width: 32px;
-    height: 32px;
-  }
-  .bot-details .details-profile {
-    padding-top: 14px;
-  }
-  .bot-details .details-profile > button:nth-child(2) {
-    margin-top: 18px;
-  }
   .bot-details .profile-edit {
     display: none;
   }
@@ -1191,10 +1080,6 @@ button {
 
 /* Touch targets: a 44px hit area without changing the visual size of the control. */
 @media (pointer: coarse) {
-  .composer-controls button[aria-label="Composer actions"] {
-    position: relative;
-  }
-  .composer-controls button[aria-label="Composer actions"]::after,
   .chat-pending-attachment .composer-remove-attachment::after {
     content: "";
     position: absolute;
@@ -1890,18 +1775,29 @@ button {
 }
 .library-filters {
   min-width: 0;
-  flex-wrap: wrap;
 }
-.library-view [role="tab"] {
-  padding: 8px 12px;
+.library-filter {
+  height: 32px;
+  flex-shrink: 0;
+  padding: 0 12px;
+  border-radius: 10px;
+  color: var(--fg-muted);
   font-size: 13px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
 }
-.library-list {
-  border-radius: 18px;
+.library-filter:hover {
+  color: var(--fg);
 }
-.library-row {
-  min-height: 66px;
-  padding: 12px 16px;
+.library-filter:active {
+  scale: 0.95;
+}
+.library-filter[aria-selected="true"] {
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
 }
 /* Rows touch the card's clipped edges, so their focus ring is drawn inside. */
 .library-row:focus-visible {
@@ -2603,9 +2499,6 @@ button {
   }
 }
 
-.dark .bot-details:has(.library-view) {
-  --bg-card: var(--bg-elevated);
-}
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .dark .bot-modal-backdrop > [data-bot-modal].connect-app-detail {
     background: var(--bg-details);
@@ -3090,18 +2983,12 @@ button {
 }
 
 /* Rich transcript comparison: native code leading and bordered table overflow. */
-.md-code-block[data-code-language]:not([data-code-language=""]) pre {
-  line-height: 21px;
-}
 .md-table table {
   font-size: 14px;
   line-height: 21px;
 }
 
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
-  .md-code-block[data-code-language]:not([data-code-language=""]) pre {
-    font-size: 14px;
-  }
   .md table {
     font-size: 17px;
     line-height: 24px;
@@ -3112,10 +2999,6 @@ button {
   }
 }
 
-.dark .md-code-block pre {
-  background: var(--bg-elevated);
-  border-color: transparent;
-}
 .chat-view .md.bubble:has(> .md-table:only-child) {
   padding: 0;
   background: transparent;
@@ -3479,18 +3362,14 @@ button {
 .instructions-section-meta {
   min-width: 0;
   overflow: hidden;
-  color: var(--fg-faint);
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  line-height: 15px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 18px;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .instructions-edit-button {
   flex-shrink: 0;
-  height: 32px;
-  padding-inline: 11px;
-  font-size: 12.5px;
 }
 .instructions-empty {
   margin-top: 0;
@@ -3500,7 +3379,7 @@ button {
 }
 
 .instructions-how {
-  border-top: 1px solid var(--border);
+  border-top: 1px solid var(--hairline);
   padding-top: 12px;
 }
 

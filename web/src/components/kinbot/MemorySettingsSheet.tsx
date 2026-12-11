@@ -84,17 +84,17 @@ export function MemorySettingsSheet({
               onClick={() => void save({ mode: choice.mode })}
               className={clsx(
                 "kin-mr-choice flex items-start gap-3 rounded-xl border px-3.5 py-3 text-left",
-                chosen ? "border-2 border-success bg-fill-1" : "border-line bg-card hover:bg-hover",
+                chosen ? "border-bot bg-bot-bg" : "border-line hover:border-line-strong",
               )}
             >
               <span
                 aria-hidden="true"
                 className={clsx(
                   "mt-0.5 grid size-5 shrink-0 place-items-center rounded-full border-2",
-                  chosen ? "border-success" : "border-line-strong",
+                  chosen ? "border-bot" : "border-line-strong",
                 )}
               >
-                {chosen && <span className="kin-mr-dot size-2.5 rounded-full bg-success" />}
+                {chosen && <span className="kin-mr-dot size-2.5 rounded-full bg-bot" />}
               </span>
               <span className="min-w-0">
                 <span className="block text-[14px] font-medium">{choice.title}</span>

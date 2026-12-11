@@ -4,6 +4,7 @@
 // Each comes in with a short motion and goes with the state; reduced motion stops them (conversation.css).
 import {
   ArchiveIcon,
+  ArrowUpRightIcon,
   CalendarDaysIcon,
   ClockIcon,
   ExternalLinkIcon,
@@ -15,7 +16,6 @@ import {
   WifiOffIcon,
 } from "../../icons";
 import { useEffect, useState, type ReactNode } from "react";
-import { clsx } from "clsx";
 import { archiveChat, createChat } from "../../lib/kinbot/chatActions";
 import { chatDraft } from "../../lib/chatDrafts";
 import { t3AppLink } from "../../lib/botThreads";
@@ -28,45 +28,79 @@ import { useBotsByThread } from "../Cards";
 import { retryThread, toast, useApp } from "../../store";
 import type { Bot } from "../../lib/types";
 import { Avatar } from "../Avatar";
-import { Skeleton, Spinner } from "./Shimmer";
+import { Pill } from "../ui";
+import { Skeleton } from "./Shimmer";
+import { Card, Tile, useLoading } from "./finish";
 import { StatusFace } from "./StatusFace";
 import { t } from "../../lib/i18n";
 
 /** After this long a skeleton says it is still waiting, so a slow T3 does not read as a frozen page. */
 export const SLOW_MS = 2000;
 
-/** Frame "Loading": the conversation's shape in grey, one sweep across all of it. */
-export function LoadingChat() {
+/**
+ * Frame "Loading": the conversation's shape, over the place it comes to. It lies on top of the real conversation, which
+ * is drawn (and scrolled to its end) under it, and fades out once it is there: nothing jumps. The bot waits with its face on.
+ */
+export function LoadingChat({
+  bot,
+  loading,
+}: {
+  bot: Pick<Bot, "shape" | "color" | "avatarImage" | "name">;
+  loading: boolean;
+}) {
+  const phase = useLoading(loading);
+  const holding = phase === "waiting" || phase === "shown";
   const [slow, setSlow] = useState(false);
   useEffect(() => {
+    if (!loading) return;
     const timer = window.setTimeout(() => setSlow(true), SLOW_MS);
     return () => window.clearTimeout(timer);
-  }, []);
+  }, [loading]);
+  if (phase === "ready") return null;
+  const face = (state: "idle" | "working") => (
+    <span className="kin-bone-face" data-live={state === "working" ? "" : undefined}>
+      <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={32} state={state} />
+    </span>
+  );
   return (
-    <div role="status" aria-label={t("convStates.loading")} className="kin-loading-chat py-4">
-      <div className="shimmer-container flex flex-col gap-6" aria-hidden="true">
-        <div className="flex justify-end">
-          <Skeleton width="62%" height={64} radius={18} />
-        </div>
-        <div className="flex gap-3">
-          <Skeleton width={32} height={32} radius={16} className="shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2.5 pt-1">
-            <Skeleton width={72} height={10} radius={5} />
-            <Skeleton width="88%" height={10} radius={5} />
-            <Skeleton width="94%" height={10} radius={5} />
-            <Skeleton width="76%" height={10} radius={5} />
-            <Skeleton width="52%" height={10} radius={5} />
+    <div
+      role={holding ? "status" : undefined}
+      aria-label={holding ? t("convStates.loading") : undefined}
+      aria-hidden={holding ? undefined : true}
+      data-phase={phase}
+      className="kin-loading-chat"
+    >
+      <div className="shimmer-container kin-loading-turns" aria-hidden="true">
+        <Skeleton width="58%" height={66} radius={18} className="self-end" />
+        <div className="kin-loading-turn">
+          {face("idle")}
+          <div>
+            <Skeleton width={96} height={11} radius={5} />
+            <Skeleton width="90%" height={11} radius={5} />
+            <Skeleton width="96%" height={11} radius={5} />
+            <Skeleton width="54%" height={11} radius={5} />
           </div>
         </div>
-        <div className="flex gap-3">
-          <Skeleton width={32} height={32} radius={16} className="shrink-0" />
-          <div className="flex min-w-0 flex-1 flex-col gap-2.5 pt-1">
-            <Skeleton width={72} height={10} radius={5} />
-            <Skeleton width="86%" height={100} radius={14} />
+        <Skeleton width="36%" height={44} radius={18} className="self-end" />
+        <div className="kin-loading-turn">
+          {face("working")}
+          <div>
+            <Skeleton width={96} height={11} radius={5} />
+            {[46, 58, 38].map((width) => (
+              <span key={width} className="flex items-center gap-2.5">
+                <Skeleton width={20} height={20} radius={7} />
+                <Skeleton width={`${width}%`} height={11} radius={5} />
+              </span>
+            ))}
+            <Skeleton width="94%" height={11} radius={5} className="mt-2" />
+            <Skeleton width="72%" height={11} radius={5} />
+            <Skeleton width="100%" height={104} radius={20} className="mt-1" />
           </div>
         </div>
+        <p className="kin-loading-slow" data-shown={slow ? "" : undefined}>
+          {slow ? t("convStates.slow") : "\u00a0"}
+        </p>
       </div>
-      {slow && <p className="kin-swap mt-6 text-[12.5px] text-muted">{t("convStates.slow")}</p>}
     </div>
   );
 }
@@ -87,35 +121,36 @@ export function LoadFailedChat({
   const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
   const [retrying, setRetrying] = useState(false);
   return (
-    <div role="alert" className="kin-state-in mx-auto flex max-w-[440px] flex-col items-center py-16 text-center">
-      <StatusFace bot={bot} status="failed" size={64} badge={false} />
-      <h2 className="font-display mt-4 text-[18px] font-semibold text-fg">{t("convStates.loadFailed")}</h2>
+    <div
+      role="alert"
+      className="kin-state-in kin-chat-state mx-auto flex max-w-[440px] flex-col items-center text-center"
+    >
+      <StatusFace bot={bot} status="failed" size={88} badge={false} />
+      <h2 className="font-display mt-6 text-[22px] leading-7 font-semibold text-fg">{t("convStates.loadFailed")}</h2>
       <p className="mt-2 text-[13.5px] leading-5 text-muted">{t("convStates.noAnswer", { title })}</p>
-      <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
-        <button
-          type="button"
-          disabled={retrying}
-          aria-busy={retrying}
+      <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+        <Pill
+          loading={retrying}
           onClick={() => {
             setRetrying(true);
             retryThread(threadId);
           }}
-          className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg bg-fill-2 px-4 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
         >
-          {retrying ? <Spinner size={13} /> : <RotateCwIcon size={14} aria-hidden="true" />} {t("words.tryAgain")}
-        </button>
+          <RotateCwIcon size={14} aria-hidden="true" /> {t("words.tryAgain")}
+        </Pill>
         {local && (
           <a
             href={t3AppLink(local, threadId, coarse)}
             target="_blank"
             rel="noreferrer"
-            className="kin-state-btn inline-flex h-9 items-center gap-2 rounded-lg border border-line px-4 text-[13px] font-medium text-fg hover:bg-hover"
+            data-pill="soft"
+            className="kf-btn"
           >
             <ExternalLinkIcon size={14} aria-hidden="true" /> {t("convStates.openT3")}
           </a>
         )}
       </div>
-      <code className="mt-4 max-w-full truncate rounded-md bg-fill-1 px-2 py-1 font-mono text-[11.5px] text-muted">
+      <code className="kf-inset mt-6 max-w-full truncate font-mono text-[11.5px] text-muted">
         thread {threadId.replace(/^thread-/, "").slice(0, 6)} · {message}
       </code>
     </div>
@@ -129,7 +164,7 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
   return (
     <div
       role="status"
-      className="kin-offline-bar flex min-h-12 shrink-0 items-center gap-3 border-b border-warn bg-warn-bg px-4 py-2 text-[13px] text-warn-text"
+      className="kin-offline-bar flex min-h-12 shrink-0 items-center gap-3 px-4 py-2 text-[13px] text-warn-text"
     >
       <WifiOffIcon size={15} aria-hidden="true" className="shrink-0" />
       <p className="min-w-0 flex-1">
@@ -143,13 +178,9 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
           · {waiting > 0 ? t("convStates.willSend", { count: waiting }) : t("convStates.draftStays")}
         </span>
       </p>
-      <button
-        type="button"
-        onClick={onRetry}
-        className="kin-state-btn inline-flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-line bg-fill-1 px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
-      >
+      <Pill variant="soft" onClick={onRetry} className="kin-offline-retry">
         <RotateCwIcon size={13} aria-hidden="true" /> {t("convStates.retryNow")}
-      </button>
+      </Pill>
     </div>
   );
 }
@@ -158,7 +189,10 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
 export function WaitingBubble({ text, label, kind }: { text: string; label: ReactNode; kind: "outbox" | "queued" }) {
   return (
     <div className="kin-waiting fade-up mt-3 flex flex-col items-end" data-waiting={kind}>
-      <div className="kin-user-bubble bubble max-w-[85%] rounded-[18px] px-3.5 py-[7px] text-[14px] leading-[22px] whitespace-pre-wrap [overflow-wrap:anywhere]">
+      <div
+        className="kin-user-bubble bubble rounded-[18px] whitespace-pre-wrap [overflow-wrap:anywhere]"
+        data-message-body="plain"
+      >
         {text}
       </div>
       <p className="mt-1 flex items-center gap-1.5 px-1 text-[11.5px] text-muted">{label}</p>
@@ -251,30 +285,32 @@ export function ArchivedBar({ bot, threadId, title }: { bot: Bot; threadId: stri
       <div
         role="region"
         aria-label={t("words.chatArchived")}
-        className="kin-state-in mx-auto flex w-full max-w-[820px] flex-wrap items-center gap-3 rounded-[22px] border border-line bg-elevated px-4 py-3"
+        className="kf-card kin-state-in composer-content mx-auto flex w-full flex-wrap items-center gap-x-3 gap-y-3 p-3.5"
       >
-        <ArchiveIcon size={16} aria-hidden="true" className="shrink-0 text-muted" />
-        <div className="min-w-0 flex-1 basis-56">
-          <p className="text-[14px] font-semibold text-fg">{t("words.chatArchived")}</p>
-          <p className="text-[12.5px] text-muted">{t("convStates.reopenHint")}</p>
+        <Tile>
+          <ArchiveIcon size={18} aria-hidden="true" />
+        </Tile>
+        <div className="min-w-0 flex-1 basis-52">
+          <p className="text-[14px] leading-5 font-semibold text-fg">{t("words.chatArchived")}</p>
+          <p className="text-[12.5px] leading-[18px] text-balance text-muted">{t("convStates.reopenHint")}</p>
         </div>
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void run("fork")}
-          className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg border border-line px-3 text-[13px] font-medium text-fg hover:bg-hover disabled:opacity-60"
-        >
-          {busy === "fork" ? <Spinner size={13} /> : <GitBranchIcon size={14} aria-hidden="true" />}{" "}
-          {t("convStates.newFromHere")}
-        </button>
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void run("reopen")}
-          className="kin-state-btn inline-flex h-10 items-center gap-2 rounded-lg bg-bot px-4 text-[13px] font-semibold text-on-bot disabled:opacity-60"
-        >
-          {busy === "reopen" ? <Spinner size={13} /> : <ArchiveIcon size={14} aria-hidden="true" />} {t("words.reopen")}
-        </button>
+        <div className="flex flex-wrap gap-2 max-sm:w-full max-sm:*:flex-1">
+          <Pill
+            variant="soft"
+            disabled={busy !== null && busy !== "fork"}
+            loading={busy === "fork"}
+            onClick={() => void run("fork")}
+          >
+            <GitBranchIcon size={14} aria-hidden="true" /> {t("convStates.newFromHere")}
+          </Pill>
+          <Pill
+            disabled={busy !== null && busy !== "reopen"}
+            loading={busy === "reopen"}
+            onClick={() => void run("reopen")}
+          >
+            <ArchiveIcon size={14} aria-hidden="true" /> {t("words.reopen")}
+          </Pill>
+        </div>
       </div>
     </div>
   );
@@ -336,34 +372,51 @@ const STARTERS = [
  * sentence in the composer (the draft), so nothing is sent until you send it.
  */
 export function ChatWelcome({ bot, threadId }: { bot: Bot; threadId: string | null | undefined }) {
+  // Looking at what it could do, the bot cheers up.
+  const [tempted, setTempted] = useState(false);
   return (
-    <div className="kin-welcome mx-auto flex max-w-[600px] flex-col items-center py-12 text-center">
-      <div className="kin-welcome-face">
-        <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={104} state="idle" />
+    <div className="kin-welcome kin-chat-state mx-auto flex w-full max-w-[600px] flex-col items-center text-center">
+      <div className="kin-welcome-stage" aria-hidden="true">
+        <div className="kin-welcome-face">
+          <Avatar
+            shape={bot.shape}
+            color={bot.color}
+            picture={bot.avatarImage}
+            size={116}
+            state={tempted ? "excited" : "happy"}
+          />
+        </div>
+        <span className="kin-welcome-floor" />
       </div>
-      <h2 className="font-display mt-4 text-[24px] font-semibold text-fg">{t("convStates.hi", { name: bot.name })}</h2>
-      <p className="mt-2 max-w-[420px] text-[14px] leading-5 text-muted">{t("convStates.intro")}</p>
-      <ul className="mt-6 grid w-full grid-cols-2 gap-2.5 max-sm:grid-cols-1">
+      <h2 className="font-display mt-5 text-[28px] leading-9 font-semibold tracking-[-0.015em] text-fg">
+        {t("convStates.hi", { name: bot.name })}
+      </h2>
+      <p className="mt-1.5 max-w-[420px] text-[14px] leading-[22px] text-balance text-muted">{t("convStates.intro")}</p>
+      <ul
+        className="mt-7 grid w-full grid-cols-2 gap-3 max-sm:grid-cols-1 max-sm:gap-2"
+        onPointerEnter={() => setTempted(true)}
+        onPointerLeave={() => setTempted(false)}
+      >
         {STARTERS.map((starter, index) => (
           <li key={starter.title} className="kin-starter" style={{ ["--kin-step-i" as string]: index }}>
-            <button
-              type="button"
+            <Card
+              tint="var(--bot)"
               onClick={() => {
                 const draft = chatDraft(bot, threadId ?? null);
                 draft.setText(starter.prompt);
+                document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")?.focus({ preventScroll: true });
               }}
-              className={clsx(
-                "flex w-full items-center gap-3 rounded-xl border border-line px-3.5 py-3 text-left hover:bg-hover max-sm:min-h-14",
-              )}
+              className="flex h-full w-full items-center gap-3 p-3.5"
             >
-              <span className="grid size-8 shrink-0 place-items-center rounded-lg bg-bot-bg text-bot-text">
-                <starter.icon size={16} aria-hidden="true" />
+              <Tile tint="bot">
+                <starter.icon size={18} aria-hidden="true" />
+              </Tile>
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[14px] leading-5 font-medium text-fg">{starter.title}</span>
+                <span className="block truncate text-[12.5px] leading-[18px] text-muted">{starter.hint}</span>
               </span>
-              <span className="min-w-0">
-                <span className="block truncate text-[13.5px] font-medium text-fg">{starter.title}</span>
-                <span className="block truncate text-[12px] text-muted">{starter.hint}</span>
-              </span>
-            </button>
+              <ArrowUpRightIcon size={15} aria-hidden="true" className="kin-starter-go" />
+            </Card>
           </li>
         ))}
       </ul>

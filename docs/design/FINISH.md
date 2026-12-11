@@ -37,6 +37,17 @@ How a Kinbot screen is made, so that every one of them has the finish of the app
 
 Classes a piece can't cover: `kf-card`, `kf-row`, `kf-row-main`, `kf-row-copy`, `kf-row-title`, `kf-row-detail`, `kf-row-end` (the same look on your own markup, keeping your `aria-*` and `data-*`).
 
+The conversation's own pieces, for anything that writes, sits beside a chat or opens over one:
+
+| You need | Use | Notes |
+| --- | --- | --- |
+| A place to write | `composer-shell` + `composer-controls`, `kin-send` (`composer.css`) | One look for a chat, a room, a discussion, a file. The tools are bare icons; Send lights up when there is something to send. |
+| A fact at the top of a conversation | `kin-fact` (`conversation.css`) | The model, the helpers, how full it is. A button there: `kin-head-btn`. |
+| A block of the Details panel | `details-section`, `details-section-head`, `details-empty` (`details.css`) | The panel sets the bot's colour; cards and rows inside are the finish's. |
+| Bots to pick | `dlg-bots` + `dlg-bot` (tiles with faces), `dlg-row` (one of a list) (`dialogs.css`) | `style={botTokens(...)}` on each: the picked one wears its own colour, and its face is happy. |
+| A dialog's fields | `dlg-fields`, `dlg-field`, `dlg-label`, `dlg-hint` | What is chosen in a dialog wears the main button's colour by itself. |
+| A whole page with one thing to say (empty, failed) | `kin-chat-state` | It sits in the middle of the conversation. |
+
 ## Rules
 
 **Colour.** Never a hex in a component or in a screen's CSS. The steps are `--surface-raised` (a card) < `--surface-control` (a field, a row in a card) < `--surface-tile` (a tile, a chip), and `--surface-inset` below the card. Edges are `--edge`, `--edge-hover` and `--hairline` (a divider). `--shine`, `--sheen`, `--lift`, `--lift-hover` and `--float` (over the page) are the light and the shadows. A step is mixed from the surface **it sits on**: Midnight lost its tiles because they were mixed from the page and came out no lighter than the card. A row's quiet line is `--fg-muted` (4.5:1), not `--text-subtle`.

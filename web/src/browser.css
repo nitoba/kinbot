@@ -4,17 +4,17 @@
  * zeroes, so under reduced motion the cursor jumps and nothing slides. No spinners: waiting is a shimmer. */
 
 .kin-browser {
-  --bv-bg: var(--bg-chat);
-  --bv-chrome: var(--fill-1);
-  --bv-raised: var(--fill-2);
-  --bv-line: var(--border);
+  --bv-bg: var(--surface-raised);
+  --bv-chrome: color-mix(in srgb, var(--fg) 3%, var(--surface-raised));
+  --bv-raised: var(--surface-tile);
+  --bv-line: var(--hairline);
   --bv-fg: var(--fg);
   --bv-muted: var(--fg-muted);
   --bv-live: var(--success);
   --bv-warn: var(--warn);
   --bv-danger: var(--danger);
   --bv-accent: var(--success);
-  --bv-radius: 14px;
+  --bv-radius: 20px;
   display: flex;
   min-width: 0;
   min-height: 0;
@@ -28,9 +28,10 @@
   min-height: 0;
   flex-direction: column;
   overflow: hidden;
-  border: 1px solid var(--bv-line);
+  border: 1px solid var(--edge);
   border-radius: var(--bv-radius);
   background: var(--bv-bg);
+  box-shadow: var(--shine), var(--lift);
   position: relative;
   transition:
     box-shadow var(--motion-panel-in) var(--ease-kin),
@@ -332,10 +333,11 @@
   text-align: center;
 }
 .kin-bv-dim {
-  background: color-mix(in srgb, var(--bg-chat) 62%, transparent);
+  background: color-mix(in srgb, var(--bg-chat) 74%, transparent);
 }
 .kin-bv-dim[data-blur] {
-  backdrop-filter: blur(2px);
+  background: color-mix(in srgb, var(--bg-chat) 84%, transparent);
+  backdrop-filter: blur(10px);
 }
 .kin-bv-solid {
   background: var(--fill-1);
@@ -350,15 +352,24 @@
   max-width: 320px;
 }
 .kin-bv-card-icon {
-  color: var(--bv-muted);
+  display: grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  margin-bottom: 4px;
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
 }
 .kin-bv-card-title {
-  font-size: 13px;
+  font-size: 15px;
   font-weight: 600;
   color: var(--bv-fg);
 }
 .kin-bv-card-detail {
-  font-size: 12px;
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: balance;
   color: var(--bv-muted);
 }
 .kin-bv-card-detail b {
@@ -368,11 +379,21 @@
   color: var(--bv-live);
 }
 .kin-bv-light {
-  border-radius: 8px;
-  padding: 5px 12px;
-  background: var(--pill);
-  color: var(--pill-fg);
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 5px 14px;
+  background: var(--action);
+  color: var(--on-action);
   font-weight: 600;
+  transition:
+    filter var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-bv-light:hover {
+  filter: brightness(1.06);
+}
+.kin-bv-light:active {
+  scale: 0.965;
 }
 .kin-bv-actions {
   display: flex;
@@ -380,9 +401,10 @@
   margin-top: 4px;
 }
 .kin-bv-actions > button:not(.kin-bv-light) {
-  border-radius: 8px;
-  padding: 5px 12px;
-  background: var(--fill-2);
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 5px 14px;
+  background: var(--bv-raised);
   color: var(--bv-fg);
 }
 .kin-bv-code {
@@ -504,14 +526,14 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 8px;
-  min-height: 44px;
-  padding: 7px 10px;
+  min-height: 52px;
+  padding: 8px 10px;
   background: var(--bv-bg);
   border-top: 1px solid var(--bv-line);
 }
 .kin-bv-line {
   display: flex;
-  flex: 1 1 160px;
+  flex: 1 1 90px;
   min-width: 0;
   align-items: center;
   gap: 10px;
@@ -544,11 +566,23 @@
   flex: none;
   align-items: center;
   gap: 6px;
-  border-radius: 8px;
-  padding: 5px 11px;
+  min-height: 34px;
+  border-radius: 10px;
+  padding: 5px 12px;
   background: var(--bv-raised);
   color: var(--bv-fg);
   font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+:is(.kin-bv-btn, .kin-bv-ghost):not(:disabled):hover {
+  background: color-mix(in srgb, var(--fg) 12%, var(--surface-raised));
+  color: var(--bv-fg);
+}
+:is(.kin-bv-btn, .kin-bv-ghost):not(:disabled):active {
+  scale: 0.965;
 }
 .kin-bv-ghost {
   background: none;
@@ -559,7 +593,7 @@
 }
 .kin-bv-btn[data-danger] {
   background: none;
-  border: 1px solid color-mix(in srgb, var(--bv-danger) 55%, transparent);
+  border: 1px solid color-mix(in srgb, var(--bv-danger) 45%, var(--edge));
   color: var(--bv-fg);
 }
 .kin-bv-btn[data-danger] svg {
@@ -798,8 +832,13 @@
 /* ---- places ---- */
 /* In the chat: a card in the transcript, 720 px at most, with the picture at 16:10. */
 .kin-bv-cardwrap {
-  margin: 10px 0 6px;
+  margin: 12px 0;
   max-width: 674px;
+}
+@media (min-width: 761px) {
+  .kin-conv .kin-bv-cardwrap {
+    margin-left: 46px;
+  }
 }
 .kin-bv-cardwrap > .kin-browser {
   display: block;

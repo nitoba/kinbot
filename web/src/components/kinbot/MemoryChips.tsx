@@ -59,9 +59,9 @@ export function MemoryChips({ bot, threadId, runId }: { bot: Bot; threadId: stri
           onClick={() => openMemory(bot.slug)}
           className="kin-mr-chip inline-flex min-h-8 items-center gap-1.5 rounded-full border border-line bg-card px-3 text-[12.5px] text-muted hover:bg-hover"
         >
-          <BrainIcon size={13} aria-hidden="true" className="kin-mr-brain text-success-text" />
+          <BrainIcon size={13} aria-hidden="true" className="kin-mr-brain text-bot-text" />
           {t("memChips.remembered", { things: things(saved.length) })}{" "}
-          <span className="font-medium text-success-text">{t("words.see")}</span>
+          <span className="font-medium text-bot-text">{t("words.see")}</span>
           <ChevronRightIcon size={12} aria-hidden="true" />
         </button>
       )}

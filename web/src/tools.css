@@ -27,8 +27,10 @@
 .kin-call-button:hover {
   background: color-mix(in srgb, var(--fg) 4.5%, transparent);
 }
-.kin-call-button .kin-call-caret {
-  transition: transform 180ms var(--ease-kin);
+@media (prefers-reduced-motion: no-preference) {
+  .kin-call-button .kin-call-caret {
+    transition: transform 180ms var(--ease-kin);
+  }
 }
 .kin-call-button:hover .kin-call-caret {
   color: var(--fg);

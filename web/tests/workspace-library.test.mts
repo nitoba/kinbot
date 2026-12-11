@@ -673,7 +673,7 @@ test("Library uses a fixed tab order, real transcript links, Image/Video thumbna
     "library-list leaves padding to rows so hover spans edge-to-edge",
   );
   assert.ok(
-    document.querySelector(".library-row.px-4.hover\\:bg-hover"),
+    document.querySelector(".library-row.kf-row[data-press]"),
     "library-row carries horizontal padding and hover highlight",
   );
   await click(button("Media"));

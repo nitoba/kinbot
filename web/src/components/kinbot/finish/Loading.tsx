@@ -2,7 +2,7 @@
 // 150 ms, stay at least 300 ms once shown, and cross-fade into the real thing. `Loading` is the gate; the `Bone*` pieces are the
 // shapes (each is as tall as the piece it stands for, so nothing moves). Refreshing is not loading: keep what is on screen.
 import { clsx } from "clsx";
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { t } from "../../../lib/i18n";
 import { reducedMotion } from "../../../lib/kinbot/reducedMotion";
 import { usePresence } from "../../../lib/kinbot/presence";
@@ -15,9 +15,13 @@ const FADE = 180;
 /** Nothing shown yet (the place is held), the shapes, the cross-fade, the real thing. */
 export type LoadingPhase = "waiting" | "shown" | "leaving" | "ready";
 
+/** Inside a `Loading` whose shapes were on screen a moment ago: a part of it that still loads goes on showing its own, with no gap. */
+const AfterShapes = createContext(false);
+
 /** `loading` means there is nothing to show yet; a refresh of something already on screen is not it. */
 export function useLoading(loading: boolean, { delay = LOADING_DELAY, min = LOADING_MIN } = {}): LoadingPhase {
-  const [phase, setPhase] = useState<LoadingPhase>(loading ? "waiting" : "ready");
+  const goingOn = useContext(AfterShapes);
+  const [phase, setPhase] = useState<LoadingPhase>(loading ? (goingOn ? "shown" : "waiting") : "ready");
   const shownAt = useRef(0);
   // What came before the delay was up is drawn at once; what is gone again waits again.
   if (!loading && phase === "waiting") setPhase("ready");
@@ -45,20 +49,17 @@ export function Loading({
   loading,
   skeleton,
   label = t("words.loadingLabel"),
-  delay,
   className,
   children,
 }: {
   loading: boolean;
   skeleton: ReactNode;
-  /** 0 for a part inside one that is showing its shapes already: they go on without a gap. */
-  delay?: number;
   /** What a screen reader hears meanwhile. */
   label?: string;
   className?: string;
   children: ReactNode | (() => ReactNode);
 }) {
-  const phase = useLoading(loading, { delay });
+  const phase = useLoading(loading);
   const holding = phase === "waiting" || phase === "shown";
   return (
     <div className={clsx("kf-loading", className)} aria-busy={holding || undefined}>
@@ -78,7 +79,9 @@ export function Loading({
       )}
       {!holding && (
         <div key="content" data-arriving={phase === "leaving" ? "" : undefined}>
-          {typeof children === "function" ? children() : children}
+          <AfterShapes value={phase === "leaving"}>
+            {typeof children === "function" ? children() : children}
+          </AfterShapes>
         </div>
       )}
     </div>

@@ -24,7 +24,8 @@ const css = (file: string) => readFileSync(`${src}${file}`, "utf8");
 test("a pill is one line and no wider than its place; a round button is never squeezed", async () => {
   await env.mount(h("div", null, h(Pill, null, "Abrir"), h(IconButton), h(RoundButton)));
   const [pill, ...round] = document.querySelectorAll("button");
-  assert.ok(pill.classList.contains("whitespace-nowrap") && pill.classList.contains("max-w-full"));
+  assert.ok(pill.classList.contains("kf-btn"));
+  assert.match(css("finish.css"), /\.kf-btn \{[^}]*max-width: 100%;[^}]*white-space: nowrap;/);
   for (const button of round) assert.ok(button.classList.contains("shrink-0"));
 });
 

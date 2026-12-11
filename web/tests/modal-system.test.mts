@@ -28,6 +28,7 @@ const env = await moduleEnv<Mod>(
 );
 const { h, mod } = env;
 const css = await readFile(new URL("../src/foundations.css", import.meta.url), "utf8");
+const finish = await readFile(new URL("../src/finish.css", import.meta.url), "utf8");
 after(async () => {
   await env.close();
 });
@@ -69,13 +70,12 @@ const names = (name: string) =>
   );
 const dialogs = () => [...document.querySelectorAll<HTMLElement>('[role="dialog"]')];
 
-test("a button outside a footer is 36 px with radius 8, not the 32 px round pill", async () => {
+test("a button is 36 px with radius 10, not the 32 px round pill", async () => {
   await env.mount(h(mod.Pill, { variant: "soft" }, "Sign in"));
-  const pill = document.querySelector("button")!;
-  const classes = pill.className.split(/\s+/);
-  assert.ok(classes.includes("h-9"), "36 px");
-  assert.ok(classes.includes("rounded-lg"), "radius 8");
-  assert.ok(!classes.includes("rounded-full") && !classes.includes("h-8"), "not the old pill");
+  const classes = document.querySelector("button")!.className.split(/\s+/);
+  assert.ok(classes.includes("kf-btn"));
+  const look = finish.slice(finish.indexOf("  .kf-btn {"));
+  assert.match(look.slice(0, look.indexOf("}")), /height: 36px;[\s\S]*border-radius: 10px;/);
 });
 
 test("the footer is one bar: the note on the left, the actions after it, with a hairline above and right-aligned", async () => {

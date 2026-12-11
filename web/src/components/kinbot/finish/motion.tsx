@@ -92,14 +92,10 @@ export function Count({ value, format = String }: { value: number; format?: (val
   useEffect(() => {
     const start = from.current;
     if (start === value) return;
-    if (reducedMotion()) {
-      from.current = value;
-      setShown(value);
-      return;
-    }
+    const took = reducedMotion() ? 0 : 420;
     const began = performance.now();
     let frame = requestAnimationFrame(function step(now) {
-      const at = Math.min(1, (now - began) / 420);
+      const at = took ? Math.min(1, (now - began) / took) : 1;
       const next = start + (value - start) * (1 - (1 - at) ** 3);
       from.current = at === 1 ? value : next;
       setShown(from.current);

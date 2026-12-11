@@ -357,12 +357,7 @@ export function ConnectorsApps({
             </Notice>
           </div>
         )}
-        <Loading
-          loading={checking}
-          delay={0}
-          label={t("connectors.apps.loading")}
-          skeleton={<TilesShape count={tileCount} />}
-        >
+        <Loading loading={checking} label={t("connectors.apps.loading")} skeleton={<TilesShape count={tileCount} />}>
           {tiles.length > 0 && (
             <ul className="kin-cx-tiles">
               {tiles.map((row) => (

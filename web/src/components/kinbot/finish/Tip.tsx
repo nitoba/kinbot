@@ -1,19 +1,11 @@
 // A tooltip: a few words over a control whose icon alone may not say it. It shows after a moment under the pointer, at once
 // on keyboard focus, and never on touch. It names nothing by itself: the control keeps its own `aria-label`.
-import { cloneElement, useEffect, useRef, useState, type ReactElement, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-
-type Handlers = {
-  onPointerEnter?: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerLeave?: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerDown?: (event: React.PointerEvent<HTMLElement>) => void;
-  onFocus?: (event: React.FocusEvent<HTMLElement>) => void;
-  onBlur?: (event: React.FocusEvent<HTMLElement>) => void;
-};
 
 const GAP = 8;
 
-export function Tip({ text, children }: { text: ReactNode; children: ReactElement<Handlers> }) {
+export function Tip({ text, children }: { text: ReactNode; children: ReactNode }) {
   const [at, setAt] = useState<{ x: number; y: number; below: boolean } | null>(null);
   const timer = useRef(0);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -27,7 +19,10 @@ export function Tip({ text, children }: { text: ReactNode; children: ReactElemen
       window.removeEventListener("keydown", away);
     };
   }, [at]);
-  const show = (element: HTMLElement, wait: number) => {
+  // The wrapper has no box of its own (`contents`), so the control stays where it was: its box is the one to point at.
+  const show = (wrapper: HTMLElement, wait: number) => {
+    const element = wrapper.firstElementChild;
+    if (!element) return;
     window.clearTimeout(timer.current);
     timer.current = window.setTimeout(() => {
       const box = element.getBoundingClientRect();
@@ -40,31 +35,22 @@ export function Tip({ text, children }: { text: ReactNode; children: ReactElemen
     window.clearTimeout(timer.current);
     setAt(null);
   };
-  const own = children.props;
   return (
     <>
-      {cloneElement(children, {
-        onPointerEnter: (event) => {
-          own.onPointerEnter?.(event);
+      <span
+        className="contents"
+        onPointerEnter={(event) => {
           if (event.pointerType === "mouse") show(event.currentTarget, 420);
-        },
-        onPointerLeave: (event) => {
-          own.onPointerLeave?.(event);
-          hide();
-        },
-        onPointerDown: (event) => {
-          own.onPointerDown?.(event);
-          hide();
-        },
-        onFocus: (event) => {
-          own.onFocus?.(event);
-          if (event.currentTarget.matches(":focus-visible")) show(event.currentTarget, 0);
-        },
-        onBlur: (event) => {
-          own.onBlur?.(event);
-          hide();
-        },
-      })}
+        }}
+        onPointerLeave={hide}
+        onPointerDown={hide}
+        onFocus={(event) => {
+          if (event.target.matches(":focus-visible")) show(event.currentTarget, 0);
+        }}
+        onBlur={hide}
+      >
+        {children}
+      </span>
       {at &&
         createPortal(
           <div

@@ -49,7 +49,7 @@ export function Segmented<T extends string>({
             onClick={() => onChange(item.id)}
             onKeyDown={(event) => move(event, index)}
             className={clsx(
-              "kf-seg-item min-h-8 px-1.5 text-[12.5px] max-sm:min-h-11",
+              "kf-seg-item min-h-8 px-1.5 text-[12.5px] whitespace-nowrap max-sm:min-h-11",
               value === item.id ? "text-fg" : "text-muted hover:text-fg",
             )}
           >

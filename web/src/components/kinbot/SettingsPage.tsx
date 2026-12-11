@@ -253,8 +253,8 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {/* The block is 800 wide and centred in what is left of the nav, as the frame draws it, on any width. */}
         <div className={clsx("mx-auto w-full px-10 py-8", editingTheme ? "max-w-[1180px]" : "max-w-[880px]")}>
           {banner}
-          {/* A section arrives with the page's usual fade-up each time another is picked. */}
-          <div key={shown?.id ?? "none"} className="fade-up">
+          {/* A section's blocks arrive one after the other each time another is picked. */}
+          <div key={shown?.id ?? "none"} className="kf-enter">
             {shown && !editingTheme && <PageHead title={shown.label} subtitle={shown.subtitle} />}
             {body}
           </div>

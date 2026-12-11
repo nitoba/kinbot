@@ -333,6 +333,12 @@ button.kin-profile-card:active {
   gap: 14px;
   padding: 16px;
 }
+/* One under the other, a card is as tall as what it holds. */
+@media (max-width: 760px) {
+  .kin-account {
+    min-height: 0;
+  }
+}
 .kin-add-plus[data-open] {
   transform: rotate(45deg);
 }

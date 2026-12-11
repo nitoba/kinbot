@@ -62,9 +62,11 @@ export function deriveRoles(canvasValue: string, accentValue: string, mode: Face
   // to read on all of them. So the steps are shortened (down to none) until the text reads at 4.7:1 on every background.
   const layout = (side: "light" | "dark", k: number) => {
     const sign = side === "light" ? 1 : -1;
+    // Near black a step of lightness can't be seen: a black page's surfaces step from a dark grey.
+    const from = side === "light" ? Math.max(c0.l, 0.1) : c0.l;
     // With no steps at all every background is the canvas itself, so only the canvas has to be read on.
     const step = (offset: number, chroma = tint): Rgb =>
-      k === 0 ? canvas : oklchToRgb({ l: clamp(c0.l + sign * offset * k, 0.05, 0.98), c: chroma, h: hue });
+      k === 0 ? canvas : oklchToRgb({ l: clamp(from + sign * offset * k, 0.05, 0.98), c: chroma, h: hue });
     const sidebar = step(0.045, tint * 1.4);
     const surface = step(0.015);
     const raised = step(0.075);

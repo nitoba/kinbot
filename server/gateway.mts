@@ -120,6 +120,17 @@ import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
 import type { CodingWork } from "./bot-template.mts";
 import { accessTokenFrom, createAccessVerifier } from "./access.mts";
 import { createVault, loadOrCreateKey } from "./vault.mts"; // loadOrCreateKey
+import {
+  findMovedVaultKey,
+  keyPlaces,
+  moveEnvSecrets,
+  oldCopies,
+  oldCopiesHeld,
+  secretsProblem,
+  settleAs,
+  settleKeys,
+  type OldCopies,
+} from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
@@ -128,11 +139,13 @@ import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
 import { T3Client } from "./t3rpc.mts";
 import {
   executorConfiguration,
+  executorCredential,
   executorMcpDefinition,
   publicExecutorConfiguration,
   type ExecutorProfile,
 } from "./executor-config.mts";
 import { createExecutorClient } from "./executor-client.mts";
+import { createExecutorCopies, createExecutorCopiesRoutes, moveExecutorToken } from "./executor-copies.mts";
 import { createExecutorSetupRoutes } from "./executor-connect.mts";
 import { createSavedExecutorStore, executorConfigurationWith } from "./executor-saved.mts";
 import { createRouterStore } from "./router-config.mts";
@@ -158,7 +171,8 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
-import { isLanguage, isLocale } from "../shared/i18n/index.mts";
+import { localizedError } from "./error-words.mts"; // the refusals, in that language
+import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
@@ -167,14 +181,27 @@ import { localName } from "./local-names.mts"; // The name a request came throug
 import { createProfileNames } from "./profile-names.mts";
 import {
   createFileOnce,
+  finishSaves,
   holdsFolder,
   removeInside,
   unreadableFolder,
   replaceFile,
   replaceFileSync,
   writeInside,
+  writeUserFile,
 } from "./safe-write.mts";
 import { safeEqual } from "./safe-equal.mts";
+import {
+  hashPageKey,
+  mintTicket,
+  PAGE_KEY_HEADER,
+  PAGE_TICKET_HEADER,
+  PAGE_TICKET_LIFE_HEADER,
+  presentedKey,
+  showsSecondSecret,
+  type PageTicket,
+} from "./page-key.mts";
+import { TICKET_PARAM } from "../shared/page-ticket.mts";
 import {
   createAccessStore,
   createRemoteAccess,
@@ -189,6 +216,7 @@ import {
   createUpdateChecker,
   currentVersion,
   installedRuntime,
+  packageRoot,
   runtimePaths,
   startUpdateChecks,
   startUpdater,
@@ -350,6 +378,7 @@ import { openChannelToParent } from "./ipc.mts";
 import { currentRuntime, stableRuntime } from "./runtime.mts";
 import { runtimeNote } from "./migrate.mts";
 import { listenOnHeld } from "./listen.mts";
+import { holdTwin, localhostTakenMessage, viaLocalhost, type TwinState } from "./loopback-twin.mts";
 import { listenInherited, PORT_FD_ENV } from "./port-hold.mts";
 import { createLocalEnvironmentId, isRemoteBot, runtimeModeFor } from "./remote-bot-access.mts";
 import {
@@ -440,7 +469,8 @@ const cfg: {
   executorMcpUrl?: string;
 } = {
   port: Number(process.env.PORT ?? 3780),
-  host: process.env.HOST ?? "127.0.0.1",
+  // `localhost` is either address, as the computer likes: the usual one, and `holdTwin` holds the other (#245).
+  host: process.env.HOST === "localhost" ? "127.0.0.1" : (process.env.HOST ?? "127.0.0.1"),
   t3Url: (process.env.T3_URL ?? "http://127.0.0.1:3773").replace(/\/$/, ""),
   botsRoot: process.env.BOTS_ROOT ?? path.join(dataRoot, "bots"),
   staticDir: process.env.STATIC_DIR ?? path.join(here, "..", "web", "dist"),
@@ -503,6 +533,8 @@ function listenerFromParent() {
   });
 }
 const profileRoot = secondaryProfile ? process.env.KINBOT_PROFILE_ROOT! : dataRoot;
+// (#248) A save of .env or profiles.json a power cut stopped. A profile's own are the default gateway's to finish.
+if (!secondaryProfile) await finishSaves(dataRoot);
 const profileRootPort = secondaryProfile ? Number(process.env.KINBOT_PROFILE_ROOT_PORT) : cfg.port;
 function readProfileList() {
   return readProfiles(profileRoot, profileRootPort);
@@ -526,12 +558,6 @@ cfg.executorMcpUrl = (process.env.BOT_EXECUTOR_MCP_URL ?? cfg.botMcpUrl.replace(
   /\/$/,
   "",
 );
-// Where the T3 token lives: what the settings say, else the CLI's copy in the data folder, else a
-// token dropped beside the server (how installer releases ship it).
-const tokenPath =
-  process.env.T3_TOKEN_FILE ??
-  (existsSync(path.join(dataRoot, "t3-token")) ? path.join(dataRoot, "t3-token") : path.join(here, ".t3-token"));
-const token = (process.env.T3_TOKEN ?? readIfExists(tokenPath) ?? "").trim();
 const appDir = path.join(cfg.botsRoot, ".botapp");
 const routeFiles = [process.env.T3_ENVIRONMENTS_FILE, pairedRoutesFile(appDir)].filter((file): file is string =>
   Boolean(file),
@@ -543,12 +569,6 @@ async function configuredRoutes() {
     {},
   );
 }
-const remoteOnly =
-  process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
-if (!token && !remoteOnly) {
-  console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
-  process.exit(1);
-}
 const firstStart = !existsSync(appDir); // a new install updates itself (auto-update.mts seedNewInstall)
 /**
  * With bots isolated and a link a bot could swap on the way to the keys or KINBOT_HOME, nothing the gateway
@@ -558,16 +578,34 @@ async function holdClosed(error: unknown): Promise<never> {
   console.error(
     `[isolation] ${error instanceof Error ? error.message : error} ${PRODUCT_NAME}'s API stays closed until this is fixed and ${PRODUCT_NAME} restarts, or until \`${CLI_NAME} isolation off\` turns isolation off.`,
   );
-  const closed = http.createServer((_req, res) => {
-    res.writeHead(503, { "content-type": "application/json" });
-    res.end(
-      JSON.stringify({
-        error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
-      }),
-    );
+  return answerClosed((_req, res) =>
+    send(res, 503, {
+      error: `${PRODUCT_NAME} can't trust its own files while bots are isolated; the gateway's log says why. Fix it and restart ${PRODUCT_NAME}, or run \`${CLI_NAME} isolation off\` on this machine.`,
+    }),
+  );
+}
+/** (#170) The secrets that moved to the keys' folder can't be read: nothing opens, and every page says so. */
+function holdClosedForSecrets(problem: string): Promise<never> {
+  console.error(`[keys] ${problem}`);
+  return answerClosed((req, res) => {
+    if (!/^\/(api|t3|mcp)(\/|$)/.test(req.url ?? "/") && req.headers.accept?.includes("text/html")) {
+      const locale = resolveLocale(null, req.headers["accept-language"]?.split(",")[0]);
+      const line = (key: MessageKey) => translate(locale, key);
+      res.writeHead(503, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" });
+      return void res.end(
+        `<!doctype html><html lang="${locale}"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>${PRODUCT_NAME}</title><body style="font:16px/1.5 system-ui;max-width:34em;margin:15vh auto;padding:0 20px;color-scheme:light dark"><h1 style="font-size:22px">${line("account.secrets.title")}</h1><p>${line("account.secrets.text")}<p>${line("account.secrets.how")}`,
+      );
+    }
+    const error = translate("en", "account.secrets.title");
+    send(res, 503, { error, code: "account-unreadable", status: "unreadable", reason: "secrets" });
   });
+}
+/** Answers everything with `answer`, and goes no further. */
+function answerClosed(answer: http.RequestListener): Promise<never> {
+  const closed = http.createServer(answer);
   if (anyPort) listenOnHeld(closed, anyPort, () => {});
   else closed.listen(cfg.port, cfg.host);
+  void holdTwin(closed, { host: cfg.host, port: cfg.port });
   return new Promise<never>(() => {});
 }
 // The keys live outside every folder a bot can write (app-keys.mts), at a path fixed here, once; made before
@@ -581,6 +619,125 @@ const keysDir = await prepareAppKeys({
 }).catch((error) => (isolatedAtStart ? holdClosed(error) : Promise.reject(error)));
 /** Every key write checks first that the folder is still the real one at that path, no link on the way. */
 const checkKeys = () => assertAppKeys(keysDir, { isolated: isolationEnabled(dataRoot) });
+// (#170) The vault key, the bots' token and the T3 token's copy live in the keys' folder too (keys-move.mts). A replacement
+// of the keys that an older version left cut off is finished first, on the files it was writing; then each file is moved
+// (copied, read back, recorded), and the old one kept equal while `kinbot rollback` could start a version that reads it.
+const keyPlacesNow = keyPlaces({ kinbotHome: dataRoot, keysDir, env: process.env, secondary: secondaryProfile });
+cfg.vaultKeyFile = keyPlacesNow.vaultKeyFile;
+const secretsLost = secondaryProfile ? null : secretsProblem(keyPlacesNow, process.env);
+if (secretsLost) await holdClosedForSecrets(secretsLost);
+/** Looked at again before each time the files are settled: an update or a rollback may have started since. */
+const lookAtOldCopies = () =>
+  oldCopies({ keysDir, runtimeHome: profileRoot, packageRoot, osHome: homedir() }).catch((): OldCopies => ({
+    state: "kept",
+  }));
+let oldCopiesNow = await lookAtOldCopies();
+let settlingKeys: Promise<void> = Promise.resolve();
+let oldLayoutRecovered = null as { old: Record<string, string>; fresh: Record<string, string> } | null;
+await recoverOldRotation();
+const settledKeys = await settleKeys(keyPlacesNow, { ...settleAs(oldCopiesNow), isolated: isolatedAtStart });
+/** No older version can come back, for long enough, and the vault opens with its new key: the secrets leave `.env` too. */
+const oldCopiesGo = oldCopiesNow.state === "go" && settledKeys.sure && !secondaryProfile;
+if (!settledKeys.use["vault-key"] || !existsSync(settledKeys.use["vault-key"]))
+  await findMovedVaultKey(keyPlacesNow).catch(() => false);
+/**
+ * A replacement of the keys (#165) that a crash cut off while the vault key was still in the data folder (an older version,
+ * or this one before its copy): its journal names the old files, so it is finished or undone on those, before they move.
+ */
+async function recoverOldRotation() {
+  let journal: { ops?: { target?: unknown; file?: unknown }[] } | null = null;
+  try {
+    journal = JSON.parse(readFileSync(path.join(keysDir, "rotation", "journal.json"), "utf8"));
+  } catch {
+    return;
+  }
+  const olds = new Set(keyPlacesNow.moves.map((move) => move.from));
+  const names = (journal?.ops ?? []).flatMap((op) => [op?.target, op?.file]).filter((v) => typeof v === "string");
+  if (!names.some((name) => olds.has(name as string))) return;
+  const oldKey = keyPlacesNow.moves.find((move) => move.id === "vault-key")?.from ?? keyPlacesNow.vaultKeyFile;
+  const oldRotation = createKeyRotation({
+    dir: path.join(keysDir, "rotation"),
+    keyFile: oldKey,
+    sealed: [
+      { id: "vault", label: "The vault", file: cfg.vaultFile },
+      {
+        id: "transcription",
+        label: "The transcription key",
+        file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
+      },
+      { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
+      { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
+    ],
+    files: [
+      keyPlacesNow.moves.find((move) => move.id === "bot-mcp-token")?.from ?? keyPlacesNow.botMcpTokenFile,
+      path.join(dataRoot, ".env"),
+      path.join(keysDir, "mask-key"),
+    ],
+    maskKey: { file: path.join(keysDir, "mask-key"), content: maskKeyFileContent },
+    tokens: () => [],
+    isolated: () => isolationEnabled(dataRoot),
+    checkKeys,
+  });
+  const finished = await oldRotation.recover().catch((error) => {
+    console.warn(
+      "[keys] Couldn't finish replacing the keys a crash cut off:",
+      error instanceof Error ? error.message : error,
+    );
+    return null;
+  });
+  if (finished?.result === "done") oldLayoutRecovered = oldRotation.takeRecovery();
+  if (finished)
+    console.warn(
+      `[keys] A replacement of the keys from before they moved was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}.`,
+    );
+}
+/**
+ * Runs the move again after something wrote one of the files, so an older version still finds the same key, and a few times a
+ * day, to count the days. Nothing goes while the gateway runs: only a start drops the old copies.
+ */
+function settleKeysAgain() {
+  return (settlingKeys = settlingKeys.then(async () => {
+    try {
+      const copies = await lookAtOldCopies();
+      oldCopiesNow = copies;
+      const as = settleAs(copies);
+      await settleKeys(keyPlacesNow, {
+        ...as,
+        ...(as.mirror ? {} : { mirror: true, existingOnly: true }),
+        isolated: isolationEnabled(dataRoot),
+      });
+    } catch (error) {
+      console.warn(
+        "[keys] Couldn't keep the old copies of the keys equal:",
+        error instanceof Error ? error.message : error,
+      );
+    }
+  }));
+}
+setInterval(settleKeysAgain, 6 * 60 * 60 * 1000).unref();
+if (settledKeys.use["vault-key"]) cfg.vaultKeyFile = settledKeys.use["vault-key"];
+// Once no older version can come back, the secrets `.env` carries move to the keys' folder too (the CLI reads them there).
+if (oldCopiesGo)
+  await moveEnvSecrets(keyPlacesNow, {
+    write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
+  }).catch((error) =>
+    console.warn("[keys] Couldn't move the secrets out of .env:", error instanceof Error ? error.message : error),
+  );
+// Where the T3 token lives: what the settings say (Kinbot's own copy, now in the keys' folder), else a token dropped
+// beside the server (how installer releases ship it).
+const tokenPath = (() => {
+  const own = settledKeys.use["t3-token"] ?? keyPlacesNow.t3TokenFile;
+  if (!own) return process.env.T3_TOKEN_FILE!;
+  if (existsSync(own) || process.env.T3_TOKEN_FILE) return own;
+  return path.join(here, ".t3-token");
+})();
+const token = (process.env.T3_TOKEN?.trim() || readIfExists(tokenPath) || "").trim();
+const remoteOnly =
+  process.env.KINBOT_REMOTE_ONLY === "1" || (!token && Object.keys(await configuredRoutes()).length > 0);
+if (!token && !remoteOnly) {
+  console.error("No T3 token: set T3_TOKEN or T3_TOKEN_FILE");
+  process.exit(1);
+}
 // (#240) The owner's account. One that can't be read (made by a newer version, a broken file) opens nothing: every request
 // of the app is refused until it can, so going back to an older Kinbot never opens an install that has an account.
 // The data folder says it has an account, so data that loses its keys' folder (moved, restored from a backup) asks for a
@@ -630,27 +787,40 @@ await onboarding
   .catch((error) => console.error("onboarding: couldn't save its first state", error));
 // "Replace the keys a bot could have copied" (docs/design/ISOLATION.md). Its journal is in the keys' folder, and a run
 // a crash cut off is finished or undone here, before anything opens the vault or reads the bots' key.
-const botMcpTokenPath = path.join(path.dirname(cfg.vaultKeyFile), ".bot-mcp-token");
+const botMcpTokenPath = settledKeys.use["bot-mcp-token"] ?? keyPlacesNow.botMcpTokenFile;
 const envFilePath = path.join(dataRoot, ".env");
 const maskKeyPath = path.join(keysDir, "mask-key");
-/** Whether the `.env` holds `key` with the value the process runs with: only then can Kinbot replace it. */
-const envHolds = (key: string) => {
-  try {
-    const value = parseEnv(readFileSync(envFilePath, "utf8"))[key];
-    return value !== undefined && value.trim() === (process.env[key] ?? "").trim();
-  } catch {
-    return false;
+/**
+ * The settings file that holds `key` with the value the process runs with: the `.env`, or (#170) `secrets.env` in the keys'
+ * folder once the secrets moved there. Only then can Kinbot replace it.
+ */
+const envFileHolding = (key: string) => {
+  for (const file of [envFilePath, keyPlacesNow.secretsEnvFile]) {
+    try {
+      const value = parseEnv(readFileSync(file, "utf8"))[key];
+      if (value !== undefined) return value.trim() === (process.env[key] ?? "").trim() ? file : null;
+    } catch {}
   }
+  return null;
 };
+const envHolds = (key: string) => envFileHolding(key) !== null;
 /** The keys Kinbot can replace, asked when a run starts. One set outside the `.env` (a service unit) isn't here, and the page says so. */
 function replaceableKeys(): TokenTarget[] {
   const keys: TokenTarget[] = [];
   if (!process.env.BOT_MCP_TOKEN?.trim())
     keys.push({ id: "bot-token", label: "Bot keys", where: { file: botMcpTokenPath } });
   else if (envHolds("BOT_MCP_TOKEN"))
-    keys.push({ id: "bot-token", label: "Bot keys", where: { env: "BOT_MCP_TOKEN", file: envFilePath } });
+    keys.push({
+      id: "bot-token",
+      label: "Bot keys",
+      where: { env: "BOT_MCP_TOKEN", file: envFileHolding("BOT_MCP_TOKEN")! },
+    });
   if (process.env.KINBOT_WEBHOOK_TOKEN?.trim() && envHolds("KINBOT_WEBHOOK_TOKEN"))
-    keys.push({ id: "webhook-token", label: "Webhook key", where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFilePath } });
+    keys.push({
+      id: "webhook-token",
+      label: "Webhook key",
+      where: { env: "KINBOT_WEBHOOK_TOKEN", file: envFileHolding("KINBOT_WEBHOOK_TOKEN")! },
+    });
   return keys;
 }
 const keyRotation = createKeyRotation({
@@ -661,12 +831,12 @@ const keyRotation = createKeyRotation({
     {
       id: "transcription",
       label: "The transcription key",
-      file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+      file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
     },
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
   ],
-  files: [botMcpTokenPath, envFilePath, maskKeyPath],
+  files: [botMcpTokenPath, envFilePath, keyPlacesNow.secretsEnvFile, maskKeyPath],
   maskKey: { file: maskKeyPath, content: maskKeyFileContent },
   tokens: replaceableKeys,
   // Every writer of what is sealed waits, and each drops what it cached when the files have changed: a router that writes its
@@ -688,6 +858,7 @@ let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
     return null;
   });
   startupRecovered = finished?.result === "done" ? keyRotation.takeRecovery() : null;
+  if (finished) await settleKeysAgain();
   if (finished)
     console.warn(
       `[keys] A replacement of the keys was cut off; it was ${finished.result === "done" ? "finished" : finished.result === "rolled-back" ? "undone" : "left as it was"}${finished.error ? ` (${finished.error})` : ""}.`,
@@ -695,8 +866,8 @@ let startupRecovered: ReturnType<typeof keyRotation.takeRecovery> = null;
 }
 {
   // A swap finished at start: the process was started with the .env as it was before, so the keys it holds in its environment are the old ones.
-  const fresh = startupRecovered?.fresh ?? {};
-  const old = startupRecovered?.old ?? {};
+  const fresh = startupRecovered?.fresh ?? oldLayoutRecovered?.fresh ?? {};
+  const old = startupRecovered?.old ?? oldLayoutRecovered?.old ?? {};
   for (const [id, name] of [
     ["bot-token", "BOT_MCP_TOKEN"],
     ["webhook-token", "KINBOT_WEBHOOK_TOKEN"],
@@ -737,6 +908,16 @@ if (firstStart)
 // Executor set up in the app: the token lives in the keys' folder (never settings.json, never sent to the browser) and
 // wins over the `EXECUTOR_*` variables, which stay the fallback (executor-saved.mts).
 const executorSaved = createSavedExecutorStore(path.join(keysDir, "executor.json"), { beforeWrite: checkKeys });
+// (#174) Once no older version can come back, `.env` stops carrying the token: it moves to the same file.
+if (oldCopiesGo)
+  await moveExecutorToken({
+    envFile: keyPlacesNow.envFile,
+    env: process.env,
+    keysDir,
+    store: executorSaved,
+    beforeWrite: checkKeys,
+    write: (file, text) => writeUserFile(file, text, { isolated: isolationEnabled(dataRoot) }),
+  });
 executorConfig = executorConfigurationWith(executorSaved.read());
 // Which bots get Executor (a list of the ones that don't), in the keys' folder too: a bot can't edit its own access
 const connectorBots = createConnectorBotsStore(path.join(keysDir, "connectors.json"), { beforeWrite: checkKeys });
@@ -756,6 +937,7 @@ const isolationPaths: IsolationPaths = {
   botsRoot: cfg.botsRoot,
   vaultFile: cfg.vaultFile,
   vaultKeyFile: cfg.vaultKeyFile,
+  secretsDir: keyPlacesNow.legacyDir,
   t3TokenFile: tokenPath,
   t3Userdata: process.env.T3_STATE_DIR ?? path.join(homedir(), ".t3", "userdata"),
   runtimeDir:
@@ -785,7 +967,10 @@ async function prepareHidden() {
   if (linked) throw new Error(linked);
   await makeHiddenPaths(isolationPaths);
   // Only where there is no vault yet: a vault whose key is gone must stay as it is (vault.mts says so when opened).
-  if (!existsSync(cfg.vaultFile)) await loadOrCreateKey(cfg.vaultKeyFile);
+  if (!existsSync(cfg.vaultFile)) {
+    await loadOrCreateKey(cfg.vaultKeyFile);
+    await settleKeysAgain();
+  }
 }
 if (isolatedAtStart) await prepareHidden().catch(holdClosed);
 function requireLocalT3() {
@@ -873,6 +1058,7 @@ if (!botMcpToken) {
   botMcpToken = randomBytes(32).toString("hex");
   await fs.mkdir(path.dirname(botMcpTokenPath), { recursive: true });
   await replaceFile(botMcpTokenPath, botMcpToken + "\n", 0o600); // Never through a link
+  await settleKeysAgain();
 }
 const nodeSync = createNodeSync({
   botsRoot: cfg.botsRoot,
@@ -882,6 +1068,7 @@ const nodeSync = createNodeSync({
   sessionSecretFile: secretPath,
   onJoined: async () => {
     sessionSecret = (await fs.readFile(secretPath, "utf8")).trim();
+    await settleKeysAgain();
     await vault.reload();
   },
   beforeManifest: () => Promise.all([rooms.flushSnapshot(), projects.flushSnapshot()]),
@@ -895,7 +1082,7 @@ function syncAfter<Args extends unknown[], Result>(change: (...args: Args) => Pr
   };
 }
 
-const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile });
+const vaultStore = createVault({ file: cfg.vaultFile, keyFile: cfg.vaultKeyFile, onKeyMade: settleKeysAgain });
 // (#67) The mask learns a new or changed password before the call that saved it returns, so the next thing a bot prints is masked.
 const maskAfter =
   <A extends unknown[], R>(change: (...args: A) => Promise<R>) =>
@@ -913,7 +1100,7 @@ const vault = {
   saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
 };
 const cloudTranscription = createCloudTranscription({
-  file: path.join(path.dirname(cfg.vaultKeyFile), "transcription.json"),
+  file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
   keyFile: cfg.vaultKeyFile,
 });
 const events = createEventStream();
@@ -1139,6 +1326,25 @@ function makeSession() {
   const v = `v1.${exp}`;
   return `${v}.${sign(v)}`;
 }
+/** (#245) The key a page keeps for a session from before accounts: derived from it, so nothing is stored. */
+const pageKeyOf = (raw: string) => sign(`page-key.${raw}`);
+/** A session from before accounts, with its page's key (or a read ticket): the cookie alone, copied by another port, isn't one. */
+function keyedSession(req: IncomingMessage, raw: string | undefined) {
+  return (
+    validSession(raw) &&
+    showsSecondSecret(req, {
+      keyHashes: () => [hashPageKey(pageKeyOf(raw!))],
+      ticketSecret: sessionSecret,
+    })
+  );
+}
+/** A read ticket for this request's session, only when it showed the key (a ticket never makes another). */
+async function pageTicket(req: IncomingMessage): Promise<PageTicket | null> {
+  if (account?.status() === "ready") return account.ticket(req);
+  const raw = cookies(req)[COOKIE];
+  if (!validSession(raw) || !safeEqual(presentedKey(req), pageKeyOf(raw!))) return null;
+  return mintTicket(sessionSecret, hashPageKey(pageKeyOf(raw!)));
+}
 /** The password the app asked for before there was an account: whether this browser's session cookie is one of its. */
 function validSession(raw: string | undefined) {
   if (!raw) return false;
@@ -1163,7 +1369,7 @@ function isHttps(req: IncomingMessage) {
 
 /** A browser that signed in, with the account or with the password from before it. */
 const hasSession = (req: IncomingMessage) =>
-  account?.status() === "none" ? validSession(cookies(req)[COOKIE]) : Boolean(account?.who(req));
+  account?.status() === "none" ? keyedSession(req, cookies(req)[COOKIE]) : Boolean(account?.who(req));
 
 // Requests that came through Cloudflare Access with a valid token for an allowed email skip the password.
 const accessEmails = (process.env.CF_ACCESS_EMAILS ?? "")
@@ -1186,6 +1392,7 @@ const checkUpdates = createUpdateChecker({
   jitterRatio: DEFAULT_UPDATE_JITTER_RATIO,
 });
 const selfUpdating = installedRuntime() && process.env.KINBOT_SERVICE === "1";
+let twinState: TwinState = "absent"; // (#245) the other address `localhost` means (loopback-twin.mts)
 let tailnetServer: http.Server | null = null;
 // Open WebSockets outlive the cookie or listener that let them in, so access changes close them.
 // Upgrade requests arrive on the server's TCP sockets, so these are net.Sockets (closeTailnet reads localPort).
@@ -1496,7 +1703,7 @@ async function signedInBefore(req: IncomingMessage) {
       return Boolean(accessToken && verifyAccess && (await verifyAccess(accessToken)));
     },
     passwordSet: passwordRequired,
-    session: () => validSession(jar[COOKIE]),
+    session: () => keyedSession(req, jar[COOKIE]),
   });
 }
 /** Whoever is in on an install with no account: the owner, whose name nobody asked yet. */
@@ -1540,6 +1747,8 @@ if (
 
 // ---------- helpers ----------
 function send(res: ServerResponse, status: number, body: unknown, headers: OutgoingHttpHeaders = {}) {
+  if (status >= 400 && body && typeof body === "object" && typeof (body as { error?: unknown }).error === "string")
+    body = { ...body, ...localizedError((body as { error: string }).error) };
   const isJson = typeof body !== "string" && !Buffer.isBuffer(body);
   res.writeHead(status, {
     "content-type": isJson ? "application/json" : "text/plain",
@@ -3344,7 +3553,7 @@ const botTools = createBotTools({
   listTabs: listServerTabs,
   typeIntoTab,
   secretsDir: cfg.t3SecretsDir,
-  tokenDir: path.join(path.dirname(cfg.vaultKeyFile), "bot-secrets"),
+  tokenDir: path.join(keyPlacesNow.legacyDir, "bot-secrets"),
   log: (line) => {
     console.log(line);
     const m = /^(\S+):\s+(\S+)\s*(.*)$/.exec(line);
@@ -3546,6 +3755,29 @@ setInterval(() => {
   if (mainBots.unsettled()) void settleHomes();
 }, 5_000).unref();
 t3Reconnector.soon(0);
+const executorCopiesRoutes = createExecutorCopiesRoutes({
+  copies: createExecutorCopies({
+    file: path.join(keysDir, "executor-copies.json"),
+    beforeWrite: checkKeys,
+    envFile: keyPlacesNow.envFile,
+    bots: async () => {
+      const adopted = new Set((await readAdopted(cfg.botsRoot)).map((bot) => bot.slug));
+      return (await botFolders()).filter((bot) => !adopted.has(bot.slug));
+    },
+    worktrees: () =>
+      [...botWorktrees].flatMap(([dir, bot]) => (path.dirname(bot) === path.resolve(cfg.botsRoot) ? [dir] : [])),
+    inUse: () => {
+      try {
+        return executorCredential(executorConfig.profile);
+      } catch {
+        return "";
+      }
+    },
+  }),
+  send,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const executorSetupRoutes = createExecutorSetupRoutes({
   store: executorSaved,
   configuration: () => executorConfig,
@@ -3744,7 +3976,16 @@ const gatewayHealth = createGatewayHealth({
   },
   access: accessStatus,
   address: addressSource.report,
+  localhost: () => ({ state: twinState, port: cfg.port, host: cfg.host, profile: secondaryProfile ? profileId : null }),
   memorySearch: () => memoryWire.status(),
+  // (#170) A backup of the data folder alone stops being enough when the old copies of the keys go.
+  backup: () =>
+    secondaryProfile || oldCopiesNow.state === "always"
+      ? null
+      : {
+          folders: [dataRoot, keysDir],
+          soon: oldCopiesNow.state === "waiting" && oldCopiesHeld(keyPlacesNow) ? oldCopiesNow.until : null,
+        },
   send,
   readBody,
   requireJson,
@@ -3932,7 +4173,7 @@ const isolationRoutes = createIsolationRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   passwordSet: passwordRequired,
-  freshSession: async (req) => ({ "set-cookie": freshSessionCookies(req) }),
+  freshSession: async (req) => freshSessionHeaders(req),
 });
 // one run of "Replace the keys a bot could have copied": the files change under the journal (`rotate-keys.mts`), then
 // this process takes the new keys, and every bot's tool settings are written again with its new one.
@@ -3943,6 +4184,7 @@ async function replaceKeys() {
     ...bots.map((bot) => ({ token: workspaceToken(bot.slug), slug: bot.slug as string | null })),
   ];
   const { outcome, fresh } = await keyRotation.run();
+  await settleKeysAgain(); // an older version must find the new vault key too (#170)
   if (outcome.result !== "done") return { outcome };
   // The disk has the new keys: this process switches to them, and the old ones are remembered (their hash) to tell a bot that holds one.
   if (fresh["bot-token"]) {
@@ -4369,6 +4611,7 @@ async function serveStatic(req: IncomingMessage, res: ServerResponse, urlPath: s
 const authRoutes = createAuthRoutes({
   cookieName: COOKIE,
   makeSession,
+  pageKey: pageKeyOf,
   sign: signDevice, // Device cookies only, keyed apart from the sessions
   passwordRequired,
   passwordMatches,
@@ -4403,13 +4646,23 @@ const accountRoutes =
     send,
     isHttps,
   });
-/** This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. */
-function freshSessionCookies(req: IncomingMessage) {
-  if (account?.status() === "ready") return account.renew(req);
-  return [
-    `${COOKIE}=${makeSession()}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
-    authRoutes.deviceCookie(req),
-  ];
+/**
+ * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
+ * gets its page's new key with it (#245).
+ */
+function freshSessionHeaders(req: IncomingMessage): Record<string, string | string[]> {
+  if (account?.status() === "ready") {
+    const renewed = account.renew(req);
+    return renewed ? { "set-cookie": renewed.cookies, [PAGE_KEY_HEADER]: renewed.key } : {};
+  }
+  const value = makeSession();
+  return {
+    "set-cookie": [
+      `${COOKIE}=${value}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${30 * 24 * 3600}${isHttps(req) ? "; Secure" : ""}`,
+      authRoutes.deviceCookie(req),
+    ],
+    [PAGE_KEY_HEADER]: pageKeyOf(value),
+  };
 }
 // a deleted or released bot takes its saved access level with it, in the bot's own queue, so a save that was
 // waiting there finds the bot gone (404) instead of writing its entry back.
@@ -4662,6 +4915,8 @@ const webhookRoutes = () =>
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url!, "http://x");
   const p = url.pathname;
+  // (#245) A read ticket rides in this app's own addresses: no page here tells another origin where it came from.
+  res.setHeader("referrer-policy", "same-origin");
   try {
     if (
       secondaryProfile &&
@@ -4687,6 +4942,7 @@ const server = http.createServer(async (req, res) => {
         version,
         runtime: currentRuntime(),
         ...(secondaryProfile ? { profile: profileId } : {}),
+        ...(twinState === "taken" ? { localhostTaken: true } : {}), // `kinbot doctor` says it
       }); // The runtime, so a move to Bun can tell who answered
     // The deep check a guarded update asks for after it switches: T3 Code reached, a Bot's threads listed. This device only, and no login.
     if (p === "/api/health/ready" && req.method === "GET") {
@@ -4719,6 +4975,24 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could
+    // be handed. A profile has no other name, so there it is only said (the log, Health, `kinbot doctor`).
+    if (
+      twinState === "taken" &&
+      !secondaryProfile &&
+      req.method === "POST" &&
+      /^\/api\/(login|account|account\/(sign-in|code|password\/reset))$/.test(p) &&
+      viaLocalhost(req.headers.host, cfg.port)
+    )
+      return send(res, 409, accountRefusal("localhost-taken"));
+    // (#245) The page's read ticket, for what the browser loads by itself, renewed each time it asks who it is.
+    if (p === "/api/session" || (p === "/api/account" && req.method === "GET")) {
+      const ticket = await pageTicket(req).catch(() => null);
+      if (ticket) {
+        res.setHeader(PAGE_TICKET_HEADER, ticket.ticket);
+        res.setHeader(PAGE_TICKET_LIFE_HEADER, String(ticket.lifeMs));
+      }
+    }
     if (p === "/api/account" || p.startsWith("/api/account/")) {
       if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
       if (await accountRoutes.handle(req, res, url)) return;
@@ -4748,6 +5022,7 @@ const server = http.createServer(async (req, res) => {
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
+      if (url.searchParams.has(TICKET_PARAM)) url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
     }
     // (#119) Clearing a browser profile has its own route, with a confirmation; the raw RPC is never forwarded.
     if (p === "/api/preview/clear-profile" && req.method === "POST") {
@@ -4840,6 +5115,9 @@ const server = http.createServer(async (req, res) => {
         const target = new URL(entry.url);
         const setup = id === profileId ? null : profileSetupToken(homedir(), profileHome(profileRoot, id));
         if (setup) target.hash = `setup=${setup}`;
+        // The app asks with its key and goes there itself: a redirect to another address would take the key along (#245).
+        if (String(req.headers.accept ?? "").includes("application/json"))
+          return send(res, 200, { url: target.href }, { "cache-control": "no-store" });
         res.writeHead(302, { location: target.href, "cache-control": "no-store", "referrer-policy": "no-referrer" });
         return res.end();
       }
@@ -5035,7 +5313,7 @@ const server = http.createServer(async (req, res) => {
       // Everyone signs in again with the new password, open connections included; this browser gets a fresh session now.
       await rotateSecrets();
       dropUpgraded();
-      return send(res, 200, await accessStatus(), password ? { "set-cookie": freshSessionCookies(req) } : {}); // With a device cookie
+      return send(res, 200, await accessStatus(), password ? freshSessionHeaders(req) : {}); // With a device cookie
     }
     if (p === "/api/access/tailscale" && req.method === "POST") {
       const { on } = await readBody(req, 1024);
@@ -5336,6 +5614,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomRoutes.handle(req, res, url)) return;
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
+    if (await executorCopiesRoutes.handle(req, res, url)) return;
     if (await executorSetupRoutes.handle(req, res, url)) return;
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;
@@ -5947,6 +6226,17 @@ if (!secondaryProfile) {
   telemetry.start();
 }
 const onListening = () => {
+  void holdTwin(server, {
+    host: cfg.host,
+    port: cfg.port,
+    onChange: (state, address) => {
+      const was = twinState;
+      twinState = state;
+      if (state === "taken")
+        console.error(`[localhost] ${localhostTakenMessage(cfg.port, cfg.host, secondaryProfile ? profileId : null)}`);
+      else if (was === "taken") console.log(`[localhost] port ${cfg.port} of ${address} is ${PRODUCT_NAME}'s again`);
+    },
+  });
   console.log(`bot gateway on http://${cfg.host}:${cfg.port} → T3 ${cfg.t3Url}, bots in ${cfg.botsRoot}`);
   syncProfileGateways().catch((error) => console.error(`Could not start ${PRODUCT_NAME} profiles:`, error));
   if (!secondaryProfile) gatewayHealth.data.start(); // Folds the WAL back on a schedule and writes it down

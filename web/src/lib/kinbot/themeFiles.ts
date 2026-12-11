@@ -21,11 +21,16 @@ import {
   type KinbotTheme,
   type ParseResult,
 } from "../../../../shared/theme.mts";
+import { t } from "../i18n.ts";
 
 const supports = (value: string) => typeof CSS === "undefined" || !CSS.supports || CSS.supports("color", value);
 
 /** A preset as a theme that changes nothing: what "Duplicate" and "Edit a copy" start from. Both faces when it has both. */
-export function presetCopy(id: PresetId, name = `${PRESET_LABELS[id]} copy`, themeId?: string): KinbotTheme {
+export function presetCopy(
+  id: PresetId,
+  name = t("words.copyOf", { name: PRESET_LABELS[id] }),
+  themeId?: string,
+): KinbotTheme {
   const theme = newTheme(name, id, "dark", themeId);
   return hasLightFace(id) ? { ...theme, faces: { ...theme.faces, light: { roles: {}, extra: {} } } } : theme;
 }
@@ -60,7 +65,7 @@ export const nameFromFile = (file: string) =>
     .replace(/\.[a-z0-9]+$/i, "")
     .replace(/[-_]+/g, " ")
     .trim()
-    .slice(0, 48) || "Imported theme";
+    .slice(0, 48) || t("themeLib.imported");
 
 /** Reads a file. A file over the limit is refused before it is read at all. */
 export async function readThemeFile(file: File): Promise<ReadOutcome> {

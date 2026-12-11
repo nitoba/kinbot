@@ -16,30 +16,53 @@ import {
 } from "../../icons";
 import { useRef, useState, type ReactNode } from "react";
 import { siteIconUrl } from "../../lib/siteIcons";
+import { TicketImg } from "../TicketImg";
 import { domainOf } from "../../lib/kinbot/browserActions";
 import { profileLabel, type BrowserTab } from "../../lib/previewApi";
 import type { Tone } from "../../lib/kinbot/browserState";
 import { Menu, Modal, type MenuItem } from "../ui";
+import { t } from "../../lib/i18n";
 
 export const ZOOMS = [0.5, 0.75, 1, 1.25, 1.5, 2] as const;
 /** Presets of the device toolbar: the page is resized to this many CSS pixels (T3 `resize`). */
 export const DEVICES = [
-  { id: "phone", label: "Phone", width: 390, height: 844 },
-  { id: "tablet", label: "Tablet", width: 820, height: 1180 },
-  { id: "laptop", label: "Laptop", width: 1280, height: 800 },
+  {
+    id: "phone",
+    get label() {
+      return t("words.phone");
+    },
+    width: 390,
+    height: 844,
+  },
+  {
+    id: "tablet",
+    get label() {
+      return t("words.tablet");
+    },
+    width: 820,
+    height: 1180,
+  },
+  {
+    id: "laptop",
+    get label() {
+      return t("words.laptop");
+    },
+    width: 1280,
+    height: 800,
+  },
 ] as const;
 
 function SiteIcon({ domain, size = 14 }: { domain: string | null; size?: number }) {
   const [broken, setBroken] = useState<string | null>(null);
   if (!domain || broken === domain) return <GlobeIcon size={size} aria-hidden="true" className="kin-bv-muted" />;
   return (
-    <img
+    <TicketImg
       src={siteIconUrl(domain)}
       alt=""
       width={size}
       height={size}
       className="kin-bv-favicon"
-      onError={() => setBroken(domain)}
+      onBroken={() => setBroken(domain)}
     />
   );
 }
@@ -76,7 +99,7 @@ export function BrowserTabs({
 }) {
   return (
     <div className="kin-bv-tabs">
-      <div role="tablist" aria-label="Browser tabs" className="kin-bv-tablist">
+      <div role="tablist" aria-label={t("bchrome.tabs")} className="kin-bv-tablist">
         {tabs.map((entry) => (
           <div key={entry.tabId} className="kin-bv-tab" data-active={entry.tabId === tab?.tabId ? "" : undefined}>
             <button
@@ -87,13 +110,13 @@ export function BrowserTabs({
               title={entry.title || entry.url}
             >
               <SiteIcon domain={domainOf(entry.url)} />
-              <span>{entry.title || domainOf(entry.url) || "New tab"}</span>
+              <span>{entry.title || domainOf(entry.url) || t("words.newTab")}</span>
             </button>
             {canClose && (
               <button
                 type="button"
                 className="kin-bv-tab-x"
-                aria-label={`Close ${entry.title || "tab"}`}
+                aria-label={t("words.closeNamed", { name: entry.title || "tab" })}
                 disabled={pending}
                 onClick={() => onClose(entry.tabId)}
               >
@@ -102,7 +125,13 @@ export function BrowserTabs({
             )}
           </div>
         ))}
-        <button type="button" className="kin-bv-icon" aria-label="Open a new tab" disabled={pending} onClick={onNew}>
+        <button
+          type="button"
+          className="kin-bv-icon"
+          aria-label={t("bchrome.openTab")}
+          disabled={pending}
+          onClick={onNew}
+        >
           <PlusIcon size={14} />
         </button>
       </div>
@@ -153,57 +182,57 @@ export function BrowserToolbar({
   const [draft, setDraft] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const address = draft ?? tab?.url ?? "";
-  const gated = canAct ? undefined : "Take control to use this";
+  const gated = canAct ? undefined : t("bchrome.takeToUse");
   const open = (kind: "more" | "zoom", el: HTMLElement | null) => {
     const box = el?.getBoundingClientRect();
     setMenu(menu?.kind === kind ? null : { kind, x: box ? box.right : 0, y: box ? box.bottom + 4 : 0 });
   };
   // The default profile is T3 Code's own, shared with its tabs and every Bot on it: it is never labelled with a Bot's name.
   const shared = tab?.profileId === "default";
-  const profile = shared ? "Shared profile" : profileLabel(tab?.profileId ?? null).replace(/^Profile: /, "");
-  const profileTip = shared ? "Shared with T3 Code and other Bots" : profileLabel(tab?.profileId ?? null);
+  const profile = shared ? t("words.sharedProfile") : profileLabel(tab?.profileId ?? null).replace(/^Profile: /, "");
+  const profileTip = shared ? t("bchrome.sharedTip") : profileLabel(tab?.profileId ?? null);
   const items = (kind: "more" | "zoom"): MenuItem[] =>
     kind === "zoom"
       ? ZOOMS.map((value) => ({
           label: `${Math.round(value * 100)}%`,
-          detail: value === zoom ? "Current" : undefined,
+          detail: value === zoom ? t("bchrome.current") : undefined,
           onSelect: () => onZoom(value),
         }))
       : [
           {
-            label: "Hard reload",
+            label: t("bchrome.hardReload"),
             disabled: !canAct,
             detail: gated,
             onSelect: () => void send({ type: "reload", ignoreCache: true }),
           },
           {
-            label: "Stop loading",
+            label: t("bchrome.stopLoading"),
             disabled: !canAct || tab?.status !== "Loading",
             detail: gated,
             onSelect: () => void send({ type: "stopLoading" }),
           },
           "divider",
           {
-            label: "Copy address",
+            label: t("bchrome.copyAddress"),
             disabled: !tab?.url,
             onSelect: () => void navigator.clipboard?.writeText(tab?.url ?? "").catch(() => undefined),
           },
           {
-            label: "Open in system browser",
+            label: t("bchrome.openSystem"),
             disabled: !tab?.url,
-            detail: "Opens it in yours, signed out",
+            detail: t("bchrome.openYours"),
             onSelect: () => void window.open(tab?.url, "_blank", "noopener,noreferrer"),
           },
           "divider",
           {
-            label: "Clear cookies and cache…",
-            detail: shared ? "Shared profile: signs out T3 Code and other Bots" : undefined,
+            label: t("bchrome.clearMore"),
+            detail: shared ? t("bchrome.clearShared") : undefined,
             danger: true,
             disabled: !tab || tab.profileId === "incognito",
             onSelect: onClearProfile,
           },
-          { label: "Find on page", disabled: true, detail: "Only in T3" },
-          { label: "Open DevTools", disabled: true, detail: "Only in T3" },
+          { label: t("bchrome.find"), disabled: true, detail: t("bchrome.onlyT3") },
+          { label: t("bchrome.devtools"), disabled: true, detail: t("bchrome.onlyT3") },
         ];
   const submit = (event: React.FormEvent) => {
     event.preventDefault();
@@ -218,8 +247,8 @@ export function BrowserToolbar({
           <button
             type="button"
             className="kin-bv-icon"
-            aria-label="Back"
-            title={gated ?? "Back"}
+            aria-label={t("words.back")}
+            title={gated ?? t("words.back")}
             disabled={!canAct}
             onClick={() => void send({ type: "history", delta: -1 })}
           >
@@ -228,8 +257,8 @@ export function BrowserToolbar({
           <button
             type="button"
             className="kin-bv-icon"
-            aria-label="Forward"
-            title={gated ?? "Forward"}
+            aria-label={t("words.forward")}
+            title={gated ?? t("words.forward")}
             disabled={!canAct}
             onClick={() => void send({ type: "history", delta: 1 })}
           >
@@ -240,8 +269,8 @@ export function BrowserToolbar({
       <button
         type="button"
         className="kin-bv-icon"
-        aria-label="Reload"
-        title={gated ?? "Reload"}
+        aria-label={t("words.reload")}
+        title={gated ?? t("words.reload")}
         disabled={!canAct}
         onClick={() => void send({ type: "reload" })}
       >
@@ -255,7 +284,7 @@ export function BrowserToolbar({
         )}
         {canAct ? (
           <input
-            aria-label="Browser address"
+            aria-label={t("words.browserAddress")}
             aria-invalid={error ? true : undefined}
             type="text"
             inputMode="url"
@@ -268,11 +297,11 @@ export function BrowserToolbar({
               setError(null);
             }}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="Enter a web address"
+            placeholder={t("words.enterAddress")}
           />
         ) : (
           <span className="kin-bv-url" title={tab?.url}>
-            {tab?.url ? tab.url.replace(/^https?:\/\//, "") : "No page yet"}
+            {tab?.url ? tab.url.replace(/^https?:\/\//, "") : t("bchrome.noPage")}
           </span>
         )}
         {!compact && tab && (
@@ -293,7 +322,7 @@ export function BrowserToolbar({
             type="button"
             className="kin-bv-zoom"
             aria-haspopup="menu"
-            aria-label={`Zoom ${Math.round(zoom * 100)}%`}
+            aria-label={t("bchrome.zoom", { percent: Math.round(zoom * 100) })}
             onClick={() => open("zoom", zoomButton.current)}
           >
             {Math.round(zoom * 100)}%
@@ -301,9 +330,9 @@ export function BrowserToolbar({
           <button
             type="button"
             className="kin-bv-icon"
-            aria-label="Device toolbar"
+            aria-label={t("bchrome.deviceBar")}
             aria-pressed={device}
-            title={gated ?? "Device toolbar"}
+            title={gated ?? t("bchrome.deviceBar")}
             data-on={device ? "" : undefined}
             onClick={onDevice}
           >
@@ -312,7 +341,7 @@ export function BrowserToolbar({
         </>
       )}
       {!compact && (
-        <button type="button" className="kin-bv-icon" aria-label="Take a picture of the page" onClick={onShot}>
+        <button type="button" className="kin-bv-icon" aria-label={t("bchrome.picture")} onClick={onShot}>
           <CameraIcon size={15} />
         </button>
       )}
@@ -321,7 +350,7 @@ export function BrowserToolbar({
           <button
             type="button"
             className="kin-bv-icon"
-            aria-label={recording ? "Stop recording" : "Record this view"}
+            aria-label={recording ? t("bchrome.stopRec") : t("bchrome.record")}
             aria-pressed={recording}
             data-rec={recording ? "" : undefined}
             onClick={onRecord}
@@ -335,14 +364,14 @@ export function BrowserToolbar({
         type="button"
         className="kin-bv-icon"
         aria-haspopup="menu"
-        aria-label="More"
+        aria-label={t("words.more")}
         onClick={() => open("more", more.current)}
       >
         <EllipsisIcon size={15} />
       </button>
       {menu && <Menu items={items(menu.kind)} x={menu.x} y={menu.y} flipX={menu.x} onClose={() => setMenu(null)} />}
       {device && !basic && (
-        <div className="kin-bv-devices" role="group" aria-label="Device sizes">
+        <div className="kin-bv-devices" role="group" aria-label={t("bchrome.sizes")}>
           {DEVICES.map((entry) => (
             <button key={entry.id} type="button" disabled={!canAct} title={gated} onClick={() => onDeviceSize(entry)}>
               {entry.label}
@@ -352,7 +381,7 @@ export function BrowserToolbar({
             </button>
           ))}
           <button type="button" disabled={!canAct} title={gated} onClick={() => onDeviceSize(null)}>
-            Fit
+            {t("bchrome.fit")}
           </button>
         </div>
       )}
@@ -383,22 +412,19 @@ export function ClearProfileConfirm({
   const [typed, setTyped] = useState("");
   const needsName = !!offer?.shared;
   return (
-    <Modal onClose={onCancel} title="Clear cookies and cache?" label="Clear cookies and cache">
+    <Modal onClose={onCancel} title={t("bchrome.clearAsk")} label={t("bchrome.clear")}>
       <div className="kin-bv-confirm">
         {!offer ? (
-          <p>{error ?? "Checking which profile this tab uses…"}</p>
+          <p>{error ?? t("bchrome.checkingProfile")}</p>
         ) : offer.shared ? (
           <>
-            <p className="kin-bv-warn">
-              This signs out T3 Code and every bot using the shared profile, and closes their tabs.
-            </p>
+            <p className="kin-bv-warn">{t("bchrome.clearSharedText")}</p>
             <p>
-              {botName}’s tab is on the shared profile, which T3 Code and other Bots use too. Type{" "}
-              <b>{offer.profileId}</b> to clear it.
+              {t("bchrome.clearTypeStart", { name: botName })} <b>{offer.profileId}</b> {t("bchrome.clearTypeEnd")}
             </p>
             <input
               className="kin-bv-field"
-              aria-label="Type the profile’s name"
+              aria-label={t("bchrome.typeName")}
               autoComplete="off"
               spellCheck={false}
               value={typed}
@@ -406,9 +432,7 @@ export function ClearProfileConfirm({
             />
           </>
         ) : (
-          <p>
-            {botName} will be signed out of every site in the {offer.profileId} profile. Its pages open fresh next time.
-          </p>
+          <p>{t("bchrome.clearOne", { name: botName, profile: offer.profileId })}</p>
         )}
         {offer && error && (
           <p role="alert" className="kin-bv-danger">
@@ -417,7 +441,7 @@ export function ClearProfileConfirm({
         )}
         <div>
           <button type="button" onClick={onCancel}>
-            Keep them
+            {t("bchrome.keepThem")}
           </button>
           <button
             type="button"
@@ -425,7 +449,7 @@ export function ClearProfileConfirm({
             disabled={busy || !offer || (needsName && typed !== offer.profileId)}
             onClick={() => onConfirm(typed)}
           >
-            {busy ? "Clearing…" : "Clear"}
+            {busy ? t("words.clearing") : t("words.clearShort")}
           </button>
         </div>
       </div>

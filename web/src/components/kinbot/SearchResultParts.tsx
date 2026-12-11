@@ -7,6 +7,8 @@ import type { ChatResult } from "../../lib/kinbot/allChats";
 import { excerpt, type FileHit } from "../../lib/kinbot/chatSearch";
 import { shortcutLabel } from "../../lib/kinbot/searchActions";
 import { Highlight } from "./Highlight";
+import { t } from "../../lib/i18n";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
 
 export const matchesLabel = (count: number) => `${count} ${count === 1 ? "match" : "matches"}`;
 
@@ -37,11 +39,13 @@ export function SearchEmpty({
   return (
     <div className="kin-search-empty fade-up grid min-h-[120px] place-content-center justify-items-center gap-1.5 py-8 text-center">
       <SearchIcon size={26} aria-hidden="true" className="mb-1.5 text-muted" />
-      <p className="text-[14.5px] font-medium text-fg">{shown ? `Nothing matches “${shown}”` : "No matches"}</p>
+      <p className="text-[14.5px] font-medium text-fg">
+        {shown ? t("searchParts.nothing", { query: shown }) : t("searchParts.noMatches")}
+      </p>
       <p className="max-w-[360px] text-[12.5px] text-muted">
         {filter === "All"
-          ? "Searched chat titles and messages, files, bots, rooms, routines and apps."
-          : `Only ${filter.toLowerCase()} were searched.`}
+          ? t("searchParts.searched")
+          : t("searchParts.onlySearched", { filter: filterLabel(filter).toLowerCase() })}
       </p>
       <div className="mt-2 flex gap-2">
         {query && (
@@ -50,7 +54,7 @@ export function SearchEmpty({
             onClick={onClear}
             className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
           >
-            Clear search
+            {t("words.clearSearch")}
           </button>
         )}
         {filter !== "All" && (
@@ -59,7 +63,7 @@ export function SearchEmpty({
             onClick={onAll}
             className="kin-state-btn h-8 rounded-lg border border-line px-3 text-[12.5px] font-medium text-fg hover:bg-hover"
           >
-            Search everything
+            {t("searchParts.everything")}
           </button>
         )}
       </div>
@@ -83,7 +87,7 @@ export function FilterStatus({ filter }: { filter: string }) {
   if (!moved && filter !== first) setMoved(true);
   return (
     <span role="status" className="sr-only">
-      {moved || filter !== first ? `Showing ${filter}` : ""}
+      {moved || filter !== first ? t("searchParts.showing", { filter: filterLabel(filter) }) : ""}
     </span>
   );
 }
@@ -106,7 +110,7 @@ export function ChatDetail({ chat, bot, query }: { chat: ChatResult; bot: string
 /** The right edge of a chat result: how many matches, or that it's archived. */
 export function ChatMeta({ chat }: { chat: ChatResult }) {
   const parts = [chat.archived ? "archived" : null, chat.count > 0 ? matchesLabel(chat.count) : null].filter(Boolean);
-  return <span className="text-[11.5px] text-faint">{parts.join(" · ") || "Chat"}</span>;
+  return <span className="text-[11.5px] text-faint">{parts.join(" · ") || t("words.chat")}</span>;
 }
 
 export function FileIcon() {
@@ -130,14 +134,17 @@ export function FileDetail({
       </span>
       {file.line && (
         <span className="min-w-0 truncate">
-          · line {file.line.number} · <Highlight text={file.line.text} query={query} />
+          {t("words.lineSuffix", { number: file.line.number })} <Highlight text={file.line.text} query={query} />
         </span>
       )}
     </>
   );
 }
 
-const KEYS: [string, string][] = [
+/** A filter or a group heading as it is read; the English name stays the id. */
+export const filterLabel = (name: string) => t(`search.filter.${name}` as MessageKey);
+
+const KEYS: [string, "move" | "open" | "filter" | "close"][] = [
   ["↑↓", "move"],
   ["↵", "open"],
   ["Tab", "filter"],
@@ -154,7 +161,7 @@ export function SearchFooter({ scope }: { scope: string }) {
       {KEYS.map(([key, label]) => (
         <span key={key} className="flex items-center gap-1.5">
           <kbd className="rounded border border-line px-1.5 py-px font-mono text-[10.5px] text-text-subtle">{key}</kbd>{" "}
-          {label}
+          {t(`search.key.${label}`)}
         </span>
       ))}
       <span className="flex-1" />

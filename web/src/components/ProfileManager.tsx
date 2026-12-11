@@ -25,7 +25,8 @@ import {
 } from "../lib/api";
 import { Modal, Pill } from "./ui";
 import { Checkbox } from "./kinbot/Checkbox"; // The app's checkbox, not the browser's
-import { NumberField } from "./kinbot/NumberField"; // The app's number field, not the browser's
+import { NumberField } from "./kinbot/NumberField";
+import { t } from "../lib/i18n"; // The app's number field, not the browser's
 
 const palette: Record<ProfileColor, string> = {
   slate: "#64748b",
@@ -42,13 +43,13 @@ const avatarIcons = {
   code: CodeIcon,
   star: StarIcon,
 };
-const avatarChoices: [ProfileAvatar, string][] = [
-  ["initials", "Initials"],
-  ["person", "Person"],
-  ["work", "Briefcase"],
-  ["book", "Book"],
-  ["code", "Code"],
-  ["star", "Star"],
+const avatarChoices = (): [ProfileAvatar, string][] => [
+  ["initials", t("profiles.avatar.initials")],
+  ["person", t("profiles.avatar.person")],
+  ["work", t("profiles.avatar.work")],
+  ["book", t("profiles.avatar.book")],
+  ["code", t("profiles.avatar.code")],
+  ["star", t("profiles.avatar.star")],
 ];
 
 export type ProfilePane =
@@ -68,13 +69,20 @@ type Props = {
   setStartup: (value: boolean) => void;
 };
 
-export function profileDestination(profile: UserProfile, current: string) {
-  // Opened by the default profile, which hands a new one's setup link over on the way (issue #240).
-  if (current === "personal" && profile.id !== "personal")
-    return `/api/profiles/${encodeURIComponent(profile.id)}/open`;
+export function profileDestination(profile: UserProfile) {
   const url = new URL(profile.url);
   if (profile.id === "personal") url.searchParams.set("profiles", "switch");
   return url.href;
+}
+
+/** Opens a profile. The default one hands a new profile's setup link over on the way (issue #240). */
+export async function openProfile(profile: UserProfile, current: string, newTab = false) {
+  // A tab opened after the answer would be taken for a popup.
+  const tab = newTab ? window.open("", "_blank") : null;
+  if (tab) tab.opener = null;
+  let url = profileDestination(profile);
+  if (current === "personal" && profile.id !== "personal") url = await api.profileLink(profile.id).catch(() => url); // its own address still opens it
+  (tab ?? window).location.href = url;
 }
 
 export function ProfileIcon({ profile, small = false }: { profile: UserProfile; small?: boolean }) {
@@ -100,12 +108,24 @@ export function ProfileIcon({ profile, small = false }: { profile: UserProfile; 
 }
 
 const connectionLabels: Record<ProfileConnection["status"], string> = {
-  connected: "Connected",
-  offline: "Offline",
-  "different-environment": "Environment changed",
-  "token-required": "Token rejected",
-  unchecked: "Sign-in unverified",
-  archived: "Archived",
+  get connected() {
+    return t("words.connected");
+  },
+  get offline() {
+    return t("words.offline");
+  },
+  get "different-environment"() {
+    return t("profiles.envChanged");
+  },
+  get "token-required"() {
+    return t("profiles.tokenRejected");
+  },
+  get unchecked() {
+    return t("profiles.unverified");
+  },
+  get archived() {
+    return t("words.archivedState");
+  },
 };
 
 function T3Connection({
@@ -121,7 +141,9 @@ function T3Connection({
   const unavailable = connection?.gateway === "unavailable";
   const color = state === "connected" ? "bg-success" : state === "archived" || !state ? "bg-muted" : "bg-attention";
   const diagnostic = connection?.gatewayError ?? null;
-  const retryText = connection?.retryInMs ? `Retrying in ${Math.ceil(connection.retryInMs / 1000)}s` : null;
+  const retryText = connection?.retryInMs
+    ? t("profiles.retrying", { seconds: Math.ceil(connection.retryInMs / 1000) })
+    : null;
   return (
     <div className="mt-3 flex min-w-0 flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-lg border border-line px-3 py-2 text-xs">
       <div className="min-w-0">
@@ -138,9 +160,9 @@ function T3Connection({
       <div className="flex flex-wrap gap-x-3 gap-y-1 text-muted">
         <span className="inline-flex shrink-0 items-center gap-1.5">
           <span aria-hidden="true" className={`size-2 rounded-full ${color}`} />
-          {state ? connectionLabels[state] : loading ? "Checking…" : "Status unavailable"}
+          {state ? connectionLabels[state] : loading ? t("words.checkingMore") : t("profiles.statusUnavailable")}
         </span>
-        {unavailable && <span className="font-medium text-attention">Kinbot unavailable</span>}
+        {unavailable && <span className="font-medium text-attention">{t("profiles.gatewayDown")}</span>}
       </div>
       {(diagnostic || retryText) && (
         <div role="status" className="w-full text-[11.5px] text-danger">
@@ -200,7 +222,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
       setDirectory(await operation());
       manage();
     } catch (error) {
-      setError(error instanceof Error ? error.message : "Couldn't update profiles");
+      setError(error instanceof Error ? error.message : t("profiles.updateFailed"));
     } finally {
       setBusy(false);
     }
@@ -208,24 +230,24 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
 
   const title =
     pane === "pick"
-      ? "Choose a profile"
+      ? t("profiles.choose")
       : pane === "manage"
-        ? "Manage profiles"
+        ? t("profiles.manage")
         : pane === "add"
-          ? "Add profile"
+          ? t("profiles.add")
           : "edit" in pane
-            ? "Edit profile"
+            ? t("profiles.edit")
             : "token" in pane
-              ? "Renew T3 Code token"
+              ? t("profiles.renew")
               : "delete" in pane
-                ? "Delete profile"
-                : "Archive profile";
+                ? t("profiles.deleteTitle")
+                : t("profiles.archiveTitle");
   return (
     <Modal
       title={title}
       label={title}
       onClose={close}
-      onBack={!busy && title !== "Manage profiles" && title !== "Choose a profile" ? manage : undefined}
+      onBack={!busy && title !== t("profiles.manage") && title !== t("profiles.choose") ? manage : undefined}
       className="w-[min(94vw,610px)]"
     >
       <div className="space-y-4 p-4 sm:p-6">
@@ -238,16 +260,14 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           <>
             {pane === "manage" && (
               <div className="flex items-center justify-between gap-3">
-                <p className="text-[13px] text-muted">
-                  Each profile connects its Bots and rooms to a separate T3 Code environment.
-                </p>
+                <p className="text-[13px] text-muted">{t("profiles.intro")}</p>
                 <Pill
                   variant="soft"
                   className="shrink-0"
                   disabled={checking}
                   onClick={() => setCheckCount((count) => count + 1)}
                 >
-                  <RefreshCwIcon size={13} /> {checking ? "Checking…" : "Check connections"}
+                  <RefreshCwIcon size={13} /> {checking ? t("words.checkingMore") : t("profiles.checkConnections")}
                 </Pill>
               </div>
             )}
@@ -267,7 +287,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             {profile.name}
                           </div>
                           {profile.id === directory.current && (
-                            <div className="text-xs text-muted">Current profile</div>
+                            <div className="text-xs text-muted">{t("profiles.currentProfile")}</div>
                           )}
                         </div>
                       </div>
@@ -280,11 +300,11 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                               disabled={busy}
                               onClick={() => void update(() => api.editProfile(profile.id, { archived: false }))}
                             >
-                              <RotateCcwIcon size={13} /> Restore
+                              <RotateCcwIcon size={13} /> {t("words.restore")}
                             </Pill>
                             {pane === "manage" && profile.id !== "personal" && (
                               <Pill variant="danger" disabled={busy} onClick={() => openPane({ delete: profile })}>
-                                <TrashIcon size={13} /> Delete
+                                <TrashIcon size={13} /> {t("words.delete")}
                               </Pill>
                             )}
                           </>
@@ -293,15 +313,20 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             {profile.id === directory.current ? (
                               pane === "pick" && (
                                 <Pill variant="soft" onClick={close}>
-                                  Continue
+                                  {t("words.continue")}
                                 </Pill>
                               )
                             ) : connection?.gateway === "unavailable" ? null : (
                               <a
                                 className="rounded-lg px-2 py-1.5 hover:bg-hover"
-                                href={profileDestination(profile, directory.current)}
+                                href={profileDestination(profile)}
+                                onClick={(event) => {
+                                  if (event.metaKey || event.ctrlKey || event.shiftKey) return;
+                                  event.preventDefault();
+                                  void openProfile(profile, directory.current);
+                                }}
                               >
-                                Switch
+                                {t("words.switch")}
                               </a>
                             )}
                             {pane === "manage" && canOpenT3 && (
@@ -311,17 +336,21 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 target="_blank"
                                 rel="noopener noreferrer"
                               >
-                                <ArrowUpRightIcon size={13} /> Open T3 Code
+                                <ArrowUpRightIcon size={13} /> {t("profiles.openT3")}
                               </a>
                             )}
                             {connection?.gateway !== "unavailable" && (
                               <a
                                 className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-hover"
-                                href={profileDestination(profile, directory.current)}
+                                href={profileDestination(profile)}
+                                onClick={(event) => {
+                                  event.preventDefault();
+                                  void openProfile(profile, directory.current, true);
+                                }}
                                 target="_blank"
                                 rel="noopener"
                               >
-                                <ArrowUpRightIcon size={13} /> New tab
+                                <ArrowUpRightIcon size={13} /> {t("profiles.newTab")}
                               </a>
                             )}
                             {pane === "manage" && profile.id !== "personal" && (
@@ -330,14 +359,14 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 disabled={busy}
                                 onClick={() => void update(() => api.restartProfile(profile.id))}
                               >
-                                <RefreshCwIcon size={13} /> Restart
+                                <RefreshCwIcon size={13} /> {t("words.restart")}
                               </Pill>
                             )}
                             {pane === "manage" && (
                               <button
                                 type="button"
                                 className="rounded-lg p-2 hover:bg-hover"
-                                aria-label={`Edit ${profile.name}`}
+                                aria-label={t("profiles.editNamed", { name: profile.name })}
                                 onClick={() => openPane({ edit: profile })}
                               >
                                 <PencilIcon size={14} />
@@ -347,7 +376,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                               <button
                                 type="button"
                                 className="rounded-lg p-2 hover:bg-hover"
-                                aria-label={`Archive ${profile.name}`}
+                                aria-label={t("profiles.archiveNamed", { name: profile.name })}
                                 onClick={() => openPane({ archive: profile })}
                               >
                                 <ArchiveIcon size={14} />
@@ -357,7 +386,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                               profile.id !== "personal" &&
                               connection?.status === "token-required" && (
                                 <Pill variant="soft" onClick={() => openPane({ token: profile })}>
-                                  Renew token
+                                  {t("profiles.renewToken")}
                                 </Pill>
                               )}
                           </>
@@ -369,10 +398,11 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
             </ul>
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-[13px]">
-                <Checkbox checked={startup} onChange={(event) => setStartup(event.target.checked)} /> Show on startup
+                <Checkbox checked={startup} onChange={(event) => setStartup(event.target.checked)} />{" "}
+                {t("profiles.onStartup")}
               </label>
               <Pill variant="soft" onClick={() => openPane("add")}>
-                <PlusIcon size={15} /> Add profile
+                <PlusIcon size={15} /> {t("profiles.add")}
               </Pill>
             </div>
           </>
@@ -422,39 +452,33 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
           />
         ) : "delete" in pane ? (
           <>
-            <p className="text-[13px] leading-5 text-muted">
-              Permanently delete {pane.delete.name}? This removes the profile, its Bots, rooms, settings, and Vault
-              data. This cannot be undone.
-            </p>
+            <p className="text-[13px] leading-5 text-muted">{t("profiles.deleteText", { name: pane.delete.name })}</p>
             <div className="flex justify-end gap-2">
               <Pill variant="soft" onClick={manage} disabled={busy}>
-                Cancel
+                {t("words.cancel")}
               </Pill>
               <Pill
                 variant="danger"
                 disabled={busy}
                 onClick={() => void update(() => api.deleteProfile(pane.delete.id))}
               >
-                {busy ? "Deleting…" : "Delete permanently"}
+                {busy ? t("words.deleting") : t("words.deletePermanently")}
               </Pill>
             </div>
           </>
         ) : (
           <>
-            <p className="text-[13px] leading-5 text-muted">
-              Archive {pane.archive.name} to remove it from the switcher and stop its Kinbot gateway. Its data and T3
-              Code environment are kept so you can restore it later.
-            </p>
+            <p className="text-[13px] leading-5 text-muted">{t("profiles.archiveText", { name: pane.archive.name })}</p>
             <div className="flex justify-end gap-2">
               <Pill variant="soft" onClick={manage} disabled={busy}>
-                Cancel
+                {t("words.cancel")}
               </Pill>
               <Pill
                 variant="danger"
                 disabled={busy}
                 onClick={() => void update(() => api.editProfile(pane.archive.id, { archived: true }))}
               >
-                {busy ? "Archiving…" : "Archive profile"}
+                {busy ? t("words.archiving") : t("profiles.archiveTitle")}
               </Pill>
             </div>
           </>
@@ -508,9 +532,11 @@ function ProfileForm({
       }}
     >
       <div className="flex items-center gap-3">
-        <ProfileIcon profile={{ id: "", url: "", name: form.name || "New", color: form.color, avatar: form.avatar }} />
+        <ProfileIcon
+          profile={{ id: "", url: "", name: form.name || t("words.newOne"), color: form.color, avatar: form.avatar }}
+        />
         <label className="grid flex-1 gap-1 text-[13px]">
-          Profile name
+          {t("profiles.name")}
           <input
             className="settings-input w-full"
             maxLength={40}
@@ -521,13 +547,9 @@ function ProfileForm({
           />
         </label>
       </div>
-      {!profile && (
-        <p className="text-[13px] leading-5 text-muted">
-          Each profile has its own Bots, rooms, settings and Vault, and connects to its own T3 Code environment.
-        </p>
-      )}
+      {!profile && <p className="text-[13px] leading-5 text-muted">{t("profiles.eachHas")}</p>}
       <fieldset disabled={busy}>
-        <legend className="mb-2 text-[13px]">Profile color</legend>
+        <legend className="mb-2 text-[13px]">{t("profiles.color")}</legend>
         <div className="flex flex-wrap gap-2">
           {(Object.keys(palette) as ProfileColor[]).map((color) => (
             <label key={color} className="relative">
@@ -550,9 +572,9 @@ function ProfileForm({
         </div>
       </fieldset>
       <fieldset disabled={busy}>
-        <legend className="mb-2 text-[13px]">Profile avatar</legend>
+        <legend className="mb-2 text-[13px]">{t("profiles.avatarLabel")}</legend>
         <div className="flex flex-wrap gap-2">
-          {avatarChoices.map(([avatar, label]) => {
+          {avatarChoices().map(([avatar, label]) => {
             const Icon = avatar === "initials" ? undefined : avatarIcons[avatar];
             return (
               <label key={avatar} className="relative" title={label}>
@@ -575,11 +597,11 @@ function ProfileForm({
       {!profile && (
         <div className="space-y-3 rounded-lg border border-line p-3">
           <label className="grid gap-1 text-[13px]">
-            T3 Code URL
+            {t("profiles.t3Url")}
             <input
               className="settings-input w-full"
               type="url"
-              placeholder="http://127.0.0.1:4773"
+              placeholder="http://127.0.0.1:4773" // i18n-ok
               required
               value={form.t3Url}
               disabled={busy}
@@ -587,7 +609,7 @@ function ProfileForm({
             />
           </label>
           <label className="grid gap-1 text-[13px]">
-            T3 Code access token
+            {t("profiles.t3Token")}
             <input
               className="settings-input w-full"
               type="password"
@@ -599,26 +621,24 @@ function ProfileForm({
             />
           </label>
           <label className="grid gap-1 text-[13px]">
-            T3 secrets directory (optional)
+            {t("profiles.secretsDir")}
             <input
               className="settings-input w-full"
               type="text"
-              placeholder="/path/to/.t3-extra/userdata/secrets/files"
+              placeholder="/path/to/.t3-extra/userdata/secrets/files" // i18n-ok
               value={form.t3SecretsDir}
               disabled={busy}
               onChange={(event) => set("t3SecretsDir", event.target.value)}
             />
-            <span className="text-[12px] text-muted">
-              Only needed if Bots save logins with secret cards from this T3 environment.
-            </span>
+            <span className="text-[12px] text-muted">{t("profiles.secretsHint")}</span>
           </label>
           <details className="kin-disclosure text-[12.5px] text-muted">
-            <summary className="cursor-pointer">Set up a separate T3 environment</summary>
-            <p className="mt-2">Choose an unused port and a new data directory. Start T3 Code in one terminal:</p>
+            <summary className="cursor-pointer">{t("profiles.separate")}</summary>
+            <p className="mt-2">{t("profiles.separatePort")}</p>
             <pre className="mt-1 overflow-auto rounded-lg bg-card p-2">
               {'t3 serve --base-dir "$HOME/.t3-extra" --host 127.0.0.1 --port 4773 --no-browser'}
             </pre>
-            <p className="mt-2">In a second terminal, issue the token using the same directory:</p>
+            <p className="mt-2">{t("profiles.separateToken")}</p>
             <pre className="mt-1 overflow-auto rounded-lg bg-card p-2">
               {'t3 auth session issue --base-dir "$HOME/.t3-extra" --ttl 365d --token-only'}
             </pre>
@@ -628,7 +648,7 @@ function ProfileForm({
       {profile && profile.id !== "personal" && (
         <div className="space-y-3 rounded-lg border border-line p-3">
           <label className="grid gap-1 text-[13px]">
-            Profile port
+            {t("profiles.port")}
             <NumberField
               inputClassName="settings-input w-full"
               className="w-full"
@@ -641,29 +661,29 @@ function ProfileForm({
             />
           </label>
           <label className="grid gap-1 text-[13px]">
-            T3 Code URL
+            {t("profiles.t3Url")}
             <input
               className="settings-input w-full"
               type="url"
-              placeholder="http://127.0.0.1:4773"
+              placeholder="http://127.0.0.1:4773" // i18n-ok
               value={form.t3Url}
               disabled={busy}
               onChange={(event) => set("t3Url", event.target.value)}
             />
           </label>
           <label className="grid gap-1 text-[13px]">
-            T3 secrets directory (optional)
+            {t("profiles.secretsDir")}
             <input
               className="settings-input w-full"
               type="text"
-              placeholder="/path/to/.t3-extra/userdata/secrets/files"
+              placeholder="/path/to/.t3-extra/userdata/secrets/files" // i18n-ok
               value={form.t3SecretsDir}
               disabled={busy}
               onChange={(event) => set("t3SecretsDir", event.target.value)}
             />
           </label>
           <label className="grid gap-1 text-[13px]">
-            New T3 Code access token (needed to change the URL)
+            {t("profiles.newTokenForUrl")}
             <input
               className="settings-input w-full"
               type="password"
@@ -678,14 +698,14 @@ function ProfileForm({
       <div className="flex flex-wrap justify-end gap-2">
         {onRenew && (
           <Pill variant="ghost" className="mr-auto" onClick={onRenew} disabled={busy}>
-            Renew T3 Code token
+            {t("profiles.renew")}
           </Pill>
         )}
         <Pill variant="soft" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill type="submit" disabled={busy || !form.name.trim()}>
-          {busy ? "Saving…" : profile ? "Save" : "Add profile"}
+          {busy ? t("words.saving") : profile ? t("words.save") : t("profiles.add")}
         </Pill>
       </div>
     </form>
@@ -712,12 +732,9 @@ function RenewTokenForm({
         onSave(token);
       }}
     >
-      <p className="text-[13px] leading-5 text-muted">
-        Use a new token from the T3 Code environment already connected to {profile.name}. Saving restarts this profile’s
-        gateway and keeps its Bots, rooms and project history.
-      </p>
+      <p className="text-[13px] leading-5 text-muted">{t("profiles.renewText", { name: profile.name })}</p>
       <label className="grid gap-1 text-[13px]">
-        New T3 Code access token
+        {t("profiles.newToken")}
         <input
           className="settings-input w-full"
           type="password"
@@ -730,10 +747,10 @@ function RenewTokenForm({
       </label>
       <div className="flex justify-end gap-2">
         <Pill variant="soft" onClick={onCancel} disabled={busy}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill type="submit" disabled={busy || !token.trim()}>
-          {busy ? "Checking token…" : "Reconnect profile"}
+          {busy ? t("profiles.checkingToken") : t("profiles.reconnect")}
         </Pill>
       </div>
     </form>

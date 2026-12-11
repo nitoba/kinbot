@@ -104,7 +104,7 @@ export function ChatComposer({
   );
   const submitSide = async (prompt: string) => {
     if (!threadId) return;
-    if (atts.length) return toast("Side chats can't take attachments yet");
+    if (atts.length) return toast(t("composer.sideNoAttach"));
     const saved = text;
     setText("");
     if (!(await startSideChat(bot, threadId, prompt)) && !draft.getSnapshot().text) setText(saved);
@@ -121,18 +121,18 @@ export function ChatComposer({
       ? [
           {
             key: "side-chat",
-            label: "Side chat",
+            label: t("words.sideChat"),
             icon: MessageCircleIcon,
             onSelect: () => void startSideChat(bot, threadId!),
           },
         ]
       : []),
     ...(freshOn && !fresh
-      ? [{ key: "start-fresh", label: "Start fresh", icon: EraserIcon, onSelect: startFresh }]
+      ? [{ key: "start-fresh", label: t("words.startFresh"), icon: EraserIcon, onSelect: startFresh }]
       : []),
   ];
   const clearCommand = () => {
-    if (!freshOn) return toast(embedded ? "Side chats can't start fresh" : "Starting fresh needs a newer T3 Code");
+    if (!freshOn) return toast(embedded ? t("composer.sideNoFresh") : t("composer.freshNeedsT3"));
     setText("");
     startFresh();
   };
@@ -386,17 +386,17 @@ export function ChatComposer({
           </div>
           {sending && (
             <p role="status" className="px-3 text-[12px] text-muted">
-              Sending…
+              {t("words.sending")}
             </p>
           )}
           {failed.map((message) => (
             <div
               key={message.id}
               role="group"
-              aria-label="Unsent message"
+              aria-label={t("composer.unsent")}
               className="min-w-0 border-b border-line px-3 py-2 text-[12.5px]"
             >
-              <p className="text-danger">Delivery not confirmed</p>
+              <p className="text-danger">{t("composer.notConfirmed")}</p>
               <p className="max-h-24 overflow-y-auto whitespace-pre-wrap break-words">
                 {parseReply(parseChatRefs(message.text).text).text}
               </p>
@@ -409,25 +409,27 @@ export function ChatComposer({
                 <button
                   disabled={sending}
                   onClick={() => draft.retry(message.id)}
-                  aria-label="Retry failed message"
+                  aria-label={t("composer.retryLabel")}
                   className="hover:underline disabled:opacity-50"
                 >
-                  Retry
+                  {t("words.retry")}
                 </button>
                 <button
                   disabled={sending || !!text || atts.length > 0 || refs.length > 0}
                   onClick={() => draft.restore(message.id)}
-                  aria-label="Edit failed message"
+                  aria-label={t("composer.editLabel")}
                   className="hover:underline disabled:opacity-50"
                 >
-                  Edit{text || atts.length > 0 || refs.length > 0 ? " (clear draft first)" : ""}
+                  {t("composer.edit", {
+                    hint: text || atts.length > 0 || refs.length > 0 ? t("composer.clearFirst") : "",
+                  })}
                 </button>
                 <button
                   onClick={() => draft.discard(message.id)}
-                  aria-label="Discard failed message"
+                  aria-label={t("composer.discardLabel")}
                   className="text-muted hover:underline"
                 >
-                  Discard
+                  {t("words.discard")}
                 </button>
               </div>
             </div>
@@ -455,14 +457,11 @@ export function ChatComposer({
           {/* #73 */}
           {fresh && freshOn && (
             <div className="composer-reply composer-fresh" role="status">
-              <span>
-                Your next message starts a fresh session. {bot.name} won't see earlier messages, only its memory and
-                files.
-              </span>
+              <span>{t("composer.freshNote", { name: bot.name })}</span>
               <button
                 type="button"
-                aria-label="Keep the current session"
-                title="Keep the current session"
+                aria-label={t("composer.keepSession")}
+                title={t("composer.keepSession")}
                 onClick={() => setFresh(false)}
               >
                 <XIcon size={16} aria-hidden="true" />
@@ -472,16 +471,12 @@ export function ChatComposer({
           {replyTo && (
             <div className="composer-reply">
               <span title={replyText(replyTo)}>{replyLabel(replyText(replyTo))}</span>
-              <button type="button" aria-label="Cancel reply" onClick={() => setReply(null)}>
+              <button type="button" aria-label={t("composer.cancelReply")} onClick={() => setReply(null)}>
                 <XIcon size={16} aria-hidden="true" />
               </button>
             </div>
           )}
-          {offline && (
-            <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">
-              You're offline. Your draft is kept here until the connection is back.
-            </p>
-          )}
+          {offline && <p className="composer-offline px-3 pt-1.5 text-[11.5px] text-muted">{t("composer.offline")}</p>}
           <div
             className={clsx("composer-controls flex items-end gap-1.5 p-1.5", wideComposer && "kin-composer-wide")}
             data-expanded={replying}
@@ -610,7 +605,10 @@ export function ChatComposer({
                   submit();
                 }
               }}
-              placeholder={dock.placeholder ?? (embedded ? "Ask on the side" : (placeholder ?? `Ask ${bot.name}`))}
+              placeholder={
+                dock.placeholder ??
+                (embedded ? t("composer.askSide") : (placeholder ?? t("composer.askBot", { name: bot.name })))
+              }
               // kin-composer-input keeps a long hint ("Reply to Notas Fiscais IBS…") on one line (foundations.css)
               className="kin-composer-input scroll-thin max-h-[120px] min-h-9 min-w-0 flex-1 resize-none bg-transparent px-1.5 py-[7px] text-[14px] leading-[22px] outline-none placeholder:text-faint"
             />
@@ -626,8 +624,10 @@ export function ChatComposer({
                     ? "bg-danger text-white hover:bg-danger hover:text-white animate-pulse"
                     : "bg-hover text-muted",
                 )}
-                title={transcribing ? "Transcribing…" : "Start voice input"}
-                aria-label={transcribing ? "Transcribing" : `Start voice input (${dictation.label})`}
+                title={transcribing ? t("composer.transcribingMore") : t("composer.voiceInput")}
+                aria-label={
+                  transcribing ? t("composer.transcribing") : t("composer.voiceInputWith", { label: dictation.label })
+                }
               >
                 {transcribing ? <Spinner /> : <MicIcon size={16} />}
               </IconButton>
@@ -651,7 +651,7 @@ export function ChatComposer({
                   onClick={() => submit()}
                   style={dock.answering && text.trim() ? dock.tint : undefined}
                   data-answer={dock.answering && text.trim() ? "" : undefined}
-                  aria-label={dock.answering && text.trim() ? t("qd.answerSend") : "Send"}
+                  aria-label={dock.answering && text.trim() ? t("qd.answerSend") : t("words.send")}
                   disabled={
                     dock.held ||
                     !(text.trim() || atts.length > 0) ||
@@ -663,10 +663,10 @@ export function ChatComposer({
                   className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
                   title={
                     offline
-                      ? "You're offline. Reconnect to send."
+                      ? t("composer.offlineSend")
                       : dock.answering && text.trim()
                         ? t("qd.answerSend")
-                        : "Send"
+                        : t("words.send")
                   }
                 >
                   <ArrowUpIcon size={17} />
@@ -703,7 +703,7 @@ function ComposerRunAction({
     <IconButton
       onClick={onVoiceChat}
       className="size-9 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg hover:opacity-90"
-      title="Start voice chat"
+      title={t("composer.voiceChat")}
     >
       <AudioLinesIcon size={17} />
     </IconButton>

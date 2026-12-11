@@ -15,6 +15,7 @@ import { copyText } from "../lib/t3";
 import { highlightCode, type CodeToken } from "../lib/highlightCode";
 import "./MarkdownCodeBlock.css";
 import { Spinner } from "./kinbot/Shimmer"; // Shimmer instead of spinners
+import { t } from "../lib/i18n";
 
 type CopyState = "idle" | "copying" | "copied" | "error";
 type CodeBlockProps = ComponentPropsWithoutRef<"pre"> & ExtraProps;
@@ -130,7 +131,7 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
       setState("error");
     }
   };
-  const label = state === "copying" ? "Copying…" : state === "copied" ? "Copied" : "Copy code";
+  const label = state === "copying" ? t("code.copying") : state === "copied" ? t("code.copied") : t("code.copy");
   return (
     <div className="md-code-block" dir="ltr" data-code-language={language} data-copy-state={state}>
       <pre {...props} ref={pre}>
@@ -156,11 +157,11 @@ export function MarkdownCodeBlock({ children, node, ...props }: CodeBlockProps) 
       )}
       {state === "error" && (
         <span role="alert" className="code-copy-error">
-          Couldn't copy code. Try again.
+          {t("code.failed")}
         </span>
       )}
       <span role="status" className="sr-only">
-        {state === "copied" ? "Code copied." : state === "copying" ? "Copying code…" : ""}
+        {state === "copied" ? t("code.copiedSr") : state === "copying" ? t("code.copyingSr") : ""}
       </span>
     </div>
   );

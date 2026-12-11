@@ -1,3 +1,4 @@
+import { colorName, objectName, shapeName } from "../lib/kinbot/avatarWords";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import clsx from "clsx";
 import { CameraIcon, ChevronRightIcon, ImageIcon, PlusIcon, TriangleAlertIcon, XIcon } from "../icons";
@@ -20,7 +21,8 @@ import type { Drawing, DrawingOption } from "../lib/avatarDrawing";
 import "./avatar-editor.css";
 import { Skeleton } from "./kinbot/Shimmer"; // Shimmer instead of spinners
 import { DrawView } from "./kinbot/AvatarDraw"; // The Draw view (delivery 8)
-import { Slider } from "./kinbot/Slider"; // The app's slider, not the browser's
+import { Slider } from "./kinbot/Slider";
+import { t } from "../lib/i18n"; // The app's slider, not the browser's
 
 export type AvatarDraft = {
   shape: string;
@@ -35,7 +37,17 @@ export const resetAvatar = (): AvatarDraft => ({
   avatarImage: null,
   avatarDefinition: null,
 });
-const MATERIALS = { flat: "Flat", fluffy: "Fluffy", glass: "Glass" } satisfies Record<AvatarMaterialName, string>;
+const MATERIALS = {
+  get flat() {
+    return t("avatarEd.flat");
+  },
+  get fluffy() {
+    return t("avatarEd.fluffy");
+  },
+  get glass() {
+    return t("avatarEd.glass");
+  },
+} satisfies Record<AvatarMaterialName, string>;
 const materialNames: AvatarMaterialName[] = ["flat", "fluffy", "glass"];
 
 /** A Bot drawing itself in the background: see useAvatarDrawing. */
@@ -130,8 +142,8 @@ export function AvatarPicker({
       disabled={disabled}
       key={`${own ? "shared" : "gallery"}-${object.id}`}
       className="avatar-tile avatar-object"
-      aria-label={object.name}
-      title={object.name}
+      aria-label={objectName(object)}
+      title={objectName(object)}
       aria-pressed={!previewed && shape === objectShape(object.id)}
       onClick={() => choose(objectShape(object.id), own ? object : undefined)}
     >
@@ -140,10 +152,10 @@ export function AvatarPicker({
   );
   return (
     <fieldset disabled={disabled} className={clsx("avatar-picker", labels && "avatar-picker-labelled")}>
-      <legend className="sr-only">Choose an avatar</legend>
+      <legend className="sr-only">{t("avatarEd.choose")}</legend>
       {labels && (
         <p className="avatar-section-title" aria-hidden="true">
-          Shape
+          {t("words.shape")}
         </p>
       )}
       <div className="avatar-shapes">
@@ -155,18 +167,18 @@ export function AvatarPicker({
             className="avatar-tile avatar-choice"
             data-shape={s}
             onClick={() => choose(s)}
-            aria-label={s === "t3" ? "T3 avatar" : `${s} shape`}
+            aria-label={s === "t3" ? t("avatar.t3") : t("avatar.shapeLabel", { shape: shapeName(s) })}
             aria-pressed={!previewed && avatarShape(shape) === s}
           >
             <Avatar shape={s} color={color} size={64} />
           </button>
         ))}
       </div>
-      <p className="avatar-section-title">Objects</p>
+      <p className="avatar-section-title">{t("avatarEd.objects")}</p>
       <div className="avatar-objects">{OBJECT_AVATARS.map((object) => tile(object, false))}</div>
       {(shared.length > 0 || draw) && (
         <>
-          <p className="avatar-section-title">Drawn by your Bots</p>
+          <p className="avatar-section-title">{t("avatarEd.drawn")}</p>
           <div className="avatar-objects avatar-drawn">
             {shared.map((object) => tile(object, true))}
             {draw &&
@@ -191,8 +203,8 @@ export function AvatarPicker({
                   type="button"
                   disabled={disabled}
                   className="avatar-tile avatar-object avatar-object-new"
-                  aria-label="Draw a new object"
-                  title="Draw a new object"
+                  aria-label={t("avatarEd.drawNew")}
+                  title={t("avatarEd.drawNew")}
                   aria-expanded={open}
                   onClick={() => (onOpenDraw ? onOpenDraw() : setOpen((value) => !value))}
                 >
@@ -214,7 +226,7 @@ export function AvatarPicker({
       )}
       {labels && (
         <p className="avatar-section-title" aria-hidden="true">
-          Colour
+          {t("words.colour")}
         </p>
       )}
       <div className="avatar-colors">
@@ -228,7 +240,7 @@ export function AvatarPicker({
               onChange(shape, c.id);
             }}
             style={{ background: botColor(c.id) }}
-            aria-label={c.name}
+            aria-label={colorName(c.id)}
             aria-pressed={color === c.id}
           />
         ))}
@@ -238,10 +250,10 @@ export function AvatarPicker({
           disabled={disabled}
           data-custom={custom || undefined}
           onClick={() => setPicking((value) => !value)}
-          aria-label={custom ? `Custom colour ${color.toUpperCase()}` : "Custom colour"}
+          aria-label={custom ? t("avatarEd.customColour", { hex: color.toUpperCase() }) : t("words.customColour")}
           aria-pressed={custom}
           aria-expanded={picking}
-          title="Custom colour"
+          title={t("words.customColour")}
           style={custom ? ({ "--custom-fill": color } as CSSProperties) : undefined}
         >
           <span>{!custom && <PlusIcon aria-hidden="true" />}</span>
@@ -278,7 +290,7 @@ function OptionTile({
   disabled: boolean;
   onChoose: () => void;
 }) {
-  const label = count > 1 ? `Option ${index + 1} of ${count}` : "Drawing";
+  const label = count > 1 ? t("words.optionOf", { index: index + 1, count }) : t("words.drawing");
   if (option.status === "ready")
     return (
       <button
@@ -306,7 +318,7 @@ function OptionTile({
         className="avatar-tile avatar-object avatar-object-draft"
         data-failed
         role="img"
-        aria-label={`${label}: couldn't draw it`}
+        aria-label={t("words.couldntDraw", { label })}
         title={option.error}
       >
         <TriangleAlertIcon size={18} aria-hidden="true" />
@@ -374,7 +386,7 @@ function DrawPanel({
       await draw.use(definition);
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't use this avatar");
+      setError(cause instanceof Error ? cause.message : t("words.useFailed"));
     } finally {
       setUsing(false);
     }
@@ -389,7 +401,7 @@ function DrawPanel({
         }}
       >
         <input
-          aria-label="Describe the new object"
+          aria-label={t("words.describeObject")}
           autoFocus
           value={description}
           disabled={disabled}
@@ -401,23 +413,23 @@ function DrawPanel({
               onClose();
             }
           }}
-          placeholder="Describe it, like a fox with a scarf"
+          placeholder={t("words.describeExample")}
         />
         <Pill variant="ghost" disabled={disabled} onClick={onClose}>
-          Cancel
+          {t("words.cancel")}
         </Pill>
         <Pill type="submit" disabled={disabled || !description.trim()}>
-          Draw it
+          {t("words.drawIt")}
         </Pill>
         {draw.model && (
           <p className="avatar-draw-model">
-            Drawn with {draw.model}
+            {t("avatarEd.drawnWith", { model: draw.model })}
             {draw.changeModel && (
               <>
                 {" "}
                 ·{" "}
                 <button type="button" disabled={disabled} onClick={draw.changeModel}>
-                  Change
+                  {t("words.change")}
                 </button>
               </>
             )}
@@ -425,7 +437,7 @@ function DrawPanel({
         )}
       </form>
     );
-  const quoted = drawing.description ? `“${drawing.description}”` : "your object";
+  const quoted = drawing.description ? `“${drawing.description}”` : t("words.yourObject");
   const done = options.filter((option) => option.status === "ready").length;
   const failure =
     drawing.error ??
@@ -447,7 +459,7 @@ function DrawPanel({
       <span className="avatar-draw-text">
         {failure ? (
           <>
-            <strong>Couldn't draw {quoted}</strong>
+            <strong>{t("avatarEd.couldntDrawQuoted", { name: quoted })}</strong>
             <span className="avatar-draw-error">{error || failure}</span>
           </>
         ) : ready ? (
@@ -455,19 +467,19 @@ function DrawPanel({
             <strong>{ready.name}</strong>
             <span>
               {busy
-                ? `${done} of ${options.length} ready · ${elapsed}`
+                ? t("avatarEd.ready", { done, total: options.length, time: elapsed })
                 : options.length > 1
-                  ? "Pick one, then Use it."
-                  : "Use it to make it this Bot's avatar."}
+                  ? t("avatarEd.pickOne")
+                  : t("avatarEd.useIt")}
             </span>
           </>
         ) : (
           <>
-            <strong>Drawing {quoted}</strong>
+            <strong>{t("avatarEd.drawingName", { name: quoted })}</strong>
             <span>
               {options.some((option) => option.status === "fixing")
-                ? `Fixing a drawing · ${elapsed}`
-                : `${elapsed} · In the background, not in your chat`}
+                ? t("avatarEd.fixing", { time: elapsed })
+                : t("avatarEd.background", { time: elapsed })}
             </span>
           </>
         )}
@@ -481,27 +493,27 @@ function DrawPanel({
       <span className="avatar-draw-actions">
         {view && (
           <Pill variant="ghost" disabled={disabled} onClick={view}>
-            Open
+            {t("words.open")}
           </Pill>
         )}
         {/* The card opens the Draw view */}
         {busy && !ready ? (
           <Pill variant="ghost" disabled={disabled || !options.length} onClick={draw.discard}>
-            Stop
+            {t("words.stop")}
           </Pill>
         ) : (
           <>
             <Pill variant="ghost" disabled={disabled || using} onClick={draw.discard}>
-              Discard
+              {t("words.discard")}
             </Pill>
             {drawing.description && (
               <Pill variant="soft" disabled={disabled || using} onClick={draw.retry}>
-                Try again
+                {t("words.tryAgain")}
               </Pill>
             )}
             {ready && (
               <Pill disabled={disabled || using} onClick={() => void use(ready)}>
-                Use
+                {t("words.use")}
               </Pill>
             )}
           </>
@@ -539,16 +551,16 @@ function AvatarImport({
   };
   return (
     <details className="avatar-import">
-      <summary>Import an avatar</summary>
+      <summary>{t("avatarEd.importTitle")}</summary>
       <p>
-        Paste{" "}
+        {t("avatarEd.pasteStart")}{" "}
         <a href="https://dominikscholz.github.io/open-bot-avatar/" target="_blank" rel="noreferrer">
-          Open Bot Avatar
+          {t("avatarEd.openBotAvatar")}
         </a>{" "}
-        JSON, or ask your Bot to draw itself.
+        {t("avatarEd.pasteEnd")}
       </p>
       <textarea
-        aria-label="Avatar JSON"
+        aria-label={t("avatarEd.json")}
         rows={3}
         value={json}
         disabled={disabled}
@@ -564,7 +576,7 @@ function AvatarImport({
         </p>
       )}
       <Pill variant="soft" disabled={disabled || !json.trim()} onClick={use}>
-        Use this avatar
+        {t("avatarEd.useAvatar")}
       </Pill>
     </details>
   );
@@ -629,21 +641,21 @@ export function AvatarEditor({
     setLoading(true);
     let url: string | undefined;
     try {
-      if (file.size > MAX_IMAGE_BYTES) throw Error("Choose an image smaller than 25 MB");
+      if (file.size > MAX_IMAGE_BYTES) throw Error(t("avatarEd.tooBig"));
       if (!["image/png", "image/jpeg", "image/webp", "image/gif"].includes(file.type))
-        throw Error("That image could not be loaded");
+        throw Error(t("words.imageFailed"));
       url = URL.createObjectURL(file);
       const source = new Image();
       source.src = url;
       await source.decode();
       if (!source.naturalWidth || source.naturalWidth * source.naturalHeight > 40_000_000)
-        throw Error("That image could not be loaded");
+        throw Error(t("words.imageFailed"));
       // A decoded data URL keeps the crop independent of the file input/object URL.
       const reader = new FileReader();
       const data = await new Promise<string>((resolve, reject) => {
         reader.onload = () =>
-          typeof reader.result === "string" ? resolve(reader.result) : reject(Error("That file could not be read"));
-        reader.onerror = () => reject(Error("That file could not be read"));
+          typeof reader.result === "string" ? resolve(reader.result) : reject(Error(t("words.fileFailed")));
+        reader.onerror = () => reject(Error(t("words.fileFailed")));
         reader.readAsDataURL(file);
       });
       source.src = data;
@@ -653,8 +665,7 @@ export function AvatarEditor({
         setTab("upload");
       }
     } catch (cause) {
-      if (current === version.current)
-        setError(cause instanceof Error ? cause.message : "That image could not be loaded");
+      if (current === version.current) setError(cause instanceof Error ? cause.message : t("words.imageFailed"));
     } finally {
       if (url) URL.revokeObjectURL(url);
       if (current === version.current) setLoading(false);
@@ -672,7 +683,7 @@ export function AvatarEditor({
       const canvas = document.createElement("canvas");
       canvas.width = canvas.height = 1024;
       const ctx = canvas.getContext("2d");
-      if (!ctx) throw Error("Could not export the avatar");
+      if (!ctx) throw Error(t("avatarEd.exportFailed"));
       const scale = (1024 * crop.zoom) / Math.min(crop.source.naturalWidth, crop.source.naturalHeight);
       const w = crop.source.naturalWidth * scale,
         h = crop.source.naturalHeight * scale;
@@ -680,7 +691,7 @@ export function AvatarEditor({
       onChange({ ...value, avatarImage: canvas.toDataURL("image/png") });
       setCrop(null);
     } catch {
-      setError("Could not export the avatar");
+      setError(t("avatarEd.exportFailed"));
     }
   };
   const reset = () => {
@@ -691,7 +702,7 @@ export function AvatarEditor({
     onChange(resetAvatar());
   };
   const tabs = (
-    <div className="avatar-tabs" role="tablist" aria-label="Avatar source">
+    <div className="avatar-tabs" role="tablist" aria-label={t("avatarEd.source")}>
       <button
         type="button"
         role="tab"
@@ -704,8 +715,8 @@ export function AvatarEditor({
           setTab("bot");
         }}
       >
-        <span className="avatar-desktop">Bot</span>
-        <span className="avatar-mobile">Shape</span>
+        <span className="avatar-desktop">{t("words.bot")}</span>
+        <span className="avatar-mobile">{t("words.shape")}</span>
       </button>
       <button
         type="button"
@@ -714,7 +725,7 @@ export function AvatarEditor({
         disabled={disabled}
         onClick={() => setTab("upload")}
       >
-        Upload
+        {t("words.upload")}
       </button>
     </div>
   );
@@ -734,12 +745,12 @@ export function AvatarEditor({
         {tabs}
         <span className="avatar-desktop avatar-editor-actions">
           <button type="button" className="avatar-editor-reset" disabled={disabled} onClick={reset}>
-            Reset
+            {t("words.reset")}
           </button>
           {actions}
         </span>
       </div>
-      <div className="avatar-editor-preview" aria-label="Avatar preview">
+      <div className="avatar-editor-preview" aria-label={t("avatarEd.preview")}>
         <Avatar
           shape={drawn ? objectShape(drawn.id) : value.shape}
           color={value.color}
@@ -752,7 +763,7 @@ export function AvatarEditor({
       <div className="avatar-editor-body">
         {tab === "bot" && materialAvailable && (
           <fieldset className="mb-4 flex flex-wrap gap-2" disabled={disabled}>
-            <legend className="avatar-section-title !mt-0">Material</legend>
+            <legend className="avatar-section-title !mt-0">{t("avatarEd.material")}</legend>
             {materialNames.map((material) => (
               <Pill
                 key={material}
@@ -798,7 +809,7 @@ export function AvatarEditor({
               <>
                 <div
                   className="avatar-crop"
-                  aria-label="Drag to reposition"
+                  aria-label={t("avatarEd.drag")}
                   onPointerDown={(e) => {
                     if (disabled) return;
                     e.currentTarget.setPointerCapture(e.pointerId);
@@ -833,11 +844,11 @@ export function AvatarEditor({
                     }}
                   />
                 </div>
-                <p>Drag to reposition</p>
+                <p>{t("avatarEd.drag")}</p>
                 <label className="avatar-zoom">
-                  Zoom
+                  {t("words.zoom")}
                   <Slider
-                    aria-label="Zoom"
+                    aria-label={t("words.zoom")}
                     min={1}
                     max={4}
                     step={0.01}
@@ -848,41 +859,41 @@ export function AvatarEditor({
                 </label>
                 <div className="flex justify-center gap-2">
                   <Pill variant="soft" disabled={disabled} onClick={() => setCrop(null)}>
-                    Cancel
+                    {t("words.cancel")}
                   </Pill>
                   <Pill disabled={disabled} onClick={setAvatar}>
-                    Set avatar
+                    {t("avatarEd.set")}
                   </Pill>
                 </div>
               </>
             ) : (
               <>
                 <div className="avatar-desktop avatar-drop">
-                  <p>Drag, drop, or paste an image</p>
-                  <span>or</span>
+                  <p>{t("avatarEd.dragDrop")}</p>
+                  <span>{t("avatarEd.or")}</span>
                   <Pill variant="soft" disabled={disabled || loading} onClick={() => input.current?.click()}>
-                    Browse files
+                    {t("avatarEd.browse")}
                   </Pill>
                 </div>
                 <div className="avatar-mobile avatar-photo-actions">
                   <button type="button" disabled={disabled || loading} onClick={() => input.current?.click()}>
                     <ImageIcon size={20} aria-hidden="true" />
-                    <span>Choose from Photos</span>
+                    <span>{t("avatarEd.fromPhotos")}</span>
                     <ChevronRightIcon size={18} aria-hidden="true" />
                   </button>
                   <button type="button" disabled={disabled || loading} onClick={() => camera.current?.click()}>
                     <CameraIcon size={20} aria-hidden="true" />
-                    <span>Take Photo</span>
+                    <span>{t("words.takePhotoTitle")}</span>
                     <ChevronRightIcon size={18} aria-hidden="true" />
                   </button>
                 </div>
-                <p className="avatar-mobile avatar-upload-hint">Images up to 25 MB. You can crop it next.</p>
+                <p className="avatar-mobile avatar-upload-hint">{t("avatarEd.limit")}</p>
               </>
             )}
             <input
               ref={input}
               hidden
-              aria-label="Browse files"
+              aria-label={t("avatarEd.browse")}
               type="file"
               accept="image/png,image/jpeg,image/webp,image/gif"
               disabled={disabled}
@@ -894,7 +905,7 @@ export function AvatarEditor({
             <input
               ref={camera}
               hidden
-              aria-label="Take Photo"
+              aria-label={t("words.takePhotoTitle")}
               type="file"
               accept="image/*"
               capture="environment"
@@ -915,7 +926,7 @@ export function AvatarEditor({
         )}
         {tab === "bot" && (
           <button type="button" className="avatar-mobile avatar-reset" disabled={disabled} onClick={reset}>
-            Reset to default
+            {t("avatarEd.resetDefault")}
           </button>
         )}
       </div>
@@ -967,7 +978,7 @@ export function AvatarEditorDialog({
       await onSave(draft);
       onClose();
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't save the avatar");
+      setError(cause instanceof Error ? cause.message : t("avatarEd.saveFailed"));
       setSaving(false);
     }
   };
@@ -986,7 +997,7 @@ export function AvatarEditorDialog({
   };
   const done = (
     <Pill disabled={saving || pending} onClick={() => void save()}>
-      Done
+      {t("words.done")}
     </Pill>
   );
   // The Draw view takes the dialog's place (title, body) without remounting it; Back returns to the editor
@@ -998,7 +1009,13 @@ export function AvatarEditorDialog({
   // Mobile keeps the sheet's own header (Back, title, Done); desktop puts Done and close on the editor's header row.
   return (
     <Modal
-      title={drawing ? (draw.botName ? `Draw a face for ${draw.botName}` : "Draw a face") : "Avatar"}
+      title={
+        drawing
+          ? draw.botName
+            ? t("avatarEd.drawFaceFor", { name: draw.botName })
+            : t("avatarEd.drawFace")
+          : t("words.avatar")
+      }
       className={drawing ? "kin-draw w-full sm:w-[720px]" : "avatar-editor-sheet w-[560px]"}
       onClose={drawing ? leaveDraw : close}
       onBack={drawing ? leaveDraw : close}
@@ -1026,7 +1043,7 @@ export function AvatarEditorDialog({
             actions={
               <>
                 {done}
-                <IconButton className="avatar-editor-close" onClick={close} aria-label="Close">
+                <IconButton className="avatar-editor-close" onClick={close} aria-label={t("words.close")}>
                   <XIcon size={16} />
                 </IconButton>
               </>

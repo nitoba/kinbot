@@ -225,10 +225,14 @@ async function gateway(
   });
   const base = `http://127.0.0.1:${port}`;
   let cookie: string | undefined;
+  let key: string | undefined; // (#245) what the page keeps with it
   const request = async (route: string, method = "GET", body?: unknown, authenticated = true) => {
     const response = await fetch(base + route, {
       method,
-      headers: { "content-type": "application/json", ...(authenticated && cookie ? { cookie } : {}) },
+      headers: {
+        "content-type": "application/json",
+        ...(authenticated && cookie ? { cookie, "x-kinbot-key": key! } : {}),
+      },
       body: body === undefined ? undefined : JSON.stringify(body),
     });
     const value = await response.json();
@@ -241,6 +245,7 @@ async function gateway(
   });
   assert.equal(login.status, 200);
   cookie = login.headers.get("set-cookie")!.split(";")[0];
+  key = login.headers.get("x-kinbot-key")!;
   return { root, botsRoot, request, base, logs: () => stdout + stderr };
 }
 

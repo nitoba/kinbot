@@ -49,6 +49,7 @@ import { FilesGroup, FirstTime, ListSkeleton, NoResults, Notice, OfflineNotice, 
 import { ChatPreview } from "./ChatPreview";
 import { DeleteChatsDialog } from "./DeleteChats";
 import { useNow } from "./useNeedsYou";
+import { fmt, t } from "../../lib/i18n";
 
 const PAGE = 50;
 const FLASH_MS = 1500;
@@ -63,7 +64,7 @@ async function pin(list: readonly AllChatRow[], pinned: boolean) {
 
 async function read(list: readonly AllChatRow[]) {
   const result = await readRows(list);
-  toast(bulkSummary({ past: "Marked as read", base: "mark as read" }, list.length, result));
+  toast(bulkSummary({ past: t("words.markedRead"), base: "mark as read" }, list.length, result));
 }
 
 export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
@@ -159,9 +160,9 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     const moved = doneRows(list, result.done);
     const message =
       list.length === 1 && !result.failed.length
-        ? `“${list[0]!.title}” archived`
+        ? t("allChats.archivedOne", { title: list[0]!.title })
         : bulkSummary({ past: "Archived", base: "archive" }, list.length, result);
-    toast(message, moved.length ? { href: "#", label: "Undo", open: () => void reopen(moved) } : null);
+    toast(message, moved.length ? { href: "#", label: t("sm.undo"), open: () => void reopen(moved) } : null);
   };
   const reopen = async (list: readonly AllChatRow[]) => {
     const result = await reopenRows(list);
@@ -169,7 +170,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     flashRows(doneRows(list, result.done));
     toast(
       list.length === 1 && !result.failed.length
-        ? `“${list[0]!.title}” reopened`
+        ? t("allChats.reopenedOne", { title: list[0]!.title })
         : bulkSummary({ past: "Reopened", base: "reopen" }, list.length, result),
     );
   };
@@ -199,7 +200,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     try {
       await createChat(bot);
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't start a new chat.");
+      toast(error instanceof Error ? error.message : t("words.newChatFailed"));
     } finally {
       setStarting(false);
     }
@@ -249,21 +250,21 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const rowMenu = (row: AllChatRow): MenuItem[] => {
     const items: MenuItem[] = [
-      { label: "Open chat", icon: <ExternalLinkIcon size={14} />, onSelect: () => openRow(row) },
+      { label: t("words.openChat"), icon: <ExternalLinkIcon size={14} />, onSelect: () => openRow(row) },
     ];
     if (row.main) return items;
     if (row.archived)
       return [
         ...items,
         {
-          label: "Reopen",
+          label: t("words.reopen"),
           icon: <ArchiveRestoreIcon size={14} />,
           disabled: offline,
           onSelect: () => void reopen([row]),
         },
         "divider",
         {
-          label: "Delete…",
+          label: t("words.deleteMore"),
           icon: <TrashIcon size={14} />,
           danger: true,
           disabled: offline,
@@ -272,15 +273,25 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       ];
     return [
       ...items,
-      { label: "Rename", icon: <PencilIcon size={14} />, disabled: offline, onSelect: () => setRenaming(row.threadId) },
       {
-        label: row.pinned ? "Unpin" : "Pin to top",
+        label: t("words.rename"),
+        icon: <PencilIcon size={14} />,
+        disabled: offline,
+        onSelect: () => setRenaming(row.threadId),
+      },
+      {
+        label: row.pinned ? t("words.unpin") : t("words.pinTop"),
         icon: row.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
         disabled: offline,
         onSelect: () => void pin([row], !row.pinned),
       },
       "divider",
-      { label: "Archive", icon: <ArchiveIcon size={14} />, disabled: offline, onSelect: () => void archive([row]) },
+      {
+        label: t("words.archive"),
+        icon: <ArchiveIcon size={14} />,
+        disabled: offline,
+        onSelect: () => void archive([row]),
+      },
     ];
   };
 
@@ -291,14 +302,14 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       return [
         {
           id: "reopen",
-          label: "Reopen",
+          label: t("words.reopen"),
           icon: <ArchiveRestoreIcon size={14} aria-hidden="true" />,
           disabled: offline,
           run: () => void reopen([row]),
         },
         {
           id: "delete",
-          label: "Delete…",
+          label: t("words.deleteMore"),
           icon: <TrashIcon size={14} aria-hidden="true" />,
           danger: true,
           disabled: offline,
@@ -308,21 +319,21 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     return [
       {
         id: "rename",
-        label: "Rename",
+        label: t("words.rename"),
         icon: <PencilIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => setRenaming(row.threadId),
       },
       {
         id: "pin",
-        label: row.pinned ? "Unpin" : "Pin to top",
+        label: row.pinned ? t("words.unpin") : t("words.pinTop"),
         icon: row.pinned ? <PinOffIcon size={14} aria-hidden="true" /> : <PinIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => void pin([row], !row.pinned),
       },
       {
         id: "archive",
-        label: "Archive",
+        label: t("words.archive"),
         icon: <ArchiveIcon size={14} aria-hidden="true" />,
         disabled: offline,
         run: () => void archive([row]),
@@ -353,7 +364,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         {narrow ? (
           <button
             type="button"
-            aria-label="Back"
+            aria-label={t("words.back")}
             onClick={onBack}
             className="-ml-2 grid size-11 shrink-0 place-items-center rounded-full hover:bg-hover"
           >
@@ -365,9 +376,9 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           </span>
         )}
         <div className="min-w-0 flex-1">
-          <h1 className="font-display text-[20px] leading-6 font-semibold">All chats</h1>
+          <h1 className="font-display text-[20px] leading-6 font-semibold">{t("words.allChats")}</h1>
           <p className="truncate text-[12.5px] text-muted" aria-live="polite">
-            {sweep === "loading" && rows.length === 0 ? "Loading chats…" : subline}
+            {sweep === "loading" && rows.length === 0 ? t("words.loadingChats") : subline}
           </p>
         </div>
         {!narrow && <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={false} />}
@@ -418,7 +429,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           onRename={(title) => {
             setRenaming(null);
             if (title && title !== row.title)
-              void renameChat(row.threadId, title).catch(() => toast("Couldn't rename the chat."));
+              void renameChat(row.threadId, title).catch(() => toast(t("chatMenu.renameFailed")));
           }}
         />
         {hit && <FoundLines query={hit.query} snippets={hit.snippets} />}
@@ -456,23 +467,26 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
     ? noRows &&
       sweep !== "loading" && (
         <NoResults
-          title={isFiltered(filters) ? "No chats here" : "No chats yet"}
-          detail={
-            isFiltered(filters) ? "Nothing matches these filters." : "Start a chat from any bot and it shows up here."
+          title={isFiltered(filters) ? t("allPage.noneHere") : t("words.noChats")}
+          detail={isFiltered(filters) ? t("allPage.noFilterMatch") : t("allPage.startHint")}
+          actions={
+            isFiltered(filters) ? [{ label: t("words.clearFilters"), run: () => setFilters(DEFAULT_FILTERS) }] : []
           }
-          actions={isFiltered(filters) ? [{ label: "Clear filters", run: () => setFilters(DEFAULT_FILTERS) }] : []}
         />
       )
     : noRows &&
       search.files.length === 0 &&
       !search.loading && (
         <NoResults
-          title={`No chats match “${search.query}”${filters.state === "open" ? " in Open" : ""}`}
-          detail={filters.state === "open" ? "Archived chats weren't searched." : undefined}
+          title={t("allPage.noMatch", {
+            query: search.query ?? "",
+            scope: filters.state === "open" ? t("allPage.inOpen") : "",
+          })}
+          detail={filters.state === "open" ? t("allPage.notSearched") : undefined}
           actions={[
-            { label: "Clear filters", run: () => setFilters(DEFAULT_FILTERS) },
+            { label: t("words.clearFilters"), run: () => setFilters(DEFAULT_FILTERS) },
             ...(filters.state === "open"
-              ? [{ label: "Search archived too", run: () => setFilters({ ...filters, state: "all" as const }) }]
+              ? [{ label: t("allPage.searchArchived"), run: () => setFilters({ ...filters, state: "all" as const }) }]
               : []),
           ]}
         />
@@ -480,23 +494,23 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   const body = (
     <div className="scroll-thin min-h-0 flex-1 overflow-y-auto" data-all-chats-scroll>
-      {offlineSince && (
-        <OfflineNotice since={new Date(offlineSince).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} />
-      )}
+      {offlineSince && <OfflineNotice since={fmt.date(new Date(offlineSince), "time")} />}
       {sweep === "error" && (
-        <Notice tone="danger" action={{ label: "Retry", run: () => void retry() }}>
-          Couldn't load archived chats.
+        <Notice tone="danger" action={{ label: t("words.retry"), run: () => void retry() }}>
+          {t("allPage.archivedFailed")}
         </Notice>
       )}
       {messageFailure && (
-        <Notice tone="danger" action={{ label: "Retry", run: search.retry }}>
-          Couldn't search messages · {messageFailure.message}
+        <Notice tone="danger" action={{ label: t("words.retry"), run: search.retry }}>
+          {t("allPage.searchFailed", { message: messageFailure.message })}
         </Notice>
       )}
       {fileFailures.map((failure) => (
-        <Notice key={failure.botSlug} tone="danger" action={{ label: "Retry", run: search.retry }}>
-          Couldn't search {botBySlug.get(failure.botSlug ?? "")?.name ?? "a bot"}'s files · {failure.message} · other
-          bots loaded
+        <Notice key={failure.botSlug} tone="danger" action={{ label: t("words.retry"), run: search.retry }}>
+          {t("allPage.filesFailed", {
+            name: botBySlug.get(failure.botSlug ?? "")?.name ?? t("allPage.aBot"),
+            message: failure.message,
+          })}
         </Notice>
       ))}
       {!searching && onlyMains && filters.state === "open" && (
@@ -505,22 +519,20 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       {sweep === "loading" && rows.length === 0 ? <ListSkeleton /> : list}
       {searching && search.loading && (
         <p role="status" className="px-4 py-2 text-[12.5px] text-muted">
-          <span className="kin-shimmer-text shimmer">Searching messages and files…</span>
+          <span className="kin-shimmer-text shimmer">{t("allPage.searching")}</span>
         </p>
       )}
       {searching && <FilesGroup files={search.files} bots={botBySlug} query={search.query!} onOpen={setFile} />}
       {empty}
       {!searching && filtered.length > shown && (
         <div className="grid place-items-center gap-1 px-4 pb-24 text-[12.5px] text-muted">
-          <p className="tabular">
-            Showing {shown} of {filtered.length}
-          </p>
+          <p className="tabular">{t("words.showingOf", { shown, total: filtered.length })}</p>
           <button
             type="button"
             onClick={() => setPages({ key: pageKey, count: shown + PAGE })}
             className="min-h-9 rounded-lg border border-line px-3.5 font-medium text-fg hover:bg-hover max-md:min-h-11"
           >
-            Load more
+            {t("words.loadMore")}
           </button>
         </div>
       )}
@@ -545,7 +557,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   return (
     <section
-      aria-label="All chats"
+      aria-label={t("words.allChats")}
       className="flex min-w-0 flex-1 flex-col bg-chat"
       style={botTokens((previewBot ?? starter)?.color)}
     >
@@ -568,10 +580,11 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       </div>
       {!narrow && !selecting && order.length > 0 && (
         <p className="tabular shrink-0 border-t border-line px-5 py-2 text-[11.5px] text-muted" aria-hidden="true">
-          {searching
-            ? `${order.length} ${order.length === 1 ? "chat" : "chats"}`
-            : `Showing ${Math.min(shown, filtered.length)} of ${filtered.length}`}{" "}
-          · ↑↓ move · Space preview · ↵ open · / search
+          {t("allPage.keys", {
+            count: searching
+              ? t("allChats.chats", { count: order.length })
+              : t("words.showingOf", { shown: Math.min(shown, filtered.length), total: filtered.length }),
+          })}
         </p>
       )}
       {chosen.length > 0 && (
@@ -646,8 +659,8 @@ function SearchBox({
             onChange("");
           }
         }}
-        placeholder="Search titles, messages and files"
-        aria-label="Search titles, messages and files"
+        placeholder={t("allPage.searchPlaceholder")}
+        aria-label={t("allPage.searchPlaceholder")}
         maxLength={200}
         autoComplete="off"
         spellCheck={false}
@@ -656,7 +669,7 @@ function SearchBox({
       {text ? (
         <button
           type="button"
-          aria-label="Clear search"
+          aria-label={t("words.clearSearch")}
           onClick={() => onChange("")}
           className="grid size-6 place-items-center rounded text-muted hover:bg-hover"
         >

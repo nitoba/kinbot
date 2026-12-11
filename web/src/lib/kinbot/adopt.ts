@@ -3,6 +3,7 @@
 // (`mainThreadChoices`); here they are counted, named and turned into the choice the person makes.
 import { mainThreadChoices } from "../adopt";
 import type { AdoptableProject, ThreadShell } from "../types";
+import { t } from "../i18n.ts";
 
 /** What the person picks for the bot's main conversation: its newest thread, a fresh one, or a thread of their own. */
 export type MainChoice = { kind: "latest" } | { kind: "new" } | { kind: "thread"; id: string };
@@ -13,7 +14,7 @@ export function projectThreadCount(threads: ThreadShell[], projectId: string): n
 }
 
 export function threadCountLabel(count: number): string {
-  return count === 0 ? "no threads" : count === 1 ? "1 thread" : `${count} threads`;
+  return t("adopt.threads", { count });
 }
 
 /** The threads the project could give the bot as its main conversation, newest first. */
@@ -36,14 +37,14 @@ export function choiceThreadId(choice: MainChoice, keep: ThreadShell[]): string 
   return keep.find((thread) => thread.id === choice.id)?.id;
 }
 
-export const GONE_THREAD = "The thread you chose to keep is gone. Pick the main conversation again.";
+export const goneThread = () => t("adopt.gone");
 
 /** The line under "Keep the latest thread": which one that is, and how many there are to choose from. */
 export function latestDetail(keep: ThreadShell[], total: number): string {
   const latest = keep[0];
   if (!latest) return "";
-  const title = `“${latest.title || "Untitled thread"}”`;
-  return total > 1 ? `${title} · the latest of ${total} threads` : title;
+  const title = `“${latest.title || t("board.untitled")}”`;
+  return total > 1 ? t("adoptLib.latestOf", { title, total }) : title;
 }
 
 /** The home folder shown as ~, when the path is under it. */

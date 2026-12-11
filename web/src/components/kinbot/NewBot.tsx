@@ -20,6 +20,7 @@ import { RolePreview, RoleStep } from "./NewBotRole";
 import { FileButton } from "./FileButton";
 import { ModalFooter } from "./ModalFooter";
 import { useNewBotForm } from "./useNewBotForm";
+import { t } from "../../lib/i18n";
 
 const primary =
   "flex h-9 items-center gap-1.5 rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 disabled:opacity-50 max-md:h-11";
@@ -65,9 +66,9 @@ export function NewBot() {
     try {
       const filled = applyBundle(draft, parseBotBundle(await file.text()));
       setWhole(filled);
-      toast(`Imported ${filled.name}`);
+      toast(t("newBotDialog.imported", { name: filled.name }));
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't import the bot file");
+      toast(cause instanceof Error ? cause.message : t("newBotUi.importFailed"));
     }
   };
 
@@ -89,25 +90,23 @@ export function NewBot() {
     <>
       <Modal
         onClose={requestClose}
-        label={step === 1 ? "Make a new bot" : `What should ${name || "it"} do?`}
+        label={step === 1 ? t("words.makeBot") : t("newBotUi.whatDo", { name: name || t("words.it") })}
         className="kin-new-bot w-[720px] max-w-full"
         bare
       >
         <div ref={sheet} style={botTokens(draft.avatar.color)} onKeyDown={onKeyDown} className="flex min-h-0 flex-col">
           <div className="flex items-start gap-3 px-5 pt-4 pb-3.5">
             <div className="min-w-0 flex-1">
-              <div className="text-[11.5px] font-semibold text-bot-text">Step {step} of 2</div>
-              <h2 className="kin-modal-title">{step === 1 ? "Make a new bot" : `What should ${name || "it"} do?`}</h2>
-              <p className="text-[13px] text-muted">
-                {step === 1
-                  ? "Pick a face. You can change everything later."
-                  : "A role and a model are enough to start. Instructions are optional."}
-              </p>
+              <div className="text-[11.5px] font-semibold text-bot-text">{t("newBotUi.step", { step })}</div>
+              <h2 className="kin-modal-title">
+                {step === 1 ? t("words.makeBot") : t("newBotUi.whatDo", { name: name || t("words.it") })}
+              </h2>
+              <p className="text-[13px] text-muted">{step === 1 ? t("newBotUi.pickFace") : t("newBotUi.enough")}</p>
             </div>
             <button
               type="button"
               data-action
-              aria-label="Close"
+              aria-label={t("words.close")}
               onClick={requestClose}
               className="grid size-[30px] shrink-0 place-items-center rounded-lg text-muted hover:bg-hover hover:text-fg max-md:size-11"
             >
@@ -151,35 +150,35 @@ export function NewBot() {
                   onClick={() => openDialog("adopt-project")}
                   className="flex min-h-8 items-center gap-1.5 rounded-lg text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
-                  <FolderGit2Icon size={14} aria-hidden="true" /> Use an existing T3 project
+                  <FolderGit2Icon size={14} aria-hidden="true" /> {t("newBotUi.existing")}
                 </button>
                 <FileButton
-                  inputLabel="Import a Bot file"
+                  inputLabel={t("newBotUi.importLabel")}
                   accept=".json,.kinbot.json,.zip"
                   onFiles={([file]) => void importFile(file)}
                   className="flex min-h-8 cursor-pointer items-center gap-1.5 text-[12.5px] text-muted hover:text-fg max-md:min-h-11"
                 >
-                  <UploadIcon size={14} aria-hidden="true" /> Import a bot file
+                  <UploadIcon size={14} aria-hidden="true" /> {t("newBotUi.importButton")}
                 </FileButton>
               </>
             ) : (
               <button type="button" data-action disabled={locked} onClick={() => setStep(1)} className={outline}>
                 <ArrowLeftIcon size={14} aria-hidden="true" className="mr-1.5" />
-                Back
+                {t("words.back")}
               </button>
             )}
             <span className="flex-1" />
-            <div role="img" aria-label={`Step ${step} of 2`} className="flex items-center gap-1.5 px-2">
+            <div role="img" aria-label={t("newBotUi.step", { step })} className="flex items-center gap-1.5 px-2">
               <span className={clsx("h-1.5 rounded-full", step === 1 ? "w-[18px] bg-bot" : "w-1.5 bg-fill-2")} />
               <span className={clsx("h-1.5 rounded-full", step === 2 ? "w-[18px] bg-bot" : "w-1.5 bg-fill-2")} />
             </div>
             {step === 1 ? (
               <>
                 <button type="button" data-action disabled={busy} onClick={requestClose} className={outline}>
-                  Cancel
+                  {t("words.cancel")}
                 </button>
                 <button type="button" data-action onClick={next} className={primary}>
-                  Next
+                  {t("words.next")}
                   <ArrowRightIcon size={14} aria-hidden="true" />
                 </button>
               </>
@@ -192,7 +191,7 @@ export function NewBot() {
                 className={primary}
               >
                 {busy ? <Spinner /> : <SparklesIcon size={14} aria-hidden="true" />}
-                {created ? "Set access" : `Create ${name}`}
+                {created ? t("newBotUi.setAccess") : t("words.createNamed", { name })}
                 <kbd className="rounded bg-black/15 px-1.5 py-0.5 font-sans text-[10.5px]" aria-hidden="true">
                   ↵
                 </kbd>
@@ -212,7 +211,7 @@ export function NewBot() {
       )}
       {confirming && (
         <FullAccessConfirm
-          bot={{ name: name || "this bot", shape: draft.avatar.shape, color: draft.avatar.color }}
+          bot={{ name: name || t("words.thisBot"), shape: draft.avatar.shape, color: draft.avatar.color }}
           onClose={() => setConfirming(null)}
           onConfirm={confirmFull}
         />
@@ -220,16 +219,16 @@ export function NewBot() {
       {discarding && (
         <Modal
           onClose={() => setDiscarding(false)}
-          title={`Discard ${name || "this bot"}?`}
+          title={t("newBotUi.discardAsk", { name: name || t("words.thisBot") })}
           className="w-[400px] max-w-full"
         >
-          <p className="p-4 text-[13.5px] text-muted">Nothing is made yet. What you picked and typed here is lost.</p>
+          <p className="p-4 text-[13.5px] text-muted">{t("newBotUi.nothingMade")}</p>
           <ModalFooter>
             <Pill variant="soft" autoFocus onClick={() => setDiscarding(false)}>
-              Keep editing
+              {t("knowledge.keepEditing")}
             </Pill>
             <Pill variant="danger" onClick={closeDialog}>
-              Discard
+              {t("words.discard")}
             </Pill>
           </ModalFooter>
         </Modal>

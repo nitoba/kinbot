@@ -12,6 +12,8 @@ import { RichMarkdown } from "./RichMarkdown";
 import { MachineBadge } from "./MachineBadge";
 import { IconButton, Pill, Spinner } from "./ui";
 import { loadMachines, machineOf, openDialog, selectThread, toast, useApp } from "../store";
+import { openEventSource } from "../lib/pageKey";
+import { t } from "../lib/i18n";
 
 const ACTIVE = new Set(["preparing", "queued", "starting", "running", "waiting"]);
 
@@ -44,7 +46,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
   useEffect(() => {
     if (!machine?.canStreamLinked || typeof EventSource === "undefined") return;
     let closed = false;
-    const es = new EventSource(
+    const es = openEventSource(
       `/api/machines/${encodeURIComponent(environmentId)}/threads/${encodeURIComponent(target.threadId)}/stream`,
     );
     es.addEventListener("hello", () => {
@@ -146,7 +148,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         timer = window.setTimeout(poll, read.thread && ACTIVE.has(read.thread.status) ? 4000 : 15000);
       } catch (e) {
         if (stopped) return;
-        setError(e instanceof Error ? e.message : "Couldn't read this thread");
+        setError(e instanceof Error ? e.message : t("remote.readFailed"));
         setLoaded(true);
         timer = window.setTimeout(poll, 20000);
       }
@@ -171,7 +173,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
       setDraft("");
       setRefresh((n) => n + 1);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Couldn't send");
+      setError(e instanceof Error ? e.message : t("remote.sendFailed"));
     } finally {
       setSending(false);
     }
@@ -180,10 +182,10 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
     setPairing(true);
     try {
       await api.autoPairMachine(environmentId);
-      toast(`Connected directly to ${machine?.label ?? "machine"}`);
+      toast(t("remote.connected", { machine: machine?.label ?? t("remote.machine") }));
       await loadMachines(true);
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't connect directly");
+      toast(e instanceof Error ? e.message : t("remote.connectFailed"));
     } finally {
       setPairing(false);
     }
@@ -197,32 +199,42 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
       data-remote-thread={target.threadId}
     >
       <header className="chat-header flex h-[52px] shrink-0 items-center justify-center gap-2 px-12">
-        <IconButton onClick={back} className="chat-back absolute left-2" aria-label="Back">
+        <IconButton onClick={back} className="chat-back absolute left-2" aria-label={t("remote.back")}>
           <ChevronLeftIcon size={24} />
         </IconButton>
-        <span className="min-w-0 truncate text-[13.5px] font-medium">{thread?.title ?? "Thread"}</span>
+        <span className="min-w-0 truncate text-[13.5px] font-medium">{thread?.title ?? t("remote.thread")}</span>
         <MachineBadge environmentId={environmentId} />
       </header>
       <div ref={scroller} className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-4">
         <div className="mx-auto flex max-w-[760px] flex-col">
           <div className="my-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line px-3 py-2 text-[12.5px] text-muted">
             <span>
-              {streaming ? "Live stream" : "Read"} through T3's link to {machine?.label ?? "another machine"}. Files and
-              pictures from its workspace show once you{" "}
-              <button
-                className="underline"
-                onClick={() => {
-                  useApp.setState({ settingsPane: "machines" });
-                  openDialog("settings");
-                }}
-              >
-                pair it directly
-              </button>
-              .
+              {t(streaming ? "remote.viaLive" : "remote.viaRead", {
+                machine: machine?.label ?? t("remote.anotherMachine"),
+                pair: "\u0000",
+              })
+                .split("\u0000")
+                .flatMap((part, index) =>
+                  index === 0
+                    ? [part]
+                    : [
+                        <button
+                          key="pair"
+                          className="underline"
+                          onClick={() => {
+                            useApp.setState({ settingsPane: "machines" });
+                            openDialog("settings");
+                          }}
+                        >
+                          {t("remote.pairLink")}
+                        </button>,
+                        part,
+                      ],
+                )}
             </span>
             {machine?.canAutoPair && (
               <Pill variant="soft" disabled={pairing} onClick={() => void autoConnect()}>
-                <SparklesIcon size={13} /> {pairing ? "Connecting…" : "Connect directly"}
+                <SparklesIcon size={13} /> {pairing ? t("remote.connecting") : t("remote.connect")}
               </Pill>
             )}
           </div>
@@ -238,7 +250,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
           )}
           {items.length > 0 && items[0].position > 0 && (
             <p className="mt-2 text-center text-[12px] text-muted">
-              Showing the latest messages. Earlier ones are in T3 Code on {machine?.label ?? "that machine"}.
+              {t("remote.latest", { machine: machine?.label ?? t("remote.thatMachine") })}
             </p>
           )}
           {items.map((item) =>
@@ -261,7 +273,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
           )}
           {working && (
             <p role="status" className="mt-3 text-[13px] text-muted">
-              Working on {machine?.label ?? "the other machine"}…
+              {t("remote.working", { machine: machine?.label ?? t("remote.otherMachine") })}
             </p>
           )}
         </div>
@@ -274,11 +286,11 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         }}
       >
         <textarea
-          aria-label={`Message this thread on ${machine?.label ?? "the other machine"}`}
+          aria-label={t("remote.messageLabel", { machine: machine?.label ?? t("remote.otherMachine") })}
           value={draft}
           onChange={(e) => setDraft(e.target.value)}
           rows={1}
-          placeholder={`Message on ${machine?.label ?? "the other machine"}`}
+          placeholder={t("remote.placeholder", { machine: machine?.label ?? t("remote.otherMachine") })}
           onKeyDown={(e) => {
             if (e.key === "Enter" && !e.shiftKey) {
               e.preventDefault();
@@ -289,7 +301,7 @@ export function RemoteThread({ bot, threadId, onBack }: { bot: Bot; threadId: st
         />
         <IconButton
           type="submit"
-          aria-label="Send"
+          aria-label={t("remote.send")}
           disabled={!draft.trim() || sending}
           className={clsx("size-10", sending && "opacity-50")}
         >

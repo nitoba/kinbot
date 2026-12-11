@@ -199,7 +199,7 @@ export function DeviceStep({ url, userCode }: { url: string; userCode: string })
       </p>
       <div className="flex flex-wrap items-center gap-2.5">
         <span
-          aria-label={`Code ${userCode}`}
+          aria-label={t("provider.flow.codeValue", { code: userCode })}
           className="kin-swap rounded-xl bg-fill-1 px-4 py-2.5 font-mono text-[22px] font-semibold tracking-[0.18em] select-all"
         >
           {userCode}

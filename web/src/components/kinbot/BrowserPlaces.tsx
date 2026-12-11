@@ -20,6 +20,7 @@ import { BrowserView } from "./BrowserView";
 import { BrowserTimeline } from "./BrowserTimeline";
 import { Segmented } from "./Segmented";
 import { useBrowserWork } from "./useBrowserWork";
+import { t } from "../../lib/i18n";
 
 export const openFull = (target: BrowserTarget) => openDialog({ kind: "computer", slug: target.slug });
 
@@ -45,24 +46,30 @@ export function PlaceIcons({
       </button>
     );
   return (
-    <span className="kin-bv-places" role="group" aria-label={`Where ${bot.name}’s browser is shown`}>
-      {icon("chat", "Back in the chat", <MessageSquareIcon size={14} />)}
-      {icon("beside", "Beside the chat", <PanelRightIcon size={14} />)}
-      {icon("floating", "Floating", <PictureInPicture2Icon size={14} />)}
-      {icon("window", "Open in a window", <ExternalLinkIcon size={14} />)}
+    <span className="kin-bv-places" role="group" aria-label={t("bplaces.where", { name: bot.name })}>
+      {icon("chat", t("bplaces.backChat"), <MessageSquareIcon size={14} />)}
+      {icon("beside", t("words.besideChat"), <PanelRightIcon size={14} />)}
+      {icon("floating", t("words.floating"), <PictureInPicture2Icon size={14} />)}
+      {icon("window", t("bplaces.openWindow"), <ExternalLinkIcon size={14} />)}
       {full && (
         <button
           type="button"
           className="kin-bv-icon"
-          aria-label="Full screen"
-          title="Full screen"
+          aria-label={t("words.fullScreen")}
+          title={t("words.fullScreen")}
           onClick={() => openFull(target)}
         >
           <Maximize2Icon size={14} />
         </button>
       )}
       {close && (
-        <button type="button" className="kin-bv-icon" aria-label="Close" title="Close" onClick={closeSurface}>
+        <button
+          type="button"
+          className="kin-bv-icon"
+          aria-label={t("words.close")}
+          title={t("words.close")}
+          onClick={closeSurface}
+        >
           <XIcon size={14} />
         </button>
       )}
@@ -78,11 +85,11 @@ export function BrowserSide({ bot, threadId, width }: { bot: Bot; threadId: stri
     <aside
       className="kin-bv-side bot-details"
       style={{ width: Math.max(width, 440) }}
-      aria-label={`${bot.name}’s browser`}
+      aria-label={t("words.botBrowser", { name: bot.name })}
     >
       <header>
         <PanelRightIcon size={15} aria-hidden="true" />
-        <h2>{bot.name}’s browser</h2>
+        <h2>{t("words.botBrowser", { name: bot.name })}</h2>
         <PlaceIcons place="beside" target={target} bot={bot} close />
       </header>
       <div className="kin-bv-side-body">
@@ -97,7 +104,7 @@ export function BrowserSide({ bot, threadId, width }: { bot: Bot; threadId: stri
 export function BrowserFloat({ bot, threadId }: { bot: Bot; threadId: string }) {
   const target = { slug: bot.slug, threadId };
   return (
-    <div className="kin-bv-float" role="region" aria-label={`${bot.name}’s browser, floating`}>
+    <div className="kin-bv-float" role="region" aria-label={t("bplaces.floating", { name: bot.name })}>
       <BrowserView
         bot={bot}
         threadId={threadId}
@@ -141,26 +148,27 @@ export function BrowserFull({
       className="kin-bv-full"
       role="dialog"
       aria-modal={windowed ? undefined : true}
-      aria-label={`${bot.name}’s browser`}
+      aria-label={t("words.botBrowser", { name: bot.name })}
       data-phone={phone ? "" : undefined}
     >
       <header>
         {onBack && (
-          <button type="button" className="kin-bv-back" aria-label="Back to the chat" onClick={onBack}>
+          <button type="button" className="kin-bv-back" aria-label={t("bplaces.backToChat")} onClick={onBack}>
             <ArrowLeftIcon size={16} />
-            {phone ? null : "Back to the chat"}
+            {phone ? null : t("bplaces.backToChat")}
           </button>
         )}
         <div>
           <h2>
-            {bot.name}’s browser{!phone && thread ? <small> · {thread}</small> : null}
+            {t("words.botBrowser", { name: bot.name })}
+            {!phone && thread ? <small> · {thread}</small> : null}
           </h2>
           {phone && domain && <small>{domain}</small>}
         </div>
         {!phone && !windowed && (
           <Segmented
             className="kin-bv-switch"
-            label="Where the browser is shown"
+            label={t("bplaces.whereShown")}
             value={current}
             onChange={(place) => {
               choosePlace(place, target);

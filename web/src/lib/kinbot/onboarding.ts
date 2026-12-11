@@ -15,6 +15,7 @@ import {
   type OnboardingState,
 } from "../../../../shared/onboarding.mts";
 import { apiRequest } from "../api";
+import { t } from "../i18n.ts";
 
 type Store = {
   /** Null until the gateway has answered, and for a gateway that has no guide (an older one). */
@@ -42,7 +43,7 @@ export const bypassGuide = () => useOnboardingStore.setState({ bypassed: true })
 
 /** How long the read waits for the gateway: a phone with Tailscale off would otherwise wait for the TCP timeout. */
 export const ONBOARDING_TIMEOUT_MS = 6_000;
-const HELD_NOTE = "Couldn't save that on this computer. It stays as you left it until you close this window.";
+const heldNote = () => t("sm.heldNote");
 /** What can't be undone by a gateway that fails to save: leaving the guide for now, finishing it, and dismissing it. */
 const HELD_OPS: ReadonlySet<OnboardingAction["op"]> = new Set(["pause", "finish", "dismiss"]);
 
@@ -108,8 +109,7 @@ export function receiveOnboarding(input: unknown) {
   settle(parsed.value);
 }
 
-const sentence = (cause: unknown) =>
-  cause instanceof Error && cause.message ? cause.message : "Couldn't save that. Try again.";
+const sentence = (cause: unknown) => (cause instanceof Error && cause.message ? cause.message : t("sm.saveFailed"));
 
 /**
  * Applies the action here at once and sends it. When the gateway refuses it (or can't be reached) the page goes back to what the
@@ -134,7 +134,7 @@ export function onboard(action: OnboardingAction): Promise<void> {
       pending -= 1;
       const held = HELD_OPS.has(action.op) && optimistic !== before;
       if (held) hold = { state: optimistic, base: confirmed?.updatedAt ?? 0 };
-      useOnboardingStore.setState({ error: sentence(cause), note: held ? HELD_NOTE : null });
+      useOnboardingStore.setState({ error: sentence(cause), note: held ? heldNote() : null });
       if (pending === 0) {
         if (confirmed) settle(confirmed);
         void loadOnboarding();

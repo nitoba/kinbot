@@ -6,6 +6,7 @@ import { useEffect, useRef, useState, type DragEvent } from "react";
 import { FileArchiveIcon, UploadIcon, XIcon } from "../../icons";
 import { formatSize } from "../../lib/fileCards";
 import { FileButton } from "./FileButton";
+import { t } from "../../lib/i18n";
 
 /** The biggest ZIP the importer takes. */
 export const MAX_ZIP_BYTES = 20 * 1024 * 1024;
@@ -99,7 +100,7 @@ export function ZipDrop({
           <button
             type="button"
             className="kin-zip-remove"
-            aria-label={`Remove ${file.name}`}
+            aria-label={t("words.removeNamed", { name: file.name })}
             disabled={disabled}
             onClick={onRemove}
           >
@@ -108,7 +109,7 @@ export function ZipDrop({
         </div>
       )}
       <FileButton
-        inputLabel="Choose Bot ZIP file"
+        inputLabel={t("zipDrop.choose")}
         accept=".zip"
         disabled={disabled}
         onFiles={([chosen]) => {
@@ -118,20 +119,20 @@ export function ZipDrop({
         className="kin-zip-zone"
       >
         {file ? (
-          <span className="kin-zip-swap">Choose a different ZIP</span>
+          <span className="kin-zip-swap">{t("zipDrop.chooseOther")}</span>
         ) : (
           <>
             <span className="kin-zip-icon" aria-hidden="true">
               <UploadIcon size={18} />
             </span>
-            <span className="kin-zip-prompt">{over ? "Drop to add this ZIP" : "Drop a .zip here, or choose one"}</span>
-            <span className="kin-zip-hint">A Bot exported from Kinbot, up to 20 MB</span>
+            <span className="kin-zip-prompt">{over ? t("zipDrop.dropAdd") : t("zipDrop.drop")}</span>
+            <span className="kin-zip-hint">{t("zipDrop.hint")}</span>
           </>
         )}
       </FileButton>
       {rejected > 0 && (
         <p key={rejected} role="alert" className="kin-zip-reject">
-          That isn’t a ZIP. Drop a .zip file exported from a Bot.
+          {t("zipDrop.notZip")}
         </p>
       )}
     </div>

@@ -88,7 +88,12 @@ export type WorkRow = { id: string; title: string; bot: Bot; inApp: boolean } & 
 export function workState(thread: ThreadShell | undefined, agent?: Subagent): WorkState | undefined {
   const request = thread?.pendingRuntimeRequest;
   if (request && !thread.archivedAt)
-    return { group: "needs", status: "Needs you", request: { kind: "inline", id: request.id }, at: thread.updatedAt };
+    return {
+      group: "needs",
+      status: "Needs you" /* i18n-ok: a tag, not shown */,
+      request: { kind: "inline", id: request.id },
+      at: thread.updatedAt,
+    };
 
   // Native subagents can have a chat shell without a run. Their parent records the outcome.
   const shellStatus = thread?.activityRunStatus ?? thread?.status;

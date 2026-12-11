@@ -8,7 +8,10 @@ import {
   rotationView,
   rotationWords,
   runRotation,
-  RUNNING_STEPS,
+  runningSteps,
+  stepLabel,
+  itemLabel,
+  itemNote,
   sessionLine,
   staleSentence,
   type RotationItem,
@@ -18,10 +21,12 @@ import {
 } from "../../lib/kinbot/isolationRotation";
 import { toast, useApp } from "../../store";
 import { Skeleton } from "./Shimmer";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
+import { t } from "../../lib/i18n";
 
 /** Opens Settings › Remote access, where the Kinbot password is set. */
 const changePassword = () => useApp.setState({ settingsSection: "remote-access" });
-const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong");
+const message = (error: unknown) => (error instanceof Error ? error.message : t("words.somethingWrong"));
 
 /** The mark in front of a row: a check, a dash (Kinbot can't), a cross, an undo arrow, or a pulse while it works. */
 function Mark({ state }: { state: RotationStep["state"] | "offer" | "by-hand" }) {
@@ -44,16 +49,6 @@ function Mark({ state }: { state: RotationStep["state"] | "offer" | "by-hand" })
   );
 }
 
-const STATE_WORDS: Record<RotationStep["state"], string> = {
-  pending: "not started",
-  running: "working",
-  done: "done",
-  partial: "only some",
-  skipped: "not replaced",
-  failed: "failed",
-  "rolled-back": "put back",
-};
-
 function Steps({ steps }: { steps: RotationStep[] }) {
   if (!steps.length) return null;
   return (
@@ -70,8 +65,8 @@ function Steps({ steps }: { steps: RotationStep[] }) {
             <Mark state={state} />
             <span className="min-w-0">
               <span className="kin-rot-label">
-                {step.label}
-                <span className="sr-only"> ({STATE_WORDS[state]})</span>
+                {stepLabel(step)}
+                <span className="sr-only"> ({t(`rot.state.${state}` as MessageKey)})</span>
               </span>
               {step.detail ? <span className="kin-rot-detail">{step.detail}</span> : null}
             </span>
@@ -82,7 +77,7 @@ function Steps({ steps }: { steps: RotationStep[] }) {
   );
 }
 
-function Offer({ items }: { items: RotationItem[] }) {
+function Offer({ items, passwordInEnv }: { items: RotationItem[]; passwordInEnv: boolean }) {
   return (
     <ul className="kin-rot-rows">
       {items.map((item, index) => (
@@ -95,10 +90,10 @@ function Offer({ items }: { items: RotationItem[] }) {
           <Mark state={item.replace ? "offer" : "by-hand"} />
           <span className="min-w-0">
             <span className="kin-rot-label">
-              {item.label}
-              <span className="sr-only">{item.replace ? " (Kinbot replaces it)" : " (you do this one)"}</span>
+              {itemLabel(item)}
+              <span className="sr-only">{item.replace ? t("rot.replacesIt") : t("rot.youDoIt")}</span>
             </span>
-            <span className="kin-rot-detail">{item.note}</span>
+            <span className="kin-rot-detail">{itemNote(item, passwordInEnv)}</span>
           </span>
         </li>
       ))}
@@ -119,14 +114,12 @@ function RevealedKey({ value }: { value: string }) {
       await navigator.clipboard.writeText(value);
       setCopied(true);
     } catch {
-      toast("Couldn't copy. Select the key and copy it by hand.");
+      toast(t("rot.copyFailed"));
     }
   };
   return (
-    <div className="kin-rot-reveal" role="group" aria-label="The new webhook key">
-      <p className="kin-rot-detail">
-        The new webhook key. It is shown only now: put it wherever you start your routines from.
-      </p>
+    <div className="kin-rot-reveal" role="group" aria-label={t("rot.newKey")}>
+      <p className="kin-rot-detail">{t("rot.newKeyNote")}</p>
       <div className="kin-rot-keyrow">
         <code className="kin-rot-key" tabIndex={0}>
           {value}
@@ -139,7 +132,7 @@ function RevealedKey({ value }: { value: string }) {
         >
           {copied ? <CheckIcon size={14} aria-hidden="true" /> : <CopyIcon size={14} aria-hidden="true" />}
           <span key={copied ? "copied" : "copy"} className="kin-rot-swap">
-            {copied ? "Copied" : "Copy"}
+            {copied ? t("words.copied") : t("rot.copy")}
           </span>
         </button>
       </div>
@@ -218,12 +211,12 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
   if (loadError)
     return (
       <p role="alert" className="kin-rot kin-rot-note text-danger-text">
-        Couldn't read the state of the key replacement: {loadError}
+        {t("rot.loadFailed", { error: loadError })}
       </p>
     );
   if (!state)
     return (
-      <section className="kin-rot shimmer-container" role="status" aria-label="Loading the key replacement">
+      <section className="kin-rot shimmer-container" role="status" aria-label={t("rot.loading")}>
         <Skeleton width="55%" height={16} radius={6} />
         <div className="mt-3 flex flex-col gap-1.5">
           {[0, 1, 2].map((index) => (
@@ -277,9 +270,9 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
       </div>
 
       {view === "offer" ? (
-        <Offer items={state.items} />
+        <Offer items={state.items} passwordInEnv={state.passwordInEnv} />
       ) : view === "running" ? (
-        <Steps steps={RUNNING_STEPS} />
+        <Steps steps={runningSteps()} />
       ) : (
         <Steps steps={outcome?.steps ?? state.last?.steps ?? []} />
       )}
@@ -319,7 +312,7 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
 
       {view === "done" && password ? (
         <p className="kin-rot-foot">
-          <strong>Your Kinbot password.</strong> {password.note}
+          <strong>{t("rot.passwordStrong")}</strong> {itemNote(password, state.passwordInEnv)}
         </p>
       ) : null}
 
@@ -332,18 +325,18 @@ export function IsolationRotation({ fresh = false }: { fresh?: boolean }) {
           data-busy={running || undefined}
         >
           {running
-            ? "Replacing…"
+            ? t("rot.btn.replacing")
             : view === "offer"
-              ? "Replace the keys"
+              ? t("rot.btn.replace")
               : view === "blocked"
-                ? "Check again"
+                ? t("rot.btn.check")
                 : view === "done"
-                  ? "Replace them again"
-                  : "Try again"}
+                  ? t("rot.btn.again")
+                  : t("account.retry")}
         </button>
         {!state.passwordInEnv && !running ? (
           <button type="button" className="kin-acc-action kin-rot-pw" onClick={changePassword}>
-            <KeyRoundIcon size={14} aria-hidden="true" /> Change the Kinbot password
+            <KeyRoundIcon size={14} aria-hidden="true" /> {t("rot.btn.password")}
           </button>
         ) : null}
       </div>

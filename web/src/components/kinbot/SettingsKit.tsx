@@ -6,6 +6,7 @@ import { EllipsisIcon } from "../../icons";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popup } from "./Popup";
 import { Skeleton } from "./Shimmer";
+import { t } from "../../lib/i18n";
 
 /** A group's heading (and the one line under it) with an optional action on the right, then the group. */
 export function Group({
@@ -222,7 +223,7 @@ export function ListRow({
 export function RowsSkeleton({
   rows = 3,
   tile = true,
-  label = "Loading",
+  label = t("words.loadingLabel"),
 }: {
   rows?: number;
   tile?: boolean;
@@ -250,7 +251,7 @@ export function RowsSkeleton({
 }
 
 /** The same, for a section that is one card of rows with no leading tile (Usage stats, Updates). */
-export function CardSkeleton({ label = "Loading" }: { label?: string }) {
+export function CardSkeleton({ label = t("words.loadingLabel") }: { label?: string }) {
   return <RowsSkeleton rows={2} tile={false} label={label} />;
 }
 
@@ -291,6 +292,7 @@ export function MenuPopup({
       autoFocus
       className="min-w-[190px] rounded-xl border border-line bg-elevated p-1 shadow-[var(--shadow-pop)]"
       onKeyDown={(event) => {
+        // i18n-ok: key names
         const keys = ["ArrowDown", "ArrowUp", "Home", "End"];
         if (!keys.includes(event.key)) return;
         event.preventDefault();

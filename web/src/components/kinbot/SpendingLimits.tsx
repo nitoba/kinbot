@@ -8,6 +8,7 @@ import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { CapEditor, SpendWindows } from "./SpendParts";
 import { SettingsCard } from "./SettingRows";
+import { t } from "../../lib/i18n";
 
 function StallSetting() {
   const minutes = useSpend((s) => s.view?.stallMinutes);
@@ -22,7 +23,7 @@ function StallSetting() {
   return (
     <div className="flex flex-wrap items-center gap-2 px-4 py-3">
       <label htmlFor={id} className="text-[13.5px]">
-        Stop a run with no progress after
+        {t("limits.stopAfter")}
       </label>
       <span className="kin-cap-input">
         <input
@@ -30,14 +31,14 @@ function StallSetting() {
           inputMode="numeric"
           value={text}
           aria-invalid={!valid || undefined}
-          aria-label="Minutes without progress before a run is stopped"
+          aria-label={t("limits.minutesLabel")}
           onChange={(event) => {
             setDraft(event.target.value);
             setError("");
           }}
         />
       </span>
-      <span className="text-[12.5px] text-muted">minutes</span>
+      <span className="text-[12.5px] text-muted">{t("limits.minutes")}</span>
       {dirty && (
         <Pill
           variant="soft"
@@ -47,11 +48,11 @@ function StallSetting() {
               await setStallMinutes(value);
               setDraft(null);
             } catch (cause) {
-              setError(cause instanceof Error ? cause.message : "Couldn't save.");
+              setError(cause instanceof Error ? cause.message : t("limits.saveFailed"));
             }
           }}
         >
-          Save
+          {t("words.save")}
         </Pill>
       )}
       {error && (
@@ -59,9 +60,7 @@ function StallSetting() {
           {error}
         </p>
       )}
-      <p className="w-full text-[12.5px] text-text-subtle">
-        Bots with a limit are also stopped when a run reads a great deal and writes almost nothing.
-      </p>
+      <p className="w-full text-[12.5px] text-text-subtle">{t("limits.alsoStopped")}</p>
     </div>
   );
 }
@@ -74,7 +73,7 @@ export function SpendingLimits({ bots }: { bots: readonly Bot[] }) {
     <SettingsCard>
       {!loaded && (
         <p role="status" className="px-4 py-3.5 text-[13.5px] text-text-subtle">
-          {error ?? "Loading…"}
+          {error ?? t("words.loading")}
         </p>
       )}
       {loaded &&

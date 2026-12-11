@@ -1,6 +1,7 @@
 import { useEffect, useRef } from "react";
 import { COLUMN_LIMITS, type Column } from "../lib/layout";
 import { setColumnWidth, useApp } from "../store";
+import { t } from "../lib/i18n";
 
 export function ColumnDivider({ column }: { column: Column }) {
   const width = useApp((s) => (column === "sidebar" ? s.sidebarWidth : s.detailsWidth));
@@ -19,7 +20,7 @@ export function ColumnDivider({ column }: { column: Column }) {
       className="column-divider relative z-20 w-0 shrink-0 outline-none"
       role="separator"
       tabIndex={0}
-      aria-label={`Resize ${column}`}
+      aria-label={t(column === "sidebar" ? "column.resize.sidebar" : "column.resize.details")}
       aria-orientation="vertical"
       aria-valuemin={limits.min}
       aria-valuemax={limits.max}

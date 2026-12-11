@@ -5,6 +5,7 @@ import { brokenRef, cleanRefs, parseChatRefs, REF_PROBLEM, withChatRefs, type Ch
 import { nameNewChat } from "./kinbot/chatActions";
 import { typedFile } from "./pendingAttachments";
 import type { Bot } from "./types";
+import { t } from "./i18n.ts";
 
 /** `progress`: the fraction of the file uploaded so far (0..1), while it is uploading. */
 type DraftAttachment = { state: "uploading" | "ready"; attachment: Attachment; progress?: number };
@@ -277,7 +278,7 @@ class ChatDraft {
       } catch {
         const present = this.snapshot.attachments.some((item) => item.attachment.id === attachment.id);
         this.removeAttachment(attachment.id);
-        if (present) toast(`Couldn't attach ${file.name}`);
+        if (present) toast(t("sm.attachFailed", { name: file.name }));
       }
     }
   };
@@ -384,7 +385,7 @@ class ChatDraft {
         // separate recoverable message with its own retry/edit/discard actions.
         this.update({ failed: [...this.snapshot.failed, message], sending: false });
       }
-      toast(error instanceof Error ? error.message : "Not delivered");
+      toast(error instanceof Error ? error.message : t("sm.notDelivered"));
     }
   }
 }

@@ -21,6 +21,7 @@ import { clock, type BrowserAction, type BrowserActionKind } from "../../lib/kin
 import { usePresence } from "../../lib/kinbot/presence";
 import { ToolImage } from "../Cards";
 import type { TurnItem } from "../../lib/types";
+import { t } from "../../lib/i18n";
 
 export function ActionIcon({ kind, size = 14 }: { kind: BrowserActionKind; size?: number }) {
   const props = { size, "aria-hidden": true } as const;
@@ -69,14 +70,12 @@ export function BrowserTimeline({
   const total = actions.reduce((sum, action) => sum + action.count, 0);
   const [open, setOpen] = useState<string | null>(null);
   return (
-    <section className="kin-bv-timeline" aria-label={`What ${name} did`}>
+    <section className="kin-bv-timeline" aria-label={t("btime.whatDid", { name })}>
       <header>
-        <h3>What {name} did</h3>
-        <span>
-          {total} action{total === 1 ? "" : "s"}
-        </span>
+        <h3>{t("btime.whatDid", { name })}</h3>
+        <span>{t("bview.actions", { count: total })}</span>
       </header>
-      {rows.length === 0 && <p className="kin-bv-empty">Nothing yet. Each click and keystroke shows up here.</p>}
+      {rows.length === 0 && <p className="kin-bv-empty">{t("btime.nothing")}</p>}
       <ol>
         {rows.map((action, index) => {
           const now = index === 0 && action.state === "running";
@@ -105,9 +104,9 @@ export function BrowserTimeline({
         <aside className="kin-bv-note">
           <p>
             <EyeIcon size={13} aria-hidden="true" />
-            What you see is what {name} sees
+            {t("btime.youSee", { name })}
           </p>
-          <p>Including pages it’s signed in to. Text it types shows as a count, never the characters.</p>
+          <p>{t("btime.includes")}</p>
         </aside>
       )}
     </section>
@@ -155,11 +154,11 @@ export function TimelineSheet({
         if (event.target === event.currentTarget) onClose();
       }}
     >
-      <div ref={sheet} role="dialog" aria-label="Timeline" tabIndex={-1} className={clsx("kin-bv-sheet")}>
-        <button type="button" className="kin-bv-handle" aria-label="Close the timeline" onClick={onClose}>
+      <div ref={sheet} role="dialog" aria-label={t("words.timeline")} tabIndex={-1} className={clsx("kin-bv-sheet")}>
+        <button type="button" className="kin-bv-handle" aria-label={t("btime.close")} onClick={onClose}>
           <span />
         </button>
-        <button type="button" className="kin-bv-sheet-x" aria-label="Close" onClick={onClose}>
+        <button type="button" className="kin-bv-sheet-x" aria-label={t("words.close")} onClick={onClose}>
           <XIcon size={16} />
         </button>
         {children}

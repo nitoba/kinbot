@@ -4,6 +4,7 @@
 import { fold } from "./chatSearch.ts";
 import type { ChatGroup, ChatRow } from "./chats.ts";
 import type { ChatLive } from "./chatStatus.ts";
+import { t } from "../i18n.ts";
 
 export type ChatIconKey =
   | "server"
@@ -96,7 +97,7 @@ export function sheetGroups(groups: readonly ChatGroup[], lives: Readonly<Record
     }))
     .filter((group) => group.chats.length > 0);
   const all: Omit<SheetGroup, "count">[] = needs
-    ? [{ id: "needs", label: "Needs you", chats: waiting.filter((chat) => needs.has(chat.threadId)) }, ...kept]
+    ? [{ id: "needs", label: t("words.needsYou"), chats: waiting.filter((chat) => needs.has(chat.threadId)) }, ...kept]
     : kept;
   const total = all.reduce((sum, group) => sum + group.chats.length, 0);
   const counted = !!needs || total >= COUNTS_MIN;

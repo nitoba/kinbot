@@ -17,6 +17,7 @@ import "../mobile-settings.css";
 import { modalShape } from "../lib/kinbot/modalShape"; // a phone shows most modals as a bottom sheet
 import { modalPanels } from "../lib/kinbot/overlayExit"; // a dialog fading out is not the top dialog
 import { usePillLoading } from "../lib/kinbot/pillLoading"; // Pill's `loading`
+import { t } from "../lib/i18n";
 import { openingFocus } from "../lib/kinbot/modalFocus"; // Where a dialog puts focus when it opens
 
 export function IconButton({
@@ -258,11 +259,11 @@ export function Modal({
         {title !== undefined && (
           <div className="bot-modal-header flex min-h-12 shrink-0 items-center gap-2 border-b border-line pr-2 pl-4">
             {onBack && (
-              <IconButton onClick={onBack} aria-label="Back">
+              <IconButton onClick={onBack} aria-label={t("modal.back")}>
                 {backIcon ?? <ChevronLeftIcon size={20} />}
               </IconButton>
             )}
-            <IconButton className="bot-modal-dismiss" onClick={onClose} aria-label="Close">
+            <IconButton className="bot-modal-dismiss" onClick={onClose} aria-label={t("modal.close")}>
               <XIcon size={16} />
             </IconButton>
             <div id={titleId} className="bot-modal-title min-w-0 flex-1 break-words text-[14px] font-semibold">
@@ -273,7 +274,7 @@ export function Modal({
         )}
         {title === undefined && !bare && (
           <div className="bot-mobile-only-header bot-modal-header">
-            <IconButton onClick={onClose} className="bot-modal-dismiss" aria-label="Close">
+            <IconButton onClick={onClose} className="bot-modal-dismiss" aria-label={t("modal.close")}>
               <XIcon size={16} />
             </IconButton>
             <span className="bot-modal-title">{label === "Dialog" ? "" : label}</span>

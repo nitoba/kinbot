@@ -22,6 +22,7 @@
 //   - A message sent into another bot's side chat or a chat that isn't its main conversation (the gateway reads each
 //     bot's main thread only), and links to another bot's chat inside a message.
 import type { DiscussionSummary } from "./roomDiscussions.ts";
+import { t } from "../i18n.ts";
 
 export type ExchangeSource = "message" | "discussion" | "roundtable";
 
@@ -37,17 +38,48 @@ export type Exchange = {
 
 /** What the line and the panel call each kind when an exchange has no title of its own. */
 export const SOURCE_LABEL: Record<ExchangeSource, string> = {
-  message: "Direct message",
-  discussion: "Discussion",
-  roundtable: "Roundtable",
+  get message() {
+    return t("botTalk.direct");
+  },
+  get discussion() {
+    return t("words.discussion");
+  },
+  get roundtable() {
+    return t("words.roundtable");
+  },
 };
 
 const HOUR = 60 * 60 * 1000;
 export type TalkRange = "24h" | "7d" | "30d";
 export const TALK_RANGES: { id: TalkRange; label: string; ms: number; phrase: string }[] = [
-  { id: "24h", label: "24 h", ms: 24 * HOUR, phrase: "last 24 h" },
-  { id: "7d", label: "7 days", ms: 7 * 24 * HOUR, phrase: "last 7 days" },
-  { id: "30d", label: "30 days", ms: 30 * 24 * HOUR, phrase: "last 30 days" },
+  {
+    id: "24h",
+    label: "24 h",
+    ms: 24 * HOUR,
+    get phrase() {
+      return t("botTalk.last24");
+    },
+  },
+  {
+    id: "7d",
+    get label() {
+      return t("botTalk.days7");
+    },
+    ms: 7 * 24 * HOUR,
+    get phrase() {
+      return t("botTalk.last7");
+    },
+  },
+  {
+    id: "30d",
+    get label() {
+      return t("botTalk.days30");
+    },
+    ms: 30 * 24 * HOUR,
+    get phrase() {
+      return t("botTalk.last30");
+    },
+  },
 ];
 export const rangeOf = (id: TalkRange) => TALK_RANGES.find((range) => range.id === id) ?? TALK_RANGES[0];
 

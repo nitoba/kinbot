@@ -175,6 +175,12 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
     "Atualize o Kinbot para a versão mais recente, ou restaure o arquivo de um backup, e tente de novo.",
   "account.unreadable.retry": "Tentar de novo",
   "account.unreadable.reload": "Recarregar a página",
+  // ---------- o arquivo de segredos sumiu (#170) ----------
+  "account.secrets.title": "O Kinbot está fechado",
+  "account.secrets.text":
+    "O arquivo com a senha e as chaves do Kinbot (secrets.env, na pasta das chaves) sumiu ou não pode ser lido. Nada abre até ele voltar, para ninguém entrar sem a senha. Seus bots e suas conversas não foram mexidos.",
+  "account.secrets.how":
+    "No computador onde o Kinbot roda, abra um terminal e digite kinbot doctor: ele diz onde o arquivo fica e o que fazer sem um backup. Depois, reinicie o Kinbot.",
   // ---------- o app não alcança o gateway ----------
   "account.offline.title": "Sem conexão",
   "account.offline.text":
@@ -321,6 +327,8 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
   "account.error.two-steps-on": "As duas etapas já estão ligadas.",
   "account.error.two-steps-off": "As duas etapas estão desligadas.",
   "account.error.account-unreadable": "O Kinbot não consegue ler a conta agora.",
+  "account.error.localhost-taken":
+    "Outro programa está usando esta porta do localhost. Para entrar, abra o Kinbot em 127.0.0.1, com a mesma porta.",
   "account.error.needs-account": "Crie o seu acesso antes de abrir o Kinbot para a internet.",
   "account.error.network": "Não deu para alcançar o Kinbot. Confira a conexão e tente de novo.",
   "account.error.unknown": "Algo deu errado. Tente de novo.",

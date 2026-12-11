@@ -1,7 +1,7 @@
 // What an approval card can remember about its request (issue #62): "Always allow" and "Never allow", each for this bot and for
 // exactly the words the Always menu says ("commands that start with `git status`"). The two choices live only in that menu
 // (AccessLevel.tsx). A rule is saved after this request was answered, so the person's click is never raced by the gateway.
-import { t } from "../../lib/i18n";
+import { t } from "../../lib/i18n.ts";
 import { useMemo, useState } from "react";
 import { ruleOffer } from "../../lib/kinbot/approvalGuard";
 import {

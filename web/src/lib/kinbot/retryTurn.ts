@@ -11,6 +11,7 @@ import { interrupt, sendMessage, threadClient, threadTarget, toast, useApp } fro
 import type { Bot, Run, TurnItem } from "../types";
 import { markStuckHandled } from "./watchdog";
 import { planTryAgain, readProjection, retryMessageId, runGoing, type ResendableMessage } from "./silentTurn";
+import { t } from "../i18n.ts";
 
 export type TryResult = "sent" | "already" | "moved" | "finished" | "nothing";
 export type StopResult = "stopped" | "moved" | "finished";
@@ -84,13 +85,13 @@ async function stopAndWait(threadId: string, runId: string): Promise<StopResult>
     const now = await readThread(threadId);
     const run = now?.runs.find((entry) => entry.id === runId);
     if (now && run && !runGoing(run)) return run.status === "completed" ? "finished" : "stopped";
-    if (Date.now() >= deadline) throw new Error("The run didn't stop in time");
+    if (Date.now() >= deadline) throw new Error(t("retry.noStop"));
     await sleep(STOP_WAIT.pollMs);
   }
 }
 
-const MOVED_ON = "That run isn't the latest in this chat any more, so nothing was changed.";
-const ENDED = "It finished on its own, so there was nothing to stop.";
+const movedOn = () => t("retry.movedOn");
+const ended = () => t("retry.ended");
 
 /**
  * "Try again": the person's message goes once more, for the run `runId` (the one the notice is about). `stop`: the run is
@@ -105,22 +106,22 @@ export function tryAgain(
   if (going) return going;
   const attempt = (async (): Promise<TryResult> => {
     const thread = await readThread(threadId);
-    if (!thread) throw new Error("Couldn't read the chat");
+    if (!thread) throw new Error(t("retry.noRead"));
     const plan = planTryAgain({ ...thread, runId, stop });
     if (plan.kind === "nothing") {
-      toast(`There's nothing to send ${bot.name} again here. Open the chat and write it again.`);
+      toast(t("retry.nothing", { name: bot.name }));
       return "nothing";
     }
     if (plan.kind === "moved" || plan.kind === "finished" || plan.kind === "already") {
       markStuckHandled(threadId, runId);
-      if (plan.kind === "moved") toast(MOVED_ON);
-      if (plan.kind === "finished") toast(ENDED);
+      if (plan.kind === "moved") toast(movedOn());
+      if (plan.kind === "finished") toast(ended());
       return plan.kind;
     }
     if (plan.kind === "stop") throw new Error("unreachable");
     if (plan.stopRunId && (await stopAndWait(threadId, plan.stopRunId)) === "finished") {
       markStuckHandled(threadId, runId);
-      toast(ENDED);
+      toast(ended());
       return "finished";
     }
     const result = await sendRetry(bot, threadId, plan.message, plan.id);
@@ -134,11 +135,11 @@ export function tryAgain(
 /** "Stop" on a stuck run: only that run, only while it is the one going. */
 export async function stopRun(threadId: string, runId: string | undefined): Promise<StopResult> {
   const thread = await readThread(threadId);
-  if (!thread) throw new Error("Couldn't read the chat");
+  if (!thread) throw new Error(t("retry.noRead"));
   const plan = planTryAgain({ ...thread, runId, stop: true, resend: false });
   if (plan.kind === "moved" || plan.kind === "finished") {
     markStuckHandled(threadId, runId);
-    toast(plan.kind === "moved" ? MOVED_ON : ENDED);
+    toast(plan.kind === "moved" ? movedOn() : ended());
     return plan.kind;
   }
   if (plan.kind !== "stop") return "finished";

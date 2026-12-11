@@ -21,6 +21,7 @@ import type { ChatRow } from "../../lib/kinbot/chats";
 import type { Bot } from "../../lib/types";
 import { Menu, type MenuItem, type MenuPoint } from "../ui";
 import { DeleteChatsDialog } from "./DeleteChats";
+import { t } from "../../lib/i18n";
 
 /** Runs a chat action and tells the user, without a crash, when T3 refuses it. */
 function run(action: () => Promise<unknown>, failure: string) {
@@ -31,9 +32,9 @@ function run(action: () => Promise<unknown>, failure: string) {
 export async function copyChatLink(threadId: string) {
   try {
     await navigator.clipboard.writeText(chatLink(threadId));
-    toast("Link copied");
+    toast(t("words.linkCopied"));
   } catch {
-    toast("Couldn't copy the link.");
+    toast(t("words.couldntCopyLink"));
   }
 }
 
@@ -48,48 +49,55 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
   if (chat.main) return [];
   const sheet = on.sheet;
   const copy: MenuItem = {
-    label: "Copy link",
+    label: t("words.copyLink"),
     icon: <LinkIcon size={14} />,
     onSelect: () => void copyChatLink(chat.threadId),
   };
   if (chat.archived)
     return [
       {
-        label: "Reopen",
+        label: t("words.reopen"),
         icon: <ArchiveRestoreIcon size={14} />,
-        onSelect: () => run(() => archiveChat(bot, chat.threadId, false), "Couldn't reopen the chat."),
+        onSelect: () => run(() => archiveChat(bot, chat.threadId, false), t("chatMenu.reopenFailed")),
       },
       ...(sheet ? [copy] : []),
       "divider",
-      { label: "Delete…", icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove },
+      { label: t("words.deleteMore"), icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove },
     ];
   return [
-    { label: "Rename", icon: <PencilIcon size={14} />, onSelect: on.rename },
+    { label: t("words.rename"), icon: <PencilIcon size={14} />, onSelect: on.rename },
     {
-      label: chat.pinned ? "Unpin" : "Pin to top",
+      label: chat.pinned ? t("words.unpin") : t("words.pinTop"),
       icon: chat.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
-      onSelect: () => run(() => pinChat(chat.threadId, !chat.pinned), "Couldn't change the pin."),
+      onSelect: () => run(() => pinChat(chat.threadId, !chat.pinned), t("chatMenu.pinFailed")),
     },
     ...(sheet
       ? [
           copy,
           {
-            label: "Mark as read",
+            label: t("words.markRead"),
             icon: <CheckCheckIcon size={14} />,
             disabled: !sheet.unread,
-            onSelect: () => run(() => markThreadRead(chat.threadId), "Couldn't mark the chat as read."),
+            onSelect: () => run(() => markThreadRead(chat.threadId), t("chatMenu.readFailed")),
           } satisfies MenuItem,
         ]
       : []),
     "divider",
     {
-      label: "Archive",
+      label: t("words.archive"),
       icon: <ArchiveIcon size={14} />,
       onSelect:
-        sheet?.archive ?? (() => run(() => archiveChat(bot, chat.threadId, true), "Couldn't archive the chat.")),
+        sheet?.archive ?? (() => run(() => archiveChat(bot, chat.threadId, true), t("words.archiveChatFailed"))),
     },
     ...(sheet
-      ? [{ label: "Delete…", icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove } satisfies MenuItem]
+      ? [
+          {
+            label: t("words.deleteMore"),
+            icon: <TrashIcon size={14} />,
+            danger: true,
+            onSelect: on.remove,
+          } satisfies MenuItem,
+        ]
       : []),
   ];
 }
@@ -119,7 +127,7 @@ export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
       renaming,
       onRename: (chat: ChatRow, title: string) => {
         setRenaming(null);
-        if (title && title !== chat.title) run(() => renameChat(chat.threadId, title), "Couldn't rename the chat.");
+        if (title && title !== chat.title) run(() => renameChat(chat.threadId, title), t("chatMenu.renameFailed"));
       },
     },
     /** The sheet draws the open menu itself (lifted over its row); null while none is open or for the column. */
@@ -127,7 +135,7 @@ export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
     /** Starts renaming a chat in its row (the swipe's Rename). */
     startRename: (chat: ChatRow) => setRenaming(chat.threadId),
     /** Pins the chat, or unpins it (the swipe's Pin). */
-    pin: (chat: ChatRow) => run(() => pinChat(chat.threadId, !chat.pinned), "Couldn't change the pin."),
+    pin: (chat: ChatRow) => run(() => pinChat(chat.threadId, !chat.pinned), t("chatMenu.pinFailed")),
     /** The menu and the delete confirmation, when one is up. */
     overlays: (
       <>

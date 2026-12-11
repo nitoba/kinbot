@@ -30,6 +30,7 @@ import { Skeleton } from "./Shimmer";
 import { AboutYou, HowItWorks, KeepButton, KeepCard, MemoryHero, WaitingList } from "./MemoryCards";
 import { MemoryRecent, type Ghost, type RowOps } from "./MemoryRecent";
 import { MemorySettingsSheet } from "./MemorySettingsSheet";
+import { t } from "../../lib/i18n";
 
 const NARROW_PX = 640;
 
@@ -78,7 +79,7 @@ function Empty({
 
 function Loading() {
   return (
-    <div className="shimmer-container flex flex-col gap-2" aria-busy="true" aria-label="Loading memory">
+    <div className="shimmer-container flex flex-col gap-2" aria-busy="true" aria-label={t("memView.loading")}>
       {[70, 90, 56].map((width) => (
         <div key={width} className="flex items-center gap-3 rounded-xl border border-line bg-card px-3 py-3">
           <Skeleton width={32} height={32} radius={16} />
@@ -230,7 +231,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
     } catch (cause) {
       setLeaving(null);
       flag(entry.id, false);
-      fail(cause, "Couldn’t keep that");
+      fail(cause, t("memView.keepFailed"));
       void refresh();
     }
   };
@@ -247,7 +248,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
     } catch (cause) {
       setLeaving(null);
       flag(entry.id, false);
-      fail(cause, "Couldn’t do that");
+      fail(cause, t("memView.doFailed"));
       void refresh();
     }
   };
@@ -280,7 +281,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       patch((current) => withEntry(current, back));
       setGhosts((list) => list.filter((candidate) => candidate.entry.id !== ghost.entry.id));
     } catch (cause) {
-      fail(cause, "Couldn’t bring that back");
+      fail(cause, t("memView.bringFailed"));
     }
   };
 
@@ -299,10 +300,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
           patch((current) => withEntry(current, theirs));
           setNow(Date.now());
           setChanged((list) => ({ ...list, [theirs.id]: Date.now() }));
-          throw new Error(
-            "This changed on another device. Its latest version is shown; edit that if you still want to.",
-            { cause },
-          );
+          throw new Error(t("memView.changed"), { cause });
         }
         throw cause;
       }
@@ -325,7 +323,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       setDraft("");
       setAdding(false);
     } catch (cause) {
-      setAddError(cause instanceof Error ? cause.message : "Couldn’t save that");
+      setAddError(cause instanceof Error ? cause.message : t("words.saveThatFailed"));
     }
   };
 
@@ -342,35 +340,27 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
   const recentEmpty = searching ? (
     <Empty
       icon={SearchXIcon}
-      title={`Nothing about “${query.trim()}”`}
-      body={`Try another word, or tell ${bot.name} yourself.`}
+      title={t("memView.nothingAbout", { query: query.trim() })}
+      body={t("memView.tryOther", { name: bot.name })}
     >
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setQuery("")}>
-        <XIcon size={13} aria-hidden="true" /> Clear search
+        <XIcon size={13} aria-hidden="true" /> {t("words.clearSearch")}
       </Pill>
     </Empty>
   ) : mode === "off" ? (
     <Empty
       icon={Settings2Icon}
-      title={`${bot.name} isn’t remembering new things`}
-      body={
-        active.length
-          ? `It still uses the ${active.length} things it knows. Turn memory on in Memory settings.`
-          : "Turn memory on in Memory settings, or add something yourself."
-      }
+      title={t("memView.notRemembering", { name: bot.name })}
+      body={active.length ? t("memView.stillUses", { count: active.length }) : t("memView.turnOn")}
     >
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setSheet(true)}>
-        <Settings2Icon size={13} aria-hidden="true" /> Memory settings
+        <Settings2Icon size={13} aria-hidden="true" /> {t("words.memorySettings")}
       </Pill>
     </Empty>
   ) : (
-    <Empty
-      icon={BrainIcon}
-      title={`${bot.name} hasn’t learned anything yet`}
-      body="As you chat, it keeps the useful bits here. You can also tell it something yourself."
-    >
+    <Empty icon={BrainIcon} title={t("memView.nothingYet", { name: bot.name })} body={t("memView.asYouChat")}>
       <Pill variant="soft" className="h-8 gap-1.5 px-3 text-[12.5px]" onClick={() => setAdding(true)}>
-        <PlusIcon size={13} aria-hidden="true" /> Add a memory
+        <PlusIcon size={13} aria-hidden="true" /> {t("words.addMemory")}
       </Pill>
     </Empty>
   );
@@ -387,14 +377,14 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             value={query}
             onChange={(event) => setQuery(event.target.value)}
             onKeyDown={(event) => event.key === "Escape" && (setQuery(""), event.currentTarget.blur())}
-            placeholder={`Search what ${bot.name} knows`}
-            aria-label={`Search what ${bot.name} knows`}
+            placeholder={t("memView.searchKnows", { name: bot.name })}
+            aria-label={t("memView.searchKnows", { name: bot.name })}
             className="min-w-0 flex-1 bg-transparent text-[13.5px] outline-none"
           />
           {query ? (
             <button
               type="button"
-              aria-label="Clear search"
+              aria-label={t("words.clearSearch")}
               onClick={() => setQuery("")}
               className="kin-mr-clear grid size-6 place-items-center rounded-full text-muted hover:bg-hover"
             >
@@ -411,9 +401,9 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
           className="h-10 gap-1.5 px-3.5 text-[13.5px]"
           onClick={() => setAdding((value) => !value)}
           aria-expanded={adding}
-          aria-label="Add a memory"
+          aria-label={t("words.addMemory")}
         >
-          <PlusIcon size={15} aria-hidden="true" /> <span className="max-[640px]:hidden">Add a memory</span>
+          <PlusIcon size={15} aria-hidden="true" /> <span className="max-[640px]:hidden">{t("words.addMemory")}</span>
         </Pill>
       </div>
 
@@ -430,8 +420,8 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             value={draft}
             rows={2}
             maxLength={300}
-            placeholder={`Something ${bot.name} should always know`}
-            aria-label={`A memory to give ${bot.name}`}
+            placeholder={t("memView.always", { name: bot.name })}
+            aria-label={t("memView.toGive", { name: bot.name })}
             onChange={(event) => setDraft(event.target.value)}
             onKeyDown={(event) => {
               if (event.key === "Escape") setAdding(false);
@@ -448,14 +438,12 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             </p>
           )}
           <div className="mt-2 flex items-center gap-2">
-            <span className="mr-auto text-[12px] text-muted">
-              Saved as yours: {bot.name} and cleanup won’t change it
-            </span>
+            <span className="mr-auto text-[12px] text-muted">{t("memRecent.savedYours", { name: bot.name })}</span>
             <Pill variant="soft" type="button" className="h-8 px-3.5 text-[12.5px]" onClick={() => setAdding(false)}>
-              Cancel
+              {t("words.cancel")}
             </Pill>
             <KeepButton type="submit" className="h-8 px-3.5 text-[12.5px]" disabled={!draft.trim()}>
-              <CheckIcon size={14} aria-hidden="true" /> Save
+              <CheckIcon size={14} aria-hidden="true" /> {t("words.save")}
             </KeepButton>
           </div>
         </form>
@@ -464,12 +452,12 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
       {!review && !error && <Loading />}
       {!review && error && (
         <div role="alert" className="rounded-xl border border-line p-3 text-[13px] text-danger">
-          Couldn’t load memory: {error}{" "}
+          {t("memView.loadError", { error })}{" "}
           <button
             className="ml-2 inline-flex min-h-11 items-center px-2 underline focus-visible:outline-2"
             onClick={() => void refresh()}
           >
-            Retry
+            {t("words.retry")}
           </button>
         </div>
       )}
@@ -483,9 +471,9 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 role="status"
                 className="flex items-center gap-2 rounded-xl bg-warn-bg px-3 py-2 text-[12.5px] text-warn-text"
               >
-                <WifiOffIcon size={14} aria-hidden="true" /> Can’t reach Kinbot right now. This may be out of date.
+                <WifiOffIcon size={14} aria-hidden="true" /> {t("memView.offline")}
                 <button type="button" className="ml-auto underline" onClick={() => void refresh()}>
-                  Retry
+                  {t("words.retry")}
                 </button>
               </div>
             )}
@@ -495,25 +483,22 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 className="flex items-center gap-2 rounded-xl bg-warn-bg px-3 py-2.5 text-[12.5px] leading-5 text-warn-text"
               >
                 <ActivityIcon size={14} aria-hidden="true" className="shrink-0" />
-                <span className="min-w-0 flex-1">
-                  Memory search isn’t answering. {bot.name} keeps working; what it learns is kept in its notes and is
-                  searchable again when it’s back.
-                </span>
+                <span className="min-w-0 flex-1">{t("memView.searchDown", { name: bot.name })}</span>
                 <Pill variant="soft" className="h-8 shrink-0 px-3 text-[12.5px]" onClick={() => openHealth()}>
-                  Open Health
+                  {t("memView.openHealth")}
                 </Pill>
               </div>
             )}
             {mode === "off" && active.length > 0 && !searching && (
               <div className="flex items-center gap-2 rounded-xl bg-fill-2 px-3 py-2.5 text-[12.5px] text-muted">
-                <Settings2Icon size={14} aria-hidden="true" /> {bot.name} isn’t remembering new things. It still uses
-                the {active.length} it knows.
+                <Settings2Icon size={14} aria-hidden="true" />{" "}
+                {t("memView.notRememberingUses", { name: bot.name, count: active.length })}
                 <button
                   type="button"
                   className="ml-auto font-medium text-success-text hover:underline"
                   onClick={() => setSheet(true)}
                 >
-                  Memory settings
+                  {t("words.memorySettings")}
                 </button>
               </div>
             )}
@@ -540,13 +525,13 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
             {empty && !searching ? (
               recentEmpty
             ) : (
-              <section aria-label="Recent">
+              <section aria-label={t("words.recent")}>
                 <div className="flex items-baseline gap-2.5">
-                  <h3 className="text-[17px] font-semibold">Recent</h3>
+                  <h3 className="text-[17px] font-semibold">{t("words.recent")}</h3>
                   <span className="text-[13px] text-muted">
                     {mode === "ask-all"
-                      ? `what ${bot.name} saved after you said yes`
-                      : `what ${bot.name} saved on its own`}
+                      ? t("memView.savedYes", { name: bot.name })
+                      : t("memView.savedOwn", { name: bot.name })}
                   </span>
                 </div>
                 <MemoryRecent
@@ -568,7 +553,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
 
           <aside
             className="kin-mr-side flex min-w-0 flex-col gap-3.5"
-            aria-label={`About you and how ${bot.name} remembers`}
+            aria-label={t("memView.aboutHow", { name: bot.name })}
           >
             {narrow ? (
               <button
@@ -577,7 +562,7 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 onClick={() => setAboutOpen((value) => !value)}
                 className="flex min-h-12 items-center gap-3 rounded-xl bg-fill-2 px-3.5 text-left text-[14.5px] hover:bg-hover"
               >
-                <span className="flex-1">About you · {review.stats.remembered} things</span>
+                <span className="flex-1">{t("memView.aboutCount", { count: review.stats.remembered })}</span>
                 <span aria-hidden="true" className={clsx("text-muted transition-transform", aboutOpen && "rotate-90")}>
                   ›
                 </span>

@@ -25,6 +25,7 @@ import {
 import { mentionsInText } from "../../../../server/mention-rules.mts";
 import type { MemberView, RoomView } from "../../lib/rooms";
 import { YouMark } from "./DiscussionParts";
+import { t } from "../../lib/i18n";
 
 /** The discussion's room is named `<channel> › <title>`; when the channel list has not arrived, the title is what is after it. */
 const titleOf = (name: string) => name.split(" › ").slice(1).join(" › ") || name;
@@ -45,7 +46,7 @@ export function DiscussionPanel({
     ? [summary.replies, summary.running, summary.lastActivityAt, summary.state.state, summary.follow].join("|")
     : "";
   const { load, room, lines, cards, send, retry } = useDiscussion(discussionId, version);
-  const title = summary?.title ?? (room ? titleOf(room.name) : "Discussion");
+  const title = summary?.title ?? (room ? titleOf(room.name) : t("words.discussion"));
   const members: MemberView[] = room?.members ?? [];
   const nameOf = (slug: string) => members.find((member) => member.slug === slug)?.name ?? slug;
   const resolved = summary?.state.state === "resolved" ? summary.state : null;
@@ -58,7 +59,7 @@ export function DiscussionPanel({
       await changeDiscussion(channel.id, discussionId, what);
       await loadRooms().catch(() => {});
     } catch (cause) {
-      toast(cause instanceof Error ? cause.message : "Couldn't change the discussion");
+      toast(cause instanceof Error ? cause.message : t("discussion.changeFailed"));
     } finally {
       setChanging(false);
     }
@@ -85,7 +86,9 @@ export function DiscussionPanel({
             kind: "note" as const,
             id: `failed:${turn.id}:${run.slug}`,
             at: run.at ?? turn.at,
-            text: `${room?.members.find((member) => member.slug === run.slug)?.name ?? run.slug} couldn't answer`,
+            text: t("discussion.couldnt", {
+              name: room?.members.find((member) => member.slug === run.slug)?.name ?? run.slug,
+            }),
           })),
       ),
     ];
@@ -104,7 +107,7 @@ export function DiscussionPanel({
     <aside
       data-discussion-panel={discussionId}
       data-leaving={leaving ? "" : undefined}
-      aria-label={`Discussion ${title}`}
+      aria-label={t("discussion.label", { title })}
       className="kin-disc-panel"
     >
       <header className="flex h-[55.5px] shrink-0 items-center gap-2 pr-3.5 pl-4">
@@ -122,28 +125,33 @@ export function DiscussionPanel({
           <IconButton
             onClick={() => void change({ state: "resolved" })}
             disabled={changing}
-            title="Mark as resolved"
-            aria-label="Mark as resolved"
+            title={t("discussion.resolve")}
+            aria-label={t("discussion.resolve")}
             className="size-7"
           >
             <CheckIcon size={15} />
           </IconButton>
         )}
-        <IconButton onClick={closeDiscussionPanel} title="Close" aria-label="Close the discussion" className="size-7">
+        <IconButton
+          onClick={closeDiscussionPanel}
+          title={t("words.close")}
+          aria-label={t("discussion.close")}
+          className="size-7"
+        >
           <XIcon size={15} />
         </IconButton>
       </header>
 
       {load.status === "gone" ? (
-        <Centered title="This discussion no longer exists" body="It may have been deleted on another device." />
+        <Centered title={t("discussion.gone")} body={t("roomView.goneHint")} />
       ) : !room ? (
         load.status === "error" ? (
           <Centered
-            title="Couldn't load this discussion"
-            body={offline ? "You're offline. It will load when the gateway is reachable." : "Try again in a moment."}
+            title={t("discussion.loadFailed")}
+            body={offline ? t("discussion.offlineLoad") : t("roomView.tryMoment")}
             action={
               <Pill variant="soft" onClick={retry}>
-                Try again
+                {t("words.tryAgain")}
               </Pill>
             }
           />
@@ -171,13 +179,13 @@ export function DiscussionPanel({
                 onClick={() => void change({ state: "active" })}
                 className="h-7 rounded-lg border border-line px-3.5"
               >
-                Reopen
+                {t("words.reopen")}
               </Pill>
             </div>
           )}
           {load.status === "error" && (
             <p role="status" className="mx-4 mb-1 text-[12px] text-muted">
-              {offline ? "Offline · showing what was loaded" : "Couldn't refresh this discussion"}
+              {offline ? t("discussion.offlineShowing") : t("discussion.refreshFailed")}
             </p>
           )}
           <div ref={scroller} className="scroll-thin flex min-h-0 flex-1 flex-col gap-3.5 overflow-y-auto px-4 py-3.5">
@@ -195,7 +203,7 @@ export function DiscussionPanel({
                   <YouMark />
                   <div className="flex min-w-0 flex-1 flex-col gap-1">
                     <div className="flex items-baseline gap-1.5">
-                      <span className="text-[12.5px] font-semibold">You</span>
+                      <span className="text-[12.5px] font-semibold">{t("words.you")}</span>
                       <span className="text-[10.5px] text-muted">
                         <MessageTime at={row.at} />
                       </span>
@@ -223,7 +231,7 @@ export function DiscussionPanel({
                       style={{ color: botTextColor(row.card.member.color) }}
                     >
                       {row.card.member.name}{" "}
-                      <span className="font-sans text-[10.5px] font-normal text-muted">needs you</span>
+                      <span className="font-sans text-[10.5px] font-normal text-muted">{t("discussion.needsYou")}</span>
                     </span>
                     {row.card.entry.kind === "approval" ? (
                       <ApprovalCard entry={row.card.entry} threadId={row.card.threadId} />
@@ -272,7 +280,7 @@ export function DiscussionPanel({
                 onClick={() => void change({ state: "active" })}
                 className="flex h-11 w-full items-center justify-center rounded-[14px] border border-line bg-card text-[13.5px] font-medium hover:bg-hover disabled:opacity-50"
               >
-                Reopen to reply
+                {t("discussion.reopenReply")}
               </button>
             </div>
           ) : (
@@ -346,7 +354,7 @@ function FollowMenu({
       {open && (
         <div
           role="menu"
-          aria-label="Follow"
+          aria-label={t("discussion.follow")}
           className="pop-in absolute top-full right-0 z-30 mt-1 w-[240px] rounded-xl border border-line bg-elevated p-1.5 shadow-[var(--shadow-pop)]"
         >
           {FOLLOW_LEVELS.map((level) => (
@@ -371,9 +379,7 @@ function FollowMenu({
               {level === follow && <CheckIcon size={14} className="mt-0.5 shrink-0" aria-hidden="true" />}
             </button>
           ))}
-          <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted">
-            Approvals always break through mute and land in Needs you.
-          </p>
+          <p className="px-2.5 pt-1.5 pb-1 text-[11.5px] text-muted">{t("discussion.breakThrough")}</p>
         </div>
       )}
     </div>
@@ -416,7 +422,7 @@ function Reply({
       await onSend(trimmed, mentions);
       setText("");
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't send the message");
+      setError(cause instanceof Error ? cause.message : t("roomView.sendFailed"));
     } finally {
       setSending(false);
     }
@@ -426,7 +432,7 @@ function Reply({
     try {
       await stopRoom(roomId);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : "Couldn't stop the discussion");
+      setError(cause instanceof Error ? cause.message : t("discussion.stopFailed"));
     } finally {
       setStopping(false);
     }
@@ -438,13 +444,13 @@ function Reply({
           {error}
         </p>
       )}
-      {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">You're offline. Reconnect to reply.</p>}
+      {offline && <p className="px-1 pb-1 text-[11.5px] text-muted">{t("discussion.offlineReply")}</p>}
       <div className="flex items-end gap-2 rounded-[14px] border border-line bg-card py-1.5 pr-1.5 pl-3 focus-within:border-line-strong">
         <textarea
           value={text}
           rows={1}
-          placeholder={`Reply in ${title}`}
-          aria-label={`Reply in ${title}`}
+          placeholder={t("discussion.replyIn", { title })}
+          aria-label={t("discussion.replyIn", { title })}
           onChange={(event) => setText(event.target.value)}
           onKeyDown={(event) => {
             if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -459,8 +465,8 @@ function Reply({
             onClick={() => void halt()}
             disabled={stopping}
             className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg"
-            title="Stop"
-            aria-label="Stop the discussion"
+            title={t("words.stop")}
+            aria-label={t("discussion.stop")}
           >
             {stopping ? <Spinner /> : <SquareIcon size={12} className="kin-icon-solid" />}
           </IconButton>
@@ -469,8 +475,8 @@ function Reply({
           onClick={() => void submit()}
           disabled={offline || sending || !text.trim()}
           className="size-8 bg-pill text-pill-fg hover:bg-pill hover:text-pill-fg disabled:opacity-40"
-          title="Send"
-          aria-label="Send reply"
+          title={t("words.send")}
+          aria-label={t("discussion.sendReply")}
         >
           {sending ? <Spinner /> : <ArrowUpIcon size={16} />}
         </IconButton>

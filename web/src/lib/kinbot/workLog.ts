@@ -74,7 +74,12 @@ function browserCall(item: TurnItem): CallDescription | null {
   return {
     ...call,
     kind: "fetch",
-    words: { done: "Opened", live: "Opening…", wants: "Wants to open a page", stopped: "Stopped opening a page" },
+    words: {
+      done: t("workLog.opened"),
+      live: t("workLog.opening"),
+      wants: t("workLog.wants"),
+      stopped: t("workLog.stopped"),
+    },
     target: `${domain}${path}`,
     body: null,
   };

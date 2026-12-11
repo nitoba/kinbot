@@ -6,6 +6,7 @@ import { toast } from "../store";
 import { MaskedText } from "./kinbot/SecretMark";
 import type { Bot } from "../lib/types";
 
+import { fmt, t } from "../lib/i18n";
 export function AuditTimeline({ bot }: { bot: Bot }) {
   const [entries, setEntries] = useState<AuditEntry[]>([]);
   const [loading, setLoading] = useState(true);
@@ -28,10 +29,10 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
     setRotating(true);
     try {
       await api.revokeMcpToken(bot.slug);
-      toast("Rotated MCP token for " + bot.name);
+      toast(t("audit.rotated", { name: bot.name }));
       load();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "Couldn't rotate token");
+      toast(error instanceof Error ? error.message : t("audit.rotateFailed"));
     } finally {
       setRotating(false);
     }
@@ -52,34 +53,34 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
     <div className="mb-5">
       <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
         <ShieldCheckIcon size={13} />
-        <span>Activity &amp; Security</span>
+        <span>{t("audit.title")}</span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
             type="button"
             onClick={exportBot}
             className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
-            title="Export Bot template (no secrets)"
+            title={t("audit.exportTitle")}
           >
             <DownloadIcon size={12} className="inline mr-1" />
-            Export
+            {t("audit.export")}
           </button>
           <button
             type="button"
             onClick={() => void rotateToken()}
             disabled={rotating}
             className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50"
-            title="Revoke and reissue this Bot's MCP token"
+            title={t("audit.rotateTitle")}
           >
             <KeyRoundIcon size={12} className="inline mr-1" />
-            {rotating ? "Rotating…" : "Rotate token"}
+            {rotating ? t("audit.rotating") : t("audit.rotate")}
           </button>
         </span>
       </div>
       <div className="overflow-hidden rounded-2xl bg-card">
         {loading ? (
-          <div className="px-3.5 py-3 text-[12.5px] text-muted">Loading audit log…</div>
+          <div className="px-3.5 py-3 text-[12.5px] text-muted">{t("audit.loading")}</div>
         ) : entries.length === 0 ? (
-          <div className="px-3.5 py-3 text-[12.5px] text-muted">No recorded tool or Vault actions yet.</div>
+          <div className="px-3.5 py-3 text-[12.5px] text-muted">{t("audit.none")}</div>
         ) : (
           <div className="divide-y divide-line">
             {entries.slice(0, 8).map((entry) => (
@@ -94,9 +95,7 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
                   ) : null}
                   {/* (#67) The audit holds a mark, never the secret */}
                 </span>
-                <span className="shrink-0 text-[11px] text-muted">
-                  {new Date(entry.at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
-                </span>
+                <span className="shrink-0 text-[11px] text-muted">{fmt.date(new Date(entry.at), "time")}</span>
               </div>
             ))}
           </div>

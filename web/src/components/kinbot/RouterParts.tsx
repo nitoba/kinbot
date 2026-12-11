@@ -6,6 +6,7 @@ import type { ReactNode } from "react";
 import { cardLine, cardState, cardTitle, type RouterView, type TestResult } from "../../lib/kinbot/router";
 import { Pill } from "../ui";
 import { Checking, Notice } from "./ConnectorParts";
+import { t } from "../../lib/i18n";
 
 const BAD = new Set(["auth", "credits", "redirect", "rejected"]);
 
@@ -20,12 +21,12 @@ export function TestNotice({
   /** A way to fix it from the notice: the provider's keys page, or the address field. */
   action?: ReactNode;
 }) {
-  if (testing) return <Checking>Testing with two sample messages…</Checking>;
+  if (testing) return <Checking>{t("routerParts.testing")}</Checking>;
   if (!result) return null;
   if (result.ok)
     return (
-      <Notice tone="good" title="Works">
-        {result.summary} · {result.ms} ms
+      <Notice tone="good" title={t("routerParts.works")}>
+        {t("routerParts.result", { summary: result.summary, ms: result.ms })}
       </Notice>
     );
   return (
@@ -120,10 +121,10 @@ export function ProviderCard({
         ) : (
           <>
             <Pill variant="soft" disabled={busy} onClick={onTest} className="max-md:h-11">
-              Test
+              {t("words.test")}
             </Pill>
             <Pill variant="soft" disabled={busy} onClick={onEdit} className="max-md:h-11">
-              Edit
+              {t("words.edit")}
             </Pill>
           </>
         )}
@@ -140,7 +141,7 @@ export function KeptNote() {
       className="flex items-start gap-2.5 rounded-xl bg-fill-1 px-3.5 py-2.5 text-[12px] leading-[18px] text-text-subtle"
     >
       <LockIcon size={13} aria-hidden="true" className="mt-[3px] shrink-0" />
-      The key is kept with Kinbot's secrets. Bots never see it. It reads the room's last few messages (text only).
+      {t("routerParts.keyKept")}
     </p>
   );
 }

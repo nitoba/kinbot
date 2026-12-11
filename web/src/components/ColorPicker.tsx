@@ -11,6 +11,7 @@ import { PipetteIcon } from "../icons";
 import { hexToHsv, hsvToHex, normalizeHex } from "../../../shared/avatar-color.mts";
 import { recentColors } from "../lib/recentColors";
 import "./color-picker.css";
+import { t } from "../lib/i18n";
 
 type Hsv = { h: number; s: number; v: number };
 /** A pasted hex colour: the whole text ("3fa7d6", "#3FA"), or the first "#rgb"/"#rrggbb" in it ("color: #3fa7d6;"). */
@@ -196,7 +197,7 @@ export function ColorPicker({
       className="color-picker"
       data-popover
       role="group"
-      aria-label="Custom colour"
+      aria-label={t("colorPicker.custom")}
       onKeyDown={(e) => {
         if (e.key === "Escape" && onClose && !editing) {
           e.stopPropagation();
@@ -221,11 +222,11 @@ export function ColorPicker({
           role="slider"
           tabIndex={disabled ? -1 : 0}
           aria-disabled={disabled || undefined}
-          aria-label="Saturation and brightness"
+          aria-label={t("colorPicker.satBright")}
           aria-valuemin={0}
           aria-valuemax={100}
           aria-valuenow={Math.round(hsv.s * 100)}
-          aria-valuetext={`Saturation ${percent(hsv.s)}, brightness ${percent(hsv.v)}`}
+          aria-valuetext={t("colorPicker.values", { s: percent(hsv.s), b: percent(hsv.v) })}
           onKeyDown={areaKeys}
         >
           <span
@@ -240,12 +241,12 @@ export function ColorPicker({
           role="slider"
           tabIndex={disabled ? -1 : 0}
           aria-disabled={disabled || undefined}
-          aria-label="Hue"
+          aria-label={t("colorPicker.hue")}
           aria-orientation="horizontal"
           aria-valuemin={0}
           aria-valuemax={359}
           aria-valuenow={Math.round(hsv.h)}
-          aria-valuetext={`Hue ${Math.round(hsv.h)}°`}
+          aria-valuetext={t("colorPicker.hueValue", { degrees: Math.round(hsv.h) })}
           onKeyDown={hueKeys}
         >
           <span
@@ -264,7 +265,7 @@ export function ColorPicker({
             ) : (
               <span className="color-picker-chip" style={{ background: hex }} aria-hidden="true" />
             )}
-            <span className="sr-only">Hex colour</span>
+            <span className="sr-only">{t("colorPicker.hex")}</span>
             <span className="color-picker-hash" aria-hidden="true">
               #
             </span>
@@ -320,8 +321,8 @@ export function ColorPicker({
               className="color-picker-dropper"
               disabled={disabled}
               onClick={() => void pick()}
-              aria-label="Pick a colour from the screen"
-              title="Pick from the screen"
+              aria-label={t("colorPicker.pickScreen")}
+              title={t("colorPicker.pickShort")}
             >
               <PipetteIcon size={16} aria-hidden="true" />
             </button>
@@ -330,7 +331,7 @@ export function ColorPicker({
         {recent.length > 0 && (
           <>
             <p className="color-picker-label" id="color-picker-recent">
-              Recent
+              {t("words.recent")}
             </p>
             <div className="color-picker-recent" role="group" aria-labelledby="color-picker-recent">
               {recent.map((color) => (

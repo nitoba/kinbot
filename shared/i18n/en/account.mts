@@ -171,6 +171,12 @@ export const EN_ACCOUNT = {
   "account.unreadable.how": "Update Kinbot to the latest version, or restore the file from a backup, then try again.",
   "account.unreadable.retry": "Try again",
   "account.unreadable.reload": "Reload the page",
+  // ---------- the secrets file is gone (#170) ----------
+  "account.secrets.title": "Kinbot is closed",
+  "account.secrets.text":
+    "The file with Kinbot's password and keys (secrets.env, in the keys' folder) is missing or can't be read. Nothing opens until it is back, so nobody gets in without the password. Your bots and conversations weren't touched.",
+  "account.secrets.how":
+    "On the computer where Kinbot runs, open a terminal and type kinbot doctor: it says where the file goes and what to do without a backup. Then restart Kinbot.",
   // ---------- the app can't reach the gateway ----------
   "account.offline.title": "No connection",
   "account.offline.text": "Kinbot can't be reached right now. This isn't a sign-in problem. It tries again by itself.",
@@ -316,6 +322,8 @@ export const EN_ACCOUNT = {
   "account.error.two-steps-on": "The two steps are already on.",
   "account.error.two-steps-off": "The two steps are off.",
   "account.error.account-unreadable": "Kinbot can't read its account right now.",
+  "account.error.localhost-taken":
+    "Another program is using this port of localhost. Open Kinbot at 127.0.0.1, with the same port, to sign in.",
   "account.error.needs-account": "Create your access before opening Kinbot to the internet.",
   "account.error.network": "Couldn't reach Kinbot. Check the connection and try again.",
   "account.error.unknown": "Something went wrong. Try again.",

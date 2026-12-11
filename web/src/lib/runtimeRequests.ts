@@ -56,8 +56,18 @@ export function approvalDecision(item: TurnItem, request?: RuntimeRequest): Appr
 }
 
 const DEFAULT_OPTIONS: ApprovalOption[] = [
-  { decision: "accept", label: "Allow once" },
-  { decision: "decline", label: "Deny" },
+  {
+    decision: "accept",
+    get label() {
+      return t("sm.allowOnce");
+    },
+  },
+  {
+    decision: "decline",
+    get label() {
+      return t("sm.deny");
+    },
+  },
 ];
 
 /**

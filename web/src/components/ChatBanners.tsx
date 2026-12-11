@@ -4,6 +4,7 @@ import { findOnlinePeerNode, switchToNodeUrl, type KnownNode } from "../lib/node
 import { refreshBots, toast, useApp, type ThreadData } from "../store";
 import type { Bot } from "../lib/types";
 import { Spinner } from "./ui";
+import { t } from "../lib/i18n";
 
 // `skipLoading`, the conversation screen draws its own loading and not-on-this-device states (ConversationStates)
 export function ChatBanners({
@@ -53,10 +54,10 @@ export function ChatBanners({
     setFailoverBusy(true);
     try {
       const res = await api.failoverBot(bot.slug, { targetEnvironmentId: failoverCandidate.environmentId });
-      toast(`${bot.name} is now active on ${res.target.label}`);
+      toast(t("banner.nowActive", { name: bot.name, machine: res.target.label }));
       await refreshBots();
     } catch (e) {
-      toast(e instanceof Error ? e.message : "Couldn't continue on another machine");
+      toast(e instanceof Error ? e.message : t("banner.continueFailed"));
     } finally {
       setFailoverBusy(false);
     }
@@ -66,21 +67,21 @@ export function ChatBanners({
       {offline && peerNode && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-card px-3.5 py-2.5 text-[13px]">
           <span className="text-muted">
-            This Kinbot host isn't answering, but <strong className="text-fg">{peerNode.label}</strong> is online.
+            {t("banner.hostSilent")} <strong className="text-fg">{peerNode.label}</strong> {t("banner.isOnline")}
           </span>
           <a
             href={switchToNodeUrl(peerNode.url)}
             className="rounded-full bg-pill px-3 py-1 text-[12.5px] font-medium text-pill-fg"
           >
-            Switch to {peerNode.label}
+            {t("banner.switchTo", { machine: peerNode.label })}
           </a>
         </div>
       )}
       {!offline && !isChild && failoverCandidate && activeMachine && (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-line bg-card px-3.5 py-2.5 text-[13px]">
           <span className="text-muted">
-            <strong className="text-fg">{activeMachine.label}</strong> is{" "}
-            {activeMachine.status === "asleep" ? "asleep" : "offline"}. Continue talking to {bot.name} on{" "}
+            <strong className="text-fg">{activeMachine.label}</strong>{" "}
+            {t("banner.isAway", { state: activeMachine.status === "asleep" ? "asleep" : "offline", name: bot.name })}{" "}
             <strong className="text-fg">{failoverCandidate.label}</strong>?
           </span>
           <button
@@ -89,7 +90,7 @@ export function ChatBanners({
             onClick={() => void runFailover()}
             className="rounded-full bg-pill px-3 py-1 text-[12.5px] font-medium text-pill-fg disabled:opacity-50"
           >
-            {failoverBusy ? "Starting…" : `Continue on ${failoverCandidate.label}`}
+            {failoverBusy ? t("words.starting") : t("banner.continueOn", { machine: failoverCandidate.label })}
           </button>
         </div>
       )}
@@ -100,8 +101,8 @@ export function ChatBanners({
           // Nothing kept for this conversation, and no network to ask: say it instead of spinning.
           // Online, an empty spinner is honest: the snapshot is on its way.
           <div className="mx-auto flex w-full max-w-[320px] flex-col items-center py-16 text-center" role="status">
-            <h2 className="text-[16px] font-medium">Not on this device yet</h2>
-            <p className="mt-1 text-[13.5px] text-muted">It will load when the gateway is reachable.</p>
+            <h2 className="text-[16px] font-medium">{t("words.notOnDevice")}</h2>
+            <p className="mt-1 text-[13.5px] text-muted">{t("words.loadsWhenReachable")}</p>
           </div>
         ) : (
           <div className="flex justify-center py-10 text-muted">

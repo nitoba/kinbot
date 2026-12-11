@@ -22,7 +22,6 @@ const post = (at: string, bearer: string, body: unknown) =>
 
 test("the gateway serves a bot's session T3's tools, for the relay's key only, and without a login", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-gateway-"));
-  later(t, () => rmSync(root, { recursive: true, force: true }));
   const botsRoot = path.join(root, "bots");
   const bot = path.join(botsRoot, "alpha");
   mkdirSync(path.join(bot, ".bot"), { recursive: true });
@@ -66,6 +65,8 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
       await once(child, "exit");
     }
     await fakeT3.close();
+    // Last: hooks run in order, and a gateway still writing here makes this fail and skips what would stop it.
+    rmSync(root, { recursive: true, force: true });
   });
   let said = "";
   await new Promise<void>((resolve, reject) => {

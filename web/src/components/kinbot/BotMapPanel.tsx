@@ -13,6 +13,7 @@ import { StatusFace } from "./StatusFace";
 import { Avatar } from "../Avatar";
 import { modelDisplayName } from "../ModelPicker";
 import { Select } from "./Select";
+import { t } from "../../lib/i18n";
 
 export function BotMapPanel({
   bot,
@@ -42,13 +43,15 @@ export function BotMapPanel({
   const status = useApp(() => botStatus(bot));
   const lead = botRole(bot);
   const phrase = rangeOf(range).phrase;
-  const facts = [bot.label, lead ? "Lead" : null, bot.model ? modelDisplayName(bot.model, providers) : null].filter(
-    Boolean,
-  );
+  const facts = [
+    bot.label,
+    lead ? t("words.lead") : null,
+    bot.model ? modelDisplayName(bot.model, providers) : null,
+  ].filter(Boolean);
   const rows = edges.flatMap((edge) => (bots[edge.other] ? [{ edge, other: bots[edge.other] }] : []));
   return (
     <aside
-      aria-label={`${bot.name}, selected`}
+      aria-label={t("mapPanel.selected", { name: bot.name })}
       className="kin-map-panel flex min-h-0 flex-col"
       style={botTokens(bot.color)}
     >
@@ -62,11 +65,11 @@ export function BotMapPanel({
             onClick={() => select(bot.slug)}
             className="flex h-9 items-center rounded-lg bg-bot px-3.5 text-[13px] font-semibold text-on-bot hover:opacity-90 max-md:h-11"
           >
-            Open {bot.name}
+            {t("words.openNamedBot", { name: bot.name })}
           </button>
           <button
             type="button"
-            aria-label={`${bot.name} settings`}
+            aria-label={t("mapPanel.settings", { name: bot.name })}
             onClick={() => {
               select(bot.slug);
               setDetailsOpen(true);
@@ -78,12 +81,15 @@ export function BotMapPanel({
         </div>
         {!lead && (
           <label className="flex items-center gap-2 text-[12.5px] text-muted">
-            Section
+            {t("words.section")}
             <Select
               value={bot.section ?? ""}
               onChange={(section) => onMove(bot.slug, section || null)}
               className="h-8 rounded-lg border border-line bg-chat px-2 text-[12.5px] text-fg max-md:h-10"
-              options={[{ value: "", label: "No section" }, ...sections.map((name) => ({ value: name, label: name }))]}
+              options={[
+                { value: "", label: t("words.noSection") },
+                ...sections.map((name) => ({ value: name, label: name })),
+              ]}
             />
           </label>
         )}
@@ -97,7 +103,7 @@ export function BotMapPanel({
             ))}
           </div>
         ) : rows.length === 0 ? (
-          <p className="text-[12.5px] text-text-subtle">No exchanges in the {phrase}</p>
+          <p className="text-[12.5px] text-text-subtle">{t("mapPanel.noExchanges", { range: phrase })}</p>
         ) : (
           <ul className="flex flex-col gap-1">
             {rows.map(({ edge, other }) => (
@@ -120,7 +126,7 @@ export function BotMapPanel({
                   <span
                     data-part="count"
                     className="font-mono text-[12px] text-muted tabular"
-                    aria-label={`${edge.count} exchanges`}
+                    aria-label={t("mapPanel.exchanges", { count: edge.count })}
                   >
                     {edge.count}
                   </span>

@@ -51,7 +51,9 @@ export type CsvImport = { format: CsvFormat; items: ImportItem[]; skipped: numbe
 
 const ALIASES: Record<string, string[]> = {
   title: ["name", "title"],
+  // i18n-ok: column names of other password managers
   url: ["url", "login_uri", "website", "urls", "login url", "web site", "uri", "location"],
+  // i18n-ok: column names of other password managers
   username: ["username", "login_username", "user name", "login", "login name", "email", "user"],
   password: ["password", "login_password"],
   note: ["note", "notes", "extra", "comments", "comment"],
@@ -59,13 +61,17 @@ const ALIASES: Record<string, string[]> = {
 
 function detect(h: string[]): CsvFormat {
   const has = (k: string) => h.includes(k);
+  // i18n-ok: the format's id; Vault says it in the reader's language
   if (has("street") || (has("kind") && has("label") && !has("password"))) return "Bot contact info";
+  // i18n-ok: the format's id; Vault says it in the reader's language
   if (has("login_uri") || has("login_password")) return "Bitwarden";
   if (has("httprealm") || has("formactionorigin") || has("timepasswordchanged")) return "Firefox";
   if (has("grouping") || (has("extra") && has("url"))) return "LastPass";
   if (has("otpauth") && (has("favorite") || has("archived") || has("tags"))) return "1Password";
+  // i18n-ok: the format's id; Vault says it in the reader's language
   if (has("otpauth") && has("title")) return "Safari or Apple Passwords";
   if (has("title") && (has("website") || has("url")) && has("password")) return "1Password";
+  // i18n-ok: the format's id; Vault says it in the reader's language
   if (has("name") && has("url") && has("password")) return "Chrome or Edge";
   return "CSV";
 }
@@ -117,6 +123,7 @@ export function parseVaultCsv(text: string): CsvImport {
       skipped++;
       continue;
     }
+    // i18n-ok: the format's id; Vault says it in the reader's language
     if (format === "Bot contact info") {
       const get = (k: string) => col(row, [k]).trim();
       const kind = get("kind").toLowerCase();

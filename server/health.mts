@@ -9,7 +9,10 @@ import { checkT3, type T3Range } from "./t3-compat.mts";
 import type { Provider } from "./providers.mts";
 import type { AddressReport } from "./portless.mts"; // The name (issue #88)
 import type { CheckpointEntry, HealthAction, HealthCheck, HealthReport } from "../shared/health.mts";
+import { twinNames, type TwinState } from "./loopback-twin.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
+import { formatDate } from "../shared/i18n/index.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 
 /** How long one source may take before its rows say it didn't answer. */
 export const DEADLINE_MS = 5000;
@@ -21,7 +24,7 @@ export function withDeadline<T>(work: Promise<T>, ms: number, label: string): Pr
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
     timer = setTimeout(
-      () => reject(Object.assign(new Error(`${label} didn't answer in ${ms / 1000} seconds`), { timedOut: true })),
+      () => reject(Object.assign(new Error(tr("hl.deadline", { label, seconds: ms / 1000 })), { timedOut: true })),
       ms,
     );
   });
@@ -62,6 +65,8 @@ export type SourceDeps = {
   access: () => Promise<AccessReport>;
   /** The name https://kinbot.localhost: set up or not, and whether its proxy and route work. Absent: no row. */
   address?: () => Promise<AddressReport>;
+  /** The other address `localhost` means, whether this gateway holds it (#245). */
+  localhost?: () => { state: TwinState; port: number; host: string; profile: string | null };
   /** Whether the file may be named in a fix: while bots are isolated, only one no bot can change. */
   mayUse?: (file: string) => boolean;
 };
@@ -73,19 +78,19 @@ const guide = (label: string, steps: string[]): Pick<HealthCheck, "action" | "gu
 
 export async function serviceChecks(d: SourceDeps): Promise<HealthCheck[]> {
   const s = await d.service();
-  const base = { id: "service", group: "kinbot", title: `${PRODUCT_NAME} in the background` } as const;
-  const detail = [s.detail, `Started by hand: ${s.managed ? "no" : "yes"}`].filter(Boolean).join(" · ");
+  const base = { id: "service", group: "kinbot", title: tr("healthPage.service") } as const;
+  const detail = [s.detail, tr(s.managed ? "hl.byHandNo" : "hl.byHandYes")].filter(Boolean).join(" · ");
   if (!s.managed && !s.installed)
     return [
       {
         ...base,
         state: "warn",
-        message: `${PRODUCT_NAME} is running in a window. It stops when you close it, and your bots stop with it.`,
+        message: tr("hl.runWindow", { product: PRODUCT_NAME }),
         detail,
-        ...guide("Show me how", [
-          "Open a terminal.",
-          `Run: kinbot service install`,
-          `${PRODUCT_NAME} then starts by itself whenever you sign in.`,
+        ...guide(tr("hl.showMe"), [
+          tr("hl.openTerminal"),
+          tr("hl.run", { command: "kinbot service install" }),
+          tr("hl.startsItself", { product: PRODUCT_NAME }),
         ]),
       },
     ];
@@ -94,9 +99,9 @@ export async function serviceChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "warn",
-        message: `${PRODUCT_NAME}'s background service is installed, but this copy was started by hand.`,
+        message: tr("hl.byHandCopy", { product: PRODUCT_NAME }),
         detail,
-        ...guide("Show me how", ["Close this copy.", "Run: kinbot service restart"]),
+        ...guide(tr("hl.showMe"), [tr("hl.closeCopy"), tr("hl.run", { command: "kinbot service restart" })]),
       },
     ];
   if (d.platform === "linux" && s.linger === false)
@@ -104,16 +109,16 @@ export async function serviceChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "warn",
-        message: `${PRODUCT_NAME} runs in the background, but it stops when you sign out of this computer.`,
+        message: tr("hl.stopsOnSignOut", { product: PRODUCT_NAME }),
         detail,
-        ...guide("Show me how", [
-          "Open a terminal.",
-          "Run: loginctl enable-linger $USER",
-          "Your bots then keep working after you sign out.",
+        ...guide(tr("hl.showMe"), [
+          tr("hl.openTerminal"),
+          tr("hl.run", { command: "loginctl enable-linger $USER" }),
+          tr("hl.keepWorking"),
         ]),
       },
     ];
-  return [{ ...base, state: "ok", message: `${PRODUCT_NAME} runs in the background and starts by itself.`, detail }];
+  return [{ ...base, state: "ok", message: tr("hl.runsAndStarts", { product: PRODUCT_NAME }), detail }];
 }
 
 export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
@@ -128,16 +133,16 @@ export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
         ? "systemctl --user restart t3code"
         : d.platform === "darwin"
           ? "t3 service status"
-          : "Open the T3 Code app";
+          : tr("hl.openT3App");
     return [
       {
         ...base,
         state: "problem",
-        message: `${PRODUCT_NAME} can't reach T3 Code, so your bots can't work right now.`,
+        message: tr("hl.t3Unreachable", { product: PRODUCT_NAME }),
         detail: why(error),
-        ...guide("Show me how", [
-          d.platform === "win32" ? restart : `Open a terminal and run: ${restart}`,
-          "Give it a few seconds, then check again.",
+        ...guide(tr("hl.showMe"), [
+          d.platform === "win32" ? restart : tr("hl.openRun", { command: restart }),
+          tr("hl.fewSeconds"),
         ]),
       },
     ];
@@ -150,14 +155,14 @@ export async function t3Checks(d: SourceDeps): Promise<HealthCheck[]> {
         state: "warn",
         message: range.reason,
         detail: `T3 Code ${version}`,
-        ...guide("Show me how", ["Update T3 Code from its own app or with its installer.", "Then check again."]),
+        ...guide(tr("hl.showMe"), [tr("hl.updateT3"), tr("hl.thenCheck")]),
       },
     ];
   return [
     {
       ...base,
       state: "ok",
-      message: version ? `T3 Code ${version} is connected.` : "T3 Code is connected.",
+      message: version ? tr("hl.t3Version", { version }) : tr("hl.t3Connected"),
       detail: version ? `T3 Code ${version}` : undefined,
     },
   ];
@@ -179,11 +184,11 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
       return {
         ...base,
         state: "problem",
-        message: `${provider.name}'s command is in ${folder}, but ${PRODUCT_NAME}'s background service can't see that folder.`,
-        detail: `${search.file}\nBots can change that folder, so ${PRODUCT_NAME} won't run from it while bots are isolated. Install ${command} in a system folder instead.`,
+        message: tr("hl.pvLocked", { name: provider.name, folder, product: PRODUCT_NAME }),
+        detail: tr("hl.pvLockedDetail", { file: search.file, product: PRODUCT_NAME, command }),
       };
-    const message = `${provider.name}'s command (${command}) is in ${folder}, but ${PRODUCT_NAME}'s background service can't see that folder.`;
-    const detail = `${search.file}\nThe service looks in: ${d.servicePath()}`;
+    const message = tr("hl.pvElsewhere", { name: provider.name, command, folder, product: PRODUCT_NAME });
+    const detail = tr("hl.pvElsewhereDetail", { file: search.file, path: d.servicePath() });
     // Windows' service starts from a script the installer writes: the way to change its PATH is to write it again.
     if (d.platform === "win32")
       return {
@@ -191,10 +196,10 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
         state: "problem",
         message,
         detail,
-        ...guide("Show me how", [
-          `Open a terminal where \`${command}\` works.`,
-          "Run: kinbot service install",
-          `${PRODUCT_NAME} then starts with that terminal's folders.`,
+        ...guide(tr("hl.showMe"), [
+          tr("hl.pvWinOpen", { command }),
+          tr("hl.run", { command: "kinbot service install" }),
+          tr("hl.pvWinThen", { product: PRODUCT_NAME }),
         ]),
       };
     return {
@@ -204,9 +209,9 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
       detail,
       action: {
         id: "fix-path",
-        label: "Add the folder",
+        label: tr("hl.addFolder"),
         param: search.dir,
-        confirm: `${PRODUCT_NAME} will add ${folder} to the end of its background service's PATH and restart for a few seconds. If that doesn't work, the service is put back as it was. Your bots keep their work.`,
+        confirm: tr("hl.addFolderConfirm", { product: PRODUCT_NAME, folder }),
       },
     };
   }
@@ -215,20 +220,20 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
     return {
       ...base,
       state: "problem",
-      message: `${provider.name} isn't installed on this computer, so bots can't use it.`,
+      message: tr("hl.pvMissing", { name: provider.name }),
       detail: provider.message ?? undefined,
       ...(can
-        ? { action: { id: "install", label: "Install", param: provider.id } satisfies HealthAction }
-        : guide("Show me how", [`Install ${provider.name} the way its own page says, then check again.`])),
+        ? { action: { id: "install", label: tr("hl.install"), param: provider.id } satisfies HealthAction }
+        : guide(tr("hl.showMe"), [tr("hl.pvInstallSteps", { name: provider.name })])),
     };
   }
   if (!provider.signedIn && provider.auth !== "unknown")
     return {
       ...base,
       state: "problem",
-      message: `${provider.name} is installed but not signed in, so bots can't use it yet.`,
+      message: tr("hl.pvNotSignedIn", { name: provider.name }),
       detail: provider.message ?? undefined,
-      action: { id: "sign-in", label: "Sign in", param: provider.id },
+      action: { id: "sign-in", label: tr("hl.signIn"), param: provider.id },
     };
   if (provider.status === "error" || provider.status === "warning")
     return {
@@ -236,16 +241,16 @@ function providerCheck(provider: Provider, search: CommandSearch | null, d: Sour
       state: "warn",
       message: provider.message
         ? provider.message.replace(/\s+/g, " ").trim()
-        : `${provider.name} says something is off.`,
-      detail: `T3 says: ${provider.status}`,
-      action: { id: "open-providers", label: "Open providers" },
+        : tr("hl.pvOff", { name: provider.name }),
+      detail: tr("hl.t3Says", { status: provider.status }),
+      action: { id: "open-providers", label: tr("hl.openProviders") },
     };
   const who = provider.account?.email ?? provider.account?.label;
   return {
     ...base,
     state: "ok",
-    message: who ? `${provider.name} is ready, signed in as ${who}.` : `${provider.name} is ready.`,
-    detail: provider.version ? `Version ${provider.version}` : undefined,
+    message: who ? tr("hl.pvReadyAs", { name: provider.name, who }) : tr("hl.pvReady", { name: provider.name }),
+    detail: provider.version ? tr("hl.version", { version: provider.version }) : undefined,
   };
 }
 
@@ -257,12 +262,10 @@ export async function providerChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         id: "providers",
         group: "providers",
-        title: "AI providers",
+        title: tr("healthPage.providers"),
         state: "problem",
-        message: all.length
-          ? "Every AI provider is turned off, so bots have nothing to run on."
-          : "No AI provider was found, so bots have nothing to run on.",
-        action: { id: "open-providers", label: "Open providers" },
+        message: all.length ? tr("hl.providersOff") : tr("hl.providersNone"),
+        action: { id: "open-providers", label: tr("hl.openProviders") },
       },
     ];
   const servicePath = d.servicePath();
@@ -276,7 +279,7 @@ export async function providerChecks(d: SourceDeps): Promise<HealthCheck[]> {
 }
 
 export async function pushChecks(d: SourceDeps): Promise<HealthCheck[]> {
-  const base = { id: "push", group: "reach", title: "Notifications" } as const;
+  const base = { id: "push", group: "reach", title: tr("words.notifications") } as const;
   try {
     const { devices } = await d.push();
     if (!devices)
@@ -285,15 +288,15 @@ export async function pushChecks(d: SourceDeps): Promise<HealthCheck[]> {
           ...base,
           // Nothing reaches you outside the app: a ✓ here would contradict the sentence and the "Set up" beside it.
           state: "warn",
-          message: "No phone or computer gets notifications yet, so you only hear from your bots in the app.",
-          action: { id: "open-notifications", label: "Set up" },
+          message: tr("hl.pushNone"),
+          action: { id: "open-notifications", label: tr("hl.setUp") },
         },
       ];
     return [
       {
         ...base,
         state: "ok",
-        message: `${devices === 1 ? "One device gets" : `${devices} devices get`} notifications from your bots.`,
+        message: tr("hl.pushDevices", { count: devices }),
       },
     ];
   } catch (error) {
@@ -301,26 +304,26 @@ export async function pushChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "problem",
-        message: "Notifications can't start, so a bot that needs you can't tap your shoulder.",
+        message: tr("hl.pushBroken"),
         detail: why(error),
-        action: { id: "open-notifications", label: "Open notifications" },
+        action: { id: "open-notifications", label: tr("hl.openNotifications") },
       },
     ];
   }
 }
 
 export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
-  const base = { id: "remote", group: "reach", title: "Using it away from this computer" } as const;
+  const base = { id: "remote", group: "reach", title: tr("healthPage.remote") } as const;
   const access = await d.access();
   const tunnel = access.tunnel;
   const tailscale = access.tailscale;
-  const open: HealthAction = { id: "open-remote", label: "Open access settings" };
+  const open: HealthAction = { id: "open-remote", label: tr("hl.openAccess") };
   if (tunnel?.enabled && (!tunnel.url || tunnel.error))
     return [
       {
         ...base,
         state: "problem",
-        message: "The Cloudflare link is on, but it isn't working, so your phone can't reach Kinbot that way.",
+        message: tr("hl.tunnelBroken"),
         detail: tunnel.error ?? undefined,
         action: open,
       },
@@ -330,7 +333,7 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "warn",
-        message: "Tailscale is on, but Kinbot isn't being shared on your tailnet right now.",
+        message: tr("hl.tailscaleOff"),
         detail: tailscale.error,
         action: open,
       },
@@ -340,7 +343,7 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "ok",
-        message: `You can open ${PRODUCT_NAME} from your phone through ${tunnel?.enabled ? "a Cloudflare link" : "Tailscale"}.`,
+        message: tr(tunnel?.enabled ? "hl.remoteCloudflare" : "hl.remoteTailscale", { product: PRODUCT_NAME }),
         detail: tunnel?.url ?? tailscale?.url ?? undefined,
       },
     ];
@@ -349,8 +352,8 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
       ...base,
       // Off is a fine choice, and the default: a muted mark, never counted as something to look at.
       state: "optional",
-      message: `Only this computer can open ${PRODUCT_NAME}.`,
-      action: { id: "open-remote", label: "Set up" },
+      message: tr("hl.onlyHere", { product: PRODUCT_NAME }),
+      action: { id: "open-remote", label: tr("hl.setUp") },
     },
   ];
 }
@@ -359,22 +362,50 @@ export async function remoteChecks(d: SourceDeps): Promise<HealthCheck[]> {
  * The name `https://kinbot.localhost` (issue #88). Not set up is a fine choice, so it is a muted row, never counted. Set up but
  * not working is a warning, and says which part broke and that the old address still opens Kinbot.
  */
+/** (#245) Only a problem has a row: another program could be handed the sign-in of whoever opens Kinbot by `localhost`. */
+export async function localhostChecks(d: SourceDeps): Promise<HealthCheck[]> {
+  const at = d.localhost?.();
+  if (at?.state !== "taken") return [];
+  const { other, own } = twinNames(at.host);
+  const values = { product: PRODUCT_NAME, port: String(at.port), other };
+  return [
+    {
+      id: "localhost",
+      group: "reach",
+      title: "localhost",
+      state: "problem",
+      message: at.profile
+        ? tr("hl.localhostTakenProfile", { ...values, profile: at.profile })
+        : tr("hl.localhostTaken", { ...values, address: `http://${own}:${at.port}` }),
+      ...guide(tr("hl.showMe"), [
+        tr("hl.openTerminal"),
+        tr("hl.run", {
+          command:
+            d.platform === "win32" ? `netstat -ano | findstr :${at.port}` : `lsof -nP -i :${at.port} -sTCP:LISTEN`,
+        }),
+        tr("hl.localhostClose", { product: PRODUCT_NAME }),
+        tr("hl.localhostWait"),
+      ]),
+    },
+  ];
+}
+
 export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
   if (!d.address) return [];
-  const base = { id: "address", group: "reach", title: `${PRODUCT_NAME}'s address` } as const;
+  const base = { id: "address", group: "reach", title: tr("healthPage.address") } as const;
   const a = await d.address();
   if (!a.configured)
     return [
       {
         ...base,
         state: "optional",
-        message: `${PRODUCT_NAME} opens at ${a.fallback}. It can have a name instead of a number: https://kinbot.localhost.`,
-        action: { id: "guide", label: "How to set it up" },
+        message: tr("hl.addrPlain", { product: PRODUCT_NAME, fallback: a.fallback }),
+        action: { id: "guide", label: tr("hl.howToSetUp") },
         guide: [
-          "Open a terminal.",
-          "Type: kinbot address setup",
-          "Your computer's password is asked once, to add a certificate and start a small program that makes the name work.",
-          `If anything goes wrong, ${PRODUCT_NAME} keeps opening at ${a.fallback}.`,
+          tr("hl.openTerminal"),
+          tr("hl.type", { command: "kinbot address setup" }),
+          tr("hl.addrPassword"),
+          tr("hl.addrSafe", { product: PRODUCT_NAME, fallback: a.fallback }),
         ],
       },
     ];
@@ -383,28 +414,68 @@ export async function addressChecks(d: SourceDeps): Promise<HealthCheck[]> {
       {
         ...base,
         state: "ok",
-        message: `${PRODUCT_NAME} opens at ${a.url}. The old address, ${a.fallback}, works too.`,
+        message: tr("hl.addrReady", { product: PRODUCT_NAME, url: a.url ?? "", fallback: a.fallback }),
         detail: a.routes.join(", ") || undefined,
       },
     ];
   const cause =
     a.proxy !== "running"
-      ? "the program that makes names work isn't running"
+      ? tr("hl.causeProxy")
       : a.trusted === false
-        ? "this computer doesn't trust its certificate"
+        ? tr("hl.causeCert")
         : a.route === "elsewhere"
-          ? "the name goes to another program now"
+          ? tr("hl.causeElsewhere")
           : a.route === "missing"
-            ? `the name isn't registered for ${PRODUCT_NAME}`
-            : "it couldn't be checked";
+            ? tr("hl.causeMissing", { product: PRODUCT_NAME })
+            : tr("hl.causeUnknown");
   return [
     {
       ...base,
       state: "warn",
-      message: `The address ${a.url ?? "https://kinbot.localhost"} isn't working: ${cause}. ${PRODUCT_NAME} still opens at ${a.fallback}.`,
+      message: tr("hl.addrBroken", {
+        url: a.url ?? "https://kinbot.localhost",
+        cause,
+        product: PRODUCT_NAME,
+        fallback: a.fallback,
+      }),
       detail: `proxy: ${a.proxy}, certificate: ${a.trusted === null ? "unknown" : a.trusted ? "trusted" : "not trusted"}, name: ${a.route}`,
-      action: { id: "guide", label: "How to fix it" },
-      guide: ["Open a terminal.", "Type: kinbot doctor", "To set the name up again: kinbot address setup"],
+      action: { id: "guide", label: tr("hl.howToFix") },
+      guide: [
+        tr("hl.openTerminal"),
+        tr("hl.type", { command: "kinbot doctor" }),
+        tr("hl.setupAgain", { command: "kinbot address setup" }),
+      ],
+    },
+  ];
+}
+
+export type BackupReport = {
+  /** The data folder and the keys' folder. */
+  folders: string[];
+  /** When the copies of the keys in the data folder go; null when they aren't about to. */
+  soon: number | null;
+};
+
+/**
+ * (#170) The keys live outside the data folder. In the week before their old copies leave it, the row is a warning that also
+ * waits in Needs you: from then on a backup of the data folder alone opens no saved password.
+ */
+export function backupChecks(report: BackupReport | null): HealthCheck[] {
+  if (!report) return [];
+  const base = { id: "backup", group: "data", title: tr("health.backup.title") } as const;
+  const action: HealthAction = { id: "guide", label: tr("health.backup.show") };
+  const [data, keys] = report.folders;
+  const steps = [tr("health.backup.data", { folder: data }), tr("health.backup.keys", { folder: keys })];
+  if (report.soon === null)
+    return [{ ...base, state: "ok", message: tr("health.backup.ok"), detail: steps.join("\n") }];
+  return [
+    {
+      ...base,
+      state: "warn",
+      message: tr("health.backup.soon", { date: formatDate(ownerLocale(), report.soon) }),
+      action,
+      guide: [...steps, tr("health.backup.why")],
+      needsYou: true,
     },
   ];
 }
@@ -424,11 +495,9 @@ export function unanswered(base: Pick<HealthCheck, "id" | "group" | "title">, er
   return {
     ...base,
     state: "warn",
-    message: late
-      ? `${base.title} didn't answer in time. Check again in a moment.`
-      : `${base.title} couldn't be checked right now.`,
+    message: late ? tr("hl.late", { title: base.title }) : tr("hl.couldnt", { title: base.title }),
     detail: why(error),
-    action: { id: "recheck", label: "Check again" },
+    action: { id: "recheck", label: tr("words.checkAgain") },
   };
 }
 

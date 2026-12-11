@@ -5,6 +5,7 @@ import { bringBackSideChat, closeSideChat, deleteSideChat, openSideChat, toast, 
 import { bringBackRun, sideChatSignal, sideChatsOf, threadBusy } from "../lib/sideChats";
 import type { Bot } from "../lib/types";
 import "./SideChat.css";
+import { t } from "../lib/i18n";
 
 /** The conversation itself is the Chat passed as children, embedded over its parent. */
 export function SideChatSheet({
@@ -25,9 +26,9 @@ export function SideChatSheet({
   const [working, setWorking] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const blocked = threadBusy(parent)
-    ? `Bring back when ${bot.name} is idle`
+    ? t("sideChat.bringWhenIdle", { name: bot.name })
     : !run
-      ? "Bring back after a finished reply"
+      ? t("sideChat.bringAfterReply")
       : null;
   const seen = useRef(false);
 
@@ -49,17 +50,17 @@ export function SideChatSheet({
     try {
       await action();
     } catch (error) {
-      toast(error instanceof Error ? error.message : "That didn't work. Try again.");
+      toast(error instanceof Error ? error.message : t("sideChat.failed"));
     } finally {
       setWorking(false);
     }
   };
   return (
-    <aside className="side-chat-sheet" role="dialog" aria-label="Side chat">
+    <aside className="side-chat-sheet" role="dialog" aria-label={t("sideChat.label")}>
       <header className="side-chat-bar">
         <span className="side-chat-heading">
-          <span className="side-chat-title">{shell?.title ?? "Side chat"}</span>
-          <span className="side-chat-hint">{blocked ?? `Goes into your next message to ${bot.name}`}</span>
+          <span className="side-chat-title">{shell?.title ?? t("sideChat.label")}</span>
+          <span className="side-chat-hint">{blocked ?? t("sideChat.hint", { name: bot.name })}</span>
         </span>
         <button
           type="button"
@@ -69,11 +70,11 @@ export function SideChatSheet({
             run &&
             void act(async () => {
               await bringBackSideChat(threadId, parentThreadId, run.id);
-              toast(`${bot.name} gets this with your next message`);
+              toast(t("sideChat.broughtBack", { name: bot.name }));
             })
           }
         >
-          Bring back
+          {t("sideChat.bringBack")}
         </button>
         {confirming ? (
           <button
@@ -82,14 +83,18 @@ export function SideChatSheet({
             disabled={working}
             onClick={() => void act(() => deleteSideChat(threadId))}
           >
-            Delete?
+            {t("sideChat.deleteAsk")}
           </button>
         ) : (
-          <IconButton title="Delete side chat" aria-label="Delete side chat" onClick={() => setConfirming(true)}>
+          <IconButton
+            title={t("sideChat.delete")}
+            aria-label={t("sideChat.delete")}
+            onClick={() => setConfirming(true)}
+          >
             <TrashIcon size={15} />
           </IconButton>
         )}
-        <IconButton title="Close side chat" aria-label="Close side chat" onClick={closeSideChat}>
+        <IconButton title={t("sideChat.close")} aria-label={t("sideChat.close")} onClick={closeSideChat}>
           <XIcon size={17} />
         </IconButton>
       </header>
@@ -124,8 +129,8 @@ export function SideChatList({ parentThreadId }: { parentThreadId: string }) {
   const chats = sideChatsOf(threads, parentThreadId);
   if (!chats.length) return null;
   return (
-    <section aria-label="Side chats" className="mb-5">
-      <h3 className="mb-2 px-1 text-[12.5px] text-muted">Side chats</h3>
+    <section aria-label={t("sideChat.list")} className="mb-5">
+      <h3 className="mb-2 px-1 text-[12.5px] text-muted">{t("sideChat.list")}</h3>
       <div className="overflow-hidden rounded-2xl bg-card p-1">
         {chats.map((chat) => (
           <button

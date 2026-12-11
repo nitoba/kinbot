@@ -16,6 +16,7 @@ import { RED_AFTER, stripOf } from "../../lib/kinbot/contextUsage";
 import { useChatContext } from "../../lib/kinbot/useChatContext";
 import type { Bot } from "../../lib/types";
 import { useApp } from "../../store";
+import { t } from "../../lib/i18n";
 
 export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | null | undefined }) {
   const { reading, summarizing, busy, stale } = useChatContext(threadId);
@@ -39,14 +40,14 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
     body = (
       <>
         <CircleAlertIcon size={14} aria-hidden="true" />
-        <span className="kin-ctx-strip-text">Couldn't summarize. Nothing was lost; the chat is as it was.</span>
+        <span className="kin-ctx-strip-text">{t("ctxStrip.failed")}</span>
         <button
           type="button"
           className="kin-ctx-strip-btn"
           disabled={busy || offline || asking}
           onClick={() => void summarizeChat(threadId)}
         >
-          <RotateCwIcon size={13} aria-hidden="true" /> Try again
+          <RotateCwIcon size={13} aria-hidden="true" /> {t("words.tryAgain")}
         </button>
       </>
     );
@@ -57,9 +58,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
       <>
         <HourglassIcon size={14} aria-hidden="true" />
         <span className="kin-ctx-strip-text">
-          {summarizing.automatic
-            ? "Tidying up this chat's memory. Your next message waits a moment."
-            : "Your next message waits until the summary is done."}
+          {summarizing.automatic ? t("ctxStrip.tidying") : t("ctxStrip.waits")}
         </span>
       </>
     );
@@ -69,9 +68,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
       <>
         <GaugeIcon size={14} aria-hidden="true" />
         <span className="kin-ctx-strip-text">
-          {strip === "ninety"
-            ? `${pct}% full now. Summarize to keep going.`
-            : "This chat is getting full. Summarize to keep going, or start a new chat."}
+          {strip === "ninety" ? t("ctxStrip.pctNow", { pct: String(pct) }) : t("ctxStrip.gettingFull")}
         </span>
         <button
           type="button"
@@ -79,7 +76,7 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
           disabled={busy || offline || asking}
           onClick={() => void summarizeChat(threadId)}
         >
-          Summarize
+          {t("words.summarize")}
         </button>
         {strip === "getting-full" && (
           <button
@@ -89,14 +86,14 @@ export function ContextStrip({ bot, threadId }: { bot: Bot; threadId: string | n
             aria-busy={making || undefined}
             onClick={() => void startFreshFrom(bot, threadId)}
           >
-            New chat
+            {t("words.newChat")}
           </button>
         )}
         <button
           type="button"
           className="kin-ctx-strip-x"
-          aria-label="Dismiss"
-          title="Dismiss until 90% full"
+          aria-label={t("common.dismiss")}
+          title={t("ctxStrip.dismissUntil")}
           onClick={() => pct !== null && dismissStrip(threadId, pct)}
         >
           <XIcon size={14} aria-hidden="true" />

@@ -119,7 +119,7 @@ test("the Sidebar keeps its upstream shape: Kinbot's pieces are called, not copi
   ])
     assert.ok(sidebar.includes(`<${piece}`), `${piece} is rendered`);
   assert.ok(
-    sidebar.split("\n").length < 1250,
+    sidebar.split("\n").length < 1300, // (#68) translating the words with t() wrapped about 25 lines
     "no logic grew back into the upstream file (formatted: the file was 558 lines before bun fmt)",
   );
 });

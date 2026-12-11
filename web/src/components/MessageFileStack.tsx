@@ -16,6 +16,7 @@ import {
   type MessageFileLink,
 } from "../lib/fileCards";
 
+import { t } from "../lib/i18n";
 function linkName(link: MessageFileLink): string {
   return link.text.trim() || link.path.split("/").at(-1) || link.path;
 }
@@ -70,7 +71,7 @@ function AudioFileCard({ link }: { link: MessageFileLink }) {
           <button
             type="button"
             onClick={toggle}
-            aria-label={playing ? "Pause" : "Play"}
+            aria-label={playing ? t("file.pause") : t("file.play")}
             className="grid h-full w-[34px] place-items-center"
           >
             {playing ? (
@@ -82,8 +83,8 @@ function AudioFileCard({ link }: { link: MessageFileLink }) {
           <button
             type="button"
             onClick={cycleRate}
-            aria-label="Playback speed"
-            title="Playback speed"
+            aria-label={t("file.speed")}
+            title={t("file.speed")}
             className="h-full w-[34px] border-l-[0.5px] border-file-card-bg text-[13px] tabular-nums"
           >
             {rate}×
@@ -147,7 +148,7 @@ function MediaTile({
         type="button"
         ref={ref}
         onClick={() => (onExpand ? onExpand() : image ? open() : workspace?.openFile(file.path))}
-        aria-label={onExpand ? `Show ${overlay} more files` : `Open ${name}`}
+        aria-label={onExpand ? t("file.showMore", { count: overlay ?? 0 }) : t("file.open", { name })}
         title={onExpand ? undefined : name}
         className={`relative h-[102px] overflow-hidden rounded-[12px] bg-card ${image ? "w-[204px]" : "w-[136px]"}`}
       >
@@ -262,7 +263,7 @@ export const MessageFileStack = memo(function MessageFileStack({ text }: { text:
           onClick={() => setExpanded(true)}
           className="px-1 text-[13px] text-muted underline underline-offset-2 hover:text-fg"
         >
-          +{page.hidden} more files
+          {t("file.more", { count: page.hidden })}
         </button>
       )}
     </div>

@@ -8,6 +8,8 @@ import { binary } from "./binaries.mts";
 import { createDataWatch } from "./data-watch.mts";
 import {
   addressChecks,
+  localhostChecks,
+  backupChecks,
   createHealth,
   providerChecks,
   pushChecks,
@@ -16,6 +18,7 @@ import {
   t3Checks,
   unanswered,
   type AccessReport,
+  type BackupReport,
   type ServiceReport,
   type Source,
   type SourceDeps,
@@ -30,12 +33,20 @@ import { describeLaunchd, launchdIfMac } from "./service-status.mts";
 import { readT3Range } from "./t3-compat.mts";
 import { run } from "./release.mts";
 import type { Provider } from "./providers.mts";
+import { tr } from "./owner-language.mts";
 
-const fixed = (id: string, group: HealthCheck["group"], title: string, make: () => Promise<HealthCheck[]>): Source => ({
+const fixed = (
+  id: string,
+  group: HealthCheck["group"],
+  title: () => string,
+  make: () => Promise<HealthCheck[]>,
+): Source => ({
   owns: (candidate) => candidate === id,
-  title,
+  get title() {
+    return title();
+  },
   run: make,
-  fallback: (error) => [unanswered({ id, group, title }, error)],
+  fallback: (error) => [unanswered({ id, group, title: title() }, error)],
 });
 
 /**
@@ -76,6 +87,8 @@ export function createGatewayHealth({
   access,
   memorySearch,
   address,
+  localhost,
+  backup,
   send,
   readBody,
   requireJson,
@@ -104,6 +117,9 @@ export function createGatewayHealth({
   memorySearch?: () => Promise<MemorySearchStatus>;
   /** The name https://kinbot.localhost (issue #88). */
   address?: SourceDeps["address"];
+  localhost?: SourceDeps["localhost"];
+  /** (#170) The folders a backup needs, and when one stops being enough. Null: no row. */
+  backup?: () => BackupReport | null;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -168,28 +184,83 @@ export function createGatewayHealth({
     push,
     access,
     address,
+    localhost,
   };
 
   const sources: Source[] = [
-    fixed("service", "kinbot", "The background service", () => serviceChecks(deps)),
-    fixed("t3", "kinbot", "T3 Code", () => t3Checks(deps)),
+    fixed(
+      "service",
+      "kinbot",
+      () => tr("hl.srcService"),
+      () => serviceChecks(deps),
+    ),
+    fixed(
+      "t3",
+      "kinbot",
+      () => "T3 Code",
+      () => t3Checks(deps),
+    ),
     {
       owns: (id) => id === "providers" || id.startsWith("provider:"),
-      title: "AI providers",
+      get title() {
+        return tr("healthPage.providers");
+      },
       run: () => providerChecks(deps),
-      fallback: (error) => [unanswered({ id: "providers", group: "providers", title: "AI providers" }, error)],
+      fallback: (error) => [
+        unanswered({ id: "providers", group: "providers", title: tr("healthPage.providers") }, error),
+      ],
     },
-    fixed("address", "reach", "The address", () => addressChecks(deps)),
-    fixed("push", "reach", "Notifications", () => pushChecks(deps)),
-    fixed("remote", "reach", "Away from this computer", () => remoteChecks(deps)),
+    fixed(
+      "address",
+      "reach",
+      () => tr("hl.srcAddress"),
+      () => addressChecks(deps),
+    ),
+    fixed(
+      "localhost",
+      "reach",
+      () => "localhost",
+      () => localhostChecks(deps),
+    ),
+    fixed(
+      "push",
+      "reach",
+      () => tr("words.notifications"),
+      () => pushChecks(deps),
+    ),
+    fixed(
+      "remote",
+      "reach",
+      () => tr("hl.srcAway"),
+      () => remoteChecks(deps),
+    ),
     ...(memorySearch
-      ? [fixed(MEMORY_SEARCH_CHECK, "data", "Memory search", async () => [memorySearchCheck(await memorySearch())])]
+      ? [
+          fixed(
+            MEMORY_SEARCH_CHECK,
+            "data",
+            () => tr("healthPage.memorySearch"),
+            async () => [memorySearchCheck(await memorySearch())],
+          ),
+        ]
+      : []),
+    ...(backup
+      ? [
+          fixed(
+            "backup",
+            "data",
+            () => tr("health.backup.title"),
+            async () => backupChecks(backup()),
+          ),
+        ]
       : []),
     {
       owns: (id) => DATA_IDS.has(id),
-      title: "Space and memory",
+      get title() {
+        return tr("hl.g.data");
+      },
       run: () => data.checks(),
-      fallback: (error) => [unanswered({ id: "data-t3", group: "data", title: "Space and memory" }, error)],
+      fallback: (error) => [unanswered({ id: "data-t3", group: "data", title: tr("hl.g.data") }, error)],
     },
   ];
 

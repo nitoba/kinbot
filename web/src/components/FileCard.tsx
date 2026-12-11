@@ -2,6 +2,7 @@ import { useContext, useEffect, useRef, useState, type ReactNode, type RefObject
 import { FILE_CARD_COLORS, cachedFileSize, fileSizeFromHead, formatSize, type FileGlyphKind } from "../lib/fileCards";
 import { workspaceAssetUrl } from "../lib/workspaceAssets";
 import { workspaceClient } from "../lib/workspaceTransport";
+import { t } from "../lib/i18n";
 import { WorkspaceFileContext } from "./WorkspaceResource";
 
 type Mark = readonly [x: number, y: number, width: number, height: number, radius: number];
@@ -167,7 +168,7 @@ export function FileCard({
         type="button"
         ref={buttonRef}
         onClick={onOpen}
-        aria-label={`Open ${name}`}
+        aria-label={t("words.openFile", { name })}
         title={name}
         className="flex min-w-0 flex-1 items-center gap-[10px] rounded-xl text-left focus-visible:outline-2 focus-visible:outline-accent"
       >

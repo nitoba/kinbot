@@ -7,6 +7,7 @@ import { openMemory, setDetailsOpen } from "../../store";
 import { MemoryTab } from "../Memory";
 import { Pill } from "../ui";
 import { MemoryView } from "./MemoryView";
+import { t } from "../../lib/i18n";
 
 export function MemoryPane({ bot }: { bot: Bot }) {
   const [files, setFiles] = useState(false);
@@ -22,7 +23,7 @@ export function MemoryPane({ bot }: { bot: Bot }) {
             openMemory(bot.slug);
           }}
         >
-          <Maximize2Icon size={13} aria-hidden="true" /> Open full page
+          <Maximize2Icon size={13} aria-hidden="true" /> {t("memPane.openFull")}
         </Pill>
         <button
           type="button"
@@ -30,7 +31,7 @@ export function MemoryPane({ bot }: { bot: Bot }) {
           onClick={() => setFiles((value) => !value)}
           className="inline-flex min-h-10 items-center gap-1 px-2 text-[13px] text-muted hover:text-fg"
         >
-          Files, notes and cleanup{" "}
+          {t("memPane.filesNotes")}{" "}
           <ChevronDownIcon size={14} aria-hidden="true" className={files ? "rotate-180" : undefined} />
         </button>
       </div>

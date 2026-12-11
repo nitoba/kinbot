@@ -57,10 +57,13 @@ import { Segmented } from "./Segmented";
 import { StuckChip } from "./StuckNotice";
 import { useNeedsExtras, type NeedsExtra } from "./NeedsExtras"; // sign-ins, budget, health, helper bots: rows with their cards
 import { useNeedsItems, useNow } from "./useNeedsYou";
+import { withTicket } from "../../lib/pageKey";
 
 function threadLink(id: string, handoff = false) {
   const target = threadTarget(id);
-  return `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}${handoff ? "&handoff=t3" : ""}`;
+  return withTicket(
+    `/api/thread-link?environmentId=${encodeURIComponent(target.environmentId ?? "")}&threadId=${encodeURIComponent(target.threadId)}${handoff ? "&handoff=t3" : ""}`,
+  );
 }
 
 /** Opens the item's thread in the app, or in T3 Code when it only lives on another machine. */

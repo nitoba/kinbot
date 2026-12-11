@@ -36,6 +36,7 @@ import { ChooseBotsDialog } from "./BotChoice";
 import { BotsOn, GroupHead, Notice, RowSkeletons, StatusPill, Tile } from "./ConnectorParts";
 import { Skeleton } from "./Shimmer";
 import type { NeedItem } from "./ConnectorsNeeds";
+import { ExecutorCopies } from "./ExecutorCopies";
 import { ExecutorSetup } from "./ExecutorSetup";
 import { SettingBlock } from "./SettingRows";
 
@@ -266,6 +267,11 @@ export function ConnectorsApps({
     void apps.reload();
   };
 
+  const replaceToken = useCallback(() => {
+    setManaging(true);
+    setReplacing(true);
+    requestAnimationFrame(() => document.querySelector("[data-executor-row]")?.scrollIntoView?.({ block: "start" }));
+  }, []);
   const rows = useMemo(() => appRows(apps.status?.connections ?? []), [apps.status]);
   const current = settings.value;
   // The apps waiting for the person go to the box at the top of the page; the tiles are the ones that work.
@@ -282,13 +288,7 @@ export function ConnectorsApps({
               icon: <KeyRoundIcon size={18} />,
               action: t("connectors.manage.replace"),
               main: true,
-              run: () => {
-                setManaging(true);
-                setReplacing(true);
-                requestAnimationFrame(() =>
-                  document.querySelector("[data-executor-row]")?.scrollIntoView?.({ block: "start" }),
-                );
-              },
+              run: replaceToken,
             },
           ]
         : [];
@@ -307,7 +307,7 @@ export function ConnectorsApps({
             }))
         : [];
     return [...replace, ...signIns];
-  }, [ready, rejected, current, rows]);
+  }, [ready, rejected, current, rows, replaceToken]);
   useEffect(() => onNeeds?.(waiting), [onNeeds, waiting]);
   useEffect(() => () => onNeeds?.([]), [onNeeds]);
   const tiles = rows.filter((row) => !row.action);
@@ -497,6 +497,14 @@ export function ConnectorsApps({
   return (
     <SettingBlock id="connectors.apps" bare>
       <GroupHead title={t("connectors.apps.title")}>{t("connectors.apps.subtitle")}</GroupHead>
+      {/* Read again when the token changes: the one in use may be old now. */}
+      {current && (
+        <ExecutorCopies
+          key={`${current.source}${current.tokenHint}`}
+          settings={current}
+          onReplace={ready ? replaceToken : undefined}
+        />
+      )}
       {body}
       {choosing && (
         <ChooseBotsDialog

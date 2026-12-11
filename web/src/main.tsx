@@ -16,7 +16,9 @@ import { ensurePushSubscription, startPushPresence } from "./lib/push";
 import { useApp, watchedView } from "./store";
 import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `/#setup=…` and `/#password=…` leave the address bar at once
 import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
+import { installPageKey } from "./lib/pageKey"; // (#245) The cookie and this page's own key, together
 
+installPageKey(); // before anything asks the gateway
 captureLink();
 watchLinks(); // a link opened in a tab that is already running changes only the hash
 watchSession();
@@ -49,6 +51,11 @@ if ("serviceWorker" in navigator && window.isSecureContext && !import.meta.env.D
       });
     },
   });
+  // A worker that takes over asks which windows know the page's key (sw.ts, #245).
+  navigator.serviceWorker.addEventListener("message", (event) => {
+    if (event.data === "kinbot-key?") event.ports[0]?.postMessage(true);
+  });
+  navigator.serviceWorker.startMessages();
   window.addEventListener("load", () => {
     void navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: "none" })

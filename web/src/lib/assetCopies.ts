@@ -11,6 +11,7 @@
 // never kept; opening or downloading an original always signs it afresh.
 
 import { cacheStopped, forgetRecords, onRecordsDropped, readAsset, writeAsset } from "./threadCache";
+import { t } from "./i18n.ts";
 
 /** One stored picture. `bytes` duplicates the Blob's size so the index can budget without reading it. */
 export type StoredAsset = { v: 1; key: string; savedAt: number; bytes: number; mimeType: string; blob: Blob };
@@ -30,7 +31,7 @@ export function promptly(sign: () => Promise<string>): Promise<string> {
   if (typeof navigator !== "undefined" && navigator.onLine === false) return Promise.reject(new Error("Offline"));
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<never>((_, reject) => {
-    timer = setTimeout(() => reject(new Error("Signing timed out")), SIGN_PATIENCE_MS);
+    timer = setTimeout(() => reject(new Error(t("sm.signTimeout"))), SIGN_PATIENCE_MS);
   });
   return Promise.race([sign(), late]).finally(() => clearTimeout(timer));
 }
@@ -195,7 +196,7 @@ export async function assetSource(
   }
   const copy = key ? await localAssetUrl(key) : null;
   if (copy) return copy;
-  throw new Error("Couldn't load this picture");
+  throw new Error(t("sm.noPicture"));
 }
 
 /** A fresh page, a sign-out (or a test) starts with no object URLs: the stored bytes stay, the handles do not. */

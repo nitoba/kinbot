@@ -15,12 +15,12 @@ import { readSystem, useSystemInfo, useUpdateRun, watchSystem } from "../lib/kin
 import { IconButton, Pill, Spinner, Switch } from "./ui";
 
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
-const message = (error: unknown) => (error instanceof Error ? error.message : "Something went wrong");
+const message = (error: unknown) => (error instanceof Error ? error.message : t("words.somethingWrong"));
 
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Link copied");
+    toast(t("words.linkCopied"));
   } catch {
     toast(text);
   }
@@ -54,8 +54,8 @@ export function Address({ url }: { url: string }) {
       <IconButton
         type="button"
         onClick={() => void copy(url)}
-        aria-label="Copy link"
-        title="Copy link"
+        aria-label={t("words.copyLink")}
+        title={t("words.copyLink")}
         className="size-7 shrink-0"
       >
         <CopyIcon size={14} />
@@ -72,7 +72,7 @@ function ScanLink({ url, divider }: { url: string; divider?: boolean }) {
       className={`items-center gap-3 px-5 pb-3.5 text-[12.5px] leading-5 text-muted ${divider ? "border-b border-line" : ""} ${onThisLink ? "hidden sm:flex" : "flex"}`}
     >
       <QrCode url={url} className="size-36" />
-      <p>Scan with your phone to open Kinbot, then add it to your Home Screen.</p>
+      <p>{t("remoteUi.scan")}</p>
     </div>
   );
 }
@@ -133,15 +133,15 @@ export function RemoteAccessPane() {
     );
   const passwordRow = (
     <Row
-      title="Password"
+      title={t("words.password")}
       desc={
         state.password.fromEnv
-          ? "Set by BOT_PASSWORD in .env."
+          ? t("remoteUi.fromEnv")
           : state.password.set
-            ? "Set. Changing it signs out every other device."
+            ? t("remoteUi.passwordSet")
             : state.localOnly
-              ? "Require a password to open this profile."
-              : "Anyone with a public link sees the sign-in page first, so set a password before turning one on."
+              ? t("remoteUi.require")
+              : t("remoteUi.publicNeeds")
       }
     >
       {!state.password.fromEnv && (
@@ -157,8 +157,8 @@ export function RemoteAccessPane() {
           <input
             type="password"
             autoComplete="new-password"
-            aria-label={state.password.set ? "New password" : "Password"}
-            placeholder={state.password.set ? "New password" : "Password"}
+            aria-label={state.password.set ? t("remoteUi.newPassword") : t("words.password")}
+            placeholder={state.password.set ? t("remoteUi.newPassword") : t("words.password")}
             minLength={8}
             required
             value={password}
@@ -166,7 +166,7 @@ export function RemoteAccessPane() {
             className="settings-input w-40"
           />
           <Pill type="submit" variant="soft" disabled={busy !== null || password.length < 8}>
-            {busy === "password" ? "Saving…" : "Save"}
+            {busy === "password" ? t("words.saving") : t("words.save")}
           </Pill>
         </form>
       )}
@@ -175,15 +175,13 @@ export function RemoteAccessPane() {
   if (state.localOnly)
     return (
       <>
-        <p className="mb-5 text-[13px] leading-5 text-muted">
-          This profile is available on this device. Remote access is configured in the Personal profile.
-        </p>
+        <p className="mb-5 text-[13px] leading-5 text-muted">{t("remoteUi.profileOnly")}</p>
         {error && (
           <p role="alert" className="mb-4 text-[13px] text-danger">
             {error}
           </p>
         )}
-        <Group title="Local sign-in">{passwordRow}</Group>
+        <Group title={t("remoteUi.localSignIn")}>{passwordRow}</Group>
       </>
     );
   const ts = state.tailscale,
@@ -191,40 +189,44 @@ export function RemoteAccessPane() {
 
   let tsDesc: React.ReactNode,
     tsAction: React.ReactNode = null;
-  if (ts.fromEnv) tsDesc = <>Set up in .env (TAILNET_PORT).{ts.url && <Address url={ts.url} />}</>;
-  else if (!ts.installed) {
-    tsDesc = "Tailscale isn't installed on this machine.";
-    tsAction = <Link href="https://tailscale.com/download">Get Tailscale</Link>;
-  } else if (ts.needsLogin) {
-    tsDesc = "Tailscale is signed out on this machine.";
-    tsAction = ts.authUrl ? (
-      <Link href={ts.authUrl}>Sign in</Link>
-    ) : (
-      <span className="text-[12.5px] text-muted">Open Tailscale and sign in</span>
+  if (ts.fromEnv)
+    tsDesc = (
+      <>
+        {t("remoteUi.tailnetEnv")}
+        {ts.url && <Address url={ts.url} />}
+      </>
     );
-  } else if (!ts.running) tsDesc = "Tailscale isn't running on this machine. Start it, then check again.";
+  else if (!ts.installed) {
+    tsDesc = t("remoteUi.noTailscale");
+    tsAction = <Link href="https://tailscale.com/download">{t("remoteUi.getTailscale")}</Link>;
+  } else if (ts.needsLogin) {
+    tsDesc = t("remoteUi.signedOut");
+    tsAction = ts.authUrl ? (
+      <Link href={ts.authUrl}>{t("words.signIn")}</Link>
+    ) : (
+      <span className="text-[12.5px] text-muted">{t("remoteUi.openTailscale")}</span>
+    );
+  } else if (!ts.running) tsDesc = t("remoteUi.notRunning");
   else if (!ts.https) {
-    tsDesc = "HTTPS certificates are off for your tailnet. Kinbot needs them to work as an app on your phone.";
-    tsAction = <Link href="https://login.tailscale.com/admin/dns">Turn on HTTPS</Link>;
+    tsDesc = t("remoteUi.httpsOff");
+    tsAction = <Link href="https://login.tailscale.com/admin/dns">{t("remoteUi.turnOnHttps")}</Link>;
   } else if (ts.enabled && ts.url) {
     tsDesc = (
       <>
-        {ts.serving === false
-          ? "Tailscale isn't serving this link right now. Turn it off and on again."
-          : `Only ${ts.users.join(", ")} can open it, from devices on your tailnet.`}
+        {ts.serving === false ? t("remoteUi.notServing") : t("remoteUi.onlyThese", { users: ts.users.join(", ") })}
         <Address url={ts.url} />
       </>
     );
     tsAction = (
       <Pill variant="soft" disabled={busy !== null} onClick={() => void act("tailscale", () => api.tailscale(false))}>
-        {busy === "tailscale" ? "Turning off…" : "Turn off"}
+        {busy === "tailscale" ? t("words.turningOff") : t("words.turnOff")}
       </Pill>
     );
   } else {
-    tsDesc = `A private https link that only ${ts.login ?? "you"} can open, from devices on your tailnet.`;
+    tsDesc = t("remoteUi.privateLink", { who: ts.login ?? "you" });
     tsAction = (
       <Pill disabled={busy !== null} onClick={() => void act("tailscale", () => api.tailscale(true))}>
-        {busy === "tailscale" ? "Setting up…" : "Turn on"}
+        {busy === "tailscale" ? t("words.settingUp") : t("words.turnOn")}
       </Pill>
     );
   }
@@ -237,16 +239,12 @@ export function RemoteAccessPane() {
     if (!service.enabled)
       serviceDesc = (
         <>
-          One permanent link that outlives any one machine. Turn it on here and on your other machine, such as a NAS and
-          a Mac, and Tailscale opens whichever is up.
+          {t("remoteUi.failover")}
           {!service.tagged && (
             <>
-              <span className="mt-1 block">
-                Tailscale only lets tagged machines host a Service. Tag this machine in the Tailscale admin console
-                first.
-              </span>
+              <span className="mt-1 block">{t("remoteUi.needsTag")}</span>
               <span className="mt-2 flex text-fg">
-                <Link href="https://login.tailscale.com/admin/machines">Machines</Link>
+                <Link href="https://login.tailscale.com/admin/machines">{t("words.machines")}</Link>
               </span>
             </>
           )}
@@ -255,19 +253,19 @@ export function RemoteAccessPane() {
     else if (!service.serving)
       serviceDesc = (
         <>
-          Tailscale isn't serving the shared link from this machine right now. Turn it off and on again.
+          {t("remoteUi.sharedNotServing")}
           {service.url && <Address url={service.url} />}
         </>
       );
     else if (!service.approved)
       serviceDesc = (
         <>
-          Waiting for Tailscale. Add a Service named <code>{label}</code> in the admin console and approve this machine
-          as a host, then check again.{service.url && <Address url={service.url} />}
+          {t("remoteUi.waitingStart")} <code>{label}</code> {t("remoteUi.waitingEnd")}
+          {service.url && <Address url={service.url} />}
           <span className="mt-2 flex flex-wrap items-center gap-2 text-fg">
-            <Link href="https://login.tailscale.com/admin/services">Services</Link>
+            <Link href="https://login.tailscale.com/admin/services">{t("remoteUi.services")}</Link>
             <Pill variant="soft" disabled={busy !== null} onClick={() => void act("check", api.access)}>
-              {busy === "check" ? "Checking…" : "Check again"}
+              {busy === "check" ? t("words.checkingMore") : t("words.checkAgain")}
             </Pill>
           </span>
         </>
@@ -275,32 +273,29 @@ export function RemoteAccessPane() {
     else
       serviceDesc = (
         <>
-          This machine answers at the shared link. Turn it on on your other machine too, and the link keeps working when
-          either one is off.{service.url && <Address url={service.url} />}
+          {t("remoteUi.sharedOn")}
+          {service.url && <Address url={service.url} />}
         </>
       );
   }
 
   return (
     <>
-      <p className="mb-5 text-[13px] leading-5 text-muted">
-        Open Kinbot on your phone and other computers. Tailscale keeps it private to your own devices. A Cloudflare link
-        works from anywhere and asks for a password.
-      </p>
+      <p className="mb-5 text-[13px] leading-5 text-muted">{t("remoteUi.intro")}</p>
       {error && (
         <p role="alert" className="mb-4 rounded-xl bg-danger/10 px-3.5 py-3 text-[13px] text-danger">
           {error}
         </p>
       )}
-      <Group title="Private · Tailscale">
-        <Row title="Tailscale" desc={tsDesc}>
+      <Group title={t("remoteUi.privateTitle")}>
+        <Row title={t("remoteUi.tailscale")} desc={tsDesc}>
           {tsAction}
           {!ts.enabled && !ts.fromEnv && (
             <IconButton
               type="button"
               onClick={() => void act("check", api.access)}
-              aria-label="Check again"
-              title="Check again"
+              aria-label={t("words.checkAgain")}
+              title={t("words.checkAgain")}
               className="size-8"
             >
               <RefreshCwIcon size={14} />
@@ -311,63 +306,59 @@ export function RemoteAccessPane() {
           <ScanLink url={ts.url} divider={Boolean(service)} />
         )}
         {service && (
-          <Row title="Shared failover URL (Tailscale Service)" desc={serviceDesc}>
+          <Row title={t("remoteUi.sharedUrlTitle")} desc={serviceDesc}>
             <Switch
               checked={service.enabled}
               onChange={(on) => void act("service", () => api.tailscaleService(on))}
-              label="Shared failover URL"
+              label={t("remoteUi.sharedUrl")}
               busy={busy === "service"}
               disabled={busy !== null}
             />
           </Row>
         )}
       </Group>
-      <Group title="Your own domain · Google sign-in">
+      <Group title={t("remoteUi.domainTitle")}>
         <Row
-          title="Cloudflare Access"
+          title={t("remoteUi.access")}
           desc={
             state.cloudflareAccess ? (
               <>
-                On. {state.cloudflareAccess.emails.join(", ")} can sign in with Google on your domain.
+                {t("remoteUi.accessOn", { emails: state.cloudflareAccess.emails.join(", ") })}
                 {state.cloudflareAccess.url && <Address url={state.cloudflareAccess.url} />}
               </>
             ) : (
-              "Put Kinbot on your own domain and sign in with Google instead of a password. Takes about 15 minutes in Cloudflare and Google."
+              t("remoteUi.accessText")
             )
           }
         >
-          {!state.cloudflareAccess && <Link href={ACCESS_GUIDE}>Guide</Link>}
+          {!state.cloudflareAccess && <Link href={ACCESS_GUIDE}>{t("remoteUi.guide")}</Link>}
         </Row>
         {state.cloudflareAccess?.url && <ScanLink url={state.cloudflareAccess.url} />}
       </Group>
-      <Group title="Public link · Cloudflare">
+      <Group title={t("remoteUi.publicTitle")}>
         {passwordRow}
-        <Row
-          title="Cloudflare link"
-          desc={
-            tunnel.url
-              ? undefined
-              : (tunnel.error ??
-                "A trycloudflare.com link with no account needed. It changes each time Kinbot restarts.")
-          }
-        >
+        <Row title={t("remoteUi.cloudflare")} desc={tunnel.url ? undefined : (tunnel.error ?? t("remoteUi.tryLink"))}>
           {tunnel.enabled ? (
             <Pill variant="soft" disabled={busy !== null} onClick={() => void act("tunnel", () => api.tunnel(false))}>
-              {busy === "tunnel" ? "Turning off…" : "Turn off"}
+              {busy === "tunnel" ? t("words.turningOff") : t("words.turnOff")}
             </Pill>
           ) : (
             <Pill
               disabled={busy !== null || !state.password.set}
-              title={state.password.set ? undefined : "Set a password first"}
+              title={state.password.set ? undefined : t("remoteUi.passwordFirst")}
               onClick={() => void act("tunnel", () => api.tunnel(true))}
             >
-              {busy === "tunnel" ? (tunnel.available ? "Starting…" : "Downloading cloudflared…") : "Turn on"}
+              {busy === "tunnel"
+                ? tunnel.available
+                  ? t("words.starting")
+                  : t("remoteUi.downloading")
+                : t("words.turnOn")}
             </Pill>
           )}
         </Row>
         {tunnel.url && (
           <div className="px-5 pb-3.5 text-[12.5px] text-muted">
-            Anyone with this link sees the sign-in page.
+            {t("remoteUi.anyone")}
             <Address url={tunnel.url} />
           </div>
         )}
@@ -392,18 +383,17 @@ export function useUpdateNotice(): { version: string; installable: boolean; rele
 /** The one line the app shows after an automatic update, with a link to the release's notes. */
 export function updateNoticeText(notice: UpdateNotice): { text: string; link: string } {
   const v = `v${notice.version}`;
-  if (notice.kind === "updated") return { text: `Updated to ${v}.`, link: "What's new" };
-  if (notice.kind === "rolledBack" || notice.kind === "deferred") return { text: undoneToast(notice), link: "Details" }; // "Update undone: <why>. You're on v…"
+  if (notice.kind === "updated") return { text: t("remoteUi.updatedTo", { version: v }), link: t("words.whatsNew") };
+  if (notice.kind === "rolledBack" || notice.kind === "deferred")
+    return { text: undoneToast(notice), link: t("words.details") }; // "Update undone: <why>. You're on v…"
   if (notice.kind === "failed")
     return {
-      text: notice.reason
-        ? undoneToast(notice)
-        : `Couldn't update to ${v} automatically. Update from Settings → Updates when you like.`,
-      link: `About ${v}`,
+      text: notice.reason ? undoneToast(notice) : t("remoteUi.autoFailed", { version: v }),
+      link: t("remoteUi.aboutVersion", { version: v }),
     }; // With the reason when there is one
   return {
-    text: `${v} is ready, but your Bots have been busy for a day. Update from Settings → Updates when they're free.`,
-    link: "What's new",
+    text: t("remoteUi.busyBots", { version: v }),
+    link: t("words.whatsNew"),
   };
 }
 
@@ -600,12 +590,13 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
   };
 
   const latest = info?.latest;
-  let desc = "Checking…";
+  let desc = t("words.checkingMore");
   if (info) {
-    if (updating) desc = `Updating to ${updating}. Kinbot restarts and this page reloads.`;
-    else if (info.updateAvailable && latest) desc = `Version ${info.version}. Version ${latest.version} is available.`;
-    else if (info.error) desc = `Version ${info.version}. Couldn't check for updates: ${info.error}`;
-    else desc = `Version ${info.version}. Up to date.`;
+    if (updating) desc = t("remoteUi.updating", { version: updating });
+    else if (info.updateAvailable && latest)
+      desc = t("remoteUi.available", { current: info.version, latest: latest.version });
+    else if (info.error) desc = t("remoteUi.checkFailed", { version: info.version, error: info.error });
+    else desc = t("remoteUi.upToDate", { version: info.version });
   }
   const canUpdate = info?.installed && info.service;
   const setAuto = async (auto: boolean) => {
@@ -619,10 +610,10 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
     }
   };
   const autoDesc = !canUpdate
-    ? "Needs Kinbot installed with the installer and running as a service."
+    ? t("remoteUi.needsInstaller")
     : info?.waiting
-      ? `${info.waiting.version} is waiting for your Bots to finish what they're doing.`
-      : "Installs new releases when no Bot is working or waiting on you, and restarts Kinbot.";
+      ? t("remoteUi.waiting", { version: info.waiting.version })
+      : t("remoteUi.autoText");
 
   return (
     <>
@@ -639,21 +630,23 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
           ) : (
             <span className="flex shrink-0 items-center gap-3">
               {info?.checkedAt && (
-                <span className="text-[12.5px] text-muted">Last checked {timeAgo(info.checkedAt)}</span>
+                <span className="text-[12.5px] text-muted">
+                  {t("remoteUi.lastChecked", { time: timeAgo(info.checkedAt) })}
+                </span>
               )}
               {info?.updateAvailable && canUpdate ? (
-                <Pill onClick={() => void update()}>Update</Pill>
+                <Pill onClick={() => void update()}>{t("words.update")}</Pill>
               ) : (
                 <Pill variant="soft" disabled={checking} onClick={() => void check(true)}>
-                  {checking ? "Checking…" : "Check now"}
+                  {checking ? t("words.checkingMore") : t("remoteUi.checkNow")}
                 </Pill>
               )}
             </span>
           )}
         </Row>
         {info && (
-          <Row title="Update automatically" desc={autoDesc}>
-            <Switch checked={info.auto} onChange={(v) => void setAuto(v)} label="Update automatically" />
+          <Row title={t("remoteUi.updateAuto")} desc={autoDesc}>
+            <Switch checked={info.auto} onChange={(v) => void setAuto(v)} label={t("remoteUi.updateAuto")} />
           </Row>
         )}
         {t3}
@@ -667,23 +660,23 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
         <p className="mb-3 text-[12.5px] leading-5 text-muted">
           {info.installed ? (
             <>
-              Run <code>kinbot update</code> on the server to install it.
+              {t("remoteUi.runStart")} <code>kinbot update</code> {t("remoteUi.runEnd")}
             </>
           ) : (
             <>
-              This copy runs from a git checkout. Update it with <code>git pull &amp;&amp; bun run setup</code>, then
-              restart it.
+              {t("remoteUi.gitStart")} <code>git pull &amp;&amp; bun run setup</code>
+              {t("remoteUi.gitEnd")}
             </>
           )}
         </p>
       )}
       {info?.updateAvailable && latest && (
-        <Group title="What's new">
+        <Group title={t("words.whatsNew")}>
           <ReleaseNotesView release={latest} className="px-4 py-3.5" />
         </Group>
       )}
       {info?.current ? (
-        <Group title={info.updateAvailable ? "Your version" : "What's new in your version"}>
+        <Group title={info.updateAvailable ? t("remoteUi.yourVersion") : t("remoteUi.newInYours")}>
           <ReleaseNotesView release={info.current} className="px-4 py-3.5" />
         </Group>
       ) : (
@@ -696,7 +689,7 @@ export function UpdatesPane({ t3 }: { t3: React.ReactNode }) {
               rel="noopener noreferrer"
               className="underline-offset-2 hover:underline"
             >
-              What's new in {latest.version}
+              {t("remoteUi.newIn", { version: latest.version })}
             </a>
           </p>
         )

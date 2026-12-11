@@ -11,6 +11,7 @@ import { openDialog, toast, useApp } from "../../store";
 import { QrCode } from "../QrCode";
 import { Modal, Pill, Spinner } from "../ui";
 import { ModalFooter } from "./ModalFooter";
+import { t } from "../../lib/i18n";
 
 type Route = "tailscale" | "cloudflare";
 
@@ -23,7 +24,7 @@ function openRemoteAccess() {
 async function copy(text: string) {
   try {
     await navigator.clipboard.writeText(text);
-    toast("Link copied");
+    toast(t("words.linkCopied"));
   } catch {
     toast(text);
   }
@@ -32,14 +33,14 @@ async function copy(text: string) {
 /** What each route says about itself: its line, and whether the person has something to do first (amber). */
 export function routeNote(route: Route, state: AccessState, active: boolean): { text: string; warn: boolean } {
   if (route === "tailscale") {
-    if (active) return { text: "Private link, only your devices", warn: false };
-    if (!state.tailscale.installed) return { text: "Install Tailscale on this computer first", warn: true };
-    return { text: "Private link, only your devices", warn: false };
+    if (active) return { text: t("onPhone.private"), warn: false };
+    if (!state.tailscale.installed) return { text: t("onPhone.installTailscale"), warn: true };
+    return { text: t("onPhone.private"), warn: false };
   }
-  if (active) return { text: "Public link behind your password", warn: false };
-  if (!state.tunnel.available) return { text: "Not available on this computer", warn: true };
-  if (!state.password.set) return { text: "Set a password in Remote access first", warn: true };
-  return { text: "Public link behind your password", warn: false };
+  if (active) return { text: t("onPhone.public"), warn: false };
+  if (!state.tunnel.available) return { text: t("onPhone.unavailable"), warn: true };
+  if (!state.password.set) return { text: t("onPhone.setPassword"), warn: true };
+  return { text: t("onPhone.public"), warn: false };
 }
 
 function RouteOption({
@@ -69,7 +70,7 @@ function RouteOption({
           {title}
           {recommended && (
             <span className="rounded-md bg-fill-2 px-2 py-0.5 text-[11.5px] font-medium text-success-text">
-              Recommended
+              {t("words.recommended")}
             </span>
           )}
         </span>
@@ -100,14 +101,14 @@ function Routes({ state, link }: { state: AccessState; link: MobileLink }) {
     <div className="flex flex-col gap-2">
       <RouteOption
         route="tailscale"
-        title="Tailscale"
+        title={t("onPhone.tailscale")}
         active={on === "tailscale"}
         recommended
         note={routeNote("tailscale", state, on === "tailscale")}
       />
       <RouteOption
         route="cloudflare"
-        title="Cloudflare link"
+        title={t("onPhone.cloudflare")}
         active={on === "cloudflare"}
         note={routeNote("cloudflare", state, on === "cloudflare")}
       />
@@ -129,11 +130,11 @@ function Address({ url }: { url: string }) {
       <button
         type="button"
         onClick={() => void copy(url)}
-        aria-label="Copy link"
-        title="Copy link"
+        aria-label={t("words.copyLink")}
+        title={t("words.copyLink")}
         className="flex h-[26px] shrink-0 items-center gap-1.5 rounded-lg border border-line-strong px-3 text-[12px] font-medium hover:bg-hover"
       >
-        <CopyIcon size={12} aria-hidden="true" /> Copy
+        <CopyIcon size={12} aria-hidden="true" /> {t("words.copy")}
       </button>
     </div>
   );
@@ -143,9 +144,7 @@ function Address({ url }: { url: string }) {
 function Hint({ kind }: { kind: "tailscale" | "cloudflare" }) {
   return (
     <p className="text-[12px] leading-[18px] text-text-subtle">
-      {kind === "tailscale"
-        ? "Install Tailscale on your phone and sign in with the same account, then scan. It works while this computer is awake."
-        : "Anyone with this link sees the sign-in page, and it changes each time Kinbot restarts, so scan again then. For a fixed private link, set up Tailscale."}
+      {kind === "tailscale" ? t("onPhone.tailscaleHow") : t("onPhone.publicHow")}
     </p>
   );
 }
@@ -154,12 +153,12 @@ function Setup({ state }: { state: AccessState }) {
   return (
     <>
       <div className="flex flex-col gap-3 px-5 pb-4">
-        <p className="text-[13px] leading-5 text-muted">Your phone needs a way to reach this computer. Pick one.</p>
+        <p className="text-[13px] leading-5 text-muted">{t("onPhone.pickOne")}</p>
         <Routes state={state} link={{ kind: "none" }} />
       </div>
       <ModalFooter>
         <span className="flex-1" />
-        <Pill onClick={openRemoteAccess}>Open Remote access</Pill>
+        <Pill onClick={openRemoteAccess}>{t("onPhone.openRemote")}</Pill>
       </ModalFooter>
     </>
   );
@@ -187,7 +186,7 @@ function Body({ retry }: { retry: () => void }) {
     api
       .access()
       .then((next) => live && setState(next))
-      .catch((e) => live && setError(e instanceof Error ? e.message : "Something went wrong"));
+      .catch((e) => live && setError(e instanceof Error ? e.message : t("words.somethingWrong")));
     return () => {
       live = false;
     };
@@ -201,7 +200,7 @@ function Body({ retry }: { retry: () => void }) {
               {error}
             </p>
             <Pill variant="soft" onClick={retry}>
-              Retry
+              {t("words.retry")}
             </Pill>
           </div>
         ) : (
@@ -213,11 +212,7 @@ function Body({ retry }: { retry: () => void }) {
     );
   }
   if (state.localOnly) {
-    return (
-      <p className="px-5 pb-5 text-[13px] leading-5 text-muted">
-        This profile is only available on this device. Switch to the Personal profile to set up mobile access.
-      </p>
-    );
+    return <p className="px-5 pb-5 text-[13px] leading-5 text-muted">{t("onPhone.profileLocal")}</p>;
   }
   const link = mobileLink(state);
   return link.kind === "none" ? <Setup state={state} /> : <Linked state={state} link={link} />;
@@ -227,14 +222,8 @@ function Body({ retry }: { retry: () => void }) {
 export function OpenOnPhone() {
   const [attempt, setAttempt] = useState(0);
   return (
-    <Modal
-      title="Get Kinbot on your phone"
-      onClose={() => openDialog(null)}
-      className="kin-open-phone w-[560px] max-w-full"
-    >
-      <p className="px-5 pb-3.5 text-[13px] leading-5 text-muted">
-        Scan the code and add it to your home screen. It works like an app and gets push notifications.
-      </p>
+    <Modal title={t("onPhone.get")} onClose={() => openDialog(null)} className="kin-open-phone w-[560px] max-w-full">
+      <p className="px-5 pb-3.5 text-[13px] leading-5 text-muted">{t("onPhone.scan")}</p>
       <Body key={attempt} retry={() => setAttempt((count) => count + 1)} />
     </Modal>
   );

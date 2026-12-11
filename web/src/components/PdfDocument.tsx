@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { PDFDocumentProxy } from "pdfjs-dist";
 import workerUrl from "pdfjs-dist/legacy/build/pdf.worker.min.mjs?url";
+import { t } from "../lib/i18n";
 
 /**
  * Draws a PDF onto canvases with pdf.js. Browser PDF plugins can't be relied on here:
@@ -79,7 +80,7 @@ export default function PdfDocument({
         canvas.style.width = `${Math.floor(viewport.width)}px`;
         canvas.style.height = `${Math.floor(viewport.height)}px`;
         canvas.className = "mx-auto mb-4 block bg-white shadow-[var(--shadow-pop)]";
-        canvas.setAttribute("aria-label", `${title}, page ${number} of ${pdf.numPages}`);
+        canvas.setAttribute("aria-label", t("wd.pdfPage", { title, number, total: pdf.numPages }));
         canvas.setAttribute("role", "img");
         element.append(canvas);
         const task = page.render({ canvas, viewport, transform: ratio === 1 ? undefined : [ratio, 0, 0, ratio, 0, 0] });

@@ -13,6 +13,7 @@ import { ShimmerText } from "./Shimmer";
 import type { Bot, Run } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
 import { enterOnce } from "../../lib/kinbot/enter";
+import { t } from "../../lib/i18n";
 
 export type ChatItemsProps = {
   bot: Bot;
@@ -52,13 +53,13 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
       {open.length === 0 &&
         (empty === undefined ? (
           <p className="px-2 pt-4 text-[12.5px] leading-5 text-text-subtle">
-            Start a new chat for each topic. {bot.name} remembers you in all of them.
+            {t("chatList.intro", { name: bot.name })}
           </p>
         ) : (
           empty
         ))}
       {archived.length > 0 && (
-        <section aria-label="Archived chats" className="mt-3 border-t border-line pt-2">
+        <section aria-label={t("chatList.archivedChats")} className="mt-3 border-t border-line pt-2">
           <button
             type="button"
             aria-expanded={showArchived}
@@ -66,7 +67,7 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
             onClick={toggleArchived}
             className="kin-chat-item flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-[12.5px] text-muted hover:bg-hover"
           >
-            <ArchiveIcon size={13} aria-hidden="true" /> <span className="flex-1 text-left">Archived</span>{" "}
+            <ArchiveIcon size={13} aria-hidden="true" /> <span className="flex-1 text-left">{t("words.archived")}</span>{" "}
             <span className="tabular text-text-subtle">{archived.length}</span>
             {showArchived ? (
               <ChevronDownIcon size={13} aria-hidden="true" />
@@ -102,7 +103,14 @@ export function useWorkingPhrase(threadId: string, on: boolean) {
   }, [runs, items]);
 }
 
-const BADGE: Record<string, string> = { approval: "Approval", question: "Question" };
+const BADGE: Record<string, string> = {
+  get approval() {
+    return t("chatList.badgeApproval");
+  },
+  get question() {
+    return t("chatList.badgeQuestion");
+  },
+};
 
 /** The second line of a row: what the chat is doing right now, else its last words. A change cross-fades. */
 export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLive | undefined; selected: boolean }) {
@@ -112,7 +120,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
   const text = working
     ? phrase
       ? `${phrase}…`
-      : (live?.line ?? "Working…")
+      : (live?.line ?? t("words.working"))
     : kind
       ? (live?.line ?? "")
       : chat.preview;
@@ -136,7 +144,7 @@ export function ChatSub({ chat, live, selected }: { chat: ChatRow; live: ChatLiv
         </span>
       )}
       {!kind && live?.unread && !chat.archived && !selected && (
-        <span role="img" aria-label="Unread" className="kin-count size-2 shrink-0 rounded-full bg-bot" />
+        <span role="img" aria-label={t("words.unread")} className="kin-count size-2 shrink-0 rounded-full bg-bot" />
       )}
     </span>
   );
@@ -171,7 +179,7 @@ function ChatItem({
       >
         <input
           name="title"
-          aria-label="Chat name"
+          aria-label={t("chatList.chatName")}
           defaultValue={chat.title}
           autoFocus
           maxLength={120}

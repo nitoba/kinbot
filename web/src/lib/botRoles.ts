@@ -1,8 +1,10 @@
 import type { Bot } from "./types";
 
+// i18n-ok: ids; lib/kinbot/avatarWords.ts says them
 export type BotRole = "Main Bot" | "Bot Creator";
 
 export function botRole(bot: Bot): BotRole | null {
+  // i18n-ok: ids; lib/kinbot/avatarWords.ts says them
   return bot.primary ? "Main Bot" : bot.creator ? "Bot Creator" : null;
 }
 

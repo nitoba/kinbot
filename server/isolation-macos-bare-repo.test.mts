@@ -205,7 +205,8 @@ const ATTACKED = {
   "logs-link": "yes",
   "wt-objects-file": "no",
   "wt-config": "no",
-  "wt-refs": "yes",
+  // (#78 fifth review) That worktree is another session's here: nothing is written in its folder.
+  "wt-refs": "no",
   "wt-link": "yes",
   "remote-objects-file": "yes",
   "remote-config": "yes",
@@ -387,7 +388,7 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
   });
   // The wrapper's regexes, run as it runs them, with a bot `alpha` and no project.
   const lines = ["o=/b/alpha", "W=/nonexistent/kinbot", "xg="];
-  for (const name of ["rx\\(\\)", "R", "D", "G", "HR", "KR", "NR"])
+  for (const name of ["rx\\(\\)", "R", "D", "DF", "G", "HR", "KR", "NR"])
     lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
   lines.push('printf "%s\\n" "$G" "$HR" "$KR" "$NR"');
   const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], {
@@ -426,6 +427,9 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
     "/logs/refs/remotes",
   ])
     assert.ok(KR.test(own(dir)), dir);
+  // (#78 fifth review) In every spelling APFS finds for the name: another case, `ſ` for `s`, the Kelvin sign for `k`.
+  for (const dir of ["/LOGS", "/log\u017F", "/wor\u212Atrees", "/Refs/REMOTES", "/refs/remotes/origin".toUpperCase()])
+    assert.ok(KR.test(own(dir)), dir);
   assert.ok(!KR.test(own("/refs/heads")));
   for (const file of [
     "/logs/objects",
@@ -436,6 +440,12 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
     "/worktrees/w/logs/objects",
     "/refs/remotes/origin/refs",
     "/logs/refs/remotes/origin/refs",
+    "/logs/object\u017F",
+    "/logs/con\uFB01g",
+    "/LOGS/objects",
+    "/WORKTREES/w/Logs/CONFIG",
+    "/refs/remotes/origin/ref\u017F",
+    "/REFS/remotes/origin/REFS",
   ])
     assert.ok(NR.test(own(file)), file);
   // What git itself writes there: a branch named `objects` or `config`, a worktree's own refs, the reflog's refs.
@@ -453,4 +463,19 @@ test("the Mac wrapper allows a HEAD only in the session's own git folders, and k
     assert.ok(!NR.test(own(file)), file);
   for (const file of ["/config", "/config.worktree", "/logs/commondir", "/hooks/pre-commit"])
     assert.ok(G.test(own(file)), file);
+  for (const file of [
+    "/CONFIG",
+    "/con\uFB01g",
+    "/CONFIG.WORKTREE",
+    "/COMMONDIR",
+    "/HOOKS/pre-commit",
+    "/hook\u017F/pre-commit",
+    "/hoo\u212As/pre-commit",
+    "/MODULES/x",
+    "/LOGS/COMMONDIR",
+    "/refs/remotes/origin/CommonDir",
+    "/Worktrees/w/GITDIR",
+  ])
+    assert.ok(G.test(own(file)), file);
+  for (const file of ["/configs", "/hooksx", "/objects/info"]) assert.ok(!G.test(own(file)), file);
 });

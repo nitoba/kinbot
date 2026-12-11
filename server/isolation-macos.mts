@@ -81,6 +81,56 @@ const str = (value: string) => `"${value.replaceAll("\\", "\\\\").replaceAll('"'
 const rx = (value: string) => value.replaceAll(/[\\^$.|?*+()[\]{}"]/g, (c) => `\\${c}`);
 const ok = (file: string) => path.isAbsolute(file) && !/[\0\r\n]/.test(file);
 const unique = (list: string[]) => [...new Set(list.filter(ok))];
+/**
+ * What else APFS finds for a letter or two of an ASCII name, besides the other case: measured on macOS 26 by looking up every code
+ * point in place of a letter, and of each pair of letters. `ſ` is found for `s`, the Kelvin sign for `k`, and the ligatures for two.
+ */
+const APFS_FOLDS: [string, string][] = [
+  ["s", "ſ"],
+  ["k", "K"],
+  ["ss", "ß"],
+  ["ss", "ẞ"],
+  ["ff", "ﬀ"],
+  ["fi", "ﬁ"],
+  ["fl", "ﬂ"],
+  ["ffi", "ﬃ"],
+  ["ffl", "ﬄ"],
+  ["st", "ﬅ"],
+  ["st", "ﬆ"],
+];
+/**
+ * A name as a regex that matches every spelling APFS takes for it (`config`, `CONFIG`, `conﬁg`; `hooks`, `hooKſ`). The sandbox, measured,
+ * already compares names this way on a Mac's disk; the rules say so themselves, so they don't depend on it.
+ */
+export function anyCase(name: string): string {
+  const at = (i: number): string => {
+    if (i >= name.length) return "";
+    const c = name[i]!;
+    const one = c.toLowerCase() !== c.toUpperCase() ? `[${c.toUpperCase()}${c.toLowerCase()}]` : rx(c);
+    const rest = name.slice(i).toLowerCase();
+    const singles = APFS_FOLDS.filter(([from]) => from.length === 1 && rest.startsWith(from)).map(([, to]) => to);
+    const letter = singles.length ? `(${[one, ...singles].join("|")})` : one;
+    const ligatures = APFS_FOLDS.filter(([from]) => from.length > 1 && rest.startsWith(from)).map(
+      ([from, to]) => `${to}${at(i + from.length)}`,
+    );
+    return ligatures.length ? `(${letter}${at(i + 1)}|${ligatures.join("|")})` : `${letter}${at(i + 1)}`;
+  };
+  return at(0);
+}
+/** The names of a git folder the wrapper's rules deny, as `anyCase` writes them. */
+const FOLDED = {
+  logs: "logs",
+  worktrees: "worktrees",
+  refs: "refs",
+  remotes: "remotes",
+  config: "config",
+  configWorktree: "config.worktree",
+  commondir: "commondir",
+  gitdir: "gitdir",
+  hooks: "hooks",
+  modules: "modules",
+  objects: "objects",
+};
 const literal = (file: string) => `(literal ${str(file)})`;
 const subpath = (dir: string) => `(subpath ${str(dir)})`;
 /** An `(if ... (begin` block, its lines indented and closed. */
@@ -395,6 +445,8 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
   // worktree's get no `objects` or `config` (of any kind: git only asks that `objects` be executable, so a file with `chmod +x` passes),
   // a remote's no `refs`; and none of them, nor the folders on the way, is made or removed in the session (`KEEPRX`: a folder moved in
   // whole brings its names along, and a rename and a `mkdir` are the same to the sandbox), so the wrapper makes the ones git uses first.
+  // (#78 fifth review) Those names in every spelling APFS finds (`COMMONDIR`, `conﬁg`, `hookſ`: `anyCase`), and another worktree's
+  // folder of the same `.git` (`WORKTREERX`, but its reflog): its `HEAD` written here switched another session's branch.
   const ownGit = (name: string) => `(require-not (subpath (string-append ${param(name)} "/.git")))`;
   const ownDenies = [
     `(deny file-write* (require-all (regex #"/[.][Gg][Ii][Tt](/|$)") ${ownGit("BOT")} ${ownGit("WORK")} (require-not ${sub("GITDIR")})))`,
@@ -402,6 +454,7 @@ export function macProfile(plan: IsolationPlan, home: string = plan.home): strin
     `(deny file-write* (regex (param "NESTRX")))`,
     `(deny file-write-create file-write-unlink (regex (param "KEEPRX")))`,
     `(deny file-clone (regex #"/[.][Gg][Ii][Tt](/|$)"))`,
+    `(deny file-write* (require-all (regex (param "WORKTREERX")) (require-not (regex (param "OWNWORKTREERX")))))`,
     rule("deny file-write*", [
       ...lockedOwn("BOT"),
       ...lockedOwn("WORK"),
@@ -549,6 +602,10 @@ export function renderMacWrapper(
   // in between the test and the `mkdir` makes nothing elsewhere.
   const own = `td=; if [ -n "$k" ]; then td=\${o:-$v}; elif [ -n "$q" ]; then td=\${xj:-$xt}; fi; T=${NONE}; if [ -n "$td" ]; then tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; for f in "$tb" "$tt" "$tt/bin" "$tb/tmp" "$tb/cache"; do [ -L "$f" ] && fail "$f is a link, so this session has no folder of its own to write in."; done; "$SANDBOX" -p ${quote(MKDIR_PROFILE)} -D DIR="$td" /bin/mkdir -p -m 700 -- "$tt/bin" "$tb/tmp" "$tb/cache" 2>/dev/null; [ -d "$tb/tmp" ] && [ ! -L "$tb/tmp" ] && T=$tb/tmp; export TMPDIR="$T/" CLAUDE_CODE_TMPDIR="$T" TMPPREFIX="$T/zsh" XDG_CACHE_HOME="$tb/cache" BUN_INSTALL_CACHE_DIR="$tb/cache/bun" npm_config_cache="$tb/cache/npm" YARN_CACHE_FOLDER="$tb/cache/yarn" PIP_CACHE_DIR="$tb/cache/pip" GOCACHE="$tb/cache/go-build" GOPATH="$tt/go" CARGO_HOME="$tt/cargo" BUN_INSTALL_BIN="$tt/bin" BUN_INSTALL_GLOBAL_DIR="$tt/bun" CARGO_INSTALL_ROOT="$tt" GOBIN="$tt/bin" DENO_INSTALL_ROOT="$tt" UV_TOOL_DIR="$tt/uv" UV_TOOL_BIN_DIR="$tt/bin" PIPX_HOME="$tt/pipx" PIPX_BIN_DIR="$tt/bin" PIPX_MAN_DIR="$tt/man" PATH="$tt/bin:\${PATH:-/usr/bin:/bin}"; { [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ]; } || export NPM_CONFIG_PREFIX="$tt"; fi`;
   // (#168) The bots the owner let use Podman and Docker (`CONTAINER_BOTS_NAME`): one line each, a bot's folder or a project's.
+  const f = Object.fromEntries(Object.entries(FOLDED).map(([key, name]) => [key, anyCase(name)])) as Record<
+    keyof typeof FOLDED,
+    string
+  >;
   const containers = `A=; if [ -n "$k$q" ] && [ -f ${quote(plan.containers.allowed)} ]; then while IFS= read -r l || [ -n "$l" ]; do case "$l" in /?*) if [ -n "$k" ]; then [ "$o" = "$l" ] && A=1; else case "$w/" in "$l"/*) A=1 ;; esac; fi ;; esac; done < ${quote(plan.containers.allowed)}; fi; [ -n "$k$q" ] && [ -z "$A" ] && unset DOCKER_HOST CONTAINER_HOST`;
   const script = (claudeBinary: string, setup: string) => `#!/bin/sh
 # Written by Kinbot (server/isolation-macos.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
@@ -582,11 +639,19 @@ W=\${v:-\${xj:-\${xt:-${NONE}}}}
 R="(($(rx "\${o:-${NONE}}")|$(rx "$W"))/\\.git|$(rx "\${xg:-${NONE}}"))"
 # The folders in its git folders that hold a HEAD (the reflog, a worktree's, a remote's): kept in place, and never a repository.
 D="(/logs|/worktrees/[^/]+(/logs)?|(/logs)?/refs/remotes/[^/]+)"
-G="^$R(/(config|config\\.worktree|commondir|hooks|modules)(/.*)?|/worktrees/[^/]+/(commondir|gitdir|config\\.worktree)|$D/commondir)$"
 HR="^$R$D?/HEAD$"
-KR="^$R($D|/worktrees|(/logs)?/refs(/remotes)?)$"
+# The names the rules below deny, in every spelling APFS takes for them (anyCase): the sandbox is not asked to fold them.
+DF="(/${f.logs}|/${f.worktrees}/[^/]+(/${f.logs})?|(/${f.logs})?/${f.refs}/${f.remotes}/[^/]+)"
+G="^$R(/(${f.config}|${f.configWorktree}|${f.commondir}|${f.hooks}|${f.modules})(/.*)?|/${f.worktrees}/[^/]+/(${f.commondir}|${f.gitdir}|${f.configWorktree})|$DF/${f.commondir})$"
+KR="^$R($DF|/${f.worktrees}|(/${f.logs})?/${f.refs}(/${f.remotes})?)$"
 # What each of those never holds, so git never takes it for a repository (it needs HEAD, objects and refs): none of them uses the name.
-NR="^$R((/logs|/worktrees/[^/]+(/logs)?)/([Oo][Bb][Jj][Ee][Cc][Tt][Ss]|[Cc][Oo][Nn][Ff][Ii][Gg])|(/logs)?/refs/remotes/[^/]+/[Rr][Ee][Ff][Ss])$"
+NR="^$R((/${f.logs}|/${f.worktrees}/[^/]+(/${f.logs})?)/(${f.objects}|${f.config})|(/${f.logs})?/${f.refs}/${f.remotes}/[^/]+/${f.refs})$"
+# Another worktree's folder (its HEAD, index, rebase in progress: another session's branch) is not this session's, but for its
+# reflog and the lock on its HEAD, which \`git gc\` and \`reflog expire --all\` take to prune it (a lock never becomes the HEAD: that
+# is a write of HEAD). Its own is the one its \`.git\` file names (the folder's, locked).
+ow=; if [ -f "$W/.git" ] && [ ! -L "$W/.git" ]; then gl=; IFS= read -r gl < "$W/.git" || :; case "$gl" in "gitdir: "*) gl=\${gl#gitdir: }; case "$gl" in /*) ;; *) gl="$W/$gl" ;; esac; ow=$(readlink -f -- "$gl") || ow= ;; esac; fi
+WR="^$R/${f.worktrees}/[^/]+/"
+WO="^($R/worktrees/[^/]+/(logs(/|$)|HEAD\\.lock$)|$(rx "\${ow:-${NONE}}")(/|$))"
 # Those folders, and the ones on the way to them, the session neither makes nor removes (KR): one moved in whole would bring the names
 # above with it. So they are made now, as git there needs them: the reflog's, each remote's in the config, the worktree's reflog.
 mkgit() {
@@ -601,7 +666,7 @@ mkgit() {
 [ -n "$k$q" ] && { mkgit "\${o:-${NONE}}/.git"; mkgit "$W/.git"; mkgit "\${xg:-${NONE}}"; }
 ${relay && attachments ? relayStep(relay, attachments, { timeout: MAC_TIMEOUT, mark: "export KINBOT_T3_TOOLS=1" }) : ""}
 export KINBOT_ISOLATED=1 ${SETUP_MARK}="$SETUP/\${k:+bot}\${q:+project}/\${A:-hidden}"
-exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" -D HEADRX="$HR" -D KEEPRX="$KR" -D NESTRX="$NR" "$CLAUDE" "$@"
+exec "$SANDBOX" -f "$PROFILE" -D KIND="$K" -D BOT="\${o:-${NONE}}" -D WORK="$W" -D GITDIR="\${xg:-${NONE}}" -D TMP="$T" -D TRANSCRIPT="$X" -D CACHE="$Y" -D CONTAINERS="\${A:-0}" -D GITRX="$G" -D HEADRX="$HR" -D KEEPRX="$KR" -D NESTRX="$NR" -D WORKTREERX="$WR" -D OWNWORKTREERX="$WO" "$CLAUDE" "$@"
 `;
   const text = [
     script("", ""),

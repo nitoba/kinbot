@@ -1,0 +1,734 @@
+/* Local dictation (board "40 · Dictation"): Settings › Voice's model in use and its downloads, the models dialog, the offer
+ * over the composer and the microphone's notes. The ring and the tape are the finish's (finish.css, 13b); this is how they
+ * sit here. Colours are the theme's tokens; only transform and opacity move. */
+
+/* ---- Settings › Voice: the three ways ---- */
+.kin-dm-ways[data-count="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 760px) {
+  .kin-dm-ways[data-count="3"] {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+/* Words for a wide window and their short form on a phone. */
+.kin-dm-narrow {
+  display: none !important;
+}
+@media (max-width: 760px) {
+  .kin-dm-wide {
+    display: none !important;
+  }
+  .kin-dm-narrow {
+    display: revert !important;
+  }
+  button.kin-dm-narrow {
+    display: inline-grid !important;
+  }
+}
+
+/* A line that says what went wrong. */
+.kin-dm-line {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.kin-dm-line[data-bad] {
+  color: var(--danger-text);
+}
+
+/* ---- The model in use ---- */
+.kin-dm-hero {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 18px;
+}
+.kin-dm-hero-head {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.kin-dm-hero-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 26px;
+}
+.kin-dm-hero-text {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.kin-dm-hero-tape {
+  flex: none;
+}
+.kin-dm-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 14px 0;
+}
+.kin-dm-stats > div {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding-inline: 18px;
+}
+.kin-dm-stats > div + div {
+  border-left: 1px solid var(--hairline);
+}
+.kin-dm-stats b {
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 28px;
+  font-variant-numeric: tabular-nums;
+}
+.kin-dm-stats span {
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.kin-dm-stats .kin-dm-stat-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.kin-dm-hero-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.kin-dm-private {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  margin-left: auto;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+@media (max-width: 760px) {
+  .kin-dm-hero {
+    padding: 16px;
+  }
+  .kin-dm-hero-tape {
+    display: none;
+  }
+  .kin-dm-hero-name {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+  }
+  .kin-dm-hero-text {
+    display: none;
+  }
+  .kin-dm-stats {
+    padding: 12px 0;
+  }
+  .kin-dm-stats > div {
+    padding-inline: 14px;
+  }
+  .kin-dm-stats > div + div {
+    border-left: 0;
+  }
+  .kin-dm-stats b {
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 22px;
+  }
+  .kin-dm-stats .kin-dm-stat-label {
+    display: none;
+  }
+  .kin-dm-hero-foot {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .kin-dm-hero-foot > [data-pill] {
+    height: 44px;
+  }
+  .kin-dm-private {
+    grid-column: 1 / -1;
+    justify-content: center;
+    margin: 4px 0 0;
+  }
+}
+
+/* ---- A download under it ---- */
+.kin-dm-bar {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+}
+.kin-dm-bar-name {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.kin-dm-bar .kf-meter,
+.kin-dm-bar [role="meter"],
+.kin-dm-bar [role="progressbar"] {
+  margin-top: 6px;
+}
+
+/* ---- Nothing in use: words over the hill ---- */
+.kin-dm-scene {
+  position: relative;
+  display: flex;
+  min-height: 260px;
+  flex-direction: column;
+  align-items: center;
+  overflow: hidden;
+  isolation: isolate;
+  padding: 30px 20px 132px;
+  text-align: center;
+}
+.kin-dm-scene-words {
+  display: flex;
+  max-width: 440px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+}
+.kin-dm-scene-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 600;
+  line-height: 24px;
+}
+.kin-dm-scene-text {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+.kin-dm-scene-action {
+  margin-top: 12px;
+}
+
+/* ---- The models dialog ---- */
+.kin-dm-dialog {
+  width: min(1040px, 94vw);
+  max-height: min(90vh, 980px);
+  overflow: hidden !important;
+  background: var(--surface-raised);
+}
+.kin-dm-head {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 14px;
+  padding: 20px 20px 14px;
+}
+.kin-dm-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 26px;
+}
+.kin-dm-sub {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+}
+.kin-dm-tools {
+  display: flex;
+  flex: none;
+  gap: 10px;
+  padding: 0 20px 4px;
+}
+.kin-dm-search {
+  flex: 1;
+}
+.kin-dm-tools .settings-select {
+  width: auto;
+  min-width: 150px;
+}
+.kin-dm-body {
+  display: flex;
+  min-height: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 22px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 18px 20px 20px;
+}
+.kin-dm-body section + section {
+  margin-top: 26px;
+}
+.kin-dm-dialog .kin-dm-h3 {
+  margin: 0 0 12px;
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.kin-dm-picks {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* One of the three picks. */
+.kin-dm-card {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 12px;
+  padding: 16px;
+}
+.kin-dm-card-head {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+}
+.kin-dm-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  color: var(--success-text);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.kin-dm-name {
+  overflow: hidden;
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-dm-card > .kin-dm-line {
+  min-height: 18px;
+}
+.kin-dm-tape {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 4px 12px;
+  padding: 10px 14px 9px;
+}
+.kin-dm-tape .kf-tape {
+  min-width: 0;
+  overflow: hidden;
+}
+.kin-dm-tape b {
+  font-size: 15px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kin-dm-tape > span:not(.kf-tape) {
+  grid-column: 1 / -1;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 15px;
+}
+.kin-dm-figures {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0;
+}
+.kin-dm-figures dt {
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+  font-variant-numeric: tabular-nums;
+}
+.kin-dm-figures dd {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.kin-dm-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: auto;
+}
+.kin-dm-card-foot > .kin-dm-btn {
+  flex: 1;
+}
+/* "In use" is a state, not a way on: the accent's quiet fill. */
+.kin-dm-btn[data-dm-action="in-use"]:disabled {
+  border-color: transparent;
+  background: color-mix(in srgb, var(--action) 18%, var(--surface-control));
+  color: var(--success-text);
+  opacity: 1;
+}
+
+/* The other models. */
+.kin-dm-others-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.kin-dm-dialog .kin-dm-others-head > .kin-dm-h3 {
+  margin: 0;
+}
+.kin-dm-list {
+  display: flex;
+  flex-direction: column;
+  padding: 4px 16px;
+}
+.kin-dm-row {
+  display: grid;
+  min-height: 68px;
+  grid-template-columns: auto minmax(0, 1fr) 96px 72px auto;
+  align-items: center;
+  gap: 16px;
+  padding-block: 12px;
+}
+.kin-dm-row + .kin-dm-row {
+  border-top: 1px solid var(--hairline);
+}
+.kin-dm-row-copy {
+  min-width: 0;
+}
+.kin-dm-row-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+}
+.kin-dm-row-name > .kf-chip {
+  flex: none;
+}
+.kin-dm-row-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-dm-row-phone {
+  display: none;
+}
+.kin-dm-row-speed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.kin-dm-row-speed b {
+  font-size: 12.5px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+}
+.kin-dm-row-speed .kf-tape {
+  height: 14px;
+}
+.kin-dm-row-size {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+.kin-dm-row-end {
+  display: flex;
+  min-width: 120px;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+}
+.kin-dm-all {
+  display: block;
+  margin: 14px auto 0;
+  padding: 6px 12px;
+  border-radius: 10px;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-weight: 500;
+}
+.kin-dm-all:hover {
+  background: var(--surface-control);
+}
+.kin-dm-all:focus-visible {
+  outline: 2px solid var(--action);
+  outline-offset: 2px;
+}
+.kin-dm-foot-note,
+.kin-dm-free {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-dm-free {
+  margin-right: 8px;
+}
+/* The bin: quiet, red under the pointer. */
+.kin-dm-trash {
+  color: var(--fg-muted);
+}
+
+@media (max-width: 760px) {
+  .kin-dm-dialog {
+    width: 100%;
+  }
+  .kin-dm-head {
+    padding: 4px 16px 12px;
+  }
+  .kin-dm-head > .kf-tile {
+    display: none;
+  }
+  .kin-dm-sub {
+    display: none;
+  }
+  .kin-dm-tools {
+    padding-inline: 16px;
+  }
+  .kin-dm-tools .settings-select {
+    min-width: 0;
+  }
+  .kin-dm-body {
+    padding: 16px;
+  }
+  /* The three picks go sideways, one at a time. */
+  .kin-dm-picks {
+    display: flex;
+    margin-inline: -16px;
+    padding-inline: 16px;
+    overflow-x: auto;
+    scroll-padding-inline: 16px;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .kin-dm-picks > .kin-dm-card {
+    flex: 0 0 84%;
+    scroll-snap-align: start;
+  }
+  .kin-dm-card-foot > [data-pill] {
+    height: 44px;
+  }
+  .kin-dm-list {
+    padding-inline: 14px;
+  }
+  .kin-dm-row {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 12px;
+  }
+  .kin-dm-row-line,
+  .kin-dm-row-speed,
+  .kin-dm-row-size {
+    display: none;
+  }
+  .kin-dm-row-phone {
+    display: block;
+    overflow: hidden;
+    margin: 2px 0 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 18px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .kin-dm-row-end {
+    min-width: 0;
+  }
+  .kin-dm-iconbtn {
+    width: 44px;
+    height: 44px;
+    border: 1px solid var(--edge);
+    border-radius: 12px;
+  }
+  .kin-dm-free {
+    display: none;
+  }
+}
+
+/* ---- "Delete Parakeet Ultra?" ---- */
+.kin-dm-delete-body {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 20px 20px 16px;
+}
+.kin-dm-delete-icon {
+  display: grid;
+  width: 40px;
+  height: 40px;
+  flex: none;
+  place-items: center;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+.kin-dm-delete-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.kin-dm-delete-text {
+  margin: 4px 0 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 19px;
+  text-wrap: pretty;
+}
+
+/* What stands over the composer leaves room for the bot that rises behind it. */
+.composer-content:has(> .kin-cmp[data-up]) > :is(.kin-offer, .kin-notice) {
+  margin-bottom: 46px;
+}
+
+/* ---- Over the composer: the offer of a model ---- */
+.kin-offer {
+  display: flex;
+  max-width: 760px;
+  align-items: center;
+  gap: 14px;
+  margin: 0 auto 10px;
+  padding: 14px 16px;
+  animation: kin-listen-in var(--motion-in) var(--ease-kin);
+}
+.kin-offer[data-offer="offer"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 12px;
+}
+.kin-offer-top {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.kin-offer-face {
+  display: grid;
+  flex: none;
+  place-items: center;
+}
+.kin-offer-copy {
+  min-width: 0;
+  flex: 1;
+}
+.kin-offer-title {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 15.5px;
+  font-weight: 600;
+  line-height: 22px;
+}
+.kin-offer-text {
+  margin: 2px 0 0;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.kin-offer-text[data-bad] {
+  color: var(--danger-text);
+}
+.kin-offer-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.kin-offer-more {
+  margin-left: auto;
+}
+@media (max-width: 760px) {
+  .kin-offer-ring {
+    display: none;
+  }
+  .kin-offer-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+  .kin-offer-actions > :first-child {
+    grid-column: 1 / -1;
+  }
+  .kin-offer-actions > [data-pill] {
+    height: 44px;
+  }
+  .kin-offer-more {
+    margin: 0;
+  }
+  .kin-offer[data-offer="offer"] .kin-offer-more[data-pill="ghost"] {
+    border: 1px solid var(--edge);
+  }
+}
+
+/* ---- The microphone's notes: nothing heard, the language, the microphone blocked ---- */
+.kin-mic-note {
+  --note: var(--warn);
+  align-items: center;
+  padding: 8px 8px 8px 10px;
+  border: 1px solid color-mix(in srgb, var(--note) 55%, transparent);
+  border-radius: 14px;
+  background: color-mix(in srgb, var(--note) 9%, var(--surface-raised));
+  color: var(--fg);
+}
+.kin-notice.kin-mic-note[data-kind] {
+  color: var(--fg);
+  background: color-mix(in srgb, var(--note) 9%, var(--surface-raised));
+}
+.kin-mic-note[data-kind="no-mic"] {
+  --note: var(--danger);
+}
+.kin-mic-note-icon {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex: none;
+  place-items: center;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--note) 20%, transparent);
+  color: var(--note);
+}
+.kin-mic-note[data-kind="no-mic"] .kin-mic-note-icon {
+  color: var(--danger-text);
+}
+.kin-mic-note[data-kind]:not([data-kind="no-mic"]) .kin-mic-note-icon {
+  color: var(--warn-text);
+}
+.kin-mic-note .kin-notice-text {
+  display: flex;
+  flex-direction: column;
+  padding-block: 0;
+}
+.kin-mic-note .kin-notice-text > strong {
+  font-size: 13.5px;
+  font-weight: 600;
+  line-height: 19px;
+}
+.kin-mic-note .kin-notice-text > span {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.kin-mic-note > [data-pill] {
+  flex: none;
+}

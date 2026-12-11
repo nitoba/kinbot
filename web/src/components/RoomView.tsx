@@ -995,11 +995,14 @@ function RoomComposer({
       compact={mobile || questionUp}
       style={faces.length ? botTokens(faces[0].color) : undefined}
       above={
-        error && (
-          <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">
-            {error}
-          </p>
-        )
+        <>
+          <DictationNotes dictation={dictation} />
+          {error && (
+            <p role="alert" className="px-1 pb-1 text-[12.5px] text-danger">
+              {error}
+            </p>
+          )}
+        </>
       }
       tab={
         !questionUp && (
@@ -1029,7 +1032,6 @@ function RoomComposer({
         )
       }
     >
-      <DictationNotes dictation={dictation} />
       <ComposerQuestionNotes dock={dock} />
       {questionUp && (
         <RoomActivity

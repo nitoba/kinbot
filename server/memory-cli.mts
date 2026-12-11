@@ -28,20 +28,32 @@ export async function memoryCommand(
     fail,
     json = false,
     cli = "kinbot",
-  }: { home: string; say: (line?: string) => void; fail: (message: string) => never; json?: boolean; cli?: string },
+    serviceRunning = async () => false,
+    install = installAiMemory,
+  }: {
+    home: string;
+    say: (line?: string) => void;
+    fail: (message: string) => never;
+    json?: boolean;
+    cli?: string;
+    /** Whether the gateway runs now: only then does it need a restart to pick memory search up (a first install has none yet). */
+    serviceRunning?: () => Promise<boolean>;
+    install?: typeof installAiMemory;
+  },
 ) {
   if (action === "install") {
     if (!platformOf())
       fail("Memory search isn't available for this system yet. Your bots keep reading their memory files.");
     try {
-      const result = await installAiMemory(home, { log: (line) => say(line) });
+      const result = await install(home, { log: (line) => say(line) });
       await pruneOldReleases(home).catch(() => {});
       say(
         result.installed
           ? `ai-memory ${result.version} is installed.`
           : `ai-memory ${result.version} was already installed.`,
       );
-      say(`Restart ${cli} to start memory search: ${cli} service restart`);
+      if (await serviceRunning().catch(() => false))
+        say(`Restart ${cli} to start memory search: ${cli} service restart`);
     } catch (error) {
       fail(
         `Couldn't install memory search: ${(error as Error).message}. Your bots keep reading their memory files; try again with ${cli} memory install.`,

@@ -61,14 +61,23 @@ export function speechStatus(signal?: AbortSignal) {
   return t3http<T3SpeechStatus>("/api/voice/status", { signal });
 }
 
-/** The request body T3 decodes: options length, options JSON, then raw PCM. */
-export function encodeTranscription(pcm: Float32Array, language: string): Uint8Array<ArrayBuffer> {
+/** T3 takes at most this many recognition-only terms. */
+export const MAX_SPEECH_HINTS = 8;
+
+/** The request body T3 decodes: options length, options JSON, then raw PCM. `hints`: names the model should expect (the
+ * bots', the conversation's terms); T3 0.1.16 and later read them, older ones ignore the field. */
+export function encodeTranscription(
+  pcm: Float32Array,
+  language: string,
+  hints: readonly string[] = [],
+): Uint8Array<ArrayBuffer> {
   const options = {
     speechLanguage: language,
     speechTranslateToEnglish: false,
     speechCustomWords: [],
     speechRemoveFillerWords: true,
     speechSilenceFiltering: true,
+    ...(hints.length ? { speechHints: hints.slice(0, MAX_SPEECH_HINTS) } : null),
   };
   const metadata = new TextEncoder().encode(JSON.stringify(options));
   const body = new Uint8Array(4 + metadata.byteLength + pcm.byteLength);
@@ -88,11 +97,16 @@ export function transcriptionError(status: number, body: unknown) {
   return t("sp.http", { status });
 }
 
-export async function transcribe(pcm: Float32Array, language: string, signal?: AbortSignal) {
+export async function transcribe(
+  pcm: Float32Array,
+  language: string,
+  hints: readonly string[] = [],
+  signal?: AbortSignal,
+) {
   const res = await fetch("/t3/api/voice/transcribe", {
     method: "POST",
     headers: { "content-type": "application/octet-stream", "x-t3-orchestration-protocol": "2" },
-    body: encodeTranscription(pcm, language),
+    body: encodeTranscription(pcm, language, hints),
     signal,
   });
   const body: unknown = await res.json().catch(() => null);

@@ -1116,7 +1116,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
@@ -1166,6 +1166,10 @@ async function main() {
       `Scenario: skills. Atlas, Finanças, Dev (on Codex), Saúde (on another machine) and Pesquisa. A mirror of GitHub on disk and a fake skills.sh at ${fixture.skills!.origin}; GET /fixture/mode?mode=ok|down|offline changes how it answers, and /fixture/advance?repo=anthropics/skills&skill=xlsx moves a repository on by one commit. Settings → Bots → Skills.`,
     );
 
+  if (scenario === "dictation")
+    console.log(
+      'Scenario: dictation. The latest-t3 scenario plus T3 0.1.16\'s speech models: nothing downloaded yet. Drive the fake T3 (its URL above): POST /fixture/voice/preset {"name":"fresh"|"in-use"|"board"}, /fixture/voice/next {"fail":"network"|"no-space"}, /fixture/voice/t3-remove {"modelId"}, /fixture/voice/down {"down":true}, /fixture/voice/speed {"perSecond":0}. Settings → Voz.',
+    );
   if (scenario === "browser")
     console.log(
       'Scenario: browser. Alpha is using the browser: a run with a navigate, a snapshot, clicks, typed text, scrolls and a click still running, over a fake T3 browser (two tabs) and a fake preview stream (frames paced by acks, a cursor, control). Drive it: POST /fixture/browser/state on the fake T3 ({"op":"dialog"|"holder"|"scope"|"closeTab"|"endRun"|...}); read what it received: GET /fixture/browser.',

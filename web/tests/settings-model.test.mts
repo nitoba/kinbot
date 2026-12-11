@@ -112,13 +112,12 @@ test("the account's rows are there once there is an account, and its invitation 
 test("rows that need something are there only when the device or server has it", () => {
   const general = sectionOf("general")!;
   const without = rowsOf(general, {}).map((row) => row.id);
-  assert.ok(!without.includes("general.t3-transcription") && !without.includes("general.cloud-key"));
+  assert.ok(!without.includes("general.cloud-key"));
   assert.ok(without.includes("general.language"));
-  assert.ok(
-    rowsOf(general, EVERYTHING)
-      .map((row) => row.id)
-      .includes("general.t3-transcription"),
-  );
+  // "On this computer" (T3's local speech models) is a way of Voice only where T3 can transcribe.
+  const voice = sectionOf("voice")!;
+  assert.ok(!rowsOf(voice, {}).some((row) => row.id === "voice.local"));
+  assert.ok(rowsOf(voice, EVERYTHING).some((row) => row.id === "voice.local"));
   assert.ok(!rowsOf(sectionOf("appearance")!, {}).some((row) => row.id === "appearance.fullscreen"));
   assert.ok(!rowsOf(sectionOf("beta")!, { "main-profile": false }).some((row) => row.id === "beta.profiles"));
 });

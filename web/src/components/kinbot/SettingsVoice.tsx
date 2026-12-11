@@ -1,10 +1,10 @@
-// (#75) Settings › Voice (boards "23 · Voice · Settings" and the state sheet). Three cards: Dictation (the
-// language and a Try it), Reading replies aloud (the device's voices, the speed, "Read new replies aloud" and a
-// preview), and Transcription (this device, or an OpenAI-compatible service with Test & save). The voice, the speed and
-// the choices live on this device; the service is the gateway's, and its key never reaches this page: it shows the dots
-// and the last four characters.
-import { CheckIcon, CloudIcon, InfoIcon, LaptopIcon, LockIcon, MicIcon, PlayIcon } from "../../icons";
-import { useCallback, useEffect, useRef, useState } from "react";
+// (#75) Settings › Voice (boards "23 · Voice · Settings", "40 · Dictation" and the state sheets). Three cards: Dictation
+// (the language and a Try it), who writes what you say (this computer, with T3's local models; the browser; or an
+// OpenAI-compatible service with Test & save), and Reading replies aloud (the device's voices, the speed, "Read new replies
+// aloud" and a preview). The voice, the speed and the choices live on this device; the service is the gateway's, and its key
+// never reaches this page: it shows the dots and the last four characters.
+import { CheckIcon, CloudIcon, GlobeIcon, InfoIcon, LockIcon, MicIcon, MonitorIcon, PlayIcon } from "../../icons";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { DICTATION_LABELS, DICTATION_MODES, type DictationMode } from "../../../../shared/voice.mts";
 import { isPrivateAddress } from "../../../../shared/private-host.mts";
 import { saveVoiceSettings } from "../../lib/voiceChat";
@@ -27,6 +27,9 @@ import { Slider } from "./Slider";
 import { Chips, DictationNoticeBar } from "./DictationPanel";
 import { Setting, SettingsCard, Target } from "./SettingRows";
 import { Choice, Segmented } from "./SettingsKit";
+import { LocalModelPanel } from "./DictationLocal";
+import { useDictationLanguage } from "./DictationModelParts";
+import { useApp } from "../../store";
 import { t } from "../../lib/i18n";
 
 // ── Dictation ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -404,7 +407,13 @@ function ServiceForm({ view, onChange }: { view: VoiceServiceView; onChange: (ne
   );
 }
 
-function TranscriptionCard() {
+type Way = "local" | "browser" | "service";
+
+/** "Who writes what you say" (board "40 · Dictation", 1): this computer (T3's local model), the browser, or a service. */
+function WhoWritesCard() {
+  const local = useApp((state) => state.runtimeFeatures.voiceTranscription);
+  const voice = useVoiceSettings();
+  const language = useDictationLanguage();
   const [view, setView] = useState<VoiceServiceView | null>(null);
   const [failed, setFailed] = useState(false);
   const [opened, setOpened] = useState(false);
@@ -413,11 +422,12 @@ function TranscriptionCard() {
     voiceServiceApi.get().then(setView, () => setFailed(true));
   }, []);
   const select = useCallback(
-    async (service: boolean) => {
+    async (way: Way) => {
       if (!view) return;
       setProblem(null);
-      if (!service) {
+      if (way !== "service") {
         setOpened(false);
+        saveVoiceSettings({ t3: way === "local", chosen: true });
         if (view.enabled) {
           try {
             setView(await voiceServiceApi.setEnabled(false));
@@ -439,8 +449,24 @@ function TranscriptionCard() {
     [view],
   );
   const service = !!view && (view.enabled || opened);
+  // Nothing chosen yet: this computer, as the microphone does (lib/kinbot/useDictation.ts).
+  const way: Way = service ? "service" : local && (voice.t3 || !voice.chosen) ? "local" : "browser";
+  const ways: { id: Way; icon: ReactNode; title: string; text: string }[] = [
+    ...(local
+      ? [
+          {
+            id: "local" as const,
+            icon: <MonitorIcon size={19} />,
+            title: t("dm.way.local"),
+            text: t("dm.way.localText"),
+          },
+        ]
+      : []),
+    { id: "browser", icon: <GlobeIcon size={19} />, title: t("dm.way.browser"), text: t("dm.way.browserText") },
+    { id: "service", icon: <CloudIcon size={19} />, title: t("dm.way.service"), text: t("dm.way.serviceText") },
+  ];
   return (
-    <Section title={t("voice.transcription")}>
+    <Section title={t("dm.who")}>
       {failed ? (
         <ErrorNote>{t("voice.loadFailed")}</ErrorNote>
       ) : (
@@ -448,9 +474,9 @@ function TranscriptionCard() {
           loading={!view}
           label={t("voice.loading")}
           skeleton={
-            <div className="kin-choices">
-              {[0, 1].map((index) => (
-                <div key={index} className="kf-card kin-choice h-[78px]">
+            <div className="kin-choices kin-dm-ways" data-count={ways.length}>
+              {ways.map((entry) => (
+                <div key={entry.id} className="kf-card kin-choice h-[66px]">
                   <Bone width={38} height={38} radius={11} className="shrink-0" />
                   <div className="kin-choice-copy flex flex-col gap-2">
                     <Bone width="52%" height={11} radius={6} />
@@ -462,36 +488,32 @@ function TranscriptionCard() {
             </div>
           }
         >
-          <div role="radiogroup" aria-label={t("voice.transcription")} className="kin-choices">
-            <Target id="voice.device">
-              <Choice
-                icon={<LaptopIcon size={19} />}
-                title={t("voice.thisDevice")}
-                checked={!service}
-                onSelect={() => void select(false)}
-                className="h-full w-full"
-              >
-                {t("voice.deviceText")}
-              </Choice>
-            </Target>
-            <Target id="voice.service">
-              <Choice
-                icon={<CloudIcon size={19} />}
-                title={t("voice.service")}
-                checked={service}
-                onSelect={() => void select(true)}
-                className="h-full w-full"
-              >
-                {t("voice.serviceText")}
-              </Choice>
-            </Target>
+          <div role="radiogroup" aria-label={t("dm.who")} className="kin-choices kin-dm-ways" data-count={ways.length}>
+            {ways.map((entry) => (
+              <Target key={entry.id} id={`voice.${entry.id}`}>
+                <Choice
+                  icon={entry.icon}
+                  title={entry.title}
+                  checked={way === entry.id}
+                  onSelect={() => void select(entry.id)}
+                  className="h-full w-full"
+                >
+                  {entry.text}
+                </Choice>
+              </Target>
+            ))}
           </div>
           {problem && (
             <div className="mt-3">
               <ErrorNote>{problem}</ErrorNote>
             </div>
           )}
-          {service && (
+          {way === "local" && (
+            <div className="mt-3">
+              <LocalModelPanel language={language} />
+            </div>
+          )}
+          {service && view && (
             <ServiceForm
               key={view.configured ? `${view.url}|${view.model}|${view.keyLast4}` : "new"}
               view={view}
@@ -508,8 +530,8 @@ export function VoiceSection() {
   return (
     <>
       <DictationCard />
+      <WhoWritesCard />
       <ReadingCard />
-      <TranscriptionCard />
     </>
   );
 }

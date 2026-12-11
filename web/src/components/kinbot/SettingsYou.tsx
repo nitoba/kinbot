@@ -11,7 +11,7 @@ import {
 } from "../../lib/cloudSpeech";
 import { saveVoiceSettings } from "../../lib/voiceChat";
 import type { Settings } from "../../lib/types";
-import { saveSettings, useApp } from "../../store";
+import { saveSettings } from "../../store";
 import { Select } from "../SettingsParts";
 import { MODEL_LABELS } from "../SettingsDialog";
 import { useVoiceSettings, voiceLanguageOptions } from "../VoiceDock";
@@ -21,11 +21,10 @@ import { onboard } from "../../lib/kinbot/onboarding";
 import { LANGUAGE_NAMES, type Locale } from "../../../../shared/i18n/index.mts";
 import { t } from "../../lib/i18n";
 import { chooseLanguage } from "../LanguagePicker";
-import { entryOf, Setting, SelectSetting, SettingsCard, SwitchSetting } from "./SettingRows";
+import { entryOf, Setting, SelectSetting, SettingsCard } from "./SettingRows";
 import { useFieldSave } from "./useFieldSave";
 
 export function GeneralSection({ settings }: { settings: Settings }) {
-  const available = useApp((state) => state.runtimeFeatures.voiceTranscription);
   const voice = useVoiceSettings();
   return (
     <>
@@ -35,14 +34,6 @@ export function GeneralSection({ settings }: { settings: Settings }) {
       </SettingsCard>
       <SettingsCard title={t("settings.general.group.dictation")} hint={t("settings.general.group.dictationHint")}>
         <VoiceLanguageSetting lang={voice.lang} />
-        {available && (
-          <SwitchSetting
-            id="general.t3-transcription"
-            label={entryOf("general.t3-transcription").label}
-            checked={voice.t3}
-            save={async (t3) => void saveVoiceSettings({ t3 })}
-          />
-        )}
         <CloudTranscriptionSettings />
       </SettingsCard>
       <SettingsCard title={t("settings.general.group.device")}>

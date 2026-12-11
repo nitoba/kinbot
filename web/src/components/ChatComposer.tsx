@@ -374,6 +374,7 @@ export function ChatComposer({
       dictating={dictating}
       working={running}
       compact={mobile || embedded || questionUp}
+      above={<DictationNotes dictation={dictation} />}
       tab={
         withStatus &&
         !questionUp && <ComposerStatus bot={bot} threadId={threadId} working={working} onTone={life.setTab} />
@@ -403,7 +404,6 @@ export function ChatComposer({
         )
       }
     >
-      <DictationNotes dictation={dictation} />
       {!embedded && !archived && <BudgetBanner slug={bot.slug} name={bot.name} />}
       {withStatus && questionUp && (
         <ComposerStatus bot={bot} threadId={threadId} working={working} escStops={dock.mode !== "open"} inline />

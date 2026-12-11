@@ -101,7 +101,7 @@ function install(t: TestContext, sh: Shell = { name: "sh", shell: [], path: proc
   const fake = path.join(root, "fake-claude");
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),
-    script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),
+    script: renderWrapper({ bwrap: (bwrap as { bwrap?: string }).bwrap ?? "bwrap", claude: fake, plan }),
   });
   const run = (cwd: string, script: string, env: Record<string, string> = {}) => {
     writeFileSync(fake, `#!/bin/sh\n${script}\n`);

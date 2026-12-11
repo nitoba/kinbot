@@ -188,6 +188,7 @@ export function validateScenario(scenario: string) {
       "library",
       "landing",
       "latest-t3",
+      "dictation",
       "avatars",
       "activity",
       "adopt",

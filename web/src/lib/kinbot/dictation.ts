@@ -91,12 +91,12 @@ export function onRecognition(recognition: any, type: "result" | "error" | "end"
 
 // ── the microphone ───────────────────────────────────────────────────────────────────────────────────────────────
 
+/** `no-speech`, `language` (with `title`): the local model's states over the composer (board "40 · Dictation", 5). */
 export type DictationNotice = {
-  kind: "no-mic" | "fallback" | "error";
+  kind: "no-mic" | "fallback" | "error" | "no-speech" | "language";
   text: string;
+  title?: string;
 };
-
-export const howToAllow = () => t("dict.howToAllow");
 
 /** What the browser says about the microphone for this site, without asking for it: "denied" is the one worth acting on. */
 export async function microphonePermission(): Promise<"granted" | "prompt" | "denied" | "unknown"> {

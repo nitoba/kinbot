@@ -375,6 +375,7 @@ export const EN_ONBOARDING = {
   "provider.flow.cancelled": "The sign-in was cancelled.",
   "provider.flow.done": "Done",
   "provider.flow.signInTo": "Sign in to {name}",
+  "provider.flow.expired": "The sign-in took too long and was stopped. Try again to get a new link.",
   "provider.flow.later": "Later",
   "provider.flow.installTitle": "Install {name}",
   "provider.flow.installLede": "Kinbot installs {name} for you.",

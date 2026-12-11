@@ -88,3 +88,7 @@ export function t3AppLink(environmentId: string, threadId: string, coarse: boole
   const path = `${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
   return coarse ? `https://app.t3.codes/threads/${path}` : `t3code://threads/${path}`;
 }
+
+/** T3 Code's own Providers settings. Its desktop app only comes to the front: a link of its own goes to a chat or a new one. */
+export const t3ProvidersLink = (coarse: boolean) =>
+  coarse ? "https://app.t3.codes/settings/providers" : "t3code://settings/providers"; // i18n-ok: an address

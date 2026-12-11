@@ -369,15 +369,95 @@ button.kin-profile-card:active {
   background: color-mix(in srgb, var(--tint) 18%, transparent);
   color: var(--tint);
 }
-.kin-add-plus[data-open] {
-  transform: rotate(45deg);
+/* A card opens its account, and a row of "Add account" what it connects: both light up in the account's colour. */
+.kin-account-pick {
+  min-height: 68px;
+}
+.kin-account-row {
+  min-height: 0;
+}
+.kin-account-card:has([data-open-account]:focus-visible),
+.kin-account-pick:focus-visible {
+  border-color: color-mix(in srgb, var(--tint) 46%, var(--border));
+}
+@media (hover: hover) {
+  .kin-account-card:hover,
+  .kin-account-pick:hover {
+    border-color: color-mix(in srgb, var(--tint) 46%, var(--border));
+    box-shadow: 0 8px 26px -14px color-mix(in srgb, var(--tint) 60%, transparent);
+  }
+}
+.kin-account-howto {
+  background: var(--surface-raised);
+}
+.kin-account-card[data-new] {
+  border-color: color-mix(in srgb, var(--success) 70%, transparent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--success) 18%, transparent);
+}
+.kin-account-paper {
+  position: absolute;
+  top: 130px;
+  left: 50%;
+  z-index: 2;
+  pointer-events: none;
+}
+.kin-account-paper i {
+  position: absolute;
+  width: 8px;
+  height: 13px;
+  border-radius: 2px;
+  animation: acc-confetti 1.5s var(--ease-kin, ease-out) forwards;
 }
 @media (prefers-reduced-motion: no-preference) {
   .kin-account-fill {
     transition: width 200ms ease;
   }
-  .kin-add-plus {
-    transition: transform 160ms ease;
+  .kin-account-card,
+  .kin-account-pick {
+    transition:
+      border-color var(--motion-fast, 140ms) ease,
+      box-shadow var(--motion-fast, 140ms) ease,
+      transform var(--motion-fast, 140ms) ease;
+  }
+  .kin-account-card:has([data-open-account]:active),
+  .kin-account-pick:active {
+    transform: scale(0.985);
+  }
+  .kin-account-pick {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin) backwards;
+  }
+  .kin-account-pick .kin-account-go {
+    transition: transform var(--motion-fast, 140ms) ease;
+  }
+  .kin-account-pick:hover .kin-account-go {
+    transform: translateX(3px);
+  }
+  .kin-account-hop {
+    animation: kin-account-hop 620ms var(--ease-kin) both;
+  }
+  .kin-account-card[data-new] {
+    animation: kin-account-new 900ms var(--ease-kin) both;
+  }
+}
+@keyframes kin-account-hop {
+  0%,
+  100% {
+    transform: none;
+  }
+  35% {
+    transform: translateY(-9px) rotate(-6deg) scale(1.08);
+  }
+  65% {
+    transform: translateY(0) rotate(4deg) scale(0.98);
+  }
+}
+@keyframes kin-account-new {
+  from {
+    opacity: 0;
+    transform: scale(0.94);
+  }
+  60% {
+    transform: scale(1.02);
   }
 }
 @media (prefers-reduced-motion: reduce) {
@@ -387,6 +467,9 @@ button.kin-profile-card:active {
   }
   .kin-press:active:not(:disabled) {
     transform: none;
+  }
+  .kin-account-paper {
+    display: none;
   }
 }
 

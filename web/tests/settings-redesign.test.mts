@@ -69,7 +69,7 @@ afterEach(async () => {
 const settle = () => env.act(async () => void (await flush(), await flush()));
 const ids = () => [...document.querySelectorAll("[data-provider]")].map((el) => el.getAttribute("data-provider"));
 
-test("Models: accounts set up here are cards, and the rest wait behind Add account", async () => {
+test("Models: accounts set up here are cards", async () => {
   setProviders([provider(), signedOut(), missing()], true);
   await env.mount(h(ModelsSection, { settings }));
   await settle();
@@ -77,19 +77,6 @@ test("Models: accounts set up here are cards, and the rest wait behind Add accou
   const card = document.querySelector('[data-provider="codex"]')!;
   assert.equal(card.getAttribute("data-status"), "needs-sign-in");
   assert.ok(card.querySelector('[aria-label="Sign in ChatGPT"]'), "a signed-out account offers the way back in");
-  const add = document.querySelector<HTMLButtonElement>("[data-add-account]")!;
-  assert.equal(add.getAttribute("aria-expanded"), "false");
-  await click(add);
-  assert.equal(add.getAttribute("aria-expanded"), "true");
-  assert.deepEqual(ids(), ["claudeAgent", "codex", "antigravity"]);
-});
-
-test("Models: with no account set up, nothing is hidden behind a button", async () => {
-  setProviders([missing()], true);
-  await env.mount(h(ModelsSection, { settings }));
-  await settle();
-  assert.deepEqual(ids(), ["antigravity"]);
-  assert.ok(!document.querySelector("[data-add-account]"));
 });
 
 test("Models: a sign-in that failed says why, on a signed-out account too", async () => {

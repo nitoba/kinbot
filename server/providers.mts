@@ -66,6 +66,12 @@ export type Provider = {
   canInstall: boolean;
   /** Who signs in: T3, the vendor's CLI run by the gateway, or nobody (sign in with the provider's own tool). */
   signIn: "t3" | "cli" | "none";
+  /** Signed in, and T3 can sign it out. */
+  canSignOut: boolean;
+  /** The app can add another account of the same provider (provider-accounts.mts). */
+  canAddAnother: boolean;
+  /** The app added it, so it can take it out. */
+  canRemove: boolean;
   task: ProviderTask | null;
 };
 
@@ -86,8 +92,14 @@ export class ProviderError extends Error {
   }
 }
 
+/** The driver the app can add another account of (provider-accounts.mts). */
+export const canHaveAnother = (driver: string) => driver === "claudeAgent";
+/** An account the app added is told from what T3 or the owner did by its id, so only that can be taken out from here. */
+export const ACCOUNT_PREFIX = "claudeAgent_kinbot_";
+export const addedHere = (id: string) => id.startsWith(ACCOUNT_PREFIX);
+
 /** T3's provider record as the app's `Provider`, without the task. */
-export function toProvider(raw: any): Omit<Provider, "task"> {
+export function toProvider(raw: any, t3Here = true): Omit<Provider, "task"> {
   const id = String(raw?.instanceId ?? "");
   const driver = String(raw?.driver ?? id);
   const installed = raw?.installed ?? raw?.status === "ready";
@@ -112,6 +124,9 @@ export function toProvider(raw: any): Omit<Provider, "task"> {
     account,
     canInstall: installed !== true && (raw?.setup?.canInstall === true || cliCan(id, driver, "install")),
     signIn: raw?.setup?.canAuthenticate === true ? "t3" : cliCan(id, driver, "login") ? "cli" : "none",
+    canSignOut: signedIn && raw?.setup?.canAuthenticate === true,
+    canAddAnother: t3Here && installed === true && raw?.setup?.canAuthenticate === true && canHaveAnother(driver),
+    canRemove: addedHere(id),
   };
 }
 
@@ -151,7 +166,7 @@ const hasControl = (text: string) => [...text].some((char) => char.charCodeAt(0)
 const iso = (ms: number) => new Date(ms).toISOString();
 
 /** T3's `ProviderSetupError` travels as JSON text in the error's message; its `detail` is the sentence to show. */
-function t3Detail(error: unknown): string {
+export function t3Detail(error: unknown): string {
   const message = error instanceof Error ? error.message : String(error);
   try {
     const parsed = JSON.parse(message);
@@ -232,6 +247,7 @@ export function createProviders({
   ttlMs = 10 * 60_000,
   retainMs = 60_000,
   settleMs = 15_000,
+  t3Here = () => true,
   log = () => {},
 }: {
   rpc: () => Promise<Rpc>;
@@ -244,6 +260,8 @@ export function createProviders({
   retainMs?: number;
   /** How long a request that starts a sign-in waits for its link. */
   settleMs?: number;
+  /** Whether T3 runs on this computer. */
+  t3Here?: () => boolean;
   log?: (line: string) => void;
 }) {
   const ops = new Map<string, Op>();
@@ -280,9 +298,13 @@ export function createProviders({
 
   async function list(): Promise<Provider[]> {
     return (await rawProviders()).map((raw) => ({
-      ...toProvider(raw),
+      ...toProvider(raw, t3Here()),
       task: visible(ops.get(String(raw?.instanceId))),
     }));
+  }
+  /** Tells every page what the list is now. */
+  async function announce() {
+    emit({ type: "providers", providers: await list() });
   }
   async function find(id: string) {
     if (!ID_RE.test(id)) throw new ProviderError(404, "unknown-provider", "No such provider.");
@@ -642,6 +664,26 @@ export function createProviders({
       if (op && !op.finished && op.kind === "sign-in") await finish(op, "cancelled", null, true);
       return visible(ops.get(id));
     },
+
+    /** Signs out of an account T3 keeps the sign-in of. The bots on it stop working until somebody signs in again. */
+    async signOut(id: string): Promise<void> {
+      const { provider } = await find(id);
+      if (!provider.canSignOut)
+        throw new ProviderError(409, "cannot-sign-out", `${provider.name} can't be signed out of from here.`);
+      const active = ops.get(id);
+      if ((active && !active.finished) || starting.has(id))
+        throw new ProviderError(409, "busy", "This provider is already signing in.");
+      const c = await client();
+      await viaT3(() => c.call("provider.auth.logout", { instanceId: id }, { timeoutMs: REFRESH_MS }));
+      ops.delete(id);
+      await refresh(id);
+      await announce();
+    },
+
+    refresh,
+    announce,
+    /** The provider is gone: another of the same id starts with no task of this one's. */
+    forget: (id: string) => void ops.delete(id),
 
     /** The gateway is stopping: no CLI the app started outlives it. T3's own work goes on without us. */
     async close() {

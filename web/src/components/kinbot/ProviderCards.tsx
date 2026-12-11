@@ -1,36 +1,38 @@
 // "Your accounts" in Settings → Models (board "34 · Settings · Models"): one card per AI account, with what is left of its plan
-// when T3 reports it and the button that fixes it when it is signed out. Accounts that aren't set up on this computer (not
-// installed, or off) wait behind "Add account". The states, the buttons and the sign-in flow are the ones of ProvidersList.
+// when T3 reports it and the button that fixes it when it is signed out. A card opens the account (AccountDetails); "Add account" opens the
+// dialog that connects one (AddAccount). The cards keep their order, and one that was shown stays while the page is open.
 import { clsx } from "clsx";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PlusIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { loadProviderStates, useProviders, useWatchProviders } from "../../lib/kinbot/providers";
-import { rowOf, type FlowKind, type ProviderInfo } from "../../lib/kinbot/providersModel";
-import { QUOTA_WARN_PERCENT, type QuotaRow } from "../../lib/kinbot/quota";
+import { inOrder, isSetUp, rowOf, type FlowKind, type ProviderInfo } from "../../lib/kinbot/providersModel";
+import type { QuotaRow } from "../../lib/kinbot/quota";
 import { useApp } from "../../store";
-import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Pill } from "../ui";
-import { renewalText } from "./HomeUsage";
+import { AccountDetails } from "./AccountDetails";
+import { AccountTile, tintOf } from "./AccountParts";
+import { AddAccount } from "./AddAccount";
+import { PlanMeter } from "./PlanMeter";
 import { ProviderFlowDialog } from "./ProviderFlow";
 import { useQuotaRows } from "./QuotaRings";
 import { Skeleton } from "./Shimmer";
 
-/** The colour an account's card wears in its corner, by what runs it. Others are neutral. */
-const TINT: Record<string, string> = {
-  claudeAgent: "#e07a4f",
-  codex: "#2fc59a",
-  antigravity: "#3b8cff",
-  gemini: "#3b8cff",
-  opencode: "#8f6bff",
-  cursor: "#9aa0a6",
-};
+/** How long a card that was just connected glows. */
+const NEW_MS = 6_000;
 
-/** An account set up here: signed in, or one sign-in away, or being installed right now. The rest are "Add account". */
-const isHere = (provider: ProviderInfo) => {
-  const status = rowOf(provider).status;
-  return status === "connected" || status === "ready" || status === "needs-sign-in" || !!provider.task;
-};
+/** The accounts with a card: what is set up here, in one order, and what was until now (T3 starting again, an install that failed). */
+function useCards(list: ProviderInfo[] | null): ProviderInfo[] {
+  const [shown, setShown] = useState<ReadonlySet<string>>(new Set());
+  const come = (list ?? []).filter((provider) => isSetUp(provider) && !shown.has(provider.id));
+  if (come.length > 0) setShown(new Set([...shown, ...come.map((provider) => provider.id)]));
+  return inOrder(list ?? []).filter((provider) => shown.has(provider.id) || isSetUp(provider));
+}
+
+type Open =
+  | { what: "add"; from?: ProviderInfo }
+  | { what: "account"; id: string }
+  | { what: "flow"; id: string; kind: FlowKind; again: boolean };
 
 export function ProviderCards() {
   useWatchProviders();
@@ -38,37 +40,32 @@ export function ProviderCards() {
   const error = useProviders((state) => state.error);
   const models = useApp((state) => state.providers);
   const quota = useQuotaRows().rows;
-  const [adding, setAdding] = useState(false);
-  const [flow, setFlow] = useState<{ id: string; kind: FlowKind } | null>(null);
-  const here = list?.filter(isHere) ?? [];
-  const others = list?.filter((provider) => !isHere(provider)) ?? [];
-  // With nothing set up there is nothing to hide the others behind.
-  const open = adding || here.length === 0;
-  const card = (provider: ProviderInfo) => (
-    <AccountCard
-      key={provider.id}
-      provider={provider}
-      models={models.find((entry) => entry.instanceId === provider.id)?.models.length ?? 0}
-      quota={quota?.find((row) => row.id === provider.id)}
-      onOpen={(kind) => setFlow({ id: provider.id, kind })}
-    />
+  const [open, setOpen] = useState<Open | null>(null);
+  const [fresh, setFresh] = useState<string | null>(null);
+  useEffect(() => {
+    if (!fresh) return;
+    const timer = setTimeout(() => setFresh(null), NEW_MS);
+    return () => clearTimeout(timer);
+  }, [fresh]);
+  const here = useCards(list);
+  const opened = open?.what === "account" ? list?.find((provider) => provider.id === open.id) : undefined;
+  const add = (
+    <button
+      type="button"
+      data-add-account
+      aria-haspopup="dialog"
+      onClick={() => setOpen({ what: "add" })}
+      className="kin-press inline-flex h-10 items-center gap-2 rounded-xl bg-fill-2 px-3.5 text-[13.5px] font-medium hover:bg-hover max-md:h-11"
+    >
+      <PlusIcon size={14} aria-hidden="true" />
+      {t("models.addAccount")}
+    </button>
   );
   return (
     <div className="mb-8">
       <div className="mb-3 flex min-h-10 items-center gap-3 pl-0.5">
         <h3 className="min-w-0 flex-1 text-[15.5px] leading-6 font-semibold">{t("models.accounts")}</h3>
-        {here.length > 0 && others.length > 0 && (
-          <button
-            type="button"
-            data-add-account
-            aria-expanded={adding}
-            onClick={() => setAdding((was) => !was)}
-            className="kin-press inline-flex h-10 items-center gap-2 rounded-xl bg-fill-2 px-3.5 text-[13.5px] font-medium hover:bg-hover max-md:h-11"
-          >
-            <PlusIcon size={14} aria-hidden="true" className="kin-add-plus" data-open={adding || undefined} />
-            {t("models.addAccount")}
-          </button>
-        )}
+        {here.length > 0 && add}
       </div>
       {!list ? (
         error ? (
@@ -98,20 +95,48 @@ export function ProviderCards() {
         )
       ) : list.length === 0 ? (
         <p className="settings-card px-4 py-3.5 text-[13.5px] text-text-subtle">{t("provider.none")}</p>
+      ) : here.length === 0 ? (
+        <div className="settings-card flex flex-col items-start gap-3 p-5" data-no-accounts>
+          <p className="text-[13.5px] leading-5 text-text-subtle">{t("accounts.none")}</p>
+          {add}
+        </div>
       ) : (
-        <>
-          {here.length > 0 && <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">{here.map(card)}</div>}
-          {open && others.length > 0 && (
-            <div
-              data-other-accounts
-              className={clsx("kin-swap grid grid-cols-2 gap-3 max-md:grid-cols-1", here.length > 0 && "mt-3")}
-            >
-              {others.map(card)}
-            </div>
-          )}
-        </>
+        <div className="grid grid-cols-2 gap-3 max-md:grid-cols-1">
+          {here.map((provider) => (
+            <AccountCard
+              key={provider.id}
+              provider={provider}
+              models={models.find((entry) => entry.instanceId === provider.id)?.models.length ?? 0}
+              quota={quota?.find((row) => row.id === provider.id)}
+              fresh={fresh === provider.id}
+              onFlow={(kind) => setOpen({ what: "flow", id: provider.id, kind, again: false })}
+              onOpen={() => setOpen({ what: "account", id: provider.id })}
+            />
+          ))}
+        </div>
       )}
-      {flow && <ProviderFlowDialog providerId={flow.id} kind={flow.kind} onClose={() => setFlow(null)} />}
+      <p role="status" className="sr-only">
+        {fresh && t("accounts.done")}
+      </p>
+      {open?.what === "add" && <AddAccount initial={open.from} onClose={() => setOpen(null)} onConnected={setFresh} />}
+      {opened && (
+        <AccountDetails
+          provider={opened}
+          quota={quota?.find((row) => row.id === opened.id)}
+          onClose={() => setOpen(null)}
+          onFlow={(kind, again) => setOpen({ what: "flow", id: opened.id, kind, again })}
+          onAnother={() => setOpen({ what: "add", from: opened })}
+        />
+      )}
+      {open?.what === "flow" && (
+        <ProviderFlowDialog
+          providerId={open.id}
+          kind={open.kind}
+          again={open.again}
+          onDone={() => setFresh(open.id)}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   );
 }
@@ -120,13 +145,24 @@ function AccountCard({
   provider,
   models,
   quota,
+  fresh,
+  onFlow,
   onOpen,
 }: {
   provider: ProviderInfo;
   models: number;
   quota: QuotaRow | undefined;
-  onOpen: (kind: FlowKind) => void;
+  /** It was connected just now: it glows, and is brought into view. */
+  fresh: boolean;
+  /** The button that fixes it. */
+  onFlow: (kind: FlowKind) => void;
+  /** The card itself. */
+  onOpen: () => void;
 }) {
+  const card = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (fresh) card.current?.scrollIntoView?.({ block: "nearest", behavior: "smooth" });
+  }, [fresh]);
   const row = rowOf(provider);
   const signedOut = row.status === "needs-sign-in";
   const usable = row.status === "connected" || row.status === "ready";
@@ -143,23 +179,27 @@ function AccountCard({
   if (lines.length === 0) lines.push(row.label);
   return (
     <div
+      ref={card}
       data-provider={provider.id}
       data-status={row.status}
-      style={{ ["--tint" as string]: TINT[provider.driver] ?? "var(--text-subtle)" }}
+      data-new={fresh || undefined}
+      style={tintOf(provider.driver)}
       className={clsx(
-        "kin-account flex min-w-0 flex-col justify-center gap-3.5 rounded-[20px] border p-4",
+        "kin-account kin-account-card relative flex min-w-0 flex-col justify-center gap-3.5 rounded-[20px] border p-4",
         signedOut || failed ? "border-warn" : "border-line",
       )}
     >
-      <div className="flex flex-wrap items-center gap-3">
-        <span className="kin-account-tile grid size-11 shrink-0 place-items-center rounded-[14px]">
-          <ProviderInstanceIcon
-            driver={provider.driver}
-            displayName={provider.name}
-            className="size-5"
-            iconClassName="size-5"
-          />
-        </span>
+      {/* The whole card opens the account; the button that fixes it is above. */}
+      <button
+        type="button"
+        data-open-account
+        aria-haspopup="dialog"
+        aria-label={t("accounts.open", { name: provider.name })}
+        className="absolute inset-0 rounded-[19px]"
+        onClick={onOpen}
+      />
+      <div className="pointer-events-none flex flex-wrap items-center gap-3">
+        <AccountTile provider={provider} />
         <div className="min-w-0 flex-1 basis-24">
           <div className="truncate text-[15px] leading-5 font-semibold">{provider.name}</div>
           <div
@@ -178,9 +218,9 @@ function AccountCard({
         {row.action && (
           <Pill
             variant={signedOut ? undefined : "soft"}
-            className="h-10 px-4 max-md:h-11"
+            className="pointer-events-auto relative h-10 px-4 max-md:h-11"
             aria-label={`${row.action.label} ${provider.name}`}
-            onClick={() => onOpen(row.action!.kind)}
+            onClick={() => onFlow(row.action!.kind)}
           >
             {row.action.label}
           </Pill>
@@ -191,35 +231,6 @@ function AccountCard({
       ) : usable && models > 0 ? (
         <p className="text-[12.5px] text-text-subtle">{t("models.count", { count: models })}</p>
       ) : null}
-    </div>
-  );
-}
-
-function PlanMeter({ name, percent, resetsAt }: { name: string; percent: number; resetsAt: string | null }) {
-  // When the card appeared: "renews today at…" doesn't need a ticking clock.
-  const [now] = useState(() => Date.now());
-  const used = Math.round(Math.min(100, Math.max(0, percent)));
-  const left = 100 - used;
-  const warn = used >= QUOTA_WARN_PERCENT;
-  return (
-    <div data-warn={warn || undefined}>
-      <div className="flex items-baseline justify-between gap-2 text-[12.5px]">
-        <span className={clsx("font-semibold", warn && "text-warn-text")}>{t("models.left", { percent: left })}</span>
-        {resetsAt && <span className="truncate text-text-subtle">{renewalText(resetsAt, now)}</span>}
-      </div>
-      <div
-        role="meter"
-        aria-label={t("models.planOf", { name })}
-        aria-valuenow={left}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-fill-2"
-      >
-        <span
-          className={clsx("kin-account-fill block h-full rounded-full", warn ? "bg-warn" : "bg-bot")}
-          style={{ width: `${left}%` }}
-        />
-      </div>
     </div>
   );
 }

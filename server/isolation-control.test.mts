@@ -263,6 +263,43 @@ test("the folders T3 gives its Claude accounts are hidden from a bot, also one i
   assert.deepEqual([named("one"), named("two")], [true, true]);
 });
 
+test("a Claude account added while it is on starts in a wrapper of its own, and is forgotten when it goes", async (t) => {
+  const { make, paths, stateFile } = setup(t);
+  const folder = path.join(paths.home, ".claude-work");
+  mkdirSync(path.join(folder, "projects"), { recursive: true });
+  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent" } });
+  const isolation = make(t3);
+  assert.equal(await isolation.cover("claudeAgent_kinbot_work", folder), null, "off: nothing to start in");
+  assert.ok(!existsSync(stateFile));
+  await isolation.enable();
+  const { since } = JSON.parse(readFileSync(stateFile, "utf8"));
+  const wrapper = await isolation.cover("claudeAgent_kinbot_work", folder);
+  assert.equal(wrapper, path.join(paths.kinbotHome, "bin", "kinbot-claude-claudeAgent_kinbot_work"));
+  assert.ok(
+    readFileSync(wrapper, "utf8").includes(`'${folder}'`),
+    "its folder is an account's, hidden from the others' bots",
+  );
+  assert.deepEqual(isolatedInstances(paths.kinbotHome), ["claudeAgent", "claudeAgent_kinbot_work"]);
+  assert.equal(JSON.parse(readFileSync(stateFile, "utf8")).since, since);
+  t3.providerInstances.claudeAgent_kinbot_work = {
+    driver: "claudeAgent",
+    config: { homePath: folder, binaryPath: wrapper },
+  };
+  assert.equal((await isolation.status()).active, true);
+  delete t3.providerInstances.claudeAgent_kinbot_work;
+  await isolation.forget("claudeAgent_kinbot_work");
+  assert.deepEqual(isolatedInstances(paths.kinbotHome), ["claudeAgent"]);
+  t3.providerInstances.claudeAgent_kinbot_work = { driver: "claudeAgent", config: { homePath: folder } };
+  const again = await isolation.cover("claudeAgent_kinbot_work", folder);
+  t3.providerInstances.claudeAgent_kinbot_work.config.binaryPath = again;
+  await isolation.disable();
+  assert.deepEqual(
+    t3.providerInstances.claudeAgent_kinbot_work.config,
+    { homePath: folder },
+    "off: its Claude is the usual one",
+  );
+});
+
 test("the bots' Claude settings follow the switch: the gateway's hook runs after each change, with the new state saved", async (t) => {
   const { make, paths } = setup(t);
   const seen: boolean[] = [];

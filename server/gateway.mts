@@ -100,9 +100,11 @@ import {
   createBotHomeStore,
   prepareBotHomes,
   remakeBotHomes,
+  threadFromShell,
   twoAtATime,
   type HomeProject,
   type HomeT3,
+  type HomeThread,
 } from "./bot-homes.mts";
 import { createApprovalNotice, createBotSettingsStore, migrateBotSettings } from "./bot-settings.mts";
 import { createNodeSync, isAllowedSyncPath } from "./node-sync.mts";
@@ -3678,16 +3680,22 @@ function homeT3(): HomeT3 {
       if (!list) lists.set(environmentId, (list = read(environmentId)));
       return list;
     },
-    thread: async (threadId, environmentId) => {
-      const client = await withTimeout(accessClient(environmentId), 15_000, "T3 timed out");
-      const projection = await client
-        .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
-        .catch((error: unknown) => {
-          if (threadNotFound(error)) return null;
-          throw error;
-        });
-      return projection?.thread ?? null;
-    },
+    // (#244) The shell list has what the check needs; a whole conversation could take longer than the limit every time.
+    thread: threadFromShell(
+      // T3's shell threads carry their whole lineage, side chat and workflow step included; BotThread names only what it reads.
+      (environmentId) =>
+        withTimeout(shellThreads(false, environmentId ?? "local"), 15_000, "T3 timed out") as Promise<HomeThread[]>,
+      async (threadId, environmentId) => {
+        const client = await withTimeout(accessClient(environmentId), 15_000, "T3 timed out");
+        const projection = await client
+          .call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })
+          .catch((error: unknown) => {
+            if (threadNotFound(error)) return null;
+            throw error;
+          });
+        return projection?.thread ?? null;
+      },
+    ),
   };
 }
 let settlingHomes: Promise<void> | null = null;

@@ -10,6 +10,8 @@ export const LINT_EXCLUDE: ReadonlySet<string> = new Set([
   "scripts/fixture-scenarios.mts",
   "scripts/fixture-t3.mts",
   "scripts/fixture.test.mts",
+  "scripts/fixture-2.test.mts", // fixture.test.mts's tests, moved to keep each file under Node 22's per-file limit
+  "scripts/fixture-3.test.mts", // the same
   "scripts/local-pwa-dev.mts",
   "scripts/local-pwa-dev.test.mts",
   "scripts/local-pwa-diagnostics.mts",

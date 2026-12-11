@@ -1,7 +1,7 @@
 // (#160) Which bot sessions run with another isolation setup than the one now, and restarting them: the kernel's word for what a session
 // started with (a made-up /proc, and real bubblewrap), what each is called, and T3's commands for ending one.
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -446,6 +446,27 @@ test("the routes answer the list and restart what is named, only for the owner's
 const bwrap = bwrapStatus();
 const idOf = (name: string) => `test-${process.pid}-${name}`;
 
+/**
+ * A program that only waits, and keeps doing so under the name `claude`: `sleep` where it is a program of its own; where it is one
+ * name of a multi-call coreutils (GitHub's Ubuntu: "coreutils: unknown program 'claude'"), a copy of Bun (Node names its process
+ * `MainThread`, so a copy of Node isn't one).
+ */
+function waiter(at: string): { from: string; wait: string[] } {
+  mkdirSync(path.dirname(at), { recursive: true });
+  copyFileSync("/usr/bin/sleep", at);
+  const named = spawnSync(at, ["0"]).status === 0;
+  rmSync(at);
+  if (named) return { from: "/usr/bin/sleep", wait: ["60"] };
+  const bun = process.versions.bun
+    ? process.execPath
+    : (process.env.PATH ?? "")
+        .split(path.delimiter)
+        .map((dir) => path.join(dir, "bun"))
+        .find((file) => spawnSync(file, ["--version"]).status === 0);
+  assert.ok(bun, "no program here waits under the name claude: /usr/bin/sleep is multi-call and Bun isn't on PATH");
+  return { from: bun, wait: ["-e", "setTimeout(() => {}, 60_000)"] };
+}
+
 function install(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "sess-"));
   const system = mkdtempSync(path.join(tmpdir(), "sess-sys-"));
@@ -468,7 +489,8 @@ function install(t: TestContext) {
   const bin = path.join(root, "t3");
   for (const dir of [...plan.required, at.alpha, at.project, at.own, bin]) mkdirSync(dir, { recursive: true });
   const program = path.join(bin, "claude");
-  copyFileSync("/usr/bin/sleep", program);
+  const { from, wait } = waiter(program);
+  copyFileSync(from, program);
   const launcher = path.join(bin, "launch.mjs");
   writeFileSync(
     launcher,
@@ -483,13 +505,18 @@ spawn(program, args, { cwd, stdio: "inherit" }).on("exit", (code) => process.exi
   const startAll = async (cwd: string, id: string, count: number, command: string, args: string[]) => {
     const child = spawn(process.execPath, [launcher, command, cwd, ...args], {
       env: { PATH: process.env.PATH, HOME: home, T3CODE_THREAD_ID: id },
-      stdio: "ignore",
+      stdio: ["ignore", "ignore", "pipe"],
     });
-    const gone = new Promise<void>((resolve) => child.once("exit", () => resolve()));
+    let said = "";
+    child.stderr!.on("data", (chunk) => (said += chunk));
+    let exited: number | null | undefined;
+    const gone = new Promise<void>((resolve) => child.once("exit", (code) => resolve(void (exited = code))));
     let all: T3Session[] = [];
     let found: T3Session[] = [];
     for (let tries = 0; found.length < count && tries < 100; tries++) {
       await new Promise((resolve) => setTimeout(resolve, 100));
+      // A session that ended at once never ran: say why, not that no T3 was there.
+      if (exited !== undefined) assert.fail(`the session ended at once (exit ${exited}): ${said.trim()}`);
       all = await t3Sessions({ known: { claude: program }, bwrap: [bubblewrap], mark: SETUP_MARK });
       found = all.filter(({ threadId }) => threadId === id);
     }
@@ -502,12 +529,13 @@ spawn(program, args, { cwd, stdio: "inherit" }).on("exit", (code) => process.exi
     return { found, all };
   };
   const start = async (cwd: string, id: string, command = wrapper) =>
-    (await startAll(cwd, id, 1, command, ["60"])).found[0];
+    (await startAll(cwd, id, 1, command, wait)).found[0];
   /** A bot that leaves a Claude of its own running in the sandbox, in another folder and with another thread's id. */
   const startForging = async (cwd: string, id: string, forged: { id: string; cwd: string }) => {
     const shell = renderWrapper({ bwrap: bubblewrap, claude: "/bin/sh", plan });
     const command = installWrapper({ binDir: path.join(kinbotHome, "shell"), script: shell });
-    const line = `(cd "$1" && T3CODE_THREAD_ID="$2" exec "$0" 60 &) ; exec "$0" 60`;
+    const args = wait.map((arg) => `'${arg}'`).join(" ");
+    const line = `(cd "$1" && T3CODE_THREAD_ID="$2" exec "$0" ${args} &) ; exec "$0" ${args}`;
     return startAll(cwd, id, 2, command, ["-c", line, program, forged.cwd, forged.id]);
   };
   return { ...at, plan, script, program, start, startForging };

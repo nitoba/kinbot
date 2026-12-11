@@ -63,6 +63,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
   realT3(rpc);
   const busy = new Set<string>();
   const engine = {
+    leave: () => {},
     isBusy: (id: string) => busy.has(id),
     send: async (roomId: string, message: any) => {
       if (failSend) throw new Error("the engine refused");

@@ -27,13 +27,14 @@ import { MAX_WAITING, MAX_WORKERS, createSkillsRunner, gitOnlyBin, workerEnv } f
 import { fixtureEnv, repoIdOrNull } from "./skills-source.mts";
 import { createSkillsStore } from "./skills-store.mts";
 import { parseFrontmatter } from "./skills-tree.mts";
+import { later } from "./test-cleanup.mts";
 
 const SHA = "a".repeat(40);
 const isBun = "bun" in process.versions;
 
 function lab(t: TestContext, { fixture = true, env: more = {} as Record<string, string> } = {}) {
   const root = mkdtempSync(path.join(tmpdir(), "skills-sec-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const base = path.join(root, "github");
   const dataRoot = path.join(root, "data");
   const env = {
@@ -290,7 +291,7 @@ test("an add copies the reviewed copy and checks its hash; a copy changed since 
 test("the clone is out of a bot's reach: a bot rewriting clones in the shared temp folder changes nothing (H-A)", async (t) => {
   if (process.platform === "win32") return t.skip("a POSIX shell racer");
   const shared = mkdtempSync(path.join(tmpdir(), "skills-shared-"));
-  t.after(() => rmSync(shared, { recursive: true, force: true }));
+  later(t, () => rmSync(shared, { recursive: true, force: true }));
   const l = lab(t, { env: { TMPDIR: shared, TMP: shared, TEMP: shared } });
   const sha = commitRepo(l.base, "a/skills", { pdf: PDF });
   // The reviewer's probe (/var/tmp/kinbot-tmp-review120b/clone/probe.mts): rewrite any clone's SKILL.md under $TMPDIR.
@@ -305,7 +306,7 @@ test("the clone is out of a bot's reach: a bot rewriting clones in the shared te
     ],
     { stdio: "ignore" },
   );
-  t.after(() => void racer.kill("SIGKILL"));
+  later(t, () => void racer.kill("SIGKILL"));
   const jobs = l.jobs();
   const alpha = l.bot("alpha");
   const done = await finished(jobs, jobs.start({ repo: "a/skills", skill: "pdf", sha, bots: [alpha] }));

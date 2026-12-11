@@ -47,7 +47,16 @@ async function decisionServer(
     const chunks: Buffer[] = [];
     req.on("data", (chunk) => chunks.push(chunk));
     req.on("end", () => {
-      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      let body;
+      try {
+        body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      } catch {
+        // Counted all the same, so a test that expects no call sees it; never a throw in the server, after the test.
+        calls.push({ headers: req.headers, body: null });
+        res.writeHead(400);
+        res.end("{}");
+        return;
+      }
       calls.push({ headers: req.headers, body });
       const out = answer(body);
       if (typeof out === "number") {
@@ -76,9 +85,20 @@ async function decisionServer(
   return { calls, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1/systemone` };
 }
 
+/** The engines the tests started: a test's folder goes only once none is in a turn, so none writes or asks after the test. */
+const busy = new Set<() => boolean>();
 async function scratch() {
   const dir = await mkdtemp(path.join(tmpdir(), "router-"));
-  return { dir, done: () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }) };
+  return {
+    dir,
+    done: async () => {
+      const started = Date.now();
+      while ([...busy].some((inTurn) => inTurn()) && Date.now() - started < 10_000)
+        await new Promise((resolve) => setTimeout(resolve, 5));
+      busy.clear();
+      await rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 });
+    },
+  };
 }
 
 async function configuredStore(dir: string, url: string, over: { limit?: number } = {}) {
@@ -521,6 +541,7 @@ async function engineRoom(dir: string, settings: Record<string, unknown>, server
     pollMs: 1,
     router,
   });
+  busy.add(() => engine.isBusy(room.id));
   return { rooms, room, runtime, engine };
 }
 

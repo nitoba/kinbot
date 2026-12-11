@@ -5,7 +5,6 @@
 //   - a machine that is down leaves the bot pending and the level lands when it is back.
 import assert from "node:assert/strict";
 import { mkdtemp, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { T3Client } from "../server/t3rpc.mts";
@@ -24,7 +23,9 @@ async function withPeer(
   }) => Promise<void>,
 ) {
   const fixture = await createFixture({ scenario: "per-bot-access" });
-  const peerRoot = await mkdtemp(path.join(tmpdir(), "peer-"));
+  // Inside the fixture's folder: the gateway judges a project's folder before adopting it, on another machine too (#89), and it
+  // reads nothing outside that folder here. On a real second machine the folder is just missing on this one.
+  const peerRoot = await mkdtemp(path.join(fixture.root, "peer-"));
   const peer = await startFakeT3(peerRoot, 0, { scenario: "rooms", environmentId: PEER });
   const rpc = new T3Client({ baseUrl: `http://127.0.0.1:${peer.port}`, token: "fixture-only" });
   try {

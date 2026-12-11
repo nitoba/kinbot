@@ -6,6 +6,7 @@ import {
   ActivityIcon,
   BrainIcon,
   CheckIcon,
+  ChevronRightIcon,
   PlusIcon,
   SearchIcon,
   SearchXIcon,
@@ -560,12 +561,15 @@ function MemoryViewFor({ bot, toolbarStart }: { bot: Bot; toolbarStart?: React.R
                 type="button"
                 aria-expanded={aboutOpen}
                 onClick={() => setAboutOpen((value) => !value)}
-                className="flex min-h-12 items-center gap-3 rounded-xl bg-fill-2 px-3.5 text-left text-[14.5px] hover:bg-hover"
+                className="kf-card flex min-h-[52px] items-center gap-3 px-4 text-left text-[14px] font-medium"
+                data-press=""
               >
                 <span className="flex-1">{t("memView.aboutCount", { count: review.stats.remembered })}</span>
-                <span aria-hidden="true" className={clsx("text-muted transition-transform", aboutOpen && "rotate-90")}>
-                  ›
-                </span>
+                <ChevronRightIcon
+                  size={16}
+                  aria-hidden="true"
+                  className={clsx("text-muted transition-transform", aboutOpen && "rotate-90")}
+                />
               </button>
             ) : null}
             <AboutYou

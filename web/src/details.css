@@ -25,6 +25,15 @@
   border-radius: 18px;
 }
 
+/* A narrow column: each row's control takes the room it needs and no more, so the words keep theirs. */
+.bot-details .kf-rows > .kf-row {
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: 12px;
+}
+.details-hairs > * + * {
+  border-top: 1px solid var(--hairline);
+}
+
 /* ---- The bot ---- */
 .details-profile {
   padding: 22px 24px 16px;
@@ -94,13 +103,14 @@
   }
   @keyframes details-tabs-ground {
     to {
+      padding-right: 50px;
       background: color-mix(in srgb, var(--bg-details) 90%, transparent);
     }
   }
 }
 .details-tab {
   display: inline-flex;
-  min-width: 28px;
+  min-width: 22px;
   height: 36px;
   flex: 1 1 0;
   align-items: center;

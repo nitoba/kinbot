@@ -263,13 +263,13 @@ export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) 
     rows.unshift({ thread: threads[bot.mainThreadId], relation: tr("words.bot") });
   if (current) rows.push({ thread: current, relation: tr("words.current") });
   return (
-    <section aria-label={tr("family.lineageLabel")} className="mb-5">
-      <h3 className="mb-2 px-1 text-[12.5px] text-muted">{tr("family.lineage")}</h3>
-      <div className="overflow-hidden rounded-2xl bg-card p-1">
+    <section aria-label={tr("family.lineageLabel")} className="details-section">
+      <h3 className="details-section-head">{tr("family.lineage")}</h3>
+      <div className="kf-card overflow-hidden p-1.5">
         {rows.map(({ thread, relation }) => {
           const identity = threadIdentity(bot, thread.id, threads);
           return (
-            <div key={thread.id} className={relation !== "Current" ? "border-b border-line" : ""}>
+            <div key={thread.id} className="">
               <ThreadRow
                 bot={bot}
                 target={{ kind: "local", threadId: thread.id }}
@@ -282,7 +282,7 @@ export function ThreadFamily({ bot, threadId }: { bot: Bot; threadId: string }) 
           );
         })}
         {(items.length > 0 || descendants.length > 0) && (
-          <div className="px-3 pt-3 pb-1 text-[12px] text-muted">{t("family.helpers")}</div>
+          <div className="px-3 pt-3 pb-1 text-[12px] font-semibold text-muted">{t("family.helpers")}</div>
         )}
         {items.map((item) => (
           <SubagentRow key={item.id} bot={bot} parentThreadId={threadId} item={item} />

@@ -222,7 +222,7 @@ export function CapEditor({
 export function BotSpendCard({ slug, name }: { slug: string; name: string }) {
   useWatchSpend();
   return (
-    <div className={clsx("kin-spend-card flex flex-col gap-3 rounded-2xl bg-card p-3.5")} data-bot={slug}>
+    <div className={clsx("kin-spend-card kf-card flex flex-col gap-3 p-4")} data-bot={slug}>
       <SpendWindows slug={slug} />
       <CapEditor capKey={botCapKey(slug)} name={name} unit="a month" />
     </div>

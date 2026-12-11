@@ -236,12 +236,28 @@
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
   min-height: min(640px, 76dvh);
   padding-bottom: max(16px, env(safe-area-inset-bottom));
-  border: 1px solid var(--border);
+  border: 1px solid var(--edge);
   border-bottom: 0;
   border-radius: 28px 28px 0 0;
-  background: var(--surface-raised);
-  box-shadow: var(--shadow-pop);
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
   outline: none;
+}
+/* Beside a mouse it is a dialog: it floats, with all its corners and nothing to drag. */
+@media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
+  .kin-sheet-backdrop:has(> .kin-sheet) {
+    align-items: center;
+  }
+  .kin-sheet {
+    max-height: min(760px, calc(100dvh - 80px));
+    border-bottom: 1px solid var(--edge);
+    border-radius: 24px;
+  }
+  .kin-sheet .kin-sheet-grabber {
+    visibility: hidden;
+    height: 0;
+    margin: 8px auto;
+  }
 }
 .kin-sheet-head {
   flex: none;
@@ -273,10 +289,6 @@
   height: 40px;
   margin-top: 0;
   border-radius: 12px;
-}
-/* The tile of a chat that isn't open is a step darker than the sheet, as on the boards. */
-.kin-sheet .kin-chat-icon:not(.bg-bot-bg) {
-  background: var(--fill-2);
 }
 .kin-sheet .kin-chat-title {
   font-size: 15px;

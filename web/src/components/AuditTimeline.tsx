@@ -3,6 +3,7 @@ import { DownloadIcon, KeyRoundIcon, ShieldCheckIcon } from "../icons";
 import { api, type AuditEntry } from "../lib/api";
 import { exportBotBundle } from "../lib/botTemplates";
 import { toast } from "../store";
+import { Skeleton } from "./kinbot/Shimmer";
 import { MaskedText } from "./kinbot/SecretMark";
 import type { Bot } from "../lib/types";
 
@@ -50,41 +51,44 @@ export function AuditTimeline({ bot }: { bot: Bot }) {
   };
 
   return (
-    <div className="mb-5">
-      <div className="mb-1.5 flex items-center gap-2 px-1 text-[12.5px] text-muted">
+    <div className="details-section">
+      <div className="details-section-head gap-2">
         <ShieldCheckIcon size={13} />
         <span>{t("audit.title")}</span>
         <span className="ml-auto flex items-center gap-1.5">
           <button
             type="button"
             onClick={exportBot}
-            className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg"
+            className="details-section-act !m-0"
             title={t("audit.exportTitle")}
           >
-            <DownloadIcon size={12} className="inline mr-1" />
+            <DownloadIcon size={13} aria-hidden="true" />
             {t("audit.export")}
           </button>
           <button
             type="button"
             onClick={() => void rotateToken()}
             disabled={rotating}
-            className="rounded-lg px-2 py-1 text-[11.5px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+            className="details-section-act !m-0"
             title={t("audit.rotateTitle")}
           >
-            <KeyRoundIcon size={12} className="inline mr-1" />
+            <KeyRoundIcon size={13} aria-hidden="true" />
             {rotating ? t("audit.rotating") : t("audit.rotate")}
           </button>
         </span>
       </div>
-      <div className="overflow-hidden rounded-2xl bg-card">
+      <div className="kf-card overflow-hidden">
         {loading ? (
-          <div className="px-3.5 py-3 text-[12.5px] text-muted">{t("audit.loading")}</div>
+          <div role="status" aria-label={t("audit.loading")} className="shimmer-container flex flex-col gap-3 p-4">
+            <Skeleton width="72%" height={11} radius={5} />
+            <Skeleton width="54%" height={11} radius={5} />
+          </div>
         ) : entries.length === 0 ? (
-          <div className="px-3.5 py-3 text-[12.5px] text-muted">{t("audit.none")}</div>
+          <div className="px-4 py-3.5 text-[13px] text-muted">{t("audit.none")}</div>
         ) : (
-          <div className="divide-y divide-line">
+          <div className="details-hairs">
             {entries.slice(0, 8).map((entry) => (
-              <div key={entry.id} className="flex items-center gap-2 px-3.5 py-2 text-[12px]">
+              <div key={entry.id} className="flex items-center gap-2 px-4 py-2.5 text-[12.5px]">
                 <span className="min-w-0 flex-1 truncate font-mono text-fg" title={entry.target ?? entry.action}>
                   {entry.action}
                   {entry.target ? (

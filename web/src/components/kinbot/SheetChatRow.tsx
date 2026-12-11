@@ -38,8 +38,9 @@ export function SheetRowBody({
       <span
         className={clsx(
           "kin-chat-icon grid shrink-0 place-items-center",
-          selected ? "bg-bot-bg text-bot-text" : "bg-fill-1 text-text-subtle",
+          selected && "bg-bot-bg",
         )}
+        data-tone={chat.archived ? undefined : live?.kind}
       >
         <Icon size={18} aria-hidden="true" />
       </span>

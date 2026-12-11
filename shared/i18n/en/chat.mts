@@ -18,8 +18,6 @@ export const EN_CHAT = {
   "chat.line.none": "No chats yet",
   "chat.line.asleep": "Asleep",
   "chat.working": "{bot} is working",
-  "chat.worked.now": "working",
-  "chat.worked.live": "working for {time}",
   "chat.worked.done": "worked for {time}",
   "chat.worked.waiting": "waiting for you",
   "chat.composer.needsApproval": "{bot} is waiting for your approval above",

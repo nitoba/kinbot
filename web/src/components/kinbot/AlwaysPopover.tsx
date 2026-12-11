@@ -4,6 +4,7 @@
 import { t } from "../../lib/i18n";
 import { clsx } from "clsx";
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useTopLayer } from "../../lib/kinbot/useTopLayer";
 
 export type AlwaysChoice = {
   label: string;
@@ -26,6 +27,7 @@ export function AlwaysPopover({
 }) {
   const box = useRef<HTMLDivElement>(null);
   const [place, setPlace] = useState({ left: anchor.right, top: anchor.bottom + 6 });
+  useTopLayer(box);
   useLayoutEffect(() => {
     const el = box.current;
     if (!el) return;

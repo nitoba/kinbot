@@ -12,6 +12,8 @@ jobs:
     # A hung test or open handle fails the job instead of running for hours.
     timeout-minutes: 10
     strategy:
+      # One failing job doesn't cancel the rest: each says for itself whether its part passes.
+      fail-fast: false
       matrix:
         # 22.18 is the oldest Node Kinbot supports: the first 22.x that runs TypeScript without a flag.
         env:

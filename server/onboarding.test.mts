@@ -17,6 +17,7 @@ import {
   type OnboardingState,
 } from "../shared/onboarding.mts";
 import { createOnboardingRoutes, createOnboardingStore } from "./onboarding.mts";
+import { later } from "./test-cleanup.mts";
 
 const T0 = 1_000;
 const fresh = (): OnboardingState => seedState("new", T0);
@@ -220,7 +221,7 @@ test("parseState refuses a state that isn't whole", () => {
 
 function tempFile(t: TestContext) {
   const dir = mkdtempSync(path.join(tmpdir(), "kin-onboarding-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return path.join(dir, "app", "onboarding.json");
 }
 const onDisk = (file: string) => JSON.parse(readFileSync(file, "utf8"));
@@ -318,7 +319,7 @@ async function serve(t: TestContext, origin = true) {
       .catch((error) => send(res, error.status ?? 500, { error: error.message }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const post = (body: unknown, headers: Record<string, string> = { "content-type": "application/json" }) =>
     fetch(`${base}/api/onboarding`, {

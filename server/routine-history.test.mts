@@ -8,6 +8,7 @@ import http from "node:http";
 import { once } from "node:events";
 import { createRoutineHistory, createRoutineHistoryRoutes } from "./routine-history.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
+import { later } from "./test-cleanup.mts";
 const task = {
   id: "task-1",
   projectId: "project",
@@ -33,7 +34,7 @@ const projection = (status = "completed") => ({
 });
 async function fixture(t: TestContext, options: { now?: () => string; limit?: number } = {}) {
   const root = await mkdtemp(join(tmpdir(), "routine-history-test-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const file = join(root, "history.json");
   return { file, history: createRoutineHistory({ file, ...options }) };
 }
@@ -151,7 +152,7 @@ test("gateway handler subscribes read-only, records linked executions and reject
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => {
+  later(t, () => {
     routes.close();
     server.closeAllConnections();
     server.close();
@@ -179,7 +180,7 @@ test("a T3 disconnect with projection reads still queued does not throw from the
     unhandled.push(reason);
   };
   process.on("unhandledRejection", onUnhandled);
-  t.after(() => {
+  later(t, () => {
     process.off("unhandledRejection", onUnhandled);
   });
   const reads: (() => void)[] = [];
@@ -206,7 +207,7 @@ test("a T3 disconnect with projection reads still queued does not throw from the
     },
   });
   const routes = createRoutineHistoryRoutes({ rpc: async () => client, file });
-  t.after(() => routes.close());
+  later(t, () => routes.close());
   const server = http.createServer(async (req, res) => {
     if (!(await routes.handle(req, res, new URL(req.url!, "http://localhost")))) {
       res.writeHead(404);
@@ -215,7 +216,7 @@ test("a T3 disconnect with projection reads still queued does not throw from the
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => {
+  later(t, () => {
     server.closeAllConnections();
     server.close();
   });
@@ -313,7 +314,7 @@ test("a new-thread routine finds its conversation from the last dispatch, newest
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => {
+  later(t, () => {
     routes.close();
     server.closeAllConnections();
     server.close();
@@ -360,7 +361,7 @@ test("persisted executions answer the latest thread per task without starting T3
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => {
+  later(t, () => {
     routes.close();
     server.closeAllConnections();
     server.close();

@@ -388,8 +388,8 @@ test("with the T3 server in another zone, Home reads a routine's time and day on
     const same = homeModel(input({ now, tasks, zone: server, viewerZone: server }));
     assert.equal(same.routines.zoneNote, null, "one clock is not named");
   } finally {
-    if (was === undefined) delete process.env.TZ;
-    else process.env.TZ = was;
+    // Back to the zone in force before, by name: on Windows, deleting TZ leaves Node on the last zone set.
+    process.env.TZ = was ?? LOCAL;
   }
 });
 

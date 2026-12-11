@@ -11,6 +11,8 @@ export type IsolationStatus = {
   active: boolean | null;
   wrappers: string[];
   error: string | null;
+  /** (#161) The command that fixes `error`, when there is one. */
+  fix?: string | null;
   /** A Kinbot password is set: the switch needs one, since while it's on Kinbot asks for it on this computer too. */
   passwordSet?: boolean;
 };

@@ -323,7 +323,7 @@ test("T3 not answering is said in plain words, with Try again and the restart co
   assert.ok(buttonNamed("Try again"));
   const details = document.querySelector<HTMLDetailsElement>(".kin-ob-details")!;
   assert.ok(details && !details.open, "the technical part is collapsed");
-  assert.match(text(details), /systemctl --user restart t3code/);
+  assert.match(text(details), /t3 service restart/);
   assert.match(text(document.querySelector(".kin-ob-actions")), /Checking again in \d+ s/);
   assert.ok(primary().disabled);
   assert.equal(railItem("providers").getAttribute("data-status"), "locked");

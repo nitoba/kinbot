@@ -19,8 +19,6 @@ export const PT_CHAT: Record<keyof typeof EN_CHAT, string> = {
   "chat.line.none": "Nenhuma conversa ainda",
   "chat.line.asleep": "Dormindo",
   "chat.working": "{bot} está trabalhando",
-  "chat.worked.now": "trabalhando",
-  "chat.worked.live": "trabalhando há {time}",
   "chat.worked.done": "trabalhou por {time}",
   "chat.worked.waiting": "esperando por você",
   "chat.composer.needsApproval": "{bot} espera a sua aprovação acima",

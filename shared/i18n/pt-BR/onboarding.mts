@@ -126,6 +126,7 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
     "O T3 Code é executado como um serviço em segundo plano. Para reiniciá-lo, execute isto em um terminal:",
   "onboarding.t3.missing": "Se o serviço não existir,",
   "onboarding.t3.missingAfter": "instala de novo.",
+  "onboarding.t3.desktop": "Se você usa o aplicativo do T3 Code, abra-o.",
   "onboarding.t3.again": "Verificando de novo em {seconds} s",
   "onboarding.continue": "Continuar",
   "onboarding.providers.skip": "Pular este passo",
@@ -148,6 +149,9 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.app.firefox": "O Firefox não instala aplicativos no Linux",
   "onboarding.app.firefoxText":
     "Abra o Kinbot no Chromium, no Edge ou no Brave para instalá-lo, ou deixe esta aba fixada.",
+  "onboarding.app.safari": "Adicione o Kinbot ao Dock",
+  "onboarding.app.safariText":
+    "Na barra de menus do Safari, escolha Arquivo e depois Adicionar ao Dock. O Kinbot ganha janela e ícone próprios.",
   "onboarding.app.phone": "Adicione o Kinbot à sua Tela de Início",
   "onboarding.app.phoneText":
     "iPhone: toque em Compartilhar e depois em Adicionar à Tela de Início. Android: toque no menu ⋮ e depois em Instalar aplicativo.",
@@ -178,6 +182,7 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.ready.summary": "O que foi configurado",
   "install.firefoxNote":
     "O Firefox não instala aplicativos no Linux. Abra o Kinbot no Chromium, no Edge ou no Brave para instalá-lo, ou deixe esta aba fixada.",
+  "install.safariNote": "Na barra de menus do Safari, escolha Arquivo e depois Adicionar ao Dock.",
   "install.title": "Instalar aplicativo",
   "install.waiting": "Esperando o navegador…",
   "install.installing": "Instalando…",

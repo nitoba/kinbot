@@ -7,6 +7,7 @@
 //   turns it on hosts one address, and Tailscale sends traffic to a host that is up.
 // Choices persist in access.json and are applied again when the gateway starts.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual, type BinaryLike } from "node:crypto";
+import { keepProxy } from "./loopback-peer.mts";
 import { spawn, type SpawnOptionsWithStdioTuple, type StdioNull, type StdioPipe } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { promises as fs } from "node:fs";
@@ -515,6 +516,8 @@ export interface TunnelChild {
   on(event: "error", listener: (error: Error) => void): unknown;
   on(event: "exit", listener: (code: number | null) => void): unknown;
   kill(): unknown;
+  /** Its process, so the sign-in limit can tell it from a bot (loopback-peer.mts, #173). */
+  pid?: number;
 }
 export interface QuickTunnel {
   url: string;
@@ -551,6 +554,7 @@ export function startQuickTunnel({
     const child = spawnImpl(bin, ["tunnel", "--no-autoupdate", "--protocol", "http2", "--url", localUrl], {
       stdio: ["ignore", "pipe", "pipe"],
     });
+    const forget = child.pid ? keepProxy(child.pid) : () => {};
     let settled = false,
       tail = "",
       url: string | null = null,
@@ -582,6 +586,7 @@ export function startQuickTunnel({
       }
     });
     child.on("exit", (code) => {
+      forget();
       clearTimeout(timer);
       if (!settled) {
         settled = true;

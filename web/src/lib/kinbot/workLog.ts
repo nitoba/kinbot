@@ -148,6 +148,10 @@ export function stepsByRun(items: readonly TurnItem[]): Map<string, WorkStep[]> 
 export const stepRows = (steps: readonly WorkStep[]): WorkStep[] =>
   steps.filter((step) => step.kind !== "agent" || step.approvalId !== null);
 
+/** A bot message with something to show: T3 records one a moment before its first words, and the chat draws nothing for it. */
+export const wroteSomething = (item: TurnItem): boolean =>
+  item.type === "assistant_message" && Boolean(item.text || item.attachments?.length);
+
 /** A run's first bot message: it wears the run's head, and the steps recorded before it go under that head. */
 export type RunHead = { id: string; ordinal: number };
 
@@ -155,7 +159,7 @@ export type RunHead = { id: string; ordinal: number };
 export function headsByRun(items: readonly TurnItem[]): Map<string, RunHead> {
   const out = new Map<string, RunHead>();
   for (const item of items) {
-    if (item.type !== "assistant_message" || !item.runId || item.parentItemId) continue;
+    if (!wroteSomething(item) || !item.runId || item.parentItemId) continue;
     const held = out.get(item.runId);
     if (!held || item.ordinal < held.ordinal) out.set(item.runId, { id: item.id, ordinal: item.ordinal });
   }
@@ -230,13 +234,16 @@ export const runIsActive = (run: Pick<Run, "status"> | undefined) => !!run && AC
 /** The run goes on by itself: its counter ticks and the face acts the work out. A run that waits on the person does not. */
 export const runIsWorking = (run: Pick<Run, "status"> | undefined) => runIsActive(run) && run!.status !== "waiting";
 
-/** The line beside the bot's name: "worked for 1 min 3 s", or "working for 38 s" while it goes. */
+/**
+ * The line beside the bot's name: "worked for 1 min 3 s", or just the clock ("38 s") while it goes: what the bot is
+ * doing is the loading line's to say (`WorkingLine`), and the chat has one.
+ */
 export function workedLine(run: Parameters<typeof runElapsed>[0], now: number): string | null {
   // A run held on the person (an approval, a question) is not working: its clock stops reading until it goes on.
   if (run?.status === "waiting") return t("chat.worked.waiting");
   const ms = runElapsed(run, now);
   if (ms === null) return null;
-  if (runIsActive(run)) return t("chat.worked.live", { time: elapsed(ms) });
+  if (runIsActive(run)) return elapsed(ms);
   return ms >= 1000 ? t("chat.worked.done", { time: elapsed(ms) }) : null;
 }
 

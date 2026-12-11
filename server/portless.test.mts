@@ -13,6 +13,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  statSync,
   symlinkSync,
   writeFileSync,
 } from "node:fs";
@@ -1283,6 +1284,9 @@ const bun = findBun()?.path;
 const cli = path.join(bundledPortless(here), "dist", "cli.js");
 const portlessRuns = !!bun && existsSync(cli);
 const hasOpenssl = spawnSync("/usr/bin/openssl", ["version"]).status === 0;
+/** macOS's openssl is LibreSSL 3.3: it refuses the `-config /dev/null` the planted CA is made with, so that test needs OpenSSL. */
+const verifies = String(spawnSync("/usr/bin/openssl", ["version"]).stdout).startsWith("OpenSSL");
+const skipVerify = !verifies && "no OpenSSL";
 
 test(
   "real portless under Bun, with no Node on PATH, run with a CA Kinbot made: the name constraint holds and doctor, list and alias are read as expected",
@@ -1462,10 +1466,7 @@ test(
       false,
       "no request file left behind",
     );
-    assert.equal(
-      spawnSync("stat", ["-c", "%a", path.join(stateDir, "ca-key.pem")], { encoding: "utf8" }).stdout.trim(),
-      "600",
-    );
+    assert.equal(statSync(path.join(stateDir, "ca-key.pem")).mode & 0o777, 0o600);
   },
 );
 
@@ -1483,6 +1484,8 @@ test(
           "ec",
           "-pkeyopt",
           "ec_paramgen_curve:prime256v1",
+          "-pkeyopt",
+          "ec_param_enc:named_curve",
           "-nodes",
           "-keyout",
           path.join(dir, `${name}.key`),
@@ -2012,7 +2015,7 @@ test("root is handed Kinbot's own bytes from memory, and a CA file that differs 
 
 test(
   "the swap race, for real: a CA swapped in right after Kinbot wrote its own (openssl certificates, the real files) is never trusted",
-  { skip: !hasOpenssl && "no openssl" },
+  { skip: skipVerify },
   async () => {
     const w = world("linux");
     const attackerDir = temp();
@@ -2025,6 +2028,8 @@ test(
       "ec",
       "-pkeyopt",
       "ec_paramgen_curve:prime256v1",
+      "-pkeyopt",
+      "ec_param_enc:named_curve",
       "-nodes",
       "-keyout",
       "p.key",

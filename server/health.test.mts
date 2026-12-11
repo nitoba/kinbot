@@ -15,7 +15,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
 import path from "node:path";
 import { afterEach, test } from "node:test";
 import { healthNeeds, issueCount, summaryLine, worstState, type HealthCheck } from "../shared/health.mts";
@@ -42,7 +42,7 @@ import { launchdPlist, serviceSpec, systemdUnit } from "./service.mts";
 
 const roots: string[] = [];
 const temp = () => {
-  const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-health-"));
+  const dir = mkdtempSync(path.join(tmpdir(), "kinbot-health-"));
   roots.push(dir);
   return dir;
 };
@@ -545,6 +545,10 @@ test("the T3 row: connected, unreachable, outside the supported range", async ()
   assert.equal(down.state, "problem");
   assert.match(down.message, /can't reach T3 Code/);
   assert.ok(down.guide?.some((step) => step.includes("systemctl --user restart t3code")));
+  const mac = (
+    await t3Checks(deps({ home, platform: "darwin", t3Config: async () => Promise.reject(new Error("ECONNREFUSED")) }))
+  )[0];
+  assert.ok(mac.guide?.some((step) => step.includes("t3 service restart")));
   const old = (await t3Checks(deps({ home, t3Range: { min: "0.3.0", before: "0.4.0" }, version: "0.2.0" })))[0];
   assert.equal(old.state, "warn");
   assert.match(old.message, /needs T3 Code 0\.3\.0 or newer/);

@@ -122,11 +122,19 @@ test("foundations.css loads after Kinbot's styles and defines the role tokens", 
 });
 
 test("the built CSS uses Kinbot's fonts and ships the shimmer utilities", async () => {
-  const { readdirSync: list } = await import("node:fs");
-  const dist = fileURLToPath(new URL("../dist/assets/", import.meta.url));
-  const file = list(dist).find((name) => /^index-.*\.css$/.test(name));
-  assert.ok(file, "run the web build first (bun run build)");
-  const css = readFileSync(dist + file, "utf8");
+  // Built here with the app's own config, in memory: never a web/dist left by an earlier build, or none at all.
+  const { build } = await import("vite");
+  const built = await build({
+    root: fileURLToPath(new URL("..", import.meta.url)),
+    logLevel: "silent",
+    build: { write: false },
+  });
+  const outputs = (Array.isArray(built) ? built : [built]).flatMap((result) =>
+    "output" in result ? result.output : [],
+  );
+  const asset = outputs.find((chunk) => chunk.type === "asset" && /(^|\/)index-.*\.css$/.test(chunk.fileName));
+  assert.ok(asset && asset.type === "asset", "the app's build has its stylesheet");
+  const css = String(asset.source);
   assert.match(css, /--font-sans:"Geist Variable"/);
   assert.match(css, /--font-mono:"Geist Mono Variable"/);
   assert.match(css, /\.shimmer\{/);

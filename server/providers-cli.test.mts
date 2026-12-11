@@ -27,6 +27,7 @@ import {
   stripAnsi,
   summarizeOutput,
 } from "./providers-cli.mts";
+import { later } from "./test-cleanup.mts";
 
 const CLAUDE_OUTPUT =
   "Opening browser to sign in…\nIf the browser didn't open, visit:\nhttps://claude.ai/oauth/authorize?z-abc_DEF-123\nPaste code here if prompted > ";
@@ -37,7 +38,7 @@ const CODEX_DEVICE =
 
 function temp(t: TestContext) {
   const root = realpathSync(mkdtempSync(path.join(tmpdir(), "providers-cli-"))); // macOS: /var is a link to /private/var
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const bin = path.join(root, "bin");
   mkdirSync(bin);
   const script = (name: string, body: string) => {
@@ -192,7 +193,7 @@ test("stopping a login stops its helpers too, and a stopped one is not left behi
       env: cliEnv({ HOME: root }),
     },
   );
-  t.after(() => proc.kill()); // a failed check would leave it running
+  later(t, () => proc.kill()); // a failed check would leave it running
   const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   await proc.kill();
@@ -210,7 +211,7 @@ test("a program that ignores the polite stop is killed after the grace period", 
     cwd: root,
     killGraceMs: 150,
   });
-  t.after(() => proc.kill()); // a failed check would leave it running
+  later(t, () => proc.kill()); // a failed check would leave it running
   const [pid] = await writtenPids(root, "main");
   await proc.kill();
   await until(() => !alive(pid));
@@ -229,7 +230,7 @@ test("a program that can't start reports it instead of throwing", async (t) => {
 /** `isolated` with nothing locked: the temp folders here are the user's own, so a bot could have written into them. */
 function isolate(t: TestContext, locked: { dirs: string[]; files: string[] } = { dirs: [], files: [] }) {
   guardBinaries({ isolated: () => true, locked: () => locked });
-  t.after(() => guardBinaries(undefined));
+  later(t, () => guardBinaries(undefined));
 }
 const spy = () => {
   const started: { command: string; args: string[]; env: Record<string, string> }[] = [];
@@ -301,7 +302,7 @@ test("a flow left by a gateway that died is stopped when the next one starts, an
     registry: flowRegistry(file),
   });
   void proc.exited;
-  t.after(() => proc.kill()); // a failed check would leave it running
+  later(t, () => proc.kill()); // a failed check would leave it running
   const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   // The gateway is SIGKILLed: nothing ran `kill()`. The next one sweeps the file.
@@ -354,7 +355,7 @@ test("without /proc, a flow left by a gateway that died is stopped through ps, w
     registry: flowRegistry(file, { procfs: false }),
   });
   void proc.exited;
-  t.after(() => proc.kill()); // a failed check would leave it running
+  later(t, () => proc.kill()); // a failed check would leave it running
   const [helper, main] = await writtenPids(root, "helper", "main");
   assert.ok(alive(helper) && alive(main));
   assert.equal(await flowRegistry(file, { procfs: false }).sweep(), 1);
@@ -372,7 +373,7 @@ test("without /proc, a pid that now belongs to another command, or leads no grou
   const other = startProcess("sleep", ["300"], { detached: true, stdio: "ignore" });
   // A real `sleep` in our own group: right command, but not the leader of a group, and it must not die for it.
   const member = startProcess("sleep", ["300"], { stdio: "ignore" });
-  t.after(() => {
+  later(t, () => {
     for (const child of [other, member]) child.kill("SIGKILL");
   });
   await until(() => other.pid !== undefined && member.pid !== undefined && alive(other.pid) && alive(member.pid));

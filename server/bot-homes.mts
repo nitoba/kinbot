@@ -294,6 +294,28 @@ export type HomeT3 = {
   /** Null: T3 answered that it has no such thread. */
   thread: (threadId: string, environmentId?: string) => Promise<HomeThread | null>;
 };
+/**
+ * (#244) `HomeT3.thread` from T3's shell list, read once for each machine: it has a conversation's project, title and lineage. Only
+ * a conversation that isn't in it (an archived one) is read whole, and a list T3 didn't give leaves every one to that.
+ */
+export function threadFromShell(
+  shell: (environmentId?: string) => Promise<HomeThread[]>,
+  whole: HomeT3["thread"],
+): HomeT3["thread"] {
+  const lists = new Map<string, Promise<Map<string, HomeThread> | null>>();
+  return async (threadId, environmentId) => {
+    let list = lists.get(environmentId ?? "");
+    if (!list)
+      lists.set(
+        environmentId ?? "",
+        (list = shell(environmentId).then(
+          (threads) => new Map(threads.map((thread) => [thread.id, thread])),
+          () => null,
+        )),
+      );
+    return (await list)?.get(threadId) ?? whole(threadId, environmentId);
+  };
+}
 /** `claim`: the claim as T3 bore it out, for the owner to accept. */
 export type HomeVerdict = { home: HomeFields; problem?: OwnersProblem; title?: string; claim?: HomeClaim };
 

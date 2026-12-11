@@ -8,6 +8,7 @@ import { accountApi } from "../../lib/kinbot/account/accountApi";
 import { isolationNote, needsPassword, type IsolationStatus } from "../../lib/kinbot/isolation";
 import { getIsolation, setIsolation } from "../../lib/kinbot/isolationApi";
 import { useRunningSessions } from "../../lib/kinbot/runningSessions";
+import { CommandBox } from "./account/AccountFields";
 import { IsolationCriteria } from "./IsolationCriteria";
 import { IsolationRotation } from "./IsolationRotation";
 import { RunningSessions } from "./RunningSessions";
@@ -89,6 +90,13 @@ export function IsolationSetting() {
       >
         {note.text}
       </p>
+      {/* (#161) A link a bot could swap: the one change that makes it work, to copy. */}
+      {status?.error && status.fix ? (
+        <div className="px-4 pb-3 text-[12.5px] leading-[18px] text-text-subtle">
+          <p className="mb-1.5">{t("isolation.fix")}</p>
+          <CommandBox command={status.fix} />
+        </div>
+      ) : null}
       {asking && (
         <KeepKeys keys={asking.keys} onKeep={() => asking.answer(true)} onClose={() => asking.answer(false)} />
       )}

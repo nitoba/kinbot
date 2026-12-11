@@ -181,6 +181,16 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
     "O arquivo com a senha e as chaves do Kinbot (secrets.env, na pasta das chaves) sumiu ou não pode ser lido. Nada abre até ele voltar, para ninguém entrar sem a senha. Seus bots e suas conversas não foram mexidos.",
   "account.secrets.how":
     "No computador onde o Kinbot roda, abra um terminal e digite kinbot doctor: ele diz onde o arquivo fica e o que fazer sem um backup. Depois, reinicie o Kinbot.",
+  // ---------- uma pasta que um bot pode ter trocado, com os bots isolados (#162) ----------
+  "closed.untrusted.title": "O Kinbot está fechado",
+  "closed.untrusted.text":
+    "Os bots estão isolados, e uma das pastas do Kinbot agora é um link que um bot poderia apontar para arquivos dele. O Kinbot não consegue distinguir a própria senha e as próprias chaves das de um bot, então nada abre, nem a entrada. Seus bots e suas conversas não foram mexidos.",
+  "closed.untrusted.how":
+    "No computador onde o Kinbot roda, abra um terminal e faça uma destas coisas. Depois, reinicie o Kinbot.",
+  "closed.untrusted.fix": "Ponha a pasta de verdade onde o Kinbot procura, e deixe um link no lugar antigo:",
+  "closed.untrusted.off":
+    "Ou desligue o isolamento dos bots. Só pelo terminal: o botão em Configurações pediria uma entrada, que agora não dá para confiar.",
+  "closed.found": "O que o Kinbot encontrou",
   // ---------- o app não alcança o gateway ----------
   "account.offline.title": "Sem conexão",
   "account.offline.text":

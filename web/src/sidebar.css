@@ -204,17 +204,38 @@
 .kin-room-button:hover .kin-room-hash {
   color: var(--fg);
 }
+/* Overlapping faces (components/kinbot/FaceStack.tsx): the cut takes the face's outline and the row's background. */
+.kin-face-stack {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  --face-badge-ring: var(--bg-chat);
+}
+.kin-face-stack[data-surface="sidebar"] {
+  --face-badge-ring: var(--bg-sidebar);
+}
+.kin-face-cut {
+  position: absolute;
+}
+.kin-face-cut-base {
+  flood-color: var(--face-ring-base, var(--face-badge-ring));
+}
+.kin-face-cut-tint {
+  flood-color: var(--face-ring-tint, transparent);
+}
 .kin-member-face {
-  display: inline-block;
-  border-radius: 999px;
-  box-shadow: 0 0 0 2px var(--bg-sidebar);
+  display: inline-flex;
   transition: transform var(--motion-fast) var(--ease-kin);
 }
-.kin-room-button:hover .kin-member-face:nth-child(2) {
+.kin-room-button:hover .kin-member-face:nth-of-type(2) {
   transform: translateX(2px);
 }
-.kin-room-button:hover .kin-member-face:nth-child(3) {
+.kin-room-button:hover .kin-member-face:nth-of-type(3),
+.kin-room-button:hover .kin-member-more {
   transform: translateX(4px);
+}
+.kin-member-more {
+  transition: transform var(--motion-fast) var(--ease-kin);
 }
 
 /* ---- Footer ---- */

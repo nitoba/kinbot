@@ -161,6 +161,12 @@ test(
       await writeFile(tool, "#!/bin/sh\nexit 0\n");
       await chmod(tool, 0o755);
       const put = (name: string, body: unknown) => fixture.request(`/api/mcp/servers/${name}`, "PUT", body);
+      // (#225) The scenario's `playwright` runs `npx`, which the gateway finds only where this machine has one (the sandbox shows
+      // the host's /usr): off for Alpha, so its file is the same everywhere.
+      assert.equal(
+        (await fixture.request("/api/mcp/projects/project-alpha/servers/playwright", "PUT", { enabled: false })).status,
+        200,
+      );
       assert.equal(
         (
           await put("mytool", {

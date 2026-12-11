@@ -101,13 +101,44 @@ export async function writeInside(root: string, file: string, content: string | 
 const NEW_FILE = constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | (constants.O_NOFOLLOW ?? 0);
 const tempBeside = (file: string) => path.join(path.dirname(file), `.${path.basename(file)}.${randomUUID()}.tmp`);
 
+/** (#175) The folders below which `replaceFile` checks every folder on the way, and whether it does now. */
+let fixedRoots: { roots: string[]; on: () => boolean } | null = null;
+
+/**
+ * (#175) From now on, while `on()` (bots are isolated), `replaceFile` refuses to write a file below one of `roots` when a
+ * folder between that root and the file is a link or not a folder: a bot that swapped `.botapp/machines` for a link would
+ * otherwise have the gateway's `cache.json` land where the link points. The roots themselves may be links (the person's:
+ * `.botapp` on another disk). With bots not isolated they can write anything anyway, and nothing is checked.
+ */
+export function checkFoldersBelow(roots: string[], on: () => boolean) {
+  fixedRoots = { roots: roots.map((root) => path.resolve(root)), on };
+}
+
+function assertFoldersAbove(file: string) {
+  if (!fixedRoots?.on()) return;
+  const dir = path.dirname(path.resolve(file));
+  const root = fixedRoots.roots
+    .filter((candidate) => inside(candidate, dir) !== null)
+    .toSorted((a, b) => b.length - a.length)[0];
+  if (!root) return;
+  let current = root;
+  for (const part of path.relative(root, dir).split(path.sep).filter(Boolean)) {
+    current = path.join(current, part);
+    const found = lstatSync(current, { throwIfNoEntry: false });
+    if (!found) return; // nothing to write through: the write fails on its own
+    if (!found.isDirectory()) throw refuse(file, `${current} is a link or not a folder`);
+  }
+}
+
 /**
  * Writes `file` whole without ever writing through a link: the content goes into a new temp file beside it (one that
  * can't already exist, so a link planted there is refused), which is renamed over `file`. A link at `file` is replaced,
  * not followed. For the gateway's own files in folders a bot can write (`.botapp`, KINBOT_HOME): a fixed name there
- * is one a bot can point at Kinbot's keys, or at any file the user can write. The folders above are not checked.
+ * is one a bot can point at Kinbot's keys, or at any file the user can write. The folders above are checked below the
+ * roots `checkFoldersBelow` names, while bots are isolated.
  */
 export async function replaceFile(file: string, content: string | Uint8Array, mode = 0o644) {
+  assertFoldersAbove(file);
   const temp = tempBeside(file);
   try {
     const handle = await fs.open(temp, NEW_FILE, mode);
@@ -125,6 +156,7 @@ export async function replaceFile(file: string, content: string | Uint8Array, mo
 
 /** `replaceFile`, for the few writers that must stay synchronous. */
 export function replaceFileSync(file: string, content: string | Uint8Array, mode = 0o644) {
+  assertFoldersAbove(file);
   const temp = tempBeside(file);
   try {
     const fd = openSync(temp, NEW_FILE, mode);
@@ -306,6 +338,28 @@ export function swappableLink(file: string): string | null {
     } catch {}
   }
   return null;
+}
+
+/**
+ * (#175) SQLite opens its database and its `-wal`, `-shm` and `-journal` files by name, following a link. While bots are
+ * isolated, a link at one of the companions is removed (a real one is never a link, and SQLite makes it again); a link at
+ * the database itself is refused, with the change that fixes it.
+ */
+export async function unlinkedDatabase(
+  file: string,
+  { fix, warn = console.warn }: { fix: (link: string) => string | null; warn?: (message: string) => void },
+) {
+  if ((await fs.lstat(file).catch(missing))?.isSymbolicLink())
+    throw Object.assign(
+      refuse(file, "it is a link, and SQLite would write through it wherever it points", "open"),
+      fix(file) ? { fix: fix(file) } : {},
+    );
+  for (const suffix of ["-wal", "-shm", "-journal"]) {
+    const companion = file + suffix;
+    if (!(await fs.lstat(companion).catch(missing))?.isSymbolicLink()) continue;
+    await fs.rm(companion);
+    warn(`[isolation] ${companion} was a link, which SQLite would have written through; it was removed.`);
+  }
 }
 
 /**

@@ -11,7 +11,7 @@ export function bothLoopbacks(): Plugin {
     configureServer({ httpServer, config }) {
       httpServer?.once("listening", () => {
         const { port, address } = httpServer.address() as AddressInfo;
-        void holdTwin(httpServer as Server, {
+        const twin = holdTwin(httpServer as Server, {
           host: address,
           port,
           onChange: (state, other) => {
@@ -21,6 +21,8 @@ export function bothLoopbacks(): Plugin {
               );
           },
         });
+        // Its own server on the other address: left open, it keeps the process alive, and a restarted dev server finds its port taken.
+        httpServer.once("close", () => void twin.then((held) => held.close()));
       });
     },
   };

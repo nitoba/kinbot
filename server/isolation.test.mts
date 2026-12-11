@@ -1047,10 +1047,12 @@ test("resolveClaude keeps the link on PATH, not the versioned folder behind it",
   symlinkSync(versioned, link);
   assert.equal(resolveClaude({ searchPath: path.join(root, "bin"), home: root }), link);
   assert.equal(resolveClaude({ configured: versioned, searchPath: "", home: root }), versioned);
-  assert.equal(
-    resolveClaude({ configured: path.join(root, "gone"), searchPath: path.join(root, "bin"), home: root }),
-    link,
-  );
+  const configured = (set: string) =>
+    resolveClaude({ configured: set, searchPath: path.join(root, "bin"), home: root });
+  assert.equal(configured(path.join(root, "gone")), path.join(root, "gone"), "never another Claude in its place");
+  assert.equal(configured("claude"), link, "T3's own default");
+  assert.equal(configured("claude-secondary"), "claude-secondary", "the wrapper finds it on T3's PATH");
+  assert.equal(configured("~/x/claude"), path.join(root, "x", "claude"));
   assert.equal(WRAPPER_NAME, "kinbot-claude");
 });
 

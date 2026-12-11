@@ -13,6 +13,7 @@ import {
   SearchIcon,
   type IconComponent,
 } from "../../icons";
+import { Tile } from "./finish";
 
 const ICONS: Record<string, IconComponent> = {
   github: BrandGithubIcon,
@@ -29,8 +30,8 @@ const ICONS: Record<string, IconComponent> = {
 export function PresetIcon({ id }: { id: string }) {
   const Icon = ICONS[id] ?? HashIcon;
   return (
-    <span aria-hidden="true" className="grid size-7 shrink-0 place-items-center rounded-lg bg-fill-2 text-text-subtle">
-      <Icon size={15} />
-    </span>
+    <Tile size={34}>
+      <Icon size={17} />
+    </Tile>
   );
 }

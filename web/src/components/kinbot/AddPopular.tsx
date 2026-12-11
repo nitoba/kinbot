@@ -72,8 +72,8 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
   const need = preset?.needs;
   return (
     <div data-panel="popular" className="flex min-h-0 flex-col gap-3">
-      <label className="flex h-9 items-center gap-2 rounded-lg border border-line bg-fill-1 px-2.5">
-        <SearchIcon size={14} aria-hidden="true" className="shrink-0 text-text-placeholder" />
+      <label className="kf-search">
+        <SearchIcon size={15} aria-hidden="true" />
         <input
           type="search"
           aria-label={t("tools.popular.search")}
@@ -100,14 +100,11 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
                   setId(entry.id);
                   setProblem("");
                 }}
-                className={clsx(
-                  "flex h-full w-full flex-col gap-1.5 rounded-xl border p-3 text-left transition-[background,border-color,transform,opacity] hover:bg-hover active:scale-[0.98] disabled:opacity-50",
-                  id === entry.id ? "border-fg bg-active" : "border-line bg-fill-1",
-                )}
+                className="kin-cx-preset"
               >
-                <span className="flex items-center gap-2">
+                <span className="flex items-center gap-2.5">
                   <PresetIcon id={entry.id} />
-                  <span className="truncate text-[13.5px] font-semibold">{entry.title}</span>
+                  <span className="truncate text-[14px] font-semibold">{entry.title}</span>
                 </span>
                 <span className="text-[12px] leading-[17px] text-text-subtle">{blurb(entry)}</span>
                 <span
@@ -124,7 +121,7 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
         </ul>
       )}
       {preset && need && (
-        <div data-preset-form className="kin-swap flex flex-col gap-2.5 rounded-xl border border-line bg-fill-1 p-3.5">
+        <div data-preset-form className="kf-inset kin-swap flex flex-col gap-2.5 p-3.5">
           {need.kind === "folder" && (
             <label className="flex flex-col gap-1.5 text-[13px]">
               {t("tools.popular.folder")}

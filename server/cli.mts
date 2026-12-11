@@ -1642,7 +1642,14 @@ try {
   else if (command === "isolation") await isolationCommand(args);
   else if (command === "uninstall") await uninstallCommand(flags);
   else if (command === "memory")
-    await memoryCommand(args[0] ?? "status", { home, say, fail, json: Boolean(flags.json), cli: CLI_NAME });
+    await memoryCommand(args[0] ?? "status", {
+      home,
+      say,
+      fail,
+      json: Boolean(flags.json),
+      cli: CLI_NAME,
+      serviceRunning: () => serviceRunning(spec()),
+    });
   else if (command === "address") await addressCommand(args, flags);
   else if (command === "doctor") await doctorCommand(flags);
   else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);

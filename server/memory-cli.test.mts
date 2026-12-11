@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { AI_MEMORY_VERSION, releaseBinary } from "./memory-release.mts";
-import { memoryDoctor } from "./memory-cli.mts";
+import { memoryCommand, memoryDoctor } from "./memory-cli.mts";
 
 const temp = () => mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-memory-cli-"));
 const linuxOrMac = process.platform === "linux" || process.platform === "darwin";
@@ -34,3 +34,28 @@ test(
     }
   },
 );
+
+test("install says to restart only when the service is running (a first install has none yet)", async () => {
+  const home = temp();
+  try {
+    const run = async (running: boolean) => {
+      const lines: string[] = [];
+      await memoryCommand("install", {
+        home,
+        say: (line = "") => void lines.push(line),
+        fail: (message) => {
+          throw new Error(message);
+        },
+        serviceRunning: async () => running,
+        install: async () => ({ installed: true, binary: releaseBinary(home), version: AI_MEMORY_VERSION }),
+      });
+      return lines;
+    };
+    const first = await run(false);
+    assert.ok(first.includes(`ai-memory ${AI_MEMORY_VERSION} is installed.`));
+    assert.ok(!first.some((line) => /Restart/.test(line)));
+    assert.ok((await run(true)).includes("Restart kinbot to start memory search: kinbot service restart"));
+  } finally {
+    rmSync(home, { recursive: true, force: true });
+  }
+});

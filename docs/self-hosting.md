@@ -67,6 +67,7 @@ On Windows, `install.ps1` still installs only Kinbot: have T3 Code installed, th
   - **Limits.** The first update to a version with this guard is started by the updater of the older version, which has none. If the updater is killed *and* the new version's CLI can't start at all (not just its gateway), nothing runs the resume until the service is repaired by hand (`kinbot rollback --restore-database`, which refuses to replace the database under a gateway that was started by hand, and starts the service again if the restore fails). `KINBOT_UPDATE_VERIFY_SECONDS` (1 to 600) changes the 90 seconds, for tests.
 - **Layout:** `~/.kinbot/runtime/versions/<version>` holds each installed version, `runtime/current` links to the one running, and `runtime/previous` to the one before. `~/.local/bin/kinbot` runs `current` (`~/.local/bin/kinbot` is the same command, kept for older scripts).
 - **Service:** launchd agent `tools.kinbot.gateway` on macOS, systemd user unit `kinbot.service` on Linux. Both run `kinbot serve`, which reads `~/.kinbot/.env`. Logs are in `~/.kinbot/logs/`. On a headless Linux server, run `loginctl enable-linger $USER` so it keeps running after you log out. On Linux, `t3 service protect` (T3 Code 0.1.6 or newer) also keeps the T3 server alive when a Bot's commands fill the machine's memory.
+- **Claude on a Mac, over SSH.** Claude Code keeps its sign-in in the login keychain, which only the Mac's own login session can read. A shell over SSH is outside it (`security` answers exit 36, "User interaction is not allowed"), so `claude auth status` there says `loggedIn: false` even when Claude is signed in, and so does a T3 Code started from that shell (`t3 serve` over SSH): Kinbot then shows Claude as "not signed in". Sign in to Claude Code once from Terminal on the Mac's screen, and run T3 Code in the login session: the desktop app, or `t3 service install` (a launchd agent, `com.t3tools.t3code.service`). Kinbot's own `tools.kinbot.gateway` runs there already. This is T3's and macOS's, not something Kinbot can change.
 - **Installer settings:** `KINBOT_VERSION`, `KINBOT_HOME`, `KINBOT_INSTALL_BIN_DIR` and `KINBOT_RELEASE_BASE_URL` (a mirror holding `v<version>/` folders). `KINBOT_T3_URL` is where the installer looks for a running T3 Code; `KINBOT_BUN_INSTALL_URL` and `KINBOT_T3_INSTALL_URL` replace the two helper installers (a mirror, or a test). `BUN_INSTALL`, `T3CODE_HOME` and `T3CODE_INSTALL_BIN_DIR` go to those installers.
 - **Runtime:** Kinbot runs on Bun 1.4.4 or newer, and Node is not needed. The installer, `kinbot up`, the update and the background service all use Bun unless you choose Node: `--runtime node` (`curl -fsSL <install.sh url> | sh -s -- --runtime node`), `KINBOT_RUNTIME=node` (on Windows `$env:KINBOT_RUNTIME = "node"` before `irm … | iex`) or `kinbot service install --runtime node`. A runtime chosen that way is written to `~/.kinbot/runtime-choice`, and running the installer again without a choice keeps it.
 - **From Node to Bun, once.** An install that ran on Node moves to Bun by itself, with no command to run. The first time the new version starts under the service on Node, with Bun installed (1.4.4 or newer) and the service file still naming Node, it starts a helper that rewrites the unit, plist or `.cmd` for Bun and restarts the service once. If Bun doesn't answer within 90 seconds the helper writes Node back, and says so in Settings → Updates and in `~/.kinbot/logs/update.log`. It tries once per version (`~/.kinbot/runtime-migration.json`). Without Bun it stays on Node and says so; install Bun from https://bun.sh and restart Kinbot, or run `kinbot service migrate`, to move. If you chose Node (`KINBOT_RUNTIME=node`, the `runtime-choice` file, `--runtime node`) it is never moved. A copy of the service file Node had is kept next to it as `<file>.node-backup`. On Windows the bundle carries its runtime, so a bundle moves to Bun when you install the newest one (see `windows/README.md`).
@@ -183,7 +184,7 @@ Pick another port: run `kinbot up --port 3790`, or put PORT=3790 in ~/.kinbot/.e
 
 Kinbot 0.2.0 and its previews kept their data in `~/.threebot` and ran as `threebot.service`. Nothing in Kinbot moves that on its own, and `kinbot import-threebot` is the one command that does it, once. It is only for **an old Kinbot**: it refuses a real Threebot (it checks for what only Kinbot makes: its `*` files in the installed release, its keys folder, `access-levels.json`; the version must be 0.2.0 or a 0.2.0 preview, and a version number alone never decides) and anything it can't tell, says "this is Threebot, not Kinbot", and changes nothing. There is no `--force`.
 
-Linux with systemd only. Before you start: T3 Code is running (it holds the projects this repoints), `~/.kinbot` doesn't exist or is empty (if the installer already made one, `mv ~/.kinbot ~/.kinbot.fresh` first), and Bun is installed. Run it from the new release, not from `~/.threebot`:
+Linux with systemd only (on a Mac, see [On macOS, by hand](#on-macos-by-hand)). Before you start: T3 Code is running (it holds the projects this repoints), `~/.kinbot` doesn't exist or is empty (if the installer already made one, `mv ~/.kinbot ~/.kinbot.fresh` first), and Bun is installed. Run it from the new release, not from `~/.threebot`:
 
 ```sh
 mkdir ~/kinbot-new && tar -xzf kinbot-<version>.tar.gz -C ~/kinbot-new --strip-components=1
@@ -200,6 +201,48 @@ It shows what it will do, then asks: to go on, to stop `threebot.service` if it 
 6. **Check.** `kinbot.service` starts and must answer `/api/health/ready`, reach T3 Code, list every bot and keep every room. If a check fails, everything is put back from the backups (the folder, the database as it was backed up, keys, transcripts, launchers, `threebot.service` running again, your units, and last, once the old folder is back, T3's paths: T3 only takes a project's folder where it exists) and the command says exactly what went wrong. If that undo can't finish, the run is `rollback-failed`: `ROLLBACK-FAILED.txt` in the backup says what, and `kinbot import-threebot --rollback` tries again, doing only what is still undone.
 
 A record (`import-state.json` in the backup folder, which is `0700` and outside the data folder, because bots can write the data folder) records each step; it is checked before it is believed (its paths must be where the command puts them, a unit is written from the backup copy, never from the record, and a resumed run checks again that `~/.threebot` is still an old Kinbot and that the backup is whole). A run that was cut (Ctrl-C, a reboot) finishes when you run the command again; once it is done the command says so and changes nothing. Claude Code keeps per-folder trust in `~/.claude.json` by path (not touched): it may ask once more to trust each bot's folder. Delete the backup folder when you are happy. By hand, the way back is in `README.txt` inside it.
+
+### On macOS, by hand
+
+`kinbot import-threebot` refuses on macOS ("works on Linux with systemd only") and changes nothing, and a 0.2.0 can't move itself. A Mac 0.2.0 ran as the launchd job `tools.threebot.gateway` and holds port 3780, so a fresh install beside it fails. Move it by hand, in a Terminal, in this order. Nothing here deletes data: the backup in step 1 is the way back.
+
+1. **Back up and stop.** Stop the old job, then copy the folder, its keys and the job:
+
+   ```sh
+   launchctl bootout "gui/$(id -u)/tools.threebot.gateway"
+   B=~/kinbot-move-backup-$(date +%Y%m%d); mkdir -p "$B"
+   cp -Rp ~/.threebot "$B/threebot" && cp -Rp ~/.config/kinbot/keys "$B/keys"
+   cp -p ~/Library/LaunchAgents/tools.threebot.gateway.plist "$B/"
+   ```
+
+   `curl -s http://127.0.0.1:3780/api/health` must fail now (nothing answers).
+2. **Move the folder and the database.** `~/.kinbot` must not exist yet (if an installer made one, `mv ~/.kinbot ~/.kinbot.fresh`):
+
+   ```sh
+   mv ~/.threebot ~/.kinbot
+   cd ~/.kinbot/.botapp && for f in threebot.db threebot.db-wal threebot.db-shm; do [ -e "$f" ] && mv "$f" "kinbot.${f#threebot.}"; done; cd ~
+   ```
+
+3. **Keys.** The keys' folder is named after the data folder's path (see "Moving the data folder"), so rename the old one to the new name:
+
+   ```sh
+   name() { printf %s "$1" | shasum -a 256 | cut -c1-16; }
+   mv ~/.config/kinbot/keys/"$(name "$HOME/.threebot")" ~/.config/kinbot/keys/"$(name "$HOME/.kinbot")"
+   ```
+
+4. **Paths and settings.** Point the files that name the old folder at the new one, and rename the old settings:
+
+   ```sh
+   cd ~/.kinbot && for f in .env profiles.json bin/isolation-state.json; do [ -f "$f" ] && sed -i '' -e 's|/\.threebot|/.kinbot|g' -e 's|THREEBOT_|KINBOT_|g' "$f"; done; cd ~
+   ```
+
+5. **The old job and launcher.** `rm ~/Library/LaunchAgents/tools.threebot.gateway.plist ~/.local/bin/threebot`.
+6. **Install.** Run the installer (`curl -fsSL https://raw.githubusercontent.com/nitoba/kinbot/main/install.sh | sh`). It finds the data in `~/.kinbot`, installs the current release on Bun and writes `tools.kinbot.gateway`. `kinbot doctor` should say "Everything looks fine".
+7. **T3 Code's projects.** The bots' projects in T3 Code still name `~/.threebot/...`. In T3 Code, open each bot's project and change its folder to the same path under `~/.kinbot`. In each bot's folder, `git worktree repair` makes its worktrees find the repository again. Claude Code may ask once more to trust each bot's folder.
+
+**Going back:** `launchctl bootout "gui/$(id -u)/tools.kinbot.gateway"`, `rm -rf ~/.kinbot` (only after checking the backup is whole), then copy `$B/threebot` back to `~/.threebot`, `$B/keys` back to `~/.config/kinbot/keys`, and the plist to `~/Library/LaunchAgents/`, and `launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/tools.threebot.gateway.plist`.
+
+A Mac 0.2.0 was a test install for most people. If you don't need its bots, rooms or history, removing it (the job, its plist and `~/.threebot`) and installing fresh is simpler.
 
 ## Cutting a release
 

@@ -3,52 +3,19 @@
 // Archive; a long press lifts it for the full menu (SheetMenu). Both have a way that needs no touch: the arrow keys open the
 // actions, the menu key opens the menu, and a screen reader finds an "Actions" button after each row.
 import { clsx } from "clsx";
-import {
-  ArchiveIcon,
-  CakeIcon,
-  CloudIcon,
-  FileTextIcon,
-  GiftIcon,
-  GitPullRequestIcon,
-  HammerIcon,
-  HomeIcon,
-  KeyRoundIcon,
-  MessageSquareIcon,
-  MonitorIcon,
-  PackageIcon,
-  PencilIcon,
-  PinIcon,
-  PinOffIcon,
-  ServerIcon,
-  type IconComponent,
-} from "../../icons";
+import { ArchiveIcon, PencilIcon, PinIcon, PinOffIcon } from "../../icons";
 import { useRef, type KeyboardEvent, type ReactNode } from "react";
-import { chatIconKey, sheetTime, type ChatIconKey } from "../../lib/kinbot/chatSheet";
+import { chatIconKey, sheetTime } from "../../lib/kinbot/chatSheet";
 import { ACTIONS_WIDTH } from "../../lib/kinbot/chatSwipe";
 import { enterOnce } from "../../lib/kinbot/enter";
 import type { ChatRow } from "../../lib/kinbot/chats";
 import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import { HoldButton, type MenuPoint } from "../ui";
+import { CHAT_ICONS } from "./chatIcons";
 import { ChatSub } from "./ChatItems";
 import { useRowSwipe } from "./useRowSwipe";
 import { t } from "../../lib/i18n";
 
-const ICONS: Record<ChatIconKey, IconComponent> = {
-  server: ServerIcon,
-  monitor: MonitorIcon,
-  cloud: CloudIcon,
-  hammer: HammerIcon,
-  gift: GiftIcon,
-  key: KeyRoundIcon,
-  git: GitPullRequestIcon,
-  package: PackageIcon,
-  file: FileTextIcon,
-  cake: CakeIcon,
-  home: HomeIcon,
-  pin: PinIcon,
-  archive: ArchiveIcon,
-  chat: MessageSquareIcon,
-};
 
 /** The inside of a row, drawn the same for the list and for the row a menu lifts. `title` replaces the name while renaming. */
 export function SheetRowBody({
@@ -64,7 +31,7 @@ export function SheetRowBody({
   soleMain?: boolean;
   title?: ReactNode;
 }) {
-  const Icon = ICONS[chatIconKey(chat, soleMain)];
+  const Icon = CHAT_ICONS[chatIconKey(chat, soleMain)];
   const working = live?.kind === "working" && !chat.archived;
   return (
     <>

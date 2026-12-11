@@ -33,7 +33,7 @@ export function DevServerChip({ bot }: { bot: Bot }) {
           aria-haspopup="dialog"
           title={t("devChip.running")}
           onClick={() => setOpen(true)}
-          className="kin-chip kin-dev-chip inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md bg-fill-1 px-2 text-[12px] leading-none whitespace-nowrap text-muted hover:bg-hover hover:text-fg pointer-coarse:min-h-11"
+          className="kin-fact kin-dev-chip inline-flex h-6 shrink-0 items-center gap-1.5 rounded-md bg-fill-1 px-2 text-[12px] leading-none whitespace-nowrap text-muted hover:bg-hover hover:text-fg pointer-coarse:min-h-11"
         >
           <span aria-hidden="true" className="kin-dev-dot size-1.5 rounded-full bg-success" />
           <span key={shown} className="kin-count">

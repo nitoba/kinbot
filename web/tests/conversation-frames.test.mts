@@ -276,7 +276,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
     });
   });
   // It leaves with a short animation, so for a moment it is still there, marked as leaving.
-  const chip = [...document.querySelectorAll<HTMLElement>(".kin-chip")].find((el) =>
+  const chip = [...document.querySelectorAll<HTMLElement>(".kin-fact")].find((el) =>
     el.textContent!.includes("1 working"),
   );
   assert.ok(chip, "it is still on screen while it leaves");
@@ -284,7 +284,7 @@ test("the model chip names the model and its effort; the subagent chip appears o
   await env.act(async () => {
     await new Promise((resolve) => setTimeout(resolve, 200));
   });
-  assert.ok(![...document.querySelectorAll(".kin-chip")].some((el) => el.textContent!.includes("1 working")));
+  assert.ok(![...document.querySelectorAll(".kin-fact")].some((el) => el.textContent!.includes("1 working")));
 });
 
 test("under reduced motion a chip leaves at once", async () => {
@@ -683,7 +683,7 @@ test("every motion of the timeline and the header is off under reduced motion", 
   const reduce = css.slice(css.indexOf("@media (prefers-reduced-motion: reduce)"));
   for (const cls of [
     ".kin-swap",
-    ".kin-chip",
+    ".kin-fact",
     ".kin-composer-status",
     ".kin-approval",
     ".kin-step",
@@ -1620,7 +1620,7 @@ test("the chat list is 288 px on the conversation's own surface, and the header 
   await env.mount(h(mod.ConversationHeader, { bot, threadId: "prod", working: false, statusText: "" }));
   const header = document.querySelector(".kin-conv-head")!;
   assert.ok(header.className.includes("h-[54px]"), "54 px tall");
-  const chip = header.querySelector(".kin-chip")!;
+  const chip = header.querySelector(".kin-fact")!;
   assert.ok(chip && !chip.className.includes("font-mono"), "the model chip is not mono");
 });
 

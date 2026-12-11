@@ -95,7 +95,7 @@ export function ComposerStatus({
       role="status"
       data-tone={view.tone}
       data-leaving={leaving ? "" : undefined}
-      className="kin-composer-status flex min-h-9 items-center gap-2 border-b border-line px-3 py-1.5 text-[12.5px] text-muted"
+      className="kin-composer-status flex min-h-9 items-center gap-2 px-3 py-1.5 text-[12.5px] text-muted"
     >
       <StatusFace
         bot={bot}
@@ -116,12 +116,12 @@ export function ComposerStatus({
           // i18n-ok: a key name
           aria-keyshortcuts={escStops ? "Escape" : undefined}
           className={clsx(
-            "kin-stop inline-flex h-7 shrink-0 items-center gap-1.5 rounded-md border border-line px-2 text-[12px] font-medium text-fg hover:bg-hover disabled:opacity-50",
+            "kin-stop",
           )}
         >
           <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" /> {t("chat.stop")}
           {escStops && (
-            <kbd className="rounded bg-fill-1 px-1 text-[10.5px] font-medium text-muted max-sm:hidden">Esc</kbd>
+            <kbd className="max-sm:hidden">Esc</kbd>
           )}
         </button>
       )}

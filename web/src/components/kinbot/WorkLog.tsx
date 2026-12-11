@@ -198,7 +198,7 @@ export function BotTurn({
           redo={(runId && log?.redoOf.get(runId)) || null}
         />
       )}
-      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "pt-1")} style={botTokens(identity.color)}>
+      <div className={clsx("kin-turn", !phone && "pl-[46px]", head && "kin-turn-first")} style={botTokens(identity.color)}>
         {!fold && before.length > 0 && <StepTimeline steps={before} />}
         {children}
         {!head && <MessageTime at={at} className="mt-0.5 block px-1" />}
@@ -254,7 +254,7 @@ function RunHead({
   const [arrives] = useState(!working);
   return (
     <div className={clsx("kin-msg-head", arrives && "fade-up")} id={runId ? turnAnchor(runId) : undefined}>
-      <div className="flex items-center gap-3.5 px-0.5">
+      <div className="flex items-start gap-3.5">
         {working ? (
           <ActivityAvatar
             threadId={threadId}
@@ -268,11 +268,11 @@ function RunHead({
         ) : (
           <Avatar shape={identity.shape} color={identity.color} picture={identity.avatarImage} size={32} />
         )}
-        <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(identity.color) }}>
+        <span className="font-display text-[14px] leading-6 font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
-        <span className="text-[12px] text-muted">
-          <MessageTime at={at} className="inline text-[12px] leading-5" />
+        <span className="-ml-1.5 text-[12px] leading-6 text-muted">
+          <MessageTime at={at} className="inline text-[12px] leading-6" />
           {worked && (
             <>
               {" · "}
@@ -349,7 +349,7 @@ export function LiveWork({
           size={32}
           workPose
         />
-        <span className="font-display text-[13px] font-semibold" style={{ color: botTextColor(identity.color) }}>
+        <span className="font-display text-[14px] leading-6 font-semibold" style={{ color: botTextColor(identity.color) }}>
           {identity.name || bot.name}
         </span>
         <span aria-hidden="true" className="kin-worked tabular text-[12px] text-muted">

@@ -24,6 +24,7 @@ import {
   PanelRightIcon,
 } from "../icons";
 import { Avatar } from "./Avatar";
+import { botTokens } from "../lib/kinbot/botTokens";
 import { ChatSwitcher } from "./kinbot/ChatSwitcher"; // The phone's chat switcher
 import { ConversationHeader, PhoneHeader } from "./kinbot/ConversationHeader"; // The wide screen's breadcrumb header
 import { BotTurn, LiveWork, RunSteps, WorkingLine, WorkLogProvider } from "./kinbot/WorkLog"; // The message head and the step timeline
@@ -560,7 +561,10 @@ export function Chat({
   }, [entries, working, shell?.pendingRuntimeRequest]);
 
   return (
-    <section className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat">
+    <section
+      className="chat-view relative flex h-full min-w-0 flex-1 flex-col bg-chat"
+      style={botTokens(bot.color)} // the whole conversation wears its bot's colour
+    >
       <div className="contents" inert={!!exchangeBot}>
         <span className="sr-only" role="status">
           {jumpStatus}
@@ -657,6 +661,7 @@ export function Chat({
         )}
         {switching && <ChatSwitcher bot={bot} returnFocus={titleButton} onClose={() => setSwitching(false)} />}
 
+        <div className="relative flex min-h-0 flex-1 flex-col">
         <div
           ref={scroller}
           onScrollCapture={onScrollCapture}
@@ -694,9 +699,7 @@ export function Chat({
                     <div className="flex justify-center py-10 text-muted">
                       <Spinner size={18} />
                     </div>
-                  ) : (
-                    <LoadingChat />
-                  )) /* The skeleton of a conversation */
+                  ) : null) /* The skeleton of a conversation lies over it (LoadingChat, below) */
               }
               {frame.loadFailed && frame.frame && threadId && (
                 <LoadFailedChat
@@ -826,7 +829,13 @@ export function Chat({
             </div>
           </WorkspaceFileContext>
         </div>
-
+        {!embedded && threadId && (
+          <LoadingChat
+            key={threadId}
+            bot={identity}
+            loading={!data?.loaded && !frame.loadFailed && !(data?.copyChecked && offline)}
+          />
+        )}
         {showJump && (
           <button
             onClick={() => {
@@ -834,12 +843,13 @@ export function Chat({
               if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" });
             }}
             style={{ marginBottom: "var(--kin-qd-h, 0px)" }} // (#227) rides over the question's card
-            className="kin-jump absolute bottom-28 left-1/2 z-10 grid size-8 -translate-x-1/2 place-items-center rounded-full border border-line bg-elevated shadow-[var(--shadow-pop)]"
+            className="kin-jump absolute bottom-3 left-1/2 z-10 grid size-9 -translate-x-1/2 place-items-center rounded-full"
             aria-label={tr("convo.scrollLatest")}
           >
             <ArrowDownIcon size={15} />
           </button>
         )}
+        </div>
 
         {threadId && !embedded && <SideChatPill parentThreadId={threadId} />}
         {voiceChat && threadId && (

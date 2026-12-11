@@ -2,7 +2,7 @@
 // One pill that widens into the player and folds back, never moving the reply above it: idle (Listen), loading (Getting
 // ready…), playing (stop, the wave, 0:12 / 0:41) and failed. The browser's own voice reads it; only one reply plays at a
 // time (lib/kinbot/listen.ts). A failure for a language with no voice points to Settings › Voice.
-import { LoaderIcon, Settings2Icon, SquareIcon, Volume2Icon, VolumeXIcon } from "../../icons";
+import { Settings2Icon, SquareIcon, Volume2Icon, VolumeXIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
 import { clock, listen, useListen } from "../../lib/kinbot/listen";
 import { openSettings } from "../../store";
@@ -82,7 +82,7 @@ export function ListenButton({ id, text, label }: { id: string; text: string; la
         aria-label={t("listen.preparingCancel")}
         onClick={() => listen().stop()}
       >
-        <LoaderIcon size={14} aria-hidden="true" className="kin-listen-spin" />
+        <Volume2Icon size={14} aria-hidden="true" />
         <span>{t("listen.preparing")}</span>
       </button>
     );

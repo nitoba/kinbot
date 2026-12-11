@@ -745,7 +745,6 @@
   min-height: 33px;
   justify-content: center;
   padding: 8px 12px;
-  border-bottom: 1px solid var(--border);
 }
 
 /* Settings page (delivery 8). Kinbot's own panes sit inside it (the Vault, the MCP servers, the machines), so the rules

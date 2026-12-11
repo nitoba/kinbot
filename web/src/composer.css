@@ -1,0 +1,272 @@
+/* The composer, in a bot's chat, a room and a side chat: the place to write, its tools and Send. The one place that says how
+ * it looks. Outside the layers, so it wins over the utilities on its buttons (ui.tsx `IconButton`). */
+
+.chat-composer {
+  padding: 6px 20px 20px;
+}
+.composer-content {
+  max-width: 720px;
+}
+.composer-shell {
+  position: relative;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  transition:
+    border-color var(--motion-fast) ease-out,
+    box-shadow 180ms ease-out;
+}
+/* Writing: the edge takes the bot's colour and a soft ring grows around it. */
+.composer-shell:focus-within {
+  border-color: color-mix(in srgb, var(--bot) 34%, var(--edge));
+  box-shadow:
+    var(--shine),
+    0 0 0 3px color-mix(in srgb, var(--bot) 7%, transparent),
+    var(--lift);
+}
+/* A question rises from behind it (questions.css): its shadow falls on the card. */
+.kin-qd ~ .composer-shell {
+  z-index: 2;
+  box-shadow:
+    var(--shine),
+    0 -6px 18px rgb(0 0 0 / 0.22),
+    0 8px 24px rgb(0 0 0 / 0.16);
+}
+
+.composer-controls {
+  display: flex;
+  align-items: flex-end;
+  gap: 2px;
+  padding: 7px;
+}
+.composer-controls textarea {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 6px 8px;
+  overflow-wrap: anywhere;
+}
+.composer-controls textarea::placeholder {
+  color: var(--text-placeholder);
+}
+/* Its own row on a wide screen (and over a reply on a phone), the tools under it. */
+.kin-composer-wide,
+.composer-controls[data-expanded="true"] {
+  flex-wrap: wrap;
+  align-items: center;
+  row-gap: 4px;
+}
+.kin-composer-wide {
+  padding: 9px 9px 9px 10px;
+}
+:is(.kin-composer-wide, .composer-controls[data-expanded="true"]) > textarea {
+  order: -1;
+  flex: 1 0 100%;
+  padding-inline: 6px;
+}
+:is(.kin-composer-wide, .composer-controls[data-expanded="true"]) > .composer-dictate + * {
+  margin-left: auto;
+}
+
+/* The tools: bare icons that light up. */
+.composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera),
+.composer-controls [data-composer-plus] {
+  position: relative;
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+@media (hover: hover) {
+  .composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):hover {
+    background: var(--surface-tile);
+    color: var(--fg);
+  }
+}
+.composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]):not(:disabled):active {
+  scale: 0.92;
+}
+.composer-controls :is(.kin-composer-tool, [data-composer-plus])[aria-expanded="true"] {
+  background: var(--surface-tile);
+  color: var(--fg);
+}
+.composer-controls [data-composer-plus] > svg {
+  transition: rotate 220ms var(--ease-spring);
+}
+.composer-controls [data-composer-plus][aria-expanded="true"] > svg {
+  rotate: 45deg;
+}
+.composer-controls .composer-dictate[aria-pressed="true"] {
+  background: var(--danger);
+  color: #fff;
+}
+
+/* Send, and the voice call. Send waits as a quiet tile and lights up when there is something to send. */
+.kin-send,
+.kin-voice-start {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  margin-left: 4px;
+  border-radius: 10px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  transition:
+    background-color 180ms ease-out,
+    color 180ms ease-out,
+    box-shadow 180ms ease-out,
+    scale 180ms var(--ease-spring);
+}
+.kin-send:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.kin-send:disabled > svg {
+  opacity: 0.6;
+}
+.kin-send:not(:disabled) {
+  background: var(--action);
+  box-shadow:
+    inset 0 1px 0 rgb(255 255 255 / 0.2),
+    0 6px 16px -8px var(--action);
+  color: var(--on-action);
+}
+.kin-voice-start {
+  background: color-mix(in srgb, var(--action) var(--tint-tile), var(--surface-raised));
+  color: var(--bot-text);
+}
+@media (hover: hover) {
+  .kin-send:not(:disabled):hover {
+    scale: 1.06;
+  }
+  .kin-voice-start:hover {
+    background: color-mix(in srgb, var(--action) calc(var(--tint-tile) + 12%), var(--surface-raised));
+    scale: 1.06;
+  }
+}
+:is(.kin-send, .kin-voice-start):not(:disabled):active {
+  scale: 0.92;
+}
+/* The same button while its text is an answer wears the asking bot's colour. */
+.composer-controls .kin-send[data-answer]:not(:disabled) {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+
+/* ---- A phone: one row, at a thumb's size. ---- */
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .chat-composer {
+    padding: 6px 12px 12px;
+  }
+  .composer-shell {
+    border-radius: 24px;
+  }
+  .composer-controls {
+    gap: 0;
+    padding: 5px;
+  }
+  .composer-controls textarea {
+    min-height: 40px;
+    padding: 8px 6px;
+    font-size: 16px;
+    line-height: 24px;
+  }
+  .composer-controls :is(.kin-composer-tool, .composer-dictate, .composer-camera, [data-composer-plus]),
+  .kin-send,
+  .kin-voice-start {
+    width: 40px;
+    height: 40px;
+    border-radius: 19px;
+  }
+  .kin-send,
+  .kin-voice-start {
+    margin-left: 2px;
+  }
+  /* With nothing written the voice call takes Send's place, so the hint has room for its words. */
+  .kin-voice-start + .kin-send:disabled {
+    display: none;
+  }
+}
+@media (pointer: coarse) {
+  .composer-controls :is([data-composer-plus], .composer-camera, .composer-dictate)::after {
+    content: "";
+    position: absolute;
+    inset: -5px 0;
+  }
+}
+
+/* ---- The line on top: what the bot is doing, with its face and Stop. ---- */
+.kin-composer-status,
+.kin-room-activity {
+  background: linear-gradient(90deg, color-mix(in srgb, var(--status, transparent) 10%, transparent), transparent 55%);
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 19px 19px 0 0;
+}
+.kin-composer-status[data-tone="working"] {
+  --status: var(--bot);
+}
+.kin-composer-status[data-tone="waiting"] {
+  --status: var(--warn);
+}
+.kin-stop {
+  display: inline-flex;
+  height: 28px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 7px;
+  padding: 0 9px;
+  border: 1px solid var(--edge);
+  border-radius: 9px;
+  color: var(--fg);
+  font-size: 12px;
+  font-weight: 500;
+  transition:
+    background-color var(--motion-fast) ease-out,
+    border-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    scale var(--motion-fast) var(--ease-kin);
+}
+.kin-stop:disabled {
+  opacity: 0.5;
+}
+.kin-stop kbd {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  font-family: inherit;
+  font-size: 10.5px;
+  font-weight: 500;
+}
+@media (hover: hover) {
+  .kin-stop:not(:disabled):hover {
+    border-color: color-mix(in srgb, var(--danger) 50%, var(--edge));
+    background: color-mix(in srgb, var(--danger) 10%, transparent);
+    color: var(--danger-text);
+  }
+}
+.kin-stop:not(:disabled):active {
+  scale: 0.96;
+}
+.kin-stop:focus-visible,
+.composer-controls button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .composer-shell,
+  .composer-controls *,
+  .kin-stop {
+    transition: none !important;
+  }
+}

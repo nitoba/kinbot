@@ -11,11 +11,13 @@
 }
 .kin-call-row {
   display: flex;
-  width: 100%;
-  min-height: 30px;
+  width: calc(100% + 16px);
+  margin-inline: -8px;
+  min-height: 32px;
   align-items: center;
   gap: 12px;
-  border-radius: 8px;
+  padding-inline: 8px;
+  border-radius: 10px;
   text-align: left;
   color: inherit;
 }
@@ -23,7 +25,16 @@
   cursor: pointer;
 }
 .kin-call-button:hover {
-  background: var(--bg-hover);
+  background: color-mix(in srgb, var(--fg) 4.5%, transparent);
+}
+.kin-call-button .kin-call-caret {
+  transition: transform 180ms var(--ease-kin);
+}
+.kin-call-button:hover .kin-call-caret {
+  color: var(--fg);
+}
+.kin-call-button[aria-expanded="false"]:hover .kin-call-caret {
+  transform: translateX(2px);
 }
 .kin-call-button:focus-visible {
   outline: 2px solid var(--focus);
@@ -52,14 +63,14 @@
 }
 .kin-call-caret {
   flex-shrink: 0;
-  color: var(--fg-faint);
+  color: var(--fg-muted);
 }
 .kin-call-row[aria-expanded="true"] .kin-call-caret {
   rotate: 90deg;
 }
 /* A row with no chevron keeps its right edge where the others have theirs. */
 .kin-call-row:not(.kin-call-button) {
-  padding-right: 22px;
+  padding-right: 30px;
 }
 
 /* The node, by state. */
@@ -238,9 +249,9 @@
   max-height: 320px;
   margin: 0;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card-inner);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
   padding: 8px 10px;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -269,9 +280,9 @@
   flex-direction: column;
   gap: 4px;
   margin: 0;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card-inner);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
   padding: 8px 10px;
   font-family: var(--font-mono);
   font-size: 12px;
@@ -296,9 +307,9 @@
 .kin-table {
   max-height: 320px;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card-inner);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
   padding: 6px 10px;
 }
 .kin-table table {
@@ -337,9 +348,9 @@
   align-content: start;
   max-height: 360px;
   overflow: auto;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  background: var(--bg-card-inner);
+  border: 1px solid var(--hairline);
+  border-radius: 14px;
+  background: var(--surface-inset);
   padding: 6px 0;
   font-family: var(--font-mono);
   font-size: 12px;

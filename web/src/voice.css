@@ -15,14 +15,18 @@
   line-height: 16px;
   font-weight: 500;
   white-space: nowrap;
-  color: var(--text-subtle);
-  background: var(--fill-1);
-  transition-property: background-color, color, padding;
+  margin-left: -10px;
+  color: var(--fg-muted);
+  transition-property: background-color, color, padding, margin;
   transition-duration: var(--motion-in);
   transition-timing-function: var(--ease-kin);
 }
 .kin-listen:where(:hover) {
+  background: color-mix(in srgb, var(--fg) 6%, transparent);
   color: var(--fg);
+}
+.kin-listen:is([data-phase="playing"], [data-phase="failed"]) {
+  margin-left: 0;
 }
 .kin-listen[data-phase="playing"] {
   padding-inline: 4px 12px;
@@ -92,13 +96,13 @@
   animation: kin-listen-in var(--motion-in) var(--ease-kin);
 }
 @media (prefers-reduced-motion: no-preference) {
-  .kin-listen-spin {
-    animation: kin-listen-spin 800ms linear infinite !important;
+  .kin-listen[data-phase="loading"] > * {
+    animation: kin-listen-wait 1.2s ease-in-out infinite;
   }
 }
-@keyframes kin-listen-spin {
-  to {
-    rotate: 360deg;
+@keyframes kin-listen-wait {
+  50% {
+    opacity: 0.45;
   }
 }
 /* A failed pill shakes once, as the storyboard's "a problem" does. */

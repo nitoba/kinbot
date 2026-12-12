@@ -13,7 +13,7 @@ import { createTelegramConfig } from "./channel-config.mts";
 import { createChannelRoutes } from "./channel-routes.mts";
 import { createTelegramService } from "./channel-service.mts";
 import { createChannelStore } from "./channel-store.mts";
-import { createChannelHub, type ChannelBot, type ChannelPorts } from "./channels.mts";
+import { createChannelHub, type ChannelBot, type ChannelPorts, type ThreadProjection } from "./channels.mts";
 import { createDatabase } from "./db.mts";
 
 const TOKEN = "123456789:AAEexampleExampleExampleExample_xyz12";
@@ -55,9 +55,13 @@ async function fakeTelegram(t: TestContext) {
     const method = call[2]!;
     calls.push({ method, body });
     if (method === "getMe")
-      return reply({ ok: true, result: { id: 123456789, is_bot: true, username: "kinbot_test_bot", first_name: "Kinbot" } });
+      return reply({
+        ok: true,
+        result: { id: 123456789, is_bot: true, username: "kinbot_test_bot", first_name: "Kinbot" },
+      });
     if (method === "getUpdates") {
-      if (typeof body.offset === "number") while (updates.length && updates[0]!.update_id < body.offset) updates.shift();
+      if (typeof body.offset === "number")
+        while (updates.length && updates[0]!.update_id < body.offset) updates.shift();
       if (!updates.length)
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, Math.min(1000, (body.timeout ?? 0) * 1000));
@@ -67,14 +71,20 @@ async function fakeTelegram(t: TestContext) {
       return reply({ ok: true, result: updates.slice() });
     }
     if (method === "sendMessage") {
-      if (String(body.text).length > 4096) return reply({ ok: false, error_code: 400, description: "message is too long" }, 400);
+      if (String(body.text).length > 4096)
+        return reply({ ok: false, error_code: 400, description: "message is too long" }, 400);
       calls.at(-1)!.sentId = ++sentId;
       return reply({ ok: true, result: { message_id: sentId, chat: { id: body.chat_id }, text: body.text } });
     }
     if (method === "getFile") {
-      const filePath = [...files.keys()].find((key) => key.split("/")[1]!.startsWith(`${body.file_id}.`)) ?? `voice/${body.file_id}.oga`;
+      const filePath =
+        [...files.keys()].find((key) => key.split("/")[1]!.startsWith(`${body.file_id}.`)) ??
+        `voice/${body.file_id}.oga`;
       const found = files.get(filePath);
-      return reply({ ok: true, result: { file_id: body.file_id, file_path: filePath, file_size: found?.size ?? found?.bytes.length } });
+      return reply({
+        ok: true,
+        result: { file_id: body.file_id, file_path: filePath, file_size: found?.size ?? found?.bytes.length },
+      });
     }
     return reply({ ok: true, result: true });
   });
@@ -96,7 +106,14 @@ async function fakeTelegram(t: TestContext) {
     message(from: typeof OWNER, text: string, extra: Record<string, unknown> = {}, at = Date.now()) {
       const id = ++messageId;
       push({
-        message: { message_id: id, date: Math.floor(at / 1000), chat: { id: from.id, type: "private" }, from, text, ...extra },
+        message: {
+          message_id: id,
+          date: Math.floor(at / 1000),
+          chat: { id: from.id, type: "private" },
+          from,
+          text,
+          ...extra,
+        },
       });
       return id;
     },
@@ -118,11 +135,16 @@ async function fakeTelegram(t: TestContext) {
           id: `press-${++pressId}`,
           from,
           data,
-          message: { message_id: onMessage, date: Math.floor(Date.now() / 1000), chat: { id: from.id, type: "private" } },
+          message: {
+            message_id: onMessage,
+            date: Math.floor(Date.now() / 1000),
+            chat: { id: from.id, type: "private" },
+          },
         },
       });
     },
-    sent: (chat: number) => calls.filter((call) => call.method === "sendMessage" && String(call.body.chat_id) === String(chat)),
+    sent: (chat: number) =>
+      calls.filter((call) => call.method === "sendMessage" && String(call.body.chat_id) === String(chat)),
   };
 }
 
@@ -174,7 +196,7 @@ function fakeKinbot() {
         thread.turnItems.push({ id: `item-${++ordinal}`, runId: run.id, ordinal, status: "waiting", ...plan.approval });
       } else if (!plan.hold) complete(thread, run, plan.reply ?? "");
     },
-    projection: async (_bot, threadId) => structuredClone(threads.get(threadId)!),
+    projection: async (_bot, threadId) => structuredClone(threads.get(threadId)!) as ThreadProjection,
     respond: async (bot, threadId, requestId, decision) => {
       responded.push({ requestId, decision });
       const thread = threads.get(threadId)!;
@@ -183,7 +205,13 @@ function fakeKinbot() {
       const run = thread.runs.find((candidate) => candidate.id === item.runId)!;
       complete(thread, run, decision === "accept" ? `${bot.name} ran it.` : `${bot.name} left it.`);
     },
-    upload: async (_bot, file) => ({ type: "image", id: "attachment-1", name: file.name, mimeType: file.mime, sizeBytes: file.bytes.length }),
+    upload: async (_bot, file) => ({
+      type: "image",
+      id: "attachment-1",
+      name: file.name,
+      mimeType: file.mime,
+      sizeBytes: file.bytes.length,
+    }),
     transcribe: async (audio) => {
       assert.ok(audio.toString().startsWith("OggS"), "the voice note's own bytes reach the transcriber");
       return "turn on the lights";
@@ -206,7 +234,10 @@ async function setup(t: TestContext, { connect = true, start = true } = {}) {
   const make = () => {
     const store = createChannelStore(db.raw);
     const hub = createChannelHub({ store, ports: kinbot.ports, log: (line) => logs.push(line), watchMs: 0 });
-    const config = createTelegramConfig({ file: path.join(root, "keys", "telegram.json"), keyFile: path.join(root, "keys", "vault-key") });
+    const config = createTelegramConfig({
+      file: path.join(root, "keys", "telegram.json"),
+      keyFile: path.join(root, "keys", "vault-key"),
+    });
     const service = createTelegramService({
       config,
       hub,
@@ -229,7 +260,8 @@ async function setup(t: TestContext, { connect = true, start = true } = {}) {
   const until = async (done: () => boolean, what: string) => {
     const end = Date.now() + 8_000;
     while (!done()) {
-      if (Date.now() > end) assert.fail(`timed out waiting for ${what}\n${JSON.stringify(telegram.calls.slice(-6), null, 1)}`);
+      if (Date.now() > end)
+        assert.fail(`timed out waiting for ${what}\n${JSON.stringify(telegram.calls.slice(-6), null, 1)}`);
       await parts.hub.tick();
       await new Promise((resolve) => setTimeout(resolve, 20));
     }
@@ -266,7 +298,10 @@ const lastWith = (calls: Call[], pattern: RegExp) => calls.findLast((call) => pa
 test("connecting checks the token with Telegram and saves it sealed; a wrong token saves nothing", async (t) => {
   const env = await setup(t, { connect: false, start: false });
   await assert.rejects(env.parts.service.connect("not a token"), /isn't a Telegram bot token/);
-  await assert.rejects(env.parts.service.connect("987654321:AAEwrongwrongwrongwrongwrongwrong_x"), /refused that token/);
+  await assert.rejects(
+    env.parts.service.connect("987654321:AAEwrongwrongwrongwrongwrongwrong_x"),
+    /refused that token/,
+  );
   assert.equal((await env.parts.service.view()).connected, false);
   const made = await env.parts.service.connect(TOKEN);
   assert.match(made.link, /^https:\/\/t\.me\/kinbot_test_bot\?start=[a-z0-9]{10}$/);
@@ -289,7 +324,10 @@ test("pairing: only /start with the code binds the owner; a stranger is ignored 
   // After pairing, even the right code from a stranger is nothing: it was spent.
   env.telegram.message(STRANGER, `/start ${env.code}`);
   env.telegram.message(OWNER, "ping");
-  await env.until(() => env.telegram.sent(OWNER.id).some((call) => /Atlas heard: ping/.test(call.body.text)), "the owner's reply");
+  await env.until(
+    () => env.telegram.sent(OWNER.id).some((call) => /Atlas heard: ping/.test(call.body.text)),
+    "the owner's reply",
+  );
   assert.equal(env.telegram.sent(STRANGER.id).length, 0, "Kinbot never answers a stranger");
   assert.equal(env.kinbot.dispatched.length, 1, "only the owner's message reached a bot");
   assert.ok(!env.logs.join("\n").includes("give me your files"), "a stranger's words are never logged");
@@ -326,9 +364,15 @@ test("a message goes to the Main Bot, /bots and /use switch, and a reply to a bo
   assert.equal(env.kinbot.dispatched.at(-1)!.slug, "atlas");
 
   env.telegram.message(OWNER, "/use nova");
-  await env.until(() => env.telegram.sent(OWNER.id).filter((call) => /talking to <b>Nova<\/b> now/.test(call.body.text)).length === 2, "/use");
+  await env.until(
+    () => env.telegram.sent(OWNER.id).filter((call) => /talking to <b>Nova<\/b> now/.test(call.body.text)).length === 2,
+    "/use",
+  );
   env.telegram.message(OWNER, "/use nobody");
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /No bot is called “nobody”/), "/use with an unknown name");
+  await env.until(
+    () => !!lastWith(env.telegram.sent(OWNER.id), /No bot is called “nobody”/),
+    "/use with an unknown name",
+  );
 });
 
 test("an approval comes with Approve and Not now; the press answers T3 and the reply follows", async (t) => {
@@ -357,7 +401,10 @@ test("an approval comes with Approve and Not now; the press answers T3 and the r
   env.telegram.press(OWNER, buttons[0]!.callback_data, cardId);
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas ran it/), "the reply after the approval");
   assert.deepEqual(env.kinbot.responded, [{ requestId: "req-1", decision: "accept" }]);
-  assert.ok(env.telegram.calls.some((call) => call.method === "answerCallbackQuery"), "the press is acknowledged");
+  assert.ok(
+    env.telegram.calls.some((call) => call.method === "answerCallbackQuery"),
+    "the press is acknowledged",
+  );
   assert.ok(
     env.telegram.calls.some((call) => call.method === "editMessageReplyMarkup" && call.body.message_id === cardId),
     "the buttons are taken off the answered card",
@@ -376,12 +423,30 @@ test("money, what can't be undone and a password never complete in Telegram: a o
   await env.pair();
   env.kinbot.state.script = (_bot, text) =>
     text === "push"
-      ? { approval: { type: "approval_request", requestId: "req-push", requestKind: "command", title: "Push", prompt: "git push --force origin main" } }
+      ? {
+          approval: {
+            type: "approval_request",
+            requestId: "req-push",
+            requestKind: "command",
+            title: "Push",
+            prompt: "git push --force origin main",
+          },
+        }
       : text === "pay"
-        ? { approval: { type: "approval_request", requestId: "req-pay", requestKind: "permission", title: "Pay the invoice of R$ 120" } }
+        ? {
+            approval: {
+              type: "approval_request",
+              requestId: "req-pay",
+              requestKind: "permission",
+              title: "Pay the invoice of R$ 120",
+            },
+          }
         : { approval: { type: "secret_request", id: "secret-1", requestId: "secret-1", label: "GitHub token" } };
   for (const words of ["push", "pay", "key"]) env.telegram.message(OWNER, words);
-  await env.until(() => env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text)).length === 3, "three links");
+  await env.until(
+    () => env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text)).length === 3,
+    "three links",
+  );
   const cards = env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text));
   for (const card of cards) assert.equal(card.body.reply_markup, undefined, "no buttons on a sensitive request");
   assert.match(cards[2]!.body.text, /never typed in a chat app/);
@@ -422,9 +487,15 @@ test("a voice note is written down on this computer; the bot gets the words and 
   const env = await setup(t);
   await env.pair();
   env.telegram.voice(OWNER, "voice-file-1");
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: turn on the lights/), "the reply to the voice note");
+  await env.until(
+    () => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: turn on the lights/),
+    "the reply to the voice note",
+  );
   assert.equal(env.kinbot.dispatched.at(-1)!.text, "turn on the lights");
-  assert.ok(texts(env.telegram.sent(OWNER.id)).some((text) => text === "🎤 “turn on the lights”"), "the owner sees the transcript");
+  assert.ok(
+    texts(env.telegram.sent(OWNER.id)).some((text) => text === "🎤 “turn on the lights”"),
+    "the owner sees the transcript",
+  );
   assert.ok(env.telegram.calls.some((call) => call.method === "getFile" && call.body.file_id === "voice-file-1"));
 });
 
@@ -459,7 +530,10 @@ test("what arrives while Kinbot is down is handed over on return, with a note; T
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /can't reach T3 Code right now/), "the held note");
   env.kinbot.state.t3Down = false;
   pushDue();
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: while T3 is away/), "delivery when T3 is back");
+  await env.until(
+    () => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: while T3 is away/),
+    "delivery when T3 is back",
+  );
   assert.equal(env.telegram.sent(OWNER.id).filter((call) => /can't reach T3 Code/.test(call.body.text)).length, 1);
 });
 
@@ -473,7 +547,10 @@ test("a turn still running when the gateway stops is answered after the restart"
     const thread = env.kinbot.threads.get("thread-atlas")!;
     env.kinbot.complete(thread, thread.runs.at(-1)!, "Done with the long job.");
   });
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Done with the long job/), "the reply after the restart");
+  await env.until(
+    () => !!lastWith(env.telegram.sent(OWNER.id), /Done with the long job/),
+    "the reply after the restart",
+  );
   assert.equal(env.kinbot.dispatched.length, 1, "the message was handed over once");
 });
 
@@ -482,11 +559,15 @@ test("a long reply is cut into pieces Telegram takes, a code block closed and op
   await env.pair();
   const paragraph = "This is a sentence of a long answer that keeps going. ".repeat(20);
   const code = Array.from({ length: 120 }, (_, i) => `console.log("line ${i}");`).join("\n");
-  env.kinbot.state.script = () => ({ reply: `# Report\n\n${paragraph}\n\n${paragraph}\n\n\`\`\`js\n${code}\n\`\`\`\n\n${paragraph}\n\nThe end.` });
+  env.kinbot.state.script = () => ({
+    reply: `# Report\n\n${paragraph}\n\n${paragraph}\n\n\`\`\`js\n${code}\n\`\`\`\n\n${paragraph}\n\nThe end.`,
+  });
   env.telegram.message(OWNER, "the report");
   await env.until(() => env.telegram.sent(OWNER.id).some((call) => /line 119/.test(call.body.text)), "the pieces");
   await env.until(() => env.telegram.sent(OWNER.id).some((call) => /The end\./.test(call.body.text)), "the last piece");
-  const pieces = env.telegram.sent(OWNER.id).filter((call) => /Report|keeps going|console\.log|The end/.test(call.body.text));
+  const pieces = env.telegram
+    .sent(OWNER.id)
+    .filter((call) => /Report|keeps going|console\.log|The end/.test(call.body.text));
   assert.ok(pieces.length >= 3, `cut in pieces (${pieces.length})`);
   for (const piece of pieces) {
     assert.ok(String(piece.body.text).length <= 4096, "every piece fits");
@@ -501,10 +582,20 @@ test("what a bot wrote leaves masked, and a file too big to pass on is said once
   const env = await setup(t);
   await env.pair();
   env.kinbot.state.script = (bot, text) => ({ reply: `${bot.name} heard: ${text}. The key is hunter2-secret.` });
-  env.telegram.files.set("documents/big.bin", { bytes: Buffer.alloc(10), mime: "application/octet-stream", size: 30 * 1024 * 1024 });
-  env.telegram.message(OWNER, "", { caption: "here is the file", document: { file_id: "big", file_size: 30 * 1024 * 1024, file_name: "big.bin" } });
+  env.telegram.files.set("documents/big.bin", {
+    bytes: Buffer.alloc(10),
+    mime: "application/octet-stream",
+    size: 30 * 1024 * 1024,
+  });
+  env.telegram.message(OWNER, "", {
+    caption: "here is the file",
+    document: { file_id: "big", file_size: 30 * 1024 * 1024, file_name: "big.bin" },
+  });
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/), "the reply");
   assert.ok(lastWith(env.telegram.sent(OWNER.id), /too big to pass on/), "the owner is told the file didn't go");
   assert.match(lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/)!.body.text, /The key is \[hidden\]\./);
-  assert.ok(!texts(env.telegram.calls).some((text) => text.includes("hunter2-secret")), "the secret never reaches Telegram");
+  assert.ok(
+    !texts(env.telegram.calls).some((text) => text.includes("hunter2-secret")),
+    "the secret never reaches Telegram",
+  );
 });

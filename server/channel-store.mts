@@ -46,6 +46,46 @@ export type OutboxRow = {
 
 export const hashToken = (token: string) => createHash("sha256").update(token).digest("hex");
 
+const inboxRow = (row: Record<string, unknown> | undefined): InboxRow | null =>
+  row
+    ? {
+        id: Number(row.id),
+        channel: row.channel as ChannelId,
+        externalId: String(row.external_id),
+        chatId: String(row.chat_id),
+        senderId: String(row.sender_id),
+        receivedAt: String(row.received_at),
+        sentAt: String(row.sent_at),
+        data: String(row.data),
+        state: row.state as InboxState,
+        attempts: Number(row.attempts),
+        nextAt: String(row.next_at),
+        botSlug: (row.bot_slug as string | null) ?? null,
+        threadId: (row.thread_id as string | null) ?? null,
+        messageId: (row.message_id as string | null) ?? null,
+        dispatchedAt: (row.dispatched_at as string | null) ?? null,
+        notes: (() => {
+          try {
+            const value = JSON.parse(String(row.notes ?? "[]"));
+            return Array.isArray(value) ? value.map(String) : [];
+          } catch {
+            return [];
+          }
+        })(),
+      }
+    : null;
+const outboxRow = (row: Record<string, unknown>): OutboxRow => ({
+  id: Number(row.id),
+  channel: row.channel as ChannelId,
+  chatId: String(row.chat_id),
+  data: String(row.data),
+  state: row.state as OutboxRow["state"],
+  attempts: Number(row.attempts),
+  nextAt: String(row.next_at),
+  createdAt: String(row.created_at),
+  botSlug: (row.bot_slug as string | null) ?? null,
+});
+
 export function createChannelStore(db: DatabaseSync) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS channel_inbox (
@@ -115,46 +155,6 @@ export function createChannelStore(db: DatabaseSync) {
     );
   `);
 
-  const inboxRow = (row: Record<string, unknown> | undefined): InboxRow | null =>
-    row
-      ? {
-          id: Number(row.id),
-          channel: row.channel as ChannelId,
-          externalId: String(row.external_id),
-          chatId: String(row.chat_id),
-          senderId: String(row.sender_id),
-          receivedAt: String(row.received_at),
-          sentAt: String(row.sent_at),
-          data: String(row.data),
-          state: row.state as InboxState,
-          attempts: Number(row.attempts),
-          nextAt: String(row.next_at),
-          botSlug: (row.bot_slug as string | null) ?? null,
-          threadId: (row.thread_id as string | null) ?? null,
-          messageId: (row.message_id as string | null) ?? null,
-          dispatchedAt: (row.dispatched_at as string | null) ?? null,
-          notes: (() => {
-            try {
-              const value = JSON.parse(String(row.notes ?? "[]"));
-              return Array.isArray(value) ? value.map(String) : [];
-            } catch {
-              return [];
-            }
-          })(),
-        }
-      : null;
-  const outboxRow = (row: Record<string, unknown>): OutboxRow => ({
-    id: Number(row.id),
-    channel: row.channel as ChannelId,
-    chatId: String(row.chat_id),
-    data: String(row.data),
-    state: row.state as OutboxRow["state"],
-    attempts: Number(row.attempts),
-    nextAt: String(row.next_at),
-    createdAt: String(row.created_at),
-    botSlug: (row.bot_slug as string | null) ?? null,
-  });
-
   const insertInbox = db.prepare(
     `INSERT OR IGNORE INTO channel_inbox (channel, external_id, chat_id, sender_id, received_at, sent_at, data, state, next_at)
      VALUES (?, ?, ?, ?, ?, ?, ?, 'new', ?)`,
@@ -208,7 +208,10 @@ export function createChannelStore(db: DatabaseSync) {
     markInbox(
       id: number,
       patch: Partial<
-        Pick<InboxRow, "state" | "attempts" | "nextAt" | "botSlug" | "threadId" | "messageId" | "dispatchedAt" | "notes" | "data">
+        Pick<
+          InboxRow,
+          "state" | "attempts" | "nextAt" | "botSlug" | "threadId" | "messageId" | "dispatchedAt" | "notes" | "data"
+        >
       >,
     ) {
       const columns: Record<string, string> = {
@@ -362,7 +365,9 @@ export function createChannelStore(db: DatabaseSync) {
     tidy(now: Date) {
       const week = new Date(now.getTime() - 7 * 86_400_000).toISOString();
       const day = new Date(now.getTime() - 86_400_000).toISOString();
-      db.prepare(`DELETE FROM channel_inbox WHERE state IN ('done', 'ignored', 'failed') AND received_at < ?`).run(week);
+      db.prepare(`DELETE FROM channel_inbox WHERE state IN ('done', 'ignored', 'failed') AND received_at < ?`).run(
+        week,
+      );
       db.prepare(`DELETE FROM channel_outbox WHERE state IN ('sent', 'failed') AND created_at < ?`).run(week);
       db.prepare(`DELETE FROM channel_sent WHERE at < ?`).run(new Date(now.getTime() - 30 * 86_400_000).toISOString());
       db.prepare(`DELETE FROM channel_buttons WHERE created_at < ?`).run(week);

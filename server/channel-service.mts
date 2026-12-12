@@ -168,7 +168,8 @@ export function createTelegramService({
         } else if (asked.action === "pair") {
           const made = await pair();
           answer = { id: asked.id, ok: true, message: "paired", link: made.link, code: made.code, view: made.view };
-        } else if (asked.action === "disconnect") answer = { id: asked.id, ok: true, message: "disconnected", view: await disconnect() };
+        } else if (asked.action === "disconnect")
+          answer = { id: asked.id, ok: true, message: "disconnected", view: await disconnect() };
         else if (asked.action === "needs-you")
           answer = { id: asked.id, ok: true, message: "saved", view: await setNeedsYou(asked.on) };
         else answer = { id: asked.id, ok: true, message: "status", view: await view() };

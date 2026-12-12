@@ -54,7 +54,10 @@ export type OutboundMessage = {
 export class ChannelSendError extends Error {
   retryAfterMs: number | null;
   permanent: boolean;
-  constructor(message: string, { retryAfterMs = null, permanent = false }: { retryAfterMs?: number | null; permanent?: boolean } = {}) {
+  constructor(
+    message: string,
+    { retryAfterMs = null, permanent = false }: { retryAfterMs?: number | null; permanent?: boolean } = {},
+  ) {
     super(message);
     this.retryAfterMs = retryAfterMs;
     this.permanent = permanent;
@@ -173,7 +176,8 @@ const MONEY =
   /\b(pay|payment|paid|purchase|buy|checkout|order|invoice|transfer|wire|refund|charge|billing|subscribe|subscription|donat\w*|stripe|paypal|pix|boleto|pagar|pagamento|compra\w*|transfer\w*|assinatura|cobran\w*|fatura|reembols\w*)\b/iu;
 const IRREVERSIBLE =
   /(\brm\s+-\w*[rf]|\brm\s+--(recursive|force)|\bgit\s+push\b[^\n]*(--force|\s-f\b)|\bgit\s+reset\s+--hard|\bgit\s+clean\s+-\w*f|\bdrop\s+(table|database|schema)\b|\btruncate\b|\bdelete\b|\bdestroy\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bterraform\s+(apply|destroy)|\bkubectl\s+delete|\bgh\s+(release|repo\s+delete|pr\s+merge)|\b(npm|bun|pnpm|yarn|cargo)\s+publish|\bpublish\b|\bdeploy\b|\bsend\b[^\n]*\b(e-?mail|mail|message|sms|tweet|post)\b|\bapagar\b|\bexcluir\b|\bdeletar\b|\bpublicar\b|\benviar\b)/iu;
-const SECRETISH = /\b(password|passwd|senha|secret|segredo|token|api[ _-]?key|credential|credencia\w*|vault|cofre|2fa|otp)\b/iu;
+const SECRETISH =
+  /\b(password|passwd|senha|secret|segredo|token|api[ _-]?key|credential|credencia\w*|vault|cofre|2fa|otp)\b/iu;
 
 /**
  * Whether an approval must be answered in Kinbot and not in the chat app: money, something that can't be undone, or
@@ -192,6 +196,19 @@ export function sensitiveRequest(item: Record<string, unknown>): boolean {
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
 const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
+
+const chatTarget = (slug: string, threadId: string) =>
+  `/?bot=${encodeURIComponent(slug)}&thread=${encodeURIComponent(threadId)}`;
+
+/** A bot by its slug or name, or the one name that starts with the words. */
+const findBot = (all: ChannelBot[], words: string) => {
+  const wanted = words.trim().replace(/^@/u, "").toLowerCase();
+  if (!wanted) return null;
+  const exact = all.find((bot) => bot.slug === wanted || bot.name.toLowerCase() === wanted);
+  if (exact) return exact;
+  const starts = all.filter((bot) => bot.name.toLowerCase().startsWith(wanted) || bot.slug.startsWith(wanted));
+  return starts.length === 1 ? starts[0]! : null;
+};
 
 export function createChannelHub({
   store,
@@ -253,7 +270,11 @@ export function createChannelHub({
     channel: ChannelId,
     chatId: string,
     markdown: string,
-    { buttons, botSlug, replyTo }: { buttons?: OutboundButton[][]; botSlug?: string | null; replyTo?: string | null } = {},
+    {
+      buttons,
+      botSlug,
+      replyTo,
+    }: { buttons?: OutboundButton[][]; botSlug?: string | null; replyTo?: string | null } = {},
   ) {
     const entry = adapters.get(channel);
     if (!entry) return;
@@ -282,7 +303,10 @@ export function createChannelHub({
     );
     if (entry.adapter.limits.buttons) return { buttons: rows, suffix: "" };
     const flat = rows.flat();
-    return { buttons: undefined, suffix: `\n\n${flat.map((button, index) => `*${index + 1}* · ${button.label}`).join("\n")}` };
+    return {
+      buttons: undefined,
+      suffix: `\n\n${flat.map((button, index) => `*${index + 1}* · ${button.label}`).join("\n")}`,
+    };
   }
 
   async function flushOutbox() {
@@ -323,8 +347,6 @@ export function createChannelHub({
     store.addLink(token, target, iso(), new Date(now().getTime() + LINK_MS).toISOString());
     return `${base.replace(/\/+$/u, "")}/go/${token}`;
   }
-  const chatTarget = (slug: string, threadId: string) =>
-    `/?bot=${encodeURIComponent(slug)}&thread=${encodeURIComponent(threadId)}`;
   /** "Open it in Kinbot: <link>", or why there is no link. */
   async function openLine(slug: string, threadId: string) {
     const link = await oneTimeLink(chatTarget(slug, threadId));
@@ -336,14 +358,6 @@ export function createChannelHub({
   async function bots() {
     return (await ports.bots()).filter((bot) => bot.mainThreadId);
   }
-  const findBot = (all: ChannelBot[], words: string) => {
-    const wanted = words.trim().replace(/^@/u, "").toLowerCase();
-    if (!wanted) return null;
-    const exact = all.find((bot) => bot.slug === wanted || bot.name.toLowerCase() === wanted);
-    if (exact) return exact;
-    const starts = all.filter((bot) => bot.name.toLowerCase().startsWith(wanted) || bot.slug.startsWith(wanted));
-    return starts.length === 1 ? starts[0]! : null;
-  };
   /** The bot a message goes to: the one whose message it replies to, else the chat's, else the Main Bot. */
   async function botFor(channel: ChannelId, message: InboundMessage) {
     const all = await bots();
@@ -355,7 +369,10 @@ export function createChannelHub({
     }
     const chosen = store.chatBot(channel, message.chatId);
     const bot =
-      all.find((candidate) => candidate.slug === chosen) ?? all.find((candidate) => candidate.primary) ?? all[0] ?? null;
+      all.find((candidate) => candidate.slug === chosen) ??
+      all.find((candidate) => candidate.primary) ??
+      all[0] ??
+      null;
     return { bot, all };
   }
 
@@ -370,7 +387,7 @@ export function createChannelHub({
       return true;
     }
     if (name === "bots") {
-      if (!all.length) return say(channel, row.chatId, t("channels.noBots")), true;
+      if (!all.length) return (say(channel, row.chatId, t("channels.noBots")), true);
       const choices = all.map((candidate) => ({
         label: candidate.slug === bot?.slug ? `• ${candidate.name}` : candidate.name,
         action: { kind: "use" as const, slug: candidate.slug },
@@ -378,7 +395,9 @@ export function createChannelHub({
       const rows: (typeof choices)[] = [];
       for (let index = 0; index < choices.length; index += 2) rows.push(choices.slice(index, index + 2));
       const made = buttonsFor(channel, row.chatId, rows);
-      say(channel, row.chatId, t("channels.botsList", { bot: bot?.name ?? "—" }) + made.suffix, { buttons: made.buttons });
+      say(channel, row.chatId, t("channels.botsList", { bot: bot?.name ?? "—" }) + made.suffix, {
+        buttons: made.buttons,
+      });
       return true;
     }
     if (name === "use") {
@@ -460,7 +479,9 @@ export function createChannelHub({
       const last = strangersLogged.get(message.sender.id) ?? 0;
       if (now().getTime() - last > 3_600_000) {
         strangersLogged.set(message.sender.id, now().getTime());
-        log(`channels: ${row.channel} ignored a message from someone who isn't the owner (account ${message.sender.id})`);
+        log(
+          `channels: ${row.channel} ignored a message from someone who isn't the owner (account ${message.sender.id})`,
+        );
       }
       return done("ignored");
     }
@@ -472,8 +493,7 @@ export function createChannelHub({
     // A channel without buttons: a bare number answers the newest choices.
     if (!entry.adapter.limits.buttons && /^\d{1,2}$/u.test(message.text.trim())) {
       const choice = store.lastButtons(row.channel, row.chatId)[Number(message.text.trim()) - 1];
-      if (choice)
-        return pressed(row, { ...message, button: { token: choice.token, eventId: "", messageId: null } });
+      if (choice) return pressed(row, { ...message, button: { token: choice.token, eventId: "", messageId: null } });
     }
     if (await command(row.channel, row, message)) return done();
     const { bot } = await botFor(row.channel, message);
@@ -484,8 +504,7 @@ export function createChannelHub({
     try {
       const prepared = message.prepared ?? (await prepare(row.channel, row, message, bot));
       if (!prepared.text && !prepared.attachments.length) return done();
-      if (!message.prepared)
-        store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
+      if (!message.prepared) store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
       const messageId = messageIdFor(row.channel, row.externalId);
       await ports.dispatch(bot, { messageId, text: prepared.text, attachments: prepared.attachments });
       store.markInbox(row.id, {
@@ -497,7 +516,9 @@ export function createChannelHub({
       });
       store.setChatBot(row.channel, row.chatId, bot.slug);
       if (now().getTime() - Date.parse(row.sentAt) > LATE_MS)
-        say(row.channel, row.chatId, t("channels.late", { bot: bot.name, at: row.sentAt.slice(11, 16) }), { botSlug: bot.slug });
+        say(row.channel, row.chatId, t("channels.late", { bot: bot.name, at: row.sentAt.slice(11, 16) }), {
+          botSlug: bot.slug,
+        });
       void typing(row.channel, row.chatId);
     } catch (error) {
       const attempts = row.attempts + 1;
@@ -519,7 +540,10 @@ export function createChannelHub({
     const key = `${channel}:${chatId}`;
     if (now().getTime() - (lastTyping.get(key) ?? 0) < 5_000) return;
     lastTyping.set(key, now().getTime());
-    await adapters.get(channel)?.adapter.typing?.(chatId).catch(() => {});
+    await adapters
+      .get(channel)
+      ?.adapter.typing?.(chatId)
+      .catch(() => {});
   }
 
   // ── buttons ──
@@ -528,7 +552,8 @@ export function createChannelHub({
     const entry = adapters.get(row.channel)!;
     const press = message.button!;
     const raw = store.useButton(press.token, row.channel, row.chatId, iso());
-    const acknowledge = (text?: string) => (press.eventId ? entry.adapter.pressed?.(press.eventId, text).catch(() => {}) : undefined);
+    const acknowledge = (text?: string) =>
+      press.eventId ? entry.adapter.pressed?.(press.eventId, text).catch(() => {}) : undefined;
     const clear = () =>
       press.messageId ? entry.adapter.clearButtons?.(row.chatId, press.messageId).catch(() => {}) : undefined;
     store.markInbox(row.id, { state: "done" });
@@ -616,8 +641,14 @@ export function createChannelHub({
       .join("\n\n");
     if (type !== "approval_request" || sensitiveRequest(item)) {
       const why =
-        type === "secret_request" ? "channels.inKinbotSecret" : type === "user_input_request" ? "channels.inKinbotQuestion" : "channels.inKinbotSensitive";
-      say(channel, row.chatId, `${body}\n\n${t(why)} ${await openLine(bot.slug, row.threadId!)}`, { botSlug: bot.slug });
+        type === "secret_request"
+          ? "channels.inKinbotSecret"
+          : type === "user_input_request"
+            ? "channels.inKinbotQuestion"
+            : "channels.inKinbotSensitive";
+      say(channel, row.chatId, `${body}\n\n${t(why)} ${await openLine(bot.slug, row.threadId!)}`, {
+        botSlug: bot.slug,
+      });
       return;
     }
     const action = {
@@ -646,9 +677,10 @@ export function createChannelHub({
   };
 
   async function deliverReply(row: InboxRow, bot: ChannelBot, text: string, cards: boolean, many: boolean) {
-    const words = Object.fromEntries(
-      Object.entries(UNSHOWN_KEYS).map(([kind, key]) => [kind, t(key)]),
-    ) as Record<Unshown, string>;
+    const words = Object.fromEntries(Object.entries(UNSHOWN_KEYS).map(([kind, key]) => [kind, t(key)])) as Record<
+      Unshown,
+      string
+    >;
     const cleaned = withoutUnshown(ports.mask(text), words);
     const lines = [cleaned.text.trim()];
     if (cards || cleaned.unshown.some((kind) => kind !== "image")) {
@@ -672,10 +704,14 @@ export function createChannelHub({
     const run = runs.find((candidate) => candidate.userMessageId === row.messageId) ?? null;
     const age = now().getTime() - Date.parse(row.dispatchedAt ?? row.receivedAt);
     const notes = row.notes.slice();
-    const resolved = run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now().getTime(), projection.subagents ?? []) : null;
+    const resolved =
+      run && ROOM_RUN_OVER.has(run.status)
+        ? chainReply(items, runs, run.id, now().getTime(), projection.subagents ?? [])
+        : null;
     const runIds = new Set(resolved?.chain.runIds ?? (run ? [run.id] : []));
     for (const item of items) {
-      if (!WAITING_TYPES.has(String(item.type)) || item.status !== "waiting" || !runIds.has(String(item.runId))) continue;
+      if (!WAITING_TYPES.has(String(item.type)) || item.status !== "waiting" || !runIds.has(String(item.runId)))
+        continue;
       const key = `request:${String(item.requestId ?? item.id)}`;
       if (notes.includes(key)) continue;
       notes.push(key);
@@ -692,16 +728,25 @@ export function createChannelHub({
       );
       if (resolved.reply?.text.trim()) await deliverReply(row, bot, resolved.reply.text, cards, all.length > 1);
       else if (status === "failed" || status === "interrupted" || status === "cancelled")
-        say(row.channel, row.chatId, `${t("channels.runFailed", { bot: bot.name })} ${await openLine(bot.slug, row.threadId)}`, {
-          botSlug: bot.slug,
-        });
+        say(
+          row.channel,
+          row.chatId,
+          `${t("channels.runFailed", { bot: bot.name })} ${await openLine(bot.slug, row.threadId)}`,
+          {
+            botSlug: bot.slug,
+          },
+        );
       else if (cards) await deliverReply(row, bot, "", true, all.length > 1);
       else say(row.channel, row.chatId, t("channels.noReply", { bot: bot.name }), { botSlug: bot.slug });
       lastWatch.delete(row.id);
       return store.markInbox(row.id, { state: "done", notes });
     }
     if (age > GIVE_UP_MS) {
-      say(row.channel, row.chatId, `${t("channels.tooLong", { bot: bot.name })} ${await openLine(bot.slug, row.threadId)}`);
+      say(
+        row.channel,
+        row.chatId,
+        `${t("channels.tooLong", { bot: bot.name })} ${await openLine(bot.slug, row.threadId)}`,
+      );
       lastWatch.delete(row.id);
       return store.markInbox(row.id, { state: "done", notes });
     }
@@ -720,7 +765,15 @@ export function createChannelHub({
    * A push that says a bot waits for the owner, sent to the channels where the owner turned Needs you on. A conversation
    * the hub already watches for the owner's message is left out: its request comes with its buttons.
    */
-  async function needsYou(push: { title: string; body: string; tag: string; url: string; bot?: string; thread?: string; kind?: string }) {
+  async function needsYou(push: {
+    title: string;
+    body: string;
+    tag: string;
+    url: string;
+    bot?: string;
+    thread?: string;
+    kind?: string;
+  }) {
     if (push.kind !== "waiting") return;
     const at = now().getTime();
     if (at - (noticed.get(push.tag) ?? 0) < 10 * 60_000) return;
@@ -796,7 +849,7 @@ export function createChannelHub({
     async stop() {
       if (timer) clearInterval(timer);
       timer = null;
-      for (const id of [...adapters.keys()]) await detach(id);
+      for (const id of Array.from(adapters.keys())) await detach(id);
     },
     needsYou,
     /** Where a one-time link goes, once (the `/go/<token>` route). */

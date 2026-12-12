@@ -11,7 +11,8 @@ export const EN_CHANNELS = {
   "channels.useUnknown": "No bot is called “{name}”. /bots lists them.",
   "channels.using": "You're talking to **{bot}** now. Your messages go to its conversation in Kinbot.",
   "channels.voiceHeard": "🎤 “{words}”",
-  "channels.voiceNoFfmpeg": "Kinbot needs ffmpeg on this computer to read voice notes. Install it, then send the voice note again.",
+  "channels.voiceNoFfmpeg":
+    "Kinbot needs ffmpeg on this computer to read voice notes. Install it, then send the voice note again.",
   "channels.voiceUnreadable": "the recording couldn't be read.",
   "channels.voice.busy": "T3 Code is busy with another recording. Send it again in a moment.",
   "channels.voice.noModel": "T3 Code has no speech model ready. Pick one in Kinbot, Settings › Voice.",
@@ -24,7 +25,8 @@ export const EN_CHANNELS = {
   "channels.late": "You sent this at {at} while Kinbot was away. **{bot}** has it now.",
   "channels.held":
     "Kinbot can't reach T3 Code right now. Your message is kept and goes to **{bot}** as soon as it's back.",
-  "channels.gaveUp": "Your message couldn't reach **{bot}** for a day, so Kinbot stopped trying. Send it again when Kinbot is back.",
+  "channels.gaveUp":
+    "Your message couldn't reach **{bot}** for a day, so Kinbot stopped trying. Send it again when Kinbot is back.",
   "channels.slow": "**{bot}** is still working on this. The answer comes here when it's ready.",
   "channels.tooLong": "**{bot}** didn't finish within a day.",
   "channels.runFailed": "**{bot}**'s run failed.",
@@ -32,7 +34,8 @@ export const EN_CHANNELS = {
   "channels.wantsApproval": "{bot}: {what}",
   "channels.wantsSecret": "{bot} needs a password or a key",
   "channels.wantsAnswer": "{bot} has a question for you",
-  "channels.inKinbotSensitive": "This one involves money, can't be undone or touches a password, so it is answered in Kinbot, not here.",
+  "channels.inKinbotSensitive":
+    "This one involves money, can't be undone or touches a password, so it is answered in Kinbot, not here.",
   "channels.inKinbotSecret": "Passwords and Vault values are never typed in a chat app.",
   "channels.inKinbotQuestion": "Answer it in Kinbot.",
   "channels.approve": "Approve",

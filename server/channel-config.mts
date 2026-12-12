@@ -166,7 +166,8 @@ export function createTelegramConfig({
     /** Saves a checked token and the bot it belongs to. A new bot forgets the old owner; the same bot keeps it. */
     connect: (value: string, bot: TelegramBotInfo) =>
       serial(async () => {
-        if (!TELEGRAM_TOKEN.test(value)) throw Object.assign(new Error("That isn't a Telegram bot token."), { status: 400 });
+        if (!TELEGRAM_TOKEN.test(value))
+          throw Object.assign(new Error("That isn't a Telegram bot token."), { status: 400 });
         const stored = read();
         const sameBot = stored.bot?.id === bot.id;
         const code = newPairingCode();
@@ -255,13 +256,16 @@ export type ChannelAnswer = {
   view?: TelegramView;
 };
 
+/** A request as the CLI makes it: the gateway's answer names its id. */
+export type ChannelAsk = ChannelRequest extends infer R ? (R extends unknown ? Omit<R, "id"> : never) : never;
+
 export const requestFile = (keysDir: string) => path.join(keysDir, "telegram-request.json");
 export const answerFile = (keysDir: string) => path.join(keysDir, "telegram-answer.json");
 
 /** The CLI's side: leaves a request for the gateway and waits for its answer. */
 export async function askGateway(
   keysDir: string,
-  request: Omit<ChannelRequest, "id">,
+  request: ChannelAsk,
   { timeoutMs = 20_000, pollMs = 200 }: { timeoutMs?: number; pollMs?: number } = {},
 ): Promise<ChannelAnswer | null> {
   const id = randomUUID();

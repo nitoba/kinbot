@@ -42,7 +42,7 @@ export function withoutUnshown(markdown: string, words: Record<Unshown, string>)
     // An image is its words and its address: a chat doesn't fetch pictures from a bot's reply.
     const replaced = line.replace(/!\[([^\]]*)\]\(([^)\s]+)(?:\s+"[^"]*")?\)/gu, (_all, alt: string, src: string) => {
       unshown.add("image");
-      return /^https:\/\//u.test(src) ? `[${alt || words.image}](${src})` : `_${alt || words.image}_`;
+      return src.startsWith("https://") ? `[${alt || words.image}](${src})` : `_${alt || words.image}_`;
     });
     out.push(replaced);
   }
@@ -114,15 +114,16 @@ const safeHref = (href: string) => /^(https?:\/\/|tg:\/\/|mailto:)/iu.test(href)
 /** The inline marks of one line, in Telegram's HTML. Code spans are taken out first, so nothing inside them is a mark. */
 function inlineHtml(text: string): string {
   const codes: string[] = [];
-  let line = text.replace(/`([^`\n]+)`/gu, (_all, code: string) => {
+  // The placeholders are private-use characters; a bot's own copies of them are dropped first.
+  let line = text.replace(/[\uE000\uE001]/gu, "").replace(/`([^`\n]+)`/gu, (_all, code: string) => {
     codes.push(`<code>${escapeHtml(code)}</code>`);
-    return `\u0000${codes.length - 1}\u0000`;
+    return `\uE000${codes.length - 1}\uE000`;
   });
   const links: string[] = [];
   line = line.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/gu, (all, label: string, href: string) => {
     if (!safeHref(href)) return all;
     links.push(`<a href="${escapeAttr(href)}">${escapeHtml(label)}</a>`);
-    return `\u0001${links.length - 1}\u0001`;
+    return `\uE001${links.length - 1}\uE001`;
   });
   line = escapeHtml(line)
     .replace(/\*\*([^*\n]+?)\*\*/gu, "<b>$1</b>")
@@ -131,8 +132,8 @@ function inlineHtml(text: string): string {
     .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/gu, "$1<i>$2</i>")
     .replace(/(^|[^\w])_([^_\n]+?)_(?!\w)/gu, "$1<i>$2</i>");
   return line
-    .replace(/\u0001(\d+)\u0001/gu, (_all, index: string) => links[Number(index)]!)
-    .replace(/\u0000(\d+)\u0000/gu, (_all, index: string) => codes[Number(index)]!);
+    .replace(/\uE001(\d+)\uE001/gu, (_all, index: string) => links[Number(index)]!)
+    .replace(/\uE000(\d+)\uE000/gu, (_all, index: string) => codes[Number(index)]!);
 }
 
 const TABLE_RULE = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/u;
@@ -150,7 +151,14 @@ function tableText(rows: string[]): string {
     );
   const widths: number[] = [];
   for (const row of cells) row.forEach((cell, index) => (widths[index] = Math.max(widths[index] ?? 0, cell.length)));
-  return cells.map((row) => row.map((cell, index) => cell.padEnd(widths[index]!)).join("  ").trimEnd()).join("\n");
+  return cells
+    .map((row) =>
+      row
+        .map((cell, index) => cell.padEnd(widths[index]!))
+        .join("  ")
+        .trimEnd(),
+    )
+    .join("\n");
 }
 
 /** Markdown (one piece of `splitMarkdown`) in Telegram's HTML parse mode. */
@@ -203,7 +211,9 @@ export function telegramHtml(markdown: string): string {
     }
     const numbered = /^(\s*)(\d{1,3})[.)]\s+(.*)$/u.exec(line);
     if (numbered) {
-      out.push(`${"  ".repeat(Math.min(3, Math.floor(numbered[1]!.length / 2)))}${numbered[2]}. ${inlineHtml(numbered[3]!)}`);
+      out.push(
+        `${"  ".repeat(Math.min(3, Math.floor(numbered[1]!.length / 2)))}${numbered[2]}. ${inlineHtml(numbered[3]!)}`,
+      );
       continue;
     }
     out.push(inlineHtml(line));

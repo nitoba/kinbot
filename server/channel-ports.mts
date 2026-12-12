@@ -52,7 +52,12 @@ export function createChannelPorts({
     async bots() {
       return (await listBots())
         .filter((bot) => !bot.hidden && bot.mainThreadId)
-        .map((bot) => ({ slug: bot.slug, name: bot.name, mainThreadId: bot.mainThreadId ?? null, primary: bot.primary === true }));
+        .map((bot) => ({
+          slug: bot.slug,
+          name: bot.name,
+          mainThreadId: bot.mainThreadId ?? null,
+          primary: bot.primary === true,
+        }));
     },
     async dispatch(bot, message) {
       const threadId = bot.mainThreadId;
@@ -109,8 +114,9 @@ export function createChannelPorts({
       try {
         pcm = await decodeAudio(ffmpeg, audio);
       } catch (error) {
-        if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new Error(t("channels.voiceNoFfmpeg"));
-        throw new Error(t("channels.voiceUnreadable"));
+        if ((error as NodeJS.ErrnoException).code === "ENOENT")
+          throw new Error(t("channels.voiceNoFfmpeg"), { cause: error });
+        throw new Error(t("channels.voiceUnreadable"), { cause: error });
       }
       const hints = (await listBots().catch(() => [])).map((bot) => bot.name).slice(0, 8);
       return transcribeWithT3(await target(null), pcm, speechLanguage(locale()), { t, fetch: request, hints });

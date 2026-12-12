@@ -59,7 +59,13 @@ export function inboundOf(update: TgUpdate): InboundMessage | null {
   if (!message || !message.from || message.from.is_bot) return null;
   const media: InboundMedia[] = [];
   if (message.voice)
-    media.push({ kind: "voice", ref: message.voice.file_id, mime: message.voice.mime_type ?? "audio/ogg", name: "voice.ogg", size: message.voice.file_size ?? null });
+    media.push({
+      kind: "voice",
+      ref: message.voice.file_id,
+      mime: message.voice.mime_type ?? "audio/ogg",
+      name: "voice.ogg",
+      size: message.voice.file_size ?? null,
+    });
   if (message.audio)
     media.push({
       kind: "audio",
@@ -71,7 +77,13 @@ export function inboundOf(update: TgUpdate): InboundMessage | null {
   if (message.photo?.length) {
     // The largest size Telegram made of the picture.
     const photo = message.photo.at(-1)!;
-    media.push({ kind: "photo", ref: photo.file_id, mime: "image/jpeg", name: `photo-${message.message_id}.jpg`, size: photo.file_size ?? null });
+    media.push({
+      kind: "photo",
+      ref: photo.file_id,
+      mime: "image/jpeg",
+      name: `photo-${message.message_id}.jpg`,
+      size: photo.file_size ?? null,
+    });
   }
   if (message.document)
     media.push({
@@ -192,6 +204,20 @@ export type TelegramApi = ReturnType<typeof createTelegramApi>;
 /** The words of what the bot's menu offers, in the owner's language. */
 export type TelegramCommands = { command: string; description: string }[];
 
+/** Buttons as Telegram's inline keyboard: a token comes back as the press's `data`, a link opens. */
+const markup = (buttons: OutboundMessage["buttons"]) =>
+  buttons?.length
+    ? {
+        inline_keyboard: buttons.map((row) =>
+          row.map((button) =>
+            "url" in button
+              ? { text: button.label, url: button.url }
+              : { text: button.label, callback_data: button.token },
+          ),
+        ),
+      }
+    : undefined;
+
 export function createTelegramAdapter({
   api,
   offset,
@@ -223,6 +249,7 @@ export function createTelegramAdapter({
 
   async function poll(receive: (message: InboundMessage) => Promise<void>) {
     if (commands?.length) await api.call("setMyCommands", { commands }).catch(() => {});
+    // oxlint-disable-next-line no-unmodified-loop-condition -- stop() clears it, from outside the loop
     while (running) {
       try {
         const next = offset.get();
@@ -270,17 +297,6 @@ export function createTelegramAdapter({
     }
   }
 
-  const markup = (buttons: OutboundMessage["buttons"]) =>
-    buttons?.length
-      ? {
-          inline_keyboard: buttons.map((row) =>
-            row.map((button) =>
-              "url" in button ? { text: button.label, url: button.url } : { text: button.label, callback_data: button.token },
-            ),
-          ),
-        }
-      : undefined;
-
   return {
     id: "telegram",
     limits: { maxText: MAX_TEXT, minGapMs, jitterMs: 0, buttons: true },
@@ -320,11 +336,17 @@ export function createTelegramAdapter({
         const failure = error instanceof TelegramError ? error : new TelegramError(0, String(error));
         // Markup Telegram can't read: the same words once more as plain text, rather than nothing.
         if (failure.code === 400 && /parse entities|can't parse/iu.test(failure.message)) {
-          const plain = message.text.replace(/<[^>]+>/gu, "").replace(/&lt;/gu, "<").replace(/&gt;/gu, ">").replace(/&amp;/gu, "&");
+          const plain = message.text
+            .replace(/<[^>]+>/gu, "")
+            .replace(/&lt;/gu, "<")
+            .replace(/&gt;/gu, ">")
+            .replace(/&amp;/gu, "&");
           const { parse_mode: _mode, ...rest } = body;
-          const sent = await api.call<{ message_id: number }>("sendMessage", { ...rest, text: plain }).catch((again) => {
-            throw new ChannelSendError((again as Error).message, { permanent: true });
-          });
+          const sent = await api
+            .call<{ message_id: number }>("sendMessage", { ...rest, text: plain })
+            .catch((again) => {
+              throw new ChannelSendError((again as Error).message, { permanent: true });
+            });
           return { externalId: String(sent.message_id) };
         }
         if (failure.code === 429)
@@ -334,7 +356,10 @@ export function createTelegramAdapter({
       }
     },
     async pressed(eventId, text) {
-      await api.call("answerCallbackQuery", { callback_query_id: eventId, ...(text ? { text: text.slice(0, 190) } : {}) });
+      await api.call("answerCallbackQuery", {
+        callback_query_id: eventId,
+        ...(text ? { text: text.slice(0, 190) } : {}),
+      });
     },
     async clearButtons(chatId, externalId) {
       await api.call("editMessageReplyMarkup", {

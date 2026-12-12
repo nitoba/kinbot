@@ -13,7 +13,8 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.useUnknown": "Nenhum bot se chama “{name}”. /bots mostra a lista.",
   "channels.using": "Agora você está falando com **{bot}**. Suas mensagens vão para a conversa dele no Kinbot.",
   "channels.voiceHeard": "🎤 “{words}”",
-  "channels.voiceNoFfmpeg": "O Kinbot precisa do ffmpeg neste computador para ler áudios. Instale-o e mande o áudio de novo.",
+  "channels.voiceNoFfmpeg":
+    "O Kinbot precisa do ffmpeg neste computador para ler áudios. Instale-o e mande o áudio de novo.",
   "channels.voiceUnreadable": "não deu para ler a gravação.",
   "channels.voice.busy": "o T3 Code está ocupado com outra gravação. Mande de novo daqui a pouco.",
   "channels.voice.noModel": "o T3 Code não tem um modelo de fala pronto. Escolha um no Kinbot, em Configurações › Voz.",

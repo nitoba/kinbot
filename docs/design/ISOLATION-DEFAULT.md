@@ -6,7 +6,7 @@ Hoje o isolamento de bots ([ISOLATION.md](ISOLATION.md)) vem **desligado** e é 
 
 - **Só instalações novas.** O instalador e o primeiro início de uma instalação nova ligam o isolamento. Quem já tem o Kinbot instalado **mantém a escolha que tem** (ligado ou desligado); uma atualização nunca liga nem desliga.
 - **A senha continua pré-requisito.** Com o isolamento ligado, o Kinbot pede a senha também neste computador, então uma instalação nova define a senha antes de ligar. Sem senha, o isolamento fica desligado e a tela diz por quê.
-- **Só onde há como.** Linux com bubblewrap. Em macOS, Windows e Linux sem bubblewrap o padrão continua desligado, e a aba Access de cada bot diz "roda como você".
+- **Só onde há como.** Linux com bubblewrap e macOS com `sandbox-exec`. No Windows e no Linux sem bubblewrap o padrão continua desligado, e a aba Access de cada bot diz "roda como você".
 - **Quem muda é o dono.** Virar o padrão é uma mudança de código própria (e um aviso nas notas de versão), pedida e aprovada pelo dono. Este arquivo e a tela só dizem quando ela pode ser pedida.
 
 Enquanto faltar um critério, a tela diz "N of 5 · new installs still start with isolation off".
@@ -23,9 +23,9 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 
 ### 2. O git do gateway roda no sandbox do bot
 
-- **Condição:** quando o isolamento está ligado, o git que o gateway roda numa pasta de bot roda dentro de um bubblewrap próprio (`server/git-sandbox.mts`), e não no processo do gateway.
-- **Como se confere:** este computador tem bubblewrap e é Linux (a mesma resposta do interruptor, `bwrapStatus`). A tela diz se o git já roda no sandbox (isolamento ligado) ou se rodará quando ele for ligado.
-- **Pendente quando:** sem bubblewrap, ou fora do Linux (o git sem bwrap tem a corrida descrita na lacuna `git-no-bwrap`, #172).
+- **Condição:** quando o isolamento está ligado, o git que o gateway roda numa pasta de bot roda dentro de um bubblewrap próprio (`server/git-sandbox.mts`; no macOS, um perfil do `sandbox-exec`, `macHelperProfile`), e não no processo do gateway.
+- **Como se confere:** este computador tem bubblewrap e é Linux, ou é um Mac onde o `sandbox-exec` sobe (a mesma resposta do interruptor, `wrapperStatus`). A tela diz se o git já roda no sandbox (isolamento ligado) ou se rodará quando ele for ligado.
+- **Pendente quando:** sem bubblewrap no Linux, sem `sandbox-exec` no Mac, ou fora dos dois (o git sem bwrap tem a corrida descrita na lacuna `git-no-bwrap`, #172).
 
 ### 3. Segredos mascarados no chat e no audit
 
@@ -42,7 +42,7 @@ Cada critério tem dois estados: **cumprido** (✓) ou **pendente** (–). A tel
 ### 5. O macOS tem o próprio sandbox
 
 - **Condição:** `sandbox-exec` isola os bots no macOS com a mesma lista (`isolationPlan`) e há um teste que passa num Mac de verdade (#78, U11; os acertos pendentes do macOS estão na #138).
-- **Como se confere:** `MACOS_SANDBOX` em `shared/isolation-default.mts` só vira `true` no PR que traz o sandbox. Hoje é `false` e o critério está pendente em toda máquina.
+- **Como se confere:** `MACOS_SANDBOX` em `shared/isolation-default.mts` virou `true` no PR que trouxe o sandbox (#78: `server/isolation-macos.mts`, com `server/isolation-macos.test.mts` passando num Mac de verdade). O critério está cumprido em toda máquina; o que o macOS não faz que o Linux faz está na #276.
 - **Por que conta mesmo para quem usa Linux:** o padrão é um só para todas as instalações novas; ligar por padrão em Linux e deixar o Mac "rodando como você" sem aviso daria duas promessas diferentes sob o mesmo nome. Se o dono preferir ligar o padrão só em Linux, ele tira este critério da lista numa decisão própria.
 
 ## Como a tela mostra

@@ -100,10 +100,7 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.always": "Sempre: {scope}",
   "acc.scopeApp": "aplicativo {name}",
   "acc.anotherComputer": "outro computador",
-  "acc.card.noMac": "O isolamento ainda não existe no macOS",
   "acc.card.noHere": "O isolamento não está disponível aqui",
-  "acc.card.asYouMac":
-    "{name} é executado como você aqui. Deixe bots com trabalho sensível no Linux, ou limite-os com regras de Nunca permitir.",
   "acc.card.asYou": "{name} é executado como você aqui. {reason}",
   "acc.card.runsAsYou": "{name} é executado como você",
   "acc.card.turnOn": "Ligar o isolamento",

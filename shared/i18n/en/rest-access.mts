@@ -96,10 +96,7 @@ export const EN_REST_ACCESS = {
   "acc.always": "Always: {scope}",
   "acc.scopeApp": "{name} app",
   "acc.anotherComputer": "another computer",
-  "acc.card.noMac": "Isolation isn't available on macOS yet",
   "acc.card.noHere": "Isolation isn't available here",
-  "acc.card.asYouMac":
-    "{name} runs as you here. Keep bots with sensitive work on Linux, or limit them with Never rules.",
   "acc.card.asYou": "{name} runs as you here. {reason}",
   "acc.card.runsAsYou": "{name} runs as you",
   "acc.card.turnOn": "Turn on isolation",

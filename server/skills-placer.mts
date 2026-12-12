@@ -5,10 +5,11 @@
 // bot's folder writable, bound from a handle opened without following a link. A link the bot makes then reaches only what the
 // bot already reaches. With isolation off a bot already writes anywhere the user can, so the copy runs in the gateway.
 import { spawn, spawnSync } from "node:child_process";
-import { closeSync, constants, mkdirSync, openSync, realpathSync } from "node:fs";
-import { homedir } from "node:os";
+import { closeSync, constants, mkdirSync, mkdtempSync, openSync, realpathSync, rmSync } from "node:fs";
+import { homedir, tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { macHelperProfile } from "./isolation-macos.mts";
 import { currentRuntime, runtimeArgs } from "./runtime.mts";
 import { NO_FOLDER, placeSkill, removePlaced, type PlaceRequest } from "./skills-place.mts";
 import { emptyBunfig } from "./skills-runner.mts";
@@ -108,6 +109,7 @@ export function createSkillsPlacer({
   runtimeFlags = runtimeArgs(currentRuntime()),
   helper = fileURLToPath(new URL("./skills-place.mts", import.meta.url)),
   home = homedir(),
+  platform = process.platform,
 }: {
   dataRoot: string;
   /** Read on every call: isolation can be turned on and off while the gateway runs. */
@@ -118,6 +120,8 @@ export function createSkillsPlacer({
   runtimeFlags?: string[];
   helper?: string;
   home?: string;
+  /** (#78) On macOS the copy runs in a `sandbox-exec` profile (`macHelperProfile`) instead. */
+  platform?: NodeJS.Platform;
 }): SkillsPlacer {
   const cache = path.join(dataRoot, "skills-cache");
   let checked: { bwrap: string; ok: boolean } | null = null;
@@ -125,8 +129,9 @@ export function createSkillsPlacer({
   function sandboxed(request: PlaceRequest, signal?: AbortSignal): Promise<unknown> {
     const binary = bwrap();
     if (!binary) throw refuse("Bots are isolated but bubblewrap isn't there, so Kinbot didn't touch the bot's folder.");
-    if (checked?.bwrap !== binary) checked = { bwrap: binary, ok: bindsFromHandle(binary) };
-    if (!checked.ok)
+    const mac = platform === "darwin";
+    if (!mac && checked?.bwrap !== binary) checked = { bwrap: binary, ok: bindsFromHandle(binary) };
+    if (!mac && !checked!.ok)
       throw refuse("This bubblewrap is too old to copy a skill safely (it needs --bind-fd, version 0.8 or later).");
     mkdirSync(cache, { recursive: true });
     // The helper is sent this same real path: only it is bound inside, so a path through a link in the owner's home (an
@@ -149,29 +154,57 @@ export function createSkillsPlacer({
       }
     })();
     const binds = [realpathSync(runtime), path.dirname(realpathSync(helper)), realpathSync(cache)];
-    const args = sandboxArgs({
-      botDir,
-      home: realHome,
-      binds,
-      cache: realpathSync(cache),
-      runtime: realpathSync(runtime),
-      runtimeFlags,
-      helper: realpathSync(helper),
-    });
+    // (#78) macOS: the same shape as a `sandbox-exec` profile, with a temp folder of its own.
+    let tmp: string | null = null;
+    if (mac) {
+      try {
+        tmp = realpathSync(mkdtempSync(path.join(tmpdir(), "kinbot-skill-")));
+      } catch (error) {
+        closeSync(fd);
+        throw refuse(`Couldn't make a temp folder for the sandbox: ${(error as Error).message}`);
+      }
+    }
+    const bun = runtimeFlags.includes("--no-env-file");
+    const args = tmp
+      ? [
+          "-p",
+          macHelperProfile({ botDir, reads: [path.dirname(binds[0]!), ...binds], tmp, home: realHome }),
+          realpathSync(runtime),
+          ...runtimeFlags,
+          ...(bun ? [`--config=${emptyBunfig(realpathSync(cache))}`] : []),
+          realpathSync(helper),
+        ]
+      : sandboxArgs({
+          botDir,
+          home: realHome,
+          binds,
+          cache: realpathSync(cache),
+          runtime: realpathSync(runtime),
+          runtimeFlags,
+          helper: realpathSync(helper),
+        });
     return new Promise((resolve, reject) => {
       const child = spawn(binary, args, {
         stdio: ["pipe", "pipe", "pipe", fd],
-        env: { PATH: "/usr/bin:/bin", HOME: "/tmp", LANG: process.env.LANG ?? "C.UTF-8" },
+        env: {
+          PATH: "/usr/bin:/bin",
+          HOME: tmp ?? "/tmp",
+          LANG: process.env.LANG ?? "C.UTF-8",
+          ...(tmp ? { TMPDIR: tmp } : {}),
+        },
+        ...(tmp ? { cwd: realpathSync(cache) } : {}),
       });
       closeSync(fd);
+      const done = () => tmp && rmSync(tmp, { recursive: true, force: true });
       let out = "";
       let err = "";
       const onAbort = () => child.kill("SIGKILL");
       signal?.addEventListener("abort", onAbort, { once: true });
       child.stdout!.setEncoding("utf8").on("data", (chunk: string) => (out += chunk));
       child.stderr!.setEncoding("utf8").on("data", (chunk: string) => (err = (err + chunk).slice(-2000)));
-      child.on("error", (error) => reject(refuse(`Couldn't start the sandbox: ${error.message}`)));
+      child.on("error", (error) => (done(), reject(refuse(`Couldn't start the sandbox: ${error.message}`))));
       child.on("close", () => {
+        done();
         signal?.removeEventListener("abort", onAbort);
         if (signal?.aborted) return reject(Object.assign(new Error("Cancelled."), { code: "CANCELLED" }));
         const line = out.trim().split("\n").at(-1) ?? "";

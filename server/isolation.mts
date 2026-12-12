@@ -389,6 +389,8 @@ export type HiddenGroup = { id: HiddenGroupId; paths: string[]; botFolderOnly?: 
 export const BOT_LOCKED_FILES = [".mcp.json"];
 /** (#101) The other files in a bot's folder that hold its bearer: no other bot reads them. */
 export const BOT_SECRET_FILES = [".codex/config.toml", ".pi/mcp.json"];
+/** (#78 review) In the folder a bot's or a project's session starts in: the folders held in place, so none can be renamed away. */
+const OWN_HELD_DIRS = [".claude", ".codex", ".pi"];
 /** The servers the gateway puts in a bot's `.mcp.json` (`writeMcpConfig`): while the switch is on, Claude starts only these. */
 export const GATEWAY_MCP_SERVERS = ["bot", "executor"];
 
@@ -926,13 +928,17 @@ export const APP_PROFILE_STORES = {
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 
-/** The path with every link in it resolved; a part that isn't there yet is kept as written. */
+/**
+ * The path with every link in it resolved; a part that isn't there yet is kept as written. (#78 second review) As the system resolves it
+ * (`realpath(3)`, what `readlink -f` gives): on a Mac each name comes back in the case and Unicode form it has on disk, which the profile's
+ * rules and the wrapper's checks compare with.
+ */
 export function canonicalPath(file: string): string {
   const rest: string[] = [];
   let dir = path.resolve(file);
   for (;;) {
     try {
-      return path.join(realpathSync(dir), ...rest.toReversed());
+      return path.join(realpathSync.native(dir), ...rest.toReversed());
     } catch {
       if (dir === path.dirname(dir)) return path.resolve(file);
       rest.push(path.basename(dir));
@@ -997,7 +1003,11 @@ export type T3Relay = { runtime: string; script: string; info: string; dir: stri
  * today, would show a bearer on the command line, so it is dropped. The relay runs with nothing of the session's: not its folder (Bun
  * runs a `bunfig.toml` it finds where it starts), its variables or its `HOME`.
  */
-const relayStep = ({ runtime, script, info, dir }: T3Relay, attachments: string) => `if [ -n "$k" ]; then
+export const relayStep = (
+  { runtime, script, info, dir }: T3Relay,
+  attachments: string,
+  { timeout = "timeout", mark = 'set -- --setenv KINBOT_T3_TOOLS 1 "$@"' }: { timeout?: string; mark?: string } = {},
+) => `if [ -n "$k" ]; then
   c=$#; j=; s=
   while [ "$c" -gt 0 ]; do
     a=$1; shift; c=$((c - 1))
@@ -1008,9 +1018,9 @@ const relayStep = ({ runtime, script, info, dir }: T3Relay, attachments: string)
   if [ -n "$j" ]; then
     f=$(mktemp -d ${quote(path.join(dir, "t3-relay.XXXXXX"))}) && mkfifo -m 600 "$f/in" || fail "a pipe for T3's tools couldn't be made."
     exec 3<&0
-    if ( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} --check ) </dev/null >/dev/null 2>&1 3<&-; then
+    if ( cd / && exec ${timeout} 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} --check ) </dev/null >/dev/null 2>&1 3<&-; then
       ( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${quote(info)} "$w" "\${T3CODE_THREAD_ID:-}" ${quote(attachments)} "\${V:-}" ) <&3 >"$f/in" 2>/dev/null 3<&- &
-      set -- --setenv KINBOT_T3_TOOLS 1 "$@"
+      ${mark}
     else
       sed -u '/mcp_set_servers/s/"\\([Aa]uthorization\\)":"[^"]*"/"\\1":""/g' <&3 >"$f/in" 2>/dev/null 3<&- &
     fi
@@ -1070,6 +1080,43 @@ const laterTop = `mm=; ms=0; md=; for ma in "$@"; do if [ "$ms" -gt 0 ]; then ms
 const homeStep = (home: string) =>
   `xh=$(readlink -f -- ${quote(home)}) && [ -d "$xh" ] && [ "$xh" != / ] && [ -O "$xh" ] && { ${laterTop} xe=; for f in ${every("$xh")}; do case "$N$mm" in *"$N$f$N"*) continue ;; esac; if [ -L "$f" ]; then set -- --symlink "$(readlink -- "$f")" "$f" "$@"; elif [ -e "$f" ]; then case "$f" in *"$N"*) set -- --dev-bind-try "$f" "$f" "$@" ;; *) xe=$xe--dev-bind-try$N$f$N$f$N ;; esac; fi; done; set -f; IFS=$N; set -- $xe "$@"; unset IFS; set +f; set -- --tmpfs "$xh" "$@"; }`;
 
+/**
+ * (#78 second review) The session's own `.claude`, `.codex` and `.pi` (`yh`, from `ownHold`), each bound to itself to hold it in place.
+ * Bubblewrap binds from the real filesystem, so a bind undoes every mount at or under its path that went in before it: put last, it
+ * opened again what is read-only or hidden in that folder (a project adopted as the whole home folder held `~/.claude` and `~/.codex`,
+ * and the session wrote their settings, hooks and plugins). Each goes in right after the last mount that covers it from above (a folder
+ * bound again, the bot's own), or first when none does, so every mount at or under it still goes on top. When that last mount is
+ * read-only or hides the folder (a `--tmpfs`, a link), the folder is held already, or isn't the real one: nothing is added. `--` ends
+ * bubblewrap's options. A flag it doesn't know stops it all (no hold rather than a wrong one). Its own names start with `y`.
+ */
+const holdStep = `if [ -n "$yh" ]; then
+  ym=0; set -f; IFS=$N; for yf in $yh; do ym=$((ym + 1)); eval "yf$ym=\\$yf; yp$ym=0; yr$ym="; done; unset IFS; set +f
+  yx=0; ys=0; yt=; for ya in "$@"; do
+    yx=$((yx + 1))
+    if [ "$ys" -gt 0 ]; then
+      ys=$((ys - 1)); [ "$ys" -eq 0 ] && [ "$yt" != - ] || continue
+      yj=0; while [ "$yj" -lt "$ym" ]; do yj=$((yj + 1)); eval "yf=\\$yf$yj"; case "$yf" in "$ya"/?*) eval "yp$yj=$yx; yr$yj=$yt" ;; esac; done
+      continue
+    fi
+    case "$ya" in
+      --) break ;;
+      --bind | --dev-bind | --bind-try | --dev-bind-try) ys=2; yt=w ;;
+      --ro-bind | --ro-bind-try | --symlink | --file | --bind-data | --ro-bind-data) ys=2; yt=r ;;
+      --tmpfs | --proc | --dev | --mqueue) ys=1; yt=r ;;
+      --setenv | --chmod) ys=2; yt=- ;;
+      --unsetenv | --perms | --remount-ro | --dir) ys=1; yt=- ;;
+      *) echo "kinbot-claude: $ya is new to this wrapper, so .claude, .codex and .pi aren't held in place in this session." >&2; ym=0; break ;;
+    esac
+  done
+  yc='set --'; yx=0
+  while :; do
+    yj=0; while [ "$yj" -lt "$ym" ]; do yj=$((yj + 1)); eval "yq=\\$yp$yj; yt=\\$yr$yj"; [ "$yq" = "$yx" ] && [ "$yt" != r ] && yc="$yc --bind \\"\\$yf$yj\\" \\"\\$yf$yj\\""; done
+    [ "$yx" -lt $# ] || break
+    yx=$((yx + 1)); yc="$yc \\"\\\${$yx}\\""
+  done
+  eval "$yc"
+fi`;
+
 /** (#159) Over this many links in one PATH folder, the one folder they all lead into is locked instead (or none, and it says so). */
 const PATH_LINKS_MAX = 200;
 
@@ -1102,11 +1149,13 @@ const pathStep = (dirs: string[], readOnly: string[]) =>
  * they go to `BOT_TOOLS_DIR` in its folder (a project's, for a bot made from one), whose `bin` comes first on its PATH. Made here, as you,
  * only where nothing on the way is a link. Only where it changes nothing else: npm's prefix not with nvm (which turns itself off then, and
  * the bot would lose `node`); pnpm's home never (its store is there: a project's `node_modules` would no longer match it). There a
- * global install fails, as it does in a version manager's folder. Its own names: `td`, `tb`, `tt`.
+ * global install fails, as it does in a version manager's folder. (#78 second review) The `mkdir` runs in a bubblewrap where only the
+ * session's folder is writable, as on a Mac: a link swapped in between the tests and the `mkdir` makes nothing elsewhere. Its own names:
+ * `td`, `tb`, `tt`.
  */
 const toolsStep = () =>
   `td=; if [ -n "$k" ]; then td=$o; elif [ -n "$xj" ]; then td=$xj; fi; tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; ` +
-  `[ -n "$td" ] && [ -d "$tb" ] && [ ! -L "$tb" ] && [ ! -L "$tt" ] && [ ! -L "$tt/bin" ] && mkdir -p -m 700 -- "$tt/bin" 2>/dev/null && [ -d "$tt/bin" ] && [ ! -L "$tt/bin" ] && { ` +
+  `[ -n "$td" ] && [ -d "$tb" ] && [ ! -L "$tb" ] && [ ! -L "$tt" ] && [ ! -L "$tt/bin" ] && "$BWRAP" --die-with-parent --ro-bind / / --bind "$td" "$td" --setenv PATH /usr/bin:/bin -- mkdir -p -m 700 -- "$tt/bin" 2>/dev/null && [ -d "$tt/bin" ] && [ ! -L "$tt/bin" ] && { ` +
   `{ [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ] || [ -e "\${XDG_CONFIG_HOME:-$H/.config}/nvm/nvm.sh" ]; } || set -- --setenv NPM_CONFIG_PREFIX "$tt" "$@"; ` +
   `set -- --setenv BUN_INSTALL_BIN "$tt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$tt/bun" --setenv CARGO_INSTALL_ROOT "$tt" --setenv GOBIN "$tt/bin" --setenv DENO_INSTALL_ROOT "$tt" --setenv UV_TOOL_DIR "$tt/uv" --setenv UV_TOOL_BIN_DIR "$tt/bin" --setenv PIPX_HOME "$tt/pipx" --setenv PIPX_BIN_DIR "$tt/bin" --setenv PIPX_MAN_DIR "$tt/man" --setenv PATH "$tt/bin:\${PATH:-/usr/bin:/bin}" "$@"; };`;
 
@@ -1138,31 +1187,12 @@ const profilesStep = (configDirs: string[]) =>
   `for fb in "$H" "$H"/.var/app/*; do [ -d "$fb" ] && [ ! -L "$fb" ] || continue; for f in "$fb"/.[!.]*/profiles.ini "$fb"/..?*/profiles.ini "$fb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; fa=\${f%/profiles.ini}; [ ! -L "$fa" ] && ! holds "$fa" && XP=$XP$fa$N && set -- --tmpfs "$fa" "$@"; done; done; ` +
   `for fb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do fb=$(readlink -f -- "$fb") && [ -d "$fb" ] || continue; for fa in "$fb"/*/ "$fb"/*/*/; do fa=\${fa%/}; [ -d "$fa" ] && [ ! -L "$fa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$fa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$fa" || { XP=$XP$fa$N; set -- --tmpfs "$fa" "$@"; }; done; done;`;
 
-/**
- * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
- * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
- * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
- * mount wins over an earlier one). Paths are resolved when the wrapper is written (`canonicalPath`) and again when it
- * runs, since bubblewrap can't mount onto a link.
- */
-export function renderWrapper({
-  bwrap,
-  claude,
-  plan,
-  relay,
-  writable,
-}: {
-  bwrap: string;
-  claude: string;
-  plan: IsolationPlan;
-  /** The program that keeps T3's own address and bearer from a bot's session (`t3-tools-relay.mts`): see `relayStep`. */
-  relay?: T3Relay;
-  writable?: (dir: string) => boolean;
-}): string {
+/** The plan with every path as the wrapper sees it: resolved where it is fixed now, as given where it is resolved when a session starts. */
+export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
   const realHome = canonicalPath(plan.home);
   const inRealHome = (file: string) =>
     within(plan.home, file) ? path.join(realHome, path.relative(plan.home, file)) : canonicalPath(file);
-  const c: IsolationPlan = {
+  return {
     hideFiles: real(plan.hideFiles),
     hideDirs: real(plan.hideDirs),
     hideChildFiles: real(plan.hideChildFiles),
@@ -1206,6 +1236,121 @@ export function renderWrapper({
     ownerRepos: canonicalPath(plan.ownerRepos),
     hiddenGroups: plan.hiddenGroups, // (#67) For the Access tab; the wrapper doesn't read it
   };
+}
+
+/**
+ * Who a session is, from where it starts (`$w`) and the bots' folder (`$d`): `k` a bot's (its folder `o`, the worktree `v` it starts in),
+ * `q` one in a project a bot was made from (`xj` that project). Shell for both wrappers; it uses the wrapper's `holds` and `$N`.
+ */
+export function sessionKindSteps(
+  c: IsolationPlan,
+  {
+    strict = false,
+  }: {
+    /**
+     * (#78) For the macOS wrapper, whose profile turns these folders into rules: a project is its path as written when the wrapper was
+     * (`c` is canonical), never what it resolves to now, and a session in a project that has since become a link stops (a bot that
+     * swapped one for a link to the home folder would have the whole of it). A worktree of a project also gets its folder (`xt`: the
+     * gateway's list, or the one whose `.git` file leads into the project's) and the project's `.git` (`xg`), so it can commit.
+     */
+    strict?: boolean;
+  } = {},
+): { inBot: string; projectSession: string } {
+  // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
+  // so only what no session of theirs needs is held back. A git worktree of the project is the same: the gateway's list says so, and,
+  // until it does, its `.git` (`xw`, from `inBot`).
+  const projectSession = c.adoptedProjects
+    .map((dir) =>
+      strict
+        ? `p=${quote(dir)}; r=$(readlink -f -- "$p") && [ "$r" != "$p" ] && case "$w/" in "$r"/*) fail "$p, a project a bot was made from, now leads to $r, so it is not clear what this session may write. Make it a real folder again, or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings." ;; esac; case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; case "$xw/" in "$p"/.git/worktrees/?*/) [ -z "$k" ] && q=1 && xt=\${xt:-$g} && xg=$p/.git ;; esac;`
+        : `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$xw/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
+    )
+    .join(" ");
+  // (#205) a worktree whose `.git` leads to no git folder (`u`; a bot can write that file) fails closed: a bot's session with no bot
+  // folder, only where it starts being writable. Only under T3's worktrees, and not when a real repository is nearer (`y`): the
+  // owner's sessions anywhere else, in a folder with no `.git` or in a worktree of theirs that works, stay theirs.
+  const brokenUnder = c.botWorktreeRoots
+    .filter((root) => root !== c.botsRoot)
+    .map(
+      (root) =>
+        `p=$(readlink -f -- ${quote(root)}) && case "$u/" in "$p"/?*/) k=1; v=$w; echo "kinbot-claude: $u/.git leads to no repository, so this session runs as a bot's." >&2 ;; esac;`,
+    )
+    .join(" ");
+  const inBot = [
+    `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
+    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1;${strict ? " xt=$m;" : ""} else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
+    `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; xw=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; xw=$(readlink -f -- "$l") && case "$xw/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$xw" ] && [ -e "$xw/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
+  ].join("; ");
+  return { inBot, projectSession };
+}
+
+/**
+ * The wrapper's checks before anything runs: a part of KINBOT_HOME's or the keys' folder's path that a bot could swap, a hidden file
+ * the gateway reads that is a link a bot could swap, and a folder the gateway always keeps that is gone or became a link.
+ */
+export function safetyChecks(c: IsolationPlan): { swappable: string[]; links: string[]; checks: string[] } {
+  // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
+  // swap, which would hand the gateway a KINBOT_HOME or a keys' folder of the bot's own after its next start.
+  const parts = new Map<string, string>();
+  for (const file of c.noSwappableLinks)
+    for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
+  const swappable = [...parts]
+    .toSorted(([a], [b]) => a.length - b.length)
+    .map(
+      ([dir, parent]) =>
+        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings (or \`kinbot isolation off\`).`)}`,
+    );
+  const links = c.noLinkFiles.map(
+    (file) =>
+      `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
+  );
+  const checks = c.required.map(
+    (file) =>
+      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
+  );
+  return { swappable, links, checks };
+}
+
+/** Finds the Claude a wrapper runs (`$CLAUDE`), as T3 names it, and refuses one that leads back to a wrapper of Kinbot's. */
+export const CLAUDE_LOOKUP = `# A name, as T3 has it: found on T3's own PATH, never in a folder that depends on where the session starts.
+case "$CLAUDE" in
+  /*) [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE." ;;
+  */*) fail "T3 Code's Binary path for this Claude, $CLAUDE, is not a full path. Set the full path in T3 Code's settings." ;;
+  *)
+    C=
+    set -f; IFS=:
+    for a in $PATH; do case "$a" in /*) [ -f "$a/$CLAUDE" ] && [ -x "$a/$CLAUDE" ] && C=$a/$CLAUDE && break ;; esac; done
+    unset IFS; set +f
+    [ -n "$C" ] || fail "T3 Code's Binary path for this Claude, $CLAUDE, was not found on T3 Code's PATH. Install it or set its full path in T3 Code's settings. No other Claude was started, since it could be another account."
+    CLAUDE=$C
+    ;;
+esac
+a=$(readlink -f -- "$0")
+case "$(readlink -f -- "$CLAUDE")" in "\${a%/*}"/${WRAPPER_NAME}*) fail "T3 Code's Binary path for this Claude leads back to Kinbot's own wrapper. Set it to your Claude in T3 Code's settings." ;; esac
+`;
+
+/**
+ * The wrapper script. It builds bubblewrap's arguments in `$@` and `exec`s it, so the real binary's arguments and
+ * stdio pass untouched. A shell function can't change the caller's `$@`, so each step is one line that puts its flags
+ * in front of what is already there; the lines run last step first, which leaves the flags in plan order (a later
+ * mount wins over an earlier one). Paths are resolved when the wrapper is written (`canonicalPath`) and again when it
+ * runs, since bubblewrap can't mount onto a link.
+ */
+export function renderWrapper({
+  bwrap,
+  claude,
+  plan,
+  relay,
+  writable,
+}: {
+  bwrap: string;
+  claude: string;
+  plan: IsolationPlan;
+  /** The program that keeps T3's own address and bearer from a bot's session (`t3-tools-relay.mts`): see `relayStep`. */
+  relay?: T3Relay;
+  writable?: (dir: string) => boolean;
+}): string {
+  const c = canonicalPlan(plan);
   const TARGET = "\0target";
   const steps: { target: string; test: "-e" | "-d"; flags: string[] }[] = [
     ...c.readOnlyDirs.map((target) => ({ target, test: "-d" as const, flags: ["--ro-bind", TARGET, TARGET] })),
@@ -1340,30 +1485,7 @@ export function renderWrapper({
     ),
     `[ -n "\${GNUPGHOME:-}" ] && { ${hideCredential('"$GNUPGHOME"')} };`,
   ].join(" ");
-  // A session that starts in a project a bot was made from (and isn't in the bots' folder): the owner's own sessions start there too,
-  // so only what no session of theirs needs is held back. A git worktree of the project is the same: the gateway's list says so, and,
-  // until it does, its `.git` (`xw`, from `inBot`).
-  const projectSession = c.adoptedProjects
-    .map(
-      (dir) =>
-        `p=$(readlink -f -- ${quote(dir)}) && case "$w/" in "$p"/*) [ -z "$k" ] && q=1 && xj=$p ;; esac; p=$(readlink -f -- ${quote(path.join(dir, ".git"))}) && case "$xw/" in "$p"/worktrees/?*/) [ -z "$k" ] && q=1 ;; esac;`,
-    )
-    .join(" ");
-  // (#205) a worktree whose `.git` leads to no git folder (`u`; a bot can write that file) fails closed: a bot's session with no bot
-  // folder, only where it starts being writable. Only under T3's worktrees, and not when a real repository is nearer (`y`): the
-  // owner's sessions anywhere else, in a folder with no `.git` or in a worktree of theirs that works, stay theirs.
-  const brokenUnder = c.botWorktreeRoots
-    .filter((root) => root !== c.botsRoot)
-    .map(
-      (root) =>
-        `p=$(readlink -f -- ${quote(root)}) && case "$u/" in "$p"/?*/) k=1; v=$w; echo "kinbot-claude: $u/.git leads to no repository, so this session runs as a bot's." >&2 ;; esac;`,
-    )
-    .join(" ");
-  const inBot = [
-    `case "$w/" in "$d"/?*/) k=1; r=\${w#"$d"/}; o="$d/\${r%%/*}" ;; esac`,
-    `if [ -z "$k" ] && [ -f ${quote(c.botWorktrees)} ]; then T=$(printf '\\t'); while IFS= read -r l || [ -n "$l" ]; do m=\${l%%"$T"*}; n=\${l#*"$T"}; [ "$n" != "$l" ] || continue; case "$m" in /?*) case "$w/" in "$m"/*) if [ "$n" = ${PROJECT_WORKTREE} ]; then q=1; else k=1; o=$n; v=$m; fi ;; esac ;; esac; done < ${quote(c.botWorktrees)}; fi`,
-    `if [ -z "$k" ]; then y=; u=; g=$w; while [ -n "$g" ]; do if [ -f "$g/.git" ]; then l=; xw=; IFS= read -r l < "$g/.git" || :; case "$l" in "gitdir: "*) l=\${l#gitdir: }; case "$l" in /*) ;; *) l="$g/$l" ;; esac; xw=$(readlink -f -- "$l") && case "$xw/" in "$d"/?*/.git/worktrees/?*/) k=1; v=$g ;; esac ;; esac; [ -n "$xw" ] && [ -e "$xw/HEAD" ] || u=\${u:-$g}; break; elif [ -d "$g/.git" ]; then [ -n "$u" ] || ! [ -e "$g/.git/HEAD" ] || y=1; elif [ -e "$g/.git" ] || [ -L "$g/.git" ]; then u=\${u:-$g}; fi; g=\${g%/*}; done; if [ -z "$k$y" ] && [ -n "$u" ]; then ${brokenUnder} fi; fi`,
-  ].join("; ");
+  const { inBot, projectSession } = sessionKindSteps(c);
   // (#168) `A`: this session is a bot's, and no line of the gateway's list is its folder. A worktree of a project's is never on it: only
   // its `.git`, which the bot writes, says whose it is. The variables go too, so a client looks nowhere else.
   const containerHides = [
@@ -1382,8 +1504,17 @@ export function renderWrapper({
     `PJ=; if [ -n "$A" ]; then ( probe full && exit 0; probe simple && exit 1; [ -n "$HL" ] || exit 4; HL=; probe full && exit 2; probe simple && exit 3; exit 4 ) </dev/null & PJ=$!; elif [ -n "$HL" ]; then ( probe "" && exit 5; exit 6 ) </dev/null & PJ=$!; fi;`,
   ].join(" ");
   const probed = `if [ -n "$PJ" ]; then wait "$PJ"; case $? in 0) S=full ;; 1) S=simple ;; 2) S=full; HL= ;; 3) S=simple; HL= ;; 5) ;; 6) HL= ;; *) S=; HL= ;; esac; [ -n "$A" ] && [ -z "$S" ] && echo "kinbot-claude: the Podman and Docker sockets couldn't be hidden in this session." >&2; [ -n "$k" ] && [ -z "$HL" ] && echo "kinbot-claude: files made at the top of your home folder couldn't be kept out of it in this session." >&2; fi`;
+  // (#78 review) Where the session starts (Claude reads its project settings there) and its own worktree: `.claude`, `.codex` and `.pi`
+  // held in place (a folder that is a mount point can't be renamed; one holding a mounted file can). Without it `mv .claude .c2` took the
+  // hardening, and its deny list for T3's tools, out of the next session. What is in them stays writable, as before: Claude and the
+  // gateway write there, and Claude's own sandbox and the `Edit` rules hold the hardening. Only listed here (`yh`); `holdStep` puts them
+  // in once every other mount is known. Not in a folder locked read-only, which a bind would open again.
+  const ownHold = `rv=$v; [ "$rv" = "$w" ] && rv=; [ -n "$k$q" ] && for r in "$w" "$rv"; do [ -n "$r" ] && [ -d "$r" ] || continue; case "$r/" in ${
+    [...c.readOnlyDirs, ...c.botLockedDirs, ...c.botPathDirs].map((dir) => `${quote(dir)}/*`).join(" | ") ||
+    "/nonexistent/*"
+  }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
   const botOnly = [
-    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} ${ownHold} a=${quote(c.appDir)}; [ -n "$k" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1409,25 +1540,7 @@ export function renderWrapper({
     ...children,
     ...botOnly,
   ].toReversed();
-  // Each part of these paths, from the root down: a link (or a file) in a folder the user can write is one a bot could
-  // swap, which would hand the gateway a KINBOT_HOME or a keys' folder of the bot's own after its next start.
-  const parts = new Map<string, string>();
-  for (const file of c.noSwappableLinks)
-    for (let dir = file; dir !== path.dirname(dir); dir = path.dirname(dir)) parts.set(dir, path.dirname(dir));
-  const swappable = [...parts]
-    .toSorted(([a], [b]) => a.length - b.length)
-    .map(
-      ([dir, parent]) =>
-        `{ [ -L ${quote(dir)} ] || { [ -e ${quote(dir)} ] && [ ! -d ${quote(dir)} ]; }; } && [ -w ${quote(parent)} ] && fail ${quote(`${dir} is a link (or not a folder) a bot could swap. Make it a real folder, or turn off "Isolate bots from Kinbot's secrets" in Settings (or \`kinbot isolation off\`).`)}`,
-    );
-  const links = c.noLinkFiles.map(
-    (file) =>
-      `[ -L ${quote(file)} ] && [ -w ${quote(path.dirname(file))} ] && fail ${quote(linkedSecretMessage(file))}`,
-  );
-  const checks = c.required.map(
-    (file) =>
-      `{ [ -e ${quote(file)} ] && [ ! -L ${quote(file)} ]; } || fail ${quote(`${file} is missing or became a link, so it is not clear what to hide. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}`,
-  );
+  const { swappable, links, checks } = safetyChecks(c);
   const script = (claudeBinary: string, setup: string) => `#!/bin/sh
 # Written by Kinbot (server/isolation.mts); rewritten whenever "Isolate bots from Kinbot's secrets" is turned on.
 # Runs Claude Code inside bubblewrap: the filesystem as it is, except what Kinbot hides or locks (docs/design/ISOLATION.md).
@@ -1470,28 +1583,14 @@ probe() {
 H=$(readlink -f -- "$HOME")
 [ -x "$BWRAP" ] || fail "bubblewrap is not at $BWRAP. Install it or turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 command -v readlink >/dev/null 2>&1 || fail "readlink is missing, and the wrapper can't tell which files to lock without it."
-# A name, as T3 has it: found on T3's own PATH, never in a folder that depends on where the session starts.
-case "$CLAUDE" in
-  /*) [ -x "$CLAUDE" ] || fail "Claude Code is not at $CLAUDE." ;;
-  */*) fail "T3 Code's Binary path for this Claude, $CLAUDE, is not a full path. Set the full path in T3 Code's settings." ;;
-  *)
-    C=
-    set -f; IFS=:
-    for a in $PATH; do case "$a" in /*) [ -f "$a/$CLAUDE" ] && [ -x "$a/$CLAUDE" ] && C=$a/$CLAUDE && break ;; esac; done
-    unset IFS; set +f
-    [ -n "$C" ] || fail "T3 Code's Binary path for this Claude, $CLAUDE, was not found on T3 Code's PATH. Install it or set its full path in T3 Code's settings. No other Claude was started, since it could be another account."
-    CLAUDE=$C
-    ;;
-esac
-a=$(readlink -f -- "$0")
-case "$(readlink -f -- "$CLAUDE")" in "\${a%/*}"/${WRAPPER_NAME}*) fail "T3 Code's Binary path for this Claude leads back to Kinbot's own wrapper. Set it to your Claude in T3 Code's settings." ;; esac
-${swappable.join("\n")}
+${CLAUDE_LOOKUP}${swappable.join("\n")}
 ${links.join("\n")}
 ${checks.join("\n")}
 "$BWRAP" --die-with-parent --dev-bind / / --unshare-pid --proc /proc -- true >/dev/null 2>&1 \\
   || fail "bubblewrap cannot start here (unprivileged user namespaces may be off). Turn off \\"Isolate bots from Kinbot's secrets\\" in Settings."
 set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
+${holdStep}
 ${relay ? relayStep(relay, c.botKeepDirs.find(({ view }) => view === "attachments")!.dir) : ""}
 set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 --setenv ${SETUP_MARK} "$SETUP/\${k:+bot}\${q:+project}/\${S:+hidden}" "$@"
 exec "$BWRAP" "$@"
@@ -1670,15 +1769,19 @@ export function installWrapper({
   binDir,
   script,
   name = WRAPPER_NAME,
+  profile,
 }: {
   binDir: string;
   script: string;
   name?: string;
+  /** (#78) On macOS, the `sandbox-exec` profile the wrapper runs its sessions in, written beside it first (`<name>.sb`). */
+  profile?: string;
 }): string {
   mkdirSync(binDir, { recursive: true });
   const target = path.join(binDir, name);
   // The wrapper refuses a bot's session without it.
   replaceFileSync(path.join(binDir, BOT_SETTINGS_NAME), "{}\n", 0o644);
+  if (profile !== undefined) replaceFileSync(`${target}.sb`, profile, 0o644);
   replaceFileSync(target, script, 0o755);
   chmodSync(target, 0o755);
   return target;
@@ -1747,6 +1850,11 @@ export type HardeningOptions = {
    * project: the owner's own sessions there read the same file, and keep their memory.
    */
   privacy?: boolean;
+  /**
+   * (#78) On macOS the wrapper's `sandbox-exec` profile is the sandbox, and Claude's own can't start inside it (nested
+   * `sandbox_apply` fails, so every Bash command would), so `sandbox.enabled` is off there. The rules stay.
+   */
+  platform?: NodeJS.Platform;
 };
 
 /** What was at a key before Kinbot wrote it; `had` is false when the key wasn't there. */
@@ -1882,7 +1990,7 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
   ].filter((dir) => !plan.writableDirs.some((inside) => inside.startsWith(dir + path.sep)));
   return {
     values: {
-      "sandbox.enabled": true,
+      "sandbox.enabled": (options.platform ?? process.platform) !== "darwin",
       "sandbox.allowUnsandboxedCommands": false,
       "sandbox.autoAllowBashIfSandboxed": autoAllowBash,
       // A stdio server in `.mcp.json` runs outside this sandbox: only the gateway's own servers start.
@@ -2027,14 +2135,24 @@ const absent = (error: NodeJS.ErrnoException) => {
  * (#167) Whether Claude's own sandbox is on in a bot's `.claude/settings.local.json`, as Kinbot put it there: its record says so and
  * the file still does. False for a file git tracks (the gateway leaves it alone), one that isn't JSON, or one whose sandbox was turned off.
  */
-export async function hardeningActive(kinbotHome: string, botDir: string): Promise<boolean> {
+export async function hardeningActive(
+  kinbotHome: string,
+  botDir: string,
+  platform: NodeJS.Platform = process.platform,
+  /** (#78) Whether T3 starts the wrapper for this bot: on macOS the bot is hardened only then. */
+  wrapped?: () => Promise<boolean>,
+): Promise<boolean> {
+  // (#78) On macOS the hardening turns Claude's own sandbox off (the wrapper's profile is the sandbox there), so that alone says nothing:
+  // a bot whose Claude T3 starts without the wrapper (its Binary path changed) would have no sandbox at all.
+  const want = platform !== "darwin";
   try {
     const record = JSON.parse(await fs.readFile(hardeningRecordFile(kinbotHome, botDir), "utf8")) as HardeningRecord;
-    if (record.values?.["sandbox.enabled"]?.value !== true) return false;
+    if (record.values?.["sandbox.enabled"]?.value !== want) return false;
     const settings: unknown = JSON.parse(
       await fs.readFile(path.join(botDir, ".claude", "settings.local.json"), "utf8"),
     );
-    return isRecord(settings) && isRecord(settings.sandbox) && settings.sandbox.enabled === true;
+    if (!(isRecord(settings) && isRecord(settings.sandbox) && settings.sandbox.enabled === want)) return false;
+    return want || ((await wrapped?.()) ?? false);
   } catch {
     return false;
   }

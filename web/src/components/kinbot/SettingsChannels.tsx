@@ -1,24 +1,25 @@
 // (#74) Settings › Channels (Pencil section 41, "Canais"; its phone board and state sheet): the owner talks to the bots
-// from a messaging app. Telegram works (ChannelsTelegram.tsx); WhatsApp comes in a later version, so its card says so, with
-// the risk of the number being blocked, and offers nothing to press. Under both, the line that passwords and money never
-// pass through a chat app.
+// from a messaging app: Telegram (ChannelsTelegram.tsx) and WhatsApp on the owner's own number (ChannelsWhatsApp.tsx, the
+// risk of the number being blocked said before it connects). Under both, the line that passwords and money never pass
+// through a chat app.
 import { useCallback, useEffect, useRef, useState } from "react";
-import { MessageCircleIcon, QrCodeIcon, ShieldCheckIcon } from "../../icons";
+import { ShieldCheckIcon } from "../../icons";
 import { t } from "../../lib/i18n";
-import { channelsApi, telegramStage, type TelegramStatus } from "../../lib/kinbot/channels";
-import { Bone, Card, Chip, ErrorNote, Loading, Note, Section } from "./finish";
-import { ChannelHead, ChannelLogo, TelegramCard } from "./ChannelsTelegram";
+import { channelsApi, telegramStage, type TelegramStatus, type WhatsAppStatus } from "../../lib/kinbot/channels";
+import { Bone, ErrorNote, Loading, Note, Section } from "./finish";
+import { TelegramCard } from "./ChannelsTelegram";
+import { WhatsAppCard } from "./ChannelsWhatsApp";
 import { Target } from "./SettingRows";
 
-// i18n-ok: a brand
-const WHATSAPP = "WhatsApp";
-
-/** How often the card reads the gateway: quickly while it waits for /start or for Telegram, slowly otherwise. */
-const pollMs = (view: TelegramStatus | null) => {
+/** How often the cards read the gateway: quickly while one waits (for /start, a QR, a queue), slowly otherwise. */
+const pollMs = (view: TelegramStatus | null, whatsapp: WhatsAppStatus | null) => {
   if (!view) return 0;
+  if (whatsapp?.stage === "linking") return 2_000;
   const stage = telegramStage(view);
   if (stage === "pairing" || stage === "reconnecting" || view.waiting + view.working + view.toSend > 0) return 2_500;
-  return stage === "off" ? 0 : 20_000;
+  if (whatsapp && (whatsapp.stage === "reconnecting" || whatsapp.waiting + whatsapp.working + whatsapp.toSend > 0))
+    return 2_500;
+  return stage === "off" && (!whatsapp || whatsapp.stage === "off") ? 0 : 20_000;
 };
 
 /** Two cards, as tall as Telegram's connected one and WhatsApp's. */
@@ -40,46 +41,19 @@ function ChannelsSkeleton() {
   );
 }
 
-function WhatsAppCard({ narrow }: { narrow?: boolean }) {
-  return (
-    <Card tint="var(--ch-whatsapp)" className="kin-ch-card" data-soon="">
-      <ChannelHead
-        logo={
-          <ChannelLogo kind="whatsapp">
-            <MessageCircleIcon size={20} />
-          </ChannelLogo>
-        }
-        title={WHATSAPP}
-        chip={<Chip dot>{t("chan.chip.soon")}</Chip>}
-        detail={t("chan.wa.text")}
-      />
-      <div className="kin-ch-body pt-0">
-        {narrow ? (
-          <p className="kin-ch-risk-short">{t("chan.wa.riskShort")}</p>
-        ) : (
-          <Note tone="warn" title={t("chan.wa.risk.title")}>
-            {t("chan.wa.risk.text")}
-          </Note>
-        )}
-        <p className="kin-ch-quiet">
-          <QrCodeIcon size={14} aria-hidden="true" /> {t("chan.wa.soon")}
-        </p>
-      </div>
-    </Card>
-  );
-}
-
 export function ChannelsSection({ narrow }: { narrow?: boolean }) {
   const [view, setView] = useState<TelegramStatus | null>(null);
+  const [whatsapp, setWhatsApp] = useState<WhatsAppStatus | null>(null);
   const [error, setError] = useState("");
   const [retrying, setRetrying] = useState(false);
   const live = useRef(true);
   const read = useCallback(
     () =>
-      channelsApi.read().then(
+      channelsApi.readAll().then(
         (next) => {
           if (!live.current) return;
-          setView(next);
+          setView(next.telegram);
+          setWhatsApp(next.whatsapp ?? null);
           setError("");
         },
         (cause) => live.current && setError((cause as Error).message),
@@ -93,8 +67,8 @@ export function ChannelsSection({ narrow }: { narrow?: boolean }) {
       live.current = false;
     };
   }, [read]);
-  // Waiting for /start, a queue going down, the link coming back: the card follows without a reload.
-  const every = pollMs(view);
+  // Waiting for /start or a QR, a queue going down, the link coming back: the cards follow without a reload.
+  const every = pollMs(view, whatsapp);
   useEffect(() => {
     if (!every) return;
     const timer = window.setInterval(() => {
@@ -129,9 +103,11 @@ export function ChannelsSection({ narrow }: { narrow?: boolean }) {
         <Target id="channels.telegram">
           <TelegramCard view={view} onView={setView} narrow={narrow} />
         </Target>
-        <Target id="channels.whatsapp">
-          <WhatsAppCard narrow={narrow} />
-        </Target>
+        {whatsapp && (
+          <Target id="channels.whatsapp">
+            <WhatsAppCard view={whatsapp} onView={setWhatsApp} narrow={narrow} />
+          </Target>
+        )}
       </div>
     );
 

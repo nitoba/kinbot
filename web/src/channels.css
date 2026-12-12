@@ -260,7 +260,12 @@
   .kin-ch-card[data-stage="on"] {
     border-color: color-mix(in srgb, var(--ch-telegram) 45%, var(--edge));
   }
-  .kin-ch-card [data-setting="channels.answers"] {
+  .kin-ch-card[data-channel="whatsapp"][data-flow],
+  .kin-ch-card[data-channel="whatsapp"][data-stage="on"] {
+    border-color: color-mix(in srgb, var(--ch-whatsapp) 45%, var(--edge));
+  }
+  .kin-ch-card [data-setting="channels.answers"],
+  .kin-ch-card [data-setting="channels.wa.answers"] {
     padding-inline: 0;
     min-height: 0;
   }

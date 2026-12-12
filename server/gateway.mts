@@ -177,10 +177,13 @@ import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a pus
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
 import { createPhoneLink, phoneRoutes } from "./phone-link.mts"; // (#288) the first run's phone step
 import { createTelegramConfig } from "./channel-config.mts";
-import { createChannelHub } from "./channels.mts";
+import { createChannelHub, stopEach } from "./channels.mts";
 import { createChannelPorts } from "./channel-ports.mts";
 import { createChannelRoutes } from "./channel-routes.mts";
 import { createTelegramService } from "./channel-service.mts";
+import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
+import { createWhatsAppService } from "./channel-whatsapp-service.mts";
+import { loadBaileys } from "./channel-whatsapp-baileys.mts";
 import { createChannelStore } from "./channel-store.mts";
 import { localizedError } from "./error-words.mts"; // the refusals, in that language
 import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
@@ -686,6 +689,7 @@ const sealedWithVaultKey = () =>
     path.join(keysDir, "router.json"),
     path.join(keysDir, "voice-service.json"),
     path.join(keysDir, "telegram.json"),
+    path.join(keysDir, "whatsapp.json"),
   ]);
 refuseNewKeys((keyFile) =>
   path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) && sealedWithVaultKey()
@@ -909,6 +913,7 @@ const keyRotation = createKeyRotation({
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
     { id: "telegram", label: "The Telegram bot's token", file: path.join(keysDir, "telegram.json"), at: "sealed" },
+    { id: "whatsapp", label: "The WhatsApp session", file: path.join(keysDir, "whatsapp.json"), at: "sealed" },
   ],
   files: [botMcpTokenPath, envFilePath, keyPlacesNow.secretsEnvFile, maskKeyPath],
   maskKey: { file: maskKeyPath, content: maskKeyFileContent },
@@ -918,7 +923,9 @@ const keyRotation = createKeyRotation({
   hold: (work) =>
     vault.exclusive(() =>
       cloudTranscription.exclusive(() =>
-        routerStore.exclusive(() => voiceService.exclusive(() => telegramConfig.exclusive(work))),
+        routerStore.exclusive(() =>
+          voiceService.exclusive(() => telegramConfig.exclusive(() => whatsappConfig.exclusive(work))),
+        ),
       ),
     ),
   isolated: () => isolationEnabled(dataRoot),
@@ -1322,6 +1329,12 @@ const voiceService = createVoiceService({
 // (#74) The Telegram channel's setup: its bot token sealed with the vault's key, in the keys' folder like the voice service's.
 const telegramConfig = createTelegramConfig({
   file: path.join(keysDir, "telegram.json"),
+  keyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+});
+// (#74) The WhatsApp channel's linked-device session, sealed with the vault's key in the keys' folder too.
+const whatsappConfig = createWhatsAppConfig({
+  file: path.join(keysDir, "whatsapp.json"),
   keyFile: cfg.vaultKeyFile,
   beforeWrite: checkKeys,
 });
@@ -4796,8 +4809,20 @@ const telegramChannel = createTelegramService({
   beforeWrite: checkKeys,
   t: tr,
 });
+// (#74) WhatsApp on the owner's own number; the library loads (and connects) only once the owner links it. A second
+// profile shares the number's session no more than its phone would: only the personal profile runs it.
+const whatsappChannel = secondaryProfile
+  ? null
+  : createWhatsAppService({
+      config: whatsappConfig,
+      hub: channelHub,
+      store: channelStore,
+      loadLibrary: loadBaileys,
+      t: tr,
+    });
 const channelRoutes = createChannelRoutes({
   telegram: telegramChannel,
+  whatsapp: whatsappChannel,
   useLink: (token) => channelHub.useLink(token),
   send,
   readBody,
@@ -6551,6 +6576,9 @@ if (!remoteOnly) {
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
+void whatsappChannel
+  ?.start()
+  .catch((error) => console.error("channels: whatsapp couldn't start", (error as Error).message)); // (#74) and what WhatsApp held for this device
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");
@@ -6571,7 +6599,8 @@ async function stopGateway() {
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
-  await Promise.race([telegramChannel.stop().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+  // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
+  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
   try {
     db.close();
   } catch {}

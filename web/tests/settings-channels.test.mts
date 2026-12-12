@@ -1,5 +1,6 @@
 // Settings › Channels (#74): Telegram from its Connect button to the connected card against a fake gateway, a wrong token,
-// the token never shown again, the states the card can be in, and WhatsApp offered only as "coming soon".
+// the token never shown again, the states the card can be in; WhatsApp from the risk to the QR, connected, a link
+// WhatsApp ended, and disconnect.
 import assert from "node:assert/strict";
 import { after, afterEach, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
@@ -40,19 +41,47 @@ const on = {
   link: { state: "ok", error: null, lastOkAt: "2026-12-12T10:00:00.000Z" },
 };
 
+const waOff = {
+  stage: "off",
+  session: false,
+  owner: null,
+  linkedAt: null,
+  dropped: null,
+  needsYou: false,
+  voice: true,
+  answers: null,
+  qr: null,
+  link: { state: "stopped", error: null, lastOkAt: null },
+  waiting: 0,
+  working: 0,
+  toSend: 0,
+  lastReceivedAt: null,
+};
+const waLinking = { ...waOff, stage: "linking", qr: "2@fake-qr,abc,def,ghi" };
+const waOn = {
+  ...waOff,
+  stage: "on",
+  session: true,
+  owner: { name: "Ana", number: "+5511987654321", pairedAt: "2026-12-12T10:00:00.000Z" },
+  linkedAt: "2026-12-12T10:00:00.000Z",
+  link: { state: "ok", error: null, lastOkAt: "2026-12-12T10:00:00.000Z" },
+};
+
 let view: any;
+let wa: any;
 let requests: { method: string; url: string; body: any }[];
 let answers: Record<string, (body: any) => { status: number; body: unknown }>;
 const realFetch = globalThis.fetch;
 beforeEach(() => {
   view = off;
+  wa = waOff;
   requests = [];
   answers = {};
   globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     const body = init.body ? JSON.parse(String(init.body)) : undefined;
     if (method !== "GET") requests.push({ method, url, body });
-    const made = answers[`${method} ${url}`]?.(body) ?? { status: 200, body: { telegram: view } };
+    const made = answers[`${method} ${url}`]?.(body) ?? { status: 200, body: { telegram: view, whatsapp: wa } };
     return { ok: made.status < 400, status: made.status, json: async () => made.body };
   }) as typeof fetch;
   useApp.setState({
@@ -196,19 +225,14 @@ test("connected: who answers, the two switches, the queue, a test, and disconnec
   assert.match(text(), /Not connected/);
 });
 
-test("reconnecting with a queue, a refused token, and WhatsApp coming soon with its risk and nothing to press", async () => {
+test("reconnecting with a queue, a refused token, and WhatsApp's risk said before it connects", async () => {
   view = { ...on, link: { ...on.link, state: "offline" }, waiting: 4 };
   await show();
   assert.match(text(), /Reconnecting/);
   assert.match(text(), /4 messages came while Kinbot was away/);
-  assert.match(text(), /Coming soon/);
   assert.match(text(), /Your number could be blocked/);
-  const whatsapp = document.querySelector('[data-setting="channels.whatsapp"]')!;
-  assert.equal(
-    whatsapp.querySelectorAll("button").length,
-    0,
-    "WhatsApp can't be connected yet, so nothing pretends to",
-  );
+  assert.match(text(), /You scan a QR with your phone, once/);
+  assert.ok(buttonNamed(/Connect with QR/));
   assert.match(text(), /Passwords, the Vault and approvals with money never go through a messaging app/);
   await env.unmount();
 
@@ -217,6 +241,96 @@ test("reconnecting with a queue, a refused token, and WhatsApp coming soon with 
   assert.match(text(), /Token refused/);
   await click(buttonNamed(/Paste a new token/));
   assert.match(text(), /Step 1 of 3/);
+});
+
+test("WhatsApp: Connect with QR says the risk was read, then shows the QR with its three steps", async () => {
+  answers["POST /api/channels/whatsapp"] = () => ({ status: 200, body: { whatsapp: (wa = waLinking) } });
+  await show();
+  await click(buttonNamed(/Connect with QR/));
+  assert.deepEqual(requests.at(-1), { method: "POST", url: "/api/channels/whatsapp", body: { risk: true } });
+  assert.match(text(), /Connect WhatsApp/);
+  assert.match(text(), /Open WhatsApp on your phone/);
+  assert.match(text(), /Linked devices › Link a device/);
+  assert.match(text(), /Point it at this code/);
+  assert.ok(document.querySelector('[data-channel="whatsapp"] svg'), "the QR is drawn");
+  assert.match(text(), /Only what you send to yourself/);
+});
+
+const card = () => document.querySelector('[data-channel="whatsapp"]')!;
+
+test("WhatsApp connected: who answers, the switches, a test, and disconnect behind a confirmation", async () => {
+  wa = waOn;
+  answers["PATCH /api/channels/whatsapp"] = (body) => ({ status: 200, body: { whatsapp: (wa = { ...wa, ...body }) } });
+  answers["POST /api/channels/whatsapp/test"] = () => ({ status: 200, body: { whatsapp: wa } });
+  answers["DELETE /api/channels/whatsapp"] = () => ({ status: 200, body: { whatsapp: (wa = waOff) } });
+  await show();
+  assert.match(card().textContent ?? "", /Connected/);
+  assert.match(card().textContent ?? "", /Messages to yourself become requests for Atlas/);
+  assert.match(card().textContent ?? "", /\+5511987654321/);
+  assert.ok(card().querySelector('[data-setting="channels.wa.answers"]'));
+  assert.ok(card().querySelector('[data-setting="channels.wa.needsYou"]'));
+  assert.ok(card().querySelector('[data-setting="channels.wa.voice"]'));
+  const switches = card().querySelectorAll('[role="switch"]');
+  await click(switches[0] as HTMLElement);
+  assert.deepEqual(requests.at(-1), { method: "PATCH", url: "/api/channels/whatsapp", body: { needsYou: true } });
+  const inCard = (name: RegExp) =>
+    [...card().querySelectorAll("button")].find((button) => name.test(button.textContent ?? "")) as HTMLElement;
+  await click(inCard(/Send a test/));
+  assert.equal(requests.at(-1)!.url, "/api/channels/whatsapp/test");
+  await click(inCard(/Disconnect/));
+  assert.match(text(), /Remove WhatsApp\?/);
+  await click(buttonNamed(/^Remove$/));
+  assert.equal(requests.at(-1)!.method, "DELETE");
+  assert.match(card().textContent ?? "", /Not connected/);
+});
+
+test("WhatsApp: a link WhatsApp ended says why and offers to connect again; a QR that ran out offers a new one", async () => {
+  wa = { ...waOff, dropped: { reason: "logged-out", at: "2026-12-12T10:00:00.000Z" }, stage: "dropped" };
+  answers["POST /api/channels/whatsapp"] = () => ({ status: 200, body: { whatsapp: (wa = waLinking) } });
+  await show();
+  assert.match(text(), /Disconnected/);
+  assert.match(text(), /phone was offline for 14 days/);
+  await click(buttonNamed(/Connect again/));
+  assert.match(text(), /Point it at this code/);
+  await env.unmount();
+
+  wa = { ...waOff, dropped: { reason: "expired", at: "2026-12-12T10:00:00.000Z" }, stage: "dropped" };
+  await show();
+  assert.match(text(), /The QR ran out/);
+  assert.ok(buttonNamed(/New code/));
+});
+
+test("WhatsApp let go without reaching the phone: the card says to remove Kinbot in Linked devices", async () => {
+  wa = {
+    ...waOff,
+    dropped: { reason: "bad-session", at: "2026-12-12T10:00:00.000Z" },
+    stage: "dropped",
+    unlinkOnPhone: true,
+  };
+  answers["POST /api/channels/whatsapp"] = () => ({
+    status: 200,
+    body: { whatsapp: (wa = { ...waLinking, unlinkOnPhone: true }) },
+  });
+  await show();
+  assert.match(text(), /saved session any more/);
+  assert.ok(document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'));
+  assert.match(text(), /Linked devices and remove Kinbot there/);
+  await click(buttonNamed(/Connect again/));
+  assert.match(text(), /Point it at this code/);
+  assert.ok(document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'), "said while the new QR waits");
+  await env.unmount();
+
+  wa = { ...waOff, unlinkOnPhone: true };
+  await show();
+  assert.ok(
+    document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'),
+    "and on the card that was let go",
+  );
+  await env.unmount();
+
+  wa = waOff;
+  await show();
+  assert.ok(!document.querySelector("[data-unlink-on-phone]"), "not when the phone was reached");
 });
 
 test("a gateway that can't be read says so, with Try again", async () => {

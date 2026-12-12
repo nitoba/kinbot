@@ -9,7 +9,7 @@ export const PT_SETTINGS_CHANNELS: Record<keyof typeof EN_SETTINGS_CHANNELS, str
     "Conecte um bot do Telegram seu. O token fica no cofre, e só a sua conta é atendida.",
   "settings.row.channels.whatsapp": "WhatsApp",
   "settings.row.channels.whatsapp.help":
-    "Em breve: o seu próprio número, como no WhatsApp Web. A Meta pode bloquear um número usado assim.",
+    "O seu próprio número, como no WhatsApp Web: o que você manda para você mesmo vai para os bots. A Meta pode bloquear um número usado assim.",
   "settings.row.channels.needsYou": "Mandar o Precisa de você",
   "settings.row.channels.needsYou.help": "Pedidos e aprovações chegam no Telegram também, com um link para abrir aqui.",
   "settings.row.channels.voice": "Áudios viram texto aqui",
@@ -92,10 +92,39 @@ export const PT_SETTINGS_CHANNELS: Record<keyof typeof EN_SETTINGS_CHANNELS, str
   "chan.conflict.text": "Outro programa está lendo este bot do Telegram. Feche-o ou crie um bot novo para o Kinbot.",
   "chan.unreadable.text": "O token salvo não abre neste computador (a chave do cofre mudou). Cole de novo.",
   "chan.newToken": "Colar um token novo",
-  "chan.wa.text": "Use o seu próprio número, como no WhatsApp Web.",
   "chan.wa.risk.title": "Existe um risco de bloqueio",
   "chan.wa.risk.text":
     "O WhatsApp não tem um jeito oficial e gratuito para isso. A Meta pode bloquear o número. Se puder, use um número que não seja o principal.",
   "chan.wa.riskShort": "Existe risco de a Meta bloquear o número. Se puder, use um que não seja o principal.",
-  "chan.wa.soon": "A conexão por QR chega numa próxima versão.",
+  "settings.row.channels.wa.answers.help": "No WhatsApp, mande /bots para você mesmo para falar com outro.",
+  "settings.row.channels.wa.needsYou.help":
+    "Pedidos e aprovações chegam também na sua conversa com você mesmo no WhatsApp, com um link para abrir aqui.",
+  "chan.chip.dropped": "Desconectado",
+  "chan.chip.linking": "Esperando o celular",
+  "chan.wa.offText": "Use o seu próprio número, como no WhatsApp Web.",
+  "chan.wa.qrOnce": "Você escaneia um QR com o celular, uma vez.",
+  "chan.wa.connect": "Conectar com QR",
+  "chan.wa.flow.title": "Conectar o WhatsApp",
+  "chan.wa.flow.detail": "Como no WhatsApp Web",
+  "chan.wa.s.a": "Abra o WhatsApp no celular",
+  "chan.wa.s.b": "Aparelhos conectados › Conectar",
+  "chan.wa.s.c": "Aponte para este código",
+  "chan.wa.making": "Gerando o código…",
+  "chan.wa.waiting": "Esperando o celular…",
+  "chan.wa.qrPhone": "Abra esta tela num computador e escaneie o código com o celular que tem o seu WhatsApp.",
+  "chan.wa.only":
+    "Só o que você manda para você mesmo (Mensagem para você) vira pedido. Outras conversas e grupos nunca são lidos.",
+  "chan.wa.on": "Mensagens para você mesmo viram pedidos para {name}.",
+  "chan.wa.onVoice": "Mensagens para você mesmo viram pedidos para {name}. Áudios viram texto aqui.",
+  "chan.wa.reconnecting":
+    "O WhatsApp não responde agora. O Kinbot continua tentando; nada do que você mandar se perde.",
+  "chan.wa.again": "Conectar de novo",
+  "chan.wa.newCode": "Gerar outro",
+  "chan.wa.unreadable": "A sessão salva não abre neste computador (a chave do cofre mudou). Conecte de novo.",
+  "chan.wa.unlinkOnPhone":
+    "O Kinbot não alcançou o WhatsApp para sair do seu celular. No celular, abra WhatsApp › Aparelhos conectados e remova o Kinbot.",
+  "chan.wa.testSent": "Enviado. Veja a sua conversa com você mesmo no WhatsApp.",
+  "chan.wa.confirm.title": "Apagar o WhatsApp?",
+  "chan.wa.confirm.text":
+    "O Kinbot sai dos aparelhos conectados do seu celular e esquece a sessão. Você pode conectar de novo quando quiser.",
 } as const;

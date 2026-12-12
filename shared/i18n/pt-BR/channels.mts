@@ -22,7 +22,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.voice.http": "o T3 Code respondeu {status}.",
   "channels.voice.noText": "o T3 Code não devolveu o texto.",
   "channels.fileTooBig": "“{name}” é grande demais para passar (no máximo 20 MB). Mande pelo Kinbot.",
-  "channels.fileFailed": "O Telegram não entregou “{name}”, então ele não foi. Mande pelo Kinbot.",
+  "channels.fileFailed": "O app de mensagens não entregou “{name}”, então ele não foi. Mande pelo Kinbot.",
   "channels.voiceEmpty": "Não ouvi nenhuma palavra nesse áudio.",
   "channels.voiceFailed": "Não consegui escrever esse áudio: {reason}",
   "channels.late": "Você mandou isto às {at}, com o Kinbot desligado. **{bot}** recebeu agora.",
@@ -63,4 +63,14 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.test": "👋 Um teste do Kinbot. Funcionou: escreva aqui e **{bot}** responde.",
   "channels.voiceOff":
     "Os áudios não viram texto (Kinbot, Configurações › Canais), então a gravação foi para **{bot}** como arquivo.",
+  "channels.wa.offline": "O WhatsApp não responde agora. O Kinbot continua tentando; nada do que você mandar se perde.",
+  "channels.wa.dropped.logged-out":
+    "O WhatsApp encerrou esta conexão (ela foi removida no celular, ou o celular ficou 14 dias sem internet). Conecte de novo.",
+  "channels.wa.dropped.refused":
+    "O WhatsApp recusou este número. O Kinbot parou de tentar; confira o número no celular.",
+  "channels.wa.dropped.replaced": "Outra cópia do Kinbot ou outro programa assumiu esta conexão. Conecte de novo aqui.",
+  "channels.wa.dropped.expired": "O código expirou antes de ser escaneado. Gere outro.",
+  "channels.wa.dropped.bad-session": "O WhatsApp não aceita mais a sessão salva desta conexão. Conecte de novo.",
+  "channels.wa.nearCap":
+    "O Kinbot mandou {count} mensagens no WhatsApp hoje. Para proteger seu número, ele para em {cap} e continua amanhã; no Kinbot ele segue respondendo.",
 };

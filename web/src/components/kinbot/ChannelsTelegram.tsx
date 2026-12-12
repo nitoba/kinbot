@@ -474,7 +474,7 @@ function PairStep({
 }
 
 /** The bot that answers: the one Settings or `/use` chose, else the Main Bot. */
-function useAnswering(view: TelegramStatus) {
+export function useAnswering(view: { answers: string | null }) {
   const bots = useApp((store) => store.bots);
   const list = Object.values(bots)
     .filter((bot) => !bot.hidden && bot.mainThreadId)
@@ -483,7 +483,16 @@ function useAnswering(view: TelegramStatus) {
   return { list, bot };
 }
 
-function TestButton({ onView, short }: { onView: (view: TelegramStatus) => void; short?: boolean }) {
+/** "Send a test": `run` sends it, and the toast says where to look. */
+export function TestButton({
+  run,
+  short,
+  sent = t("chan.testSent"),
+}: {
+  run: () => Promise<unknown>;
+  short?: boolean;
+  sent?: string;
+}) {
   const [busy, setBusy] = useState(false);
   return (
     <Pill
@@ -493,8 +502,8 @@ function TestButton({ onView, short }: { onView: (view: TelegramStatus) => void;
       onClick={async () => {
         setBusy(true);
         try {
-          onView(await channelsApi.test());
-          toast(t("chan.testSent"));
+          await run();
+          toast(sent);
         } catch (error) {
           toast(failed(error));
         } finally {
@@ -539,7 +548,7 @@ function DoneStep({
           </div>
         </div>
         <div className="kin-ch-foot">
-          <TestButton onView={onView} />
+          <TestButton run={async () => onView(await channelsApi.test())} />
           <Pill onClick={onDone} className="ml-auto max-md:h-11">
             {t("chan.s3.done")}
           </Pill>
@@ -551,7 +560,16 @@ function DoneStep({
 
 const faceOf = (bot: Bot) => <StatusFace bot={bot} status="idle" size={22} badge={false} />;
 
-function WhoAnswers({ view, onView }: { view: TelegramStatus; onView: (view: TelegramStatus) => void }) {
+/** Who answers the owner's chat; `save` sends the choice. */
+export function WhoAnswers({
+  view,
+  save,
+  id = "channels.answers",
+}: {
+  view: { answers: string | null };
+  save: (slug: string) => Promise<unknown>;
+  id?: "channels.answers" | "channels.wa.answers";
+}) {
   const field = useFieldSave();
   const { list, bot } = useAnswering(view);
   const [picked, setPicked] = useState<string | null>(null);
@@ -566,7 +584,7 @@ function WhoAnswers({ view, onView }: { view: TelegramStatus; onView: (view: Tel
   }));
   if (!bot) return null;
   return (
-    <Setting id="channels.answers" field={field}>
+    <Setting id={id} field={field}>
       <Select
         aria-label={t("settings.row.channels.answers")}
         value={picked ?? bot.slug}
@@ -574,21 +592,19 @@ function WhoAnswers({ view, onView }: { view: TelegramStatus; onView: (view: Tel
         className="settings-select kin-ch-who max-md:h-11"
         onChange={(slug) => {
           setPicked(slug);
-          void field
-            .run(async () => onView(await channelsApi.set({ answers: slug })))
-            .then((ok) => ok && setPicked(null));
+          void field.run(() => save(slug)).then((ok) => ok && setPicked(null));
         }}
       />
     </Setting>
   );
 }
 
-function ChannelSwitch({
+export function ChannelSwitch({
   id,
   checked,
   save,
 }: {
-  id: "channels.needsYou" | "channels.voice";
+  id: "channels.needsYou" | "channels.voice" | "channels.wa.needsYou" | "channels.wa.voice";
   checked: boolean;
   save: (on: boolean) => Promise<unknown>;
 }) {
@@ -598,7 +614,7 @@ function ChannelSwitch({
     <Setting id={id} field={field}>
       <Switch
         checked={picked ?? checked}
-        label={t(id === "channels.voice" ? "settings.row.channels.voice" : "settings.row.channels.needsYou")}
+        label={t(id.endsWith("voice") ? "settings.row.channels.voice" : "settings.row.channels.needsYou")}
         onChange={(on) => {
           setPicked(on);
           void field.run(() => save(on)).then((ok) => ok && setPicked(null));
@@ -645,7 +661,7 @@ function Connected({
             : t("chan.on.talkingNew", { bot: username });
   const settings = (
     <>
-      <WhoAnswers view={view} onView={onView} />
+      <WhoAnswers view={view} save={async (slug) => onView(await channelsApi.set({ answers: slug }))} />
       <Rows className="kin-ch-switches">
         <ChannelSwitch
           id="channels.needsYou"
@@ -683,7 +699,7 @@ function Connected({
       {narrow ? (
         <>
           <div className="kin-ch-phone-actions">
-            <TestButton onView={onView} short />
+            <TestButton run={async () => onView(await channelsApi.test())} short />
             <Pill
               variant="soft"
               aria-expanded={open}
@@ -708,7 +724,7 @@ function Connected({
           {settings}
           <div className="kin-ch-foot">
             {queueLine}
-            <TestButton onView={onView} />
+            <TestButton run={async () => onView(await channelsApi.test())} />
             {leave}
           </div>
         </div>
@@ -725,6 +741,28 @@ function Confirm({
   view: TelegramStatus;
   onCancel: () => void;
   onDone: (view: TelegramStatus) => void;
+}) {
+  return (
+    <ConfirmRemove
+      title={t("chan.confirm.title")}
+      text={t("chan.confirm.text", { bot: view.bot?.username ?? TELEGRAM })}
+      remove={async () => onDone(await channelsApi.disconnect())}
+      onCancel={onCancel}
+    />
+  );
+}
+
+/** "Remove …?" in the card's place: Cancel has the focus, Escape cancels, and `remove` runs once. */
+export function ConfirmRemove({
+  title,
+  text,
+  remove,
+  onCancel,
+}: {
+  title: string;
+  text: string;
+  remove: () => Promise<unknown>;
+  onCancel: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -745,8 +783,8 @@ function Confirm({
             <TrashIcon size={19} />
           </Tile>
         }
-        title={<span id="kin-ch-confirm">{t("chan.confirm.title")}</span>}
-        detail={t("chan.confirm.text", { bot: view.bot?.username ?? TELEGRAM })}
+        title={<span id="kin-ch-confirm">{title}</span>}
+        detail={text}
       />
       <div className="kin-ch-body pt-0">
         {error && <ErrorNote>{error}</ErrorNote>}
@@ -762,7 +800,7 @@ function Confirm({
               setBusy(true);
               setError("");
               try {
-                onDone(await channelsApi.disconnect());
+                await remove();
               } catch (cause) {
                 setError(failed(cause));
                 setBusy(false);

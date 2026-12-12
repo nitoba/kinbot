@@ -1056,3 +1056,21 @@ export function createChannelHub({
 }
 
 export type ChannelHub = ReturnType<typeof createChannelHub>;
+
+/**
+ * (#74) Stops each channel at once, each under its own deadline: a slow one (WhatsApp writing its session down) never
+ * eats the time another needs to mark a hand-over in flight before the database closes.
+ */
+export function stopEach(stops: (() => Promise<unknown>)[], deadlineMs: number) {
+  return Promise.all(
+    stops.map((stop) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      return Promise.race([
+        Promise.resolve()
+          .then(stop)
+          .catch(() => {}),
+        new Promise((resolve) => (timer = setTimeout(resolve, deadlineMs))),
+      ]).finally(() => clearTimeout(timer));
+    }),
+  );
+}

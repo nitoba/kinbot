@@ -101,6 +101,8 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "remote.ways": GlobeIcon,
   "channels.needsYou": HandIcon,
   "channels.voice": AudioLinesIcon,
+  "channels.wa.needsYou": HandIcon,
+  "channels.wa.voice": AudioLinesIcon,
   "bots.new": PlusIcon,
   "updates.version": DownloadIcon,
 };

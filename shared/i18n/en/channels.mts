@@ -20,7 +20,7 @@ export const EN_CHANNELS = {
   "channels.voice.http": "T3 Code answered {status}.",
   "channels.voice.noText": "T3 Code gave no transcript.",
   "channels.fileTooBig": "“{name}” is too big to pass on (20 MB at most). Send it in Kinbot instead.",
-  "channels.fileFailed": "Telegram couldn't hand over “{name}”, so it didn't go. Send it in Kinbot instead.",
+  "channels.fileFailed": "The messaging app couldn't hand over “{name}”, so it didn't go. Send it in Kinbot instead.",
   "channels.voiceEmpty": "I couldn't hear any words in that voice note.",
   "channels.voiceFailed": "I couldn't write down that voice note: {reason}",
   "channels.late": "You sent this at {at} while Kinbot was away. **{bot}** has it now.",
@@ -61,4 +61,13 @@ export const EN_CHANNELS = {
   "channels.test": "👋 A test from Kinbot. It works: write here and **{bot}** answers.",
   "channels.voiceOff":
     "Voice notes aren't turned into text (Kinbot, Settings › Channels), so the recording went to **{bot}** as a file.",
+  "channels.wa.offline": "WhatsApp can't be reached right now. Kinbot keeps trying; nothing you send is lost.",
+  "channels.wa.dropped.logged-out":
+    "WhatsApp ended this link (it was removed on the phone, or the phone was offline for 14 days). Connect again.",
+  "channels.wa.dropped.refused": "WhatsApp refused this number. Kinbot stopped trying; check the number on the phone.",
+  "channels.wa.dropped.replaced": "Another copy of Kinbot or another program took over this link. Connect again here.",
+  "channels.wa.dropped.expired": "The QR ran out before it was scanned. Make a new one.",
+  "channels.wa.dropped.bad-session": "WhatsApp can't use this link's saved session any more. Connect again.",
+  "channels.wa.nearCap":
+    "Kinbot sent {count} messages on WhatsApp today. To keep your number safe it stops at {cap} and goes on tomorrow; Kinbot itself keeps answering.",
 } as const;

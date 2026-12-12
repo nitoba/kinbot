@@ -183,7 +183,23 @@ const defaultHandler = async (req: Req): Promise<Response> => {
         toSend: 0,
         lastReceivedAt: null,
       },
-    }); // (#74) Settings › Channels, Telegram connected
+      whatsapp: {
+        stage: "on",
+        session: true,
+        owner: { name: "Ana", number: "+5511987654321", pairedAt: "2026-12-12T10:00:00.000Z" },
+        linkedAt: "2026-12-12T10:00:00.000Z",
+        dropped: null,
+        needsYou: false,
+        voice: true,
+        answers: null,
+        qr: null,
+        link: { state: "ok", error: null, lastOkAt: null },
+        waiting: 0,
+        working: 0,
+        toSend: 0,
+        lastReceivedAt: null,
+      },
+    }); // (#74) Settings › Channels, Telegram and WhatsApp connected
   return Response.json({ error: "Not part of this test" }, { status: 503 });
 };
 const bot = (slug: string, extra = {}) => ({

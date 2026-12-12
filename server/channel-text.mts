@@ -1,6 +1,6 @@
 // (#74) A bot's Markdown on its way to a chat app: cut into pieces the app takes, with what the app can't show said in
 // plain words, then put in the app's own markup. Pure: no network, no state. Telegram's markup is its small HTML
-// (`<b> <i> <s> <code> <pre> <a> <blockquote>`); a WhatsApp adapter brings its own `render` for `*bold*` and `_italic_`.
+// (`<b> <i> <s> <code> <pre> <a> <blockquote>`); WhatsApp's is its marks (`whatsappText`: `*bold*`, `_italic_`, ```` ``` ````).
 
 /** What a reply held that a chat app can't show, said where it was. The link back to Kinbot is added by the caller. */
 export type Unshown = "diagram" | "chart" | "table" | "image" | "card";
@@ -217,6 +217,87 @@ export function telegramHtml(markdown: string): string {
       continue;
     }
     out.push(inlineHtml(line));
+  }
+  return out
+    .join("\n")
+    .replace(/\n{3,}/gu, "\n\n")
+    .trim();
+}
+
+// ── WhatsApp's marks ──────────────────────────────────────────────────────────────────────────────────────────────
+
+/** The inline marks of one line, as WhatsApp writes them: `*bold*`, `_italic_`, `~struck~`, `` `code` ``; a link as words. */
+function inlineWhatsApp(text: string): string {
+  const codes: string[] = [];
+  let line = text.replace(/[]/gu, "").replace(/`([^`\n]+)`/gu, (_all, code: string) => {
+    codes.push(`\`${code}\``);
+    return `${codes.length - 1}`;
+  });
+  // WhatsApp makes a link of an address by itself; the label goes before it.
+  line = line.replace(/\[([^\]\n]+)\]\(([^)\s]+)\)/gu, (all, label: string, href: string) =>
+    safeHref(href) ? (label === href ? href : `${label} (${href})`) : all,
+  );
+  line = line
+    .replace(/\*\*([^*\n]+?)\*\*/gu, "$1")
+    .replace(/__([^_\n]+?)__/gu, "$1")
+    .replace(/~~([^~\n]+?)~~/gu, "~$1~")
+    .replace(/(^|[^\w*])\*([^*\n]+?)\*(?!\w)/gu, "$1_$2_")
+    .replace(//gu, "*");
+  return line.replace(/(\d+)/gu, (_all, index: string) => codes[Number(index)]!);
+}
+
+/** Markdown (one piece of `splitMarkdown`) in WhatsApp's own marks: no HTML, a code block and a table in ``` ```. */
+export function whatsappText(markdown: string): string {
+  const lines = markdown.replace(/\r\n?/gu, "\n").split("\n");
+  const out: string[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index]!;
+    const fence = FENCE.exec(line);
+    if (fence) {
+      const body: string[] = [];
+      let end = index + 1;
+      while (end < lines.length && !lines[end]!.trim().startsWith(fence[2]!)) body.push(lines[end++]!);
+      out.push("```\n" + body.join("\n").replace(/```/gu, "`​``") + "\n```");
+      index = end;
+      continue;
+    }
+    if (/^\s*\|.*\|\s*$/u.test(line) && TABLE_RULE.test(lines[index + 1] ?? "")) {
+      const rows: string[] = [];
+      let end = index;
+      while (end < lines.length && /^\s*\|.*\|\s*$/u.test(lines[end]!)) rows.push(lines[end++]!);
+      out.push("```\n" + tableText(rows) + "\n```");
+      index = end - 1;
+      continue;
+    }
+    const heading = /^\s{0,3}#{1,6}\s+(.*?)\s*#*\s*$/u.exec(line);
+    if (heading) {
+      out.push(`*${inlineWhatsApp(heading[1]!).replace(/\*/gu, "")}*`);
+      continue;
+    }
+    if (/^\s{0,3}([-*_])(\s*\1){2,}\s*$/u.test(line)) {
+      out.push("──────────");
+      continue;
+    }
+    const quote = /^\s{0,3}>\s?(.*)$/u.exec(line);
+    if (quote) {
+      out.push(`> ${inlineWhatsApp(quote[1]!)}`);
+      continue;
+    }
+    const bullet = /^(\s*)[-*+]\s+(?:\[( |x|X)\]\s+)?(.*)$/u.exec(line);
+    if (bullet) {
+      const depth = Math.min(3, Math.floor(bullet[1]!.length / 2));
+      const mark = bullet[2] === undefined ? "•" : bullet[2] === " " ? "☐" : "☑";
+      out.push(`${"  ".repeat(depth)}${mark} ${inlineWhatsApp(bullet[3]!)}`);
+      continue;
+    }
+    const numbered = /^(\s*)(\d{1,3})[.)]\s+(.*)$/u.exec(line);
+    if (numbered) {
+      out.push(
+        `${"  ".repeat(Math.min(3, Math.floor(numbered[1]!.length / 2)))}${numbered[2]}. ${inlineWhatsApp(numbered[3]!)}`,
+      );
+      continue;
+    }
+    out.push(inlineWhatsApp(line));
   }
   return out
     .join("\n")

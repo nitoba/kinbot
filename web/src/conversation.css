@@ -691,7 +691,7 @@
 .kin-conv-head > nav {
   overflow: hidden;
 }
-.kin-conv-head > nav > .kin-crumb {
+.kin-conv-head > nav > .kin-crumb-wrap {
   flex-shrink: 1;
 }
 .kin-conv-bot {

@@ -386,6 +386,14 @@ import {
   startedBefore,
   whatsNewSeenPatch,
 } from "./whats-new.mts"; // What's new after an update (#200)
+import {
+  CHAT_NAME_TOOLS,
+  createChatNameTools,
+  createChatTitles,
+  createChatTitlesRoutes,
+  type NameableThread,
+} from "./chat-titles.mts"; // (#293) The bot names a chat once; the person's name stays
+import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -835,6 +843,10 @@ const onboarding = createOnboardingStore({
   file: path.join(appDir, "onboarding.json"),
   onChange: (state) => events.emit("onboarding", state),
 });
+const chatTitles = createChatTitles({
+  file: path.join(appDir, "chat-titles.json"),
+  onChange: () => events.emit("chat-titles", {}),
+}); // (#293) Whose name a chat carries: its bot's, once, or the person's, for good
 const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") });
 const needsDismissed = createDismissedStore({
   file: path.join(appDir, "needs-dismissed.json"),
@@ -1346,6 +1358,17 @@ const modelGuard = createModelGuard({
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   log: (line) => console.log(line),
 });
+// (#292) The results of routine runs nobody has opened, for Home's "To read". The chat keeps the history.
+const toRead = createToRead({
+  file: path.join(appDir, "to-read.json"),
+  mask: masker.maskValue,
+  onChange: () => events.emit("to-read", {}),
+});
+const keepResult = resultKeeper({
+  bots: () => listBots(),
+  record: (taskId) => routinePrefs.get(taskId),
+  store: toRead,
+});
 const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc,
   file: path.join(appDir, "routine-history.json"),
@@ -1357,6 +1380,10 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
       console.error("push: missed run", error.message),
     ),
   onChange: () => events.emit("routine-health"),
+  onResult: (result, task) =>
+    void keepResult(result, task).catch((error) =>
+      console.error("to-read: couldn't keep a result", (error as Error).message),
+    ),
 });
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
 const routineAlertRoutes = createRoutineAlertRoutes({
@@ -3463,6 +3490,23 @@ const routineProgressTools = {
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
 
+const chatNameTools = {
+  tools: CHAT_NAME_TOOLS,
+  call: createChatNameTools({
+    titles: chatTitles,
+    getBot: async (slug) => getBot(slug),
+    threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as NameableThread[],
+    rename: async (threadId, title) => {
+      await (
+        await t3rpc()
+      ).dispatch({ commandId: randomUUID(), type: "thread.metadata.update", threadId, title }, { timeoutMs: 15_000 });
+    },
+    log: (line) => console.log(line),
+  }),
+  instructions:
+    "After your first reply in a new chat, name it once with chat_name_set (two to six words, in the chat's language, never mentioned in your reply); a name the person gave is never changed.",
+};
+
 const uiTools = createUiTools({ log: (line) => console.log(line) });
 
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
@@ -3663,6 +3707,7 @@ const botTools = createBotTools({
       (await projectsOn()) ? projectTools : null,
       roomMcpTools,
       routineProgressTools,
+      chatNameTools,
       uiTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
@@ -4019,6 +4064,20 @@ const providers = createProviders({
 const routineModelRoutes = createRoutineModelRoutes({
   pins: routineModelPins,
   guard: modelGuard,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const toReadRoutes = createToReadRoutes({
+  store: toRead,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const chatTitlesRoutes = createChatTitlesRoutes({
+  store: chatTitles,
   send,
   readBody,
   requireJson,
@@ -5873,6 +5932,8 @@ const server = http.createServer(async (req, res) => {
     if (await needsDismissedRoutes.handle(req, res, url)) return;
     if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;
+    if (await toReadRoutes.handle(req, res, url)) return;
+    if (await chatTitlesRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path

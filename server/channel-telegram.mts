@@ -3,13 +3,15 @@
 // next `offset`, and the hub keeps it before that (channels.mts), so a message sent while Kinbot was off arrives when it
 // is back. The token is in every request's path; it never reaches a log or an error a page shows (`hideToken`).
 import type { AdapterStatus, ChannelAdapter, InboundMedia, InboundMessage, OutboundMessage } from "./channels.mts";
-import { ChannelSendError } from "./channels.mts";
+import { ChannelMediaError, ChannelSendError } from "./channels.mts";
 import { escapeHtml, telegramHtml } from "./channel-text.mts";
 import type { TelegramBotInfo } from "./channel-config.mts";
 
 export const TELEGRAM_API = "https://api.telegram.org";
-/** Telegram's limit is 4096 characters of text; the Markdown is cut a little shorter so its markup always fits. */
+/** Telegram's limit is 4096 characters of text; the Markdown is cut a little shorter so its markup usually fits. */
 const MAX_TEXT = 3_500;
+/** Telegram counts the text once its markup is read; the markup's own length is never less, so it is a safe measure. */
+const MAX_RENDERED = 4_096;
 const POLL_SECONDS = 25;
 
 type TgUser = { id: number; is_bot?: boolean; first_name?: string; last_name?: string; username?: string };
@@ -178,10 +180,24 @@ export function createTelegramApi({
       if (!me.username) throw new TelegramError(400, "Telegram didn't say the bot's username.");
       return { id: String(me.id), username: me.username, name: me.first_name ?? me.username };
     },
+    /**
+     * A received file's bytes. What won't come now or later is a `ChannelMediaError`: Telegram's 400 for a file over its
+     * 20 MB limit ("file is too big"), or any other 400 for the file; the hub says it once and goes on. A network error, a
+     * 429 or a "temporarily unavailable" may pass, and is a `TelegramError` the hub tries again.
+     */
     async download(fileId: string, maxBytes: number): Promise<{ bytes: Buffer; mime: string }> {
-      const file = await call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
-      if (!file.file_path) throw new TelegramError(400, "Telegram has no copy of that file.");
-      if ((file.file_size ?? 0) > maxBytes) throw new TelegramError(413, "That file is too big to pass on.");
+      let file: { file_path?: string; file_size?: number };
+      try {
+        file = await call<{ file_path?: string; file_size?: number }>("getFile", { file_id: fileId });
+      } catch (error) {
+        const failure = error as TelegramError;
+        if (failure.code === 400 && !/temporarily/iu.test(failure.message))
+          throw new ChannelMediaError(failure.message, { tooBig: /too big/iu.test(failure.message) });
+        throw failure;
+      }
+      if (!file.file_path) throw new ChannelMediaError("Telegram has no copy of that file.");
+      if ((file.file_size ?? 0) > maxBytes)
+        throw new ChannelMediaError("That file is too big to pass on.", { tooBig: true });
       let res: Response;
       try {
         res = await request(`${apiBase}/file/bot${token}/${file.file_path}`, {
@@ -193,7 +209,7 @@ export function createTelegramApi({
       }
       if (!res.ok) throw new TelegramError(res.status, `Telegram answered ${res.status} for the file.`);
       const bytes = Buffer.from(await res.arrayBuffer());
-      if (bytes.length > maxBytes) throw new TelegramError(413, "That file is too big to pass on.");
+      if (bytes.length > maxBytes) throw new ChannelMediaError("That file is too big to pass on.", { tooBig: true });
       return { bytes, mime: res.headers.get("content-type") ?? "" };
     },
   };
@@ -299,7 +315,7 @@ export function createTelegramAdapter({
 
   return {
     id: "telegram",
-    limits: { maxText: MAX_TEXT, minGapMs, jitterMs: 0, buttons: true },
+    limits: { maxText: MAX_TEXT, maxRendered: MAX_RENDERED, minGapMs, jitterMs: 0, buttons: true },
     render: telegramHtml,
     plain: escapeHtml,
     bold: (text) => `<b>${escapeHtml(text)}</b>`,
@@ -334,6 +350,9 @@ export function createTelegramAdapter({
         return { externalId: String(sent.message_id) };
       } catch (error) {
         const failure = error instanceof TelegramError ? error : new TelegramError(0, String(error));
+        // Telegram's own words for a text over its limit (400): the hub cuts it again.
+        if (failure.code === 400 && /(message|text) is too long/iu.test(failure.message))
+          throw new ChannelSendError(failure.message, { permanent: true, tooLong: true });
         // Markup Telegram can't read: the same words once more as plain text, rather than nothing.
         if (failure.code === 400 && /parse entities|can't parse/iu.test(failure.message)) {
           const plain = message.text

@@ -6,7 +6,7 @@
 // The CLI doesn't seal: it has no business holding the vault key. `kinbot channels telegram …` leaves a request in
 // `telegram-request.json` (0600, same folder) and the gateway answers in `telegram-answer.json`.
 import { randomBytes, randomUUID } from "node:crypto";
-import { promises as fs } from "node:fs";
+import { promises as fs, rmSync } from "node:fs";
 import path from "node:path";
 import { readPrivate } from "./executor-saved.mts";
 import { safeEqual } from "./safe-equal.mts";
@@ -270,7 +270,14 @@ export async function askGateway(
 ): Promise<ChannelAnswer | null> {
   const id = randomUUID();
   await fs.rm(answerFile(keysDir), { force: true });
-  await replaceFile(requestFile(keysDir), JSON.stringify({ ...request, id }), 0o600);
+  // Stopped (Ctrl+C) while it waits: the request, which can hold a token, goes with it.
+  const drop = (signal: NodeJS.Signals) => {
+    rmSync(requestFile(keysDir), { force: true });
+    process.exit(signal === "SIGINT" ? 130 : 143);
+  };
+  process.once("SIGINT", drop);
+  process.once("SIGTERM", drop);
+  await replaceFile(requestFile(keysDir), JSON.stringify({ ...request, id, createdAt: Date.now() }), 0o600);
   const until = Date.now() + timeoutMs;
   try {
     while (Date.now() < until) {
@@ -283,11 +290,16 @@ export async function askGateway(
     }
     return null;
   } finally {
+    process.off("SIGINT", drop);
+    process.off("SIGTERM", drop);
     // A gateway that never took it must not find the token there later.
     await fs.rm(requestFile(keysDir), { force: true }).catch(() => {});
     await fs.rm(answerFile(keysDir), { force: true }).catch(() => {});
   }
 }
+
+/** How old a CLI request may be when the gateway takes it: older, its CLI gave up (or was killed) and it is dropped. */
+export const REQUEST_MAX_AGE_MS = 60_000;
 
 /** The gateway's side: the request waiting, taken (the file is removed before it is acted on). */
 export async function takeRequest(keysDir: string): Promise<ChannelRequest | null> {
@@ -298,6 +310,8 @@ export async function takeRequest(keysDir: string): Promise<ChannelRequest | nul
     const raw = JSON.parse(body) as Record<string, unknown>;
     const id = str(raw.id);
     if (!id) return null;
+    const age = Date.now() - (typeof raw.createdAt === "number" ? raw.createdAt : 0);
+    if (age > REQUEST_MAX_AGE_MS || age < -REQUEST_MAX_AGE_MS) return null;
     if (raw.action === "connect" && typeof raw.token === "string") return { id, action: "connect", token: raw.token };
     if (raw.action === "needs-you") return { id, action: "needs-you", on: raw.on === true };
     if (raw.action === "pair" || raw.action === "disconnect" || raw.action === "status")

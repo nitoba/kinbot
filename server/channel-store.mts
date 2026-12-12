@@ -264,6 +264,14 @@ export function createChannelStore(db: DatabaseSync) {
           .all(now, limit) as Record<string, unknown>[]
       ).map(outboxRow);
     },
+    /** A pending message's text replaced (the next piece of it, or the same cut again), due at `nextAt`. */
+    rewriteOutbox(id: number, data: string, nextAt: string) {
+      db.prepare(`UPDATE channel_outbox SET data = ?, state = 'pending', next_at = ? WHERE id = ?`).run(
+        data,
+        nextAt,
+        id,
+      );
+    },
     markOutbox(id: number, state: OutboxRow["state"], attempts: number, nextAt: string) {
       db.prepare(`UPDATE channel_outbox SET state = ?, attempts = ?, next_at = ? WHERE id = ?`).run(
         state,

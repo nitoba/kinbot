@@ -1,11 +1,11 @@
 // (#74) The chat channel layer: Telegram now, WhatsApp next (docs/design/CHANNELS.md). One hub in the gateway takes what
 // an adapter received, keeps it (channel-store.mts) before the adapter confirms it, hands the paired owner's messages to
 // the right bot's main conversation, watches that turn and sends the reply back, cut and converted for the channel.
-// Strangers are ignored and logged. An approval comes with buttons; money, things that can't be undone, a password or
-// a Vault value never complete in a chat app: the owner gets a one-time link to the conversation in Kinbot instead.
+// Strangers are ignored and logged. Only an approval that just reads comes with buttons (`answersInChat`); anything else
+// never completes in a chat app: the owner gets a one-time link to the conversation in Kinbot instead.
 // The bridge runs here, in the gateway: a bot never sees the channel's token or this code's state.
 import { createHash, randomBytes } from "node:crypto";
-import { factsOf, fingerprint } from "../shared/approval-rules.mts";
+import { factsOf, fingerprint, isSafeCommand } from "../shared/approval-rules.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
@@ -49,20 +49,43 @@ export type OutboundMessage = {
   buttons?: OutboundButton[][];
   replyTo?: string | null;
 };
+/** A message as the outbox keeps it: its Markdown (to cut it again) and the pieces that go after it, in order. */
+type QueuedMessage = OutboundMessage & { source?: string; then?: QueuedMessage[] };
 
-/** What a send that failed says: wait and try again, or don't (a message the channel refuses as it is). */
+/**
+ * What a send that failed says: wait and try again, or don't (a message the channel refuses as it is). `tooLong`: the
+ * channel counts the text longer than it takes, so the hub cuts it again.
+ */
 export class ChannelSendError extends Error {
   retryAfterMs: number | null;
   permanent: boolean;
+  tooLong: boolean;
   constructor(
     message: string,
-    { retryAfterMs = null, permanent = false }: { retryAfterMs?: number | null; permanent?: boolean } = {},
+    {
+      retryAfterMs = null,
+      permanent = false,
+      tooLong = false,
+    }: { retryAfterMs?: number | null; permanent?: boolean; tooLong?: boolean } = {},
   ) {
     super(message);
     this.retryAfterMs = retryAfterMs;
     this.permanent = permanent;
+    this.tooLong = tooLong;
   }
 }
+
+/** A received file the channel won't hand over, now or later: too big, or refused for good. Said once, never retried. */
+export class ChannelMediaError extends Error {
+  tooBig: boolean;
+  constructor(message: string, { tooBig = false }: { tooBig?: boolean } = {}) {
+    super(message);
+    this.tooBig = tooBig;
+  }
+}
+
+/** A file that may come on a later try: the message waits, without the "T3 is away" note. */
+class MediaWait extends Error {}
 
 export type AdapterStatus = {
   state: "stopped" | "connecting" | "ok" | "offline" | "refused" | "conflict";
@@ -76,6 +99,8 @@ export interface ChannelAdapter {
   readonly limits: {
     /** The longest text one message takes, in the source Markdown's characters (with room for markup). */
     maxText: number;
+    /** The longest text one message takes once in the channel's markup: a piece that grew past it is cut again. */
+    maxRendered: number;
     /** The shortest time between two messages to one chat, and a random extra on top (a human-like pace). */
     minGapMs: number;
     jitterMs: number;
@@ -154,6 +179,8 @@ const note = (row: InboxRow, key: string) => row.notes.includes(key);
 
 const WAITING_TYPES = new Set(["approval_request", "secret_request", "user_input_request"]);
 const MAX_MEDIA_BYTES = 20 * 1024 * 1024;
+/** How many tries a file that failed for a passing reason gets before it is skipped (and said). */
+const MEDIA_ATTEMPTS = 4;
 /** How old a message may be when it is handed over before the owner is told it waited (Kinbot was off). */
 const LATE_MS = 5 * 60_000;
 /** A message T3 couldn't take for this long gets a note that it is kept. */
@@ -172,26 +199,28 @@ export function messageIdFor(channel: ChannelId, externalId: string): string {
   return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-5${hex.slice(13, 16)}-${((parseInt(hex[16]!, 16) & 3) | 8).toString(16)}${hex.slice(17, 20)}-${hex.slice(20, 32)}`;
 }
 
-const MONEY =
-  /\b(pay|payment|paid|purchase|buy|checkout|order|invoice|transfer|wire|refund|charge|billing|subscribe|subscription|donat\w*|stripe|paypal|pix|boleto|pagar|pagamento|compra\w*|transfer\w*|assinatura|cobran\w*|fatura|reembols\w*)\b/iu;
-const IRREVERSIBLE =
-  /(\brm\s+-\w*[rf]|\brm\s+--(recursive|force)|\bgit\s+push\b[^\n]*(--force|\s-f\b)|\bgit\s+reset\s+--hard|\bgit\s+clean\s+-\w*f|\bdrop\s+(table|database|schema)\b|\btruncate\b|\bdelete\b|\bdestroy\b|\bmkfs|\bdd\s+if=|\bshutdown\b|\breboot\b|\bterraform\s+(apply|destroy)|\bkubectl\s+delete|\bgh\s+(release|repo\s+delete|pr\s+merge)|\b(npm|bun|pnpm|yarn|cargo)\s+publish|\bpublish\b|\bdeploy\b|\bsend\b[^\n]*\b(e-?mail|mail|message|sms|tweet|post)\b|\bapagar\b|\bexcluir\b|\bdeletar\b|\bpublicar\b|\benviar\b)/iu;
+/** Words near a password, a key or a Vault value, read with `_`, `__` and `.` as spaces (`vault_get`, `.env`, `id_rsa`). */
 const SECRETISH =
-  /\b(password|passwd|senha|secret|segredo|token|api[ _-]?key|credential|credencia\w*|vault|cofre|2fa|otp)\b/iu;
+  /\b(password|passwd|senha|secret|segredo|token|api ?key|apikey|credential|credencia\w*|vault|cofre|2fa|otp|env|ssh|id rsa|id ed25519|private key|keychain|keyring)\b/iu;
+const spaced = (text: string) => text.replace(/[_.]+/gu, " ");
 
 /**
- * Whether an approval must be answered in Kinbot and not in the chat app: money, something that can't be undone, or
- * anything near a password or a Vault value. A connected app's form (`mcp-elicitation`) always is: it may ask for values.
+ * Whether an approval may be answered with a button in a chat app. An allowlist: only reading a file, or one plain command
+ * that only reads (`isSafeCommand`: `ls`, `cat`, `git status`…), with nothing near a password or a Vault value. Everything
+ * else (a file change, a permission, the network, a connected app or tool, an interpreter, a chained or unknown command, any
+ * kind T3 adds later) goes to Kinbot through the one-time link.
  */
-export function sensitiveRequest(item: Record<string, unknown>): boolean {
-  if (item.type !== "approval_request") return true;
-  const kind = String(item.requestKind ?? "");
-  if (kind === "mcp-elicitation") return true;
-  const words = [item.title, item.prompt, item.reason, item.appName, item.toolName]
-    .filter((value): value is string => typeof value === "string")
-    .join("\n");
-  if (/\bvault_/u.test(words)) return true;
-  return MONEY.test(words) || IRREVERSIBLE.test(words) || SECRETISH.test(words);
+export function answersInChat(item: Record<string, unknown>): boolean {
+  if (item.type !== "approval_request") return false;
+  const facts = factsOf(item);
+  if (!facts || facts.network || facts.permissions || facts.own || facts.app) return false;
+  if (item.toolName !== undefined && item.toolName !== null) return false;
+  const words = spaced(
+    [item.title, item.prompt, item.reason].filter((value): value is string => typeof value === "string").join("\n"),
+  );
+  if (SECRETISH.test(words)) return false;
+  if (facts.kind === "file-read") return true;
+  return facts.kind === "command" && !!facts.command && isSafeCommand(facts.command);
 }
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
@@ -265,6 +294,39 @@ export function createChannelHub({
 
   // ── sending ──
 
+  /** The shortest piece the hub cuts Markdown into when the channel still finds it too long. */
+  const MIN_PIECE = 80;
+
+  /**
+   * Markdown cut to the channel's size, each piece in its markup. A piece whose markup grew past what the channel takes
+   * (a table's padded columns, escaped characters) is cut again, smaller.
+   */
+  function pieces(adapter: ChannelAdapter, markdown: string, max: number): { source: string; text: string }[] {
+    return splitMarkdown(markdown, max).flatMap((source) => {
+      const text = adapter.render(source);
+      if (text.length <= adapter.limits.maxRendered || max <= MIN_PIECE) return [{ source, text }];
+      return pieces(adapter, source, Math.max(MIN_PIECE, Math.floor(max / 2)));
+    });
+  }
+
+  /** The messages for some Markdown: the buttons on the last, the reply on the first. */
+  function messagesFor(
+    adapter: ChannelAdapter,
+    chatId: string,
+    markdown: string,
+    max: number,
+    { buttons, replyTo }: { buttons?: OutboundButton[][]; replyTo?: string | null } = {},
+  ): QueuedMessage[] {
+    const made = pieces(adapter, markdown, max);
+    return made.map((piece, index) => ({
+      chatId,
+      text: piece.text,
+      source: piece.source,
+      ...(index === made.length - 1 && buttons ? { buttons } : {}),
+      ...(index === 0 && replyTo ? { replyTo } : {}),
+    }));
+  }
+
   /** Queues text for a chat: Markdown cut to the channel's size, each piece in its markup. */
   function say(
     channel: ChannelId,
@@ -278,17 +340,11 @@ export function createChannelHub({
   ) {
     const entry = adapters.get(channel);
     if (!entry) return;
-    const pieces = splitMarkdown(markdown, entry.adapter.limits.maxText);
-    pieces.forEach((piece, index) => {
-      const last = index === pieces.length - 1;
-      const message: OutboundMessage = {
-        chatId,
-        text: entry.adapter.render(piece),
-        ...(last && buttons ? { buttons } : {}),
-        ...(index === 0 && replyTo ? { replyTo } : {}),
-      };
+    for (const message of messagesFor(entry.adapter, chatId, markdown, entry.adapter.limits.maxText, {
+      buttons,
+      replyTo,
+    }))
       store.queue({ channel, chatId, data: JSON.stringify(message), botSlug, now: iso() });
-    });
   }
 
   /** Buttons for a channel: its own, or numbered choices the owner answers with "1", "2"… */
@@ -316,15 +372,30 @@ export function createChannelHub({
       const key = `${row.channel}:${row.chatId}`;
       const gap = entry.adapter.limits.minGapMs + Math.floor(Math.random() * (entry.adapter.limits.jitterMs + 1));
       if (now().getTime() - (lastSent.get(key) ?? 0) < gap) continue;
-      const message = JSON.parse(row.data) as OutboundMessage;
+      const queued = JSON.parse(row.data) as QueuedMessage;
+      const { source, then = [], ...message } = queued;
       lastSent.set(key, now().getTime());
       try {
         const sent = await entry.adapter.send(message);
-        store.markOutbox(row.id, "sent", row.attempts + 1, iso());
         if (row.botSlug) store.sent(row.channel, row.chatId, sent.externalId, row.botSlug, iso());
+        // The pieces a piece was cut into go one after another, in this same row, so nothing else comes between.
+        if (then.length) store.rewriteOutbox(row.id, JSON.stringify({ ...then[0], then: then.slice(1) }), iso());
+        else store.markOutbox(row.id, "sent", row.attempts + 1, iso());
       } catch (error) {
         const failure = error instanceof ChannelSendError ? error : null;
         const attempts = row.attempts + 1;
+        // Longer than the channel counts it: cut again, smaller, rather than lost.
+        if (failure?.tooLong && source && source.length > MIN_PIECE) {
+          const again = messagesFor(entry.adapter, row.chatId, source, Math.max(40, Math.floor(source.length / 2)), {
+            buttons: message.buttons,
+            replyTo: message.replyTo,
+          });
+          const [first, ...rest] = again;
+          if (first) {
+            store.rewriteOutbox(row.id, JSON.stringify({ ...first, then: [...rest, ...then] }), iso());
+            continue;
+          }
+        }
         const tooOld = now().getTime() - Date.parse(row.createdAt) > GIVE_UP_MS;
         if (failure?.permanent || tooOld) {
           store.markOutbox(row.id, "failed", attempts, iso());
@@ -413,19 +484,41 @@ export function createChannelHub({
     return false;
   }
 
-  /** The owner's message, with a voice note's words and the files put where the bot can take them. */
+  /** Says something about a message once, even when the message is handled again (a retry, a restart). */
+  function sayOnce(row: InboxRow, key: string, markdown: string, options: { replyTo?: string | null } = {}) {
+    if (note(row, key)) return;
+    row.notes.push(key);
+    store.markInbox(row.id, { notes: row.notes });
+    say(row.channel, row.chatId, markdown, options);
+  }
+
+  /**
+   * The owner's message, with a voice note's words and the files put where the bot can take them. A file that can't come
+   * (too big, or refused for good) is said once and skipped, so the rest of the message and the chat after it go on; one
+   * that may come later is tried again a few times, then skipped the same way.
+   */
   async function prepare(channel: ChannelId, row: InboxRow, message: InboundMessage, bot: ChannelBot) {
     const entry = adapters.get(channel)!;
     const parts = message.text.trim() ? [message.text.trim()] : [];
     const attachments: unknown[] = [];
     for (const media of message.media) {
+      const key = `media:${media.ref}`;
+      if (media.size !== null && media.size > MAX_MEDIA_BYTES) {
+        sayOnce(row, key, t("channels.fileTooBig", { name: media.name }));
+        continue;
+      }
       let file: { bytes: Buffer; mime: string };
       try {
         file = await entry.adapter.media(media.ref, MAX_MEDIA_BYTES);
       } catch (error) {
-        // Too big never gets smaller: said once, and the rest of the message goes on. Anything else is tried again.
-        if ((error as { code?: unknown }).code !== 413) throw error;
-        say(channel, row.chatId, t("channels.fileTooBig", { name: media.name }));
+        const refused = error instanceof ChannelMediaError;
+        if (!refused && row.attempts + 1 < MEDIA_ATTEMPTS) throw new MediaWait((error as Error).message);
+        log(`channels: ${channel} couldn't hand over a file (${(error as Error).message})`);
+        sayOnce(
+          row,
+          key,
+          t(refused && error.tooBig ? "channels.fileTooBig" : "channels.fileFailed", { name: media.name }),
+        );
         continue;
       }
       if (media.kind === "voice" || media.kind === "audio") {
@@ -433,14 +526,14 @@ export function createChannelHub({
         try {
           words = (await ports.transcribe(file.bytes, file.mime || media.mime)).trim();
         } catch (error) {
-          say(channel, row.chatId, t("channels.voiceFailed", { reason: (error as Error).message }));
+          sayOnce(row, key, t("channels.voiceFailed", { reason: (error as Error).message }));
           continue;
         }
         if (!words) {
-          say(channel, row.chatId, t("channels.voiceEmpty"));
+          sayOnce(row, key, t("channels.voiceEmpty"));
           continue;
         }
-        say(channel, row.chatId, t("channels.voiceHeard", { words }), { replyTo: message.ref });
+        sayOnce(row, key, t("channels.voiceHeard", { words }), { replyTo: message.ref });
         parts.push(words);
         continue;
       }
@@ -464,7 +557,9 @@ export function createChannelHub({
     const { identity } = entry;
     const message = JSON.parse(row.data) as InboundMessage & { prepared?: { text: string; attachments: unknown[] } };
     const done = (state: InboxRow["state"] = "done") => store.markInbox(row.id, { state });
-    if (!message.direct) return done("ignored");
+    // What Kinbot doesn't take keeps no words: only who and when stay, until the week's tidy.
+    const ignore = () => store.markInbox(row.id, { state: "ignored", data: "{}" });
+    if (!message.direct) return ignore();
     const owner = identity.owner();
     if (!owner || owner.id !== message.sender.id) {
       const code = /^\/start(?:@\w+)?\s+([A-Za-z0-9_-]{6,64})$/u.exec(message.text.trim())?.[1];
@@ -478,22 +573,27 @@ export function createChannelHub({
       // Only who and when, never what a stranger wrote; once an hour per stranger.
       const last = strangersLogged.get(message.sender.id) ?? 0;
       if (now().getTime() - last > 3_600_000) {
+        strangersLogged.delete(message.sender.id);
         strangersLogged.set(message.sender.id, now().getTime());
+        if (strangersLogged.size > 500) strangersLogged.delete(strangersLogged.keys().next().value!);
         log(
           `channels: ${row.channel} ignored a message from someone who isn't the owner (account ${message.sender.id})`,
         );
       }
-      return done("ignored");
+      return ignore();
     }
     if (rateLimited(`${row.channel}:${row.chatId}`)) {
       store.markInbox(row.id, { nextAt: new Date(now().getTime() + 15_000).toISOString() });
       return;
     }
     if (message.button) return pressed(row, message);
-    // A channel without buttons: a bare number answers the newest choices.
+    // A channel without buttons: a bare number picks from the newest /bots list, and only from it. An approval is never
+    // answered by a number (one typed for something else would answer it): on such a channel it goes to Kinbot.
     if (!entry.adapter.limits.buttons && /^\d{1,2}$/u.test(message.text.trim())) {
       const choice = store.lastButtons(row.channel, row.chatId)[Number(message.text.trim()) - 1];
-      if (choice) return pressed(row, { ...message, button: { token: choice.token, eventId: "", messageId: null } });
+      const kind = choice ? (JSON.parse(choice.data) as ButtonAction).kind : null;
+      if (choice && kind === "use")
+        return pressed(row, { ...message, button: { token: choice.token, eventId: "", messageId: null } });
     }
     if (await command(row.channel, row, message)) return done();
     const { bot } = await botFor(row.channel, message);
@@ -504,9 +604,17 @@ export function createChannelHub({
     try {
       const prepared = message.prepared ?? (await prepare(row.channel, row, message, bot));
       if (!prepared.text && !prepared.attachments.length) return done();
-      if (!message.prepared) store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
       const messageId = messageIdFor(row.channel, row.externalId);
-      await ports.dispatch(bot, { messageId, text: prepared.text, attachments: prepared.attachments });
+      // Prepared before means it may have reached T3 already: a stop between the hand-over and this row's mark. T3 is
+      // asked first, and a refused hand-over is checked the same way, so nothing rests on how T3 takes a repeated command.
+      const already = !!message.prepared && (await handedOver(bot, messageId));
+      if (!message.prepared) store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
+      if (!already)
+        try {
+          await ports.dispatch(bot, { messageId, text: prepared.text, attachments: prepared.attachments });
+        } catch (error) {
+          if (!(await handedOver(bot, messageId))) throw error;
+        }
       store.markInbox(row.id, {
         state: "dispatched",
         botSlug: bot.slug,
@@ -528,12 +636,22 @@ export function createChannelHub({
         return done("failed");
       }
       const notes = row.notes.slice();
-      if (attempts >= HELD_NOTE_ATTEMPTS && !note(row, "held")) {
+      if (!(error instanceof MediaWait) && attempts >= HELD_NOTE_ATTEMPTS && !note(row, "held")) {
         notes.push("held");
         say(row.channel, row.chatId, t("channels.held", { bot: bot.name }));
       }
       store.markInbox(row.id, { attempts, nextAt: new Date(now().getTime() + backoff(attempts)).toISOString(), notes });
     }
+  }
+
+  /** Whether the bot's conversation already has the message (a run for it, queued or not, or the message itself). */
+  async function handedOver(bot: ChannelBot, messageId: string) {
+    const projection = (await ports.projection(bot, bot.mainThreadId!).catch(() => null)) as
+      (ThreadProjection & { messages?: { id?: unknown }[] | null }) | null;
+    return (
+      (projection?.runs ?? []).some((run) => run.userMessageId === messageId) ||
+      (projection?.messages ?? []).some((entry) => entry?.id === messageId)
+    );
   }
 
   async function typing(channel: ChannelId, chatId: string) {
@@ -603,6 +721,8 @@ export function createChannelHub({
 
   async function announce(row: InboxRow, bot: ChannelBot, item: Record<string, unknown>) {
     const channel = row.channel;
+    const entry = adapters.get(channel);
+    if (!entry) return;
     const type = String(item.type);
     const kind = String(item.requestKind ?? "");
     const what =
@@ -639,7 +759,7 @@ export function createChannelHub({
     ]
       .filter(Boolean)
       .join("\n\n");
-    if (type !== "approval_request" || sensitiveRequest(item)) {
+    if (!entry.adapter.limits.buttons || !answersInChat(item)) {
       const why =
         type === "secret_request"
           ? "channels.inKinbotSecret"
@@ -794,7 +914,7 @@ export function createChannelHub({
       say(
         channel,
         owner.id,
-        `**${push.title}**\n${push.body}\n\n${link ? t("channels.openLink", { link }) : t("channels.openHere")}`,
+        `**${ports.mask(push.title)}**\n${ports.mask(push.body)}\n\n${link ? t("channels.openLink", { link }) : t("channels.openHere")}`,
         push.bot ? { botSlug: push.bot } : {},
       );
     }
@@ -846,9 +966,11 @@ export function createChannelHub({
       timer = setInterval(() => void tick(), tickMs);
       timer.unref?.();
     },
+    /** Stops the loop and waits for a pass in flight (a hand-over to T3 is marked before the database may close). */
     async stop() {
       if (timer) clearInterval(timer);
       timer = null;
+      await ticking?.catch(() => {});
       for (const id of Array.from(adapters.keys())) await detach(id);
     },
     needsYou,

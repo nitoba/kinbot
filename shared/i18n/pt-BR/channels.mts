@@ -22,6 +22,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.voice.http": "o T3 Code respondeu {status}.",
   "channels.voice.noText": "o T3 Code não devolveu o texto.",
   "channels.fileTooBig": "“{name}” é grande demais para passar (no máximo 20 MB). Mande pelo Kinbot.",
+  "channels.fileFailed": "O Telegram não entregou “{name}”, então ele não foi. Mande pelo Kinbot.",
   "channels.voiceEmpty": "Não ouvi nenhuma palavra nesse áudio.",
   "channels.voiceFailed": "Não consegui escrever esse áudio: {reason}",
   "channels.late": "Você mandou isto às {at}, com o Kinbot desligado. **{bot}** recebeu agora.",
@@ -37,7 +38,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.wantsSecret": "{bot} precisa de uma senha ou chave",
   "channels.wantsAnswer": "{bot} tem uma pergunta para você",
   "channels.inKinbotSensitive":
-    "Este envolve dinheiro, não pode ser desfeito ou mexe com senha, então a resposta é dada no Kinbot, não aqui.",
+    "Aqui só se aprova ler um arquivo ou um comando simples que só consulta. Este é respondido no Kinbot.",
   "channels.inKinbotSecret": "Senhas e valores do Cofre nunca são digitados num aplicativo de mensagens.",
   "channels.inKinbotQuestion": "Responda no Kinbot.",
   "channels.approve": "Aprovar",

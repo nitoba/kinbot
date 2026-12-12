@@ -6430,7 +6430,7 @@ if (envTailnet) {
 // Tailscale and Cloudflare links switched on in Settings come back with the gateway.
 if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
 const pidFile = path.join(dataRoot, "gateway.pid");
-function stopGateway() {
+async function stopGateway() {
   providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop();
   void memoryWire.stop(); // (#112) The store goes with the gateway
@@ -6440,7 +6440,9 @@ function stopGateway() {
   events.closeAll();
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
-  void telegramChannel.stop(); // (#74) the long poll is cut, so the next start isn't refused as a second reader
+  // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
+  // the database closes; a deadline, so a stop never hangs on the network.
+  await Promise.race([telegramChannel.stop().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3_000))]);
   try {
     db.close();
   } catch {}

@@ -3,7 +3,7 @@
 // room member's does), the masker (what a bot wrote leaves masked, as a push does) and remote access (the links back).
 // A voice note is written down by the T3 Code on this computer only, so the audio never leaves it.
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
-import { decodeAudio, speechLanguage, transcribeWithT3 } from "./channel-voice.mts";
+import { audioFormat, decodeAudio, speechLanguage, transcribeWithT3 } from "./channel-voice.mts";
 import type { ChannelBot, ChannelPorts } from "./channels.mts";
 
 type Target = { baseUrl: string; token: string };
@@ -110,10 +110,12 @@ export function createChannelPorts({
       if (!res.ok) throw new Error(`T3 Code answered ${res.status} for the file.`);
       return { type, id: made.attachmentId, name: file.name, mimeType, sizeBytes: file.bytes.length };
     },
-    async transcribe(audio) {
+    async transcribe(audio, mime) {
+      const format = audioFormat(mime);
+      if (!format) throw new Error(t("channels.voiceUnreadable"));
       let pcm: Buffer;
       try {
-        pcm = await decodeAudio(ffmpeg, audio);
+        pcm = await decodeAudio(ffmpeg, audio, format);
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === "ENOENT")
           throw new Error(t("channels.voiceNoFfmpeg"), { cause: error });

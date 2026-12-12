@@ -32,8 +32,31 @@ export const speechLanguage = (locale: string) => {
   return /^[a-z]{2,3}$/u.test(base) ? base : "auto";
 };
 
-/** Any audio ffmpeg reads, as 16 kHz mono 32-bit float samples, cut at five minutes. */
-export function decodeAudio(ffmpeg: string, audio: Buffer, { timeoutMs = 60_000 }: { timeoutMs?: number } = {}) {
+/**
+ * The one container ffmpeg may read for an audio type a chat app gives: a voice note is Ogg, a sent audio file one of a
+ * few common kinds. Null for anything else, which is never handed to ffmpeg (it would guess, from any of its formats).
+ */
+export function audioFormat(mime: string): string | null {
+  const type = mime.split(";")[0]!.trim().toLowerCase();
+  if (type === "audio/ogg" || type === "audio/opus" || type === "application/ogg") return "ogg";
+  if (type === "audio/mpeg" || type === "audio/mp3") return "mp3";
+  if (type === "audio/mp4" || type === "audio/x-m4a" || type === "audio/m4a" || type === "audio/aac") return "mov";
+  if (type === "audio/wav" || type === "audio/x-wav" || type === "audio/wave") return "wav";
+  if (type === "audio/flac" || type === "audio/x-flac") return "flac";
+  if (type === "audio/webm") return "matroska";
+  return null;
+}
+
+/**
+ * Audio of the given container (`audioFormat`) as 16 kHz mono 32-bit float samples, cut at five minutes. ffmpeg reads only
+ * the pipe (no file, no network, no other protocol a playlist could name) and only that container.
+ */
+export function decodeAudio(
+  ffmpeg: string,
+  audio: Buffer,
+  format: string,
+  { timeoutMs = 60_000 }: { timeoutMs?: number } = {},
+) {
   return new Promise<Buffer>((resolve, reject) => {
     const child = spawn(
       ffmpeg,
@@ -42,6 +65,10 @@ export function decodeAudio(ffmpeg: string, audio: Buffer, { timeoutMs = 60_000 
         "-loglevel",
         "error",
         "-nostdin",
+        "-protocol_whitelist",
+        "pipe",
+        "-f",
+        format,
         "-i",
         "pipe:0",
         "-t",

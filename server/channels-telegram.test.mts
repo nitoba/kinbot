@@ -15,15 +15,29 @@ import { createTelegramService } from "./channel-service.mts";
 import { createChannelStore } from "./channel-store.mts";
 import { createChannelHub, type ChannelBot, type ChannelPorts, type ThreadProjection } from "./channels.mts";
 import { createDatabase } from "./db.mts";
+import { createMasker } from "./secret-mask.mts";
 
 const TOKEN = "123456789:AAEexampleExampleExampleExample_xyz12";
+/** Another bot's token (the owner switches bots). */
+const TOKEN2 = "987123456:AAEsecondSecondSecondSecondSec_xyz34";
+/** A secret the real masker knows by its shape (a GitHub token). */
+const SECRET = "ghp_aB3dE5fG7hJ9kL1mN3pQ5rS7tU9vW1xY3z5A";
 const OWNER = { id: 4242, first_name: "Bruno", is_bot: false };
 const STRANGER = { id: 6666, first_name: "Mallory", is_bot: false };
 
 /** A Bot API call the fake took; `sentId` is the message id a `sendMessage` got. */
 type Call = { method: string; body: Record<string, any>; sentId?: number };
 
-/** Telegram's Bot API as Kinbot uses it, in memory. */
+/** What Telegram counts of a text sent with HTML: the words once the markup is read. */
+const visible = (html: string) =>
+  html
+    .replace(/<[^>]+>/g, "")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&amp;/g, "&");
+
+/** Telegram's Bot API as Kinbot uses it, in memory, with the real API's errors (a 400 and its own words). */
 async function fakeTelegram(t: TestContext) {
   let updateId = 1000;
   let messageId = 10;
@@ -33,6 +47,8 @@ async function fakeTelegram(t: TestContext) {
   const calls: Call[] = [];
   /** Files by their path; `size` is what Telegram says of one (it can be more than the bytes kept here). */
   const files = new Map<string, { bytes: Buffer; mime: string; size?: number }>();
+  /** The longest text a message takes, as Telegram counts it (4096). */
+  const limits = { text: 4096 };
   let wake: (() => void) | null = null;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://fake");
@@ -48,7 +64,8 @@ async function fakeTelegram(t: TestContext) {
       return res.end(found.bytes);
     }
     const call = /^\/bot([^/]+)\/(\w+)$/.exec(url.pathname);
-    if (!call || call[1] !== TOKEN) return reply({ ok: false, error_code: 401, description: "Unauthorized" }, 401);
+    if (!call || (call[1] !== TOKEN && call[1] !== TOKEN2))
+      return reply({ ok: false, error_code: 401, description: "Unauthorized" }, 401);
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
     const body = chunks.length ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
@@ -57,7 +74,10 @@ async function fakeTelegram(t: TestContext) {
     if (method === "getMe")
       return reply({
         ok: true,
-        result: { id: 123456789, is_bot: true, username: "kinbot_test_bot", first_name: "Kinbot" },
+        result:
+          call[1] === TOKEN
+            ? { id: 123456789, is_bot: true, username: "kinbot_test_bot", first_name: "Kinbot" }
+            : { id: 987123456, is_bot: true, username: "kinbot_other_bot", first_name: "Other" },
       });
     if (method === "getUpdates") {
       if (typeof body.offset === "number")
@@ -71,8 +91,9 @@ async function fakeTelegram(t: TestContext) {
       return reply({ ok: true, result: updates.slice() });
     }
     if (method === "sendMessage") {
-      if (String(body.text).length > 4096)
-        return reply({ ok: false, error_code: 400, description: "message is too long" }, 400);
+      const counted = body.parse_mode === "HTML" ? visible(String(body.text)) : String(body.text);
+      if (counted.length > limits.text)
+        return reply({ ok: false, error_code: 400, description: "Bad Request: message is too long" }, 400);
       calls.at(-1)!.sentId = ++sentId;
       return reply({ ok: true, result: { message_id: sentId, chat: { id: body.chat_id }, text: body.text } });
     }
@@ -81,6 +102,9 @@ async function fakeTelegram(t: TestContext) {
         [...files.keys()].find((key) => key.split("/")[1]!.startsWith(`${body.file_id}.`)) ??
         `voice/${body.file_id}.oga`;
       const found = files.get(filePath);
+      // Telegram hands bots files of at most 20 MB; for a bigger one getFile is refused, with these words.
+      if ((found?.size ?? 0) > 20 * 1024 * 1024)
+        return reply({ ok: false, error_code: 400, description: "Bad Request: file is too big" }, 400);
       return reply({
         ok: true,
         result: { file_id: body.file_id, file_path: filePath, file_size: found?.size ?? found?.bytes.length },
@@ -102,6 +126,7 @@ async function fakeTelegram(t: TestContext) {
     base,
     calls,
     files,
+    limits,
     /** A message from `from`; returns its message id. */
     message(from: typeof OWNER, text: string, extra: Record<string, unknown> = {}, at = Date.now()) {
       const id = ++messageId;
@@ -152,6 +177,7 @@ type Thread = { runs: Record<string, any>[]; turnItems: Record<string, any>[] };
 
 /** The bots and T3 behind the hub's ports. A message gets the reply `reply(bot, text)` gives, or waits on an approval. */
 function fakeKinbot() {
+  const masker = createMasker();
   const bots: ChannelBot[] = [
     { slug: "atlas", name: "Atlas", mainThreadId: "thread-atlas", primary: true },
     { slug: "nova", name: "Nova", mainThreadId: "thread-nova", primary: false },
@@ -162,6 +188,8 @@ function fakeKinbot() {
   let ordinal = 0;
   const state = {
     t3Down: false,
+    /** How long a hand-over takes. */
+    dispatchMs: 0,
     remote: "https://kinbot.example.ts.net" as string | null,
     /** What a message does: a reply, or an approval it waits on. */
     script: (bot: ChannelBot, text: string): { reply?: string; approval?: Record<string, unknown>; hold?: true } => ({
@@ -185,8 +213,11 @@ function fakeKinbot() {
     bots: async () => bots,
     dispatch: async (bot, message) => {
       if (state.t3Down) throw new Error("socket not open");
+      if (state.dispatchMs) await new Promise((resolve) => setTimeout(resolve, state.dispatchMs));
       const thread = threads.get(bot.mainThreadId!)!;
-      if (thread.runs.some((run) => run.userMessageId === message.messageId)) return; // the same command again
+      // The same command again is refused, the strictest a T3 could be: Kinbot must not depend on it being taken.
+      if (thread.runs.some((run) => run.userMessageId === message.messageId))
+        throw new Error("command was already processed");
       dispatched.push({ slug: bot.slug, ...message });
       const run = { id: `run-${++ordinal}`, ordinal, status: "running", userMessageId: message.messageId };
       thread.runs.push(run);
@@ -218,7 +249,8 @@ function fakeKinbot() {
     },
     remoteBase: async () => state.remote,
     t: (key: MessageKey, params?: Params) => translate("en", key, params),
-    mask: (text) => text.replaceAll("hunter2-secret", "[hidden]"),
+    // The gateway's own masker, as it is wired there (masker.maskNotice).
+    mask: (text) => masker.maskNotice(text),
   };
   return { bots, threads, dispatched, responded, state, ports, complete };
 }
@@ -383,15 +415,15 @@ test("an approval comes with Approve and Not now; the press answers T3 and the r
       type: "approval_request",
       requestId: "req-1",
       requestKind: "command",
-      title: "Run the tests",
-      prompt: "npm test",
+      title: "See what changed",
+      prompt: "git status",
       options: [{ decision: "accept" }, { decision: "decline" }],
     },
   });
-  env.telegram.message(OWNER, "run the tests");
+  env.telegram.message(OWNER, "what changed");
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Wants to run a command/), "the approval");
   const card = lastWith(env.telegram.sent(OWNER.id), /Wants to run a command/)!;
-  assert.match(card.body.text, /<pre><code>npm test<\/code><\/pre>/);
+  assert.match(card.body.text, /<pre><code>git status<\/code><\/pre>/);
   const buttons = card.body.reply_markup.inline_keyboard[0] as { text: string; callback_data: string }[];
   assert.deepEqual(
     buttons.map((button) => button.text),
@@ -418,38 +450,47 @@ test("an approval comes with Approve and Not now; the press answers T3 and the r
   assert.equal(env.kinbot.responded.length, 1);
 });
 
-test("money, what can't be undone and a password never complete in Telegram: a one-time link instead", async (t) => {
+test("only what just reads is approved in Telegram; anything else, and a password, get a one-time link instead", async (t) => {
   const env = await setup(t);
   await env.pair();
+  const plain: Record<string, Record<string, unknown>> = {
+    // An ordinary file name: no word of it says "danger", and it is still not answered in a chat app.
+    rm: { requestKind: "command", title: "Tidy up", prompt: "rm notes.txt" },
+    // A connected app's tool, whose name a word boundary doesn't split.
+    mail: { requestKind: "permission", title: "mcp__gmail__send_email", prompt: "to: someone@example.com" },
+  };
   env.kinbot.state.script = (_bot, text) =>
-    text === "push"
-      ? {
-          approval: {
-            type: "approval_request",
-            requestId: "req-push",
-            requestKind: "command",
-            title: "Push",
-            prompt: "git push --force origin main",
-          },
-        }
-      : text === "pay"
+    plain[text]
+      ? { approval: { type: "approval_request", requestId: `req-${text}`, ...plain[text] } }
+      : text === "push"
         ? {
             approval: {
               type: "approval_request",
-              requestId: "req-pay",
-              requestKind: "permission",
-              title: "Pay the invoice of R$ 120",
+              requestId: "req-push",
+              requestKind: "command",
+              title: "Push",
+              prompt: "git push --force origin main",
             },
           }
-        : { approval: { type: "secret_request", id: "secret-1", requestId: "secret-1", label: "GitHub token" } };
-  for (const words of ["push", "pay", "key"]) env.telegram.message(OWNER, words);
+        : text === "pay"
+          ? {
+              approval: {
+                type: "approval_request",
+                requestId: "req-pay",
+                requestKind: "permission",
+                title: "Pay the invoice of R$ 120",
+              },
+            }
+          : { approval: { type: "secret_request", id: "secret-1", requestId: "secret-1", label: "GitHub token" } };
+  for (const words of ["push", "pay", "key", "rm", "mail"]) env.telegram.message(OWNER, words);
   await env.until(
-    () => env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text)).length === 3,
-    "three links",
+    () => env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text)).length === 5,
+    "five links",
   );
   const cards = env.telegram.sent(OWNER.id).filter((call) => /\/go\//.test(call.body.text));
   for (const card of cards) assert.equal(card.body.reply_markup, undefined, "no buttons on a sensitive request");
   assert.match(cards[2]!.body.text, /never typed in a chat app/);
+  assert.match(cards[3]!.body.text, /rm notes\.txt/);
   assert.equal(env.kinbot.responded.length, 0);
 
   // The link works once, to the conversation; then it goes Home.
@@ -578,24 +619,176 @@ test("a long reply is cut into pieces Telegram takes, a code block closed and op
   assert.match(pieces[0]!.body.text, /<b>Report<\/b>/);
 });
 
-test("what a bot wrote leaves masked, and a file too big to pass on is said once while the words still go", async (t) => {
+test("what a bot wrote leaves masked by the gateway's own masker", async (t) => {
   const env = await setup(t);
   await env.pair();
-  env.kinbot.state.script = (bot, text) => ({ reply: `${bot.name} heard: ${text}. The key is hunter2-secret.` });
+  env.kinbot.state.script = (bot, text) => ({ reply: `${bot.name} heard: ${text}. The key is ${SECRET}.` });
+  env.telegram.message(OWNER, "the key?");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: the key\?/), "the reply");
+  assert.match(lastWith(env.telegram.sent(OWNER.id), /heard: the key\?/)!.body.text, /The key is ⟦•+·[0-9a-f]+⟧\./);
+  assert.ok(!texts(env.telegram.calls).some((text) => text.includes(SECRET)), "the secret never reaches Telegram");
+});
+
+test("Needs you reaches Telegram masked too", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  await env.parts.service.setNeedsYou(true);
+  await env.parts.hub.needsYou({
+    title: `Atlas waits: ${SECRET}`,
+    body: `Use ${SECRET} to sign in?`,
+    tag: "waiting-1",
+    url: "/?bot=atlas",
+    bot: "atlas",
+    kind: "waiting",
+  });
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas waits/), "the notice");
+  assert.ok(!texts(env.telegram.calls).some((text) => text.includes(SECRET)), "the secret never reaches Telegram");
+});
+
+test("a file Telegram won't hand over (over 20 MB) is said once; the words and the next message go at once", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  // Telegram's message doesn't always say a file's size; getFile then refuses it (400, "file is too big").
   env.telegram.files.set("documents/big.bin", {
     bytes: Buffer.alloc(10),
     mime: "application/octet-stream",
     size: 30 * 1024 * 1024,
   });
-  env.telegram.message(OWNER, "", {
-    caption: "here is the file",
-    document: { file_id: "big", file_size: 30 * 1024 * 1024, file_name: "big.bin" },
-  });
-  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/), "the reply");
-  assert.ok(lastWith(env.telegram.sent(OWNER.id), /too big to pass on/), "the owner is told the file didn't go");
-  assert.match(lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/)!.body.text, /The key is \[hidden\]\./);
-  assert.ok(
-    !texts(env.telegram.calls).some((text) => text.includes("hunter2-secret")),
-    "the secret never reaches Telegram",
+  env.telegram.message(OWNER, "", { caption: "here is the file", document: { file_id: "big", file_name: "big.bin" } });
+  env.telegram.message(OWNER, "and right after");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: and right after/), "the next message's reply");
+  assert.deepEqual(
+    env.kinbot.dispatched.map((entry) => entry.text),
+    ["here is the file", "and right after"],
   );
+  assert.equal(env.telegram.sent(OWNER.id).filter((call) => /too big to pass on/.test(call.body.text)).length, 1);
+  assert.ok(
+    !env.telegram.sent(OWNER.id).some((call) => /can't reach T3 Code/.test(call.body.text)),
+    "T3 is not blamed",
+  );
+
+  // When the message says the size, the file isn't even asked for.
+  const before = env.telegram.calls.filter((call) => call.method === "getFile").length;
+  env.telegram.message(OWNER, "", {
+    caption: "another",
+    document: { file_id: "huge", file_size: 40 * 1024 * 1024, file_name: "huge.bin" },
+  });
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: another/), "the reply");
+  assert.equal(env.telegram.calls.filter((call) => call.method === "getFile").length, before);
+  assert.ok(lastWith(env.telegram.sent(OWNER.id), /“huge\.bin” is too big/));
+});
+
+test("a reply that grows past Telegram's limit once rendered (a wide table) is cut again, and every row arrives", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  // A short source whose padded columns make a much longer text: one long cell in the first column widens every row.
+  const rows = Array.from({ length: 60 }, (_, i) => `| ${i === 0 ? "x".repeat(120) : "-"} | row ${i} |`);
+  const table = ["| note | name |", "| --- | --- |", ...rows].join("\n");
+  assert.ok(table.length < 3_500, `the source fits one piece (${table.length})`);
+  env.kinbot.state.script = () => ({ reply: `${table}\n\nThe end.` });
+  env.telegram.message(OWNER, "the table");
+  // Only what Telegram took counts (a refused send is in the calls too).
+  const took = () => env.telegram.sent(OWNER.id).filter((call) => call.sentId);
+  await env.until(() => took().some((call) => /The end\./.test(call.body.text)), "the last piece");
+  const sent = took().map((call) => String(call.body.text));
+  for (let i = 0; i < 60; i++)
+    assert.ok(
+      sent.some((text) => new RegExp(`row ${i}\\b`).test(text)),
+      `row ${i} arrived`,
+    );
+  assert.ok(!env.logs.some((line) => /refused a message/.test(line)), "nothing was lost");
+});
+
+test("a piece Telegram still finds too long is cut again rather than lost, in order", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  env.telegram.limits.text = 1_000;
+  const words = Array.from({ length: 300 }, (_, i) => `w${i}`).join(" ");
+  env.kinbot.state.script = () => ({ reply: words });
+  env.telegram.message(OWNER, "many words");
+  await env.until(
+    () => env.telegram.sent(OWNER.id).some((call) => call.sentId && /\bw299\b/.test(call.body.text)),
+    "the last word",
+  );
+  const delivered = env.telegram
+    .sent(OWNER.id)
+    .filter((call) => call.sentId && /\bw\d+\b/.test(call.body.text))
+    .map((call) => String(call.body.text))
+    .join(" ");
+  assert.equal(delivered.replace(/^<b>Atlas<\/b>\n/, "").replace(/\s+/g, " "), words, "every word, in order");
+});
+
+test("a stop between the hand-over to T3 and its mark: after the restart the message is answered, not sent again", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  const store = env.parts.store;
+  const mark = store.markInbox;
+  let crashed = false;
+  // The gateway dies right after T3 took the message, before the row says so.
+  store.markInbox = (id, patch) => {
+    if (patch.state === "dispatched" && !crashed) {
+      crashed = true;
+      throw new Error("the gateway stopped");
+    }
+    return mark(id, patch);
+  };
+  env.telegram.message(OWNER, "only once");
+  await env.until(() => crashed, "the stop");
+  await env.restart(() => {
+    // Due at once, so the test needn't wait the backoff out.
+    for (const row of env.parts.store.dueInbox(new Date(Date.now() + 3_600_000).toISOString()))
+      env.parts.store.markInbox(row.id, { nextAt: new Date(0).toISOString() });
+  });
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: only once/), "the reply");
+  assert.equal(env.kinbot.dispatched.length, 1, "T3 got it once");
+});
+
+test("stopping waits for a hand-over in flight, so it is marked before the database closes", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  env.kinbot.state.dispatchMs = 400;
+  env.kinbot.state.script = () => ({ hold: true });
+  env.telegram.message(OWNER, "in flight");
+  // Ticks until the hand-over has started (the message is prepared), then stops while T3 still holds it.
+  const started = () =>
+    (env.db.raw.prepare("SELECT data FROM channel_inbox").all() as { data: string }[]).some((row) =>
+      row.data.includes('"prepared"'),
+    );
+  while (!started()) {
+    void env.parts.hub.tick();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+  assert.equal(env.kinbot.dispatched.length, 0, "T3 hasn't answered yet");
+  await env.parts.service.stop();
+  assert.equal(env.parts.store.dispatched().length, 1, "the row says the message is with the bot");
+});
+
+test("switching to another bot stops the old one's poll before its chats are forgotten", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  const order: string[] = [];
+  const { hub, store } = env.parts;
+  const detach = hub.detach;
+  hub.detach = async (id) => {
+    order.push("stop");
+    return detach(id);
+  };
+  const forget = store.forget;
+  store.forget = (channel) => {
+    order.push("forget");
+    return forget(channel);
+  };
+  await env.parts.service.connect(TOKEN2);
+  assert.deepEqual(order.slice(0, 2), ["stop", "forget"]);
+  assert.equal((await env.parts.service.view()).bot?.username, "kinbot_other_bot");
+});
+
+test("a stranger's words aren't kept once the message is ignored", async (t) => {
+  const env = await setup(t);
+  env.telegram.message(STRANGER, "my secret plan");
+  await env.until(() => env.logs.some((line) => /isn't the owner/.test(line)), "the stranger to be logged");
+  const rows = env.db.raw.prepare("SELECT state, data FROM channel_inbox").all() as { state: string; data: string }[];
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0]!.state, "ignored");
+  assert.ok(!rows[0]!.data.includes("my secret plan"), "the words are dropped");
 });

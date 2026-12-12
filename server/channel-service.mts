@@ -99,6 +99,15 @@ export function createTelegramService({
     return syncing;
   }
 
+  /** Stops the running adapter, in turn with `sync`. */
+  function detach() {
+    syncing = syncing.then(async () => {
+      if (attachedToken) await hub.detach("telegram");
+      attachedToken = null;
+    });
+    return syncing;
+  }
+
   async function view(): Promise<TelegramStatus> {
     const status = hub.status("telegram");
     return {
@@ -125,7 +134,11 @@ export function createTelegramService({
       throw refuse("Telegram couldn't be reached to check the token. Nothing was saved; try again.", 502);
     }
     const previous = config.bot();
-    if (previous && previous.id !== me.id) store.forget("telegram");
+    // Another bot: the old one's poll stops first, so it can't write its place back after the old chats are forgotten.
+    if (previous && previous.id !== me.id) {
+      await detach();
+      store.forget("telegram");
+    }
     const code = await config.connect(value, me);
     await sync();
     log(`channels: telegram connected as @${me.username}`);

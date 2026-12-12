@@ -20,6 +20,7 @@ export const EN_CHANNELS = {
   "channels.voice.http": "T3 Code answered {status}.",
   "channels.voice.noText": "T3 Code gave no transcript.",
   "channels.fileTooBig": "“{name}” is too big to pass on (20 MB at most). Send it in Kinbot instead.",
+  "channels.fileFailed": "Telegram couldn't hand over “{name}”, so it didn't go. Send it in Kinbot instead.",
   "channels.voiceEmpty": "I couldn't hear any words in that voice note.",
   "channels.voiceFailed": "I couldn't write down that voice note: {reason}",
   "channels.late": "You sent this at {at} while Kinbot was away. **{bot}** has it now.",
@@ -35,7 +36,7 @@ export const EN_CHANNELS = {
   "channels.wantsSecret": "{bot} needs a password or a key",
   "channels.wantsAnswer": "{bot} has a question for you",
   "channels.inKinbotSensitive":
-    "This one involves money, can't be undone or touches a password, so it is answered in Kinbot, not here.",
+    "Only reading a file or a simple command that just looks is approved here. This one is answered in Kinbot.",
   "channels.inKinbotSecret": "Passwords and Vault values are never typed in a chat app.",
   "channels.inKinbotQuestion": "Answer it in Kinbot.",
   "channels.approve": "Approve",

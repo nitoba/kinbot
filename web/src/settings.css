@@ -520,89 +520,76 @@
   }
 }
 
-/* Notifications: what one looks like, with the lead bot in it. */
-.kin-notice-art {
-  position: relative;
-  display: block;
-  width: 152px;
-  height: 78px;
-}
-.kin-notice-back,
-.kin-notice-card {
-  position: absolute;
-  border: 1px solid var(--edge-hover);
-  border-radius: 16px;
-  background: color-mix(in srgb, var(--fg) 5%, var(--surface-raised));
-}
-.kin-notice-back {
-  top: 4px;
-  right: 14px;
-  left: 14px;
-  height: 46px;
-  opacity: 0.55;
-}
-.kin-notice-card {
-  right: 0;
-  bottom: 4px;
-  left: 0;
+/* Notifications (#289): the quiet hours' card, its window, the times and the line at the page's foot. */
+.kin-quiet .kin-quiet-window {
   display: flex;
-  height: 54px;
+  min-height: 0;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 9px;
-  padding-inline: 11px;
-  background: color-mix(in srgb, var(--fg) 8%, var(--surface-raised));
-  box-shadow: var(--lift-hover);
-  color: var(--bot-text);
+  justify-content: space-between;
+  gap: 12px 16px;
+  padding: 2px 16px 14px 68px;
 }
-.kin-notice-lines {
+.kin-quiet .kin-quiet-window::after {
+  display: none;
+}
+.kin-quiet-times {
   display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: 6px;
+  align-items: center;
+  gap: 10px;
+  font-size: 13px;
 }
-.kin-notice-lines > i {
-  width: 78%;
-  height: 6px;
-  border-radius: 3px;
-  background: color-mix(in srgb, var(--fg) 34%, transparent);
-}
-.kin-notice-lines > i + i {
-  width: 52%;
-  opacity: 0.5;
-}
-.kin-notice-art[data-off] {
-  opacity: 0.62;
-}
-.kin-notice-art[data-off] .kin-notice-card {
+.kin-time {
+  display: inline-flex;
+  height: 40px;
+  align-items: center;
+  gap: 8px;
+  padding-inline: 12px 8px;
   color: var(--fg-muted);
+  cursor: text;
 }
-@media (prefers-reduced-motion: no-preference) {
-  .kin-notice-art:not([data-off]) .kin-notice-card {
-    animation: kin-notice-in 420ms var(--ease-spring) 180ms backwards;
-  }
-  .kin-notice-bell {
-    transform-origin: 50% 10%;
-    animation: kin-notice-ring 900ms ease-in-out 560ms;
-  }
+.kin-time > input {
+  width: 4.6em;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  outline: none;
 }
-@keyframes kin-notice-in {
-  from {
-    opacity: 0;
-    transform: translateY(-16px) scale(0.94);
-  }
+.kin-time > input::-webkit-calendar-picker-indicator {
+  display: none;
 }
-@keyframes kin-notice-ring {
-  20% {
-    rotate: 16deg;
-  }
-  40% {
-    rotate: -13deg;
-  }
-  60% {
-    rotate: 8deg;
-  }
-  80% {
-    rotate: -5deg;
+.kin-time:focus-within {
+  border-color: color-mix(in srgb, var(--action) 62%, var(--edge));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
+}
+.kin-notify-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  padding: 12px 16px;
+  background: color-mix(in srgb, var(--surface-inset) 40%, transparent);
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.kin-notify-foot > svg {
+  flex-shrink: 0;
+  color: var(--success-text);
+}
+.kin-notify-wall {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 14px 16px;
+}
+@media (max-width: 640px) {
+  .kin-quiet .kin-quiet-window {
+    padding-left: 16px;
   }
 }
 

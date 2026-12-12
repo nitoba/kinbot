@@ -34,6 +34,8 @@ export const EN_ALERTS = {
   "notify.daysShort.weekends": "weekends",
   "notify.expiring.title": "Let through what expires",
   "notify.expiring.text": "An approval that expires before {time} still rings.",
+  "notify.kinds.help": "Requests and approvals, when a bot finishes, routine results, problems, bots talking.",
+  "notify.bots.help": "Mute one bot. Its requests still wait in Needs you.",
   "notify.kinds.title": "What notifies",
   "notify.kind.request": "Requests and approvals",
   "notify.kind.request.text": "When a bot needs you.",

@@ -1,0 +1,77 @@
+// (#74) The routes the chat channels' Settings screen will use (it comes with the design round; the CLI uses the same
+// service today). Behind the app's sign-in like every /api route; writes need JSON from this page's origin.
+//   GET    /api/channels                     { telegram }: the bot, the owner paired, the link's state, what waits
+//   POST   /api/channels/telegram            { token } -> { link, code, telegram }: checks the token with Telegram, saves it sealed
+//   POST   /api/channels/telegram/pair       -> { link, code, telegram }: a new one-time pairing link
+//   PATCH  /api/channels/telegram            { needsYou } Needs you items are sent to Telegram too
+//   DELETE /api/channels/telegram            forgets the token, the owner and the channel's messages
+// And the one-time link a chat app gets instead of an answer it must not give there (an approval with money, a password):
+//   GET    /go/<token>                       once, within 30 minutes: to that conversation in Kinbot (its sign-in still asks)
+import type { IncomingMessage, ServerResponse } from "node:http";
+import type { TelegramService } from "./channel-service.mts";
+
+export function createChannelRoutes({
+  telegram,
+  useLink,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin,
+}: {
+  telegram: TelegramService;
+  useLink: (token: string) => string | null;
+  send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
+  readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
+  requireJson: (req: IncomingMessage) => void;
+  checkOrigin: (req: IncomingMessage) => boolean;
+}) {
+  const noStore = { "cache-control": "no-store" };
+  return {
+    /** The one-time link; it needs no sign-in to be spent, and leads only to a page that asks for it. */
+    openLink(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
+      const found = /^\/go\/([A-Za-z0-9_-]{16,64})$/u.exec(url.pathname);
+      if (!found || (req.method !== "GET" && req.method !== "HEAD")) return false;
+      const target = useLink(found[1]!);
+      // A used or old link goes Home, where Needs you shows what still waits.
+      const location = target && target.startsWith("/?") ? target : "/?link=used";
+      res.writeHead(302, { location, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      res.end();
+      return true;
+    },
+    async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
+      const path = url.pathname;
+      if (path !== "/api/channels" && !path.startsWith("/api/channels/")) return false;
+      const method = req.method ?? "GET";
+      if (method === "GET" && path === "/api/channels")
+        return (send(res, 200, { telegram: await telegram.view() }, noStore), true);
+      if (path !== "/api/channels/telegram" && path !== "/api/channels/telegram/pair")
+        return (send(res, 404, { error: "not found" }), true);
+      if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+      try {
+        if (method === "POST" && path === "/api/channels/telegram") {
+          requireJson(req);
+          const made = await telegram.connect(((await readBody(req, 4096)) ?? {}).token);
+          return (send(res, 200, { link: made.link, code: made.code, telegram: made.view }, noStore), true);
+        }
+        if (method === "POST" && path === "/api/channels/telegram/pair") {
+          requireJson(req);
+          const made = await telegram.pair();
+          return (send(res, 200, { link: made.link, code: made.code, telegram: made.view }, noStore), true);
+        }
+        if (method === "PATCH" && path === "/api/channels/telegram") {
+          requireJson(req);
+          const view = await telegram.setNeedsYou(((await readBody(req, 1024)) ?? {}).needsYou);
+          return (send(res, 200, { telegram: view }, noStore), true);
+        }
+        if (method === "DELETE" && path === "/api/channels/telegram")
+          return (send(res, 200, { telegram: await telegram.disconnect() }, noStore), true);
+      } catch (error) {
+        const status = (error as { status?: number }).status;
+        if (typeof status === "number" && status >= 400 && status < 600)
+          return (send(res, status, { error: (error as Error).message }, noStore), true);
+        throw error;
+      }
+      return (send(res, 405, { error: "method not allowed" }), true);
+    },
+  };
+}

@@ -65,7 +65,13 @@ export function chatMenuItems(bot: Bot, chat: ChatRow, on: MenuHandlers): MenuIt
       { label: t("words.deleteMore"), icon: <TrashIcon size={14} />, danger: true, onSelect: on.remove },
     ];
   return [
-    { label: t("words.rename"), icon: <PencilIcon size={14} />, onSelect: on.rename },
+    {
+      label: t("words.rename"),
+      icon: <PencilIcon size={14} />,
+      // F2 is the desktop's key: the phone's sheet has no keyboard to name it.
+      ...(sheet ? {} : { detail: t("chatName.key") }),
+      onSelect: on.rename,
+    },
     {
       label: chat.pinned ? t("words.unpin") : t("words.pinTop"),
       icon: chat.pinned ? <PinOffIcon size={14} /> : <PinIcon size={14} />,
@@ -125,6 +131,8 @@ export function useChatMenu(bot: Bot, sheet?: SheetMenuOptions) {
         setMenu({ chat, x: point.clientX, y: point.clientY });
       },
       renaming,
+      /** F2 on a row. */
+      onStartRename: (chat: ChatRow) => setRenaming(chat.threadId),
       onRename: (chat: ChatRow, title: string) => {
         setRenaming(null);
         if (title && title !== chat.title) run(() => renameChat(chat.threadId, title), t("chatMenu.renameFailed"));

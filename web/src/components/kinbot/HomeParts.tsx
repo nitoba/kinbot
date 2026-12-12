@@ -2,8 +2,8 @@
 // and the first-time welcome. The panels (HomePanels.tsx), the timeline (HomeToday.tsx) and the usage bars
 // (HomeUsage.tsx) are drawn from `HomeModel` too; none reads the store but the faces of a bot (they read its main thread).
 import { clsx } from "clsx";
-import { ChevronRightIcon, PlusIcon } from "../../icons";
-import type { ReactNode, Ref } from "react";
+import { ChevronRightIcon, PencilIcon, PlusIcon } from "../../icons";
+import { useState, type ReactNode, type Ref } from "react";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import type { HomeBot, HomeChat, HomeModel, LineTone, Mood } from "../../lib/kinbot/home";
@@ -11,7 +11,8 @@ import type { Bot } from "../../lib/types";
 import { botStatus, useApp } from "../../store";
 import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
-import { Pill } from "../ui";
+import { HoldButton, Menu, Pill, type MenuPoint } from "../ui";
+import { InlineRename, TitleMark, useRename } from "./ChatRename"; // (#293) Rename a chat from Home too
 import { ScenePage } from "./Scene";
 import { StatusFace } from "./StatusFace";
 
@@ -112,6 +113,9 @@ export function SeeAll({ label, onClick }: { label: string; onClick: () => void 
   );
 }
 
+/** The bot's main conversation keeps its name; any other chat can be renamed from its row. */
+const renamable = (chat: HomeChat) => chat.threadId !== chat.bot.mainThreadId;
+
 export function RecentChats({
   chats,
   onOpen,
@@ -121,6 +125,9 @@ export function RecentChats({
   onOpen: (chat: HomeChat) => void;
   onSeeAll: () => void;
 }) {
+  const rename = useRename();
+  const [renaming, setRenaming] = useState<string | null>(null);
+  const [menu, setMenu] = useState<{ chat: HomeChat; x: number; y: number } | null>(null);
   return (
     <Panel
       title={t("home.recent.title")}
@@ -132,30 +139,100 @@ export function RecentChats({
       ) : (
         <ul className="-mx-1.5 flex flex-col">
           {chats.map((chat) => (
-            <li key={chat.threadId}>
-              <button
-                type="button"
-                data-recent={chat.threadId}
-                style={botTokens(chat.bot.color)}
-                onClick={() => onOpen(chat)}
-                className="home-chat"
-              >
-                <Face bot={chat.bot} mood={chat.mood} size={36} threadId={chat.threadId} />
-                <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[14.5px] font-medium">{chat.title}</span>
-                  <span className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
-                    {/* The name stays on one line; a long preview is what gets cut. */}
-                    <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap">{botName(chat.bot)}</span>
-                    <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
-                      · {chat.line}
+            <li
+              key={chat.threadId}
+              className="home-chat-item"
+              data-renaming={renaming === chat.threadId ? "" : undefined}
+            >
+              {renaming === chat.threadId ? (
+                <div className="home-chat" style={botTokens(chat.bot.color)} data-editing="">
+                  <Face bot={chat.bot} mood={chat.mood} size={36} threadId={chat.threadId} />
+                  <span className="min-w-0 flex-1">
+                    <InlineRename
+                      value={chat.title}
+                      label={t("chatName.renameNamed", { title: chat.title })}
+                      onDone={(next) => {
+                        setRenaming(null);
+                        if (next !== null) rename(chat.threadId, chat.title, next);
+                      }}
+                    />
+                    <span className="block truncate text-[12.5px] text-muted">
+                      {chat.bot.name} · {t("chatName.renaming")}
                     </span>
                   </span>
-                </span>
-                <span className="tabular shrink-0 text-[12.5px] text-muted">{chat.time}</span>
-              </button>
+                </div>
+              ) : (
+                <>
+                  <HoldButton
+                    type="button"
+                    data-recent={chat.threadId}
+                    style={botTokens(chat.bot.color)}
+                    onClick={() => onOpen(chat)}
+                    onMenu={(point: MenuPoint) => {
+                      if (!renamable(chat)) return;
+                      point.preventDefault();
+                      setMenu({ chat, x: point.clientX, y: point.clientY });
+                    }}
+                    onKeyDown={(event) => {
+                      if (event.key === "F2" && renamable(chat)) {
+                        event.preventDefault();
+                        setRenaming(chat.threadId);
+                      }
+                    }}
+                    className="home-chat"
+                  >
+                    <Face bot={chat.bot} mood={chat.mood} size={36} threadId={chat.threadId} />
+                    <span className="min-w-0 flex-1">
+                      <span className="flex min-w-0 items-center gap-1.5">
+                        <span
+                          className="block min-w-0 truncate text-[14.5px] font-medium"
+                          onDoubleClick={() => renamable(chat) && setRenaming(chat.threadId)}
+                        >
+                          {chat.title}
+                        </span>
+                        {renamable(chat) && <TitleMark threadId={chat.threadId} />}
+                      </span>
+                      <span className="flex min-w-0 items-center gap-1.5 text-[12.5px]">
+                        {/* The name stays on one line; a long preview is what gets cut. */}
+                        <span className="max-w-[45%] shrink-0 truncate whitespace-nowrap">{botName(chat.bot)}</span>
+                        <span key={chat.line} className={clsx("kin-swap min-w-0 truncate", TONE[chat.tone])}>
+                          · {chat.line}
+                        </span>
+                      </span>
+                    </span>
+                    <span className="home-chat-time tabular shrink-0 text-[12.5px] text-muted">{chat.time}</span>
+                  </HoldButton>
+                  {renamable(chat) && (
+                    <button
+                      type="button"
+                      className="home-chat-pencil"
+                      aria-label={t("chatName.renameNamed", { title: chat.title })}
+                      title={t("words.rename")}
+                      onClick={() => setRenaming(chat.threadId)}
+                    >
+                      <PencilIcon size={14} aria-hidden="true" />
+                    </button>
+                  )}
+                </>
+              )}
             </li>
           ))}
         </ul>
+      )}
+      {menu && (
+        <Menu
+          x={menu.x}
+          y={menu.y}
+          onClose={() => setMenu(null)}
+          items={[
+            {
+              label: t("words.rename"),
+              icon: <PencilIcon size={14} />,
+              detail: t("chatName.key"),
+              onSelect: () => setRenaming(menu.chat.threadId),
+            },
+          ]}
+        />
       )}
     </Panel>
   );

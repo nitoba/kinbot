@@ -1,0 +1,145 @@
+/* Renaming a chat in place (#293): the header's pencil and field, Home's rows, and the mark that says whose a name is. */
+
+/* The header's title: the switcher button and, beside it, a pencil that shows on hover or focus. */
+.kin-crumb-wrap {
+  display: flex;
+  min-width: 0;
+  flex-shrink: 1;
+  align-items: center;
+  gap: 2px;
+}
+.kin-crumb-pencil {
+  display: grid;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  opacity: 0;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+.kin-crumb-wrap:hover .kin-crumb-pencil,
+.kin-crumb-wrap:focus-within .kin-crumb-pencil {
+  opacity: 1;
+}
+.kin-crumb-pencil:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.kin-crumb-pencil:focus-visible,
+.kin-rename-btn:focus-visible,
+.home-chat-pencil:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 1px;
+}
+
+/* The field a name is typed in, with its ✓ and ✕. */
+.kin-rename {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+}
+.kin-rename-field {
+  min-width: 0;
+  flex: 1;
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--focus);
+  border-radius: 10px;
+  background: var(--surface-inset);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--focus) 22%, transparent);
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  outline: none;
+}
+.kin-rename-btn {
+  display: grid;
+  width: 28px;
+  height: 28px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 8px;
+  color: var(--fg-muted);
+  transition:
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out,
+    transform var(--motion-fast) var(--ease-kin);
+}
+.kin-rename-btn:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.kin-rename-btn[data-ok] {
+  color: var(--success-text, var(--success));
+}
+.kin-rename-btn:active {
+  transform: scale(0.92);
+}
+
+/* Whose name it is: a sparkle for the bot's, a pencil for the person's. Quiet, with its words on hover. */
+.kin-title-mark {
+  display: inline-grid;
+  flex-shrink: 0;
+  place-items: center;
+  color: var(--fg-muted);
+  opacity: 0.75;
+}
+.kin-title-mark[data-by="bot"] {
+  color: color-mix(in srgb, var(--bot, var(--action)) 75%, var(--fg-muted));
+}
+
+/* Home's rows: the pencil replaces the time while the pointer is over the row. */
+.home-chat-item {
+  position: relative;
+}
+.home-chat-pencil {
+  position: absolute;
+  top: 50%;
+  right: 8px;
+  display: grid;
+  width: 30px;
+  height: 30px;
+  place-items: center;
+  border-radius: 9px;
+  background: var(--surface-control);
+  color: var(--fg-muted);
+  opacity: 0;
+  pointer-events: none;
+  translate: 0 -50%;
+  transition:
+    opacity var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out,
+    color var(--motion-fast) ease-out;
+}
+@media (hover: hover) {
+  .home-chat-item:hover .home-chat-pencil,
+  .home-chat-item:focus-within .home-chat-pencil {
+    opacity: 1;
+    pointer-events: auto;
+  }
+  .home-chat-item:hover .home-chat-time,
+  .home-chat-item:focus-within .home-chat-time {
+    opacity: 0;
+  }
+}
+.home-chat-pencil:hover {
+  background: var(--hover);
+  color: var(--fg);
+}
+.home-chat-time {
+  transition: opacity var(--motion-fast) ease-out;
+}
+.home-chat[data-editing] {
+  cursor: default;
+}
+.home-chat[data-editing]:hover {
+  background: transparent;
+}

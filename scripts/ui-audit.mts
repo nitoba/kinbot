@@ -23,7 +23,7 @@ const flag = (name: string, fallback: string) => {
 };
 const list = (name: string, fallback: string) => flag(name, fallback).split(",").filter(Boolean);
 const SETTINGS =
-  "account general appearance notifications voice bots permissions models room-router connectors vault machines remote-access computer updates usage-stats beta";
+  "account general appearance notifications voice bots permissions models room-router connectors vault machines remote-access channels computer updates usage-stats beta";
 const PAGES = [
   ..."list home needs chats work routines map projects health bot memory rooms threads rail".split(" "),
   ...SETTINGS.split(" ").map((section) => `settings:${section}`),

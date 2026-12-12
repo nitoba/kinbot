@@ -56,6 +56,8 @@ import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
 import { EN_CHANNELS } from "./en/channels.mts";
 import { PT_CHANNELS } from "./pt-BR/channels.mts";
+import { EN_SETTINGS_CHANNELS } from "./en/settings-channels.mts";
+import { PT_SETTINGS_CHANNELS } from "./pt-BR/settings-channels.mts";
 import { EN_WHATS_NEW } from "./en/whats-new.mts";
 import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_ACCOUNT } from "./en/account.mts";
@@ -138,6 +140,7 @@ export const EN = {
   ...EN_ONBOARDING,
   ...EN_PUSH,
   ...EN_CHANNELS,
+  ...EN_SETTINGS_CHANNELS,
   ...EN_REQUESTS,
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
@@ -204,6 +207,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_ONBOARDING,
   ...PT_PUSH,
   ...PT_CHANNELS,
+  ...PT_SETTINGS_CHANNELS,
   ...PT_REQUESTS,
   ...PT_QUESTIONS,
   ...PT_ROUTINES,

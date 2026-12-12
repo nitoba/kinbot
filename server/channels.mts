@@ -455,10 +455,7 @@ export function createChannelHub({
   function chatBotOf(channel: ChannelId, chatId: string, all: ChannelBot[]) {
     const chosen = store.chatBot(channel, chatId) ?? adapters.get(channel)?.identity.answers?.() ?? null;
     return (
-      all.find((candidate) => candidate.slug === chosen) ??
-      all.find((candidate) => candidate.primary) ??
-      all[0] ??
-      null
+      all.find((candidate) => candidate.slug === chosen) ?? all.find((candidate) => candidate.primary) ?? all[0] ?? null
     );
   }
 

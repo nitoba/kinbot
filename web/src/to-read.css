@@ -1,7 +1,9 @@
 /* Home's "To read" (#292; board 41, "Para ler"): the results of routines as cards, over the finish's own card. */
 
 .home-toread {
-  --tint: var(--action);
+  /* The block's own colour: a card inside wears its bot's, so `--action` there is the bot's. */
+  --read: var(--action);
+  --tint: var(--read);
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -19,11 +21,11 @@
   width: 22px;
   height: 22px;
   place-items: center;
-  color: var(--action);
+  color: var(--read);
 }
 .home-count[data-tone="read"] {
-  background: color-mix(in srgb, var(--action) 28%, var(--surface-tile));
-  color: var(--fg);
+  background: color-mix(in srgb, var(--read) 22%, var(--surface-tile));
+  color: color-mix(in srgb, var(--read) 62%, var(--fg));
 }
 .home-toread-all {
   display: inline-flex;
@@ -214,8 +216,8 @@
   width: 9px;
   height: 9px;
   border-radius: 999px;
-  background: var(--bot);
-  box-shadow: 0 0 10px color-mix(in srgb, var(--bot) 70%, transparent);
+  background: var(--read);
+  box-shadow: 0 0 10px color-mix(in srgb, var(--read) 70%, transparent);
   transition: transform var(--motion-fast) var(--ease-kin);
 }
 .home-toread-dot:hover > span {

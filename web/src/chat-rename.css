@@ -119,15 +119,22 @@
     background-color var(--motion-fast) ease-out,
     color var(--motion-fast) ease-out;
 }
-@media (hover: hover) {
-  .home-chat-item:hover .home-chat-pencil,
-  .home-chat-item:focus-within .home-chat-pencil {
-    opacity: 1;
-    pointer-events: auto;
+/* Under a mouse or the keyboard, the pencil shows where the time was; under a finger the long press has the menu. */
+.home-chat-item:hover .home-chat-pencil,
+.home-chat-item:focus-within .home-chat-pencil {
+  opacity: 1;
+  pointer-events: auto;
+}
+.home-chat-item:hover .home-chat-time,
+.home-chat-item:focus-within .home-chat-time {
+  opacity: 0;
+}
+@media (hover: none) {
+  .home-chat-pencil {
+    display: none;
   }
-  .home-chat-item:hover .home-chat-time,
   .home-chat-item:focus-within .home-chat-time {
-    opacity: 0;
+    opacity: 1;
   }
 }
 .home-chat-pencil:hover {

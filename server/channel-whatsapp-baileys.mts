@@ -10,11 +10,13 @@ import type { WaConnection, WaMediaRef, WaSocket, WhatsAppLibrary } from "./chan
 
 type Baileys = typeof import("baileys");
 
+const quiet = () => {};
+
 /** Baileys' logger, quiet: an error says only its message, once a minute at most for the same words. */
 function quietLogger(log: (line: string) => void) {
   const said = new Map<string, number>();
   const error = (obj: unknown, msg?: string) => {
-    const words = (typeof obj === "string" ? obj : msg ?? "").slice(0, 160);
+    const words = (typeof obj === "string" ? obj : (msg ?? "")).slice(0, 160);
     if (!words) return;
     const at = Date.now();
     if (at - (said.get(words) ?? 0) < 60_000) return;
@@ -22,7 +24,6 @@ function quietLogger(log: (line: string) => void) {
     if (said.size > 100) said.delete(said.keys().next().value!);
     log(`channels: whatsapp library: ${words}`);
   };
-  const quiet = () => {};
   const logger = {
     level: "error",
     child: () => logger,

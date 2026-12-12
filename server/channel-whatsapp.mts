@@ -330,9 +330,11 @@ export function createWhatsAppAdapter({
         if (!made) continue;
         for (const file of made.files) vault.saveMedia(file.id, file.ref);
         // One at a time, in order; the hub keeps each before the next.
-        inbound = inbound.then(() => receive(made.message)).catch((error) => {
-          log(`channels: whatsapp couldn't keep a message (${(error as Error).message})`);
-        });
+        inbound = inbound
+          .then(() => receive(made.message))
+          .catch((error) => {
+            log(`channels: whatsapp couldn't keep a message (${(error as Error).message})`);
+          });
       }
     });
   }

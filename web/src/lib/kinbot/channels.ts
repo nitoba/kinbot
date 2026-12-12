@@ -28,7 +28,8 @@ const json = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) })
 const fresh = { cache: "no-store" } as const;
 
 export const channelsApi = {
-  read: () => apiRequest<{ telegram: TelegramStatus }>("/api/channels", fresh).then((answer) => answer.telegram),
+  /** Both channels at once (WhatsApp is absent on a second profile). */
+  readAll: () => apiRequest<{ telegram: TelegramStatus; whatsapp?: WhatsAppStatus }>("/api/channels", fresh),
   connect: (token: string) => apiRequest<Made>("/api/channels/telegram", json({ token })),
   pair: () => apiRequest<Made>("/api/channels/telegram/pair", json({})),
   test: () => apiRequest<{ telegram: TelegramStatus }>("/api/channels/telegram/test", json({})).then((a) => a.telegram),
@@ -74,3 +75,46 @@ export function connectFailure(error: unknown): "wrong" | "unreachable" {
   const status = (error as { status?: number }).status;
   return status === 400 ? "wrong" : "unreachable";
 }
+
+// ── WhatsApp (#74): the owner's own number as a linked device ──
+
+/**
+ * What the WhatsApp card shows (server/channel-whatsapp-service.mts). `off`: nothing linked. `linking`: a QR to scan.
+ * `on`: linked and connected. `reconnecting`: linked, WhatsApp can't be reached now. `dropped`: WhatsApp ended the link
+ * (`dropped.reason`). `unreadable`: the sealed session won't open on this computer.
+ */
+export type WhatsAppStage = "off" | "linking" | "on" | "reconnecting" | "dropped" | "unreadable";
+export type WhatsAppDrop = "logged-out" | "refused" | "replaced" | "expired";
+
+export type WhatsAppStatus = {
+  stage: WhatsAppStage;
+  session: boolean;
+  owner: { name: string; number: string; pairedAt: string } | null;
+  linkedAt: string | null;
+  dropped: { reason: WhatsAppDrop; at: string } | null;
+  needsYou: boolean;
+  voice: boolean;
+  answers: string | null;
+  unreadable?: true;
+  /** The QR's contents while linking; null otherwise. */
+  qr: string | null;
+  link: { state: TelegramLinkState; error: string | null; lastOkAt: string | null };
+  waiting: number;
+  working: number;
+  toSend: number;
+  lastReceivedAt: string | null;
+};
+
+type WhatsAppAnswer = { whatsapp: WhatsAppStatus };
+const whatsapp = (answer: WhatsAppAnswer) => answer.whatsapp;
+
+export const whatsappApi = {
+  /** A new link by QR; `risk` says the owner read that Meta may block the number. */
+  connect: () => apiRequest<WhatsAppAnswer>("/api/channels/whatsapp", json({ risk: true })).then(whatsapp),
+  test: () => apiRequest<WhatsAppAnswer>("/api/channels/whatsapp/test", json({})).then(whatsapp),
+  set: (patch: { needsYou: boolean } | { voice: boolean } | { answers: string | null }) =>
+    apiRequest<WhatsAppAnswer>("/api/channels/whatsapp", { method: "PATCH", body: JSON.stringify(patch) }).then(
+      whatsapp,
+    ),
+  disconnect: () => apiRequest<WhatsAppAnswer>("/api/channels/whatsapp", { method: "DELETE" }).then(whatsapp),
+};

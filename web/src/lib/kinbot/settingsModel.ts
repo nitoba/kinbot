@@ -342,7 +342,7 @@ export const SECTIONS: readonly SettingsSection[] = [
     subtitle: "settings.sub.remote-access",
     rows: [row("remote.ways", "settings.row.remote.ways", "settings.row.remote.ways.help")],
   }),
-  // (#74) Talking to the bots from a messaging app: Telegram now, WhatsApp next.
+  // (#74) Talking to the bots from a messaging app: Telegram, and WhatsApp on the owner's own number.
   build({
     id: "channels",
     group: "access",
@@ -354,6 +354,9 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("channels.needsYou", "settings.row.channels.needsYou", "settings.row.channels.needsYou.help"),
       row("channels.voice", "settings.row.channels.voice", "settings.row.channels.voice.help"),
       row("channels.whatsapp", "settings.row.channels.whatsapp", "settings.row.channels.whatsapp.help"),
+      row("channels.wa.answers", "settings.row.channels.answers", "settings.row.channels.wa.answers.help"),
+      row("channels.wa.needsYou", "settings.row.channels.needsYou", "settings.row.channels.wa.needsYou.help"),
+      row("channels.wa.voice", "settings.row.channels.voice", "settings.row.channels.voice.help"),
     ],
   }),
   build({

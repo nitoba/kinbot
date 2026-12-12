@@ -32,6 +32,8 @@ import {
   type ThreadProjection,
 } from "./channels.mts";
 import { createDatabase } from "./db.mts";
+import { createKeyRotation } from "./rotate-keys.mts";
+import { decrypt } from "./vault.mts";
 
 const ME = { id: "5511987654321:7@s.whatsapp.net", lid: "123456789012345:7@lid", name: "Bruno" };
 const SELF = "5511987654321@s.whatsapp.net";
@@ -168,7 +170,13 @@ function fakeKinbot() {
       thread.runs.push(run);
       if (state.approval) {
         run.status = "waiting";
-        thread.turnItems.push({ id: `item-${++ordinal}`, runId: run.id, ordinal, status: "waiting", ...state.approval });
+        thread.turnItems.push({
+          id: `item-${++ordinal}`,
+          runId: run.id,
+          ordinal,
+          status: "waiting",
+          ...state.approval,
+        });
         return;
       }
       run.status = "completed";
@@ -407,7 +415,10 @@ test("a voice note is written down here from its own Ogg type; a file over the l
   ]);
   env.wa.self("and after it");
   await env.until(() => env.wa.texts().some((text) => text.includes("Atlas heard: and after it")), "the next message");
-  assert.ok(env.kinbot.dispatched.some((one) => one.text === "here is the backup"), "the caption goes on its own");
+  assert.ok(
+    env.kinbot.dispatched.some((one) => one.text === "here is the backup"),
+    "the caption goes on its own",
+  );
   assert.equal(env.wa.texts().filter((text) => text.includes("huge.zip")).length, 1, "said once");
   assert.deepEqual(env.wa.downloads, ["/v/voice-1"], "the big file was refused before any download");
 });
@@ -600,7 +611,10 @@ test("the self message parser: wrappers opened, replies followed, files describe
   assert.equal(made.message.replyTo, "3EB04B42AA", "a reply to a bot's message continues that bot");
   assert.equal(made.message.media[0]!.size, 2048);
   assert.equal(made.files[0]!.ref.directPath, "/i/1");
-  assert.equal(selfMessage({ key: { id: "x", remoteJid: SELF, fromMe: false }, message: { conversation: "a" } }, ME), null);
+  assert.equal(
+    selfMessage({ key: { id: "x", remoteJid: SELF, fromMe: false }, message: { conversation: "a" } }, ME),
+    null,
+  );
 });
 
 test("only the library bridge imports the real library, and only when it is asked to", () => {
@@ -618,4 +632,43 @@ test("only the library bridge imports the real library, and only when it is aske
   assert.match(bridge, /await import\("baileys"\)/u);
   const gateway = readFileSync(path.join(here, "gateway.mts"), "utf8");
   assert.doesNotMatch(gateway, /from ["']baileys["']/u);
+});
+
+test("replacing the vault key re-seals the WhatsApp session, and a change made during it is kept", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-whatsapp-keys-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const keys = path.join(root, "keys");
+  const file = path.join(keys, "whatsapp.json");
+  const keyFile = path.join(keys, "vault-key");
+  const config = createWhatsAppConfig({ file, keyFile, writeEveryMs: 5 });
+  await config.load();
+  await config.startLinking();
+  config.vault.saveSession(SESSION);
+  await config.bindOwner(SELF, "Bruno");
+  await config.flush();
+  const oldKey = await readFile(keyFile);
+  const rotation = createKeyRotation({
+    dir: path.join(keys, "rotation"),
+    keyFile,
+    sealed: [{ id: "whatsapp", label: "The WhatsApp session", file, at: "sealed" }],
+    files: [],
+    tokens: () => [],
+    // The library turns its keys over while the swap runs: that write waits, then lands sealed with the new key.
+    hold: (work) =>
+      config.exclusive(async () => {
+        config.vault.saveSession(`${SESSION}-turned`);
+        return work();
+      }),
+  });
+  const { outcome } = await rotation.run();
+  assert.equal(outcome.result, "done");
+  await config.flush();
+  const newKey = await readFile(keyFile);
+  assert.notDeepEqual(newKey, oldKey);
+  const saved = JSON.parse(await readFile(file, "utf8"));
+  assert.equal((decrypt(newKey, saved.sealed) as unknown as { session: string }).session, `${SESSION}-turned`);
+  assert.equal(saved.owner.id, SELF, "what sits beside the seal stays as it was");
+  const again = createWhatsAppConfig({ file, keyFile });
+  await again.load();
+  assert.equal(again.vault.session(), `${SESSION}-turned`);
 });

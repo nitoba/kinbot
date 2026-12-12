@@ -17,6 +17,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TelegramService } from "./channel-service.mts";
 import type { WhatsAppService } from "./channel-whatsapp-service.mts";
 
+const noStore = { "cache-control": "no-store" };
+
 export function createChannelRoutes({
   telegram,
   whatsapp = null,
@@ -34,7 +36,6 @@ export function createChannelRoutes({
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
 }) {
-  const noStore = { "cache-control": "no-store" };
   return {
     /** The one-time link; it needs no sign-in to be spent, and leads only to a page that asks for it. */
     openLink(req: IncomingMessage, res: ServerResponse, url: URL): boolean {
@@ -116,19 +117,18 @@ export function createChannelRoutes({
     res: ServerResponse,
     path: string,
     method: string,
-    whatsapp: WhatsAppService,
+    service: WhatsAppService,
   ): Promise<boolean> {
-    const noStore = { "cache-control": "no-store" };
     if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
     try {
       if (method === "POST" && path === "/api/channels/whatsapp") {
         requireJson(req);
         const body = ((await readBody(req, 1024)) ?? {}) as Record<string, unknown>;
-        return (send(res, 200, { whatsapp: await whatsapp.connect(body.risk) }, noStore), true);
+        return (send(res, 200, { whatsapp: await service.connect(body.risk) }, noStore), true);
       }
       if (method === "POST" && path === "/api/channels/whatsapp/test") {
         requireJson(req);
-        return (send(res, 200, { whatsapp: await whatsapp.test() }, noStore), true);
+        return (send(res, 200, { whatsapp: await service.test() }, noStore), true);
       }
       if (method === "PATCH" && path === "/api/channels/whatsapp") {
         requireJson(req);
@@ -138,14 +138,14 @@ export function createChannelRoutes({
           return (send(res, 400, { error: "Send one of needsYou, voice or answers." }, noStore), true);
         const view =
           fields[0] === "needsYou"
-            ? await whatsapp.setNeedsYou(body.needsYou)
+            ? await service.setNeedsYou(body.needsYou)
             : fields[0] === "voice"
-              ? await whatsapp.setVoice(body.voice)
-              : await whatsapp.setAnswers(body.answers);
+              ? await service.setVoice(body.voice)
+              : await service.setAnswers(body.answers);
         return (send(res, 200, { whatsapp: view }, noStore), true);
       }
       if (method === "DELETE" && path === "/api/channels/whatsapp")
-        return (send(res, 200, { whatsapp: await whatsapp.disconnect() }, noStore), true);
+        return (send(res, 200, { whatsapp: await service.disconnect() }, noStore), true);
     } catch (error) {
       const status = (error as { status?: number }).status;
       if (typeof status === "number" && status >= 400 && status < 600)

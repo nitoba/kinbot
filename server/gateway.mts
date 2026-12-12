@@ -173,7 +173,13 @@ import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./ro
 import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
-import { setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { createTelegramConfig } from "./channel-config.mts";
+import { createChannelHub } from "./channels.mts";
+import { createChannelPorts } from "./channel-ports.mts";
+import { createChannelRoutes } from "./channel-routes.mts";
+import { createTelegramService } from "./channel-service.mts";
+import { createChannelStore } from "./channel-store.mts";
 import { localizedError } from "./error-words.mts"; // the refusals, in that language
 import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
 import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.mts"; // Kinbot says when it came back from a crash
@@ -668,6 +674,7 @@ const sealedWithVaultKey = () =>
     path.join(keyPlacesNow.legacyDir, "transcription.json"),
     path.join(keysDir, "router.json"),
     path.join(keysDir, "voice-service.json"),
+    path.join(keysDir, "telegram.json"),
   ]);
 refuseNewKeys((keyFile) =>
   path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) && sealedWithVaultKey()
@@ -886,6 +893,7 @@ const keyRotation = createKeyRotation({
     },
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
+    { id: "telegram", label: "The Telegram bot's token", file: path.join(keysDir, "telegram.json"), at: "sealed" },
   ],
   files: [botMcpTokenPath, envFilePath, keyPlacesNow.secretsEnvFile, maskKeyPath],
   maskKey: { file: maskKeyPath, content: maskKeyFileContent },
@@ -894,7 +902,9 @@ const keyRotation = createKeyRotation({
   // counts back from a cached copy after the swap would put an envelope of the old key on disk. (Made below, before the first run.)
   hold: (work) =>
     vault.exclusive(() =>
-      cloudTranscription.exclusive(() => routerStore.exclusive(() => voiceService.exclusive(work))),
+      cloudTranscription.exclusive(() =>
+        routerStore.exclusive(() => voiceService.exclusive(() => telegramConfig.exclusive(work))),
+      ),
     ),
   isolated: () => isolationEnabled(dataRoot),
   checkKeys,
@@ -1262,6 +1272,12 @@ const routerStore = createRouterStore({
 // (#75) The optional OpenAI-compatible transcription service. Sealed with the vault's key in the keys' folder, like the router's.
 const voiceService = createVoiceService({
   file: path.join(keysDir, "voice-service.json"),
+  keyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+});
+// (#74) The Telegram channel's setup: its bot token sealed with the vault's key, in the keys' folder like the voice service's.
+const telegramConfig = createTelegramConfig({
+  file: path.join(keysDir, "telegram.json"),
   keyFile: cfg.vaultKeyFile,
   beforeWrite: checkKeys,
 });
@@ -4624,6 +4640,52 @@ const roomRoutes = createRoomRoutes({
   discussions: roomDiscussions,
   discussionFlow: roomDiscussionFlow,
 });
+// (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
+// here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
+const channelStore = createChannelStore(db.raw);
+const channelHub = createChannelHub({
+  store: channelStore,
+  ports: createChannelPorts({
+    listBots: () => listBots(),
+    environmentOf: (threadId) => environmentForRoomPayload({ threadId }),
+    pool: {
+      call: (env, tag, payload) => environmentPool.call(env, tag, payload),
+      dispatch: (env, command) => environmentPool.dispatch(env, command),
+    },
+    target: (env) => resolveEnvironment(env),
+    withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+    // A link back works only where the owner's phone can reach Kinbot: the tailnet, a Tailscale service, the Cloudflare link
+    // or the address Kinbot was given (APP_URL).
+    remoteBase: async () => {
+      const access = await remoteAccess.status().catch(() => null);
+      const tailnet = access?.tailscale as { url?: string; serving?: boolean } | undefined;
+      if (tailnet?.url && tailnet.serving) return tailnet.url;
+      const service = access?.tailscale?.service;
+      if (service?.enabled && service.serving && service.url) return service.url;
+      if (access?.tunnel?.url) return access.tunnel.url;
+      return exposure.landingOnly ? null : remoteAppOrigin(appUrl);
+    },
+    mask: (text) => masker.maskNotice(text),
+    locale: () => ownerLocale(),
+    t: tr,
+  }),
+});
+const telegramChannel = createTelegramService({
+  config: telegramConfig,
+  hub: channelHub,
+  store: channelStore,
+  keysDir: secondaryProfile ? null : keysDir,
+  beforeWrite: checkKeys,
+  t: tr,
+});
+const channelRoutes = createChannelRoutes({
+  telegram: telegramChannel,
+  useLink: (token) => channelHub.useLink(token),
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 
 // ---------- static ----------
 const MIME: Record<string, string> = {
@@ -5182,6 +5244,8 @@ const server = http.createServer(async (req, res) => {
     if (t3ToolsPath(p)) return await t3Tools.handle(req, res, p); // T3's tools for the bots in the sandbox, local callers with a session's bearer only
     if (p === "/mcp/executor") return await executorProxy.handle(req, res); // (#101) Executor's tools for the bots, local callers with their own bearer only
 
+    // (#74) A one-time link from a chat app: spent here, then to the conversation, where the sign-in still asks.
+    if (channelRoutes.openLink(req, res, url)) return;
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
       if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
@@ -5797,6 +5861,7 @@ const server = http.createServer(async (req, res) => {
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;
     if (await voiceRoutes.handle(req, res, url)) return;
+    if (await channelRoutes.handle(req, res, url)) return;
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
@@ -6330,7 +6395,10 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
-  send: (payload: PushPayload) => pushStore.send(payload),
+  send: (payload: PushPayload) => {
+    void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on
+    return pushStore.send(payload);
+  },
   preview: async (threadId, stamp) => {
     const previews = await threadPreviews({ [threadId]: stamp ?? new Date().toISOString() }).catch(() => null);
     return previews?.[threadId] ?? null;
@@ -6353,6 +6421,7 @@ if (!remoteOnly) {
   routineHistoryRoutes.start();
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
+void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");
@@ -6361,7 +6430,7 @@ if (envTailnet) {
 // Tailscale and Cloudflare links switched on in Settings come back with the gateway.
 if (!secondaryProfile) remoteAccess.boot().catch((e) => console.error("remote access", e));
 const pidFile = path.join(dataRoot, "gateway.pid");
-function stopGateway() {
+async function stopGateway() {
   providerRoutes.closeStreams(); // No sign-in or install the app started outlives the gateway
   gatewayHealth.data.stop();
   void memoryWire.stop(); // (#112) The store goes with the gateway
@@ -6371,6 +6440,9 @@ function stopGateway() {
   events.closeAll();
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
+  // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
+  // the database closes; a deadline, so a stop never hangs on the network.
+  await Promise.race([telegramChannel.stop().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3_000))]);
   try {
     db.close();
   } catch {}

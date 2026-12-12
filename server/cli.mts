@@ -82,6 +82,7 @@ import {
 } from "./runtime.mts";
 import { repairWindowsRunner } from "./windows-runner.mts";
 import { appKeysDir, assertAppKeys, prepareAppKeys } from "./app-keys.mts";
+import { CHANNELS_HELP, channelsCommand } from "./channel-cli.mts";
 import {
   envWithSecrets,
   keyPlaces,
@@ -196,6 +197,7 @@ Usage: ${CLI_NAME} <command> [options]
                        that already runs, and undoes everything if a step fails. The old address, http://127.0.0.1:<port>, keeps
                        working. \`remove\` takes away only ${PRODUCT_NAME}'s own names and, when it started the proxy and nothing
                        else uses it, what its setup changed.
+${CHANNELS_HELP}
   doctor [--json]    Check ${PRODUCT_NAME} end to end and say what is wrong in plain words, address included.
   import-threebot   For an old ${PRODUCT_NAME} whose data is still in ~/.threebot (built before the rename): move it to ~/.kinbot, once.
                        Refuses a real Threebot and anything it can't tell. Backs up first, undoes itself if the new one fails.
@@ -1652,7 +1654,11 @@ try {
     });
   else if (command === "address") await addressCommand(args, flags);
   else if (command === "doctor") await doctorCommand(flags);
-  else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
+  else if (command === "channels") {
+    const keys = await keysDirOf();
+    checkKeys(keys);
+    await channelsCommand(args, { keysDir: keys, ask, say, explain, fail, json: Boolean(flags.json) });
+  } else fail(`Unknown command: ${command}. Run \`${CLI_NAME} help\`.`);
 } catch (error) {
   fail(error instanceof Error ? error.message : String(error));
 }

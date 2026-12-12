@@ -979,7 +979,7 @@ test("with no way in, the code waits for Use away from home, and the switch turn
   }) as typeof fetch;
   await open(atPhone, [provider()]);
   assert.ok(document.querySelector(".kin-ob-qr[data-empty]"));
-  assert.match(text(document.querySelector(".kin-ob-qr")), /Turn on Use away from home/);
+  assert.match(text(document.querySelector(".kin-ob-qr")), /The code shows up once your phone has a way in/);
   await click(document.querySelector(".kin-ob-away [role=switch]"));
   await settle();
   assert.deepEqual(calls, ['{"on":true}']);

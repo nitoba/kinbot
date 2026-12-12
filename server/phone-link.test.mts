@@ -61,7 +61,7 @@ test("the routes: the status, a test to every phone that goes once while it is o
       send: (_res, status, body) => void (sent = { status, body }),
       readBody: async (req) => (req as unknown as { body: Record<string, unknown> }).body,
     },
-    { title: "Kinbot", body: "Test" },
+    () => ({ title: "Kinbot", body: "Test" }),
   );
   assert.deepEqual((await call(handle, "GET", "/api/phone")).answer?.body, {
     seen: true,

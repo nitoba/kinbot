@@ -68,7 +68,7 @@ type Io = {
  * `GET /api/phone` (the step's status), `POST /api/phone/test` (a test push to every phone) and `POST /api/push/received` (the
  * worker showed a push). Answers true when it handled the request.
  */
-export function phoneRoutes(link: PhoneLink, push: Push, io: Io, words: { title: string; body: string }) {
+export function phoneRoutes(link: PhoneLink, push: Push, io: Io, words: () => { title: string; body: string }) {
   const noStore = { "cache-control": "no-store" };
   return async (req: IncomingMessage, res: ServerResponse, path: string): Promise<boolean> => {
     if (path === "/api/phone" && req.method === "GET") {
@@ -84,12 +84,13 @@ export function phoneRoutes(link: PhoneLink, push: Push, io: Io, words: { title:
         return true;
       }
       link.sent();
+      const { title, body } = words(); // in the owner's language at the time
       let sent = 0;
       for (const endpoint of phones) {
         const result = await push.send(
           {
-            title: words.title,
-            body: words.body,
+            title,
+            body,
             tag: PHONE_TEST_TAG,
             url: "/",
             icon: "/icon-192.png",

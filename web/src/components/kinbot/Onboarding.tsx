@@ -79,14 +79,10 @@ function Guide({
   const live = useMemo(() => ({ ...seen, phone, ...(hasAccount ? { account: true } : {}) }), [seen, phone, hasAccount]);
   // The page takes the colour of the bot being made, and keeps the colour of the one that was.
   const [tint, setTint] = useState<string | null>(null);
-  const person = useApp((s) => s.settings?.userName);
   const bot = useApp((s) => (state.botSlug ? s.bots[state.botSlug] : undefined));
   const { shown, leaving } = useShown(state.at);
   const locked = shown === "bot" && live.providersKnown && live.connected.length === 0;
-  const rest = useMemo(
-    () => restOf(shown, { t3: live.t3, locked, person: person || undefined, bot: bot?.name }),
-    [shown, live.t3, locked, person, bot?.name],
-  );
+  const rest = useMemo(() => restOf(shown, { t3: live.t3, locked }), [shown, live.t3, locked]);
   const { view, send } = useCrew(rest);
   // Which steps there are waits for the look at the other apps, a moment at most: the total never changes mid-way.
   const known = live.toolsFound !== null;

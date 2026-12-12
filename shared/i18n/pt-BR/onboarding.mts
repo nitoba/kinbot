@@ -89,8 +89,6 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "crew.t3Up.title": "O T3 Code está no ar.",
   "crew.t3Up.sub": "Agora, sua conta de IA.",
   "crew.locked.sub": "Mas seu primeiro bot vai precisar de uma.",
-  "crew.ready.title": "Você conseguiu{who}!",
-  "crew.ready.sub": "{bot} acabou de entrar para a turma.",
   "onboarding.t3.connecting": "Conectando ao T3 Code…",
   "onboarding.t3.connectingText": "Na primeira vez, leva alguns segundos.",
   "onboarding.t3.checking": "Verificando",
@@ -414,8 +412,7 @@ export const PT_ONBOARDING: Record<keyof typeof EN_ONBOARDING, string> = {
   "onboarding.phone.again": "Mandar de novo",
   "onboarding.phone.mail": "Sem câmera? Mande o link por e-mail",
   "onboarding.phone.mailSubject": "Kinbot no celular",
-  "onboarding.phone.noLink":
-    "O celular precisa de um caminho até este computador. Ligue Usar fora de casa, aqui embaixo.",
+  "onboarding.phone.noLink": "O código aparece quando o celular tiver um caminho até este computador.",
   "onboarding.phone.away": "Usar fora de casa",
   "onboarding.phone.awayText": "Liga o acesso remoto para o celular funcionar no 4G. Dá para mudar depois.",
   "onboarding.phone.awayShort": "Para funcionar no 4G.",

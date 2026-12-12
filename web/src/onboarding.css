@@ -1453,7 +1453,7 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-later-box {
   width: 100%;
   min-height: 112px;
-  resize: vertical;
+  resize: none;
   border: 1px solid var(--edge);
   border-radius: 16px;
   background: var(--surface-control);

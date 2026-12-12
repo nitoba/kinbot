@@ -6417,6 +6417,7 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
+  timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || undefined, // (#291) "back at 18h40" in the owner's time
   send: (payload: PushPayload) => {
     void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on
     return pushStore.send(payload);

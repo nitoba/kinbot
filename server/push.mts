@@ -34,6 +34,7 @@ import {
 } from "./push-quiet.mts"; // Quiet while a desktop is active, and why a send failed
 import type { NotifyTopic, NotifyVerdict } from "../shared/notify-rules.mts"; // #289
 import { parseExpiry } from "../shared/approval-expiry.mts";
+import { limitOf, limitPushLine, limitTitle, providerName } from "../shared/limit-alert.mts"; // (#291) the plan's limit
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -730,6 +731,9 @@ type ShellThread = {
   latestRunCompletedAt?: string | null;
   lastVisitedAt?: string | null;
   updatedAt?: string | null;
+  /** (#291) T3's mark on a conversation its provider stopped for the plan's limit: `{ resetAt, ... }`. */
+  limitRecovery?: unknown;
+  modelSelection?: { instanceId?: string | null } | null;
 };
 
 /** The newest visible item of a thread, as the app's own preview reports it. */
@@ -810,7 +814,10 @@ export function createPushNotifier({
   lostAfterMs = 30_000, // How long T3 may stay away before it is news
   log = (line: string) => console.log(line),
   now = () => new Date(),
+  timeZone = async () => undefined,
 }: {
+  /** (#291) The owner's time zone, for "back at 18h40". Undefined: the machine's. */
+  timeZone?: () => Promise<string | undefined>;
   connect: () => Promise<T3Client>;
   bots: () => Promise<Bot[]>;
   send: (payload: PushPayload) => Promise<unknown>;
@@ -1110,6 +1117,29 @@ export function createPushNotifier({
     log(`push: ${silent ? "silent" : kind} ${owner.slug}`);
   }
 
+  /** (#291) The provider stopped this bot for the plan's limit: one plain line with when it is back, never the provider's error. */
+  async function notifyLimit(thread: ShellThread) {
+    if (childThread(thread)) return;
+    const owner = await ownerFor(thread);
+    const limit = limitOf(thread);
+    if (!owner || !limit) return;
+    const locale = ownerLocale();
+    const zone = await timeZone().catch(() => undefined);
+    await send({
+      title: limitTitle(locale, providerName(thread.modelSelection?.instanceId)),
+      body: limitPushLine(locale, owner.name, limit.resetAt, now().getTime(), zone),
+      tag: `limit:${owner.slug}`,
+      url: `/?bot=${encodeURIComponent(owner.slug)}${thread.id !== owner.mainThreadId ? `&thread=${encodeURIComponent(thread.id)}` : ""}`,
+      bot: owner.slug,
+      ...(thread.id !== owner.mainThreadId ? { thread: thread.id } : {}),
+      ...(await botIdentity(owner)),
+      timestamp: now().getTime(),
+      kind: "failed",
+      topic: "problem",
+    });
+    log(`push: limit ${owner.slug}`);
+  }
+
   /** A routine run ended in a provider failure; only an explicit per-routine choice speaks up. */
   async function notifyFailed(thread: ShellThread) {
     if (!routines || !routineCandidate(thread)) return notices.botFailed(thread); // Not a routine's thread: the bot's own turn failed (#57)
@@ -1231,13 +1261,18 @@ export function createPushNotifier({
     if (before && failureOver(before, next, ACTIVE)) inOrder(next.id, () => notices.failureOver(next)); // a failure notice is over (#57)
     if (archived) return;
     if (next.snoozedUntil && Date.parse(next.snoozedUntil) > now().getTime()) return;
+    // (#291) It just hit the plan's limit: that is the news, said plainly, not a failed run.
+    if (before && !limitOf(before) && limitOf(next)) {
+      inOrder(next.id, () => notifyLimit(next));
+      return;
+    }
     const wasActive = arrivedEnded || ACTIVE.has(before!.activityRunStatus ?? before!.status);
     const nowStatus = next.activityRunStatus ?? next.status;
     if (!before?.pendingRuntimeRequest && next.pendingRuntimeRequest) {
       inOrder(next.id, () => notify(next, "waiting"));
     } else if (!sideChat(next) && wasActive && nowStatus === "completed" && !next.pendingRuntimeRequest) {
       inOrder(next.id, () => notify(next, "finished"));
-    } else if (!sideChat(next) && wasActive && nowStatus === "failed") {
+    } else if (!sideChat(next) && wasActive && nowStatus === "failed" && !limitOf(next)) {
       inOrder(next.id, () => notifyFailed(next));
     }
   }

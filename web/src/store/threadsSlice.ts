@@ -29,6 +29,8 @@ import { AccessNotApplied, ensureAccessBeforeSend, holdBack } from "../lib/kinbo
 import { pageShowsLoadError } from "../lib/kinbot/loadError";
 import { isTaggedBotChat } from "../../../shared/bot-chat.mts"; // a bot's own chats notify too
 import { waitingBody } from "../../../shared/waiting-words.mts";
+import { notifyVerdict, readNotifyRules } from "../../../shared/notify-rules.mts"; // (#289) quiet hours and the choice per kind
+import { parseExpiry } from "../../../shared/approval-expiry.mts";
 import { LOCALES, translate } from "../../../shared/i18n/index.mts";
 import { getLocale, t } from "../lib/i18n.ts";
 import type {
@@ -474,7 +476,7 @@ async function notifyRoutine(
           tag: routineTag(task.id),
           url: `/?bot=${encodeURIComponent(bot.slug)}&thread=${encodeURIComponent(threadId)}`,
         };
-  return showNotice(bot, threadId, kind, `${bot.name} · ${task.title}`, body, target, true);
+  return showNotice(bot, threadId, kind, `${bot.name} · ${task.title}`, body, target, true, "routine");
 }
 
 async function showNotice(
@@ -485,9 +487,22 @@ async function showNotice(
   body: string,
   target: { tag: string; url: string },
   openThread: boolean,
+  about: "routine" | "bot" = "bot",
 ) {
   if (typeof Notification === "undefined" || Notification.permission !== "granted") return;
-  const { title: shownTitle, options } = notificationContent({
+  // (#289) The same rules the gateway's push follows: quiet hours, and the owner's choice for this kind.
+  const settings = get().settings;
+  const verdict = notifyVerdict(
+    {
+      topic: kind === "waiting" ? "request" : about === "routine" ? "routine" : kind === "failed" ? "problem" : "finished",
+      expiresAt: parseExpiry(get().threads[threadId]?.pendingRuntimeRequest?.expiresAt),
+    },
+    readNotifyRules(settings?.notify),
+    Date.now(),
+    settings?.timezone?.trim() || undefined,
+  );
+  if (verdict === "drop") return;
+  const { title: shownTitle, options: shown } = notificationContent({
     title,
     body,
     tag: target.tag,
@@ -496,6 +511,7 @@ async function showNotice(
     badge: withTicket(botBadge(bot)),
     timestamp: Date.now(),
   });
+  const options = verdict === "quiet" ? { ...shown, silent: true } : shown;
   const stale = () => {
     const thread = get().threads[threadId];
     return kind === "waiting" && (!thread?.pendingRuntimeRequest || !!thread.archivedAt);

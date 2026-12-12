@@ -32,6 +32,8 @@ import {
   type DeviceKind,
   type PushFailure,
 } from "./push-quiet.mts"; // Quiet while a desktop is active, and why a send failed
+import type { NotifyTopic, NotifyVerdict } from "../shared/notify-rules.mts"; // #289
+import { parseExpiry } from "../shared/approval-expiry.mts";
 
 const MAX_SUBSCRIPTIONS = 20;
 const MAX_ENDPOINT = 2_048;
@@ -93,7 +95,21 @@ export type PushPayload = {
   kind?: "finished" | "waiting" | "failed" | "resolved";
   /** a notice about Kinbot itself (no Bot or room). A device that has the app in focus is not sent it: the app shows it. */
   unlessWatching?: true;
+  /** (#289) What the notice is about, for the owner's choices; `topicOf` works it out when a sender leaves it out. */
+  topic?: NotifyTopic;
+  /** (#289) When the request it carries expires (epoch ms): one that expires before the quiet window ends still rings. */
+  expiresAt?: number;
+  /** (#289) Shown without sound (the owner's "Quiet" for this kind). Set by the store, never by a sender. */
+  silent?: true;
 };
+
+/** (#289) A notice's topic: what the sender said, else what its kind means. */
+export function topicOf(payload: Pick<PushPayload, "topic" | "kind">): NotifyTopic {
+  if (payload.topic) return payload.topic;
+  if (payload.kind === "waiting") return "request";
+  if (payload.kind === "finished") return "finished";
+  return "problem";
+}
 
 // What a presence report may name: a Bot reference as the page keeps it (a slug, or
 // `archived:<thread id>`), a room id and a conversation. Anything else is a malformed report.
@@ -249,8 +265,14 @@ export function createPushStore({
   now = () => new Date(),
   beforeWrite,
   mask = (text) => text,
+  policy,
 }: {
   file: string;
+  /**
+   * (#289) The owner's quiet hours and choices per kind and per bot: whether a notice goes out, and with sound. A test, a
+   * "resolved" and a held notice going out late are never asked. Without it everything rings, as before.
+   */
+  policy?: (payload: PushPayload) => NotifyVerdict | Promise<NotifyVerdict>;
   /** (#180) A notification's title and body leave the gateway masked (`createMasker().mask`), before they are cut to fit. */
   mask?: (text: string) => string;
   /** Runs before each write; the gateway refuses there to write into a keys' folder a bot swapped for a link. */
@@ -460,10 +482,26 @@ export function createPushStore({
     async send(
       message: PushPayload,
       options?: { endpoint?: string },
-    ): Promise<{ sent: number; removed: number; watching: number; quiet?: number; failures?: PushFailure[] }> {
-      const payload = fitPayload({ ...message, title: mask(message.title), body: mask(message.body) });
+    ): Promise<{
+      sent: number;
+      removed: number;
+      watching: number;
+      quiet?: number;
+      failures?: PushFailure[];
+      dropped?: true;
+    }> {
+      const fitted = fitPayload({ ...message, title: mask(message.title), body: mask(message.body) });
       const current = await load();
       if (!current.subscriptions.length) return { sent: 0, removed: 0, watching: 0 };
+      // (#289) The owner's choices. A dropped notice reaches no device, so a later "resolved" has nothing to close; the
+      // request itself still waits in Needs you, which reads the conversations, not the pushes.
+      const asked = options?.endpoint || fitted.kind === "resolved" || !policy ? "sound" : await policy(fitted);
+      if (asked === "drop") {
+        delivered.set(fitted.tag, new Set());
+        if (delivered.size > 200) delivered.delete(delivered.keys().next().value!);
+        return { sent: 0, removed: 0, watching: 0, dropped: true };
+      }
+      const payload: PushPayload = asked === "quiet" ? { ...fitted, silent: true } : fitted;
       // a request that was answered no longer needs the push that was held for it.
       if (payload.kind === "resolved" && deferred.delete(payload.tag)) void save();
       // While a desktop is active the person is looking at the app; a push to another device would only buzz. A test, and a
@@ -746,6 +784,12 @@ export function waitingTag(slug: string, threadId: string): string {
   return `waiting:${slug}:${threadId}`;
 }
 
+/** (#289) When the request a thread waits on expires, so the quiet window can let it through. Empty when T3 gave no time. */
+function requestDeadline(thread: ShellThread): { expiresAt?: number } {
+  const at = parseExpiry((thread.pendingRuntimeRequest as { expiresAt?: unknown } | null | undefined)?.expiresAt);
+  return at === null ? {} : { expiresAt: at };
+}
+
 /**
  * Watch T3's shell stream and turn transitions into pushes. The first snapshot only seeds state.
  * The rules are the page's own (notifyIfNeeded in web/src/store.ts), so a phone hears what the open
@@ -943,6 +987,7 @@ export function createPushNotifier({
       ...(await botIdentity(routine.bot)),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind,
+      ...(waiting ? requestDeadline(thread) : { topic: "routine" as const }),
     });
     log(`push: ${kind} ${routine.bot.slug} ${routine.task.id}`);
   }
@@ -1003,6 +1048,7 @@ export function createPushNotifier({
       ...(await botIdentity(owner)),
       timestamp: Date.parse(task.lastRunAt ?? "") || Date.now(),
       kind: "failed",
+      topic: "routine",
     });
     log(`push: dispatch_failed ${owner.slug} ${task.id}`);
   }
@@ -1058,6 +1104,7 @@ export function createPushNotifier({
       ...(await botIdentity(owner)),
       timestamp: Date.parse(thread.updatedAt ?? "") || Date.now(),
       kind: silent ? "failed" : kind,
+      ...(waiting ? requestDeadline(thread) : {}),
     });
     if (silent) notices.noted(thread.id);
     log(`push: ${silent ? "silent" : kind} ${owner.slug}`);

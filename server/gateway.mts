@@ -1082,7 +1082,10 @@ const pushStore = createPushStore({
   mask: (text) => masker.maskNotice(text),
   // (#289) Quiet hours and the owner's choices per kind and per bot. A muted bot's notice goes nowhere; its requests still wait in Needs you.
   policy: async (payload) => {
-    if (payload.bot && (await listBots().catch(() => [])).some((bot) => bot.slug === payload.bot && bot.notifications === false))
+    if (
+      payload.bot &&
+      (await listBots().catch(() => [])).some((bot) => bot.slug === payload.bot && bot.notifications === false)
+    )
       return "drop";
     const settings = await settingsOrDefaults();
     const timeZone = settings.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;

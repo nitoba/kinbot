@@ -1,0 +1,19 @@
+{
+  "important": false,
+  "date": "2026-12-12",
+  "items": [
+    {
+      "icon": "folder-lock",
+      "title": { "en": "Isolation on a Mac", "pt-BR": "Isolamento no Mac" },
+      "text": {
+        "en": "On a Mac, each bot can now run in its own sandbox, like on Linux: it writes only in its own folder and can't read your keys, the vault or other bots' folders.",
+        "pt-BR": "No Mac, cada bot agora pode rodar no próprio isolamento, como no Linux: ele só escreve na pasta dele e não lê suas chaves, o cofre nem as pastas dos outros bots."
+      },
+      "try": { "go": "settings/permissions", "label": { "en": "See isolation", "pt-BR": "Ver o isolamento" } }
+    }
+  ],
+  "fixes": [
+    { "en": "Home's message box is the same as in a conversation.", "pt-BR": "A caixa de mensagem do Início é a mesma das conversas." },
+    { "en": "With the sidebar collapsed, hovering a bot shows its card again.", "pt-BR": "Com a barra lateral recolhida, passar o mouse num bot volta a mostrar o cartão dele." }
+  ]
+}

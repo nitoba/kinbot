@@ -9,6 +9,7 @@ import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection } from "./SettingsAccess";
 import { MachinesSection } from "./SettingsMachines";
 import { RemoteAccessSection } from "./SettingsRemote";
+import { ChannelsSection } from "./SettingsChannels";
 import { VaultSection } from "./SettingsVault";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { NotificationsSection } from "./SettingsNotifications";
@@ -47,6 +48,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <MachinesSection />;
     case "remote-access":
       return <RemoteAccessSection />;
+    case "channels":
+      return <ChannelsSection narrow={narrow} />;
     case "computer":
       return <ComputerSection settings={settings} />;
     case "updates":

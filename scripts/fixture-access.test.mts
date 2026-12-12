@@ -95,7 +95,7 @@ test(
       const byId = Object.fromEntries(criteria.criteria.map((entry: Json) => [entry.id, entry.state]));
       assert.equal(byId.gaps, "met");
       assert.equal(byId.masking, "met");
-      assert.equal(byId.macos, "pending");
+      assert.equal(byId.macos, "met", "macOS isolation exists now (#78)");
     } finally {
       await fixture.close();
     }

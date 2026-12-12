@@ -5,6 +5,7 @@ import { existsSync } from "node:fs";
 import path from "node:path";
 import { HIDDEN_LABEL, type AccessFolder, type AccessView, type IsolationState } from "../shared/access-view.mts";
 import type { IsolationPlan } from "./isolation.mts";
+import { macHiddenExtras } from "./isolation-macos.mts";
 
 export type IsolationFacts = {
   supported: boolean;
@@ -69,12 +70,17 @@ export function buildAccessView({
   const state = provider ? "unavailable" : isolationState(isolation);
   const shown = (file: string) => homeRelative(file, plan.home);
   const own = state === "on";
+  // (#78) On a Mac nothing is put back in place of T3's data: a bot's session reads no attachments, and a project's writes none.
+  const mac = platform === "darwin";
+  const onMac = (folder: AccessFolder): AccessFolder[] =>
+    !mac || folder.kind !== "attachments" ? [folder] : bot.adopted ? [{ ...folder, mode: "read" }] : [];
   // Off or unavailable: the bot is the person, so it reaches what they do; its own folder is where it works, not where it stops.
   const folders = (
     own
-      ? writableFolders(plan, bot)
+      ? writableFolders(plan, bot).flatMap(onMac)
       : [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" } as AccessFolder]
   ).map((folder) => ({ ...folder, path: shown(folder.path) }));
+  const extras = mac ? macHiddenExtras(plan.home) : { browsers: [], credentials: [] };
   // (#159, #167) With the PATH folders, `~/.ssh`, the start-up files and the other places a bot's session holds read-only: the ones
   // that exist are what a session locks.
   const locked = [
@@ -93,12 +99,13 @@ export function buildAccessView({
         .filter((group) => !(bot.adopted && group.botFolderOnly))
         // (#168) A bot allowed Podman and Docker keeps the desktop's sockets too: it can leave the sandbox anyway.
         .filter((group) => !(containers && (group.id === "containers" || group.id === "desktop")))
-        .map((group) => ({
-          id: group.id,
-          label: HIDDEN_LABEL[group.id],
-          count: group.paths.length,
-          paths: group.paths.map(shown),
-        }))
+        .map((group) => {
+          const paths = [
+            ...group.paths,
+            ...(group.id === "browsers" || group.id === "credentials" ? extras[group.id] : []),
+          ];
+          return { id: group.id, label: HIDDEN_LABEL[group.id], count: paths.length, paths: paths.map(shown) };
+        })
     : [];
   return {
     remote: false,

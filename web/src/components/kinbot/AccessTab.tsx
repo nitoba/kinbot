@@ -200,8 +200,10 @@ function AccessBody({ bot }: { bot: Bot }) {
             {t("access.unhardened")}
           </AccessRow>
         )}
-        {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots. */}
-        <AccessRow icon={<KeyRoundIcon size={15} />}>{t("access.sshKeys")}</AccessRow>
+        {/* The owner's choice (#166): the sandbox leaves ~/.ssh to the bots. On a Mac (#78) it hides the keys; ssh uses the agent. */}
+        <AccessRow icon={<KeyRoundIcon size={15} />}>
+          {t(view.platform === "darwin" && view.reach === "own-folders" ? "access.sshKeysMac" : "access.sshKeys")}
+        </AccessRow>
         <LockedRows view={view} pending={pending} />
         <HiddenRows view={view} pending={pending} />
         {/* (#164) What the sandbox can't find to hide. */}

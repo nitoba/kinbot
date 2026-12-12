@@ -12,16 +12,15 @@ import path from "node:path";
 import {
   type BwrapStatus,
   type IsolationPaths,
-  bwrapStatus,
   installGuard,
   installRelay,
   installWrapper,
   isolationPlan,
-  renderWrapper,
   resolveClaude,
   WRAPPER_NAME,
   wrapperName,
 } from "./isolation.mts";
+import { renderPlatformWrapper, wrapperStatus } from "./isolation-macos.mts";
 import { fixOf } from "./link-fix.mts";
 import { claudeAccounts } from "./own-files.mts";
 import { replaceFileSync } from "./safe-write.mts";
@@ -224,7 +223,7 @@ export function createIsolation({
   paths,
   rpc,
   platform = process.platform,
-  checkBwrap = bwrapStatus,
+  checkBwrap = wrapperStatus,
   claudeSearchPath,
   onChange,
   check,
@@ -297,7 +296,7 @@ export function createIsolation({
     const name = wrapperName(id);
     const { runtime, t3ToolsInfo: info } = paths;
     const relay = runtime && info ? { runtime, script: installRelay(binDir), info, dir: binDir } : undefined;
-    installWrapper({ binDir, name, script: renderWrapper({ bwrap, claude, plan, relay }) });
+    installWrapper({ binDir, name, ...renderPlatformWrapper(platform, { bwrap, claude, plan, relay, name, binDir }) });
     return path.join(binDir, name);
   };
 

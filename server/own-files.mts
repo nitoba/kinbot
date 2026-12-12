@@ -121,15 +121,15 @@ export function claudeAccounts(home: string, told: readonly string[] = []): stri
 
 const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
 /** The relay, run for an answer: nothing of the session's, its stdin above all. */
-const ask = ({ runtime, script }: T3Relay, words: string) =>
-  `( cd / && exec timeout 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${words} ) </dev/null 2>/dev/null`;
+const ask = ({ runtime, script }: T3Relay, words: string, timeout = "timeout") =>
+  `( cd / && exec ${timeout} 5 env -i HOME=/nonexistent PATH=/usr/bin:/bin ${quote(runtime)} ${quote(script)} ${words} ) </dev/null 2>/dev/null`;
 
 /**
  * `e`: the name Claude gives the folder a session starts in (every character but a letter or digit made `-`). Over 200 characters
  * Claude cuts it and adds a hash, which the relay works out (`claudeFolder`); without it there is no name, and the session keeps nothing.
  */
-export const claudeFolderStep = (relay?: T3Relay) =>
-  `e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); [ \${#e} -le 200 ] || ${relay ? `e=$( ${ask(relay, '--folder "$w"')} ) || e=` : "e="}; case "$e" in *[!A-Za-z0-9-]*) e= ;; esac;`;
+export const claudeFolderStep = (relay?: T3Relay, timeout?: string) =>
+  `e=$(printf %s "$w" | LC_ALL=C.UTF-8 sed 's/[^A-Za-z0-9]/-/g'); [ \${#e} -le 200 ] || ${relay ? `e=$( ${ask(relay, '--folder "$w"', timeout)} ) || e=` : "e="}; case "$e" in *[!A-Za-z0-9-]*) e= ;; esac;`;
 
 /**
  * `c` and `V`. A part that can't be made, or is a link, is as none: the session starts all the same. `c`'s name ends in which folder it

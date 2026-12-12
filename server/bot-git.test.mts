@@ -69,6 +69,8 @@ test("a Bot's tool config never goes into its repository, and a repository that 
       "the file stays in the folder",
     );
     assert.match(await readFile(path.join(dir, ".gitignore"), "utf8"), /^\/\.mcp\.json$/m);
+    // (#78) A Mac bot's package caches live in its folder, never in its history.
+    assert.match(await readFile(path.join(dir, ".gitignore"), "utf8"), /^\.bot\/cache\/$/m);
     assert.equal(await untrackToolFiles(dir), false, "once");
     await writeFile(path.join(dir, ".mcp.json"), '{"changed":"TOKEN2"}\n');
     assert.equal(await commitBotState(dir, "handoff"), false, "a handoff commits none of it");

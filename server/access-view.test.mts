@@ -180,7 +180,7 @@ test("a computer that can't isolate says why (macOS)", () => {
     bot,
     isolation: {
       supported: false,
-      reason: "Isolation isn't available on macOS yet.",
+      reason: "/usr/bin/sandbox-exec cannot start a sandbox here.",
       enabled: false,
       active: false,
       error: null,
@@ -189,7 +189,7 @@ test("a computer that can't isolate says why (macOS)", () => {
     platform: "darwin",
   });
   assert.equal(view.isolation.state, "unavailable");
-  assert.equal(view.isolation.reason, "Isolation isn't available on macOS yet.");
+  assert.equal(view.isolation.reason, "/usr/bin/sandbox-exec cannot start a sandbox here.");
   assert.equal(view.platform, "darwin");
   assert.equal(view.reach, "as-you");
 });
@@ -277,18 +277,27 @@ const detail = (over: Partial<CriteriaFacts>) =>
 const states = (over: Partial<CriteriaFacts> = {}) =>
   Object.fromEntries(evaluateCriteria(facts(over)).criteria.map((c) => [c.id, c.state]));
 
-test("the five criteria on a Linux machine with isolation off: three met, two waiting, new installs still off", () => {
+test("the five criteria on a Linux machine with isolation off: four met, two weeks waiting, new installs still off", () => {
   const answer = evaluateCriteria(facts());
   assert.deepEqual(states(), {
     gaps: "met",
     "git-sandbox": "met",
     masking: "met",
     "two-weeks": "pending",
-    macos: "pending",
+    macos: "met",
   });
-  assert.equal(answer.met, 3);
-  assert.equal(answer.summary, "3 of 5 · new installs still start with isolation off");
-  assert.equal(MACOS_SANDBOX, false);
+  assert.equal(answer.met, 4);
+  assert.equal(answer.summary, "4 of 5 · new installs still start with isolation off");
+  // (#78) macOS has its own sandbox (`server/isolation-macos.mts`).
+  assert.equal(MACOS_SANDBOX, true);
+  assert.equal(
+    evaluateCriteria(facts({ platform: "darwin" })).criteria[1]!.detail,
+    "Ready: git runs in the sandbox once isolation is on",
+  );
+  assert.equal(
+    evaluateCriteria(facts({ platform: "darwin", supported: false })).criteria[1]!.detail,
+    "Needs sandbox-exec on this Mac",
+  );
 });
 
 test("two weeks counts the days it has been on, and stops for an error or a sandbox T3 isn't launching", () => {

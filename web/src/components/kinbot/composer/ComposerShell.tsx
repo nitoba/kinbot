@@ -23,7 +23,8 @@ export function ComposerShell({
   children,
 }: {
   life: ComposerLife;
-  dock: QuestionDockApi;
+  /** The bot's questions, rising behind it; Home asks no bot anything yet, so it has none. */
+  dock?: QuestionDockApi;
   faces: readonly ComposerFace[];
   dictating: boolean;
   working: boolean;
@@ -42,12 +43,12 @@ export function ComposerShell({
     <div className="chat-composer shrink-0" style={style} {...life.rootProps}>
       <div className="composer-content mx-auto w-full">
         {above}
-        <QuestionDock dock={dock} />
+        {dock && <QuestionDock dock={dock} />}
         <div className="kin-cmp" data-up={life.up ? "" : undefined}>
           <span className="kin-cmp-aura" aria-hidden="true" />
           <ComposerBots faces={faces} life={life} dictating={dictating} working={working} />
           {tab}
-          <div data-question={dock.mode === "open" ? "" : undefined} className="composer-shell">
+          <div data-question={dock?.mode === "open" ? "" : undefined} className="composer-shell">
             {menu}
             <div className="kin-cmp-in">{children}</div>
             <span className="kin-cmp-edge" aria-hidden="true" />
@@ -76,6 +77,13 @@ export function ComposerShell({
 }
 
 const IDEA_MS = 4200;
+
+/** A few things to ask a bot nobody has written to yet. */
+export const ideasFor = (name: string) => [
+  t("composer.ideaCan", { name }),
+  t("composer.ideaFile", { name }),
+  t("composer.ideaTask"),
+];
 
 /** In a conversation with nothing in it yet, the hint fades through a few things one could ask. The real hint stays the field's. */
 export function ComposerIdeas({ first, ideas }: { first: string; ideas: readonly string[] }) {

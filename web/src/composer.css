@@ -162,7 +162,7 @@
 }
 
 /* ---- The bot behind it. ---- */
-.kin-peek {
+.kin-cmp-peek {
   position: absolute;
   bottom: calc(100% - 23px);
   left: 30px;
@@ -170,7 +170,7 @@
   display: flex;
   pointer-events: none;
 }
-.kin-peek-face {
+.kin-cmp-peek-face {
   position: relative;
   width: var(--cmp-face);
   height: var(--cmp-face);
@@ -180,7 +180,7 @@
     opacity 200ms ease-out calc(var(--i) * 60ms);
 }
 /* Its glow: a round of light, not a filter, which would be drawn again on every frame of the face. */
-.kin-peek-face::before {
+.kin-cmp-peek-face::before {
   content: "";
   position: absolute;
   inset: -12px;
@@ -191,32 +191,32 @@
     transparent
   );
 }
-.kin-peek-face + .kin-peek-face {
+.kin-cmp-peek-face + .kin-cmp-peek-face {
   margin-left: -10px;
 }
-.kin-peek-body {
+.kin-cmp-peek-body {
   position: relative;
   display: block;
   transform-origin: 50% 90%;
 }
-.kin-peek-body > .kin-face {
+.kin-cmp-peek-body > .kin-face {
   display: block;
 }
 /* The eyes are holes in the face: through them one sees the page, not the glow (the face's own halo, and the one above). */
-.kin-peek .kin-face[data-lit]::before {
+.kin-cmp-peek .kin-face[data-lit]::before {
   content: none;
 }
-.kin-peek-body::before {
+.kin-cmp-peek-body::before {
   content: "";
   position: absolute;
   inset: 24%;
   border-radius: 50%;
   background: var(--bg-chat);
 }
-.chat-composer[data-drop] .kin-peek-face {
+.chat-composer[data-drop] .kin-cmp-peek-face {
   transform: translateY(-16px) rotate(-4deg);
 }
-.kin-peek[data-leaving] .kin-peek-face {
+.kin-cmp-peek[data-leaving] .kin-cmp-peek-face {
   transform: translateY(48px);
   opacity: 0;
   transition:
@@ -249,13 +249,13 @@
 .kin-cmp:not([data-up]) > :is(.kin-composer-status, .kin-room-activity) {
   left: 24px;
 }
-.kin-cmp:has(.kin-peek[data-count="2"]) > .kin-room-activity {
+.kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
   left: 138px;
 }
-.kin-cmp:has(.kin-peek[data-count="3"]) > .kin-room-activity {
+.kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
   left: 182px;
 }
-.kin-cmp:not(:has(.kin-peek)) > .kin-room-activity {
+.kin-cmp:not(:has(.kin-cmp-peek)) > .kin-room-activity {
   left: 24px;
 }
 .kin-cmp > :is(.kin-composer-status, .kin-room-activity)[data-tone="working"] {
@@ -972,10 +972,10 @@
     --cmp-face: 46px;
     padding: 6px 10px 14px;
   }
-  .kin-peek {
+  .kin-cmp-peek {
     left: 24px;
   }
-  .kin-peek-face > .kin-peek-body > .kin-face {
+  .kin-cmp-peek-face > .kin-cmp-peek-body > .kin-face {
     transform: scale(0.85);
     transform-origin: 0 0;
   }
@@ -984,10 +984,10 @@
     right: 22px;
     font-size: 12px;
   }
-  .kin-cmp:has(.kin-peek[data-count="2"]) > .kin-room-activity {
+  .kin-cmp:has(.kin-cmp-peek[data-count="2"]) > .kin-room-activity {
     left: 116px;
   }
-  .kin-cmp:has(.kin-peek[data-count="3"]) > .kin-room-activity {
+  .kin-cmp:has(.kin-cmp-peek[data-count="3"]) > .kin-room-activity {
     left: 152px;
   }
   /* The names one by one leave no room for what the bots are doing. */
@@ -1095,12 +1095,12 @@
   }
   /* the bot */
   @starting-style {
-    .kin-peek-face {
+    .kin-cmp-peek-face {
       transform: translateY(48px);
       opacity: 0;
     }
   }
-  .chat-composer[data-tone="working"] .kin-peek-body > .kin-face {
+  .chat-composer[data-tone="working"] .kin-cmp-peek-body > .kin-face {
     animation: kin-peek-bob 1.5s ease-in-out infinite;
     animation-delay: calc(var(--i) * -0.4s);
   }

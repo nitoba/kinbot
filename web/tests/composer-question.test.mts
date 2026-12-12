@@ -324,12 +324,12 @@ test("a digit pressed in another field, or in the first half second, answers not
 test("with a question up the bot is on the card, not behind the composer too, and the status is a line inside", async () => {
   await render();
   await write("hello");
-  assert.equal(host.querySelectorAll(".kin-peek").length, 1, "the bot looks on while someone writes");
+  assert.equal(host.querySelectorAll(".kin-cmp-peek").length, 1, "the bot looks on while someone writes");
   await write("");
   await render(ask("pending", [question]));
   await leave();
   assert.ok(card(), "the question is up");
-  assert.equal(host.querySelectorAll(".kin-peek").length, 0);
+  assert.equal(host.querySelectorAll(".kin-cmp-peek").length, 0);
   assert.equal(host.querySelectorAll(".kin-cmp > .kin-composer-status").length, 0, "no tab behind the card");
 });
 

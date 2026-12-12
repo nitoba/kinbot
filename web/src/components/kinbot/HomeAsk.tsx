@@ -1,16 +1,21 @@
 // The Home composer ("Ask anyone, or start a chat with one bot…"). A bot picker, @ to name a bot at the start of the
-// message, attachments, and send: the message goes to a new chat with that bot, which opens with the message sent.
+// message, attachments, and send: the message goes to a new chat with that bot, which opens with the message sent. It is
+// the conversation's composer (ComposerShell, composer.css): the same edge in the picked bot's colour, its light and its
+// aura, the bot rising behind it while someone writes, the tray and Send. Its @ list opens downward, into the page.
 import { clsx } from "clsx";
-import { ArrowUpIcon, AtSignIcon, ChevronDownIcon, PaperclipIcon, XIcon } from "../../icons";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { AtSignIcon, ChevronDownIcon, PaperclipIcon } from "../../icons";
+import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { askBot } from "../../lib/kinbot/homeActions";
 import { setHomeFiles, setHomeSending, setHomeText, useHomeBox } from "../../lib/kinbot/homeBox";
 import { defaultAsker, mentionMatches, parseAsk } from "../../lib/kinbot/home";
+import { useComposerLife } from "../../lib/kinbot/useComposerLife";
 import type { Bot } from "../../lib/types";
 import { toast } from "../../store";
-import { Spinner } from "../ui";
+import { PendingAttachments } from "../ChatAttachments";
+import { ComposerIdeas, ComposerShell, FIELD_MAX, fadeField, fitField, ideasFor } from "./composer/ComposerShell";
+import { ComposerSend } from "./composer/ComposerSend";
 import { Face } from "./HomeParts";
 
 export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolean }) {
@@ -29,7 +34,24 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
   // An @Name at the start wins over the picker: the picker follows what the words say.
   const bot = parsed.bot ?? chosen;
   const matches = mentionMatches(text, bots);
-  const canSend = !!bot && !busy && (parsed.message.length > 0 || chips.length > 0);
+  const written = parsed.message.length > 0 || chips.length > 0;
+  const canSend = !!bot && !busy && written;
+
+  const attach = (list: FileList | readonly File[] | null) => {
+    const picks = [...(list ?? [])];
+    if (files.current) files.current.value = "";
+    // The files stay files: the new chat's draft uploads them, so Home holds nothing to release.
+    setHomeFiles([...chips, ...picks.map((file) => ({ key: `${file.name}:${file.size}:${Math.random()}`, file }))]);
+  };
+
+  const life = useComposerLife({
+    field: input,
+    written: !!text.trim() || chips.length > 0,
+    dictating: false,
+    working: false,
+    question: false,
+    onFiles: attach,
+  });
 
   useEffect(() => {
     if (!menu) return;
@@ -41,19 +63,17 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
     return () => document.removeEventListener("pointerdown", close);
   }, [menu]);
 
+  useLayoutEffect(() => {
+    fitField(input.current, FIELD_MAX);
+    // oxlint-disable-next-line react/exhaustive-effect-dependencies -- the field grows with what is written
+  }, [text]);
+
   const pick = (next: Bot) => {
     setPicked(next.slug);
     setMenu(null);
     // A mention being typed becomes the whole name; one already finished is swapped for the new bot's.
     setHomeText(mentionMatches(text, bots) ? `@${next.name} ` : parsed.bot ? `@${next.name} ${parsed.message}` : text);
     input.current?.focus();
-  };
-
-  const attach = (list: FileList | null) => {
-    const picks = [...(list ?? [])];
-    if (files.current) files.current.value = "";
-    // The files stay files: the new chat's draft uploads them, so Home holds nothing to release.
-    setHomeFiles([...chips, ...picks.map((file) => ({ key: `${file.name}:${file.size}:${Math.random()}`, file }))]);
   };
 
   const send = async () => {
@@ -66,6 +86,7 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
         parsed.message,
         chips.map((chip) => chip.file),
       );
+      life.sent();
     } catch (error) {
       // No chat was made: the words and files stay in the box for another try, even if the user has left Home.
       toast(error instanceof Error ? error.message : t("home.ask.failed", { bot: bot.name }));
@@ -91,134 +112,157 @@ export function HomeAsk({ bots, narrow }: { bots: readonly Bot[]; narrow: boolea
     }
   };
 
+  const listed = menu === "bots" || (matches && matches.length > 0);
+  const ideas = !!bot && !text && chips.length === 0;
+
   return (
-    <div ref={root} className="relative" style={botTokens(bot?.color)}>
-      <form
-        aria-label={t("home.ask.title")}
-        onSubmit={(event) => {
-          event.preventDefault();
-          void send();
-        }}
-        className="home-ask flex flex-col gap-3 px-[18px] pt-4 pb-3.5"
-      >
-        <textarea
-          ref={input}
-          rows={1}
-          value={text}
-          disabled={asking.length === 0}
-          readOnly={busy}
-          onChange={(event) => {
-            setHomeText(event.target.value);
-            setMention(0);
-          }}
-          onKeyDown={onKey}
-          aria-label={t("home.ask.label")}
-          placeholder={t("home.ask.placeholder")}
-          className="field-sizing-content max-h-40 min-h-6 w-full resize-none bg-transparent text-[15px] outline-none placeholder:text-text-placeholder"
-        />
-        {chips.length > 0 && (
-          <ul className="flex flex-wrap gap-1.5" aria-label={t("home.ask.attachments")}>
-            {chips.map((chip) => (
-              <li
-                key={chip.key}
-                className="flex items-center gap-1.5 rounded-md bg-fill-2 py-0.5 pr-1 pl-2 text-[12px]"
-              >
-                <span className="max-w-40 truncate">{chip.file.name}</span>
-                <button
-                  type="button"
-                  aria-label={t("home.ask.remove", { name: chip.file.name })}
-                  onClick={() => setHomeFiles(chips.filter((other) => other.key !== chip.key))}
-                  className="grid size-5 place-items-center rounded text-muted hover:bg-hover"
-                >
-                  <XIcon size={12} aria-hidden="true" />
-                </button>
-              </li>
-            ))}
-          </ul>
-        )}
-        <div className="flex items-center gap-1.5">
-          <button
-            type="button"
-            aria-haspopup="listbox"
-            aria-expanded={menu === "bots"}
-            aria-label={bot ? t("home.ask.chatWith", { bot: bot.name }) : t("home.ask.noBotToAsk")}
-            disabled={asking.length === 0}
-            onClick={() => setMenu(menu ? null : "bots")}
-            className="home-ask-bot flex h-[34px] min-w-0 items-center gap-1.5 pr-2.5 pl-1.5 disabled:opacity-50 max-md:h-11"
-          >
-            {bot && <Face bot={bot} size={22} badge={false} />}
-            <span className="min-w-0 truncate font-display text-[12.5px] font-semibold text-bot-text">
-              {bot?.name ?? t("home.ask.noBot")}
-            </span>
-            <ChevronDownIcon size={12} aria-hidden="true" className="shrink-0 text-muted" />
-          </button>
-          <button
-            type="button"
-            aria-label={t("home.ask.mention")}
-            title={t("home.ask.mention")}
-            disabled={asking.length === 0}
-            onClick={() => {
-              setHomeText(text.trimStart().startsWith("@") ? text : `@${text}`);
-              input.current?.focus();
-            }}
-            className="grid size-[34px] place-items-center rounded-[10px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-md:size-11"
-          >
-            <AtSignIcon size={16} aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            aria-label={t("home.ask.attach")}
-            title={t("home.ask.attach")}
-            disabled={asking.length === 0}
-            onClick={() => files.current?.click()}
-            className="grid size-[34px] place-items-center rounded-[10px] text-muted hover:bg-hover hover:text-fg disabled:opacity-50 max-md:size-11"
-          >
-            <PaperclipIcon size={16} aria-hidden="true" />
-          </button>
-          <input ref={files} type="file" multiple hidden onChange={(event) => attach(event.target.files)} />
-          <span className="flex-1" />
-          <button
-            type="submit"
-            aria-label={t("home.ask.send")}
-            title={t("home.ask.send")}
-            disabled={!canSend}
-            data-ready={canSend ? "" : undefined}
-            className="home-ask-send grid size-9 place-items-center rounded-[11px] text-muted max-md:size-11"
-          >
-            {busy ? <Spinner size={14} /> : <ArrowUpIcon size={16} aria-hidden="true" />}
-          </button>
-        </div>
-      </form>
-      {(menu === "bots" || (matches && matches.length > 0)) && (
-        <ul
-          role="listbox"
-          aria-label={t("home.ask.bots")}
-          className="absolute right-0 left-0 z-20 mt-1.5 max-h-72 overflow-y-auto rounded-xl border border-line-strong bg-elevated p-1 shadow-[var(--shadow-pop)] md:right-auto md:w-72"
-        >
-          {(menu === "bots" ? asking : (matches ?? [])).map((option, index) => (
-            <li
-              key={option.slug}
-              role="option"
-              aria-selected={menu === "bots" ? option.slug === bot?.slug : index === mention}
+    <div ref={root} className="home-ask" style={botTokens(bot?.color)}>
+      <ComposerShell
+        life={life}
+        faces={bot ? [bot] : []}
+        dictating={false}
+        working={false}
+        compact={narrow}
+        menu={
+          listed && (
+            <ul
+              role="listbox"
+              aria-label={t("home.ask.bots")}
+              className="absolute top-full right-0 left-0 z-20 mt-2 max-h-72 overflow-y-auto border border-line-strong bg-elevated p-1 shadow-[var(--shadow-pop)] md:right-auto md:w-72"
             >
+              {(menu === "bots" ? asking : (matches ?? [])).map((option, index) => (
+                <li
+                  key={option.slug}
+                  role="option"
+                  aria-selected={menu === "bots" ? option.slug === bot?.slug : index === mention}
+                >
+                  <button
+                    type="button"
+                    onMouseDown={(event) => event.preventDefault()}
+                    onClick={() => pick(option)}
+                    className={clsx(
+                      "flex min-h-9 w-full items-center gap-2.5 rounded-[12px] px-2 text-left hover:bg-hover max-md:min-h-11",
+                      menu !== "bots" && index === mention && "bg-hover",
+                    )}
+                    style={botTokens(option.color)}
+                  >
+                    <Face bot={option} size={24} badge={false} />
+                    <span className="font-display text-[13.5px] font-semibold text-bot-text">{option.name}</span>
+                    {option.label && (
+                      <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{option.label}</span>
+                    )}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )
+        }
+      >
+        <PendingAttachments
+          label={t("home.ask.attachments")}
+          items={chips.map((chip) => ({
+            // Not uploaded yet: a tile with the file's type, no picture to sign.
+            attachment: {
+              type: "file",
+              id: chip.key,
+              name: chip.file.name,
+              mimeType: chip.file.type,
+              sizeBytes: chip.file.size,
+            },
+            state: "ready",
+          }))}
+          onRemove={(key) => setHomeFiles(chips.filter((other) => other.key !== key))}
+        />
+        <form
+          aria-label={t("home.ask.title")}
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+          className="composer-controls"
+        >
+          <div className="kin-cmp-field" data-words={text ? "" : undefined} data-ideas={ideas ? "" : undefined}>
+            <textarea
+              ref={input}
+              rows={1}
+              value={text}
+              disabled={asking.length === 0}
+              readOnly={busy}
+              onPointerDown={life.engage}
+              onChange={(event) => {
+                life.engage();
+                setHomeText(event.target.value);
+                setMention(0);
+              }}
+              onPaste={(event) => {
+                const pasted = [...event.clipboardData.files];
+                if (!pasted.length) return;
+                event.preventDefault();
+                attach(pasted);
+              }}
+              onKeyDown={onKey}
+              onScroll={(event) => fadeField(event.currentTarget)}
+              aria-label={t("home.ask.label")}
+              placeholder={t("home.ask.placeholder")}
+              className="scroll-thin"
+            />
+            {ideas && <ComposerIdeas first={t("home.ask.placeholder")} ideas={ideasFor(bot.name)} />}
+          </div>
+          <div className="kin-cmp-tray">
+            <div className="kin-cmp-tools">
               <button
                 type="button"
-                onMouseDown={(event) => event.preventDefault()}
-                onClick={() => pick(option)}
-                className={clsx(
-                  "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2 text-left hover:bg-hover max-md:min-h-11",
-                  menu !== "bots" && index === mention && "bg-hover",
-                )}
-                style={botTokens(option.color)}
+                aria-haspopup="listbox"
+                aria-expanded={menu === "bots"}
+                aria-label={bot ? t("home.ask.chatWith", { bot: bot.name }) : t("home.ask.noBotToAsk")}
+                disabled={asking.length === 0}
+                onClick={() => setMenu(menu ? null : "bots")}
+                className="home-ask-bot"
               >
-                <Face bot={option} size={24} badge={false} />
-                <span className="font-display text-[13.5px] font-semibold text-bot-text">{option.name}</span>
-                {option.label && <span className="min-w-0 flex-1 truncate text-[12px] text-muted">{option.label}</span>}
+                {bot && <Face bot={bot} size={22} badge={false} />}
+                <span className="min-w-0 truncate font-display text-[12.5px] font-semibold text-bot-text">
+                  {bot?.name ?? t("home.ask.noBot")}
+                </span>
+                <ChevronDownIcon size={12} aria-hidden="true" className="shrink-0 text-muted" />
               </button>
-            </li>
-          ))}
-        </ul>
-      )}
+              <span className="kin-cmp-sep" aria-hidden="true" />
+              <button
+                type="button"
+                aria-label={t("home.ask.mention")}
+                title={t("home.ask.mention")}
+                disabled={asking.length === 0}
+                onClick={() => {
+                  setHomeText(text.trimStart().startsWith("@") ? text : `@${text}`);
+                  input.current?.focus();
+                }}
+                className="kin-cmp-tool"
+              >
+                <AtSignIcon size={18} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                aria-label={t("home.ask.attach")}
+                title={t("home.ask.attach")}
+                disabled={asking.length === 0}
+                onClick={() => files.current?.click()}
+                className="kin-cmp-tool"
+              >
+                <PaperclipIcon size={18} aria-hidden="true" />
+              </button>
+              <input ref={files} type="file" multiple hidden onChange={(event) => attach(event.target.files)} />
+            </div>
+            <ComposerSend
+              stop={false}
+              ready={written}
+              busy={busy}
+              disabled={!canSend}
+              sends={life.hops}
+              label={t("home.ask.send")}
+              onSend={() => void send()}
+            />
+          </div>
+        </form>
+      </ComposerShell>
     </div>
   );
 }

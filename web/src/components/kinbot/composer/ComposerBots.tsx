@@ -31,8 +31,8 @@ function Face({
   gaze: ComposerLife["gaze"];
 }) {
   return (
-    <span className="kin-peek-face" style={{ ...botTokens(face.color), "--i": index } as CSSProperties}>
-      <span className="kin-peek-body">
+    <span className="kin-cmp-peek-face" style={{ ...botTokens(face.color), "--i": index } as CSSProperties}>
+      <span className="kin-cmp-peek-body">
         <Avatar shape={face.shape} color={face.color} picture={face.avatarImage} size={54} state={state} gaze={gaze} />
       </span>
     </span>
@@ -54,7 +54,7 @@ export function ComposerBots({
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (!life.hops || reducedMotion()) return;
-    for (const body of box.current?.querySelectorAll<HTMLElement>(".kin-peek-body") ?? []) {
+    for (const body of box.current?.querySelectorAll<HTMLElement>(".kin-cmp-peek-body") ?? []) {
       body.animate?.(
         [
           { transform: "none" },
@@ -83,7 +83,7 @@ export function ComposerBots({
     <div
       ref={box}
       aria-hidden="true"
-      className="kin-peek"
+      className="kin-cmp-peek"
       data-leaving={leaving ? "" : undefined}
       data-count={Math.min(faces.length, MAX_FACES)}
     >

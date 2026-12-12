@@ -138,46 +138,47 @@
   border-radius: 12px;
   font-size: 14px;
 }
-/* The message box: the page's one field, so it stands out of the panels. */
-.home-ask {
-  border: 1px solid var(--edge);
-  border-radius: 22px;
-  background: var(--sheen), var(--surface-raised);
-  box-shadow: var(--shine), var(--lift-hover);
-  transition:
-    border-color var(--motion-fast) ease-out,
-    box-shadow var(--motion-fast) ease-out;
+/* The message box: the conversation's composer (composer.css), as wide as the page's column. The bot rises behind its
+ * top edge while someone writes, so it keeps a little air over it; its @ list opens downward, into the page. */
+.home-ask > .chat-composer {
+  padding: 24px 0 28px;
 }
-.home-ask:hover {
-  border-color: var(--edge-hover);
+.home-ask .composer-content {
+  max-width: none;
 }
-.home-ask:focus-within {
-  border-color: color-mix(in srgb, var(--bot) 70%, var(--edge));
-  box-shadow:
-    0 0 0 4px color-mix(in srgb, var(--bot) 16%, transparent),
-    0 18px 46px -22px color-mix(in srgb, var(--bot) 60%, transparent);
-}
+/* The bot it goes to, first in the tray: a chip in that bot's colour. */
 .home-ask-bot {
-  border-radius: 11px;
-  background: color-mix(in srgb, var(--bot) var(--tint-tile), var(--surface-raised));
-}
-.home-ask-bot:hover {
-  background: color-mix(in srgb, var(--bot) calc(var(--tint-tile) + 8%), var(--surface-raised));
-}
-.home-ask-send {
-  background: var(--surface-tile);
+  display: flex;
+  min-width: 0;
+  height: 34px;
+  flex: 0 1 auto;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px 0 6px;
+  border-radius: 12px;
+  background: color-mix(in srgb, var(--bot) var(--tint-tile), transparent);
   transition:
     background-color var(--motion-fast) ease-out,
-    color var(--motion-fast) ease-out,
-    transform 220ms var(--ease-spring);
+    scale var(--motion-fast) var(--ease-kin);
 }
-.home-ask-send[data-ready] {
-  background: var(--action);
-  color: var(--on-action);
-  transform: scale(1.04);
+.home-ask-bot:disabled {
+  opacity: 0.5;
 }
-.home-ask-send[data-ready]:active {
-  transform: scale(0.94);
+@media (hover: hover) {
+  .home-ask-bot:not(:disabled):hover {
+    background: color-mix(in srgb, var(--bot) calc(var(--tint-tile) + 8%), transparent);
+  }
+}
+.home-ask-bot:not(:disabled):active {
+  scale: 0.97;
+}
+@media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
+  .home-ask > .chat-composer {
+    padding: 24px 0 2px;
+  }
+  .home-ask-bot {
+    height: 40px;
+  }
 }
 /* A panel that is calm is low, and both are as tall as each other. */
 .home-panel > .kin-scene-card[data-inside] {

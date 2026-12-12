@@ -62,7 +62,7 @@ const composer = (props: object = {}) =>
   );
 const field = () => document.querySelector<HTMLTextAreaElement>(".chat-composer textarea")!;
 const main = () => document.querySelector<HTMLButtonElement>(".kin-send")!;
-const bots = () => document.querySelectorAll(".kin-peek:not([data-leaving]) .kin-peek-face").length;
+const bots = () => document.querySelectorAll(".kin-cmp-peek:not([data-leaving]) .kin-cmp-peek-face").length;
 const menu = () => [...document.querySelectorAll('[role="menuitem"]')].map((item) => item.textContent!.trim());
 const wait = (ms: number) => env.act(async () => void (await new Promise((done) => setTimeout(done, ms))));
 const write = (text: string) => env.typeInto(field(), text);

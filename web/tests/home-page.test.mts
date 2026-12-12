@@ -501,6 +501,24 @@ test("the composer starts a new chat with the picked bot and opens it with the m
   );
 });
 
+test("the box is the conversation's composer: it lights, its bot rises and Send lights while someone writes", async () => {
+  await render();
+  const composer = page().querySelector<HTMLElement>(".chat-composer")!;
+  assert.ok(composer.querySelector(".kin-cmp > .composer-shell > .kin-cmp-in .kin-cmp-field > textarea"), "the frame");
+  assert.ok(composer.querySelector(".kin-cmp-tray .kin-send"), "Send in the tray");
+  assert.equal(composer.querySelector(".kin-cmp-peek"), null, "no bot at rest");
+  assert.ok(!composer.hasAttribute("data-lit"));
+  assert.match(composer.querySelector(".kin-cmp-idea")?.textContent ?? "", /Ask anyone/, "the hint, then a few ideas");
+  const sendButton = page().querySelector<HTMLButtonElement>('button[aria-label="Send"]')!;
+  assert.ok(!sendButton.hasAttribute("data-ready"));
+
+  await typeInto(box(), "Plan the trip");
+  assert.ok(composer.hasAttribute("data-lit"), "it lights");
+  assert.ok(composer.querySelector(".kin-cmp-peek .kin-cmp-peek-face"), "the picked bot rises behind it");
+  assert.ok(sendButton.hasAttribute("data-ready") && !sendButton.disabled, "Send lights");
+  assert.equal(composer.querySelector(".kin-cmp-idea"), null, "the ideas give way to the words");
+});
+
 test("an @Bot at the start picks that bot and is not part of the message", async () => {
   await render();
   await typeInto(box(), "@Dev fix the login");

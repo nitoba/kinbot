@@ -169,6 +169,12 @@ test("a tab that is hidden, or not focused, says it is not active; a phone says 
   await settle();
   assert.equal(away.calls[0]!.body.client.active, false);
   assert.equal(away.calls[0]!.body.client.device, "phone");
+  assert.equal(
+    typeof away.calls[0]!.body.client.installed,
+    "boolean",
+    "a phone also says whether it is the app (#288)",
+  );
+  assert.equal(hidden.calls[0]!.body.client.installed, undefined, "a desktop doesn't");
 });
 
 test("after two minutes without input the heartbeat turns idle by itself", async () => {

@@ -57,6 +57,8 @@ export type RoutineProjection = {
 };
 /** The reply text is read to classify a run, never stored. */
 type ProjectionTurnItem = { type?: string | null; runId?: string | null; text?: string | null };
+/** What a finished routine run said, for the one reader that keeps it (`to-read.mts`). */
+export type RoutineResult = { taskId: string; threadId: string; runId: string; at: string; text: string };
 /** One observed dispatch or execution. Only references, never content. */
 export type RoutineHistoryRow = {
   id: string;
@@ -155,11 +157,14 @@ export function createRoutineHistory({
   db,
   onMissed,
   onChange,
+  onResult,
 }: {
   file: string;
   now?: () => string;
   limit?: number;
   db?: KinbotDb;
+  /** (#292) A run finished with something to read: its words, handed on and never stored here (the "To read" list keeps them). */
+  onResult?: (result: RoutineResult) => void;
   /** Called once for each slot found missed, after it is saved (a push, a log) */
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** Called after rows were saved, so a page can read them again */
@@ -400,6 +405,7 @@ export function createRoutineHistory({
             replies.set(item.runId, item.text);
         }
         const rows: RoutineHistoryRow[] = [];
+        const results: RoutineResult[] = [];
         for (const run of projection.runs ?? []) {
           const message = messages.get(run.userMessageId);
           if (!message || !id(run.id) || !id(run.threadId) || !stamp(run.requestedAt) || typeof run.status !== "string")
@@ -415,6 +421,15 @@ export function createRoutineHistory({
           const status =
             run.status === "completed" && isSilentRoutinePass(replies.get(run.id) ?? "") ? "passed" : observed;
           const dispatchedAt = dispatchedAtOf(message.id, taskId); // a queued run starts late; when T3 dispatched it is in its message id
+          const reply = replies.get(run.id) ?? "";
+          if (status === "completed" && reply.trim())
+            results.push({
+              taskId,
+              threadId: run.threadId,
+              runId: run.id,
+              at: stamp(run.startedAt) ?? run.requestedAt,
+              text: reply,
+            });
           rows.push({
             id: `execution:${run.threadId}:${run.id}`,
             taskId,
@@ -431,6 +446,13 @@ export function createRoutineHistory({
         if (rows.length) {
           await persist();
           onChange?.();
+        }
+        for (const result of results) {
+          try {
+            onResult?.(result);
+          } catch {
+            /* a list that fails must not stop the history */
+          }
         }
       });
     },
@@ -494,6 +516,7 @@ export function createRoutineHistoryRoutes({
   onMissed,
   onChange,
   onTasks,
+  onResult,
   watchMs = 15_000,
   mask = (value) => value,
 }: {
@@ -506,6 +529,8 @@ export function createRoutineHistoryRoutes({
   onMissed?: (row: RoutineHistoryRow, task: RoutineTask) => void;
   /** The history changed: the gateway tells the open pages */
   onChange?: () => void;
+  /** (#292) A run finished with something to read, and the routine it belongs to. */
+  onResult?: (result: RoutineResult, task: RoutineTask) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
   onTasks?: (tasks: RoutineTask[]) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
@@ -528,6 +553,10 @@ export function createRoutineHistoryRoutes({
     ...(now ? { now } : {}),
     ...(onMissed ? { onMissed } : {}),
     ...(onChange ? { onChange } : {}),
+    onResult: (result) => {
+      const task = tasks.find((entry) => entry.id === result.taskId);
+      if (task) onResult?.(result, task);
+    },
   });
   let connection: RoutineRpcClient | null | undefined;
   let starting: Promise<void> | null | undefined;

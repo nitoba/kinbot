@@ -345,6 +345,13 @@ export function createPushStore({
       return (await load()).subscriptions.length;
     },
 
+    /** (#288) The subscriptions whose page said it is a phone: the first run's phone step tests these. */
+    async phoneEndpoints(): Promise<string[]> {
+      return (await load()).subscriptions
+        .filter((item) => (item.kind ?? activity.kindOf(item.endpoint)) === "phone")
+        .map((item) => item.endpoint);
+    },
+
     /** Whether this exact endpoint is subscribed here (a refused registration is not). */
     async has(endpoint: unknown): Promise<boolean> {
       return (
@@ -668,6 +675,20 @@ export function createPushStore({
 
 /** a thread as T3's shell stream describes it; the gateway's watchdog hands the notifier the same shape. */
 export type PushThread = ShellThread;
+/** How much of a reply a notice carries: about three lines of a lock screen. */
+export const NOTICE_BODY_MAX = 140;
+/**
+ * The start of a result for a notice (#292): the words as they read, cut after a whole word with an ellipsis, so the lock
+ * screen shows the start of what the routine found and not a word sawn in half.
+ */
+export function startOfResult(text: string, max = NOTICE_BODY_MAX): string {
+  const flat = text.trim();
+  if (flat.length <= max) return flat;
+  const cut = flat.slice(0, max - 1);
+  const space = cut.lastIndexOf(" ");
+  return `${(space > max * 0.6 ? cut.slice(0, space) : cut).replace(/[\s,;:.\-–—]+$/u, "")}…`;
+}
+
 type ShellThread = {
   id: string;
   projectId?: string | null;
@@ -912,7 +933,7 @@ export function createPushNotifier({
   function completionBody(thread: ShellThread, value: PushPreview | null): string | null {
     if (!value?.role || value.role !== "assistant" || !value.text.trim() || !value.at) return null;
     const runStarted = thread.latestRunStartedAt ?? thread.latestRunRequestedAt ?? thread.latestUserMessageAt;
-    return !runStarted || value.at >= runStarted ? value.text.trim().slice(0, 140) : null;
+    return !runStarted || value.at >= runStarted ? startOfResult(value.text) : null;
   }
 
   async function sendRoutine(

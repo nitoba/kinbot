@@ -152,9 +152,6 @@ export type RestContext = {
   t3?: "connecting" | "open" | "down";
   /** The step can't go on yet: no AI account for the first bot. */
   locked?: boolean;
-  /** The person's name and the first bot's, for the last step's lines. */
-  person?: string;
-  bot?: string;
 };
 
 const stepLine = (step: StepId): Bubble => ({
@@ -183,17 +180,8 @@ export function restOf(step: StepId, context: RestContext = {}): CrewPose {
       bots: all("sleeping"),
       bubble: { title: t("crew.skip.title"), sub: t("crew.locked.sub") },
     };
-  if (step === "ready") {
-    const who = context.person ? `, ${context.person}` : "";
-    return {
-      host: "celebrate",
-      bots: all("happy"),
-      bubble: {
-        title: t("crew.ready.title", { who }),
-        sub: context.bot ? t("crew.ready.sub", { bot: context.bot }) : stepLine("ready").sub,
-      },
-    };
-  }
+  // The last step asks a question ("What have you been putting off?"): Kinbot listens, the crew waits for the answer.
+  if (step === "ready") return { host: "happy", bots: all("idle"), bubble: stepLine("ready") };
   return { host: "idle", bots: all("idle"), bubble: stepLine(step) };
 }
 

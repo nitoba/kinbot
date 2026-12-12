@@ -220,7 +220,7 @@ test("each step rests with its own line, and the states of a step change it", ()
   assert.equal(restOf("t3", { t3: "open" }).host, "happy");
   assert.equal(restOf("bot", { locked: true }).bubble.title, "No problem. It'll be here.");
   assert.equal(restOf("bot", { locked: true }).host, "sad");
-  const ready = restOf("ready", { person: "Maria", bot: "Atlas" });
-  assert.equal(ready.bubble.title, "You did it, Maria!");
-  assert.equal(ready.bubble.sub, "Atlas just joined the crew.");
+  const ready = restOf("ready");
+  assert.equal(ready.bubble.title, "Where do we start?");
+  assert.equal(ready.bubble.sub, "It can be anything in your life.");
 });

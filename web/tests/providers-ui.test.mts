@@ -519,6 +519,7 @@ test("New bot with no provider ready asks to sign in, keeps Create off, and fill
   gateway = [claude(), antigravity()];
   await env.act(async () => (setProviders(gateway), await flush()));
   await env.mount(h(NewBot));
+  await click(document.querySelector('.kin-new-bot [role="tab"][data-id="scratch"]')); // past the templates (#287)
   await typeInto(document.querySelector("#kin-new-bot-name"), "Atlas");
   await click(buttonNamed("Next"));
   const notice = document.querySelector('[role="group"][aria-label="No provider is ready"]')!;
@@ -555,6 +556,7 @@ test("New bot opened before the gateway answers re-checks its untouched model wh
   });
   assert.equal(defaultModel().instanceId, "claudeAgent", "nothing known yet: the usual choice");
   await env.mount(h(NewBot));
+  await click(document.querySelector('.kin-new-bot [role="tab"][data-id="scratch"]')); // past the templates (#287)
   await typeInto(document.querySelector("#kin-new-bot-name"), "Atlas");
   await click(buttonNamed("Next"));
   // GET /api/providers answers: Claude is signed out.

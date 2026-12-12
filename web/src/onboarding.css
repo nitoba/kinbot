@@ -182,9 +182,7 @@ li[data-status="locked"] .kin-ob-step-title {
   letter-spacing: 0.14em;
   color: var(--text-subtle);
 }
-.kin-ob-eyebrow[data-ready] {
-  color: var(--success-text);
-}
+
 .kin-ob-title {
   margin-top: 10px;
   font-family: var(--font-display);
@@ -464,87 +462,7 @@ li[data-status="locked"] .kin-ob-step-title {
 .kin-ob-bullets svg {
   color: var(--success-text);
 }
-/* Notifications: what one looks like and the button that turns them on, in one card. */
-.kin-ob-notify {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 18px;
-  border: 1px solid var(--border);
-  border-radius: 24px;
-  background: var(--surface-raised);
-  padding: 28px 16px 22px;
-}
-.kin-ob-samples {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-}
-.kin-ob-preview {
-  display: flex;
-  width: min(440px, 100%);
-  align-items: center;
-  gap: 14px;
-  border-radius: 18px;
-  background: var(--fill-2);
-  padding: 14px 16px;
-}
-.kin-ob-preview[data-kind="done"] {
-  opacity: 0.6;
-}
-.kin-ob-preview .kin-ob-card-main {
-  min-width: 0;
-  flex: 1;
-}
-.kin-ob-preview > .kin-ob-quiet {
-  flex: none;
-  align-self: flex-start;
-}
-.kin-ob-preview-icon {
-  display: grid;
-  flex: none;
-  width: 40px;
-  height: 40px;
-  place-items: center;
-  border-radius: 10px;
-  background: var(--bg-card);
-}
-.kin-ob-summary {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 0;
-  padding: 6px 18px;
-}
-.kin-ob-sumrow {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 10px;
-  border-bottom: 1px solid var(--border);
-  padding: 12px 0;
-  font-size: 13px;
-}
-.kin-ob-sumrow:last-child {
-  border-bottom: 0;
-}
-.kin-ob-sumrow svg {
-  flex: none;
-  align-self: center;
-  color: var(--success-text);
-}
-.kin-ob-sumrow[data-status="skipped"] svg {
-  color: var(--text-subtle);
-}
-.kin-ob-sumrow b {
-  font-weight: 600;
-}
-.kin-ob-sumrow span {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  color: var(--text-subtle);
-}
+
 .kin-ob-bot-card {
   display: flex;
   gap: 24px;
@@ -713,68 +631,7 @@ li[data-status="locked"] .kin-ob-step-title {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-/* The last step's party: Kinbot in the middle, two bots on each side (the new one first on the right, under its tag) and
-   paper all around. What Kinbot says is the page's own title there, so its bubble is only for a screen reader. */
-.kin-crew[data-party] {
-  min-height: 210px;
-  justify-content: center;
-  gap: 12px;
-  padding-bottom: 8px;
-}
-.kin-crew[data-party]::after {
-  content: none;
-}
-.kin-crew[data-party] .kin-crew-host {
-  order: 2;
-  margin: 0 24px 14px;
-}
-.kin-crew[data-party] .kin-crew-floor {
-  display: contents;
-}
-.kin-crew[data-party] .kin-crew-bot {
-  z-index: 1;
-  order: 1;
-}
-.kin-crew[data-party] .kin-crew-bot:nth-child(n + 3) {
-  order: 3;
-}
-.kin-crew[data-party] .kin-crew-bot:nth-child(5) {
-  display: none;
-}
-.kin-crew[data-party] .kin-crew-bubble {
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  border: 0;
-  padding: 0;
-  clip-path: inset(50%);
-}
-.kin-crew[data-party][data-narrow] {
-  min-height: 150px;
-  gap: 6px;
-}
-.kin-crew[data-party][data-narrow] .kin-crew-tag {
-  translate: -34% 0;
-}
-.kin-crew[data-party][data-narrow] .kin-crew-host {
-  margin: 0 8px 10px;
-}
-.kin-ob-confetti {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-}
-.kin-ob-confetti i {
-  position: absolute;
-  width: 14px;
-  height: 7px;
-  rotate: var(--turn);
-  border-radius: 3px;
-}
-.kin-ob[data-narrow] .kin-ob-confetti i {
-  width: 10px;
-  height: 5px;
-}
+
 .kin-crew[data-narrow] {
   min-height: 112px;
 }
@@ -1286,143 +1143,27 @@ li[data-status="locked"] .kin-ob-step-title {
   margin-top: 10px;
 }
 
-/* ready */
-.kin-ob[data-at="ready"] .kin-ob-title,
-.kin-ob[data-at="ready"] .kin-ob-lede,
-.kin-ob[data-at="ready"] .kin-ob-eyebrow {
-  text-align: center;
-}
-.kin-ob[data-at="ready"] .kin-ob-body {
-  position: relative;
-}
-.kin-ob-requests {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 12px;
-  margin: 0;
-  padding: 4px 0 0;
-  list-style: none;
-}
-.kin-ob[data-narrow] .kin-ob-requests {
-  grid-template-columns: minmax(0, 1fr);
-}
-.kin-ob-requests li {
-  display: flex;
-}
-.kin-ob-requests button {
-  display: flex;
-  width: 100%;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 6px;
-  border: 1px solid var(--border);
-  border-radius: 20px;
-  background:
-    radial-gradient(100% 80% at 0% 0%, color-mix(in srgb, var(--tint) 16%, transparent) 0%, transparent 70%),
-    var(--surface-raised);
-  padding: 16px;
-  text-align: left;
-}
-.kin-ob-requests button:hover:not(:disabled) {
-  border-color: var(--border-strong);
-}
-.kin-ob-requests button:disabled:not([aria-busy]) {
-  opacity: 0.5;
-}
-.kin-ob-request-tile {
-  display: grid;
-  width: 40px;
-  height: 40px;
-  margin-bottom: 8px;
-  place-items: center;
-  border-radius: 12px;
-  background: color-mix(in srgb, var(--tint) 20%, transparent);
-  color: var(--tint);
-}
-.kin-ob-requests b {
-  font-size: 14.5px;
-  font-weight: 600;
-}
-.kin-ob-requests button > span:not(.kin-ob-request-tile) {
-  font-size: 13px;
-  line-height: 1.45;
-  color: var(--text-subtle);
-}
-.kin-ob-requests em {
-  display: inline-flex;
-  max-width: 100%;
-  align-items: center;
-  gap: 6px;
-  margin-top: auto;
-  padding-top: 6px;
-  font-size: 13px;
-  font-style: normal;
-  font-weight: 600;
-  color: var(--bot-text);
-}
-.kin-ob-recap {
-  margin-top: 16px;
-  text-align: center;
-}
-.kin-ob-recap > summary {
-  display: inline-flex;
-  min-height: 36px;
-  cursor: pointer;
-  list-style: none;
-  align-items: center;
-  gap: 6px;
-  font-size: 13px;
-  color: var(--text-subtle);
-}
-.kin-ob-recap > summary::-webkit-details-marker {
-  display: none;
-}
-.kin-ob-recap[open] > summary svg {
-  transform: rotate(180deg);
-}
-.kin-ob-recap > .kin-ob-summary {
-  margin-top: 8px;
-  text-align: left;
-}
-.kin-ob[data-narrow] .kin-ob-recap > summary {
-  min-height: 44px;
-}
 @media (prefers-reduced-motion: no-preference) {
-  .kin-ob-account,
-  .kin-ob-requests button {
+  .kin-ob-account {
     transition:
       transform 140ms ease,
       border-color 140ms ease;
   }
-  .kin-ob-requests button:hover:not(:disabled),
   .kin-ob-account:hover {
     transform: translateY(-2px);
   }
-  .kin-ob-requests button:active:not(:disabled) {
-    transform: scale(0.98);
-  }
-  .kin-ob-others-chevron,
-  .kin-ob-recap > summary svg {
+
+  .kin-ob-others-chevron {
     transition: transform 160ms ease;
   }
-  .kin-ob-others[open] > .kin-ob-list,
-  .kin-ob-recap[open] > .kin-ob-summary {
+  .kin-ob-others[open] > .kin-ob-list {
     animation: kin-ob-open 180ms ease;
-  }
-  .kin-ob-confetti i {
-    animation: kin-ob-confetti 520ms var(--ease-kin, ease-out) calc(var(--i) * 45ms + 120ms) both;
   }
 }
 @keyframes kin-ob-open {
   from {
     opacity: 0;
     transform: translateY(-4px);
-  }
-}
-@keyframes kin-ob-confetti {
-  from {
-    opacity: 0;
-    transform: translateY(-46px) rotate(160deg);
   }
 }
 
@@ -1444,21 +1185,6 @@ li[data-status="locked"] .kin-ob-step-title {
 }
 .kin-ob:not([data-narrow]) .kin-ob-primary {
   order: 3;
-}
-/* The last step has one thing to press, in the middle. */
-.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-footer {
-  flex-direction: column;
-  gap: 8px;
-  padding-bottom: 28px;
-}
-.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note {
-  order: 4;
-  flex: none;
-  width: 100%;
-  justify-content: center;
-}
-.kin-ob:not([data-narrow])[data-at="ready"] .kin-ob-note::before {
-  display: none;
 }
 
 /* A phone's first bot: the face and the whole form fit one screen, with "Not now" beside "Create". */
@@ -1517,4 +1243,343 @@ li[data-status="locked"] .kin-ob-step-title {
   font-size: 15px;
   font-weight: 500;
   color: var(--fg);
+}
+
+/* "Take it on your phone" (issue #288, "41 · First wave"): the code beside three rows that tick by themselves, then "Use away
+   from home". The card wears the bot's glow; the rows' numbers are rings, the current one filled, a done one a check. */
+.kin-ob-phone {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  border-radius: 24px;
+  padding: 26px 28px;
+}
+.kin-ob-qr-col {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+.kin-ob-qr {
+  display: grid;
+  width: 176px;
+  height: 176px;
+  place-items: center;
+  border-radius: 18px;
+  box-shadow: var(--lift);
+}
+.kin-ob-qr[data-empty] {
+  align-content: center;
+  gap: 10px;
+  border: 1px dashed var(--edge-hover);
+  background: var(--surface-inset);
+  box-shadow: none;
+  padding: 14px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 1.45;
+  text-align: center;
+  text-wrap: balance;
+}
+.kin-ob-qr-host {
+  display: flex;
+  max-width: 176px;
+  align-items: center;
+  gap: 5px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+}
+.kin-ob-qr-host svg {
+  flex: none;
+}
+.kin-ob-phone-main {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+}
+.kin-ob-phone-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.kin-ob-phone-rows li {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+}
+.kin-ob-phone-num {
+  position: relative;
+  display: grid;
+  flex: none;
+  width: 26px;
+  height: 26px;
+  place-items: center;
+  border: 1.5px solid var(--edge-hover);
+  border-radius: 999px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.kin-ob-phone-rows li[data-state="current"] .kin-ob-phone-num {
+  border-color: transparent;
+  background: var(--bot);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot) 18%, transparent);
+  color: var(--on-bot);
+}
+.kin-ob-phone-rows li[data-state="done"] .kin-ob-phone-num {
+  border-color: transparent;
+  background: var(--success-bg);
+  color: var(--success-text);
+}
+.kin-ob-phone-rows li[data-state="failed"] .kin-ob-phone-num {
+  border-color: transparent;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+}
+.kin-ob-phone-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 2px;
+  padding-top: 2px;
+}
+.kin-ob-phone-copy b {
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--fg-muted);
+}
+.kin-ob-phone-copy > span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--text-subtle);
+}
+.kin-ob-phone-rows li:is([data-state="current"], [data-state="done"], [data-state="failed"]) b {
+  color: var(--fg);
+}
+.kin-ob-phone-rows li[data-state="current"] .kin-ob-phone-copy > span {
+  color: var(--bot-text);
+}
+.kin-ob-phone-rows li[data-state="done"] .kin-ob-phone-copy > span {
+  color: var(--success-text);
+}
+.kin-ob-phone-rows li[data-state="failed"] .kin-ob-phone-copy > span {
+  color: var(--warn-text);
+}
+.kin-ob-mail {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  align-self: flex-start;
+  border-radius: 8px;
+  color: var(--bot-text);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-ob-mail:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.kin-ob-mail:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+.kin-ob-away {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-top: 14px;
+  border-radius: 20px;
+  padding: 14px 18px 14px 14px;
+}
+.kin-ob-away-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.kin-ob-away-copy b {
+  font-size: 14px;
+  font-weight: 500;
+}
+.kin-ob-away-copy > span {
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--fg-muted);
+}
+.kin-ob-away[data-on] .kin-ob-away-copy > span:not(.kin-ob-away-error) {
+  color: var(--success-text);
+}
+.kin-ob-away-copy > .kin-ob-away-error,
+.kin-ob-away-error {
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+.kin-ob[data-narrow] .kin-ob-phone {
+  padding: 18px 16px;
+}
+.kin-ob[data-narrow] .kin-ob-phone-rows {
+  gap: 14px;
+}
+.kin-ob[data-narrow] .kin-ob-away {
+  padding: 12px 14px 12px 12px;
+}
+.kin-ob-phone[data-here] + .kin-ob-away,
+.kin-ob-step .kf-note + .kin-ob-phone {
+  margin-top: 14px;
+}
+@media (max-width: 720px) {
+  .kin-ob:not([data-narrow]) .kin-ob-phone {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-ob:not([data-narrow]) .kin-ob-qr-col {
+    align-self: center;
+  }
+}
+
+/* "What have you been putting off?" (issue #287): the answer, four ideas that fill it in, and Start in the card's foot. */
+.kin-ob-later {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  border-radius: 24px;
+  padding: 22px 22px 18px;
+}
+.kin-ob-later-box {
+  width: 100%;
+  min-height: 112px;
+  resize: none;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-control);
+  padding: 14px 16px;
+  color: var(--fg);
+  font: inherit;
+  font-size: 15px;
+  line-height: 1.5;
+  outline: none;
+  transition:
+    border-color 140ms ease,
+    box-shadow 140ms ease;
+}
+.kin-ob-later-box::placeholder {
+  color: var(--text-subtle);
+}
+.kin-ob-later-box:focus {
+  border-color: var(--bot);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--bot) 16%, transparent);
+}
+.kin-ob-later-ideas {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+.kin-ob-later-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: -6px;
+}
+.kin-ob-later-chips button {
+  display: inline-flex;
+  height: 34px;
+  align-items: center;
+  gap: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 11px;
+  background: var(--surface-control);
+  padding: 0 13px 0 11px;
+  color: var(--fg);
+  font-size: 13px;
+  font-weight: 500;
+}
+.kin-ob-later-chips button svg {
+  color: var(--fg-muted);
+}
+.kin-ob-later-chips button:hover:not(:disabled) {
+  border-color: var(--edge-hover);
+  background: var(--surface-tile);
+}
+.kin-ob-later-chips button[aria-pressed="true"] {
+  border-color: var(--bot);
+  background: color-mix(in srgb, var(--bot) 14%, var(--surface-control));
+}
+.kin-ob-later-chips button[aria-pressed="true"] svg {
+  color: var(--bot-text);
+}
+.kin-ob-later-chips button:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-ob-later-foot {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 4px;
+}
+.kin-ob-later-note {
+  min-width: 0;
+  flex: 1;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+}
+.kin-ob .kin-ob-later-go:not(:disabled) {
+  background: var(--bot);
+  color: var(--on-bot);
+}
+.kin-ob-later-go {
+  max-width: 60%;
+}
+.kin-ob[data-narrow] .kin-ob-later {
+  padding: 16px;
+}
+.kin-ob[data-narrow] .kin-ob-later-foot {
+  flex-wrap: wrap;
+}
+.kin-ob[data-narrow] .kin-ob-later-go {
+  width: 100%;
+  max-width: none;
+  height: 44px;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-ob-later-chips button {
+    transition:
+      transform 140ms ease,
+      border-color 140ms ease,
+      background-color 140ms ease;
+  }
+  .kin-ob-later-chips button:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .kin-ob-phone-rows li[data-state="done"] .kin-ob-phone-num svg {
+    animation: kin-ob-tick 320ms var(--ease-kin, ease-out) both;
+  }
+  .kin-ob-phone-rows li[data-state="current"] .kin-ob-phone-num::after {
+    position: absolute;
+    inset: -2px;
+    border: 2px solid var(--bot);
+    border-radius: inherit;
+    content: "";
+    animation: kin-ob-ring 1.8s ease-out infinite;
+  }
+}
+@keyframes kin-ob-tick {
+  from {
+    opacity: 0;
+    transform: scale(0.4);
+  }
+}
+@keyframes kin-ob-ring {
+  from {
+    opacity: 0.55;
+  }
+  to {
+    opacity: 0;
+    transform: scale(1.6);
+  }
 }

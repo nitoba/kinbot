@@ -32,6 +32,9 @@ function fakeBaileys({ chunks = [Buffer.from("abc")], failWith = null as unknown
         listeners.set(name, [...(listeners.get(name) ?? []), listener]);
       },
     },
+    async connect() {
+      calls.push("connect");
+    },
     async disconnect() {
       calls.push("disconnect");
     },
@@ -142,6 +145,10 @@ test("the socket is told: no history, no online, no link previews, its own sends
   assert.equal(config.shouldSyncHistoryMessage(), false);
   assert.equal(config.emitOwnEvents, false);
   assert.equal(config.generateHighQualityLinkPreview, false);
+  assert.equal(config.autoConnect, false, "the socket never ends itself (and drops its listeners) when the link drops");
+  assert.equal(config.reconnect, false, "the adapter decides when to connect again");
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(fake.calls, ["connect"], "and connects once, after the caller's listeners are on");
   assert.deepEqual(await config.getMessage({ id: "known" }), { conversation: "the text again" });
   assert.equal(await config.getMessage({ id: "other" }), undefined);
 });
@@ -175,6 +182,8 @@ test("closing stops reading first, lets what was already read reach Kinbot, then
   const { socket } = open(fake);
   const got: WaRawMessage[] = [];
   socket.onMessages(({ messages }) => got.push(...messages));
+  await new Promise((resolve) => setImmediate(resolve));
+  fake.calls.length = 0;
   let finish!: () => void;
   // A message is being decrypted: its receipt went out, the library hands it over when it is done.
   fake.hold(

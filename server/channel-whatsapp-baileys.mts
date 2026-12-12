@@ -100,6 +100,11 @@ export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
           } as any,
         },
         logger: quietLogger(log) as any,
+        // The socket doesn't end itself when the link drops (Baileys' default does, and drops its listeners with it, so
+        // a message already acknowledged to WhatsApp and still on its way would be lost): `close` below ends it, after
+        // the queue is drained. Nor does it reconnect by itself: the adapter decides that.
+        autoConnect: false,
+        reconnect: false,
         browser: Browsers.appropriate("Kinbot"),
         markOnlineOnConnect: false,
         syncFullHistory: false,
@@ -111,6 +116,10 @@ export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
           return text ? { conversation: text } : undefined;
         },
       });
+      // After the caller has its listeners on (they are added right after `open` returns).
+      void Promise.resolve()
+        .then(() => socket.connect())
+        .catch(() => {});
       socket.ev.on("creds.update", (update) => {
         Object.assign(creds, update);
         save(true);

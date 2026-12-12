@@ -348,6 +348,10 @@
     transform: translateY(-50%);
     white-space: nowrap;
   }
+  /* At rest it holds nothing: no band of the card's colour over a row that sits on another surface. */
+  .kf-row-status:empty {
+    display: none;
+  }
   /* The whole row is the button. */
   .kf-row[data-press] {
     cursor: pointer;

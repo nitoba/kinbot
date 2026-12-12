@@ -72,8 +72,9 @@ export function createChannelPorts({
           messageId: message.messageId,
           text: message.text,
           attachments: message.attachments,
+          // The owner's own message, as the app sends it (rooms' "agent"/"server" would make it a bot's).
           createdBy: "user",
-          creationSource: "server",
+          creationSource: "web",
           deliveryIntent: "auto",
           explicitQueue: true,
           dispatchMode: { type: "queue_after_active" },

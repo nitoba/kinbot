@@ -22,6 +22,7 @@ import {
   type PriceBook,
   type CapView,
   type Spend,
+  type SpendDisplay,
   type SpendEntry,
   type SpendView,
 } from "../shared/spend.mts";
@@ -30,11 +31,13 @@ import { replaceFile } from "./safe-write.mts";
 import type { LiveRun, LiveTurn } from "./spend-live.mts";
 import {
   DEFAULT_ANOMALY_LIMITS,
+  DEFAULT_THRESHOLDS,
   detectAnomaly,
   newCapRecord,
   stepCap,
   type CapEffect,
   type CapEvent,
+  type CapThresholds,
 } from "./spend-cap.mts";
 
 /** A ledger entry as the model reads it. */
@@ -291,6 +294,10 @@ export type SpendGuardDeps = {
   tasksOfBot: (slug: string, tasks: readonly GuardTask[]) => Promise<readonly string[]>;
   /** The bot a thread belongs to, or null. */
   ownerOf: (thread: GuardThread) => Promise<string | null>;
+  /** Where a limit warns and pauses (Settings › Usage and limits). Absent, or one that fails: 80% and 100%, as a cap always did. */
+  thresholds?: () => Promise<CapThresholds>;
+  /** The unit money is shown and typed in (Settings › Usage and limits). Absent: dollars. */
+  display?: () => Promise<SpendDisplay>;
   t3: {
     setTaskEnabled: (id: string, enabled: boolean) => Promise<unknown>;
     interrupt: (threadId: string, runId: string) => Promise<unknown>;
@@ -350,6 +357,9 @@ export function createSpendGuard(deps: SpendGuardDeps) {
   };
 
   const today = async () => ({ zone: await deps.zone(), day: dayIn(await deps.zone(), now()) });
+  /** Where a limit warns and pauses now. A read that fails leaves a cap with the thresholds it always had. */
+  const thresholds = async (): Promise<CapThresholds> =>
+    (await deps.thresholds?.().catch(() => null)) ?? DEFAULT_THRESHOLDS;
   const liveEvery = deps.liveEveryMs ?? LIVE_EVERY_MS;
 
   // The shell: which threads are running, for whom, and since when.
@@ -558,7 +568,13 @@ export function createSpendGuard(deps: SpendGuardDeps) {
     const record = standing(s.caps[key]);
     const scope = parseCapKey(key);
     if (!record || !scope) return;
-    const next = stepCap(record, event(record.period));
+    const planned = event(record.period);
+    const next = stepCap(
+      record,
+      planned.type === "spend" || planned.type === "continue"
+        ? { ...planned, thresholds: await thresholds() }
+        : planned,
+    );
     s.caps[key] = next.record;
     await save();
     await carryOut(key, scope, next.record, next.effects);
@@ -828,7 +844,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
       const priced = fresh || Object.values(s.caps).some(standing);
       if (priced) await deps.beforeView?.().catch((error) => log(`spend: ${(error as Error).message}`));
       const { day, zone } = await today();
-      return buildSpendView({
+      const view = buildSpendView({
         entries: await entriesNow(),
         prices: priced ? await deps.prices().catch(() => EMPTY_PRICES) : EMPTY_PRICES,
         today: day,
@@ -837,6 +853,9 @@ export function createSpendGuard(deps: SpendGuardDeps) {
         stallMinutes: s.stallMinutes,
         live: Object.fromEntries(reporting),
       });
+      // How the person counts money: a failed read leaves the view in dollars, as it was before they could choose.
+      const display = await deps.display?.().catch(() => null);
+      return display ? { ...view, display } : view;
     },
     /** Sets, changes or removes (`null`) a cap. */
     setCap: (scope: CapScope, limitUsd: number | null) =>
@@ -886,6 +905,7 @@ export function createSpendGuard(deps: SpendGuardDeps) {
             limitUsd,
             spentUsd: spend.usd,
             at: new Date(now()).toISOString(),
+            thresholds: await thresholds(),
           });
           s.caps[key] = next.record;
           await save();

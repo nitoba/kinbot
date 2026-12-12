@@ -6,7 +6,7 @@
 import { useEffect } from "react";
 import { create } from "zustand";
 import { apiRequest } from "../api";
-import type { SpendView } from "./spend";
+import { setSpendDisplay, type SpendView } from "./spend";
 import { t } from "../i18n.ts";
 
 type Store = {
@@ -16,6 +16,8 @@ type Store = {
 };
 
 export const useSpend = create<Store>(() => ({ view: null, error: null }));
+// Money is written in the unit the gateway says the person chose: every view that arrives sets it before anything draws it.
+useSpend.subscribe((state) => setSpendDisplay(state.view?.display));
 
 const POLL_MS = 20_000;
 let loading: Promise<void> | null = null;

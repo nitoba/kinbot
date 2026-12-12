@@ -31,6 +31,7 @@ import { elapsed, type StepKind, type WorkStep } from "../../lib/kinbot/workLog"
 import { CallBody, hasBody } from "./ToolBodies";
 import { ShimmerText } from "./Shimmer";
 import { MaskedText } from "./SecretMark";
+import { AppQuotaNote, isAppQuota } from "./PlainAlerts";
 import { fmt, t } from "../../lib/i18n";
 
 const ICON: Record<StepKind, typeof TerminalIcon> = {
@@ -251,11 +252,16 @@ function Call({ steps, index, nested = false }: { steps: readonly WorkStep[]; in
           {t("calls.seeBelow")}
         </button>
       )}
-      {error && (
-        <p key={error} className="kin-call-error">
-          {error}
-        </p>
+      {error && isAppQuota(error, `${first.label} ${first.target ?? ""}`) ? (
+        <AppQuotaNote error={error} where={`${first.label} ${first.target ?? ""}`} />
+      ) : (
+        error && (
+          <p key={error} className="kin-call-error">
+            {error}
+          </p>
+        )
       )}
+      {/* (#291) a connected app's quota is a sentence, not its error */}
       {body.mounted && (
         <div
           id={id}

@@ -38,6 +38,7 @@ import {
   OutboxBubbles,
   QueuedBubbles,
 } from "./kinbot/ConversationStates"; // Empty, loading, failed, offline, archived, in line
+import { BackNotice, LimitNotice } from "./kinbot/PlainAlerts"; // (#291) "Back", and the plan's limit in one line
 import { useConversationFrame } from "./kinbot/useConversationFrame";
 import { allT3Clients } from "../lib/t3"; // Retry now
 import { botTextColor, bubbleColors } from "../lib/character";
@@ -578,6 +579,8 @@ export function Chat({
             }}
           />
         )}
+        {frame.frame && <BackNotice threadId={threadId} />}
+        {/* (#291) "Back · Message sent." */}
         {frame.frame &&
           (onBack ? (
             <PhoneHeader
@@ -778,6 +781,8 @@ export function Chat({
                       loadDrawn={frame.loadFailed && frame.frame}
                     />
                   )}
+                  {threadId && !embedded && !archived && <LimitNotice bot={bot} threadId={threadId} />}
+                  {/* (#291) the plan's limit, and when it is back */}
                   {threadId && frame.frame && !working && !archived && (
                     <EmptyReplyNotice bot={bot} threadId={threadId} runs={runs} items={items} />
                   )}

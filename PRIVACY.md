@@ -52,3 +52,7 @@ Messages, prompts or replies, thread or routine titles, Bot names, file names or
 ### Where it goes
 
 To `https://stats.swk.tools`, a small collector in this repository ([`telemetry/`](telemetry)): a Cloudflare Worker that checks every ping against the format above, drops any other field, keeps one ping per install ID per day, and stores no IP addresses or request headers. Pings are kept for at most 400 days; a daily job deletes older ones.
+
+## Dollar to real quote
+
+Only when you ask for reais (Settings → Usage and limits: count in Reais, or a plan priced in reais), the Kinbot gateway reads the day's dollar-to-real quote with a plain `GET` of `https://open.er-api.com/v6/latest/USD`, at most twice a day. The request carries nothing about you, your bots or your usage, and the answer is a table of public exchange rates of which Kinbot keeps one number (`fx-rate.json` in its data folder). If it can't be read, the last quote (or a built-in one) is used and the page says amounts in reais are approximate. With neither of those on, Kinbot never makes this request.

@@ -1,7 +1,7 @@
 // What the conversation says while T3 can't be reached (frame 01 · Offline): since when, and the messages that wait.
 // The app has the offline flag and the outbox; "since" is when this page first noticed, which is all it can know.
 import { useSyncExternalStore } from "react";
-import { onOutboxChange, outboxFor, type OutboxEntry } from "../outbox";
+import { onOutboxChange, outboxCount, outboxFor, type OutboxEntry } from "../outbox";
 import { useApp } from "../../store";
 
 let since: number | null = useApp.getState().offline ? Date.now() : null;
@@ -55,5 +55,10 @@ export function useOutbox(threadId: string | null | undefined): readonly OutboxE
   return useSyncExternalStore(subscribe, read, read);
 }
 const NONE: readonly OutboxEntry[] = [];
+
+/** (#291) How many messages wait for the connection in every conversation. */
+export function useOutboxTotal(): number {
+  return useSyncExternalStore(subscribe, outboxCount, outboxCount);
+}
 
 export const queuedLabel = (count: number) => `${count} ${count === 1 ? "message" : "messages"} queued`;

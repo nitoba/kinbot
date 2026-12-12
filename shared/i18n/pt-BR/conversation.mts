@@ -246,7 +246,6 @@ export const PT_CONVERSATION: Record<keyof typeof EN_CONVERSATION, string> = {
   "convStates.since": " desde {time}",
   "convStates.draftStays": "seu rascunho fica aqui até voltar",
   "convStates.retryNow": "Tentar agora",
-  "convStates.queued": "Na fila · envia quando o T3 voltar",
   "convStates.messageGone": "Mensagem indisponível",
   "convStates.notRight": "Marcou como errado",
   "words.routine": "Rotina",

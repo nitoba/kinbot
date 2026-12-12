@@ -53,6 +53,7 @@ export function createMissedNotice({
       ...(await identity(owner)),
       timestamp: Date.parse(slot) || Date.now(),
       kind: "failed",
+      topic: "routine",
     });
     log(`push: missed ${owner.slug} ${task.id}`);
   };

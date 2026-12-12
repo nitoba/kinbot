@@ -1,0 +1,361 @@
+/* Settings › Usage and limits (issue #290; board "03 · Uso e limites" and section 4 of "Primeira leva · todos os estados").
+ * A plan is a card: a ring of how much is used, the one sentence, and the week's use as seven bars. The colour is the state's:
+ * the accent while it is fine, amber near the limit, red at it. Motion is transform and opacity, and none of it under
+ * prefers-reduced-motion. */
+
+.kin-plans {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.kin-plan {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 22px;
+  padding: 20px 24px;
+}
+.kin-plan[data-says="limit"] {
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.kin-plan-copy {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 5px;
+}
+.kin-plan-name {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 7px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  font-weight: 500;
+}
+.kin-plan-name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-plan-says {
+  margin: 0;
+  color: var(--fg);
+  font-family: var(--font-display);
+  font-size: 21px;
+  font-weight: 600;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  text-wrap: balance;
+}
+.kin-plan-detail {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+
+/* The ring: a track and the used part, drawn from empty when the card arrives. */
+.kin-plan-ring {
+  --ring: var(--action);
+  position: relative;
+  width: 84px;
+  height: 84px;
+  flex: none;
+}
+.kin-plan[data-says="near"] .kin-plan-ring {
+  --ring: var(--warn);
+}
+.kin-plan[data-says="limit"] .kin-plan-ring {
+  --ring: var(--danger);
+}
+.kin-plan-ring svg {
+  display: block;
+  transform: rotate(-90deg);
+}
+.kin-plan-ring circle {
+  fill: none;
+  stroke-width: 7;
+}
+.kin-plan-ring .track {
+  stroke: color-mix(in srgb, var(--fg) 10%, transparent);
+}
+.kin-plan-ring .used {
+  stroke: var(--ring);
+  stroke-linecap: round;
+  filter: drop-shadow(0 0 6px color-mix(in srgb, var(--ring) 45%, transparent));
+  transition: stroke-dashoffset var(--motion-panel-in) var(--ease-kin, ease-out);
+}
+.kin-plan-ring[data-empty] .track {
+  stroke-dasharray: 3 6;
+}
+.kin-plan-ring-value {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+}
+.kin-plan-ring-value[data-quiet] {
+  color: var(--fg-muted);
+  font-size: 17px;
+}
+
+/* The week: seven bars, Monday to Sunday, the tallest day full. Days to come are a quiet tick. */
+.kin-plan-bars {
+  display: grid;
+  grid-template-columns: repeat(7, 18px);
+  align-items: end;
+  gap: 9px;
+}
+.kin-plan-day {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+.kin-plan-day i {
+  display: block;
+  width: 16px;
+  height: 56px;
+  border-radius: 7px;
+  background: linear-gradient(to top, color-mix(in srgb, var(--fg) 7%, transparent), var(--bar, var(--action)));
+  transform: scaleY(var(--h));
+  transform-origin: bottom;
+}
+.kin-plan[data-says="near"] .kin-plan-day {
+  --bar: var(--warn);
+}
+.kin-plan-day[data-future] i {
+  height: 2px;
+  transform: none;
+  background: color-mix(in srgb, var(--fg) 14%, transparent);
+}
+.kin-plan-day[data-today] i {
+  box-shadow: 0 0 14px color-mix(in srgb, var(--bar, var(--action)) 40%, transparent);
+}
+.kin-plan-day b {
+  color: var(--fg-muted);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 1;
+}
+.kin-plan-day[data-today] b {
+  color: var(--fg);
+  font-weight: 700;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-plan-day i {
+    animation: kin-plan-grow var(--motion-panel-in) var(--ease-kin, ease-out) both;
+    animation-delay: calc(var(--i) * 35ms);
+  }
+  .kin-plan-day[data-future] i {
+    animation: none;
+  }
+  .kin-plan {
+    animation: kin-plan-rise var(--motion-in) var(--ease-kin, ease-out) both;
+    animation-delay: calc(var(--n, 0) * 60ms);
+  }
+}
+@keyframes kin-plan-grow {
+  from {
+    transform: scaleY(0);
+  }
+}
+@keyframes kin-plan-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (max-width: 760px) {
+  .kin-plan,
+  .kin-plan[data-says="limit"] {
+    grid-template-columns: auto minmax(0, 1fr);
+    gap: 14px 16px;
+    padding: 16px;
+  }
+  .kin-plan-ring {
+    width: 68px;
+    height: 68px;
+  }
+  .kin-plan-ring-value {
+    font-size: 16px;
+  }
+  .kin-plan-says {
+    font-size: 18px;
+  }
+  .kin-plan-bars {
+    grid-column: 1 / -1;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    justify-items: center;
+  }
+}
+
+/* The band that says the plan paid for itself, and the row of the month in money. */
+.kin-paid {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 16px 20px;
+}
+.kin-paid-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 3px;
+}
+.kin-paid-copy p {
+  margin: 0;
+  text-wrap: pretty;
+}
+.kin-paid-says {
+  color: var(--fg);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 21px;
+}
+.kin-paid-detail {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+@media (max-width: 760px) {
+  .kin-paid {
+    flex-wrap: wrap;
+    padding: 16px;
+  }
+  .kin-paid-copy {
+    flex-basis: calc(100% - 60px);
+  }
+}
+
+/* A money field in a row (what a plan costs, a monthly limit): a sign, the number, nothing else. */
+.kin-money {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--surface-control);
+  box-shadow: inset 0 0 0 1px var(--edge);
+  color: var(--fg-muted);
+  font-size: 13px;
+  transition:
+    box-shadow var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.kin-money:hover {
+  box-shadow: inset 0 0 0 1px var(--edge-hover);
+}
+.kin-money:focus-within {
+  box-shadow:
+    inset 0 0 0 1px color-mix(in srgb, var(--action) 62%, var(--edge)),
+    0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
+}
+.kin-money:has([aria-invalid]) {
+  box-shadow: inset 0 0 0 1.5px var(--danger);
+}
+.kin-money input {
+  width: 96px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13.5px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+/* Who used most this week: a face, a name, a bar that draws to its share, the share. */
+.kin-top-row {
+  display: grid;
+  grid-template-columns: 28px minmax(72px, 140px) minmax(0, 1fr) 44px;
+  align-items: center;
+  gap: 14px;
+  min-height: 55px;
+  padding: 0 16px;
+}
+.kin-top-row + .kin-top-row {
+  border-top: 1px solid var(--hairline);
+}
+.kin-top-name {
+  overflow: hidden;
+  color: var(--fg);
+  font-size: 14px;
+  font-weight: 500;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-top-bar {
+  height: 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--fg) 9%, transparent);
+  overflow: hidden;
+}
+.kin-top-bar i {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(to right, color-mix(in srgb, var(--action) 55%, transparent), var(--action));
+  transform: scaleX(var(--w));
+  transform-origin: left;
+}
+.kin-top-share {
+  color: var(--fg-muted);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-top-bar i {
+    animation: kin-top-draw var(--motion-panel-in) var(--ease-kin, ease-out) both;
+    animation-delay: calc(var(--i) * 45ms);
+  }
+}
+@keyframes kin-top-draw {
+  from {
+    transform: scaleX(0);
+  }
+}
+@media (max-width: 760px) {
+  .kin-top-row {
+    grid-template-columns: 28px minmax(0, 1fr) 40px;
+    grid-template-areas:
+      "face name share"
+      "face bar bar";
+    gap: 6px 12px;
+    padding: 10px 16px;
+  }
+  .kin-top-row > :nth-child(1) {
+    grid-area: face;
+  }
+  .kin-top-name {
+    grid-area: name;
+  }
+  .kin-top-bar {
+    grid-area: bar;
+  }
+  .kin-top-share {
+    grid-area: share;
+  }
+}
+
+/* On a phone the field gives the row's words their room: a long provider name is what wraps, not the price. */
+@media (max-width: 760px) {
+  .kin-money {
+    padding: 0 10px;
+  }
+  .kin-money input {
+    width: 64px;
+  }
+}

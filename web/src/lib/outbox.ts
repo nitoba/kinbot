@@ -36,6 +36,8 @@ const outboxChanged = () => {
 };
 /** The messages of one conversation waiting to be sent, oldest first. */
 export const outboxFor = (threadId: string) => readOutbox().filter((entry) => entry.threadId === threadId);
+/** How many messages wait for the connection, every conversation's (Home's "3 messages waiting", #291). */
+export const outboxCount = () => readOutbox().length;
 
 export function queueOutboxMessage(entry: OutboxEntry) {
   const list = readOutbox().filter((queued) => queued.id !== entry.id);

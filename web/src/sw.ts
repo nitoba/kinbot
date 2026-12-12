@@ -451,6 +451,7 @@ self.addEventListener("push", (event) => {
     timestamp?: unknown;
     kind?: unknown;
     show?: unknown;
+    silent?: unknown;
     iconData?: unknown;
     badgeData?: unknown;
   } = {};
@@ -503,6 +504,8 @@ self.addEventListener("push", (event) => {
     body: typeof payload.body === "string" ? payload.body : swWord("Finished", "Terminou"), // i18n-ok
     tag,
     data,
+    // The owner's "Quiet" for this kind of notice (#289): shown, without sound or vibration.
+    ...(payload.silent === true ? { silent: true } : {}),
   };
   if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp))
     options.timestamp = payload.timestamp;

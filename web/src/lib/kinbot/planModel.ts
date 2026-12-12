@@ -53,7 +53,6 @@ export type ApiItem = {
   percent: number | null;
 };
 
-export type PaidBand = Savings & { month: string; plans: number; priceMoney: Money };
 export type MonthRow = { spentUsd: number; priceUsd: number; percent: number };
 
 export type PlanModel = {

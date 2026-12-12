@@ -178,13 +178,13 @@ const shortcut = async (name: string) =>
     );
     await flush();
   });
-/** The two-step dialog is on screen, and Kinbot's single sheet is not. */
+/** The dialog is on screen, on its templates (issue #287), and Kinbot's single sheet is not. */
 const assertNewBot = () => {
   assert.equal(useApp.getState().dialog, "new-bot");
   const dialog = document.querySelector(".kin-new-bot");
-  assert.ok(dialog, "the two-step dialog opened");
-  assert.match(dialog.textContent!, /Step 1 of 2/);
-  assert.match(dialog.textContent!, /Pick a face\. You can change everything later\./);
+  assert.ok(dialog, "the dialog opened");
+  assert.match(dialog.textContent!, /New bot/);
+  assert.match(dialog.textContent!, /Start from a template\. You can change everything later\./);
   assert.ok(!document.querySelector(".new-bot-sheet"), "Kinbot's single sheet did not");
 };
 
@@ -244,6 +244,7 @@ test("anything that sets the dialog to new-bot gets it, and Back from the adopt 
   });
   assertNewBot();
   globalThis.fetch = async () => Response.json({ projects: [] });
+  await click(document.querySelector('.kin-new-bot [role="tab"][data-id="scratch"]'));
   await click(byText(/Use an existing T3 project/));
   assert.equal(useApp.getState().dialog, "adopt-project");
   assert.ok(!document.querySelector(".kin-new-bot"));

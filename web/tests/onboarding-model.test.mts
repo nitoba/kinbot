@@ -1,5 +1,5 @@
 // What the onboarding page shows for the guide's state and for what is true now (lib/kinbot/onboardingModel.ts): the rail's
-// rows and locks, Home's words, the crew's news from the providers' list, and the last step's summary. Pure: no DOM.
+// rows and locks, Home's words and the crew's news from the providers' list. Pure: no DOM.
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { seedState, type OnboardingState } from "../../shared/onboarding.mts";
@@ -14,7 +14,6 @@ import {
   railOf,
   reachable,
   stumble,
-  summaryOf,
   type Live,
 } from "../src/lib/kinbot/onboardingModel.ts";
 import type { ProviderInfo } from "../src/lib/kinbot/providersModel.ts";
@@ -107,22 +106,50 @@ test("a skipped step says so, in its own words, and the current locked bot step 
   );
   assert.equal(items.providers!.sub, "Skipped · come back anytime");
   assert.equal(items.app!.sub, "Skipped · install anytime");
-  assert.equal(items.notify!.sub, "Skipped · turn on anytime");
+  assert.equal(items.notify!.sub, "Skipped · do it from Home");
   assert.equal(items.bot!.status, "current");
   assert.equal(items.bot!.sub, "Needs an AI account");
 });
 
-test("done rows carry what they settled: the provider's name, the bot's, the install and the bell", () => {
+test("done rows carry what they settled: the provider's name, the bot's, the install and the phone", () => {
   const done = state({
     at: "ready",
     outcomes: { t3: "done", providers: "done", bot: "done", app: "done", notify: "done" },
     botSlug: "atlas",
   });
-  const items = rail(done, live({ connected: ["Claude"], botName: "Atlas", installed: true, notifying: true }));
+  const items = rail(done, live({ connected: ["Claude"], botName: "Atlas", installed: true }));
   assert.equal(items.providers!.sub, "Claude connected");
   assert.equal(items.bot!.sub, "Atlas is ready");
   assert.equal(items.app!.sub, "Installed");
-  assert.equal(items.notify!.sub, "Turned on");
+  assert.equal(items.notify!.sub, "On your phone");
+  assert.equal(items.notify!.title, "Take it on your phone");
+  assert.equal(items.ready!.title, "What have you been putting off?");
+});
+
+test("on a phone the phone step installs the app: Install the app is left out, unless the person is on it or settled it", () => {
+  const at = state({ at: "notify", outcomes: { t3: "done", providers: "done", bot: "done" } });
+  assert.deepEqual(Object.keys(rail(at, live({ phone: true }))), ["providers", "bot", "notify", "ready"]);
+  assert.deepEqual(
+    Object.keys(rail(at, live())),
+    ["providers", "bot", "app", "notify", "ready"],
+    "a computer keeps it",
+  );
+  assert.ok("app" in rail(state({ at: "app" }), live({ phone: true })), "the person is on it");
+  assert.ok("app" in rail(state({ at: "notify", outcomes: { app: "done" } }), live({ phone: true })), "settled before");
+  assert.deepEqual(progressOf(at, live({ phone: true })), { at: 3, total: 4 });
+});
+
+test("a skipped phone step says Home has it, and Home's card says what is next", () => {
+  const skipped = state({
+    at: "ready",
+    outcomes: { t3: "done", providers: "done", bot: "done", app: "done", notify: "skipped" },
+  });
+  assert.equal(rail(skipped, live()).notify!.sub, "Skipped · do it from Home");
+  assert.match(
+    nextLine(state({ outcomes: { t3: "done", providers: "done", bot: "done", app: "done" } }), live()),
+    /on your phone/,
+  );
+  assert.match(nextLine(skipped, live()), /putting off/);
 });
 
 test("the phone's progress and Home's words", () => {
@@ -180,32 +207,4 @@ test("providerEvent: work starts, work ends quietly, a failure stumbles once, a 
   const cancelled = [provider({ task: task({ phase: "cancelled" }) })];
   assert.deepEqual(providerEvent(busy, cancelled), { type: "skip" });
   assert.equal(stumble("Cursor", "install").title, "Cursor didn't install.");
-});
-
-test("the summary says what is set and what was skipped, from what is true now", () => {
-  const all = summaryOf(
-    state({ at: "ready", outcomes: { t3: "done" } }),
-    live({ connected: ["Claude"], botName: "Atlas", installed: true, notifying: false }),
-    { account: "maria@example.com", botRole: "Personal assistant", botModel: "Claude Sonnet" },
-  );
-  assert.deepEqual(
-    all.map((row) => [row.id, row.status]),
-    [
-      ["t3", "done"],
-      ["providers", "done"],
-      ["bot", "done"],
-      ["connect", "skipped"],
-      ["app", "done"],
-      ["notify", "skipped"],
-    ],
-  );
-  assert.equal(all[1]!.text, "maria@example.com");
-  assert.equal(all[2]!.text, "Personal assistant · thinks with Claude Sonnet");
-  assert.match(all[5]!.text, /Settings › Notifications/);
-  assert.match(all[3]!.text, /Skipped\. Add them in Settings › Connectors\./);
-  const none = summaryOf(state({ at: "ready" }), live(), { account: null, botRole: null, botModel: null });
-  assert.deepEqual(
-    none.map((row) => row.status),
-    ["done", "skipped", "skipped", "skipped", "skipped", "skipped"],
-  );
 });

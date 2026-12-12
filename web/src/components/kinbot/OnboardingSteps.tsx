@@ -1,7 +1,7 @@
-// The bodies of the onboarding's T3 Code, app and notification steps ("35 · First run"). The others have files of their own:
+// The bodies of the onboarding's T3 Code and app steps ("35 · First run"). The others have files of their own:
 // OnboardingAccounts.tsx, OnboardingFirstBot.tsx, OnboardingConnect.tsx and OnboardingReady.tsx. Each draws
 // what the step needs from what is true now (`useStep().live`) and puts its footer under it. Nothing here keeps a fact of its
-// own: connected, installed and notifying are read live, and a click goes through the page's `next`, `skip` and `send`.
+// own: connected and installed are read live, and a click goes through the page's `next`, `skip` and `send`.
 import { t } from "../../lib/i18n";
 import { CheckIcon, DownloadIcon, ServerIcon, ServerOffIcon, SmartphoneIcon } from "../../icons";
 import { useEffect, useRef, useState } from "react";
@@ -9,10 +9,8 @@ import { useInstall } from "../../lib/kinbot/install";
 import { t3Line } from "../../lib/kinbot/onboardingModel";
 import { allT3Clients } from "../../lib/t3";
 import { useApp } from "../../store";
-import { Avatar } from "../Avatar";
 import { Pill } from "../ui";
 import { Skeleton } from "./Shimmer";
-import { NotificationsStep } from "./NotificationsStep";
 import { Card, StepFrame, useStep } from "./OnboardingParts";
 import { KinbotMark } from "./KinbotMark";
 
@@ -253,81 +251,6 @@ export function AppStep() {
           </div>
         </Card>
       )}
-    </StepFrame>
-  );
-}
-
-// ---------- 5 · Notifications ----------
-
-export function NotifyStep() {
-  const step = useStep();
-  const made = useApp((s) => (step.state.botSlug ? s.bots[step.state.botSlug] : undefined));
-  const bot = step.live.botName ?? t("onboarding.notify.yourBot");
-  const [stage, setStage] = useState<string>("off");
-  const first = useRef(true);
-  const report = (next: string) => {
-    step.setNotifying(next === "on");
-    // The first read says where the device already stands; only a change after it is news.
-    if (!first.current && next !== stage) {
-      if (next === "on")
-        step.send({
-          type: "connected",
-          bubble: { title: t("onboarding.notify.on"), sub: t("onboarding.notify.onSub") },
-        });
-      else if (next === "blocked")
-        step.send({
-          type: "failed",
-          bubble: { title: t("onboarding.notify.blocked"), sub: t("onboarding.notify.blockedSub") },
-        });
-    }
-    first.current = false;
-    setStage(next);
-  };
-  const on = stage === "on";
-  return (
-    <StepFrame
-      step="notify"
-      footer={{
-        back: true,
-        primary: on
-          ? { label: t("onboarding.continue"), onClick: () => step.next("notify") }
-          : {
-              label: t("onboarding.app.notNow"),
-              onClick: () => step.skip("notify", t("onboarding.notify.later")),
-              quiet: true,
-            },
-      }}
-    >
-      {/* What a notification looks like: a sample, with your bot's face. */}
-      <div className="kin-ob-notify">
-        <div className="kin-ob-samples" role="img" aria-label={t("onboarding.notify.preview")}>
-          {(["asks", "done"] as const).map((kind) => (
-            <div key={kind} className="kin-ob-preview" data-kind={kind}>
-              <span className="kin-ob-preview-icon">
-                {made ? (
-                  <Avatar shape={made.shape} color={made.color} picture={made.avatarImage} size={32} state="waiting" />
-                ) : (
-                  <KinbotMark size={30} />
-                )}
-              </span>
-              <div className="kin-ob-card-main">
-                <p className="kin-ob-card-title">
-                  {kind === "asks"
-                    ? t("onboarding.notify.previewTitle", { bot })
-                    : t("onboarding.notify.doneTitle", { bot })}
-                </p>
-                <p className="kin-ob-card-text">
-                  {kind === "asks" ? t("onboarding.notify.previewText") : t("onboarding.notify.doneText")}
-                </p>
-              </div>
-              <span className="kin-ob-quiet">
-                {kind === "asks" ? t("onboarding.notify.previewMeta") : t("onboarding.notify.doneMeta")}
-              </span>
-            </div>
-          ))}
-        </div>
-        <NotificationsStep flat onStage={report} />
-      </div>
     </StepFrame>
   );
 }

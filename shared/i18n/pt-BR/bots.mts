@@ -463,4 +463,93 @@ export const PT_BOTS: Record<keyof typeof EN_BOTS, string> = {
   "instructionsEd.markdown": "Markdown",
   "instructionsEd.howReads": "Como {name} lê",
   "instructionsEd.changed": "Estas instruções mudaram enquanto você editava, talvez por {name} ou em outra aba.",
+  "botTemplate.home.name": "Casa",
+  "botTemplate.home.sub": "Contas, mercado e a agenda da família.",
+  "botTemplate.home.instructions":
+    "Você ajuda a cuidar da casa: contas e vencimentos, a lista do mercado e a agenda da família. Me lembre antes de algo vencer, faça listas curtas e prontas para usar, e pergunte antes de pagar, comprar ou marcar qualquer coisa.",
+  "botTemplate.money.name": "Dinheiro",
+  "botTemplate.money.sub": "Gastos do mês, boletos e alertas de preço.",
+  "botTemplate.money.instructions":
+    "Você ajuda com meu dinheiro: o que entrou e saiu, contas e boletos, assinaturas e o preço do que estou esperando para comprar. Use números simples e diga o que mudou. Nunca pague, transfira ou assine nada sem me perguntar antes.",
+  "botTemplate.health.name": "Saúde",
+  "botTemplate.health.sub": "Remédios, consultas e exames.",
+  "botTemplate.health.instructions":
+    "Você me ajuda a cuidar da saúde: remédios e horários, consultas, exames e resultados. Me lembre com carinho e na hora certa. Você não dá diagnóstico: quando algo parecer sério, diga para eu procurar um médico.",
+  "botTemplate.travel.name": "Viagem",
+  "botTemplate.travel.sub": "Passagens, hotéis e roteiro.",
+  "botTemplate.travel.instructions":
+    "Você me ajuda a planejar viagens: datas, passagens, hospedagem e um roteiro dia a dia. Compare opções com preços e diga qual você escolheria e por quê. Pergunte antes de reservar ou pagar qualquer coisa.",
+  "botTemplate.studies.name": "Estudos",
+  "botTemplate.studies.sub": "Resumos, revisão e prazos.",
+  "botTemplate.studies.instructions":
+    "Você me ajuda a estudar: resumos do que eu li, perguntas de revisão e os prazos dos cursos e trabalhos. Explique de um jeito simples, confira se eu entendi e fique de olho no que vence.",
+  "botTemplate.myday.name": "Meu dia",
+  "botTemplate.myday.sub": "Resumo da manhã, agenda e e-mails.",
+  "botTemplate.myday.instructions":
+    "Você me ajuda no dia a dia: um resumo curto de manhã com a agenda e o que precisa de mim, e os e-mails que pedem resposta. Seja breve, o mais urgente primeiro, e pergunte antes de responder a alguém.",
+  "botTemplate.reviewer.name": "Revisor de código",
+  "botTemplate.reviewer.sub": "Lê seus PRs e aponta problemas.",
+  "botTemplate.reviewer.instructions":
+    "Você revisa mudanças de código: se estão certas, testes, segurança e mudanças arriscadas, com o arquivo e a linha de cada ponto. Seja direto e conciso. Não faça push, merge nem reescreva código que não tem a ver com a mudança sem perguntar.",
+  "botTemplate.server.name": "De olho no servidor",
+  "botTemplate.server.sub": "Avisa quando algo cai.",
+  "botTemplate.server.instructions":
+    "Você vigia meus serviços: se o site responde, os logs, o espaço em disco e os backups. Só fale quando algo precisar de mim, com o que aconteceu e o que conferir. Não reinicie serviços nem mude configurações sem minha aprovação.",
+  "botTemplate.routine.bills.title": "Contas que vencem",
+  "botTemplate.routine.bills.prompt":
+    "Olhe as contas que eu te passei e as que estão no meu e-mail. Me diga o que vence nesta semana, com valores e datas, e o que já está pago.",
+  "botTemplate.routine.groceries.title": "Mercado",
+  "botTemplate.routine.groceries.prompt":
+    "Monte a lista do mercado da semana com o que eu pedi e o que costuma acabar. Separe por seção.",
+  "botTemplate.routine.spending.title": "Gastos do mês",
+  "botTemplate.routine.spending.prompt":
+    "Some os gastos do mês até agora, por categoria, e aponte o que fugir do normal. Me diga o total e como está em relação ao mês passado.",
+  "botTemplate.routine.prices.title": "Preços",
+  "botTemplate.routine.prices.prompt":
+    "Confira os preços do que estou acompanhando. Só me avise quando algum baixar, com a loja e o link.",
+  "botTemplate.routine.medicine.title": "Remédios",
+  "botTemplate.routine.medicine.prompt":
+    "Me lembre quais remédios tomar hoje e em que horário. Avise se algum estiver acabando.",
+  "botTemplate.routine.appointments.title": "Consultas",
+  "botTemplate.routine.appointments.prompt":
+    "Liste as consultas e exames da semana, com horário e lugar, e o que eu preciso levar ou fazer antes.",
+  "botTemplate.routine.tickets.title": "Passagens",
+  "botTemplate.routine.tickets.prompt":
+    "Confira o preço das passagens das viagens que estou planejando. Me avise quando aparecer um bom preço.",
+  "botTemplate.routine.itinerary.title": "Roteiro",
+  "botTemplate.routine.itinerary.prompt":
+    "Revise o roteiro da próxima viagem e me diga o que ainda falta: passagens, hospedagem, reservas.",
+  "botTemplate.routine.review.title": "Revisão",
+  "botTemplate.routine.review.prompt":
+    "Me faça cinco perguntas rápidas sobre o que estudei nesta semana e diga o que vale revisar de novo.",
+  "botTemplate.routine.deadlines.title": "Prazos",
+  "botTemplate.routine.deadlines.prompt":
+    "Liste os trabalhos e provas das próximas duas semanas, os mais próximos primeiro.",
+  "botTemplate.routine.morning.title": "Resumo da manhã",
+  "botTemplate.routine.morning.prompt":
+    "Leia minha agenda e os e-mails não lidos. Mande um resumo curto com o que precisa de ação hoje, o mais urgente primeiro.",
+  "botTemplate.routine.email.title": "E-mails",
+  "botTemplate.routine.email.prompt":
+    "Leia os e-mails de hoje e me diga só o que precisa de resposta minha, com uma sugestão de resposta para cada um.",
+  "botTemplate.routine.prs.title": "PRs novos",
+  "botTemplate.routine.prs.prompt":
+    "Liste os pull requests esperando minha revisão, com um resumo de uma linha e o risco de cada um.",
+  "botTemplate.routine.tests.title": "Testes",
+  "botTemplate.routine.tests.prompt":
+    "Execute os testes do meu projeto principal e me avise só se algo quebrou, com o teste que falhou e a causa provável.",
+  "botTemplate.routine.uptime.title": "Saúde do site",
+  "botTemplate.routine.uptime.prompt":
+    "Confira se meus sites respondem e com que rapidez. Só avise se algum estiver fora do ar ou lento.",
+  "botTemplate.routine.backups.title": "Backups",
+  "botTemplate.routine.backups.prompt":
+    "Confira se os backups da noite terminaram e quanto os discos estão cheios. Só avise se algo precisar de mim.",
+  "newBotUi.templates.title": "Novo bot",
+  "newBotUi.templates.lede": "Comece por um modelo. Dá para mudar tudo depois.",
+  "newBotUi.templates.tabs": "Modelos",
+  "newBotUi.templates.everyday": "Dia a dia",
+  "newBotUi.templates.coders": "Para quem programa",
+  "newBotUi.templates.scratch": "Do zero",
+  "newBotUi.templates.routines": "Já vem com {count} rotinas, desligadas até você ligar.",
+  "newBotUi.templates.routinesFailed":
+    "{name} está pronto, mas as rotinas não foram criadas agora. Crie pela tela Rotinas.",
 };

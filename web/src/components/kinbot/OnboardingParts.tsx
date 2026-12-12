@@ -22,7 +22,6 @@ export type StepContext = {
   skip: (step: StepId, sub?: string) => void;
   back: () => void;
   go: (step: StepId) => void;
-  setNotifying: (on: boolean) => void;
   /** The colour the page glows with: the bot being made, or null for the usual one. */
   setTint: (color: string | null) => void;
 };
@@ -120,9 +119,7 @@ export function StepFrame({
   return (
     <section className="kin-ob-step" data-step={step} aria-labelledby="kin-ob-title">
       <div className="kin-ob-body">
-        <p className="kin-ob-eyebrow" data-ready={step === "ready" || undefined}>
-          {eyebrow ?? t("onboarding.eyebrow", progress)}
-        </p>
+        <p className="kin-ob-eyebrow">{eyebrow ?? t("onboarding.eyebrow", progress)}</p>
         <h1 id="kin-ob-title" ref={title} tabIndex={-1} className="kin-ob-title">
           {heading ?? copy.title}
         </h1>

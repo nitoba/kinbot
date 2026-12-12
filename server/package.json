@@ -12,6 +12,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "baileys": "7.2.0",
     "better-auth": "1.7.30",
     "linkedom": "^0.18.14",
     "open-bot-avatar": "0.5.2",

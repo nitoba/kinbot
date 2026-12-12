@@ -7,13 +7,19 @@
 //   PATCH  /api/channels/telegram            { needsYou?, voice?, answers? } Needs you items are sent to Telegram too;
 //                                            voice notes are written down; the bot the owner's chat talks to (null: Main)
 //   DELETE /api/channels/telegram            forgets the token, the owner and the channel's messages
+//   POST   /api/channels/whatsapp            { risk: true } -> { whatsapp }: a new link by QR (the view carries the QR)
+//   POST   /api/channels/whatsapp/test       -> { whatsapp }: a hello in the owner's own chat
+//   PATCH  /api/channels/whatsapp            { needsYou?, voice?, answers? } as Telegram's
+//   DELETE /api/channels/whatsapp            unlinks the device, forgets the session, the owner and the messages
 // And the one-time link a chat app gets instead of an answer it must not give there (an approval with money, a password):
 //   GET    /go/<token>                       once, within 30 minutes: to that conversation in Kinbot (its sign-in still asks)
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { TelegramService } from "./channel-service.mts";
+import type { WhatsAppService } from "./channel-whatsapp-service.mts";
 
 export function createChannelRoutes({
   telegram,
+  whatsapp = null,
   useLink,
   send,
   readBody,
@@ -21,6 +27,7 @@ export function createChannelRoutes({
   checkOrigin,
 }: {
   telegram: TelegramService;
+  whatsapp?: WhatsAppService | null;
   useLink: (token: string) => string | null;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
@@ -45,7 +52,17 @@ export function createChannelRoutes({
       if (path !== "/api/channels" && !path.startsWith("/api/channels/")) return false;
       const method = req.method ?? "GET";
       if (method === "GET" && path === "/api/channels")
-        return (send(res, 200, { telegram: await telegram.view() }, noStore), true);
+        return (
+          send(
+            res,
+            200,
+            { telegram: await telegram.view(), ...(whatsapp ? { whatsapp: await whatsapp.view() } : {}) },
+            noStore,
+          ),
+          true
+        );
+      if (whatsapp && (path === "/api/channels/whatsapp" || path === "/api/channels/whatsapp/test"))
+        return handleWhatsApp(req, res, path, method, whatsapp);
       if (
         path !== "/api/channels/telegram" &&
         path !== "/api/channels/telegram/pair" &&
@@ -93,4 +110,48 @@ export function createChannelRoutes({
       return (send(res, 405, { error: "method not allowed" }), true);
     },
   };
+
+  async function handleWhatsApp(
+    req: IncomingMessage,
+    res: ServerResponse,
+    path: string,
+    method: string,
+    whatsapp: WhatsAppService,
+  ): Promise<boolean> {
+    const noStore = { "cache-control": "no-store" };
+    if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+    try {
+      if (method === "POST" && path === "/api/channels/whatsapp") {
+        requireJson(req);
+        const body = ((await readBody(req, 1024)) ?? {}) as Record<string, unknown>;
+        return (send(res, 200, { whatsapp: await whatsapp.connect(body.risk) }, noStore), true);
+      }
+      if (method === "POST" && path === "/api/channels/whatsapp/test") {
+        requireJson(req);
+        return (send(res, 200, { whatsapp: await whatsapp.test() }, noStore), true);
+      }
+      if (method === "PATCH" && path === "/api/channels/whatsapp") {
+        requireJson(req);
+        const body = ((await readBody(req, 1024)) ?? {}) as Record<string, unknown>;
+        const fields = ["needsYou", "voice", "answers"].filter((name) => name in body);
+        if (fields.length !== 1)
+          return (send(res, 400, { error: "Send one of needsYou, voice or answers." }, noStore), true);
+        const view =
+          fields[0] === "needsYou"
+            ? await whatsapp.setNeedsYou(body.needsYou)
+            : fields[0] === "voice"
+              ? await whatsapp.setVoice(body.voice)
+              : await whatsapp.setAnswers(body.answers);
+        return (send(res, 200, { whatsapp: view }, noStore), true);
+      }
+      if (method === "DELETE" && path === "/api/channels/whatsapp")
+        return (send(res, 200, { whatsapp: await whatsapp.disconnect() }, noStore), true);
+    } catch (error) {
+      const status = (error as { status?: number }).status;
+      if (typeof status === "number" && status >= 400 && status < 600)
+        return (send(res, status, { error: (error as Error).message }, noStore), true);
+      throw error;
+    }
+    return (send(res, 405, { error: "method not allowed" }), true);
+  }
 }

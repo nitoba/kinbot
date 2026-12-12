@@ -561,9 +561,10 @@ export function initHeroScroll(hero: HTMLElement): () => void {
       },
       (context) => {
         const { story, light, motion } = context.conditions as { story: boolean; light: boolean; motion: boolean };
-        if (!motion) return;
+        if (!motion) return undefined;
         if (story) return buildStory(parts);
         if (light) return buildLight(parts);
+        return undefined;
       },
     );
   };

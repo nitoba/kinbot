@@ -92,10 +92,15 @@
   display: grid;
   grid-template-columns: 1fr 1fr;
   min-height: 520px;
+  --fin-c: var(--shape, var(--green));
+  --fin-glow: 10%;
+  --shine: inset 0 1px 0 rgba(255, 255, 255, 0.07);
+  --edge-hi: rgba(255, 255, 255, 0.15);
+  --edge-lo: rgba(255, 255, 255, 0.055);
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.078);
   border-radius: 28px;
   background: #15171b;
+  box-shadow: var(--shine), var(--lift);
   color: var(--fg);
 }
 
@@ -653,8 +658,91 @@
   margin: 48px auto 0;
 }
 
-/* The window. Scroll rise, hover tilt and the hop-in all act on this box, never on what is inside it. */
-.sim-slot {
+/* ---- the tabs: a segmented control with a sliding thumb ---- */
+
+.app-tabs-wrap {
+  display: flex;
+  justify-content: center;
+  margin-top: 40px;
+}
+
+.app-tabs {
+  position: relative;
+  display: inline-flex;
+  max-width: 100%;
+  gap: 2px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--raised);
+  box-shadow:
+    var(--shine),
+    inset 0 0 0 1px var(--hairline),
+    var(--lift);
+}
+
+.app-tabs-thumb {
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+  background: var(--raised-2);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    inset 0 0 0 1px var(--hairline),
+    0 2px 6px rgba(0, 0, 0, 0.3);
+  pointer-events: none;
+}
+
+[data-theme='light'] .app-tabs-thumb {
+  background: var(--bg);
+  box-shadow:
+    inset 0 0 0 1px var(--hairline),
+    0 1px 3px rgba(20, 24, 40, 0.12);
+}
+
+.app-tabs[data-ready] .app-tabs-thumb {
+  transition:
+    transform 280ms var(--spring),
+    width 280ms var(--ease-out);
+}
+
+.app-tab {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  height: 36px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--soft);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: color 160ms var(--ease-out);
+}
+
+.app-tab[aria-selected='true'] {
+  color: var(--fg);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .app-tab:hover {
+    color: var(--fg);
+  }
+}
+
+.app-tab:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* ---- the window. Scroll rise, hover tilt and the hop-in act on this box, never on what is inside it ---- */
+.app-window {
+  --fin-c: var(--green);
+  --fin-glow: 10%;
   position: absolute;
   top: 9.5238%;
   left: 4.2683%;
@@ -662,19 +750,77 @@
   width: 91.4634%;
   aspect-ratio: 8 / 5;
   overflow: hidden;
-  border: 1px solid rgba(255, 255, 255, 0.141);
   border-radius: 20px;
   background: var(--surface);
-  box-shadow: 0 40px 120px rgba(0, 0, 0, 0.8);
+  box-shadow:
+    var(--shine),
+    0 40px 120px rgba(0, 0, 0, 0.8);
   will-change: transform;
 }
 
-.sim-slot > img {
+[data-theme='light'] .app-window {
+  box-shadow:
+    var(--shine),
+    0 40px 100px rgba(20, 24, 40, 0.22);
+}
+
+/* every screen sits in the same frame; the chosen one cross-fades in */
+.app-panel {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  transform: scale(1.012);
+  transition:
+    opacity 260ms var(--ease-out),
+    transform 360ms var(--ease-out);
+}
+
+.app-panel[data-active] {
+  opacity: 1;
+  transform: none;
+}
+
+.app-panel picture {
+  display: contents;
+}
+
+.app-shot {
   display: block;
   width: 100%;
   height: 100%;
   object-fit: cover;
+  object-position: left top;
   user-select: none;
+}
+
+/* on your phone: two phones on the page's dark ground, under a green light */
+.app-panel-phone {
+  background:
+    radial-gradient(ellipse 50% 60% at 50% 100%, rgba(0, 201, 114, 0.14), transparent 70%),
+    #0b0c0e;
+}
+
+.app-phones {
+  display: flex;
+  height: 100%;
+  align-items: center;
+  justify-content: center;
+  gap: 5%;
+  padding: 5% 0 0;
+}
+
+.app-phone {
+  display: block;
+  width: auto;
+  height: 100%;
+  border-radius: 28px 28px 0 0;
+  object-fit: cover;
+  object-position: top;
+  aspect-ratio: 390 / 760;
+  box-shadow:
+    0 0 0 6px #1a1c20,
+    0 0 0 7px rgba(255, 255, 255, 0.1),
+    0 30px 60px rgba(0, 0, 0, 0.6);
 }
 
 .app-peek {
@@ -717,10 +863,6 @@
   color: var(--faint);
 }
 
-.app-phone-shot {
-  display: none;
-}
-
 @media (max-width: 900px) {
   .app-captions {
     gap: 12px 32px;
@@ -761,35 +903,53 @@
     margin-top: 20px;
   }
 
-  .sim-slot {
+  .app-tabs-wrap {
+    margin-top: 24px;
+  }
+
+  /* four tabs don't fit a phone's row: two by two, the whole width */
+  .app-tabs {
+    display: grid;
+    width: 100%;
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .app-tab {
+    height: 38px;
+    padding: 0 10px;
+    font-size: 13.5px;
+  }
+
+  .app-window {
     position: relative;
     top: auto;
     left: auto;
     width: 100%;
     border-radius: 14px;
-    box-shadow: none;
+    box-shadow: var(--shine), var(--lift);
+  }
+
+  /* a phone screen is taller than the window: on a phone it gets its own shape */
+  .app-window:has(.app-panel-phone[data-active]) {
+    aspect-ratio: 4 / 5;
+  }
+
+  .app-phones {
+    gap: 4%;
+    padding-top: 7%;
+  }
+
+  .app-phone {
+    border-radius: 18px 18px 0 0;
+    box-shadow:
+      0 0 0 4px #1a1c20,
+      0 0 0 5px rgba(255, 255, 255, 0.1),
+      0 20px 40px rgba(0, 0, 0, 0.6);
   }
 
   .app-peek,
   .app-captions {
     display: none;
-  }
-
-  .app-phone-shot {
-    display: block;
-    height: 420px;
-    margin: 20px 0 0;
-    overflow: hidden;
-    border: 1px solid rgba(255, 255, 255, 0.141);
-    border-radius: 22px;
-    background: var(--surface);
-  }
-
-  .app-phone-shot img {
-    display: block;
-    width: 100%;
-    height: 100%;
-    object-fit: cover;
   }
 }
 

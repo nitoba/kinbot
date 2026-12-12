@@ -1,0 +1,50 @@
+---
+import { FolderLock, KeyRound, Languages, Mic, PenLine, Webhook } from 'lucide-react';
+import '../styles/news.css';
+import type { Dictionary, NewsItem } from '../i18n';
+
+interface Props {
+  d: Dictionary;
+}
+
+const { d } = Astro.props;
+
+// Each card glows in its own colour (the bots' palette, plus the accent for the keys).
+const look: Record<NewsItem, { icon: typeof Mic; color: string }> = {
+  dictation: { icon: Mic, color: 'var(--green)' },
+  composer: { icon: PenLine, color: 'var(--blue)' },
+  portuguese: { icon: Languages, color: 'var(--orange)' },
+  account: { icon: KeyRound, color: 'var(--violet)' },
+  isolation: { icon: FolderLock, color: 'var(--magenta)' },
+  keys: { icon: Webhook, color: 'var(--accent)' },
+};
+---
+
+<section class="section news-section" id="new">
+  <div class="container-page">
+    <header class="news-header" data-reveal>
+      <span class="eyebrow">{d.news.eyebrow}</span>
+      <h2 class="display section-title news-title">{d.news.title}</h2>
+      <p class="lede news-sub">{d.news.sub}</p>
+    </header>
+
+    <ul class="news-grid">
+      {
+        d.news.items.map((item, index) => {
+          const { icon: Icon, color } = look[item.id];
+          return (
+            <li class="news-cell" data-reveal style={`--i:${index + 1}`}>
+              <article class="news-card fin" data-lift style={`--fin-c:${color}`}>
+                <span class="news-tile" aria-hidden="true">
+                  <Icon size={20} strokeWidth={2} />
+                </span>
+                <h3 class="news-card-title">{item.title}</h3>
+                <p class="news-card-body">{item.body}</p>
+              </article>
+            </li>
+          );
+        })
+      }
+    </ul>
+  </div>
+</section>

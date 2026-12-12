@@ -2,32 +2,52 @@
 import '../styles/day.css';
 import { ApprovalCard } from './day/ApprovalCard';
 import { PhoneReplies } from './day/PhoneReplies';
-import AppSim from './sim/AppSim';
+import { Picture } from 'astro:assets';
+import helpersShot from '../assets/shots/helpers.webp';
+import cardsShot from '../assets/shots/cards.webp';
+import roomShot from '../assets/shots/room.webp';
+import botmapShot from '../assets/shots/botmap.webp';
 import DayIcon from './day/DayIcon.astro';
 import { face, kinbotFace } from '../lib/crew';
-import type { Dictionary, Locale } from '../i18n';
+import type { Dictionary } from '../i18n';
 
 interface Props {
   d: Dictionary;
-  locale: Locale;
 }
 
-const { d, locale } = Astro.props;
+const { d } = Astro.props;
 const beats = d.day.beats;
 const lastStop = beats.length - 1;
 
-type IconName = 'calendar-clock' | 'brain' | 'hand' | 'inbox' | 'users' | 'share-2' | 'smartphone' | 'bell' | 'moon' | 'lock';
+type IconName =
+  | 'calendar-clock'
+  | 'brain'
+  | 'hand'
+  | 'inbox'
+  | 'users'
+  | 'share-2'
+  | 'smartphone'
+  | 'bell'
+  | 'moon'
+  | 'lock'
+  | 'panel-right'
+  | 'chart-column'
+  | 'list-checks';
 
 const chipIcons: Record<string, [IconName, IconName]> = {
   brief: ['calendar-clock', 'brain'],
+  helpers: ['users', 'panel-right'],
   approval: ['hand', 'inbox'],
   room: ['users', 'share-2'],
+  cards: ['chart-column', 'list-checks'],
   phone: ['smartphone', 'bell'],
   sleep: ['moon', 'lock'],
 };
 
 const whoFace: Record<string, string> = {
   brief: face('working', 'hex'),
+  helpers: face('working', 'sphere'),
+  cards: face('working', 'sphere'),
   approval: face('waiting', 'drop'),
   room: face('happy', 'sphere'),
   phone: face('curious', 'drop'),
@@ -50,6 +70,11 @@ const stars = [
 ];
 
 const clockFill = 1 / (lastStop + 1);
+
+// The real app, as the beats that show it: one screenshot per beat, sized for the 828 px card (and twice that).
+const shots = { helpers: helpersShot, cards: cardsShot } as const;
+const shotWidths = [560, 828, 1240, 1656];
+const shotSizes = '(min-width: 1100px) 828px, (min-width: 768px) 92vw, 100vw';
 ---
 
 <section
@@ -89,7 +114,7 @@ const clockFill = 1 / (lastStop + 1);
           <span class="dy-light-sun"></span>
           <span class="dy-light-moon"></span>
         </div>
-        <div class="dy-clock" data-day-clock style={`--p:${clockFill * 0.19}`}>
+        <div class="dy-clock fin" data-day-clock style={`--p:${clockFill * 0.19}`}>
           <div class="dy-clock-head">
             <span class="dy-clock-now" data-clock-now>{beats[0]?.time}</span>
             <span class="dy-clock-event dy-long" data-clock-event>{d.day.clockEvents[0]}</span>
@@ -129,7 +154,10 @@ const clockFill = 1 / (lastStop + 1);
                     style={`left:${(index / lastStop) * 100}%`}
                   >
                     <span class="dy-stop-dot" aria-hidden="true" />
-                    <span class="dy-stop-label">{`${beat.time}  ${d.day.stops[index]}`}</span>
+                    <span class="dy-stop-label">
+                      <span class="dy-stop-time">{beat.time}</span>
+                      <span class="dy-stop-name">{d.day.stops[index]}</span>
+                    </span>
                     <button type="button" class="dy-stop-hit" data-stop-hit={index} aria-label={`${beat.time} ${d.day.stops[index]}`} />
                   </li>
                 ))
@@ -141,7 +169,11 @@ const clockFill = 1 / (lastStop + 1);
         <div class="dy-beats">
           {
             beats.map((beat, index) => (
-              <article class={`dy-beat dy-beat-${beat.scene} ${index === 0 ? 'is-active' : ''}`} data-beat={index}>
+              <article
+                class={`dy-beat dy-beat-${beat.scene} ${index === 0 ? 'is-active' : ''}`}
+                data-beat={index}
+                data-scene={beat.scene}
+              >
                 <div class="dy-text">
                   <div class="dy-meta">
                     <span class="dy-time"><span class="dy-time-in">{beat.time}</span></span>
@@ -167,10 +199,10 @@ const clockFill = 1 / (lastStop + 1);
                   </ul>
                 </div>
 
-                <div class="dy-visual">
+                <div class="dy-visual fin">
                   {beat.scene === 'brief' && beat.brief && (
                     <div class="dy-scene dy-scene-brief">
-                      <div class="dy-brief">
+                      <div class="dy-brief fin">
                         <div class="dy-brief-head">
                           <img
                             src={face('happy', 'hex')}
@@ -194,7 +226,6 @@ const clockFill = 1 / (lastStop + 1);
                         <ul class="dy-items">
                           {beat.brief.items.map((item) => (
                             <li class="dy-item">
-                              <span class="dy-item-glow" aria-hidden="true" />
                               <span class="dy-bullet" aria-hidden="true" />
                               <span class="dy-item-text" data-type>
                                 {item}
@@ -221,6 +252,23 @@ const clockFill = 1 / (lastStop + 1);
                     </div>
                   )}
 
+                  {(beat.scene === 'helpers' || beat.scene === 'cards') && beat.shot && (
+                    <div class={`dy-scene dy-scene-shot dy-scene-${beat.scene}`}>
+                      <div class="dy-shot">
+                        <Picture
+                          src={shots[beat.scene]}
+                          alt={beat.shot.alt}
+                          widths={shotWidths}
+                          sizes={shotSizes}
+                          formats={['avif', 'webp']}
+                          class="dy-shot-img"
+                          loading="lazy"
+                          draggable={false}
+                        />
+                      </div>
+                    </div>
+                  )}
+
                   {beat.scene === 'approval' && beat.approval && (
                     <div class="dy-scene dy-scene-approval">
                       <ApprovalCard client:load approval={beat.approval} />
@@ -229,17 +277,36 @@ const clockFill = 1 / (lastStop + 1);
 
                   {beat.scene === 'room' && beat.room && (
                     <div class="dy-scene dy-scene-room">
-                      <div data-sim-slot="room" data-active="false" class="sim-slot dy-room">
-                        <img
-                          src="/assets/shots/room-several.png"
+                      <div class="dy-room-win">
+                        <Picture
+                          src={roomShot}
                           alt={beat.room.roomAlt}
-                          width="1100"
-                          height="700"
+                          widths={[600, 900, 1200]}
+                          sizes="(min-width: 1100px) 600px, 72vw"
+                          formats={['avif', 'webp']}
                           class="dy-room-img"
                           loading="lazy"
+                          draggable={false}
                         />
-                        <AppSim client:visible={{ rootMargin: '300px' }} scene="room" locale={locale} />
                       </div>
+                      <figure class="dy-map">
+                        <div class="dy-map-win">
+                          <Picture
+                            src={botmapShot}
+                            alt={beat.room.mapAlt}
+                            widths={[400, 800]}
+                            sizes="(min-width: 1100px) 400px, 48vw"
+                            formats={['avif', 'webp']}
+                            class="dy-map-img"
+                            loading="lazy"
+                            draggable={false}
+                          />
+                        </div>
+                        <figcaption class="dy-map-label">
+                          <DayIcon name="share-2" size={13} />
+                          {beat.room.mapLabel}
+                        </figcaption>
+                      </figure>
                     </div>
                   )}
 

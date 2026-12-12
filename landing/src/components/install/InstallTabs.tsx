@@ -171,7 +171,7 @@ export function InstallTabs({ install, common, locale }: Props) {
       </div>
 
       <div className="ifx-steps">
-        <article className="ifx-card" data-reveal suppressHydrationWarning>
+        <article className="ifx-card fin" data-reveal suppressHydrationWarning>
           <div className="ifx-step-head">
             <span className="ifx-num mono" aria-hidden="true">
               1
@@ -188,7 +188,7 @@ export function InstallTabs({ install, common, locale }: Props) {
           </div>
         </article>
 
-        <article className="ifx-card ifx-card-two" data-reveal suppressHydrationWarning style={{ ['--i' as string]: 1 }} ref={stepTwoRef}>
+        <article className="ifx-card ifx-card-two fin" data-reveal suppressHydrationWarning style={{ ['--i' as string]: 1 }} ref={stepTwoRef}>
           <div className="ifx-step-head">
             <span className="ifx-num mono" aria-hidden="true">
               2
@@ -203,7 +203,7 @@ export function InstallTabs({ install, common, locale }: Props) {
           </div>
         </article>
 
-        <article className="ifx-card" data-reveal suppressHydrationWarning style={{ ['--i' as string]: 2 }}>
+        <article className="ifx-card fin" data-reveal suppressHydrationWarning style={{ ['--i' as string]: 2, ['--fin-c' as string]: 'var(--blue)' }}>
           <div className="ifx-step-head">
             <span className="ifx-num mono" aria-hidden="true">
               3

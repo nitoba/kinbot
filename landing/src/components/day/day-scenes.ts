@@ -117,35 +117,28 @@ function typeLine(tl: Tl, line: TypedLine, at: number, duration: number) {
 
 export type EnterKind = 'pin' | 'intro' | 'flow';
 
-export interface TravelOptions {
-  /** Sideways travel in px; 0 when the next scene grows out of this one (the bill). */
-  drift?: number;
-}
-
-export interface EnterOptions extends TravelOptions {
-  /** The beat this one follows, so a shared element can grow out of it. */
-  prev?: HTMLElement | null;
-}
-
 /** How each card arrives. Opacity has its own tween so the two cards always cross without a hole (transform and opacity only, no blur: DESIGN.md). */
 const FRAME_FROM: Record<string, gsap.TweenVars> = {
   brief: { y: 24, scale: 0.97 },
+  helpers: { y: 30, scale: 0.96 },
   approval: { y: 24, scale: 0.97 },
   room: { y: 44, scale: 0.9 },
+  cards: { y: 30, scale: 0.96 },
   phone: { y: 30, scale: 0.97 },
   sleep: { y: 18, scale: 0.97 },
 };
 
-function sceneOf(beat: HTMLElement) {
-  return (['brief', 'approval', 'room', 'phone', 'sleep'].find((name) => beat.classList.contains(`dy-beat-${name}`)) ?? 'brief');
+/** The beat's scene (`data-scene` on the article): brief, helpers, approval, room, cards, phone or sleep. */
+export function sceneOf(beat: HTMLElement) {
+  return beat.dataset.scene ?? 'brief';
 }
 
-export function buildEnter(beat: HTMLElement, text: BeatText, typing: TypedLine[], kind: EnterKind, options: EnterOptions = {}): Tl {
+export function buildEnter(beat: HTMLElement, text: BeatText, typing: TypedLine[], kind: EnterKind): Tl {
   const tl = gsap.timeline({ defaults: { ease: 'power2.out' } });
   const q = gsap.utils.selector(beat);
   const visual = beat.querySelector('.dy-visual');
   const scene = sceneOf(beat);
-  const drift = options.drift ?? DRIFT;
+  const drift = DRIFT;
 
   // the card: a rise from a little to the right, fading in under the card that leaves (stacked beats on small screens just rise)
   if (visual && kind === 'flow') {
@@ -174,7 +167,9 @@ export function buildEnter(beat: HTMLElement, text: BeatText, typing: TypedLine[
   );
 
   if (scene === 'brief') briefIn(tl, q, typing, kind === 'intro');
-  else if (scene === 'approval') approvalIn(tl, q, beat, options.prev ?? null);
+  else if (scene === 'helpers' || scene === 'cards') shotIn(tl, q);
+  else if (scene === 'approval') approvalIn(tl, q);
+  else if (scene === 'room') roomIn(tl, q);
   else if (scene === 'phone') phoneIn(tl, q);
   else if (scene === 'sleep') sleepIn(tl, q);
 
@@ -183,11 +178,11 @@ export function buildEnter(beat: HTMLElement, text: BeatText, typing: TypedLine[
   return tl;
 }
 
-export function buildExit(beat: HTMLElement, text: BeatText, options: TravelOptions = {}): Tl {
+export function buildExit(beat: HTMLElement, text: BeatText): Tl {
   const tl = gsap.timeline({ defaults: { ease: 'power2.in' } });
   const q = gsap.utils.selector(beat);
   const visual = beat.querySelector('.dy-visual');
-  const drift = options.drift ?? DRIFT;
+  const drift = DRIFT;
   if (visual) {
     tl.fromTo(visual, { autoAlpha: 1 }, { autoAlpha: 0, duration: 0.32, ease: 'none', immediateRender: false }, 0.02);
     tl.fromTo(
@@ -196,11 +191,6 @@ export function buildExit(beat: HTMLElement, text: BeatText, options: TravelOpti
       { x: -drift * 0.8, y: -10, scale: 0.95, rotationX: 0, duration: 0.4, ease: 'power2.in', immediateRender: false },
       0,
     );
-  }
-  // the brief lights up the line the next card will grow out of
-  const glow = q('.dy-item-glow')[1];
-  if (glow) {
-    tl.fromTo(glow, { opacity: 0, scaleX: 0.7 }, { opacity: 1, scaleX: 1, duration: 0.2, ease: 'power2.out', immediateRender: false }, 0);
   }
   tl.fromTo(q('.dy-time-in'), { yPercent: 0 }, { yPercent: -115, duration: 0.2, immediateRender: false }, 0);
   tl.fromTo(q('.dy-who'), { opacity: 1 }, { opacity: 0, duration: 0.16, immediateRender: false }, 0);
@@ -242,51 +232,18 @@ function briefIn(tl: Tl, q: (s: string) => Element[], typing: TypedLine[], intro
   );
 }
 
-/* ---------- 11:20 · the bill grows into the approval card, Needs you pops ---------- */
+/* ---------- 10:30 and 16:00 · the real app slides up inside its card ---------- */
 
-/** Centre of an element in the scene's own 828 x 480 units (layout only, so it never depends on a transform in flight). */
-function sceneCentre(el: HTMLElement, scene: HTMLElement) {
-  let x = el.offsetWidth / 2;
-  let y = el.offsetHeight / 2;
-  let node: HTMLElement | null = el;
-  while (node && node !== scene) {
-    x += node.offsetLeft;
-    y += node.offsetTop;
-    node = node.offsetParent as HTMLElement | null;
-  }
-  return node ? { x, y } : null;
+function shotIn(tl: Tl, q: (s: string) => Element[]) {
+  tl.fromTo(q('.dy-shot'), { y: 56, scale: 0.97 }, { y: 0, scale: 1, duration: 0.5, ease: 'power3.out' }, 0.06);
+  tl.fromTo(q('.dy-shot-img'), { yPercent: 4 }, { yPercent: 0, duration: 0.62, ease: 'power2.out' }, 0.06);
 }
 
-/** "The electricity bill ... Lia has it." in the brief is the second item; the card grows out of that very line. */
-function billOrigin(beat: HTMLElement, prev: HTMLElement | null) {
-  const main = beat.querySelector<HTMLElement>('.dy-appr-main');
-  const line = prev?.querySelectorAll<HTMLElement>('.dy-item')[1];
-  const from = line?.querySelector<HTMLElement>('.dy-item-text') ?? line;
-  const sceneA = prev?.querySelector<HTMLElement>('.dy-scene');
-  const sceneB = beat.querySelector<HTMLElement>('.dy-scene');
-  if (!main || !from || !sceneA || !sceneB || !main.offsetWidth) return null;
-  const a = sceneCentre(from, sceneA);
-  const b = sceneCentre(main, sceneB);
-  if (!a || !b) return null;
-  return { x: a.x - b.x, y: a.y - b.y, sx: Math.min(1, from.offsetWidth / main.offsetWidth + 0.1), sy: Math.min(1, from.offsetHeight / main.offsetHeight + 0.02) };
-}
+/* ---------- 11:20 · the approval card rises, Needs you pops ---------- */
 
-function approvalIn(tl: Tl, q: (s: string) => Element[], beat: HTMLElement, prev: HTMLElement | null) {
-  const main = q('.dy-appr-main');
-  const origin = billOrigin(beat, prev);
-  if (origin) {
-    // a thin pill on the bill's line appears where the highlight was, then opens into the whole card, with a little overshoot
-    tl.fromTo(main, { opacity: 0 }, { opacity: 1, duration: 0.05, ease: 'none' }, 0.08);
-    tl.fromTo(
-      main,
-      { x: origin.x, y: origin.y, scaleX: origin.sx, scaleY: origin.sy, transformOrigin: '50% 50%' },
-      { x: 0, y: 0, scaleX: 1, scaleY: 1, duration: 0.62, ease: 'back.out(1.1)' },
-      0.08,
-    );
-  } else {
-    tl.fromTo(main, { opacity: 0 }, { opacity: 1, duration: 0.16, ease: 'none' }, 0.1);
-    tl.fromTo(main, { y: 46 }, { y: 0, duration: 0.44, ease: 'back.out(1.4)' }, 0.2);
-  }
+function approvalIn(tl: Tl, q: (s: string) => Element[]) {
+  tl.fromTo(q('.dy-appr-main'), { opacity: 0 }, { opacity: 1, duration: 0.16, ease: 'none' }, 0.1);
+  tl.fromTo(q('.dy-appr-main'), { y: 46 }, { y: 0, duration: 0.44, ease: 'back.out(1.4)' }, 0.2);
   tl.fromTo(q('.dy-needs-head'), { opacity: 0, x: -10 }, { opacity: 1, x: 0, duration: 0.24 }, 0.36);
   tl.fromTo(q('.dy-needs-count'), { scale: 0 }, { scale: 1, duration: 0.24, ease: 'back.out(3.2)' }, 0.5);
   tl.fromTo(q('.dy-needs-fx'), { opacity: 0, x: 30 }, { opacity: 1, x: 0, duration: 0.34, ease: 'back.out(1.2)' }, 0.42);
@@ -298,6 +255,15 @@ function approvalIn(tl: Tl, q: (s: string) => Element[], beat: HTMLElement, prev
     { opacity: 1, y: 0, scale: 1, duration: 0.3, ease: 'back.out(2.2)' },
     0.5,
   );
+}
+
+/* ---------- 14:00 · the room opens, then the Bot map slides in over it ---------- */
+
+function roomIn(tl: Tl, q: (s: string) => Element[]) {
+  tl.fromTo(q('.dy-room-win'), { y: 40, scale: 0.96 }, { y: 0, scale: 1, duration: 0.48, ease: 'power3.out' }, 0.06);
+  tl.fromTo(q('.dy-map'), { opacity: 0 }, { opacity: 1, duration: 0.14, ease: 'none' }, 0.34);
+  tl.fromTo(q('.dy-map'), { x: 70, y: 24, rotation: 2 }, { x: 0, y: 0, rotation: 0, duration: 0.4, ease: 'back.out(1.3)' }, 0.34);
+  tl.fromTo(q('.dy-map-label'), { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.2 }, 0.6);
 }
 
 /* ---------- 18:00 · the phone slides up, the notification drops ---------- */

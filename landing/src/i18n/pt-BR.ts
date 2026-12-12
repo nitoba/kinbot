@@ -21,6 +21,11 @@ export const ptBR: Dictionary = {
   },
   hero: {
     live: '4 bots estão trabalhando nesta página agora',
+    news: {
+      tag: 'Novo',
+      text: '0.4: ditado no seu computador, caixa de mensagem nova',
+      textPhone: '0.4: ditado, caixa de mensagem nova',
+    },
     headline: ['Sua própria turma', 'de bots de IA.'],
     sub: 'Eles trabalham no seu computador, com a IA que você já paga. Você sempre vê o que cada um está fazendo, e eles perguntam antes de qualquer coisa que seja sua para decidir.',
     note: 'Linux  ·  macOS  ·  grátis e de código aberto, MIT',
@@ -59,12 +64,14 @@ export const ptBR: Dictionary = {
     eyebrow: 'O que o Kinbot faz',
     title: 'Um dia com a sua turma.',
     sub: 'Role por uma terça comum e veja o que seus bots resolvem.',
-    stops: ['Brief da manhã', 'Precisa de você', 'Uma sala de três', 'No seu celular', 'A turma dorme'],
+    stops: ['Brief da manhã', 'Ajudantes', 'Precisa de você', 'Uma sala de três', 'Cartões', 'Celular', 'A turma dorme'],
     clockNote: 'fica fixo sob a nav enquanto o dia passa',
     clockEvents: [
       'Atlas está escrevendo seu brief da manhã',
+      'Dev chamou quatro ajudantes',
       'Lia precisa de uma decisão',
       'Três bots estão numa sala',
+      'Finanças desenhou um gráfico para você',
       'Lia está no seu celular',
       'A turma está dormindo',
     ],
@@ -88,6 +95,18 @@ export const ptBR: Dictionary = {
             'A Ana respondeu sobre a viagem: ela vai no dia 14.',
           ],
           memory: 'Atlas lembra: “curto, sem fim de semana”',
+        },
+      },
+      {
+        scene: 'helpers',
+        time: '10:30',
+        who: 'Dev e quatro ajudantes',
+        title: 'Trabalho grande, dividido.',
+        body: 'O Dev chama quatro ajudantes para rodar os testes ao mesmo tempo. Eles aparecem como uma equipe na conversa, e você acompanha qualquer um deles ao lado.',
+        bodyShort: 'O Dev chama quatro ajudantes de uma vez. Acompanhe qualquer um ao lado da conversa.',
+        chips: ['Ajudantes', 'Painel ao lado'],
+        shot: {
+          alt: 'A equipe de quatro ajudantes do Dev na conversa, com o trabalho de um ajudante aberto num painel ao lado.',
         },
       },
       {
@@ -131,16 +150,27 @@ export const ptBR: Dictionary = {
       {
         scene: 'room',
         time: '14:00',
-        who: 'Dev, Atlas, Nina',
+        who: 'Atlas, Nina, Finanças',
         title: 'Três bots, uma tarefa.',
-        body: 'Planejando uma viagem? Coloque três bots numa sala. O Atlas checa voos, a Nina compara hotéis, o Dev monta o plano. O mapa de bots mostra quem trabalha com quem.',
-        bodyShort: 'Coloque três bots numa sala para planejar uma viagem. O mapa de bots mostra quem trabalha com quem.',
-        chips: ['Salas', 'Mapa de bots'],
+        body: 'Planejando uma viagem? Coloque três bots numa sala. O Atlas cuida das agendas, a Nina dos voos, a Finanças do orçamento. O Mapa dos bots mostra quem trabalha com quem.',
+        bodyShort: 'Coloque três bots numa sala para planejar uma viagem. O Mapa dos bots mostra quem trabalha com quem.',
+        chips: ['Salas', 'Mapa dos bots'],
         room: {
-          roomLabel: 'Viagem · 3 bots',
-          mapLabel: 'Mapa de bots',
-          roomAlt: 'Uma sala com três bots planejando uma viagem juntos.',
-          mapAlt: 'O mapa de bots, mostrando quem trabalha com quem.',
+          mapLabel: 'Mapa dos bots',
+          roomAlt: 'A sala #offsite: Atlas, Nina e Finanças respondendo juntos.',
+          mapAlt: 'O mapa dos bots, mostrando quem trabalha com quem.',
+        },
+      },
+      {
+        scene: 'cards',
+        time: '16:00',
+        who: 'Finanças',
+        title: 'Respostas que dá para usar.',
+        body: 'Os bots desenham listas, gráficos e formulários na própria conversa. Escolha uma opção ou preencha um campo e o bot segue.',
+        bodyShort: 'Os bots desenham listas, gráficos e formulários na conversa. Escolha e o bot segue.',
+        chips: ['Cartões na conversa', 'Formulários'],
+        shot: {
+          alt: 'Um gráfico de para onde foi o seu dinheiro em novembro, desenhado pela Finanças na conversa.',
         },
       },
       {
@@ -240,9 +270,67 @@ export const ptBR: Dictionary = {
     title: 'Isto é o app de verdade.',
     sub: 'A Home mostra quem está trabalhando e o que precisa de você. Cada bot tem as próprias conversas, como um contato para mandar mensagem.',
     captions: ['Home: quem está ocupado, quem precisa de você', 'Várias conversas por bot', 'Navegador, app de desktop ou celular'],
-    homeAlt: 'A tela inicial do Kinbot: uma turma de bots, com quem está trabalhando e quem precisa de você.',
     subShort: 'A Home mostra quem está trabalhando e o que precisa de você. Cada bot tem as próprias conversas.',
-    phoneAlt: 'O Kinbot no celular: a primeira tela da configuração.',
+    tabsLabel: 'Telas do app',
+    tabs: [
+      {
+        id: 'home',
+        label: 'Home',
+        alt: 'A Home do Kinbot: quem está trabalhando agora, o que precisa de você e as rotinas de hoje.',
+      },
+      {
+        id: 'chat',
+        label: 'Uma conversa',
+        alt: 'Uma conversa com a Lia, que pergunta antes de pagar a conta de luz.',
+      },
+      {
+        id: 'dictation',
+        label: 'Ditado',
+        alt: 'Os modelos de ditado em Configurações › Voz: escolha pela nota, rapidez e tamanho. Sua voz não sai deste computador.',
+      },
+      {
+        id: 'phone',
+        label: 'No seu celular',
+        alt: 'O Kinbot no celular: a Home e uma conversa em que a Lia espera a sua aprovação.',
+      },
+    ],
+  },
+  news: {
+    eyebrow: 'Novo na 0.4',
+    title: 'Fresquinho da turma.',
+    sub: 'O que mudou desde a última vez que você olhou.',
+    items: [
+      {
+        id: 'dictation',
+        title: 'Ditado no seu computador',
+        body: 'Escolha um modelo de voz pela nota, rapidez e tamanho. Sua voz não sai do seu computador.',
+      },
+      {
+        id: 'composer',
+        title: 'Caixa de mensagem nova',
+        body: 'Mais alta, com o bot espiando por trás enquanto você escreve e uma luz enquanto ele trabalha.',
+      },
+      {
+        id: 'portuguese',
+        title: 'O Kinbot em português',
+        body: 'O app inteiro fala português do Brasil, mensagens de erro inclusive.',
+      },
+      {
+        id: 'account',
+        title: 'Sua própria conta',
+        body: 'Uma senha e, se quiser, um código do seu celular. Só você entra no seu Kinbot.',
+      },
+      {
+        id: 'isolation',
+        title: 'Cada bot com o que é dele',
+        body: 'Com o isolamento ligado, um bot lê só os próprios arquivos. Suas chaves ficam fora de alcance.',
+      },
+      {
+        id: 'keys',
+        title: 'Chaves para os seus scripts',
+        body: 'Um programa seu ganha a própria chave, só com o que precisa.',
+      },
+    ],
   },
   oss: {
     eyebrow: 'Código aberto e privado',
@@ -270,6 +358,17 @@ export const ptBR: Dictionary = {
         shortTitle: 'Usa a IA que você paga',
         shortBody: 'Claude, ChatGPT e Codex, Gemini e mais.',
       },
+      {
+        title: 'Cada bot fica com o que é dele',
+        body: 'Com o isolamento ligado, um bot lê só os próprios arquivos. Suas chaves e os outros bots ficam fora de alcance.',
+        shortTitle: 'Cada bot com o que é dele',
+        shortBody: 'Com o isolamento ligado, um bot lê só os próprios arquivos.',
+      },
+      {
+        title: 'Só você entra',
+        body: 'Sua própria conta, com senha e um código do seu celular. Veja cada aparelho conectado e encerre qualquer um.',
+        shortBody: 'Senha, um código do celular e cada aparelho à vista.',
+      },
     ],
     star: 'Estrela no GitHub',
     starFallback: '1.204',
@@ -284,7 +383,7 @@ export const ptBR: Dictionary = {
     note: 'Precisa do T3 Code com pelo menos uma conta de IA (Claude, ChatGPT/Codex, Gemini…). Remova quando quiser com kinbot uninstall; seus dados ficam até você mandar apagar.',
     tabs: [
       { id: 'linux', label: 'Linux' },
-      { id: 'macos', label: 'macOS' },
+      { id: 'macos', label: 'macOS', badge: 'novo' },
       { id: 'windows', label: 'Windows', badge: 'em breve' },
     ],
     steps: [
@@ -342,6 +441,18 @@ export const ptBR: Dictionary = {
       {
         q: 'Como eu removo?',
         a: 'Rode kinbot uninstall. Seus dados ficam em ~/.kinbot até você pedir para apagar.',
+      },
+      {
+        q: 'Um bot pode ler meus outros arquivos?',
+        a: 'Ligue o isolamento em Configurações › Permissões e um bot vê só a própria pasta: os outros bots, as chaves e o cofre do Kinbot e os logins dos seus navegadores ficam escondidos dele. Ele ainda é experimental e vem desligado, e diminui o risco em vez de acabar com ele. Desligado, um bot lê o que você lê.',
+      },
+      {
+        q: 'Minha voz vai para a internet?',
+        a: 'Não com um modelo no seu computador. Escolha um em Configurações › Voz, o Kinbot baixa pelo T3 Code, e o que você fala vira texto ali mesmo. Só o ditado do próprio navegador, se você escolher ele, pode usar a internet.',
+      },
+      {
+        q: 'Funciona no Mac?',
+        a: 'Sim. O mesmo comando instala no macOS, onde o Kinbot roda como um serviço seu em segundo plano. O isolamento funciona lá também, com o sandbox do próprio Mac.',
       },
     ],
   },

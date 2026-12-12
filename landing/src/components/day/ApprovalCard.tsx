@@ -142,7 +142,7 @@ export function ApprovalCard({ approval }: { approval: NonNullable<Beat['approva
           {!done ? (
             <motion.div
               key="card"
-              className="dy-appr-card"
+              className="dy-appr-card fin"
               exit={{ opacity: 0, scale: reduced ? 1 : 0.98, y: reduced ? 0 : -6 }}
               transition={{ duration: dur(120), ease: EASE_IN }}
             >

@@ -25,7 +25,7 @@ export function PhoneReplies({ replies, sent }: { replies: string[]; sent: strin
             </span>
           </motion.div>
         ) : (
-          <motion.div key="buttons" className="dy-reply-row" exit={reduced ? undefined : { opacity: 0, y: -4 }}>
+          <motion.div key="buttons" className="dy-reply-row" {...(reduced ? {} : { exit: { opacity: 0, y: -4 } })}>
             {replies.map((reply) => (
               <button key={reply} type="button" className="dy-reply" onClick={() => setChoice(reply)}>
                 {reply}

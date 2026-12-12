@@ -199,8 +199,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "notifications",
     group: "you",
     label: "settings.nav.notifications",
-    subtitle: "settings.sub.notifications",
-    rows: [row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help")],
+    subtitle: "notify.page.sub",
+    rows: [
+      row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help"),
+      row("notifications.quiet", "notify.quiet.title", "notify.quiet.hint"), // #289
+      row("notifications.kinds", "notify.kinds.title", "notify.kinds.help"),
+      row("notifications.bots", "notify.bots.title", "notify.bots.help"),
+    ],
   }),
   build({
     id: "voice",

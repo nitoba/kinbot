@@ -170,7 +170,8 @@ import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
-import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
+import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
+import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
@@ -1093,6 +1094,22 @@ const pushStore = createPushStore({
   file: path.join(keysDir, "push.json"),
   beforeWrite: checkKeys,
   mask: (text) => masker.maskNotice(text),
+  // (#289) Quiet hours and the owner's choices per kind and per bot. A muted bot's notice goes nowhere; its requests still wait in Needs you.
+  policy: async (payload) => {
+    if (
+      payload.bot &&
+      (await listBots().catch(() => [])).some((bot) => bot.slug === payload.bot && bot.notifications === false)
+    )
+      return "drop";
+    const settings = await settingsOrDefaults();
+    const timeZone = settings.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return notifyVerdict(
+      { topic: topicOf(payload), expiresAt: payload.expiresAt ?? null },
+      readNotifyRules(settings.notify),
+      Date.now(),
+      timeZone,
+    );
+  },
 }); // keysDir; (#180) a notification's title and body are masked, a token its caller cut included
 const phoneLink = createPhoneLink(); // (#288) the first run's phone step: what this computer can tell about the phone
 const phoneRoute = phoneRoutes(
@@ -1323,6 +1340,7 @@ const roomEngine = createRoomEngine({
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
       ...payload,
+      ...(payload.kind === "finished" ? { topic: "botTalk" as const } : {}), // (#289) a room's reply is the bots' conversation
       tag: payload.tag ?? payload.url, // a room's request has its own tag, so its "resolved" can close it
       ...(await roomIdentity(bot)),
       timestamp: Date.now(),
@@ -1979,6 +1997,8 @@ const DEFAULT_SETTINGS = {
   starReminderDismissed: false,
   // The newest version whose "What's new" the owner has read, for every device; the first start sets the baseline (whats-new.mts).
   whatsNewSeen: null as string | null,
+  // (#289) Settings › Notifications: quiet hours and the choice per kind (shared/notify-rules.mts reads it leniently).
+  notify: DEFAULT_NOTIFY_RULES,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -2019,7 +2039,7 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {
   const saved = (await readSavedSettings()) ?? {};
-  return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta) };
+  return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta), notify: readNotifyRules(saved.notify) };
 }
 /**
  * For reads that only show or use the settings: an unreadable settings.json falls back to the defaults, so the app
@@ -5798,6 +5818,11 @@ const server = http.createServer(async (req, res) => {
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
+        if ("notify" in patch) {
+          const rules = patchNotifyRules(current.notify, patch.notify); // (#289) quiet hours and the choice per kind
+          if ("error" in rules) return send(res, 400, { error: rules.error });
+          next.notify = rules.value;
+        }
         if ("autoReview" in patch && typeof patch.autoReview !== "boolean")
           return send(res, 400, { error: "autoReview must be true or false" });
         // Full access as the default reaches every bot with no level of its own (#224): the same confirmation one bot takes,
@@ -6498,6 +6523,7 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
+  timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || undefined, // (#291) "back at 18h40" in the owner's time
   send: (payload: PushPayload) => {
     void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on
     return pushStore.send(payload);

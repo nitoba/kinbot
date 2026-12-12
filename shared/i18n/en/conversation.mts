@@ -240,7 +240,6 @@ export const EN_CONVERSATION = {
   "convStates.since": " since {time}",
   "convStates.draftStays": "your draft stays here until it's back",
   "convStates.retryNow": "Retry now",
-  "convStates.queued": "Queued · sends when T3 is back",
   "convStates.messageGone": "Message unavailable",
   "convStates.notRight": "Marked this as not right",
   "words.routine": "Routine",

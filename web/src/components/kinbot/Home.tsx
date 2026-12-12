@@ -3,12 +3,11 @@
 // chats and the bot cards are doors to pages and chats that already exist, and a request can be answered from the
 // panel (its card is the chat's own).
 import { clsx } from "clsx";
-import { ArrowLeftIcon, WifiOffIcon } from "../../icons";
+import { ArrowLeftIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { useHomeModel } from "../../lib/kinbot/useHome";
-import { openAllChats, openBotMap, openDialog, select, selectThread, useApp } from "../../store";
-import { resumeGatewayEvents } from "../../store/events";
+import { openAllChats, openBotMap, openDialog, select, selectThread } from "../../store";
 import { HomeAsk } from "./HomeAsk";
 import { FinishSetup, useGuidePaused } from "./FinishSetup";
 import { AccountInvitation } from "./account/Invitation"; // (#240) An install from before accounts is invited to make one
@@ -19,14 +18,12 @@ import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
 import { ToReadPanel } from "./HomeToRead"; // (#292) What the routines found, to read here
 import { TodayPanel } from "./HomeToday";
 import { AccountUsage } from "./HomeUsage";
-import { Strip } from "./Strip";
-import { Pill } from "../ui";
+import { HomeAlerts } from "./PlainAlerts";
 
 export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const { model, bots } = useHomeModel();
   const firstTime = model.mode === "first-time";
   const paused = useGuidePaused(); // The setup guide waits, so its card stands in for the notifications nudge
-  const offline = useApp((state) => state.offline);
   return (
     <section aria-label={t("home.title")} className="home-page flex min-w-0 flex-1 flex-col bg-chat">
       {narrow && (
@@ -69,20 +66,8 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
               </div>
               <HomeAsk bots={bots} narrow={narrow} />
               {paused ? <FinishSetup /> : <PhoneNudge fallback={<NotificationsNudge />} />}
-              {offline && (
-                <Strip
-                  tone="warn"
-                  role="status"
-                  icon={<WifiOffIcon size={14} />}
-                  action={
-                    <Pill variant="soft" onClick={() => resumeGatewayEvents()}>
-                      {t("needs.retry")}
-                    </Pill>
-                  }
-                >
-                  {t("home.offline")}
-                </Strip>
-              )}
+              <HomeAlerts needs={model.needsCount} />
+              {/* (#291) no connection, a plan at its limit, the quiet hours (#289) */}
               <ToReadPanel narrow={narrow} />
               <div className="home-grid home-grid-even">
                 <NeedsPanel model={model} />

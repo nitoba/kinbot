@@ -1,6 +1,8 @@
 // Every catalog, and the key type that follows from English. Add a screen's words in its own en/<area>.mts and
 // pt-BR/<area>.mts; the pt-BR file is typed by the English one, so a key without its Portuguese does not type-check.
 import { EN_COMMON } from "./en/common.mts";
+import { EN_ALERTS } from "./en/alerts.mts";
+import { PT_ALERTS } from "./pt-BR/alerts.mts";
 import { PT_COMMON } from "./pt-BR/common.mts";
 import { EN_CHAT } from "./en/chat.mts";
 import { PT_CHAT } from "./pt-BR/chat.mts";
@@ -200,6 +202,7 @@ export const EN = {
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
   ...EN_DICTATION,
+  ...EN_ALERTS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -269,6 +272,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
   ...PT_DICTATION,
+  ...PT_ALERTS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

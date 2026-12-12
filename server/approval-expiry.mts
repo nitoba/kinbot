@@ -66,6 +66,7 @@ export function createExpiryWarner({
       ...(thread.id !== mine.mainThreadId ? { thread: thread.id } : {}),
       timestamp: now(),
       kind: "waiting",
+      ...(parseExpiry(request.expiresAt) === null ? {} : { expiresAt: parseExpiry(request.expiresAt)! }), // #289
     }).catch((error) => log(`[approvals] expiry warning for ${mine.slug} failed: ${error?.message ?? error}`));
   }
 

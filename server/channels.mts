@@ -7,13 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { factsOf, fingerprint, isSafeCommand } from "../shared/approval-rules.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
-import {
-  ROOM_RUN_OVER,
-  chainReply,
-  type ChainRun,
-  type ChainTask,
-  type ReplyItem,
-} from "./room-lines.mts";
+import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
 
@@ -159,17 +153,9 @@ export type ChannelPorts = {
   /** The bots the owner can talk to (not hidden), with their main conversations. */
   bots(): Promise<ChannelBot[]>;
   /** Sends the owner's message to the bot's main conversation under `messageId` (a retry is the same command). */
-  dispatch(
-    bot: ChannelBot,
-    message: { messageId: string; text: string; attachments: unknown[] },
-  ): Promise<void>;
+  dispatch(bot: ChannelBot, message: { messageId: string; text: string; attachments: unknown[] }): Promise<void>;
   projection(bot: ChannelBot, threadId: string): Promise<ThreadProjection>;
-  respond(
-    bot: ChannelBot,
-    threadId: string,
-    requestId: string,
-    decision: "accept" | "decline",
-  ): Promise<void>;
+  respond(bot: ChannelBot, threadId: string, requestId: string, decision: "accept" | "decline"): Promise<void>;
   /** A received file put where the bot's conversation can take it; returns the message's attachment. */
   upload(bot: ChannelBot, file: { name: string; mime: string; bytes: Buffer }): Promise<unknown>;
   /** A voice note's words, transcribed on this computer. */
@@ -235,9 +221,7 @@ export function answersInChat(item: Record<string, unknown>): boolean {
   if (!facts || facts.network || facts.permissions || facts.own || facts.app) return false;
   if (item.toolName !== undefined && item.toolName !== null) return false;
   const words = spaced(
-    [item.title, item.prompt, item.reason]
-      .filter((value): value is string => typeof value === "string")
-      .join("\n"),
+    [item.title, item.prompt, item.reason].filter((value): value is string => typeof value === "string").join("\n"),
   );
   if (SECRETISH.test(words)) return false;
   if (facts.kind === "file-read") return true;
@@ -245,8 +229,7 @@ export function answersInChat(item: Record<string, unknown>): boolean {
 }
 
 const asText = (value: unknown) => (typeof value === "string" ? value : "");
-const clip = (text: string, max: number) =>
-  text.length > max ? `${text.slice(0, max - 1)}…` : text;
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max - 1)}…` : text);
 
 const chatTarget = (slug: string, threadId: string) =>
   `/?bot=${encodeURIComponent(slug)}&thread=${encodeURIComponent(threadId)}`;
@@ -257,9 +240,7 @@ const findBot = (all: ChannelBot[], words: string) => {
   if (!wanted) return null;
   const exact = all.find((bot) => bot.slug === wanted || bot.name.toLowerCase() === wanted);
   if (exact) return exact;
-  const starts = all.filter(
-    (bot) => bot.name.toLowerCase().startsWith(wanted) || bot.slug.startsWith(wanted),
-  );
+  const starts = all.filter((bot) => bot.name.toLowerCase().startsWith(wanted) || bot.slug.startsWith(wanted));
   return starts.length === 1 ? starts[0]! : null;
 };
 
@@ -325,11 +306,7 @@ export function createChannelHub({
    * Markdown cut to the channel's size, each piece in its markup. A piece whose markup grew past what the channel takes
    * (a table's padded columns, escaped characters) is cut again, smaller.
    */
-  function pieces(
-    adapter: ChannelAdapter,
-    markdown: string,
-    max: number,
-  ): { source: string; text: string }[] {
+  function pieces(adapter: ChannelAdapter, markdown: string, max: number): { source: string; text: string }[] {
     return splitMarkdown(markdown, max).flatMap((source) => {
       const text = adapter.render(source);
       if (text.length <= adapter.limits.maxRendered || max <= MIN_PIECE) return [{ source, text }];
@@ -368,25 +345,15 @@ export function createChannelHub({
   ) {
     const entry = adapters.get(channel);
     if (!entry) return;
-    for (const message of messagesFor(
-      entry.adapter,
-      chatId,
-      markdown,
-      entry.adapter.limits.maxText,
-      {
-        buttons,
-        replyTo,
-      },
-    ))
+    for (const message of messagesFor(entry.adapter, chatId, markdown, entry.adapter.limits.maxText, {
+      buttons,
+      replyTo,
+    }))
       store.queue({ channel, chatId, data: JSON.stringify(message), botSlug, now: iso() });
   }
 
   /** Buttons for a channel: its own, or numbered choices the owner answers with "1", "2"… */
-  function buttonsFor(
-    channel: ChannelId,
-    chatId: string,
-    choices: { label: string; action: ButtonAction }[][],
-  ) {
+  function buttonsFor(channel: ChannelId, chatId: string, choices: { label: string; action: ButtonAction }[][]) {
     const entry = adapters.get(channel)!;
     // One time for the whole list: a number picks from the newest list, which is the buttons made at that time.
     const at = iso();
@@ -410,9 +377,7 @@ export function createChannelHub({
       const entry = adapters.get(row.channel);
       if (!entry) continue;
       const key = `${row.channel}:${row.chatId}`;
-      const gap =
-        entry.adapter.limits.minGapMs +
-        Math.floor(Math.random() * (entry.adapter.limits.jitterMs + 1));
+      const gap = entry.adapter.limits.minGapMs + Math.floor(Math.random() * (entry.adapter.limits.jitterMs + 1));
       if (now().getTime() - (lastSent.get(key) ?? 0) < gap) continue;
       const queued = JSON.parse(row.data) as QueuedMessage;
       const { source, after = [], ...message } = queued;
@@ -421,53 +386,31 @@ export function createChannelHub({
         const sent = await entry.adapter.send(message);
         if (row.botSlug) store.sent(row.channel, row.chatId, sent.externalId, row.botSlug, iso());
         // The pieces a piece was cut into go one after another, in this same row, so nothing else comes between.
-        if (after.length)
-          store.rewriteOutbox(
-            row.id,
-            JSON.stringify({ ...after[0], after: after.slice(1) }),
-            iso(),
-          );
+        if (after.length) store.rewriteOutbox(row.id, JSON.stringify({ ...after[0], after: after.slice(1) }), iso());
         else store.markOutbox(row.id, "sent", row.attempts + 1, iso());
       } catch (error) {
         const failure = error instanceof ChannelSendError ? error : null;
         const attempts = row.attempts + 1;
         // Longer than the channel counts it: cut again, smaller, rather than lost.
         if (failure?.tooLong && source && source.length > MIN_PIECE) {
-          const again = messagesFor(
-            entry.adapter,
-            row.chatId,
-            source,
-            Math.max(40, Math.floor(source.length / 2)),
-            {
-              buttons: message.buttons,
-              replyTo: message.replyTo,
-            },
-          );
+          const again = messagesFor(entry.adapter, row.chatId, source, Math.max(40, Math.floor(source.length / 2)), {
+            buttons: message.buttons,
+            replyTo: message.replyTo,
+          });
           const [first, ...rest] = again;
           if (first) {
-            store.rewriteOutbox(
-              row.id,
-              JSON.stringify({ ...first, after: [...rest, ...after] }),
-              iso(),
-            );
+            store.rewriteOutbox(row.id, JSON.stringify({ ...first, after: [...rest, ...after] }), iso());
             continue;
           }
         }
         const tooOld = now().getTime() - Date.parse(row.createdAt) > GIVE_UP_MS;
         if (failure?.permanent || tooOld) {
           store.markOutbox(row.id, "failed", attempts, iso());
-          log(
-            `channels: ${row.channel} refused a message (${failure?.message ?? (error as Error).message})`,
-          );
+          log(`channels: ${row.channel} refused a message (${failure?.message ?? (error as Error).message})`);
           continue;
         }
         const wait = failure?.retryAfterMs ?? backoff(attempts);
-        store.markOutbox(
-          row.id,
-          "pending",
-          attempts,
-          new Date(now().getTime() + wait).toISOString(),
-        );
+        store.markOutbox(row.id, "pending", attempts, new Date(now().getTime() + wait).toISOString());
       }
     }
   }
@@ -511,22 +454,14 @@ export function createChannelHub({
     return { bot, all };
   }
 
-  async function command(
-    channel: ChannelId,
-    row: InboxRow,
-    message: InboundMessage,
-  ): Promise<boolean> {
+  async function command(channel: ChannelId, row: InboxRow, message: InboundMessage): Promise<boolean> {
     const found = /^\/(\w+)(?:@\w+)?(?:\s+([\s\S]*))?$/u.exec(message.text.trim());
     if (!found) return false;
     const name = found[1]!.toLowerCase();
     const rest = (found[2] ?? "").trim();
     const { bot, all } = await botFor(channel, message);
     if (name === "start" || name === "help") {
-      say(
-        channel,
-        row.chatId,
-        t(name === "start" ? "channels.hello" : "channels.help", { bot: bot?.name ?? "—" }),
-      );
+      say(channel, row.chatId, t(name === "start" ? "channels.hello" : "channels.help", { bot: bot?.name ?? "—" }));
       return true;
     }
     if (name === "bots") {
@@ -536,8 +471,7 @@ export function createChannelHub({
         action: { kind: "use" as const, slug: candidate.slug },
       }));
       const rows: (typeof choices)[] = [];
-      for (let index = 0; index < choices.length; index += 2)
-        rows.push(choices.slice(index, index + 2));
+      for (let index = 0; index < choices.length; index += 2) rows.push(choices.slice(index, index + 2));
       const made = buttonsFor(channel, row.chatId, rows);
       say(channel, row.chatId, t("channels.botsList", { bot: bot?.name ?? "—" }) + made.suffix, {
         buttons: made.buttons,
@@ -547,11 +481,7 @@ export function createChannelHub({
     if (name === "use") {
       const picked = findBot(all, rest);
       if (!picked) {
-        say(
-          channel,
-          row.chatId,
-          t(rest ? "channels.useUnknown" : "channels.useHow", { name: rest }),
-        );
+        say(channel, row.chatId, t(rest ? "channels.useUnknown" : "channels.useHow", { name: rest }));
         return true;
       }
       store.setChatBot(channel, row.chatId, picked.slug);
@@ -562,12 +492,7 @@ export function createChannelHub({
   }
 
   /** Says something about a message once, even when the message is handled again (a retry, a restart). */
-  function sayOnce(
-    row: InboxRow,
-    key: string,
-    markdown: string,
-    options: { replyTo?: string | null } = {},
-  ) {
+  function sayOnce(row: InboxRow, key: string, markdown: string, options: { replyTo?: string | null } = {}) {
     if (note(row, key)) return;
     row.notes.push(key);
     store.markInbox(row.id, { notes: row.notes });
@@ -579,12 +504,7 @@ export function createChannelHub({
    * (too big, or refused for good) is said once and skipped, so the rest of the message and the chat after it go on; one
    * that may come later is tried again a few times, then skipped the same way.
    */
-  async function prepare(
-    channel: ChannelId,
-    row: InboxRow,
-    message: InboundMessage,
-    bot: ChannelBot,
-  ) {
+  async function prepare(channel: ChannelId, row: InboxRow, message: InboundMessage, bot: ChannelBot) {
     const entry = adapters.get(channel)!;
     const parts = message.text.trim() ? [message.text.trim()] : [];
     const attachments: unknown[] = [];
@@ -599,8 +519,7 @@ export function createChannelHub({
         file = await entry.adapter.media(media.ref, MAX_MEDIA_BYTES);
       } catch (error) {
         const refused = error instanceof ChannelMediaError;
-        if (!refused && row.attempts + 1 < MEDIA_ATTEMPTS)
-          throw new MediaWait((error as Error).message);
+        if (!refused && row.attempts + 1 < MEDIA_ATTEMPTS) throw new MediaWait((error as Error).message);
         log(`channels: ${channel} couldn't hand over a file (${(error as Error).message})`);
         sayOnce(
           row,
@@ -679,8 +598,7 @@ export function createChannelHub({
       if (now().getTime() - last > 3_600_000) {
         strangersLogged.delete(message.sender.id);
         strangersLogged.set(message.sender.id, now().getTime());
-        if (strangersLogged.size > 500)
-          strangersLogged.delete(strangersLogged.keys().next().value!);
+        if (strangersLogged.size > 500) strangersLogged.delete(strangersLogged.keys().next().value!);
         log(
           `channels: ${row.channel} ignored a message from someone who isn't the owner (account ${message.sender.id})`,
         );
@@ -716,8 +634,7 @@ export function createChannelHub({
       // Prepared before means it may have reached T3 already: a stop between the hand-over and this row's mark. T3 is
       // asked first, and a refused hand-over is checked the same way, so nothing rests on how T3 takes a repeated command.
       const already = !!message.prepared && (await handedOver(bot, messageId));
-      if (!message.prepared)
-        store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
+      if (!message.prepared) store.markInbox(row.id, { data: JSON.stringify({ ...message, prepared }) });
       if (!already)
         try {
           await ports.dispatch(bot, {
@@ -737,20 +654,13 @@ export function createChannelHub({
       });
       store.setChatBot(row.channel, row.chatId, bot.slug);
       if (now().getTime() - Date.parse(row.sentAt) > LATE_MS)
-        say(
-          row.channel,
-          row.chatId,
-          t("channels.late", { bot: bot.name, at: row.sentAt.slice(11, 16) }),
-          {
-            botSlug: bot.slug,
-          },
-        );
+        say(row.channel, row.chatId, t("channels.late", { bot: bot.name, at: row.sentAt.slice(11, 16) }), {
+          botSlug: bot.slug,
+        });
       void typing(row.channel, row.chatId);
     } catch (error) {
       const attempts = row.attempts + 1;
-      log(
-        `channels: ${row.channel} couldn't hand a message to ${bot.slug} yet (${(error as Error).message})`,
-      );
+      log(`channels: ${row.channel} couldn't hand a message to ${bot.slug} yet (${(error as Error).message})`);
       if (now().getTime() - Date.parse(row.receivedAt) > GIVE_UP_MS) {
         say(row.channel, row.chatId, t("channels.gaveUp", { bot: bot.name }));
         return done("failed");
@@ -771,8 +681,7 @@ export function createChannelHub({
   /** Whether the bot's conversation already has the message (a run for it, queued or not, or the message itself). */
   async function handedOver(bot: ChannelBot, messageId: string) {
     const projection = (await ports.projection(bot, bot.mainThreadId!).catch(() => null)) as
-      | (ThreadProjection & { messages?: { id?: unknown }[] | null })
-      | null;
+      (ThreadProjection & { messages?: { id?: unknown }[] | null }) | null;
     return (
       (projection?.runs ?? []).some((run) => run.userMessageId === messageId) ||
       (projection?.messages ?? []).some((entry) => entry?.id === messageId)
@@ -798,9 +707,7 @@ export function createChannelHub({
     const acknowledge = (text?: string) =>
       press.eventId ? entry.adapter.pressed?.(press.eventId, text).catch(() => {}) : undefined;
     const clear = () =>
-      press.messageId
-        ? entry.adapter.clearButtons?.(row.chatId, press.messageId).catch(() => {})
-        : undefined;
+      press.messageId ? entry.adapter.clearButtons?.(row.chatId, press.messageId).catch(() => {}) : undefined;
     store.markInbox(row.id, { state: "done" });
     if (!raw) {
       await acknowledge(t("channels.buttonUsed"));
@@ -822,17 +729,12 @@ export function createChannelHub({
     // An answer is sent only for the request that was shown: read again, still waiting, the same action.
     const projection = await ports.projection(bot, action.threadId).catch(() => null);
     const item = (projection?.turnItems ?? []).find(
-      (candidate) =>
-        candidate.type === "approval_request" && candidate.requestId === action.requestId,
+      (candidate) => candidate.type === "approval_request" && candidate.requestId === action.requestId,
     );
     if (!item || item.status !== "waiting" || fingerprint(factsOf(item)) !== action.print) {
       await acknowledge(t("channels.answerGone"));
       await clear();
-      say(
-        row.channel,
-        row.chatId,
-        `${t("channels.answerGone")} ${await openLine(bot.slug, action.threadId)}`,
-      );
+      say(row.channel, row.chatId, `${t("channels.answerGone")} ${await openLine(bot.slug, action.threadId)}`);
       return;
     }
     try {
@@ -840,11 +742,7 @@ export function createChannelHub({
     } catch (error) {
       log(`channels: ${row.channel} couldn't answer a request (${(error as Error).message})`);
       await acknowledge(t("channels.answerFailed"));
-      say(
-        row.channel,
-        row.chatId,
-        `${t("channels.answerFailed")} ${await openLine(bot.slug, action.threadId)}`,
-      );
+      say(row.channel, row.chatId, `${t("channels.answerFailed")} ${await openLine(bot.slug, action.threadId)}`);
       return;
     }
     const said = t(action.decision === "accept" ? "channels.approved" : "channels.declined", {
@@ -871,9 +769,7 @@ export function createChannelHub({
           : t("channels.wantsApproval", {
               bot: bot.name,
               what: t(
-                (["command", "file-change", "file-read", "permission", "mcp-elicitation"].includes(
-                  kind,
-                )
+                (["command", "file-change", "file-read", "permission", "mcp-elicitation"].includes(kind)
                   ? `push.waiting.${kind}`
                   : "push.waiting.other") as MessageKey,
               ),
@@ -936,22 +832,15 @@ export function createChannelHub({
     card: "channels.unshown.card",
   };
 
-  async function deliverReply(
-    row: InboxRow,
-    bot: ChannelBot,
-    text: string,
-    cards: boolean,
-    many: boolean,
-  ) {
-    const words = Object.fromEntries(
-      Object.entries(UNSHOWN_KEYS).map(([kind, key]) => [kind, t(key)]),
-    ) as Record<Unshown, string>;
+  async function deliverReply(row: InboxRow, bot: ChannelBot, text: string, cards: boolean, many: boolean) {
+    const words = Object.fromEntries(Object.entries(UNSHOWN_KEYS).map(([kind, key]) => [kind, t(key)])) as Record<
+      Unshown,
+      string
+    >;
     const cleaned = withoutUnshown(ports.mask(text), words);
     const lines = [cleaned.text.trim()];
     if (cards || cleaned.unshown.some((kind) => kind !== "image")) {
-      lines.push(
-        `_${t("channels.moreInKinbot", { bot: bot.name })}_ ${await openLine(bot.slug, row.threadId!)}`,
-      );
+      lines.push(`_${t("channels.moreInKinbot", { bot: bot.name })}_ ${await openLine(bot.slug, row.threadId!)}`);
     }
     const reply = lines.filter(Boolean).join("\n\n");
     say(row.channel, row.chatId, many ? `**${bot.name}**\n${reply}` : reply, { botSlug: bot.slug });
@@ -977,11 +866,7 @@ export function createChannelHub({
         : null;
     const runIds = new Set(resolved?.chain.runIds ?? (run ? [run.id] : []));
     for (const item of items) {
-      if (
-        !WAITING_TYPES.has(String(item.type)) ||
-        item.status !== "waiting" ||
-        !runIds.has(String(item.runId))
-      )
+      if (!WAITING_TYPES.has(String(item.type)) || item.status !== "waiting" || !runIds.has(String(item.runId)))
         continue;
       const key = `request:${String(item.requestId ?? item.id)}`;
       if (notes.includes(key)) continue;
@@ -997,8 +882,7 @@ export function createChannelHub({
           item.type === "dynamic_tool" &&
           /(^|__|\.)ui_show$/u.test(String((item as Record<string, unknown>).toolName ?? "")),
       );
-      if (resolved.reply?.text.trim())
-        await deliverReply(row, bot, resolved.reply.text, cards, all.length > 1);
+      if (resolved.reply?.text.trim()) await deliverReply(row, bot, resolved.reply.text, cards, all.length > 1);
       else if (status === "failed" || status === "interrupted" || status === "cancelled")
         say(
           row.channel,
@@ -1030,9 +914,7 @@ export function createChannelHub({
       store.markInbox(row.id, { notes });
       say(row.channel, row.chatId, t("channels.slow", { bot: bot.name }), { botSlug: bot.slug });
     }
-    const waiting = runs.some(
-      (candidate) => candidate.status === "waiting" && runIds.has(candidate.id),
-    );
+    const waiting = runs.some((candidate) => candidate.status === "waiting" && runIds.has(candidate.id));
     if (!waiting && age < SLOW_MS) void typing(row.channel, row.chatId);
   }
 
@@ -1064,12 +946,7 @@ export function createChannelHub({
       let link: string | null = null;
       if (base && push.url.startsWith("/")) {
         const token = randomBytes(18).toString("base64url");
-        store.addLink(
-          token,
-          push.url,
-          new Date(at).toISOString(),
-          new Date(at + LINK_MS).toISOString(),
-        );
+        store.addLink(token, push.url, new Date(at).toISOString(), new Date(at + LINK_MS).toISOString());
         link = `${base.replace(/\/+$/u, "")}/go/${token}`;
       }
       // A private chat's id is the person's id on Telegram and WhatsApp alike.

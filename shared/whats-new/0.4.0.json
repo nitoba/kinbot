@@ -1,0 +1,46 @@
+{
+  "important": true,
+  "date": "2026-12-11",
+  "items": [
+    {
+      "icon": "sparkles",
+      "title": { "en": "Every screen, finished", "pt-BR": "Todas as telas com acabamento" },
+      "text": {
+        "en": "Cards with light and depth in every theme, the colour of each bot, app or state, and loading shapes the size of what comes, so nothing jumps.",
+        "pt-BR": "Cartões com luz e profundidade em todos os temas, na cor de cada bot, app ou estado, e telas que carregam sem pular."
+      },
+      "try": { "go": "home", "label": { "en": "Go to Home", "pt-BR": "Ir para o Início" } }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": { "en": "A new message box", "pt-BR": "Caixa de mensagem nova" },
+      "text": {
+        "en": "Taller, with the bot peeking from behind while you write and a light that runs round it while it works. Send stays in its place, and voice chat moved to the + menu.",
+        "pt-BR": "Mais alta, com o bot espiando por trás enquanto você escreve e uma luz que corre em volta enquanto ele trabalha. Enviar fica sempre no lugar, e a conversa por voz foi para o menu +."
+      }
+    },
+    {
+      "icon": "mic",
+      "title": { "en": "Dictation on your computer", "pt-BR": "Ditado no seu computador" },
+      "text": {
+        "en": "Pick a speech model by its grade, speed and size, download it from Kinbot and dictate with it. Your voice never leaves your computer.",
+        "pt-BR": "Escolha um modelo de voz pela nota, rapidez e tamanho, baixe pelo próprio Kinbot e dite com ele. Sua voz não sai do seu computador."
+      },
+      "try": { "go": "settings/voice", "label": { "en": "Choose a model", "pt-BR": "Escolher um modelo" } }
+    },
+    {
+      "icon": "key-round",
+      "title": { "en": "Keys for your scripts", "pt-BR": "Chaves para os seus scripts" },
+      "text": {
+        "en": "A program of yours that talks to Kinbot can have its own access key, limited to what it needs, so it keeps working when you create an account.",
+        "pt-BR": "Um programa seu que fala com o Kinbot pode ter a própria chave de acesso, só com o que precisa, e continua funcionando quando você cria uma conta."
+      }
+    }
+  ],
+  "fixes": [
+    { "en": "Add account in Settings › Models connects the account all the way.", "pt-BR": "Adicionar conta em Configurações › Modelos conecta a conta até o fim." },
+    { "en": "Menus are no longer cut off, and buttons never break into two lines.", "pt-BR": "Os menus não ficam mais cortados, e os botões não quebram em duas linhas." },
+    { "en": "On a Mac, the installer stops when the port is taken, and updates back up the database again.", "pt-BR": "No Mac, o instalador para quando a porta está ocupada, e a atualização volta a fazer a cópia do banco." }
+  ],
+  "moreFixes": 40
+}

@@ -450,6 +450,7 @@ import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
+import { createPlanUsage, createPlanUsageRoutes, createRateSource } from "./plan-usage.mts"; // Usage and limits (#290)
 import { spendPush } from "./spend-notice.mts";
 import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { parseCapKey } from "../shared/spend-cap.mts";
@@ -4195,8 +4196,29 @@ const spendProjection = recently(async (threadId: string) => {
   const client = await withTimeout(t3rpc(), 10000, "T3 timed out");
   return withTimeout(client.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out");
 }, 1000);
+const spendPrices = createPriceSource({
+  call: async (tag, payload) =>
+    withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
+  today: spendToday,
+});
+// Settings › Usage and limits (#290): the unit, the plans' prices and where a limit warns and pauses; the guard reads the last two.
+const planUsage = createPlanUsage({
+  file: path.join(appDir, "plan-usage.json"),
+  entries: () => usagePass.ledger.entries(),
+  prices: spendPrices,
+  zone: async () => (await spendToday()).zone,
+  beforeFacts: async () => {
+    if (Date.now() - usagePass.lastPassAt > 120_000)
+      await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]);
+  },
+  rate: () => planRate.get(),
+  changed: () => spendGuard.judgeAll(),
+});
+const planRate = createRateSource({ file: path.join(appDir, "fx-rate.json"), needed: () => planUsage.wantsReais() });
 const spendGuard = createSpendGuard({
   file: path.join(appDir, "spend-caps.json"),
+  thresholds: () => planUsage.thresholds(),
+  display: () => planUsage.display(),
   ledger: usagePass.ledger, // The usage pass's own ledger, so a finished turn is counted once
   refresh: async (threadId, bot) => {
     const { zone } = await spendToday();
@@ -4211,11 +4233,7 @@ const spendGuard = createSpendGuard({
     }
   },
   live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
-  prices: createPriceSource({
-    call: async (tag, payload) =>
-      withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
-    today: spendToday,
-  }),
+  prices: spendPrices,
   tasks: spendTasks,
   tasksOfBot: async (slug, tasks) => {
     const bots = await listBots();
@@ -4293,6 +4311,13 @@ const spendRoutes = createSpendRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   botExists: async (slug) => (await getBot(slug)) !== null,
+});
+const planUsageRoutes = createPlanUsageRoutes({
+  plan: planUsage,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 // The anomaly watch runs every minute, and T3's scheduler is made to agree with the caps every minute and at start.
 setInterval(
@@ -5939,6 +5964,7 @@ const server = http.createServer(async (req, res) => {
     if (await channelRoutes.handle(req, res, url)) return;
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
+    if (await planUsageRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files

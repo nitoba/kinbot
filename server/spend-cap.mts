@@ -9,17 +9,24 @@ import { evaluateBudget } from "./bot-usage.mts";
 export type CapEffect =
   { type: "warn"; reason: string } | { type: "pause"; cause: PauseCause; reason: string } | { type: "resume" };
 
+/**
+ * The share of a limit at which a cap warns and at which it pauses (Settings › Usage and limits, #290). Absent is what a cap
+ * always was: warn at 80%, pause at 100%. An event carries them, so a change in Settings is judged on the next spend.
+ */
+export type CapThresholds = { warn: number; pause: number };
+export const DEFAULT_THRESHOLDS: CapThresholds = { warn: 0.8, pause: 1 };
+
 export type CapEvent =
   /** `spentUsd` is what the cap's period has cost so far; `period` names it (a month, or a run id). */
-  | { type: "spend"; spentUsd: number; period: string; at: string }
+  | { type: "spend"; spentUsd: number; period: string; at: string; thresholds?: CapThresholds }
   | { type: "anomaly"; why: Extract<PauseCause, { kind: "anomaly" }>["why"]; at: string }
   /**
    * "Continue anyway". `spentUsd` is what the period has cost: after an anomaly the budget is judged by it before anything
    * is switched on, so a bot already over its limit goes from one pause to the other without being lifted in between.
    */
-  | { type: "continue"; at: string; spentUsd?: number }
+  | { type: "continue"; at: string; spentUsd?: number; thresholds?: CapThresholds }
   /** The person changed the limit. `spentUsd` is what the period has cost: the new limit is judged against it at once. */
-  | { type: "limit-changed"; limitUsd: number; spentUsd: number; at: string }
+  | { type: "limit-changed"; limitUsd: number; spentUsd: number; at: string; thresholds?: CapThresholds }
   /** The person saw the 80% warning of this period. */
   | { type: "seen"; at: string };
 
@@ -65,6 +72,7 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
       event.spentUsd,
       event.at,
       true,
+      event.thresholds,
     );
   }
 
@@ -87,7 +95,7 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
     };
     // Past an anomaly the budget is judged first: lifting and pausing again would switch the routines on and off.
     if (state.cause.kind === "anomaly" && event.spentUsd !== undefined)
-      return judgeSpend({ ...record, state: continued }, state, event.spentUsd, event.at, false);
+      return judgeSpend({ ...record, state: continued }, state, event.spentUsd, event.at, false, event.thresholds);
     return same({ ...record, state: continued }, { type: "resume" });
   }
 
@@ -120,7 +128,7 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
       : OK;
   const base: CapRecord =
     event.period === record.period ? record : { ...withoutSeen(record), period: event.period, state: next };
-  return judgeSpend(base, state, event.spentUsd, event.at, false);
+  return judgeSpend(base, state, event.spentUsd, event.at, false, event.thresholds);
 }
 
 /**
@@ -128,8 +136,15 @@ export function stepCap(record: CapRecord, event: CapEvent): CapStep {
  * says what must be lifted. `held`: the limit changed, not the period, so a budget pause that the spend still deserves stands.
  * A pause is lifted only if the cap does not end up paused: from one pause to another nothing is switched on in between.
  */
-function judgeSpend(start: CapRecord, prior: CapState, spentUsd: number, at: string, held: boolean): CapStep {
-  const step = judgeCore(start, prior, spentUsd, at, held);
+function judgeSpend(
+  start: CapRecord,
+  prior: CapState,
+  spentUsd: number,
+  at: string,
+  held: boolean,
+  thresholds: CapThresholds = DEFAULT_THRESHOLDS,
+): CapStep {
+  const step = judgeCore(start, prior, spentUsd, at, held, thresholds);
   const lifts =
     prior.phase === "paused" &&
     step.record.state.phase !== "paused" &&
@@ -137,9 +152,25 @@ function judgeSpend(start: CapRecord, prior: CapState, spentUsd: number, at: str
   return lifts ? same(step.record, { type: "resume" }, ...step.effects) : step;
 }
 
-function judgeCore(start: CapRecord, prior: CapState, spentUsd: number, at: string, held: boolean): CapStep {
+function judgeCore(
+  start: CapRecord,
+  prior: CapState,
+  spentUsd: number,
+  at: string,
+  held: boolean,
+  { warn, pause }: CapThresholds,
+): CapStep {
   let base = start;
-  const evaluation = evaluateBudget({ tokens: 0, costUsd: spentUsd }, { maxCostUsd: base.limitUsd, autoPause: true });
+  // `evaluateBudget` is asked about the pause line (`pause` of the limit) and told the warning's share of that line. At the
+  // defaults (80%, 100%) this is the question it was always asked, in the words it always used.
+  const evaluation = evaluateBudget(
+    { tokens: 0, costUsd: spentUsd },
+    { maxCostUsd: base.limitUsd * pause, warnRatio: warn / pause, autoPause: true },
+  );
+  if (pause !== 1 && evaluation.state !== "ok") {
+    const share = Math.round((evaluation.state === "exceeded" ? pause : warn) * 100);
+    evaluation.reason = `${evaluation.state === "exceeded" ? "Reached" : "Approaching"} ${share}% of the cost limit ($${spentUsd.toFixed(2)} / $${base.limitUsd.toFixed(2)})`;
+  }
   let current = base.state;
 
   if (current.phase === "continued") {

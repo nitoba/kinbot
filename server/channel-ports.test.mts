@@ -17,7 +17,7 @@ import { createChannelStore } from "./channel-store.mts";
 import { createChannelHub } from "./channels.mts";
 import { createDatabase } from "./db.mts";
 
-const t = (key: MessageKey, params?: Params) => translate("en", key, params);
+const say = (key: MessageKey, params?: Params) => translate("en", key, params);
 
 async function folder(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-channel-ports-"));
@@ -79,7 +79,7 @@ function ports(baseUrl: string, extra: Partial<Parameters<typeof createChannelPo
     remoteBase: async () => null,
     mask: (text) => text,
     locale: () => "pt-BR",
-    t,
+    t: say,
     ...extra,
   });
   return { ports: made, calls, access };
@@ -164,7 +164,16 @@ test("the CLI's request is answered by the gateway through the keys' folder, and
     new Response(JSON.stringify({ ok: false, error_code: 401, description: "Unauthorized" }), {
       status: 401,
     })) as typeof globalThis.fetch;
-  const service = createTelegramService({ config, hub, store, keysDir, fetch, t, log: () => {}, requestPollMs: 20 });
+  const service = createTelegramService({
+    config,
+    hub,
+    store,
+    keysDir,
+    fetch,
+    t: say,
+    log: () => {},
+    requestPollMs: 20,
+  });
   await service.start();
   t.after(() => service.stop());
   const said: string[] = [];

@@ -20,7 +20,8 @@ const TOKEN = "123456789:AAEexampleExampleExampleExample_xyz12";
 const OWNER = { id: 4242, first_name: "Bruno", is_bot: false };
 const STRANGER = { id: 6666, first_name: "Mallory", is_bot: false };
 
-type Call = { method: string; body: Record<string, any> };
+/** A Bot API call the fake took; `sentId` is the message id a `sendMessage` got. */
+type Call = { method: string; body: Record<string, any>; sentId?: number };
 
 /** Telegram's Bot API as Kinbot uses it, in memory. */
 async function fakeTelegram(t: TestContext) {
@@ -66,13 +67,17 @@ async function fakeTelegram(t: TestContext) {
     }
     if (method === "sendMessage") {
       if (String(body.text).length > 4096) return reply({ ok: false, error_code: 400, description: "message is too long" }, 400);
-      return reply({ ok: true, result: { message_id: ++sentId, chat: { id: body.chat_id }, text: body.text } });
+      calls.at(-1)!.sentId = ++sentId;
+      return reply({ ok: true, result: { message_id: sentId, chat: { id: body.chat_id }, text: body.text } });
     }
     if (method === "getFile") return reply({ ok: true, result: { file_id: body.file_id, file_path: `voice/${body.file_id}.oga` } });
     return reply({ ok: true, result: true });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => new Promise<void>((resolve) => server.close(() => resolve())));
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>((resolve) => server.close(() => resolve()));
+  });
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   const push = (update: Record<string, any>) => {
     updates.push({ update_id: ++updateId, ...update });
@@ -290,8 +295,6 @@ test("a message goes to the Main Bot, /bots and /use switch, and a reply to a bo
   await env.pair();
   env.telegram.message(OWNER, "first");
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: first/), "Atlas's reply");
-  const atlasReply = Number(env.telegram.calls.findLast((call) => /Atlas heard: first/.test(call.body.text))!.body.chat_id && 0);
-  void atlasReply;
   assert.equal(env.kinbot.dispatched[0]!.slug, "atlas");
   // The reply says who wrote it: there is more than one bot.
   assert.match(lastWith(env.telegram.sent(OWNER.id), /Atlas heard: first/)!.body.text, /^<b>Atlas<\/b>\n/);
@@ -304,18 +307,14 @@ test("a message goes to the Main Bot, /bots and /use switch, and a reply to a bo
     keyboard.map((button) => button.text),
     ["• Atlas", "Nova"],
   );
-  env.telegram.press(OWNER, keyboard[1]!.callback_data, 501);
+  env.telegram.press(OWNER, keyboard[1]!.callback_data, list.sentId!);
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /talking to <b>Nova<\/b> now/), "the switch");
   env.telegram.message(OWNER, "second");
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Nova heard: second/), "Nova's reply");
   assert.equal(env.kinbot.dispatched.at(-1)!.slug, "nova");
 
   // Atlas's earlier reply, answered: the message goes to Atlas, and Atlas is the chat's bot from then on.
-  const atlasMessageId = await (async () => {
-    const sent = env.telegram.calls.filter((call) => call.method === "sendMessage");
-    const index = sent.findIndex((call) => /Atlas heard: first/.test(call.body.text));
-    return 501 + index;
-  })();
+  const atlasMessageId = env.telegram.calls.find((call) => /Atlas heard: first/.test(String(call.body.text)))!.sentId!;
   env.telegram.message(OWNER, "third", { reply_to_message: { message_id: atlasMessageId } });
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas heard: third/), "Atlas's reply to the reply");
   assert.equal(env.kinbot.dispatched.at(-1)!.slug, "atlas");
@@ -348,7 +347,7 @@ test("an approval comes with Approve and Not now; the press answers T3 and the r
     buttons.map((button) => button.text),
     ["Approve", "Not now"],
   );
-  const cardId = 501 + env.telegram.calls.filter((call) => call.method === "sendMessage").indexOf(card);
+  const cardId = card.sentId!;
   env.telegram.press(OWNER, buttons[0]!.callback_data, cardId);
   await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Atlas ran it/), "the reply after the approval");
   assert.deepEqual(env.kinbot.responded, [{ requestId: "req-1", decision: "accept" }]);
@@ -477,11 +476,11 @@ test("a long reply is cut into pieces Telegram takes, a code block closed and op
   await env.pair();
   const paragraph = "This is a sentence of a long answer that keeps going. ".repeat(20);
   const code = Array.from({ length: 120 }, (_, i) => `console.log("line ${i}");`).join("\n");
-  env.kinbot.state.script = () => ({ reply: `# Report\n\n${paragraph}\n\n${paragraph}\n\n\`\`\`js\n${code}\n\`\`\`\n\n${paragraph}` });
+  env.kinbot.state.script = () => ({ reply: `# Report\n\n${paragraph}\n\n${paragraph}\n\n\`\`\`js\n${code}\n\`\`\`\n\n${paragraph}\n\nThe end.` });
   env.telegram.message(OWNER, "the report");
   await env.until(() => env.telegram.sent(OWNER.id).some((call) => /line 119/.test(call.body.text)), "the pieces");
-  await env.until(() => env.telegram.sent(OWNER.id).filter((call) => /keeps going/.test(call.body.text)).length >= 3, "the last piece");
-  const pieces = env.telegram.sent(OWNER.id).filter((call) => /Report|keeps going|console\.log/.test(call.body.text));
+  await env.until(() => env.telegram.sent(OWNER.id).some((call) => /The end\./.test(call.body.text)), "the last piece");
+  const pieces = env.telegram.sent(OWNER.id).filter((call) => /Report|keeps going|console\.log|The end/.test(call.body.text));
   assert.ok(pieces.length >= 3, `cut in pieces (${pieces.length})`);
   for (const piece of pieces) {
     assert.ok(String(piece.body.text).length <= 4096, "every piece fits");

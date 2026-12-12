@@ -52,6 +52,8 @@ const ORDER: Id[] = ['atlas', 'lia', 'porcelana', 'dev', 'nina'];
 const UP = 0.075;
 const DOWN = 0.095;
 const NAV_FALLBACK = 76;
+/** Room under the phone stage, in px, for the floor's glow and the landing shadows while the hero is pinned. */
+const STAGE_ROOM = 16;
 
 /** Distance from the top of `root` to the top of `el`, excluding transforms. */
 function offsetWithin(el: HTMLElement, root: HTMLElement): number {
@@ -458,24 +460,38 @@ function buildStory(parts: Parts): () => void {
   };
 }
 
-/** Phone and short windows: the page scrolls as usual, the crew answers with one wave of hops and the floor lights. */
+/**
+ * Phone and short windows: the crew answers with one wave of hops and the floor lights. The hero is sticky here too
+ * (see hero.css): it sticks with the stage's bottom edge on the smallest viewport, and the story plays over the
+ * track's extra scroll, so the page never carries the stage away before the story ends.
+ */
 function buildLight(parts: Parts): () => void {
-  const { hero } = parts;
+  const { hero, track, stage } = parts;
   const crew = riders(hero);
-  const measure = () => crew.forEach((rider) => rider.measure());
+  /** Where the stage ends inside the hero, plus room for the hops' shadows: the sticky top keeps it on screen. */
+  const pinStage = () => {
+    const end = offsetWithin(stage, hero) + stage.offsetHeight + STAGE_ROOM;
+    hero.style.setProperty('--hero-stage-end', `${Math.ceil(end)}px`);
+  };
+  const stuckTop = () => Number.parseFloat(getComputedStyle(hero).top) || 0;
+  const measure = () => {
+    pinStage();
+    crew.forEach((rider) => rider.measure());
+  };
   const apply = () => {
     for (const rider of crew) rider.apply();
     impulse.wake();
   };
+  pinStage();
 
   const tl = gsap.timeline({
     defaults: { ease: 'none' },
     onUpdate: apply,
     scrollTrigger: {
       id: 'hero-story-light',
-      trigger: hero,
-      start: 'top top',
-      end: 'bottom top',
+      trigger: track,
+      start: () => `top ${stuckTop()}px`,
+      end: () => `+=${track.offsetHeight - hero.offsetHeight}`,
       scrub: 0.5,
       invalidateOnRefresh: true,
       onRefreshInit: measure,
@@ -541,6 +557,7 @@ function buildLight(parts: Parts): () => void {
     crew.forEach((rider) => rider.reset());
     impulse.look.v = 0;
     impulse.land = {};
+    hero.style.removeProperty('--hero-stage-end');
   };
 }
 

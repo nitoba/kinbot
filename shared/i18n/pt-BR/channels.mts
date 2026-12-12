@@ -60,4 +60,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.cmd.bots": "Com quem você pode falar",
   "channels.cmd.use": "Falar com outro bot: /use nome",
   "channels.cmd.help": "Como funciona",
+  "channels.test": "👋 Um teste do Kinbot. Funcionou: escreva aqui e **{bot}** responde.",
+  "channels.voiceOff":
+    "Os áudios não viram texto (Kinbot, Configurações › Canais), então a gravação foi para **{bot}** como arquivo.",
 };

@@ -102,7 +102,12 @@ Kinbot is independent of Threebot and can sit beside one (its own `~/.kinbot`, `
 
 To take Kinbot off the machine, run `kinbot uninstall`: it stops and removes the service, the `kinbot` command and the installed versions, and keeps your data in `~/.kinbot`. `kinbot uninstall --purge` also deletes the data, after asking. T3 Code and Bun stay installed.
 
-**Windows.** Download `Kinbot-Setup-<version>.exe` from [Kinbot's releases](https://github.com/nitoba/kinbot/releases) for a one-click install with no admin prompt, or the portable bundle (`Kinbot-<version>-win64.zip`): unzip it and double-click `Kinbot.exe`. Both install into `%LOCALAPPDATA%\Programs\Kinbot`, add Start Menu and Startup shortcuts, start Kinbot and open the app; Bun and the icon come with them. Or use PowerShell, with [T3 Code](https://t3.codes) already installed:
+**Windows.** Windows is the least finished of the three systems. Two things are true today:
+
+- **There is no installer yet.** Kinbot's releases carry no `.exe` and no portable zip, only the PowerShell script below. (The workflow that would build them exists, but no release has ever published them.)
+- **Bots are not isolated.** Linux and macOS can keep each bot to its own folder; Windows has no such layer yet ([#171](https://github.com/nitoba/kinbot/issues/171)). On Windows a bot can reach whatever your user can, so use it for your own things and choose the access level of each bot with care.
+
+What you can do today: have [T3 Code](https://t3.codes) installed, then open PowerShell:
 
 ```powershell
 irm https://raw.githubusercontent.com/nitoba/kinbot/main/install.ps1 | iex

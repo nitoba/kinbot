@@ -94,6 +94,8 @@ export const EN_CHATS = {
   "searchActions.projects": "Open Projects Board",
   "searchActions.projectsPage": "Projects page",
   "searchActions.botMap": "Open Bot Map",
+  "searchActions.routines": "Open Routines",
+  "searchActions.work": "Open Work",
   "words.botMap": "Bot map",
   "words.permissions": "Permissions",
   "words.settings": "Settings",

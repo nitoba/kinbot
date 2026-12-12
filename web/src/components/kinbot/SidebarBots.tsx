@@ -96,8 +96,11 @@ export function SectionHeader({
   onToggle,
   addLabel,
   onAdd,
+  fresh,
 }: {
   title: string;
+  /** The section just joined the sidebar and has not been opened: a small "New" after its name (issue #294). */
+  fresh?: boolean;
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -114,6 +117,11 @@ export function SectionHeader({
         className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.8px] text-text-subtle uppercase hover:text-fg"
       >
         {title}
+        {fresh && (
+          <span className="kin-bubble kin-nav-count kin-nav-new" data-tone="fresh">
+            {t("sidebar.new")}
+          </span>
+        )}
         <ChevronDownIcon
           size={11}
           aria-hidden="true"

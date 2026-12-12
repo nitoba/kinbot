@@ -2,6 +2,8 @@
 // only the icon, with the count as a badge when it is something waiting on you. A new number pops (`key` + `kin-count`).
 import { clsx } from "clsx";
 import type { IconComponent } from "../../icons";
+import { enterOnce } from "../../lib/kinbot/enter";
+import { t } from "../../lib/i18n";
 
 export type NavCount = { value: number; tone: "warn" | "neutral" };
 
@@ -15,6 +17,7 @@ export function NavRow({
   current,
   onClick,
   description,
+  fresh,
 }: {
   icon: IconComponent;
   label: string;
@@ -27,18 +30,25 @@ export function NavRow({
   onClick: () => void;
   /** What a screen reader hears besides the name ("6 waiting for you"). */
   description?: string;
+  /** The item joined the sidebar and its page has not been opened yet: "New" where the count goes (issue #294). */
+  fresh?: boolean;
 }) {
   // Amber icon beside a label; the rail has its badge.
   const amber = warn && !compact;
   const shown = count && count.value > 0 ? count : null;
   // The rail keeps only what is waiting: a neutral total would be noise on a 36 px tile.
-  const badge = compact && shown?.tone !== "warn" ? null : shown;
+  const badge = fresh || (compact && shown?.tone !== "warn") ? null : shown;
   return (
     <button
       type="button"
+      ref={fresh ? enterOnce : undefined}
       onClick={onClick}
       aria-label={label}
-      aria-description={description ?? (shown ? `${shown.value}` : undefined)}
+      aria-description={
+        [fresh ? t("sidebar.newItem") : "", description ?? (shown ? `${shown.value}` : "")]
+          .filter(Boolean)
+          .join(", ") || undefined
+      }
       title={compact ? (shown ? `${label} · ${shown.value}` : label) : undefined}
       aria-current={current ? "page" : undefined}
       className={clsx(
@@ -53,6 +63,7 @@ export function NavRow({
       )}
       data-current={current || undefined}
       data-tone={amber ? "warn" : undefined}
+      data-fresh={fresh || undefined}
     >
       <span
         className={clsx(
@@ -65,6 +76,15 @@ export function NavRow({
       </span>
       {!compact && (
         <span className={clsx("min-w-0 flex-1 truncate text-[13.5px]", !large && "font-medium")}>{label}</span>
+      )}
+      {fresh && (
+        <span
+          className={clsx("kin-nav-new", compact ? "kin-nav-new-dot" : "kin-bubble kin-nav-count")}
+          data-tone="fresh"
+          aria-hidden="true"
+        >
+          {!compact && t("sidebar.new")}
+        </span>
       )}
       {badge && (
         <span

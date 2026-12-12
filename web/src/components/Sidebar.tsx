@@ -95,6 +95,7 @@ import { RailScroll } from "./kinbot/RailScroll";
 import { BotMapRow } from "./kinbot/BotMapRow";
 import { WorkRow } from "./kinbot/WorkRow";
 import { SidebarNav } from "./kinbot/SidebarNav";
+import { useGrowthDriver } from "../lib/kinbot/sidebarGrowth";
 import { SidebarBrand } from "./kinbot/SidebarBrand";
 import { SidebarFooter } from "./kinbot/SidebarFooter";
 import { InstallApp } from "./kinbot/InstallApp"; // "Install app"
@@ -184,6 +185,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   const [sectionBusy, setSectionBusy] = useState(false);
   const page = useApp((s) => s.page);
+  useGrowthDriver(page); // Routines, Work, Bot map and Rooms join the sidebar when they have something (#294)
   const selectedThreadId = useApp((s) => s.selectedThreadId);
   const dialog = useApp((s) => s.dialog);
   const detailsOpen = useApp((s) => s.detailsOpen);

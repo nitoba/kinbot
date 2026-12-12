@@ -11,6 +11,7 @@ import { useRoomMenu } from "../Rooms";
 import { HoldButton } from "../ui";
 import { Fold, SectionHeader, useFolded } from "./SidebarBots";
 import { ShimmerText } from "./Shimmer";
+import { useGrowth } from "../../lib/kinbot/sidebarGrowth";
 import { roomUnread } from "../../lib/kinbot/roomUnread";
 import { t } from "../../lib/i18n";
 
@@ -87,7 +88,8 @@ function useRoomState() {
   const list = useMemo(() => roomOrder(rooms), [rooms]);
   const selected = (room: RoomSummary) => page === "room" && selectedRoom === room.id;
   const unread = (room: RoomSummary) => roomUnread(room, roomSeen[room.id], selected(room));
-  return { list, selected, unread };
+  const { show, fresh } = useGrowth("rooms", page === "room");
+  return { list, selected, unread, show, fresh };
 }
 
 const label = (room: RoomSummary, unread: boolean) =>
@@ -100,14 +102,16 @@ const label = (room: RoomSummary, unread: boolean) =>
     .join(", ");
 
 export function RoomsSection() {
-  const { list, selected, unread } = useRoomState();
+  const { list, selected, unread, show, fresh } = useRoomState();
   const { openRoomMenu, nodes } = useRoomMenu();
   const [open, toggle] = useFolded("rooms");
   useRoomsRefresh();
+  if (!show) return null;
   return (
     <section aria-label={t("sidebar.rooms")} className="kin-rooms">
       <SectionHeader
         title={t("sidebar.rooms")}
+        fresh={fresh}
         count={list.length}
         open={open}
         onToggle={toggle}
@@ -164,10 +168,10 @@ export function RoomsSection() {
 
 /** The rail's rooms: "#" with the members' faces under it. */
 export function RoomsRail() {
-  const { list, selected, unread } = useRoomState();
+  const { list, selected, unread, show } = useRoomState();
   const { openRoomMenu, nodes } = useRoomMenu();
   useRoomsRefresh();
-  if (!list.length) return null;
+  if (!list.length || !show) return null;
   return (
     <div className="kin-rail-rooms flex w-full flex-col items-center gap-0.5 border-t border-line pt-3 pb-1">
       {list.map((room) => (

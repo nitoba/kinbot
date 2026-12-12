@@ -16,6 +16,7 @@ import {
   previousTag,
   readChanges,
   readHighlights,
+  WINDOWS_NOTE,
 } from "./release-notes.mts";
 import { parseWhatsNewFile } from "../shared/whats-new.mts";
 import { parseReleaseNotes } from "../web/src/lib/releaseNotes.ts";
@@ -141,6 +142,8 @@ test("builds the whole body: header, highlights, Plus N more, GitHub's list fold
 
 ### Plus 5 more changes.
 
+${WINDOWS_NOTE}
+
 <details>
 <summary>Full changelog</summary>
 
@@ -151,8 +154,21 @@ ${GENERATED}
   );
   assert.match(
     buildReleaseNotes({ version: "0.1.7", generated: GENERATED }),
-    /^\*\*v0\.1\.7\*\* · 6 changes from 3 contributors\n\n\*\*6 changes\.\*\*\n\n<details>/,
+    /^\*\*v0\.1\.7\*\* · 6 changes from 3 contributors\n\n\*\*6 changes\.\*\*\n\n\*\*Windows:\*\*[^\n]+\n\n<details>/,
   );
+});
+
+test("the Windows line is a plain paragraph: the app's reader skips it and keeps the highlights", () => {
+  const body = buildReleaseNotes({
+    version: "v0.1.7",
+    generated: GENERATED,
+    highlights: readHighlights("- **Web Push.** Get a notification when a Bot needs you. (#4)"),
+  });
+  assert.match(body, /\(#171\)/, "says why: no isolation on Windows");
+  const notes = parseReleaseNotes(body);
+  assert.deepEqual(notes.highlights, [{ label: "Web Push.", text: "Get a notification when a Bot needs you." }]);
+  assert.equal(notes.footer, "Plus 5 more changes.");
+  assert.equal(notes.totalChanges, 6);
 });
 
 test("the command asks gh for the notes and the authors, then writes the body", async () => {

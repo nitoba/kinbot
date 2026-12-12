@@ -5,6 +5,7 @@ export const EN_SIDEBAR = {
   "sidebar.work": "Work",
   "sidebar.map": "Bot map",
   "sidebar.navigation": "Navigation",
+  "sidebar.newItem": "new in the sidebar",
   "sidebar.t3.open": "T3 connected",
   "sidebar.t3.connecting": "T3 connecting…",
   "sidebar.t3.closed": "T3 disconnected",

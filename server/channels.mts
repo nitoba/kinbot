@@ -130,6 +130,8 @@ export type ChannelPorts = {
   /** Kinbot's address from outside (remote access), or null when it has none. */
   remoteBase(): Promise<string | null>;
   t(key: MessageKey, params?: Params): string;
+  /** A secret a bot's words carry, masked as a push masks it (#180), before they leave for a chat app. */
+  mask(text: string): string;
 };
 
 type ButtonAction =
@@ -398,7 +400,15 @@ export function createChannelHub({
     const parts = message.text.trim() ? [message.text.trim()] : [];
     const attachments: unknown[] = [];
     for (const media of message.media) {
-      const file = await entry.adapter.media(media.ref, MAX_MEDIA_BYTES);
+      let file: { bytes: Buffer; mime: string };
+      try {
+        file = await entry.adapter.media(media.ref, MAX_MEDIA_BYTES);
+      } catch (error) {
+        // Too big never gets smaller: said once, and the rest of the message goes on. Anything else is tried again.
+        if ((error as { code?: unknown }).code !== 413) throw error;
+        say(channel, row.chatId, t("channels.fileTooBig", { name: media.name }));
+        continue;
+      }
       if (media.kind === "voice" || media.kind === "audio") {
         let words: string;
         try {
@@ -583,12 +593,17 @@ export function createChannelHub({
                   : "push.waiting.other") as MessageKey,
               ),
             });
-    const title = asText(item.title) || asText(item.label);
-    const prompt = asText(item.prompt);
-    const reason = asText(item.reason);
+    const title = ports.mask(asText(item.title) || asText(item.label));
+    const prompt = ports.mask(asText(item.prompt));
+    const reason = ports.mask(asText(item.reason));
     const question =
       type === "user_input_request" && Array.isArray(item.questions)
-        ? (item.questions as { question?: unknown }[]).map((entry) => asText(entry.question)).filter(Boolean).join("\n")
+        ? ports.mask(
+            (item.questions as { question?: unknown }[])
+              .map((entry) => asText(entry.question))
+              .filter(Boolean)
+              .join("\n"),
+          )
         : "";
     const body = [
       `**${what}**`,
@@ -634,7 +649,7 @@ export function createChannelHub({
     const words = Object.fromEntries(
       Object.entries(UNSHOWN_KEYS).map(([kind, key]) => [kind, t(key)]),
     ) as Record<Unshown, string>;
-    const cleaned = withoutUnshown(text, words);
+    const cleaned = withoutUnshown(ports.mask(text), words);
     const lines = [cleaned.text.trim()];
     if (cards || cleaned.unshown.some((kind) => kind !== "image")) {
       lines.push(`_${t("channels.moreInKinbot", { bot: bot.name })}_ ${await openLine(bot.slug, row.threadId!)}`);

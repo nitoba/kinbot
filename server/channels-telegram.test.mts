@@ -31,7 +31,8 @@ async function fakeTelegram(t: TestContext) {
   let pressId = 0;
   const updates: Record<string, any>[] = [];
   const calls: Call[] = [];
-  const files = new Map<string, { bytes: Buffer; mime: string }>();
+  /** Files by their path; `size` is what Telegram says of one (it can be more than the bytes kept here). */
+  const files = new Map<string, { bytes: Buffer; mime: string; size?: number }>();
   let wake: (() => void) | null = null;
   const server: Server = createServer(async (req, res) => {
     const url = new URL(req.url ?? "/", "http://fake");
@@ -70,7 +71,11 @@ async function fakeTelegram(t: TestContext) {
       calls.at(-1)!.sentId = ++sentId;
       return reply({ ok: true, result: { message_id: sentId, chat: { id: body.chat_id }, text: body.text } });
     }
-    if (method === "getFile") return reply({ ok: true, result: { file_id: body.file_id, file_path: `voice/${body.file_id}.oga` } });
+    if (method === "getFile") {
+      const filePath = [...files.keys()].find((key) => key.split("/")[1]!.startsWith(`${body.file_id}.`)) ?? `voice/${body.file_id}.oga`;
+      const found = files.get(filePath);
+      return reply({ ok: true, result: { file_id: body.file_id, file_path: filePath, file_size: found?.size ?? found?.bytes.length } });
+    }
     return reply({ ok: true, result: true });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -185,6 +190,7 @@ function fakeKinbot() {
     },
     remoteBase: async () => state.remote,
     t: (key: MessageKey, params?: Params) => translate("en", key, params),
+    mask: (text) => text.replaceAll("hunter2-secret", "[hidden]"),
   };
   return { bots, threads, dispatched, responded, state, ports, complete };
 }
@@ -489,4 +495,16 @@ test("a long reply is cut into pieces Telegram takes, a code block closed and op
     assert.equal(opens, closes, "a code block never runs over a piece");
   }
   assert.match(pieces[0]!.body.text, /<b>Report<\/b>/);
+});
+
+test("what a bot wrote leaves masked, and a file too big to pass on is said once while the words still go", async (t) => {
+  const env = await setup(t);
+  await env.pair();
+  env.kinbot.state.script = (bot, text) => ({ reply: `${bot.name} heard: ${text}. The key is hunter2-secret.` });
+  env.telegram.files.set("documents/big.bin", { bytes: Buffer.alloc(10), mime: "application/octet-stream", size: 30 * 1024 * 1024 });
+  env.telegram.message(OWNER, "", { caption: "here is the file", document: { file_id: "big", file_size: 30 * 1024 * 1024, file_name: "big.bin" } });
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/), "the reply");
+  assert.ok(lastWith(env.telegram.sent(OWNER.id), /too big to pass on/), "the owner is told the file didn't go");
+  assert.match(lastWith(env.telegram.sent(OWNER.id), /heard: here is the file/)!.body.text, /The key is \[hidden\]\./);
+  assert.ok(!texts(env.telegram.calls).some((text) => text.includes("hunter2-secret")), "the secret never reaches Telegram");
 });

@@ -95,7 +95,7 @@ export function inboundOf(update: TgUpdate): InboundMessage | null {
     direct: message.chat.type === "private",
     sender: { id: String(message.from.id), name: nameOf(message.from) },
     sentAt: new Date(message.date * 1000).toISOString(),
-    text: message.text ?? message.caption ?? "",
+    text: message.text || message.caption || "",
     ref: String(message.message_id),
     replyTo: message.reply_to_message ? String(message.reply_to_message.message_id) : null,
     media,

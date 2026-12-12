@@ -21,6 +21,7 @@
 @import "./settings.css"; /* issue #92 front 4: the designed Settings pages */
 @import "./browser.css"; /* the Browser view: T3's browser, streamed, in four places (#119) */
 @import "./spend.css"; /* spend and caps: quota rings, meters, the paused chip and card */
+@import "./plan-usage.css"; /* Settings › Usage and limits: the plan cards, the paid band, who used most */
 @import "./router.css"; /* the room router: the menu, the glance, the perk and the shrug (issue #125) */
 @import "./memory.css"; /* the Memory tab's search (issue #112) */
 @import "./access.css"; /* Details › Access, masked secrets and the isolation criteria (issue #67) */

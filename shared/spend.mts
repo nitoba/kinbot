@@ -100,7 +100,15 @@ export type SpendView = {
   runs: Record<string, Record<string, Spend>>;
   caps: Record<string, CapView>;
   stallMinutes: number;
+  /** How money is shown and typed (Settings › Usage and limits, #290). Absent from a gateway older than that: dollars. */
+  display?: SpendDisplay;
 };
+
+/**
+ * The unit the person counts limits in and the quote that turns dollars into reais. `planUsd` is what their plans cost a
+ * month, in dollars at that quote (null while no plan has a price): what "% of the plan" is a share of.
+ */
+export type SpendDisplay = { unit: "percent" | "brl" | "usd"; usdBrl: number; planUsd: number | null };
 
 // ---- Prices ----
 

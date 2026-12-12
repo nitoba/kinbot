@@ -14,6 +14,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "usage"
   | "room-router"
   | "connectors"
   | "vault"
@@ -280,6 +281,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     ],
   }),
   build({
+    id: "usage",
+    group: "bots",
+    label: "plan.nav",
+    subtitle: "plan.sub",
+    rows: [
+      row("usage.forecast", "plan.row.forecast", "plan.row.forecast.help"),
+      row("usage.prices", "plan.row.prices", "plan.row.prices.help"),
+      row("usage.unit", "plan.row.unit", "plan.row.unit.help"),
+      row("usage.warn", "plan.row.warn", "plan.row.warn.help"),
+      row("usage.pause", "plan.row.pause", "plan.row.pause.help"),
+      row("usage.top", "plan.row.top", "plan.row.top.help"),
+    ],
+  }),
+  build({
     id: "connectors",
     group: "access",
     label: "connectors.section.label",
@@ -408,7 +423,7 @@ const LEGACY_PANES: Record<string, SectionId | null> = {
   updates: "updates",
   beta: "beta",
   "usage-stats": "usage-stats",
-  usage: "models",
+  usage: "usage",
   models: "models",
 };
 

@@ -474,4 +474,9 @@ export const MIGRATED: readonly string[] = [
   "web/src/lib/kinbot/watchdog.ts",
   "web/src/lib/notificationDots.ts",
   "web/src/lib/uploadProgress.ts",
+  // Usage and limits (#290)
+  "web/src/components/kinbot/UsageSection.tsx",
+  "web/src/components/kinbot/PlanCard.tsx",
+  "web/src/components/kinbot/PlanMoney.tsx",
+  "web/src/lib/kinbot/planWords.ts",
 ];

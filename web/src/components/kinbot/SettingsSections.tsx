@@ -3,6 +3,7 @@ import type { SectionId } from "../../lib/kinbot/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection } from "./SettingsBotsPage";
 import { ModelsSection, PermissionsSection } from "./SettingsBots";
+import { UsageSection } from "./UsageSection";
 import { RouterSection } from "./RouterSection";
 import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection } from "./SettingsAccess";
@@ -34,6 +35,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <PermissionsSection settings={settings} narrow={narrow} />;
     case "models":
       return <ModelsSection settings={settings} />;
+    case "usage":
+      return <UsageSection />;
     case "room-router":
       return <RouterSection />;
     case "connectors":

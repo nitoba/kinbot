@@ -62,7 +62,29 @@ const accuracy = (languages: string[], pt: number) =>
       .map((code) => [code, grade(Math.round((code === "en" ? pt * 0.8 : code === "ja" ? pt * 1.5 : pt) * 10) / 10)]),
   );
 
-function catalog(): Model[] {
+/** What T3 says about each model, in English (the showcase scenario's English screens; the board's own words are Portuguese). */
+const ENGLISH: Record<string, string> = {
+  "parakeet-ultra": "Very accurate and answers right away.",
+  "whisper-small": "Takes little space and speaks almost everything.",
+  "whisper-large-v3": "Accurate in almost every language.",
+  "whisper-large-v3-turbo": "Accurate in many languages.",
+  "canary-1b-v2": "Small and accurate, for European languages.",
+  "nemotron-streaming-3.5": "Shows the text while you talk.",
+  "voxtral-mini-3b": "Very accurate, but wants a powerful computer.",
+  "whisper-medium": "A middle ground between Small and Large.",
+  "whisper-base": "Light, for an older computer.",
+  "whisper-tiny": "The smallest of all; makes many mistakes.",
+  "moonshine-base": "English only, very fast.",
+  "granite-speech-8b": "Large; not measured on this kind of computer.",
+};
+
+function catalog(english = false): Model[] {
+  return catalogInPortuguese().map((model) =>
+    english ? { ...model, description: ENGLISH[model.id] ?? model.description } : model,
+  );
+}
+
+function catalogInPortuguese(): Model[] {
   const model = (
     id: string,
     name: string,
@@ -147,8 +169,8 @@ async function readJson(req: http.IncomingMessage) {
 
 type Pending = { resolve: (status: number, body: unknown) => void; failAt?: number; fail?: "network" | "no-space" };
 
-export function createVoiceModelsFixture() {
-  let models = catalog();
+export function createVoiceModelsFixture({ english = false }: { english?: boolean } = {}) {
+  let models = catalog(english);
   let perSecond = 140 * MB;
   let down = false;
   let next: "network" | "no-space" | null = null;
@@ -202,7 +224,7 @@ export function createVoiceModelsFixture() {
 
   const preset = (name: string) => {
     for (const id of pending.keys()) finish(id, 200, { cancelled: true });
-    models = catalog();
+    models = catalog(english);
     perSecond = 140 * MB;
     next = null;
     down = false;

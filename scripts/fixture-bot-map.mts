@@ -41,7 +41,15 @@ export const BOT_MAP_LAST_DAY: Record<string, number> = {
   "atlas|financas": 2,
 };
 
-export function seedBotMap({ threads, items }: { threads: FixtureThread[]; items: Map<string, FixtureItem[]> }) {
+export function seedBotMap({
+  threads,
+  items,
+  talks = BOT_MAP_TALKS,
+}: {
+  threads: FixtureThread[];
+  items: Map<string, FixtureItem[]>;
+  talks?: Talk[]; // The showcase scenario has its own bots and talk
+}) {
   const now = Date.now();
   const main = (slug: string) => threads.find((thread) => thread.id === `thread-${slug}`)!;
   const append = (threadId: string, item: Partial<FixtureItem> & { id: string; type: string; at: string }) => {
@@ -59,7 +67,7 @@ export function seedBotMap({ threads, items }: { threads: FixtureThread[]; items
       ...rest,
     } as FixtureItem);
   };
-  for (const [index, talk] of BOT_MAP_TALKS.entries()) {
+  for (const [index, talk] of talks.entries()) {
     // The sending thread is a chat of the sender's, titled for what it was about: that is what the panel shows.
     const senderId = `thread-bm-${index}`;
     threads.push({

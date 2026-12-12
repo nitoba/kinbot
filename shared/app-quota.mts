@@ -82,7 +82,11 @@ function statedReset(text: string, now: number): number | null {
  * Whether `error`, from a call to the tool `where` names (an MCP server and tool, "gmail.send"), is a known app's quota. The
  * app comes from the tool's name first, then from the error.
  */
-export function appQuotaOf(error: string | null | undefined, where: string | null | undefined, now: number): AppQuota | null {
+export function appQuotaOf(
+  error: string | null | undefined,
+  where: string | null | undefined,
+  now: number,
+): AppQuota | null {
   if (!error) return null;
   const rule = RULES.find((entry) => entry.match.test(error));
   if (!rule) return null;

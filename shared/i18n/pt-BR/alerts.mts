@@ -34,7 +34,8 @@ export const PT_ALERTS: Record<keyof typeof EN_ALERTS, string> = {
   "notify.daysShort.weekends": "fim de semana",
   "notify.expiring.title": "Deixar passar o que vence",
   "notify.expiring.text": "Uma aprovação que expira antes das {time} ainda toca.",
-  "notify.kinds.help": "Pedidos e aprovações, quando um bot termina, resultado das rotinas, problemas, conversa entre bots.",
+  "notify.kinds.help":
+    "Pedidos e aprovações, quando um bot termina, resultado das rotinas, problemas, conversa entre bots.",
   "notify.bots.help": "Silencie um bot. Os pedidos desse bot continuam em Precisa de você.",
   "notify.kinds.title": "O que avisa",
   "notify.kind.request": "Pedidos e aprovações",

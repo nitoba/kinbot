@@ -494,7 +494,8 @@ async function showNotice(
   const settings = get().settings;
   const verdict = notifyVerdict(
     {
-      topic: kind === "waiting" ? "request" : about === "routine" ? "routine" : kind === "failed" ? "problem" : "finished",
+      topic:
+        kind === "waiting" ? "request" : about === "routine" ? "routine" : kind === "failed" ? "problem" : "finished",
       expiresAt: parseExpiry(get().threads[threadId]?.pendingRuntimeRequest?.expiresAt),
     },
     readNotifyRules(settings?.notify),

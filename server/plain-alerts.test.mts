@@ -3,7 +3,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { appQuotaOf, nextMidnight } from "../shared/app-quota.mts";
-import { limitChatLine, limitHomeLine, limitOf, limitPushLine, limitTitle, providerName } from "../shared/limit-alert.mts";
+import {
+  limitChatLine,
+  limitHomeLine,
+  limitOf,
+  limitPushLine,
+  limitTitle,
+  providerName,
+} from "../shared/limit-alert.mts";
 import { spokenClock, spokenWhen } from "../shared/spoken-time.mts";
 import { createPushNotifier } from "./push.mts";
 
@@ -32,7 +39,10 @@ test("the limit is read from T3's mark, and its sentence is the same in the chat
   const now = at("2026-12-11T15:00:00");
   assert.equal(providerName("claudeAgent"), "Claude");
   assert.equal(limitTitle("pt-BR", "Claude", "fiveHour"), "O Claude chegou no limite de 5 horas");
-  assert.equal(limitChatLine("pt-BR", "Atlas", resetAt, now, ZONE), "Atlas responde às 18h40. Sua mensagem fica guardada.");
+  assert.equal(
+    limitChatLine("pt-BR", "Atlas", resetAt, now, ZONE),
+    "Atlas responde às 18h40. Sua mensagem fica guardada.",
+  );
   assert.equal(
     limitHomeLine("pt-BR", ["Atlas", "Dev"], resetAt, now, ZONE),
     "Atlas e Dev voltam às 18h40. Pedidos e aprovações continuam funcionando.",
@@ -44,8 +54,17 @@ test("the limit is read from T3's mark, and its sentence is the same in the chat
 test("a known app's quota becomes who paused what and until when; anything else stays as it was", () => {
   const now = at("2026-12-11T15:00:00");
   const gmail = appQuotaOf('403 {"reason":"dailyLimitExceeded","message":"Daily Limit Exceeded"}', "gmail.send", now);
-  assert.deepEqual(gmail, { vendor: "Google", app: "Gmail", daily: true, until: nextMidnight(now, "America/Los_Angeles") });
-  assert.equal(spokenWhen("pt-BR", gmail!.until!, now, ZONE), "amanhã às 5h", "Google's day starts at midnight in California");
+  assert.deepEqual(gmail, {
+    vendor: "Google",
+    app: "Gmail",
+    daily: true,
+    until: nextMidnight(now, "America/Los_Angeles"),
+  });
+  assert.equal(
+    spokenWhen("pt-BR", gmail!.until!, now, ZONE),
+    "amanhã às 5h",
+    "Google's day starts at midnight in California",
+  );
   const calendar = appQuotaOf("rateLimitExceeded: slow down", "google_calendar.list_events", now);
   assert.equal(calendar?.app, "Google Calendar");
   assert.equal(calendar?.daily, false);
@@ -54,7 +73,11 @@ test("a known app's quota becomes who paused what and until when; anything else 
   assert.equal(github?.app, "GitHub");
   assert.equal(github?.until, 1765486800 * 1000);
   assert.equal(appQuotaOf("ENOENT: no such file", "gmail.send", now), null);
-  assert.equal(appQuotaOf("rateLimitExceeded", "some.tool", now), null, "a Google quota from an app it can't name stays raw");
+  assert.equal(
+    appQuotaOf("rateLimitExceeded", "some.tool", now),
+    null,
+    "a Google quota from an app it can't name stays raw",
+  );
 });
 
 test("a bot stopped by its plan's limit is one plain push, and no 'the run failed' after it", async () => {
@@ -65,7 +88,14 @@ test("a bot stopped by its plan's limit is one plain push, and no 'the run faile
       return { done: new Promise<void>(() => {}), cancel: () => {} };
     },
   };
-  const bot = { slug: "atlas", name: "Atlas", projectId: "p", mainThreadId: "main", notifications: true, hidden: false };
+  const bot = {
+    slug: "atlas",
+    name: "Atlas",
+    projectId: "p",
+    mainThreadId: "main",
+    notifications: true,
+    hidden: false,
+  };
   const sent: { title: string; body: string; tag: string; topic?: string }[] = [];
   const notifier = createPushNotifier({
     connect: async () => client as never,
@@ -78,7 +108,13 @@ test("a bot stopped by its plan's limit is one plain push, and no 'the run faile
   });
   void notifier.start();
   await new Promise((resolve) => setImmediate(resolve));
-  const thread = { id: "main", projectId: "p", status: "running", activityRunStatus: "running", pendingRuntimeRequest: null };
+  const thread = {
+    id: "main",
+    projectId: "p",
+    status: "running",
+    activityRunStatus: "running",
+    pendingRuntimeRequest: null,
+  };
   handler!({ kind: "snapshot", snapshot: { threads: [thread] } });
   handler!({
     kind: "thread.updated",

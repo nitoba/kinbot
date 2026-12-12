@@ -33,7 +33,10 @@ test("a broken or missing record reads as the defaults, field by field", () => {
 });
 
 test("a save names valid fields only, and keeps what it leaves out", () => {
-  const saved = patchNotifyRules(DEFAULT_NOTIFY_RULES, { quiet: { on: true, to: "06:30" }, kinds: { botTalk: "quiet" } });
+  const saved = patchNotifyRules(DEFAULT_NOTIFY_RULES, {
+    quiet: { on: true, to: "06:30" },
+    kinds: { botTalk: "quiet" },
+  });
   assert.ok("value" in saved);
   assert.equal(saved.value.quiet.on, true);
   assert.equal(saved.value.quiet.from, "22:00");
@@ -73,15 +76,15 @@ test("in the window only a request that expires before it ends rings, and only w
   assert.equal(notifyVerdict({ topic: "request", expiresAt: soon }, rules, now, ZONE), "sound");
   assert.equal(notifyVerdict({ topic: "request", expiresAt: later }, rules, now, ZONE), "drop");
   assert.equal(notifyVerdict({ topic: "request" }, rules, now, ZONE), "drop");
-  assert.equal(
-    notifyVerdict({ topic: "request", expiresAt: soon }, night({ letExpiring: false }), now, ZONE),
-    "drop",
-  );
+  assert.equal(notifyVerdict({ topic: "request", expiresAt: soon }, night({ letExpiring: false }), now, ZONE), "drop");
   assert.equal(notifyVerdict({ topic: "problem" }, rules, now, ZONE), "drop");
 });
 
 test("outside the window a request rings and every other kind follows its choice", () => {
-  const rules: NotifyRules = { ...night(), kinds: { finished: "quiet", routine: "sound", problem: "sound", botTalk: "off" } };
+  const rules: NotifyRules = {
+    ...night(),
+    kinds: { finished: "quiet", routine: "sound", problem: "sound", botTalk: "off" },
+  };
   const noon = at("2026-12-11T12:00:00");
   assert.equal(notifyVerdict({ topic: "request" }, rules, noon, ZONE), "sound");
   assert.equal(notifyVerdict({ topic: "finished" }, rules, noon, ZONE), "quiet");
@@ -108,7 +111,10 @@ test("the push sender keeps the owner's choices: dropped goes nowhere, quiet goe
       sender: async (_target, body) => void sent.push(JSON.parse(String(body))),
       policy: (payload) => verdicts[topicOf(payload)] ?? "sound",
     });
-    const phone = { endpoint: "https://push.example/phone", keys: { p256dh: "p256dh-value-1234567890", auth: "auth-value-1234" } };
+    const phone = {
+      endpoint: "https://push.example/phone",
+      keys: { p256dh: "p256dh-value-1234567890", auth: "auth-value-1234" },
+    };
     await store.subscribe(phone, undefined, undefined, "phone");
     const base = { title: "Atlas", body: "Done", url: "/?bot=atlas", bot: "atlas" };
 

@@ -18,6 +18,7 @@ import {
 } from "../../icons";
 import { getLocale, t } from "../../lib/i18n";
 import { useMobileChat } from "../../lib/useMobileChat";
+import { useMinute } from "./PlainAlerts";
 import { changeSettings, updateBot, useApp } from "../../store";
 import {
   NOTIFY_KINDS,
@@ -78,12 +79,13 @@ export function NotifyRulesSections() {
 
 type Change = (next: (rules: NotifyRules) => NotifyRules) => void;
 
+const dayName = (value: QuietDays) => t(`notify.days.${value}`);
+
 function QuietHours({ rules, change, status }: { rules: NotifyRules; change: Change; status: ReactNode }) {
   const locale = getLocale();
   const zone = useApp((state) => state.settings?.timezone?.trim() || undefined);
   const { quiet } = rules;
-  const until = quietUntil(rules, Date.now(), zone);
-  const days = (value: QuietDays) => t(`notify.days.${value}`);
+  const until = quietUntil(rules, useMinute(), zone);
   const set = (patch: Partial<NotifyRules["quiet"]>) =>
     change((saved) => ({ ...saved, quiet: { ...saved.quiet, ...patch } }));
   return (
@@ -114,14 +116,24 @@ function QuietHours({ rules, change, status }: { rules: NotifyRules; change: Cha
             <div className="kf-row kin-quiet-window kin-swap" data-stack="">
               <div className="kin-quiet-times">
                 <span className="text-muted">{t("notify.quiet.from")}</span>
-                <TimeField label={t("notify.quiet.fromLabel")} value={quiet.from} other={quiet.to} onChange={(from) => set({ from })} />
+                <TimeField
+                  label={t("notify.quiet.fromLabel")}
+                  value={quiet.from}
+                  other={quiet.to}
+                  onChange={(from) => set({ from })}
+                />
                 <span className="text-muted">{t("notify.quiet.to")}</span>
-                <TimeField label={t("notify.quiet.toLabel")} value={quiet.to} other={quiet.from} onChange={(to) => set({ to })} />
+                <TimeField
+                  label={t("notify.quiet.toLabel")}
+                  value={quiet.to}
+                  other={quiet.from}
+                  onChange={(to) => set({ to })}
+                />
               </div>
               <Segmented
                 label={t("notify.quiet.daysLabel")}
                 value={quiet.days}
-                options={(["every", "weekdays", "weekends"] as const).map((value) => [value, days(value)] as const)}
+                options={(["every", "weekdays", "weekends"] as const).map((value) => [value, dayName(value)] as const)}
                 onChange={(value) => set({ days: value })}
               />
             </div>
@@ -215,9 +227,19 @@ function Kinds({ rules, change }: { rules: NotifyRules; change: Change }) {
                 detail={phone ? undefined : t(`notify.kind.${kind}.text`)}
                 end={
                   phone ? (
-                    <Select label={label} value={rules.kinds[kind]} options={modes} onChange={(mode) => set(kind, mode)} />
+                    <Select
+                      label={label}
+                      value={rules.kinds[kind]}
+                      options={modes}
+                      onChange={(mode) => set(kind, mode)}
+                    />
                   ) : (
-                    <Segmented label={label} value={rules.kinds[kind]} options={modes} onChange={(mode) => set(kind, mode)} />
+                    <Segmented
+                      label={label}
+                      value={rules.kinds[kind]}
+                      options={modes}
+                      onChange={(mode) => set(kind, mode)}
+                    />
                   )
                 }
               />
@@ -261,7 +283,13 @@ function BotRow({ bot }: { bot: Bot }) {
       data-bot={bot.slug}
       lead={
         <Tile bare size={38}>
-          <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={36} state={on ? "idle" : "sleeping"} />
+          <Avatar
+            shape={bot.shape}
+            color={bot.color}
+            picture={bot.avatarImage}
+            size={36}
+            state={on ? "idle" : "sleeping"}
+          />
         </Tile>
       }
       title={bot.name}

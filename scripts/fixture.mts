@@ -28,6 +28,7 @@ import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
+import { SHOWCASE_SECTIONS, SHOWCASE_USER, seedShowcaseRoom } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
 import { bwrapInvocation, bwrapStatus } from "./sandbox.mts";
 import { startSkillsFixture, type SkillsFixture } from "./fixture-skills.mts";
@@ -125,6 +126,7 @@ export function gatewayInvocation(
     healthLimits,
     memoryBin,
     whatsNewFiles: filesDir,
+    machineBwrap,
   }: {
     git?: boolean;
     releases?: boolean;
@@ -133,6 +135,7 @@ export function gatewayInvocation(
     healthLimits?: string;
     memoryBin?: string; /* (#112) The memory scenario */
     whatsNewFiles?: string; /* (#200) The folder of What's new files, instead of the repository's */
+    machineBwrap?: string; /* The showcase scenario: the machine's own bubblewrap, so Access says what isolation does here */
   } = {},
 ) {
   if (executorPort !== undefined && (!Number.isInteger(executorPort) || executorPort < 1 || executorPort > 65535))
@@ -174,14 +177,19 @@ export function gatewayInvocation(
                 `--allow-fs-read=${staticDir}`,
                 `--allow-fs-read=${root}`,
                 `--allow-fs-write=${root}`,
-                ...(gitBinary || memoryBin ? ["--allow-child-process"] : []),
+                ...(gitBinary || memoryBin || machineBwrap ? ["--allow-child-process"] : []),
                 ...(memoryBin ? [`--allow-fs-read=${path.dirname(memoryBin)}`] : []),
+                ...(machineBwrap ? [`--allow-fs-read=${path.dirname(machineBwrap)}`] : []),
                 ...["--allow-net", "--allow-addons"].filter((flag) => process.allowedNodeEnvironmentFlags.has(flag)),
               ]),
       path.join(serverDir, "gateway.mts"),
     ],
     env: {
-      PATH: [path.dirname(process.execPath), ...(gitBinary ? [path.dirname(gitBinary)] : [])].join(path.delimiter),
+      PATH: [
+        path.dirname(process.execPath),
+        ...(gitBinary ? [path.dirname(gitBinary)] : []),
+        ...(machineBwrap ? [path.dirname(machineBwrap)] : []),
+      ].join(path.delimiter),
       ...(allowGlobalConfig ? { KINBOT_ALLOW_GLOBAL_CONFIG: "1" } : {}),
       ...(memoryBin ? { KINBOT_MEMORY_BIN: memoryBin, KINBOT_MEMORY_INSTALL: "off" } : { KINBOT_MEMORY: "off" }), // (#112) Every scenario but `memory` leaves memory search off (no extra process, no download)
       ...(healthLimits ? { KINBOT_HEALTH_LIMITS: healthLimits } : {}), // The health scenario's limits, small enough that a fixture can be past them
@@ -310,6 +318,7 @@ async function seed(root: string, scenario = "basic") {
   await writeFile(path.join(root, "samples/sample-image.svg"), SAMPLE_IMAGE);
   await writeFile(path.join(root, "samples/sample-notes.txt"), SAMPLE_TEXT);
   const landing = scenario === "landing";
+  const showcase = scenario === "showcase"; // the landing's look (no "sample" words), with its own five bots
   const accessLevels: Record<string, string> = {}; // a bot's level is the gateway's state (access-levels.json), not its bot.json
   for (const { accessLevel, ...sample } of samplesFor(scenario)) {
     if (accessLevel) accessLevels[sample.slug] = accessLevel;
@@ -320,7 +329,7 @@ async function seed(root: string, scenario = "basic") {
       JSON.stringify(
         {
           ...sample,
-          label: landing ? "" : "Disposable local sample",
+          label: landing || showcase ? "" : "Disposable local sample",
           projectId: `project-${sample.slug}`,
           mainThreadId: `thread-${sample.slug}`,
           createdAt: STAMP,
@@ -365,33 +374,44 @@ async function seed(root: string, scenario = "basic") {
   }
   if (Object.keys(accessLevels).length)
     await writeFile(path.join(root, "bots/.botapp/access-levels.json"), JSON.stringify(accessLevels) + "\n");
-  const settings = landing
+  const settings = showcase
     ? {
-        userName: LANDING_USER,
+        userName: SHOWCASE_USER,
         theme: "dark",
         palette: "kinbot",
         paletteVersion: 1,
         whatsNewSeen: packageVersion,
-        timezone: "UTC",
+        timezone: process.env.TZ || "UTC", // the screenshots pick the zone (TZ) so that the clock reads mid-day
         defaultModel: MODEL,
-        sections: LANDING_SECTIONS,
+        sections: SHOWCASE_SECTIONS,
       }
-    : {
-        userName: "Sample User",
-        theme:
-          scenario === "activity" || scenario === "questions"
-            ? "system"
-            : scenario === "share-photos" || scenario === "whats-new"
-              ? "dark"
-              : "light",
-        ...(scenario === "share-photos" || scenario === "whats-new"
-          ? { palette: "kinbot", paletteVersion: 1, whatsNewSeen: packageVersion }
-          : {}) /* (#73) The boards are dark */,
-        ...(scenario === "whats-new" ? { whatsNewSeen: whatsNewVersions(packageVersion).seen } : {}), // (#200) Updated over several versions: the baseline is older than the one running
-        timezone: "UTC",
-        defaultModel: MODEL,
-        ...(scenario === "bot-map" ? { sections: BOT_MAP_SECTIONS } : {}),
-      };
+    : landing
+      ? {
+          userName: LANDING_USER,
+          theme: "dark",
+          palette: "kinbot",
+          paletteVersion: 1,
+          whatsNewSeen: packageVersion,
+          timezone: "UTC",
+          defaultModel: MODEL,
+          sections: LANDING_SECTIONS,
+        }
+      : {
+          userName: "Sample User",
+          theme:
+            scenario === "activity" || scenario === "questions"
+              ? "system"
+              : scenario === "share-photos" || scenario === "whats-new"
+                ? "dark"
+                : "light",
+          ...(scenario === "share-photos" || scenario === "whats-new"
+            ? { palette: "kinbot", paletteVersion: 1, whatsNewSeen: packageVersion }
+            : {}) /* (#73) The boards are dark */,
+          ...(scenario === "whats-new" ? { whatsNewSeen: whatsNewVersions(packageVersion).seen } : {}), // (#200) Updated over several versions: the baseline is older than the one running
+          timezone: "UTC",
+          defaultModel: MODEL,
+          ...(scenario === "bot-map" ? { sections: BOT_MAP_SECTIONS } : {}),
+        };
   if (!fresh) await writeFile(path.join(root, "bots/.botapp/settings.json"), JSON.stringify(settings) + "\n");
   if (scenario === "adopt" || scenario === "connectors") await seedRepo(root); // Connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === "connectors") await seedToolHomes(root); // The other AI apps' config files, for Import
@@ -743,6 +763,8 @@ export async function createFixture({
   // With no port asked for, the gateway's first start takes any free one (PORT=0) and says which, so no
   // other listener can take it between a choice and the bind. Restarts keep that port, and with it the URL.
   let gatewayPort = port;
+  const bwrapFound = scenario === "showcase" ? bwrapStatus() : null;
+  const showcaseBwrap = bwrapFound?.ok ? bwrapFound.bwrap : undefined; // where a machine has bubblewrap, the showcase's Access tab sees it
   const fixture = {
     root,
     scenario,
@@ -790,6 +812,7 @@ export async function createFixture({
           allowGlobalConfig,
           ...(scenario === "health" ? { healthLimits: HEALTH_LIMITS } : {}),
           ...(memoryBin ? { memoryBin } : {}),
+          ...(showcaseBwrap ? { machineBwrap: showcaseBwrap } : {}),
         },
       );
       child = spawn(invocation.command, invocation.args, {
@@ -1116,7 +1139,7 @@ async function main() {
   const args = process.argv.slice(2);
   if (args.includes("--help")) {
     console.log(
-      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
+      "Usage: node scripts/fixture.mts [--port PORT] [--named [LABEL]] [--slow MS] [--scenario basic|interactions|executor|library|latest-t3|dictation|showcase|avatars|activity|adopt|release-notes|whats-new|rooms|room-discussions|work|chats|needs-you|per-bot-access|approval-rules|all-chats|home|home-first-time|routines|spend|mcp|connectors|bot-map|never-silent|providers|accounts|fresh-install|update-undone|health|memory|browser|context|share-photos|questions] [--check]\nInteractive: restart, reset, quit. Ctrl-C cleans up. --check runs API smoke checks and removes the fixture.",
     );
     return;
   }
@@ -1166,6 +1189,10 @@ async function main() {
       `Scenario: skills. Atlas, Finanças, Dev (on Codex), Saúde (on another machine) and Pesquisa. A mirror of GitHub on disk and a fake skills.sh at ${fixture.skills!.origin}; GET /fixture/mode?mode=ok|down|offline changes how it answers, and /fixture/advance?repo=anthropics/skills&skill=xlsx moves a repository on by one commit. Settings → Bots → Skills.`,
     );
 
+  if (scenario === "showcase")
+    console.log(
+      "Scenario: showcase. Atlas, Lia, Finanças, Dev and Nina with long invented conversations, approvals, a helpers team, cards, routines, Bot-to-Bot talk and #offsite (three bots; POST its /messages with the word \"busy\" keeps them at work for 45 s). The Voice settings have the dictation scenario's speech models. Built for the landing page's screenshots.",
+    );
   if (scenario === "dictation")
     console.log(
       'Scenario: dictation. The latest-t3 scenario plus T3 0.1.16\'s speech models: nothing downloaded yet. Drive the fake T3 (its URL above): POST /fixture/voice/preset {"name":"fresh"|"in-use"|"board"}, /fixture/voice/next {"fail":"network"|"no-space"}, /fixture/voice/t3-remove {"modelId"}, /fixture/voice/down {"down":true}, /fixture/voice/speed {"perSecond":0}. Settings → Voz.',
@@ -1228,6 +1255,10 @@ async function main() {
     await seedRoomDiscussions(fixture, console.log).catch((error) => {
       console.error(error);
     });
+  if (scenario === "showcase")
+    await seedShowcaseRoom(fixture, console.log).catch((error) => {
+      console.error(error);
+    });
   console.log("Commands: restart (preserve data), reset (restore samples), quit (remove data).");
   input = createInterface({ input: process.stdin });
   input.on("line", (line) => {
@@ -1240,6 +1271,7 @@ async function main() {
         else if (command === "reset") {
           await fixture.reset();
           if (scenario === "room-discussions") await seedRoomDiscussions(fixture, console.log);
+          if (scenario === "showcase") await seedShowcaseRoom(fixture, console.log);
         } else {
           console.log("Commands: restart, reset, quit");
           return;

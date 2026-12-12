@@ -9,6 +9,7 @@ import { crc32, deflateRawSync } from "node:zlib";
 import { unknownT3Method } from "./t3-methods.mts";
 import { BOT_MAP_SAMPLES, seedBotMap } from "./fixture-bot-map.mts"; // The Bot map's org chart
 import { seedHelpers } from "./fixture-helpers.mts"; // (#220) the helpers' team card, every state
+import { SHOWCASE_SAMPLES, seedShowcase, showcaseRoomReply } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } from "./fixture-conversation.mts"; // The Conversation screen's states
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
@@ -238,27 +239,29 @@ export const SAMPLE_DOCX = sampleZip([
 export const samplesFor = (scenario: string): FixtureSample[] =>
   scenario === "landing"
     ? LANDING_SAMPLES
-    : scenario === "generative-ui"
-      ? UI_SAMPLES
-      : scenario === "avatars"
-        ? AVATAR_SAMPLES
-        : scenario === "activity"
-          ? ACTIVITY_SAMPLES
-          : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
-            ? ACCESS_SAMPLES
-            : scenario === "home-first-time" || scenario === "fresh-install"
-              ? []
-              : scenario === "bot-map"
-                ? BOT_MAP_SAMPLES
-                : scenario === "routines" || scenario === "spend"
-                  ? ROUTINES_SAMPLES
-                  : scenario === "skills"
-                    ? SKILLS_SAMPLES
-                    : scenario === "context"
-                      ? CONTEXT_SAMPLES
-                      : scenario === SHARE_SCENARIO
-                        ? SHARE_SAMPLES
-                        : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+    : scenario === "showcase"
+      ? SHOWCASE_SAMPLES
+      : scenario === "generative-ui"
+        ? UI_SAMPLES
+        : scenario === "avatars"
+          ? AVATAR_SAMPLES
+          : scenario === "activity"
+            ? ACTIVITY_SAMPLES
+            : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
+              ? ACCESS_SAMPLES
+              : scenario === "home-first-time" || scenario === "fresh-install"
+                ? []
+                : scenario === "bot-map"
+                  ? BOT_MAP_SAMPLES
+                  : scenario === "routines" || scenario === "spend"
+                    ? ROUTINES_SAMPLES
+                    : scenario === "skills"
+                      ? SKILLS_SAMPLES
+                      : scenario === "context"
+                        ? CONTEXT_SAMPLES
+                        : scenario === SHARE_SCENARIO
+                          ? SHARE_SAMPLES
+                          : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -315,7 +318,8 @@ export async function startFakeT3(
   } = {},
 ) {
   validateScenario(scenario);
-  const roomsLike = scenario === "rooms" || scenario === "room-discussions" || scenario === "context";
+  const roomsLike =
+    scenario === "rooms" || scenario === "room-discussions" || scenario === "context" || scenario === "showcase";
   const providerFx =
     scenario === PROVIDERS_SCENARIO ||
     scenario === ACCOUNTS_SCENARIO ||
@@ -325,6 +329,8 @@ export async function startFakeT3(
       : null; // Provider states, sign-in and install flows
   const samples = samplesFor(scenario);
   const landing = scenario === "landing" ? landingData() : null;
+  const showcase = scenario === "showcase"; // invented personal data like landing's, with everything the screenshots need
+  const polished = landing !== null || showcase;
   const projects = samples.map((bot): FixtureProject => ({
     id: `project-${bot.slug}`,
     title: bot.name,
@@ -366,7 +372,8 @@ export async function startFakeT3(
     ...(scenario === "avatars" ||
     scenario === "home-first-time" ||
     scenario === "fresh-install" ||
-    scenario === "bot-map"
+    scenario === "bot-map" ||
+    showcase
       ? []
       : [makeThread(landing?.child.parent ?? "alpha", true)]),
   ];
@@ -731,12 +738,14 @@ export async function startFakeT3(
     };
   }
   const runs = new Map<string, FixtureRun[]>(threads.map((thread) => [thread.id, []]));
+  // The showcase answers like a latest T3 (helpers, voice, routines) over its own five bots; seedShowcase's result has the same parts.
+  const showcaseFx = showcase ? seedShowcase({ threads, items, runs, model: MODEL }) : null;
   const latest =
     scenario === "latest-t3" || scenario === "dictation"
       ? seedLatestT3({ threads, items, runs, projects, model: MODEL, stamp: STAMP })
-      : null;
+      : (showcaseFx as unknown as ReturnType<typeof seedLatestT3> | null);
   // T3 0.1.16's speech models, downloads and all (scripts/fixture-voice-models.mts).
-  const voiceModels = scenario === "dictation" ? createVoiceModelsFixture() : null;
+  const voiceModels = scenario === "dictation" || showcase ? createVoiceModelsFixture({ english: showcase }) : null;
   const avatars = scenario === "avatars" ? seedAvatars({ threads, items, runs, model: MODEL }) : null;
   const activity = scenario === "activity" ? seedActivity({ threads, items, runs, model: MODEL }) : null;
   // The Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
@@ -796,6 +805,7 @@ export async function startFakeT3(
       "what-i-did",
       "memory-review",
       "generative-ui",
+      "showcase",
     ].includes(scenario)
       ? new Date().toISOString()
       : undefined,
@@ -858,7 +868,7 @@ export async function startFakeT3(
     );
   const serverConfig = () => ({
     providers: [
-      landing
+      polished
         ? {
             instanceId: "fixture",
             driver: "fixture",
@@ -1626,7 +1636,7 @@ export async function startFakeT3(
         if ((scenario === "adopt" || scenario === "questions" || roomsLike) && tag === "orchestration.launchThread") {
           if (!projects.some((p) => p.id === payload.projectId)) return fail(ws, id, "Unknown fixture project");
           const thread = {
-            ...makeThread("alpha"),
+            ...makeThread(samples.some((bot) => bot.slug === "alpha") ? "alpha" : samples[0].slug), // the showcase has no Alpha
             id: payload.threadId,
             projectId: payload.projectId,
             title: payload.title,
@@ -1944,7 +1954,9 @@ export async function startFakeT3(
                   }
                   entries.push(
                     item(thread.id, entries.length + 1, "assistant_message", {
-                      text: `${name} here. A scripted reply from the local fixture; no model runs.`,
+                      text: showcase
+                        ? showcaseRoomReply(name, payload.text)
+                        : `${name} here. A scripted reply from the local fixture; no model runs.`,
                       runId: answered.id,
                       startedAt: done,
                       completedAt: done,

@@ -5,6 +5,7 @@ import { useEffect, useState, useContext } from "react";
 import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../../lib/fullscreen";
 import { newTheme, type KinbotTheme } from "../../../../shared/theme.mts";
 import { PRESET_IDS } from "../../../../shared/theme-presets.mts";
+import { setShowAll, useSidebarGrowth } from "../../lib/kinbot/sidebarGrowth";
 import { startTheme } from "../../lib/kinbot/themeEditor";
 import { themeById, useThemes } from "../../lib/kinbot/themeStore";
 import { useThemeUi } from "../../lib/kinbot/themeUi";
@@ -147,6 +148,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
   const { query } = useContext(SettingsView);
   const modeHit = useRowMatch("appearance.theme");
   const compact = useApp((state) => state.sidebarCompact);
+  const showAll = useSidebarGrowth((state) => state.showAll);
   const [full, setFull] = useState(fullscreenWanted);
   const narrow = useNarrow();
   const items = useThemes((s) => s.items);
@@ -266,6 +268,12 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
             ["expanded", t("settings.appearance.sidebar.expanded")],
           ]}
           save={async (next) => setSidebarCompact(next === "collapsed")}
+        />
+        <SwitchSetting
+          id="appearance.sidebar-all"
+          label={entryOf("appearance.sidebar-all").label}
+          checked={showAll}
+          save={async (next) => setShowAll(next)}
         />
         {fullscreenSupported() && (
           <SwitchSetting

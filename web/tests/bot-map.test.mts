@@ -37,7 +37,8 @@ const bundle = await buildOnce({
       export { createElement, act } from "react";
       export { createRoot } from "react-dom/client";
       export { Sidebar } from ${JSON.stringify(join(src, "components/Sidebar.tsx"))};
-      export { openBotMap, useApp, watchedView } from ${JSON.stringify(join(src, "store.ts"))};`
+      export { openBotMap, useApp, watchedView } from ${JSON.stringify(join(src, "store.ts"))};
+      export { useSidebarGrowth } from ${JSON.stringify(join(src, "lib/kinbot/sidebarGrowth.ts"))};`
           : undefined,
     },
   ],
@@ -54,6 +55,7 @@ const {
   Sidebar,
   openBotMap,
   useApp,
+  useSidebarGrowth,
   watchedView,
 } = await import(pathToFileURL(file).href);
 after(async () => {
@@ -68,6 +70,8 @@ after(async () => {
 test("sidebar opens Map with Projects off or on", async () => {
   const root = createRoot(document.body);
   try {
+    // The Bot map grows into the sidebar with a second bot (#294); here it is simply shown.
+    useSidebarGrowth.setState({ showAll: true });
     for (const projects of [false, true]) {
       await act(async () => {
         useApp.setState({ settings: { sections: [], beta: { projects } }, page: null });

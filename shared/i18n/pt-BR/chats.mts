@@ -96,6 +96,8 @@ export const PT_CHATS: Record<keyof typeof EN_CHATS, string> = {
   "searchActions.projects": "Abrir o quadro de Projetos",
   "searchActions.projectsPage": "Página de Projetos",
   "searchActions.botMap": "Abrir o Mapa dos bots",
+  "searchActions.routines": "Abrir as Rotinas",
+  "searchActions.work": "Abrir o Trabalho",
   "words.botMap": "Mapa dos bots",
   "words.permissions": "Permissões",
   "words.settings": "Configurações",

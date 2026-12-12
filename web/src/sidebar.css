@@ -114,6 +114,44 @@
   background: var(--bg-press);
   color: var(--text-subtle);
 }
+/* ---- A sidebar that grows (#294): the "New" mark of an item that has just joined, until its page is opened ---- */
+.kin-bubble[data-tone="fresh"] {
+  background: color-mix(in srgb, var(--success) 18%, transparent);
+  color: var(--success-text);
+}
+.kin-nav-new:not(.kin-nav-new-dot) {
+  letter-spacing: 0;
+  text-transform: none;
+}
+/* On a section's name ("ROOMS  New") it sits after the title, not at the row's end. */
+.kin-section-title .kin-nav-new {
+  margin-left: 4px;
+  line-height: 14px;
+}
+/* The rail has no room for a word: a dot on the tile's corner. */
+.kin-nav-new-dot {
+  position: absolute;
+  top: 3px;
+  right: 3px;
+  width: 9px;
+  height: 9px;
+  border-radius: 999px;
+  background: var(--success);
+  box-shadow: 0 0 0 2px var(--bg-sidebar);
+}
+/* The new row wears a tint, as the board draws it, until it is opened or the pointer finds it. */
+.kin-nav-row[data-fresh]:not([data-current]) {
+  background: var(--success-bg);
+}
+.kin-nav-row[data-fresh]:not([data-current]):hover {
+  background: var(--bg-hover);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-nav-row[data-fresh] .kin-nav-new {
+    animation: kin-count-pop var(--motion-in) var(--ease-kin) calc(var(--motion-in) * 0.5) backwards;
+  }
+}
+
 /* "+ New bot": the dashed circle brightens and turns a quarter on hover. */
 .kin-add-bot-mark {
   transition:

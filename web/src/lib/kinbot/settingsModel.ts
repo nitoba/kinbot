@@ -187,6 +187,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("appearance.font", "settings.row.appearance.font", "settings.row.appearance.font.help"),
       row("appearance.accent", "settings.row.appearance.accent", "settings.row.appearance.accent.help"),
       row("appearance.sidebar", "settings.row.appearance.sidebar", "settings.row.appearance.sidebar.help"),
+      row("appearance.sidebar-all", "settings.row.appearance.sidebar-all", "settings.row.appearance.sidebar-all.help"),
       row(
         "appearance.fullscreen",
         "settings.row.appearance.fullscreen",

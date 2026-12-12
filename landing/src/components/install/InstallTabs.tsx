@@ -99,8 +99,8 @@ export function InstallTabs({ install, common, locale }: Props) {
   const windowsBox = (
     <div className="ifx-windows">
       <p>{install.windowsBody}</p>
-      <a href="https://github.com/nitoba/kinbot/releases" target="_blank" rel="noreferrer">
-        {install.watch}
+      <a href="https://github.com/nitoba/kinbot#install-details" target="_blank" rel="noreferrer">
+        {install.windowsLink}
         <span aria-hidden="true">→</span>
       </a>
     </div>

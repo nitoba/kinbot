@@ -59,6 +59,8 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.sidebar": "Barra lateral",
   "settings.row.appearance.sidebar.help":
     "Recolhida mostra só os rostos; aberta mostra nomes e o que cada bot faz agora. ⌘B alterna. Só neste aparelho.",
+  "settings.row.appearance.sidebar-all": "Mostrar tudo na barra lateral",
+  "settings.row.appearance.sidebar-all.help": "Para quem prefere ver todos os itens desde o começo.",
   "settings.row.appearance.fullscreen": "Tela cheia",
   "settings.row.appearance.fullscreen.help": "Esconde a barra de status no celular. Volta com um toque.",
 

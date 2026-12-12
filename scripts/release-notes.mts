@@ -182,6 +182,11 @@ const plural = (count: number, word: string) => `${count} ${word}${count === 1 ?
 export const formatHeader = (version: string, changes: number, contributors: number) =>
   `**v${version.replace(/^v/, "")}** · ${plural(changes, "change")} from ${plural(contributors, "contributor")}`;
 
+/** What every release says about Windows (issue #295). A plain paragraph: the app's reader skips it, GitHub shows it.
+ * Change it when Windows changes (an installer in the release assets, or isolation, #171). */
+export const WINDOWS_NOTE =
+  "**Windows:** there is no installer in this release's files yet, and bots are not isolated on Windows yet (#171). With [T3 Code](https://t3.codes) installed, run `install.ps1` from PowerShell, then `kinbot up`: see the [README](https://github.com/nitoba/kinbot#install-details).";
+
 /** The whole release body. */
 export function buildReleaseNotes({
   version,
@@ -203,7 +208,7 @@ export function buildReleaseNotes({
   const bullets = highlights.map((h) => `- ${h.text}`).join("\n");
   const footer = footerOverride ?? formatFooter(changes, highlights);
   const folded = `<details>\n<summary>Full changelog</summary>\n\n${generated.trim()}\n\n</details>\n`;
-  return [header, bullets, footer, folded].filter(Boolean).join("\n\n");
+  return [header, bullets, footer, WINDOWS_NOTE, folded].filter(Boolean).join("\n\n");
 }
 
 type Gh = (args: string[]) => string;

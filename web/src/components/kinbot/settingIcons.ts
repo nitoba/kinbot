@@ -62,6 +62,7 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "appearance.font": SparklesIcon,
   "appearance.accent": PaletteIcon,
   "appearance.sidebar": PanelLeftOpenIcon,
+  "appearance.sidebar-all": PanelLeftOpenIcon,
   "appearance.fullscreen": MaximizeIcon,
   "voice.language": LanguagesIcon,
   "voice.try": MicIcon,

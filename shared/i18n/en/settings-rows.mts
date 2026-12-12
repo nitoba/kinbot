@@ -57,6 +57,8 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.appearance.sidebar": "Sidebar",
   "settings.row.appearance.sidebar.help":
     "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
+  "settings.row.appearance.sidebar-all": "Show everything in the sidebar",
+  "settings.row.appearance.sidebar-all.help": "For people who'd rather see every item from the start.",
   "settings.row.appearance.fullscreen": "Full screen",
   "settings.row.appearance.fullscreen.help": "Hide the status bar on mobile. Comes back after a tap.",
 

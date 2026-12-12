@@ -132,7 +132,7 @@
 }
 
 .ifx-badge-macos {
-  color: var(--ifx-yellow);
+  color: var(--accent-deep);
 }
 
 .ifx-badge-windows {
@@ -155,9 +155,9 @@
   gap: 16px;
   padding: 27px;
   container-type: inline-size;
-  border: 1px solid var(--hairline);
   border-radius: 24px;
   background: var(--surface);
+  box-shadow: var(--shine), var(--lift);
 }
 
 .ifx-step-head {

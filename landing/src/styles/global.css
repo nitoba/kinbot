@@ -334,6 +334,93 @@ body {
   transform: translate(-50%, 0);
 }
 
+/* ---------- the finish: every card of the page, as in the app ----------
+ * .fin gives a card its light: the shine on the inside of its top edge, a sheen from the top, a lift, an edge that is
+ * brighter on top (::before) and a glow in the colour of the thing in a corner (::after). The card sets --fin-c (the
+ * colour) and may move the glow with --fin-at. [data-lift] makes it react to a mouse: it lifts and its glow grows.
+ * Touch never gets the hover. Nothing here moves layout: only transform, opacity and shadows.
+ */
+/* :where keeps it at no specificity: a card's own position and shadow always win over these defaults */
+:where(.fin) {
+  --fin-c: var(--fg);
+  --fin-glow: 16%;
+  --fin-at: 0% 0%;
+  position: relative;
+  isolation: isolate;
+  box-shadow: var(--shine), var(--lift);
+}
+
+.fin::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  padding: 1px;
+  border-radius: inherit;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--fin-c) 30%, var(--edge-hi)),
+    var(--edge-lo) 46%,
+    var(--edge-lo)
+  );
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  pointer-events: none;
+}
+
+.fin::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background:
+    radial-gradient(
+      90% 120% at var(--fin-at),
+      color-mix(in srgb, var(--fin-c) var(--fin-glow), transparent),
+      color-mix(in srgb, var(--fin-c) calc(var(--fin-glow) * 0.3), transparent) 40%,
+      transparent 68%
+    ),
+    var(--sheen);
+  transform-origin: var(--fin-at);
+  transition:
+    transform 260ms var(--ease-out),
+    opacity 260ms var(--ease-out);
+  pointer-events: none;
+}
+
+.fin[data-lift] {
+  transition:
+    transform 200ms var(--ease-out),
+    box-shadow 200ms var(--ease-out);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .fin[data-lift]:hover {
+    transform: translateY(-2px);
+    box-shadow: var(--shine), var(--lift-hover);
+  }
+
+  .fin[data-lift]:hover::after {
+    transform: scale(1.12);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .fin[data-lift]:hover {
+    transform: none;
+  }
+
+  .fin[data-lift]:hover::after {
+    transform: none;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   html {
     scroll-behavior: auto;

@@ -21,6 +21,11 @@ export const en: Dictionary = {
   },
   hero: {
     live: '4 bots are working on this page right now',
+    news: {
+      tag: 'New',
+      text: '0.4: dictation on your computer, a new message box',
+      textPhone: '0.4: dictation, a new message box',
+    },
     headline: ['Your own crew', 'of AI bots.'],
     sub: "They work on your computer, with the AI you already pay for. You always see what each one is doing, and they ask before anything that's yours to decide.",
     note: 'Linux  ·  macOS  ·  free and open source, MIT',
@@ -59,12 +64,14 @@ export const en: Dictionary = {
     eyebrow: 'What Kinbot does',
     title: 'One day with your crew.',
     sub: 'Scroll through an ordinary Tuesday and watch what your bots get done.',
-    stops: ['Morning brief', 'Needs you', 'A room of three', 'On your phone', 'The crew sleeps'],
+    stops: ['Morning brief', 'Helpers', 'Needs you', 'A room of three', 'Cards', 'Phone', 'The crew sleeps'],
     clockNote: 'pins under the nav while the day plays',
     clockEvents: [
       'Atlas is writing your morning brief',
+      'Dev called four helpers',
       'Lia needs a decision',
       'Three bots are in a room',
+      'Finanças drew you a chart',
       'Lia is on your phone',
       'The crew is asleep',
     ],
@@ -88,6 +95,18 @@ export const en: Dictionary = {
             "Ana replied about the trip: she's in for the 14th.",
           ],
           memory: 'Atlas remembers: "keep it short, no weekends"',
+        },
+      },
+      {
+        scene: 'helpers',
+        time: '10:30',
+        who: 'Dev and four helpers',
+        title: 'Big jobs, split up.',
+        body: 'Dev calls four helpers to run the tests at once. They show up as a team in the chat, and you can follow any of them beside the conversation.',
+        bodyShort: 'Dev calls four helpers at once. Follow any of them beside the chat.',
+        chips: ['Helpers', 'Side panel'],
+        shot: {
+          alt: "Dev's team of four helpers in the chat, with one helper's work open in a panel beside it.",
         },
       },
       {
@@ -131,16 +150,27 @@ export const en: Dictionary = {
       {
         scene: 'room',
         time: '14:00',
-        who: 'Dev, Atlas, Nina',
+        who: 'Atlas, Nina, Finanças',
         title: 'Three bots, one task.',
-        body: 'Planning a trip? Put three bots in a room. Atlas checks flights, Nina compares hotels, Dev builds the plan. The Bot map shows who works with whom.',
+        body: 'Planning a trip? Put three bots in a room. Atlas checks the calendars, Nina the flights, Finanças the budget. The Bot map shows who works with whom.',
         bodyShort: 'Put three bots in a room to plan a trip. The Bot map shows who works with whom.',
         chips: ['Rooms', 'Bot map'],
         room: {
-          roomLabel: 'Trip · 3 bots',
           mapLabel: 'Bot map',
-          roomAlt: 'A room with three bots planning a trip together.',
+          roomAlt: 'The #offsite room: Atlas, Nina and Finanças answering together.',
           mapAlt: 'The Bot map, showing which bots work with which.',
+        },
+      },
+      {
+        scene: 'cards',
+        time: '16:00',
+        who: 'Finanças',
+        title: 'Answers you can use.',
+        body: 'Bots draw lists, charts and forms right in the chat. Pick an option or fill a field and the bot carries on.',
+        bodyShort: 'Bots draw lists, charts and forms in the chat. Pick one and the bot carries on.',
+        chips: ['Cards in the chat', 'Forms'],
+        shot: {
+          alt: 'A chart of where your money went in November, drawn by Finanças in the chat.',
         },
       },
       {
@@ -240,9 +270,67 @@ export const en: Dictionary = {
     title: 'This is the real thing.',
     sub: "Home shows who's working and what needs you. Every bot keeps its own chats, like a contact you can text.",
     captions: ['Home: who’s busy, who needs you', 'Many chats per bot', 'Browser, desktop app or phone'],
-    homeAlt: 'The Kinbot home screen: a crew of bots, with who is working and who needs you.',
     subShort: "Home shows who's working and what needs you. Every bot keeps its own chats.",
-    phoneAlt: 'Kinbot on a phone: the first screen of setup.',
+    tabsLabel: 'Screens of the app',
+    tabs: [
+      {
+        id: 'home',
+        label: 'Home',
+        alt: 'Kinbot’s Home: who is working now, what needs you, and today’s routines.',
+      },
+      {
+        id: 'chat',
+        label: 'A conversation',
+        alt: 'A conversation with Lia, who asks before paying the electricity bill.',
+      },
+      {
+        id: 'dictation',
+        label: 'Dictation',
+        alt: 'Dictation models in Settings › Voice: pick one by grade, speed and size. Your voice doesn’t leave this computer.',
+      },
+      {
+        id: 'phone',
+        label: 'On your phone',
+        alt: 'Kinbot on a phone: Home, and a conversation where Lia waits for your approval.',
+      },
+    ],
+  },
+  news: {
+    eyebrow: 'New in 0.4',
+    title: 'Fresh from the crew.',
+    sub: 'What changed since you last looked.',
+    items: [
+      {
+        id: 'dictation',
+        title: 'Dictation on your computer',
+        body: 'Pick a speech model by its grade, speed and size. Your voice never leaves your computer.',
+      },
+      {
+        id: 'composer',
+        title: 'A new message box',
+        body: 'Taller, with the bot peeking from behind while you write and a light while it works.',
+      },
+      {
+        id: 'portuguese',
+        title: 'Kinbot in Portuguese',
+        body: 'The whole app speaks Brazilian Portuguese too, error messages included.',
+      },
+      {
+        id: 'account',
+        title: 'Your own account',
+        body: 'A password and, if you like, a code from your phone. Only you get into your Kinbot.',
+      },
+      {
+        id: 'isolation',
+        title: 'Bots that keep to their own things',
+        body: 'With isolation on, a bot reads only its own files. Your keys stay out of reach.',
+      },
+      {
+        id: 'keys',
+        title: 'Keys for your scripts',
+        body: 'A program of yours gets its own key, limited to what it needs.',
+      },
+    ],
   },
   oss: {
     eyebrow: 'Open source and private',
@@ -270,6 +358,17 @@ export const en: Dictionary = {
         shortTitle: 'Uses the AI you pay for',
         shortBody: 'Claude, ChatGPT and Codex, Gemini and more.',
       },
+      {
+        title: 'Each bot keeps to its own things',
+        body: 'With isolation on, a bot reads only its own files. Your keys and other bots stay out of reach.',
+        shortTitle: 'Each bot keeps to its own',
+        shortBody: 'With isolation on, a bot reads only its own files.',
+      },
+      {
+        title: 'Only you get in',
+        body: 'Your own account with a password and a code from your phone. See every device and end any.',
+        shortBody: 'A password, a code from your phone, every device in view.',
+      },
     ],
     star: 'Star on GitHub',
     starFallback: '1,204',
@@ -284,8 +383,8 @@ export const en: Dictionary = {
     note: 'Needs T3 Code with at least one AI account (Claude, ChatGPT/Codex, Gemini…). Remove anytime with kinbot uninstall; your data stays until you say so.',
     tabs: [
       { id: 'linux', label: 'Linux' },
-      { id: 'macos', label: 'macOS' },
-      { id: 'windows', label: 'Windows', badge: 'later' },
+      { id: 'macos', label: 'macOS', badge: 'new' },
+      { id: 'windows', label: 'Windows', badge: 'soon' },
     ],
     steps: [
       {
@@ -342,6 +441,18 @@ export const en: Dictionary = {
       {
         q: 'How do I remove it?',
         a: 'Run kinbot uninstall. Your data stays in ~/.kinbot until you ask to delete it.',
+      },
+      {
+        q: 'Can a bot read my other files?',
+        a: 'Turn on isolation in Settings › Permissions and a bot sees only its own folder: other bots, Kinbot’s keys and vault, and your browsers’ logins are hidden from it. It’s still experimental and off by default, and it lowers the risk rather than removing it. With it off, a bot can read what you can.',
+      },
+      {
+        q: 'Does my voice go to the internet?',
+        a: 'Not with a model on your computer. Pick one in Settings › Voice, Kinbot downloads it through T3 Code, and what you say is written right there. Only the browser’s own dictation, if you choose it instead, may use the internet.',
+      },
+      {
+        q: 'Does it work on a Mac?',
+        a: 'Yes. The same command installs it on macOS, where Kinbot runs as a background service of yours. Isolation works there too, with the Mac’s own sandbox.',
       },
     ],
   },

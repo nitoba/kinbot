@@ -2,7 +2,7 @@ import type { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getSmoothScroll } from '../../lib/smooth-scroll';
 
 /**
- * Gentle snapping to the five stops, so a reader never rests between two scenes.
+ * Gentle snapping to the day's stops, so a reader never rests between two scenes.
  *
  * ScrollTrigger's own `snap` writes the scroll position every frame and fights Lenis, so the snap
  * is done with Lenis itself: once the scroll has settled, glide to the stop the reader was heading for.

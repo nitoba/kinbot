@@ -3,7 +3,7 @@ import { gsap } from 'gsap';
 /**
  * The day's clock: an odometer of rolling digits, the progress line with its glowing orb,
  * the little sun-to-moon arc and the ambient tint of the ground. Everything is a pure function
- * of `u`, the position along the day in stop units (0 = first stop, 4 = last), so the scrubbed
+ * of `u`, the position along the day in stop units (0 = first stop, 6 = last), so the scrubbed
  * timeline, the sticky clock on phones and the reduced-motion stack all paint the same way.
  */
 
@@ -86,9 +86,7 @@ export function createClock(
   const event = clock.querySelector<HTMLElement>('[data-clock-event]');
   const eventShort = clock.querySelector<HTMLElement>('[data-clock-short]');
   const stops = Array.from(clock.querySelectorAll<HTMLElement>('[data-stop]'));
-  const stopNames = stops.map((stop) =>
-    (stop.querySelector('.dy-stop-label')?.textContent ?? '').trim().replace(/^\d\d:\d\d[\s\u00a0]+/, ''),
-  );
+  const stopNames = stops.map((stop) => (stop.querySelector('.dy-stop-name')?.textContent ?? '').trim());
   const bar = clock.querySelector<HTMLElement>('[data-bar]');
   const progress = clock.querySelector<HTMLElement>('.dy-bar-progress');
   const orb = clock.querySelector<HTMLElement>('.dy-bar-orb');

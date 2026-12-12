@@ -2,7 +2,7 @@ import { gsap } from 'gsap';
 import { ScrollTrigger } from 'gsap/ScrollTrigger';
 import { getSmoothScroll } from '../../lib/smooth-scroll';
 import { createClock } from './day-clock';
-import { ENTER, buildEnter, buildExit, prepareBeat, prepareTyping } from './day-scenes';
+import { ENTER, buildEnter, buildExit, prepareBeat, prepareTyping, sceneOf } from './day-scenes';
 import { setupSnap } from './day-snap';
 
 gsap.registerPlugin(ScrollTrigger);
@@ -10,8 +10,8 @@ gsap.registerPlugin(ScrollTrigger);
 /**
  * Section 02, "One day with your crew".
  *
- *  pin     (desktop)  the stage pins under the nav for about five screens. ONE master timeline,
- *                     scrubbed by scroll, owns the clock, the ground and the five stops; each
+ *  pin     (desktop)  the stage pins under the nav for about seven screens. ONE master timeline,
+ *                     scrubbed by scroll, owns the clock, the ground and the seven stops; each
  *                     stop is a label and the scroll glides to the nearest one.
  *  flow    (tablet, phone, short windows)  no pin: the beats stack, the clock sticks under the nav and
  *                     follows the beat on screen; each beat's entrance is scrubbed on its own.
@@ -59,16 +59,11 @@ export function initDay() {
   if (!track || !stage || !beatsEl || !beats.length) return;
 
   const last = beats.length - 1;
-  const roomSlot = section.querySelector<HTMLElement>('[data-sim-slot="room"]');
-  const roomIndex = beats.findIndex((beat) => beat.classList.contains('dy-beat-room'));
   const hitButtons = Array.from(section.querySelectorAll<HTMLButtonElement>('[data-stop-hit]'));
 
-  /** Which beat is "on": it carries the approval keys and the live loops, and wakes the room simulation. */
+  /** Which beat is "on": it carries the approval keys and the live loops. */
   function setLive(index: number, on: boolean) {
-    const beat = beats[index];
-    if (!beat) return;
-    beat.classList.toggle('is-live', on);
-    if (index === roomIndex && roomSlot) roomSlot.setAttribute('data-active', on ? 'true' : 'false');
+    beats[index]?.classList.toggle('is-live', on);
   }
 
   let mm: gsap.MatchMedia | null = null;
@@ -100,20 +95,20 @@ export function initDay() {
         let snap: ReturnType<typeof setupSnap> | null = null;
         let observer: IntersectionObserver | null = null;
 
-        /* ---------- pin: one master timeline, five labels ---------- */
+        /* ---------- pin: one master timeline, a label per stop ---------- */
         if (mode === 'pin') {
           const header = document.querySelector<HTMLElement>('[data-header]');
           const topOffset = () => {
             const nav = header?.offsetHeight ?? 76;
-            const slack = window.innerHeight - nav - stage.offsetHeight;
+            const slack = window.innerHeight - nav - stage!.offsetHeight;
             return Math.round(nav + clamp(slack / 2, 16, 72));
           };
-          // One master timeline: the first beat's entrance (before the pin) then the four changes of scene.
+          // One master timeline: the first beat's entrance (before the pin) then the changes of scene.
           // Stop i sits at T0 + i; all of it is mapped onto the scroll linearly, one SEGMENT_VH per unit.
           const T0 = ENTER;
           const total = T0 + last + TAIL;
           const segment = () => window.innerHeight * SEGMENT_VH;
-          const stopLabels = ['brief', 'needs', 'room', 'phone', 'sleep'].slice(0, beats.length);
+          const stopLabels = beats.map(sceneOf);
           let active = 0;
 
           // the clock follows the day only while the scene changes: an ease through each crossover, flat at the stops
@@ -125,7 +120,7 @@ export function initDay() {
 
           const apply = (u: number) => {
             clock?.render(dayAt(u));
-            // the two beats a crossover is between (one, at a stop) stay rendered; the rest, like the live room window, can rest
+            // the two beats a crossover is between (one, at a stop) stay rendered; the rest can rest
             const lo = Math.floor(u + 1e-4);
             const hi = Math.ceil(u - 1e-4);
             beats.forEach((beat, index) => beat.classList.toggle('is-near', index >= lo && index <= hi));
@@ -152,17 +147,13 @@ export function initDay() {
 
           const master = gsap.timeline({ defaults: { ease: 'none' } });
           const enters = beats.map((beat, index) =>
-            buildEnter(beat, prepared[index]!.text, index === 0 ? (typing?.lines ?? []) : [], index === 0 ? 'intro' : 'pin', {
-              prev: beats[index - 1] ?? null,
-              // the bill grows out of the brief's own line, so those two cards must not drift apart
-              drift: index === 1 ? 0 : undefined,
-            }),
+            buildEnter(beat, prepared[index]!.text, index === 0 ? (typing?.lines ?? []) : [], index === 0 ? 'intro' : 'pin'),
           );
           master.add(enters[0]!, 0); // the brief writes itself while the stage rises into place
           master.to(playhead, { u: last, duration: last }, T0);
 
           for (let j = 0; j < last; j++) {
-            const exit = buildExit(beats[j]!, prepared[j]!.text, { drift: j === 0 ? 0 : undefined });
+            const exit = buildExit(beats[j]!, prepared[j]!.text);
             exit.duration(EXIT_LEN);
             master.add(exit, T0 + j + EXIT_AT);
             const enter = enters[j + 1]!;

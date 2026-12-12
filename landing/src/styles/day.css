@@ -191,13 +191,10 @@
   gap: 12px;
   padding: 20px 24px;
   border-radius: 20px;
+  --fin-c: var(--green);
+  --fin-glow: 9%;
   background: var(--dy-clock);
-  /* strokes sit inside the box, as in the design */
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-}
-
-[data-theme='light'] .dy-clock {
-  box-shadow: inset 0 0 0 1px var(--dy-stroke);
+  box-shadow: var(--shine), var(--lift);
 }
 
 .dy-clock-head {
@@ -317,7 +314,7 @@
 
 .dy-bar {
   position: relative;
-  height: 40px;
+  height: 54px;
 }
 
 .dy-bar-line,
@@ -456,20 +453,36 @@
   position: absolute;
   top: 20px;
   left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
   transform: translateX(-50%);
   font-family: var(--font-code);
   font-size: 12px;
   line-height: normal;
   color: var(--muted);
-  white-space: pre;
+  white-space: nowrap;
   transition: color 160ms var(--ease-out);
 }
 
+/* seven stops: the time on top, the name under it, so neighbours never touch */
+.dy-stop-name {
+  color: var(--soft);
+  transition: color 160ms var(--ease-out);
+}
+
+.dy-stop.is-active .dy-stop-name {
+  color: var(--muted);
+}
+
 .dy-stop.is-first .dy-stop-label {
+  align-items: flex-start;
   transform: none;
 }
 
 .dy-stop.is-last .dy-stop-label {
+  align-items: flex-end;
   transform: translateX(-100%);
 }
 
@@ -510,6 +523,13 @@
 
 .dy-stop:hover .dy-stop-label {
   color: var(--fg);
+}
+
+/* on a tablet's bar seven names don't fit: the others keep just their time */
+@media (max-width: 1099.98px) {
+  .dy-stop:not(.is-active) .dy-stop-name {
+    display: none;
+  }
 }
 
 /* ---------- beats ---------- */
@@ -639,38 +659,45 @@
   background: var(--dy-scene);
 }
 
-.dy-visual::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: 5;
-  border: 1px solid var(--dy-stroke);
-  border-radius: inherit;
-  pointer-events: none;
+ /* each card glows in the colour of who is in it (.fin, global.css) */
+.dy-beat-brief .dy-visual {
+  --fin-c: var(--orange);
+  --fin-at: 92% 0%;
 }
 
-.dy-beat-brief .dy-visual {
-  background:
-    radial-gradient(ellipse 45% 45% at 85% 10%, rgba(255, 103, 0, 0.133) 0%, rgba(17, 18, 21, 0) 100%),
-    var(--dy-scene);
+.dy-beat-helpers .dy-visual {
+  --fin-c: var(--blue);
+  --fin-at: 88% 0%;
 }
 
 .dy-beat-approval .dy-visual {
-  background:
-    radial-gradient(ellipse 45% 45% at 30% 40%, rgba(255, 48, 155, 0.11) 0%, rgba(17, 18, 21, 0) 100%),
-    var(--dy-scene);
+  --fin-c: var(--magenta);
+  --fin-at: 24% 30%;
+  --fin-glow: 13%;
+}
+
+.dy-beat-room .dy-visual {
+  --fin-c: var(--green);
+  --fin-at: 70% 100%;
+  --fin-glow: 13%;
+}
+
+.dy-beat-cards .dy-visual {
+  --fin-c: var(--orange);
+  --fin-at: 10% 0%;
 }
 
 .dy-beat-phone .dy-visual {
-  background:
-    radial-gradient(ellipse 40% 45% at 50% 70%, rgba(255, 48, 155, 0.094) 0%, rgba(17, 18, 21, 0) 100%),
-    var(--dy-scene);
+  --fin-c: var(--magenta);
+  --fin-at: 50% 80%;
+  --fin-glow: 11%;
 }
 
 .dy-beat-sleep .dy-visual {
-  background:
-    radial-gradient(ellipse 50% 40% at 50% 100%, rgba(26, 34, 58, 0.2) 0%, rgba(10, 11, 13, 0) 100%),
-    #0a0b0d;
+  --fin-c: #3a4a80;
+  --fin-at: 50% 100%;
+  --fin-glow: 22%;
+  background: #0a0b0d;
 }
 
 .dy-scene {
@@ -704,8 +731,10 @@
   gap: 18px;
   padding: 28px;
   border-radius: 22px;
+  --fin-c: var(--orange);
+  --fin-glow: 10%;
   background: var(--dy-card);
-  box-shadow: inset 0 0 0 1px var(--dy-stroke);
+  box-shadow: var(--shine), var(--lift);
 }
 
 .dy-brief-head {
@@ -763,18 +792,6 @@
   position: relative;
   display: flex;
   gap: 12px;
-}
-
-/* the line the next card grows out of lights up as the brief leaves (invisible at rest) */
-.dy-item-glow {
-  position: absolute;
-  inset: -7px -12px;
-  border-radius: 12px;
-  background: rgba(255, 48, 155, 0.1);
-  box-shadow: inset 0 0 0 1px rgba(255, 48, 155, 0.42);
-  opacity: 0;
-  transform-origin: 0 50%;
-  pointer-events: none;
 }
 
 .dy-bullet {
@@ -851,9 +868,12 @@
   gap: 16px;
   padding: 24px;
   border-radius: 20px;
+  --fin-c: var(--magenta);
+  --fin-glow: 14%;
   background: var(--dy-card);
   box-shadow:
-    inset 0 0 0 1.5px rgba(255, 48, 155, 0.33),
+    var(--shine),
+    inset 0 0 0 1px rgba(255, 48, 155, 0.33),
     var(--dy-shadow-card);
 }
 
@@ -1238,46 +1258,84 @@
 
 /* ---- 14:00 room: the scene card IS the app window ---- */
 
-/* the card keeps the one border (::after) and radius; the live window fills it edge to edge, no card inside a card */
-.dy-beat-room .dy-visual {
+/* ---- 10:30 helpers and 16:00 cards: the real app, rising out of the bottom of its card ---- */
+
+.dy-shot {
+  position: absolute;
+  top: 30px;
+  right: 30px;
+  bottom: 0;
+  left: 30px;
+  overflow: hidden;
+  border-radius: 16px 16px 0 0;
   background: var(--dy-inset);
-  box-shadow: var(--dy-shadow-card);
+  box-shadow:
+    inset 0 0 0 1px var(--dy-stroke-2),
+    0 -1px 0 rgba(255, 255, 255, 0.04),
+    var(--dy-shadow-card);
 }
 
-.dy-visual > .dy-scene-room {
-  position: absolute;
-  inset: 0;
-  width: auto;
-  height: auto;
-  overflow: hidden;
-  border-radius: inherit;
-  transform: none;
+.dy-shot picture {
+  display: contents;
 }
 
-/* Two classes on purpose: the shared .sim-slot rule must not move this box. */
-.dy-scene-room .dy-room {
-  position: absolute;
-  inset: 0;
-  z-index: auto;
-  width: auto;
-  height: auto;
-  aspect-ratio: auto;
-  overflow: hidden;
-  border: 0;
-  border-radius: inherit;
-  background: transparent;
-  box-shadow: none;
-  will-change: auto;
-}
-
-/* the screenshot only stands in before the live window is ready (no JS, or before it hydrates) */
-.dy-room-img {
-  position: absolute;
-  inset: 0;
+.dy-shot-img {
+  display: block;
   width: 100%;
-  height: 100%;
-  object-fit: cover;
-  object-position: left top;
+  height: auto;
+}
+
+/* ---- 14:00 room: the room's window, and the Bot map laid over its corner ---- */
+
+.dy-room-win,
+.dy-map-win {
+  overflow: hidden;
+  border-radius: 14px;
+  background: var(--dy-inset);
+  box-shadow:
+    inset 0 0 0 1px var(--dy-stroke-2),
+    var(--dy-shadow-card);
+}
+
+.dy-room-win {
+  position: absolute;
+  top: 30px;
+  left: 30px;
+  width: 584px;
+  height: 365px;
+}
+
+.dy-room-img,
+.dy-map-img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+.dy-map {
+  position: absolute;
+  top: 196px;
+  left: 420px;
+  display: flex;
+  width: 378px;
+  margin: 0;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+}
+
+.dy-map-win {
+  width: 100%;
+  height: 236px;
+}
+
+.dy-map-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-code);
+  font-size: 12px;
+  color: var(--muted);
 }
 
 /* ---- 18:00 phone ---- */
@@ -1661,11 +1719,6 @@
   will-change: transform, opacity;
 }
 
-/* the live room window is the heaviest thing on the page: it is not even rendered while the room is two stops away */
-.is-pinned.is-ready .dy-beat-room:not(.is-near) .dy-room {
-  content-visibility: hidden;
-}
-
 /* a beat that is not on stage never catches a click meant for the one that is */
 .is-pinned.is-ready .dy-beat:not(.is-active) .dy-text {
   pointer-events: none;
@@ -1974,8 +2027,13 @@
     container-type: normal;
   }
 
+  .dy-visual::before,
   .dy-visual::after {
     display: none;
+  }
+
+  .dy-visual {
+    box-shadow: none;
   }
 
   .dy-scene {
@@ -1991,7 +2049,9 @@
   }
 
   .dy-brief {
-    position: static;
+    position: relative;
+    top: auto;
+    left: auto;
     width: auto;
     gap: 12px;
     padding: 18px;
@@ -2052,18 +2112,23 @@
     display: none;
   }
 
-  /* room: the card is the window, at the shape the live app likes on a phone */
-  .dy-beat-room .dy-visual {
-    aspect-ratio: 350 / 220;
-    overflow: hidden;
+  /* helpers, cards and room: one window of the app, cut to a phone's width */
+  .dy-shot,
+  .dy-room-win {
+    position: relative;
+    inset: auto;
+    width: auto;
+    height: auto;
+    aspect-ratio: 4 / 3;
     border-radius: 14px;
-    background: var(--dy-inset);
-    box-shadow: var(--dy-shadow-card);
   }
 
-  .dy-beat-room .dy-visual::after {
-    display: block;
-    z-index: 5;
+  .dy-room-win {
+    aspect-ratio: 16 / 11;
+  }
+
+  .dy-map {
+    display: none;
   }
 
   /* phone: just the notification */

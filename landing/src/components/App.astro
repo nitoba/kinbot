@@ -1,25 +1,38 @@
 ---
 import { LayoutDashboard, MessagesSquare, MonitorSmartphone } from 'lucide-react';
+import { Picture } from 'astro:assets';
 import { face } from '../lib/crew';
 import '../styles/crew-app-oss.css';
-import type { Dictionary, Locale } from '../i18n';
-import AppSim from './sim/AppSim';
+import type { AppTab, Dictionary } from '../i18n';
+import homeShot from '../assets/shots/home.webp';
+import chatShot from '../assets/shots/chat-approval.webp';
+import dictationShot from '../assets/shots/dictation-models.webp';
+import phoneHomeShot from '../assets/shots/phone-home.webp';
+import phoneChatShot from '../assets/shots/phone-chat.webp';
 
 interface Props {
   d: Dictionary;
-  locale: Locale;
 }
 
-const { d, locale } = Astro.props;
+const { d } = Astro.props;
 const captionIcons = [LayoutDashboard, MessagesSquare, MonitorSmartphone];
 
-// The four faces above the window. Each hops into the sidebar row of the bot it shows:
-// `to` is that row's avatar as a fraction of the window (used when the window has no [data-hop-target]).
+// One screenshot of the real app per tab; "On your phone" shows two phones side by side.
+const windowShots: Partial<Record<AppTab, ImageMetadata>> = {
+  home: homeShot,
+  chat: chatShot,
+  dictation: dictationShot,
+};
+const windowWidths = [720, 1100, 1600, 2200];
+const windowSizes = '(min-width: 1400px) 1200px, 92vw';
+
+// The four faces above the window. Each hops into its own avatar in Home's sidebar:
+// `to` is that avatar as a fraction of the window (Finanças, Lia, Atlas and Nina in the screenshot).
 const peeks = [
-  { id: 'financas', src: face('working', 'hex'), left: '9.1463%', to: [0.025, 0.495] },
-  { id: 'saude', src: face('waiting', 'drop'), left: '17.5305%', to: [0.025, 0.607] },
-  { id: 'atlas', src: face('happy', 'sphere'), left: '78.5061%', to: [0.025, 0.385] },
-  { id: 'pesquisa', src: face('working', 'tablet'), left: '86.8902%', to: [0.025, 0.553] },
+  { id: 'financas', src: face('working', 'hex'), left: '9.1463%', to: [0.021, 0.44] },
+  { id: 'lia', src: face('waiting', 'drop'), left: '17.5305%', to: [0.021, 0.393] },
+  { id: 'atlas', src: face('happy', 'sphere'), left: '78.5061%', to: [0.021, 0.32] },
+  { id: 'nina', src: face('working', 'tablet'), left: '86.8902%', to: [0.021, 0.508] },
 ];
 ---
 
@@ -33,6 +46,28 @@ const peeks = [
         <span class="app-sub-short">{d.app.subShort}</span>
       </p>
     </header>
+
+    <div class="app-tabs-wrap" data-reveal style="--i:1">
+      <div class="app-tabs" role="tablist" aria-label={d.app.tabsLabel} data-app-tabs>
+        <span class="app-tabs-thumb" aria-hidden="true" data-app-thumb></span>
+        {
+          d.app.tabs.map((tab, index) => (
+            <button
+              type="button"
+              role="tab"
+              class="app-tab"
+              id={`app-tab-${tab.id}`}
+              aria-controls={`app-panel-${tab.id}`}
+              aria-selected={index === 0 ? 'true' : 'false'}
+              tabindex={index === 0 ? 0 : -1}
+              data-app-tab={tab.id}
+            >
+              {tab.label}
+            </button>
+          ))
+        }
+      </div>
+    </div>
 
     <div class="app-stage" data-app-stage>
       {
@@ -50,24 +85,62 @@ const peeks = [
         ))
       }
 
-      <!-- The window. The live simulation mounts in here; the screenshot is the fallback until it does. -->
-      <div class="sim-slot" data-sim-slot="home">
-        <img
-          src="/assets/shots/home-dark.png"
-          alt={d.app.homeAlt}
-          width="2160"
-          height="1350"
-          class="app-shot"
-          loading="lazy"
-          draggable={false}
-        />
-        <AppSim client:visible={{ rootMargin: '300px' }} scene="home" locale={locale} />
+      <!-- The window. Scroll rise, hover tilt and the hop-in act on this box, never on what is inside it. -->
+      <div class="app-window fin" data-app-window>
+        {
+          d.app.tabs.map((tab, index) => {
+            const shot = windowShots[tab.id];
+            return (
+              <div
+                class={`app-panel app-panel-${tab.id}`}
+                role="tabpanel"
+                id={`app-panel-${tab.id}`}
+                aria-labelledby={`app-tab-${tab.id}`}
+                data-app-panel={tab.id}
+                data-active={index === 0 ? 'true' : undefined}
+                inert={index === 0 ? undefined : true}
+              >
+                {shot ? (
+                  <Picture
+                    src={shot}
+                    alt={tab.alt}
+                    widths={windowWidths}
+                    sizes={windowSizes}
+                    formats={['avif', 'webp']}
+                    class="app-shot"
+                    loading="lazy"
+                    draggable={false}
+                  />
+                ) : (
+                  <div class="app-phones">
+                    <Picture
+                      src={phoneHomeShot}
+                      alt={tab.alt}
+                      widths={[260, 390, 780]}
+                      sizes="(min-width: 1400px) 330px, 26vw"
+                      formats={['avif', 'webp']}
+                      class="app-phone"
+                      loading="lazy"
+                      draggable={false}
+                    />
+                    <Picture
+                      src={phoneChatShot}
+                      alt=""
+                      widths={[260, 390, 780]}
+                      sizes="(min-width: 1400px) 330px, 26vw"
+                      formats={['avif', 'webp']}
+                      class="app-phone"
+                      loading="lazy"
+                      draggable={false}
+                    />
+                  </div>
+                )}
+              </div>
+            );
+          })
+        }
       </div>
     </div>
-
-    <figure class="app-phone-shot" data-reveal>
-      <img src="/assets/shots/phone-onboarding.png" alt={d.app.phoneAlt} width="585" height="1266" loading="lazy" />
-    </figure>
 
     <ul class="app-captions" data-reveal style="--i:1">
       {
@@ -92,9 +165,67 @@ const peeks = [
   gsap.registerPlugin(ScrollTrigger);
 
   const stage = document.querySelector<HTMLElement>('[data-app-stage]');
-  const slot = stage?.querySelector<HTMLElement>('[data-sim-slot="home"]');
+  const win = stage?.querySelector<HTMLElement>('[data-app-window]');
+  const tablist = document.querySelector<HTMLElement>('[data-app-tabs]');
 
-  if (stage && slot) {
+  /* ---------- the tabs: a segmented control with a sliding thumb; arrows, Home and End move between them ---------- */
+  if (tablist && win) {
+    const tabs = Array.from(tablist.querySelectorAll<HTMLButtonElement>('[data-app-tab]'));
+    const panels = Array.from(win.querySelectorAll<HTMLElement>('[data-app-panel]'));
+    const thumb = tablist.querySelector<HTMLElement>('[data-app-thumb]');
+    let current = 0;
+
+    const placeThumb = () => {
+      const tab = tabs[current];
+      if (!thumb || !tab) return;
+      // a row on wide screens, a 2 x 2 grid on a phone: the thumb follows the tab in both directions
+      thumb.style.width = `${tab.offsetWidth}px`;
+      thumb.style.height = `${tab.offsetHeight}px`;
+      thumb.style.transform = `translate(${tab.offsetLeft}px, ${tab.offsetTop}px)`;
+    };
+
+    const select = (index: number, focus = false) => {
+      current = (index + tabs.length) % tabs.length;
+      const id = tabs[current]?.dataset.appTab;
+      tabs.forEach((tab, at) => {
+        const on = at === current;
+        tab.setAttribute('aria-selected', on ? 'true' : 'false');
+        tab.tabIndex = on ? 0 : -1;
+      });
+      panels.forEach((panel) => {
+        const on = panel.dataset.appPanel === id;
+        panel.toggleAttribute('data-active', on);
+        panel.inert = !on;
+      });
+      placeThumb();
+      const tab = tabs[current];
+      if (focus) tab?.focus();
+    };
+
+    tabs.forEach((tab, index) => {
+      tab.addEventListener('click', () => select(index));
+      tab.addEventListener('keydown', (event) => {
+        const to =
+          event.key === 'ArrowRight' ? current + 1
+          : event.key === 'ArrowLeft' ? current - 1
+          : event.key === 'Home' ? 0
+          : event.key === 'End' ? tabs.length - 1
+          : null;
+        if (to === null) return;
+        event.preventDefault();
+        select(to, true);
+      });
+    });
+
+    placeThumb();
+    void document.fonts?.ready.then(placeThumb);
+    window.addEventListener('resize', placeThumb);
+    // the thumb only slides once it has its first place, so it never grows in on load
+    window.requestAnimationFrame(() => tablist.setAttribute('data-ready', ''));
+  }
+
+  /* ---------- the window: it rises into place, tilts toward the mouse, and the faces hop into Home's sidebar ---------- */
+  if (stage && win) {
     const reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     const peeks = Array.from(stage.querySelectorAll<HTMLElement>('.app-peek'));
     const clamp01 = (v: number) => Math.min(1, Math.max(0, v));
@@ -103,32 +234,32 @@ const peeks = [
       return t * t * (3 - 2 * t);
     };
 
-    // The simulation starts and pauses on this: the window is at least half on screen.
+    // The faces hop in once, when the window is at least half on screen and still shows Home.
     let hopped = false;
-    new IntersectionObserver(
+    const watcher = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
-          const active = entry.isIntersecting && entry.intersectionRatio >= 0.5;
-          if (active) slot.setAttribute('data-active', 'true');
-          else slot.removeAttribute('data-active');
-          if (active && !hopped && !reduce) {
+          const homeShown = win.querySelector('[data-app-panel="home"][data-active]');
+          if (entry.isIntersecting && entry.intersectionRatio >= 0.5 && !hopped && homeShown && !reduce) {
             hopped = true;
+            watcher.disconnect();
             hop();
           }
         }
       },
       { threshold: [0, 0.25, 0.5, 0.75, 1] },
-    ).observe(slot);
+    );
+    watcher.observe(win);
 
     if (!reduce) {
-      gsap.set(slot, { transformPerspective: 1400 });
+      gsap.set(win, { transformPerspective: 1400 });
 
       // The window rises 80 px and grows from 0.96 to 1, scrubbed over 60% of the viewport.
       const mm = gsap.matchMedia();
       mm.add({ phone: '(max-width: 639px)', wide: '(min-width: 640px)' }, (ctx) => {
         const rise = ctx.conditions?.phone ? 40 : 80;
         gsap.fromTo(
-          slot,
+          win,
           { y: rise, scale: 0.96 },
           {
             y: 0,
@@ -145,16 +276,16 @@ const peeks = [
         );
       });
 
-      // Hovering the window tilts it up to 2 degrees toward the cursor.
-      const rotX = gsap.quickTo(slot, 'rotationX', { duration: 0.2, ease: 'power2.out' });
-      const rotY = gsap.quickTo(slot, 'rotationY', { duration: 0.2, ease: 'power2.out' });
+      // Hovering the window tilts it up to 2 degrees toward the cursor (a mouse only).
+      const rotX = gsap.quickTo(win, 'rotationX', { duration: 0.2, ease: 'power2.out' });
+      const rotY = gsap.quickTo(win, 'rotationY', { duration: 0.2, ease: 'power2.out' });
       stage.addEventListener('pointermove', (event) => {
         if (event.pointerType !== 'mouse') return;
         const rect = stage.getBoundingClientRect();
-        const left = rect.left + slot.offsetLeft;
-        const top = rect.top + slot.offsetTop;
-        const nx = clamp01((event.clientX - left) / slot.offsetWidth) * 2 - 1;
-        const ny = clamp01((event.clientY - top) / slot.offsetHeight) * 2 - 1;
+        const left = rect.left + win.offsetLeft;
+        const top = rect.top + win.offsetTop;
+        const nx = clamp01((event.clientX - left) / win.offsetWidth) * 2 - 1;
+        const ny = clamp01((event.clientY - top) / win.offsetHeight) * 2 - 1;
         rotY(nx * 2);
         rotX(-ny * 2);
       });
@@ -170,7 +301,6 @@ const peeks = [
         const state = { p: 0 };
         const fx = Number(peek.dataset.hopX);
         const fy = Number(peek.dataset.hopY);
-        const key = peek.dataset.hop;
         let originX = 0;
         let originY = 0;
 
@@ -181,12 +311,7 @@ const peeks = [
         };
 
         const target = () => {
-          const avatar = slot!.querySelector<HTMLElement>(`[data-hop-target="${key}"]`);
-          if (avatar) {
-            const r = avatar.getBoundingClientRect();
-            return { x: r.left + r.width / 2, y: r.top + r.height / 2 };
-          }
-          const r = slot!.getBoundingClientRect();
+          const r = win!.getBoundingClientRect();
           return { x: r.left + fx * r.width, y: r.top + fy * r.height };
         };
 

@@ -1,4 +1,5 @@
 ---
+import { ArrowRight } from 'lucide-react';
 import '../styles/hero.css';
 import { CopyCommand } from './ui/CopyCommand';
 import { HeroMobileCta } from './ui/HeroMobileCta';
@@ -76,6 +77,12 @@ const orbs = [
           <span class="hero-live-desk">{d.hero.live}</span>
           <span class="hero-live-phone">{d.hero.livePhone}</span>
         </span>
+        <a class="hero-new hero-intro" href="#new" style="--d:120">
+          <span class="hero-new-tag">{d.hero.news.tag}</span>
+          <span class="hero-live-desk">{d.hero.news.text}</span>
+          <span class="hero-live-phone">{d.hero.news.textPhone}</span>
+          <ArrowRight size={14} strokeWidth={2.2} aria-hidden="true" className="hero-new-arrow" />
+        </a>
       </div>
 
       <h1 class="hero-title display" data-hero-title data-depth="0.3">

@@ -1,6 +1,6 @@
 export type Locale = 'en' | 'pt-BR';
 
-export type Scene = 'brief' | 'approval' | 'room' | 'phone' | 'sleep';
+export type Scene = 'brief' | 'helpers' | 'approval' | 'room' | 'cards' | 'phone' | 'sleep';
 
 export interface Beat {
   scene: Scene;
@@ -44,10 +44,13 @@ export interface Beat {
     reset: string;
   };
   room?: {
-    roomLabel: string;
     mapLabel: string;
     roomAlt: string;
     mapAlt: string;
+  };
+  /** A real screenshot of the app, for the beats that show one (helpers, cards). */
+  shot?: {
+    alt: string;
   };
   phone?: {
     date: string;
@@ -65,6 +68,10 @@ export interface Beat {
     vault: string;
   };
 }
+
+export type AppTab = 'home' | 'chat' | 'dictation' | 'phone';
+
+export type NewsItem = 'dictation' | 'composer' | 'portuguese' | 'account' | 'isolation' | 'keys';
 
 export interface Power {
   icon: 'brain' | 'clock' | 'lock' | 'plug' | 'hand';
@@ -93,6 +100,8 @@ export interface Dictionary {
   };
   hero: {
     live: string;
+    /** The pill beside the live one: what is new in this version, linking to its section. */
+    news: { tag: string; text: string; textPhone: string };
     headline: string[];
     sub: string;
     note: string;
@@ -153,10 +162,16 @@ export interface Dictionary {
     title: string;
     sub: string;
     captions: string[];
-    homeAlt: string;
     /** The shorter line the phone design uses. */
     subShort: string;
-    phoneAlt: string;
+    tabsLabel: string;
+    tabs: { id: AppTab; label: string; alt: string }[];
+  };
+  news: {
+    eyebrow: string;
+    title: string;
+    sub: string;
+    items: { id: NewsItem; title: string; body: string }[];
   };
   oss: {
     eyebrow: string;

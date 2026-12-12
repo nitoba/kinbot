@@ -5,6 +5,7 @@ import Hero from '../components/Hero.astro';
 import Day from '../components/Day.astro';
 import Crew from '../components/Crew.astro';
 import App from '../components/App.astro';
+import News from '../components/News.astro';
 import OSS from '../components/OSS.astro';
 import Install from '../components/Install.astro';
 import FAQ from '../components/FAQ.astro';
@@ -23,9 +24,10 @@ const d = getDictionary(locale);
   <Nav locale={locale} d={d} />
   <main id="main">
     <Hero d={d} />
-    <Day d={d} locale={locale} />
+    <Day d={d} />
     <Crew d={d} />
-    <App d={d} locale={locale} />
+    <App d={d} />
+    <News d={d} />
     <OSS d={d} />
     <Install d={d} locale={locale} />
     <FAQ d={d} />

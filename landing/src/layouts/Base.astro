@@ -11,7 +11,6 @@ interface Props {
 const { locale, d, path } = Astro.props;
 const site = Astro.site ?? new URL('https://kinbot.nitodev.com.br');
 const canonical = new URL(path, site).href;
-const altPath = locale === 'en' ? '/pt-BR/' : '/';
 const htmlLang = locale === 'pt-BR' ? 'pt-BR' : 'en';
 const ogLocale = locale === 'pt-BR' ? 'pt_BR' : 'en_US';
 

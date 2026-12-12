@@ -2,8 +2,6 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import '../../styles/sim.css';
 import { makeT } from './copy';
 import { ConnectScene } from './scenes/Connect';
-import { HomeScene } from './scenes/Home';
-import { RoomScene } from './scenes/Room';
 import type { Locale, SceneId } from './types';
 import { place, useBox, type Size } from './useFit';
 import { usePlayback } from './usePlayback';
@@ -17,8 +15,6 @@ export interface AppSimProps {
 
 /** Native design widths: the scene is laid out this wide and scaled to the slot's width with a transform; the height follows the slot. */
 const NATIVE: Record<SceneId, Size> = {
-  home: { w: 1440, h: 900 },
-  room: { w: 860, h: 500 },
   connect: { w: 800, h: 560 },
 };
 const NATIVE_COMPACT: Partial<Record<SceneId, Size>> = {
@@ -39,7 +35,7 @@ function useFrozenAt(): number | null {
 
 /**
  * A live simulation of the Kinbot app, built with real DOM, for the landing page.
- * Mount it inside `<div class="sim-slot" data-sim-slot="home|room|connect">`; it fills the slot,
+ * Mount it inside `<div class="sim-slot" data-sim-slot="connect">`; it fills the slot,
  * plays only while the slot is active, and shows its finished state when motion is reduced.
  */
 export default function AppSim({ scene, locale = 'en', active }: AppSimProps) {
@@ -71,8 +67,6 @@ export default function AppSim({ scene, locale = 'en', active }: AppSimProps) {
         className="sim-stage"
         style={{ width: w, height: h, transform: `scale(${k})` }}
       >
-        {scene === 'home' && <HomeScene {...sceneProps} />}
-        {scene === 'room' && <RoomScene {...sceneProps} />}
         {scene === 'connect' && <ConnectScene {...sceneProps} />}
       </div>
     </div>

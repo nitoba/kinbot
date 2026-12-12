@@ -26,4 +26,4 @@ export function alternateLocale(locale: Locale): Locale {
   return locale === 'en' ? 'pt-BR' : 'en';
 }
 
-export type { Dictionary, Locale };
+export type { AppTab, Dictionary, Locale, NewsItem } from './types';

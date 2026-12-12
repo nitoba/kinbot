@@ -1,5 +1,5 @@
 ---
-import { BadgeCheck, EyeOff, Laptop, Sparkles } from 'lucide-react';
+import { BadgeCheck, EyeOff, FolderLock, Laptop, LockKeyhole, Sparkles } from 'lucide-react';
 import '../styles/crew-app-oss.css';
 import type { Dictionary } from '../i18n';
 
@@ -9,7 +9,7 @@ interface Props {
 
 const { d } = Astro.props;
 
-const promiseIcons = [Laptop, BadgeCheck, EyeOff, Sparkles];
+const promiseIcons = [Laptop, BadgeCheck, EyeOff, Sparkles, FolderLock, LockKeyhole];
 
 // The count comes from GitHub at build time. If GitHub can't be reached, or the repo has no stars yet,
 // the copy's fallback is shown instead (an empty fallback means the button carries no number at all).

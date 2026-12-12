@@ -14,6 +14,7 @@ const env = await moduleEnv("onboarding-ui", (path) =>
     `export { Onboarding } from ${path("components/kinbot/Onboarding.tsx")};`,
     `export { useCrew } from ${path("lib/kinbot/useCrew.ts")};`,
     `export { FinishSetup } from ${path("components/kinbot/FinishSetup.tsx")};`,
+    `export { PhoneNudge } from ${path("components/kinbot/OnboardingPhone.tsx")};`,
     `export { useApp } from ${path("store.ts")};`,
     `export { useAccount, resetAccountForTest } from ${path("lib/kinbot/account/accountStore.ts")};`,
     `export { setProviders, resetProvidersForTest } from ${path("lib/kinbot/providers.ts")};`,
@@ -21,7 +22,7 @@ const env = await moduleEnv("onboarding-ui", (path) =>
   ].join("\n"),
 );
 const { h, mod, click, typeInto, buttonNamed, flush } = env;
-const { Onboarding, useCrew, FinishSetup, useApp, setProviders, resetProvidersForTest } = mod as any;
+const { Onboarding, useCrew, FinishSetup, PhoneNudge, useApp, setProviders, resetProvidersForTest } = mod as any;
 const { useAccount, resetAccountForTest } = mod as any;
 const { loadOnboarding, onboard, receiveOnboarding, resetOnboardingForTest, useOnboardingStore } = mod as any;
 after(() => env.close());
@@ -43,6 +44,11 @@ let clock: number;
 let gateway: unknown[];
 /** Draw the page for a phone (the layout query matches). */
 let phone: boolean;
+/** The device is a phone (a coarse pointer): the phone step is the phone's own (issue #288). */
+let coarse: boolean;
+/** What the gateway knows about the phone, and the way in (Settings › Remote access). */
+let phoneStatus: Record<string, unknown>;
+let access: Record<string, unknown>;
 
 const json = (status: number, body: unknown) => ({ ok: status < 400, status, json: async () => body });
 const provider = (patch: Record<string, unknown> = {}) => ({
@@ -77,6 +83,15 @@ beforeEach(() => {
   clock = 1_000;
   gateway = [];
   phone = false;
+  coarse = false;
+  phoneStatus = { seen: false, installed: false, phones: 0, test: null };
+  access = {
+    password: { set: true, fromEnv: false },
+    tailscale: { installed: true, enabled: true, url: "https://kinbot.tail.ts.net", serving: true },
+    tunnel: { enabled: false, url: null, error: null, available: true },
+    cloudflareAccess: null,
+    landingOnly: false,
+  };
   globals.fetch = (async (url: string, init: RequestInit = {}) => {
     const method = init.method ?? "GET";
     if (url === "/api/onboarding" && method === "GET") return json(200, { state: server });
@@ -89,6 +104,17 @@ beforeEach(() => {
       return json(200, { state: server });
     }
     if (url === "/api/providers") return json(200, { providers: gateway });
+    if (url === "/api/access") return json(200, access);
+    if (url === "/api/phone") return json(200, phoneStatus);
+    if (url === "/api/phone/test" && method === "POST") {
+      const asked = JSON.parse(String(init.body));
+      posted.push({ phoneTest: asked });
+      // As the gateway: a test still on its way isn't sent twice, unless "Send again" asks.
+      const last = phoneStatus.test as { sentAt: number; arrivedAt: number | null } | null;
+      const pending = !!last && last.arrivedAt === null && Date.now() - last.sentAt < 30_000;
+      if (asked.again || !pending) phoneStatus = { ...phoneStatus, test: { sentAt: Date.now(), arrivedAt: null } };
+      return json(200, { sent: 1, ...phoneStatus });
+    }
     if (url === "/api/mcp/import/sources")
       return sourcesStatus === 200
         ? json(200, { sources: foundSources, ...(sourcesUnavailable ? { unavailable: sourcesUnavailable } : {}) })
@@ -126,18 +152,26 @@ beforeEach(() => {
     const list = realMedia.call(env.window, query);
     return new Proxy(list, {
       get: (target, key) => {
-        if (key === "matches") return query.includes("reduce") || (phone && query.includes("max-width: 760px"));
+        if (key === "matches")
+          return (
+            query.includes("reduce") ||
+            (phone && query.includes("max-width: 760px")) ||
+            (coarse && query.includes("pointer: coarse"))
+          );
         const value = Reflect.get(target, key);
         return typeof value === "function" ? value.bind(target) : value;
       },
     });
   }) as typeof realMedia;
+  // What the page asks about the device (lib/kinbot/activity.ts) reads the global one.
+  globals.matchMedia = env.window.matchMedia;
   useApp.setState({ connection: "open", offline: false, providers: [], settings: { userName: "Maria" }, bots: {} });
 });
 afterEach(async () => {
   await env.unmount();
   globals.fetch = realFetch;
   env.window.matchMedia = realMedia;
+  delete globals.matchMedia;
 });
 
 const text = (el: Element | null | undefined) => el?.textContent ?? "";
@@ -429,79 +463,7 @@ test("Skip setup for now pauses the guide", async () => {
   assert.equal(stored().status, "paused");
 });
 
-test("the last step names what is set and what was skipped, and says hi to the bot", async () => {
-  useApp.setState({
-    bots: {
-      atlas: {
-        slug: "atlas",
-        name: "Atlas",
-        label: "Personal assistant",
-        shape: "squircle",
-        color: "green",
-        model: null,
-      },
-    },
-    settings: { userName: "Maria" },
-  });
-  await open(
-    {
-      at: "ready",
-      botSlug: "atlas",
-      outcomes: { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" },
-    },
-    [provider()],
-  );
-  assert.equal(title(), "You're ready, Maria!");
-  assert.match(text(document.querySelector(".kin-ob-eyebrow")), /ALL SET/);
-  const rows = [...document.querySelectorAll(".kin-ob-sumrow")];
-  assert.deepEqual(
-    rows.map((row) => row.getAttribute("data-status")),
-    ["done", "done", "done", "skipped", "skipped", "skipped"],
-  );
-  assert.match(text(rows[1]), /Claude\s*maria@example\.com/);
-  assert.match(text(rows[5]), /Settings › Notifications/);
-  assert.match(text(document.querySelector(".kin-crew[data-party] .kin-crew-tag")), /new here/);
-  assert.match(text(document.querySelector(".kin-crew-line")), /You did it, Maria!/);
-  await click(buttonNamed("Say hi to Atlas"));
-  await settle();
-  assert.deepEqual(posted, [{ op: "finish" }]);
-  assert.equal(stored().status, "done");
-  assert.equal(useApp.getState().selected, "atlas");
-});
-
 const LONG = "Assistente da Maria Fernanda";
-const withLongBot = () =>
-  useApp.setState({
-    bots: {
-      maria: { slug: "maria", name: LONG, label: "Personal assistant", shape: "squircle", color: "green", model: null },
-    },
-  });
-const readyAt = (list: unknown[] = [provider()]) =>
-  open(
-    {
-      at: "ready",
-      botSlug: "maria",
-      outcomes: { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" },
-    },
-    list,
-  );
-
-test("a long bot name keeps the last step's button on one line: cut by its class, the whole name in aria-label", async () => {
-  withLongBot();
-  await readyAt();
-  const button = primary();
-  assert.equal(button.getAttribute("aria-label"), `Say hi to ${LONG}`);
-  assert.equal(button.getAttribute("title"), `Say hi to ${LONG}`);
-  const label = button.querySelector(".kin-ob-label");
-  assert.ok(label, "the label has the class that cuts it with an ellipsis");
-  assert.equal(text(label), `Say hi to ${LONG}`);
-  // The name on the crew's stage is cut the same way, and is still whole for a pointer hovering it.
-  const tag = document.querySelector(".kin-crew-tag");
-  assert.ok(tag);
-  assert.equal(tag.getAttribute("title"), LONG);
-  assert.ok(document.querySelector(".kin-crew")?.hasAttribute("data-newcomer"));
-});
-
 test("the stylesheet cuts the label and the tag with an ellipsis and keeps the footer on one row", () => {
   const css = readFileSync(new URL("../src/onboarding.css", import.meta.url), "utf8");
   const rule = (selector: string) =>
@@ -519,23 +481,6 @@ test("any step's primary label is the same: Create <name> on the first-bot step"
   await typeInto(document.querySelector(".kin-ob-bot-form input"), LONG);
   assert.equal(primary().getAttribute("aria-label"), `Create ${LONG}`);
   assert.ok(primary().querySelector(".kin-ob-label"));
-});
-
-test("the ready step has no Back and no Skip, on a desktop and on a phone", async () => {
-  withLongBot();
-  await readyAt();
-  assert.ok(!buttonNamed("Back"));
-  assert.ok(!buttonNamed("Skip setup for now"));
-  assert.ok(!document.querySelector("[data-skip]"));
-  assert.ok(!document.querySelector(".kin-ob-rail-foot"));
-  await env.unmount();
-  phone = true;
-  await readyAt();
-  assert.ok(document.querySelector('[data-testid="onboarding"][data-narrow]'));
-  assert.ok(!buttonNamed("Back"));
-  assert.ok(!buttonNamed("Skip"));
-  assert.ok(!document.querySelector(".kin-ob-top .kin-ob-skip"));
-  assert.ok(document.querySelector(".kin-ob-top"), "the progress stays");
 });
 
 test("the earlier steps keep Back and Skip", async () => {
@@ -872,24 +817,6 @@ const readyBot = () =>
       },
     },
   });
-const done = { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" } as const;
-
-test("the last step offers three first requests, and none is sent until its card is pressed", async () => {
-  readyBot();
-  await open({ at: "ready", botSlug: "atlas", outcomes: done }, [provider()]);
-  const cards = [...document.querySelectorAll<HTMLButtonElement>("[data-request]")];
-  assert.deepEqual(
-    cards.map((card) => card.getAttribute("data-request")),
-    ["week", "mail", "trip"],
-  );
-  assert.ok(cards.every((card) => /Ask Atlas/.test(text(card))));
-  assert.deepEqual(posted, [], "opening the page finishes nothing");
-});
-
-test("with no bot there is nothing to ask: no request cards", async () => {
-  await open({ at: "ready", outcomes: done }, [provider()]);
-  assert.equal(document.querySelectorAll("[data-request]").length, 0);
-});
 
 test("a gateway that can't save the T3 step asks once and stays on it, with Continue to press", async () => {
   failPosts = true;
@@ -987,9 +914,203 @@ test("a phone's first bot leaves the whole screen to the form: no crew, and Not 
   assert.ok(buttonNamed("Not now", document.querySelector(".kin-ob-footer")!));
 });
 
-test("notifications: what one looks like and the state of this device are one card", async () => {
-  await open({ at: "notify", outcomes: { t3: "done", providers: "done", bot: "done", app: "done" } }, [provider()]);
-  const card = document.querySelector(".kin-ob-notify")!;
-  assert.ok(card.querySelector(".kin-ob-samples"));
-  assert.ok(card.querySelector("[data-notify-stage], [role=status]"));
+// ---------- Take it on your phone (issue #288) ----------
+
+const atPhone = { at: "notify", outcomes: { t3: "done", providers: "done", bot: "done", app: "done" } } as const;
+const phoneRow = (id: string) => document.querySelector<HTMLElement>(`.kin-ob-phone-rows li[data-row="${id}"]`)!;
+
+test("on a computer the phone step shows the code of the way in, and rows that tick as the phone does its part", async () => {
+  await open(atPhone, [provider()]);
+  assert.equal(title(), "Take your crew in your pocket");
+  assert.ok(document.querySelector(".kin-ob-qr[role=img]"), "the code of the address that is on");
+  assert.match(text(document.querySelector(".kin-ob-qr-host")), /kinbot\.tail\.ts\.net/);
+  assert.equal(phoneRow("scan").dataset.state, "current");
+  assert.match(text(phoneRow("scan")), /Waiting for your phone/);
+  assert.match(text(document.querySelector(".kin-ob-away")), /On · kinbot\.tail\.ts\.net/);
+  assert.equal(primary().getAttribute("aria-label"), "Do it later");
+  phoneStatus = { seen: true, installed: true, phones: 1, test: null };
+  await env.act(async () => void (await new Promise((done) => setTimeout(done, 2_100)), await flush()));
+  await settle();
+  assert.equal(phoneRow("scan").dataset.state, "done");
+  assert.equal(phoneRow("install").dataset.state, "done");
+  assert.deepEqual(
+    posted.filter((entry: any) => entry.phoneTest),
+    [{ phoneTest: { again: false } }],
+    "a phone that can get one is sent the test once, by itself",
+  );
+  assert.match(text(phoneRow("test")), /On its way/);
+  phoneStatus = { ...phoneStatus, test: { sentAt: Date.now(), arrivedAt: Date.now() } };
+  await env.act(async () => void (await new Promise((done) => setTimeout(done, 2_100)), await flush()));
+  await settle();
+  assert.equal(phoneRow("test").dataset.state, "done");
+  assert.equal(primary().getAttribute("aria-label"), "Continue");
+  await click(primary());
+  await settle();
+  assert.deepEqual(posted.at(-1), { op: "complete", step: "notify" });
+});
+
+test("a test that didn't arrive in 30 s says so, with Send again", async () => {
+  phoneStatus = { seen: true, installed: true, phones: 1, test: null };
+  await open(atPhone, [provider()]);
+  phoneStatus = { ...phoneStatus, test: { sentAt: Date.now() - 31_000, arrivedAt: null } };
+  await env.act(async () => void (await new Promise((done) => setTimeout(done, 2_100)), await flush()));
+  await settle();
+  assert.equal(phoneRow("test").dataset.state, "failed");
+  assert.match(text(document.querySelector(".kin-ob-late")), /The notification didn't arrive/);
+  await click(buttonNamed("Send again"));
+  await settle();
+  assert.deepEqual(posted.at(-1), { phoneTest: { again: true } });
+});
+
+test("with no way in, the code waits for Use away from home, and the switch turns Tailscale on", async () => {
+  access = { ...access, tailscale: { installed: true, enabled: false, url: null } };
+  const calls: string[] = [];
+  const before = globals.fetch;
+  globals.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (url === "/api/access/tailscale") {
+      calls.push(String(init.body));
+      access = {
+        ...access,
+        tailscale: { installed: true, enabled: true, url: "https://kinbot.tail.ts.net", serving: true },
+      };
+      return { ok: true, status: 200, json: async () => access };
+    }
+    return before(url, init);
+  }) as typeof fetch;
+  await open(atPhone, [provider()]);
+  assert.ok(document.querySelector(".kin-ob-qr[data-empty]"));
+  assert.match(text(document.querySelector(".kin-ob-qr")), /The code shows up once your phone has a way in/);
+  await click(document.querySelector(".kin-ob-away [role=switch]"));
+  await settle();
+  assert.deepEqual(calls, ['{"on":true}']);
+  assert.ok(document.querySelector(".kin-ob-qr[role=img]"), "the code is there once the way in is");
+});
+
+test("Do it later skips the step, and the rail says Home has it", async () => {
+  await open(atPhone, [provider()]);
+  await click(primary());
+  await settle();
+  assert.deepEqual(posted.at(-1), { op: "skip", step: "notify" });
+  assert.match(text(railItem("notify")), /Skipped · do it from Home/);
+});
+
+test("on the phone itself the step is add to home screen, allow notifications, get the test", async () => {
+  coarse = true;
+  phone = true;
+  await open({ at: "notify", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
+  assert.equal(title(), "You're already on your phone");
+  assert.ok(!document.querySelector(".kin-ob-qr"), "no code to scan on the phone");
+  assert.equal(phoneRow("install").dataset.state, "current");
+  await click(buttonNamed("I added it"));
+  assert.equal(phoneRow("install").dataset.state, "done");
+  // This browser has no notifications at all (an iPhone's Safari tab): the step says where they are.
+  assert.match(text(document.querySelector(".kf-note")), /This browser doesn't show notifications/);
+  assert.ok(buttonNamed("Do it later"));
+  // The phone that came in through the way in can't turn it off from here.
+  assert.ok(document.querySelector<HTMLButtonElement>(".kin-ob-away [role=switch]")?.disabled);
+});
+
+test("on a phone, leaving the first bot passes over Install the app: the phone step installs it", async () => {
+  coarse = true;
+  phone = true;
+  await open({ at: "connect", outcomes: { t3: "done", providers: "done", bot: "done" } }, [provider()]);
+  await click(buttonNamed("Skip this step"));
+  await settle();
+  assert.equal(stored().at, "notify");
+  assert.equal(stored().outcomes.app, undefined, "nothing is said about the computer's app");
+});
+
+// ---------- What have you been putting off? (issue #287) ----------
+
+const atLast = {
+  at: "ready",
+  botSlug: "atlas",
+  outcomes: { t3: "done", providers: "done", bot: "done", app: "skipped", notify: "skipped" },
+} as const;
+
+test("the last step asks what you've been putting off; an idea fills the answer in, and nothing is sent until Start", async () => {
+  readyBot();
+  await open(atLast, [provider()]);
+  assert.equal(title(), "What have you been putting off?");
+  assert.match(text(document.querySelector(".kin-ob-lede")), /Tell Atlas\. It starts there, today\./);
+  const start = document.querySelector<HTMLButtonElement>(".kin-ob-later-go")!;
+  assert.equal(start.getAttribute("aria-label"), "Start with Atlas");
+  assert.ok(start.disabled, "nothing to start with yet");
+  assert.deepEqual(
+    [...document.querySelectorAll("[data-idea]")].map((chip) => chip.getAttribute("data-idea")),
+    ["bills", "dentist", "bank", "trip"],
+  );
+  await click(document.querySelector("[data-idea=dentist]"));
+  assert.equal(
+    document.querySelector<HTMLTextAreaElement>(".kin-ob-later-box")!.value,
+    "Book a dentist appointment for next week",
+  );
+  assert.equal(document.querySelector("[data-idea=dentist]")!.getAttribute("aria-pressed"), "true");
+  assert.ok(!start.disabled);
+  assert.deepEqual(posted, [], "opening and picking send nothing");
+  assert.ok(buttonNamed("Back"), "the step before is one press away");
+});
+
+test("Skip on the last step ends the guide and goes to Home", async () => {
+  readyBot();
+  await open(atLast, [provider()]);
+  await click(primary());
+  await settle();
+  assert.deepEqual(posted, [{ op: "finish" }]);
+  assert.equal(stored().status, "done");
+  assert.equal(useApp.getState().page, "home");
+});
+
+test("with no bot to tell, the last step only goes to Home", async () => {
+  await open({ ...atLast, botSlug: undefined }, [provider()]);
+  assert.ok(!document.querySelector(".kin-ob-later"));
+  assert.equal(primary().getAttribute("aria-label"), "Go to Home");
+});
+
+test("a long bot name keeps Start on one line: the whole name in its aria-label", async () => {
+  const name = "Assistente da Maria Fernanda";
+  useApp.setState({
+    bots: { maria: { slug: "maria", name, shape: "squircle", color: "green", model: null, projectId: "p" } },
+  });
+  await open({ ...atLast, botSlug: "maria" }, [provider()]);
+  assert.equal(document.querySelector(".kin-ob-later-go")!.getAttribute("aria-label"), `Start with ${name}`);
+  assert.ok(document.querySelector(".kin-ob-later-go .truncate"));
+});
+
+// ---------- Home's reminder (issue #288) ----------
+
+const fallback = () => h("p", { "data-testid": "fallback" }, "bell");
+
+test("whoever skipped the phone step sees the reminder on Home until a phone can get notifications", async () => {
+  env.window.localStorage.removeItem("kinbot.phone.nudge");
+  server = { ...seedState("new", 1), status: "done", outcomes: { notify: "skipped" } };
+  await env.act(async () => void (await loadOnboarding()));
+  await env.mount(h(PhoneNudge, { fallback: h(fallback) }));
+  await settle();
+  const card = document.querySelector("[data-testid=phone-nudge]")!;
+  assert.match(text(card), /Take your crew on your phone/);
+  assert.ok(buttonNamed("Show the code", card));
+  await click(card.querySelector("[aria-label=Dismiss]"));
+  assert.ok(!document.querySelector("[data-testid=phone-nudge]"));
+  assert.ok(document.querySelector("[data-testid=fallback]"), "the notifications card keeps its place");
+  assert.equal(env.window.localStorage.getItem("kinbot.phone.nudge"), "dismissed");
+  env.window.localStorage.removeItem("kinbot.phone.nudge");
+});
+
+test("a phone that can get notifications, or a guide that didn't skip the step, leaves Home's card as it was", async () => {
+  env.window.localStorage.removeItem("kinbot.phone.nudge");
+  phoneStatus = { seen: true, installed: true, phones: 1, test: null };
+  server = { ...seedState("new", 1), status: "done", outcomes: { notify: "skipped" } };
+  await env.act(async () => void (await loadOnboarding()));
+  await env.mount(h(PhoneNudge, { fallback: h(fallback) }));
+  await settle();
+  assert.ok(!document.querySelector("[data-testid=phone-nudge]"));
+  assert.ok(document.querySelector("[data-testid=fallback]"));
+  await env.unmount();
+  server = { ...seedState("new", 1), status: "done", outcomes: { notify: "done" } };
+  phoneStatus = { seen: false, installed: false, phones: 0, test: null };
+  await env.act(async () => void (await loadOnboarding()));
+  await env.mount(h(PhoneNudge, { fallback: h(fallback) }));
+  await settle();
+  assert.ok(!document.querySelector("[data-testid=phone-nudge]"));
 });

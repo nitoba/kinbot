@@ -9,6 +9,8 @@ import type { Bot } from "../types";
 import { botOfProject } from "./access";
 import { botDefaultModel } from "./botModel";
 import { forgetChatLinks } from "./chatLinks";
+import { forgetChatTitle, markNamedByHand } from "./chatTitles";
+import { dropToReadOf } from "./toRead";
 import { isBotChat, NEW_CHAT_TITLE, titleFromMessage } from "./chats";
 import { t } from "../i18n.ts";
 
@@ -53,9 +55,14 @@ async function createChatOnce(bot: Bot) {
   }
 }
 
-export async function renameChat(threadId: string, title: string) {
+/**
+ * Gives a chat a name. `hand` (the default): the person's, and nothing renames it again (#293, the gateway keeps whose it is);
+ * `auto`: the one made from the first message, which a bot may replace once.
+ */
+export async function renameChat(threadId: string, title: string, by: "hand" | "auto" = "hand") {
   const clean = title.replace(/\s+/g, " ").trim();
   if (!clean) throw new Error(t("chatActions.needsName"));
+  if (by === "hand") await markNamedByHand(threadId);
   await t3.dispatch({ type: "thread.metadata.update", threadId, title: clean.slice(0, 120) });
 }
 
@@ -76,7 +83,7 @@ export async function nameNewChat(slug: string, threadId: string, text: string, 
   }
   named.add(threadId);
   // A name that doesn't arrive leaves "New chat", which the user can change; the next message tries again.
-  await renameChat(threadId, title).catch(() => named.delete(threadId));
+  await renameChat(threadId, title, "auto").catch(() => named.delete(threadId));
 }
 
 export async function pinChat(threadId: string, pinned: boolean) {
@@ -144,4 +151,6 @@ async function removeChat(bot: Bot, threadId: string) {
   });
   leaveChat(bot, threadId);
   void forgetChatLinks(threadId); // (#65) No "Continued in" to a chat that is gone
+  forgetChatTitle(threadId); // (#293)
+  void dropToReadOf(threadId); // (#292) Nothing to read in a chat that is gone
 }

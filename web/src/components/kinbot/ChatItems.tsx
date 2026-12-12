@@ -11,6 +11,8 @@ import { useApp } from "../../store";
 import { isActiveRun, workingPhrases } from "../../lib/transcript";
 import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import { ShimmerText } from "./Shimmer";
+import { TitleMark } from "./ChatRename";
+import { useNaming } from "./useNaming"; // (#293) "Giving it a name…" while the bot answers the first message
 import type { Bot, Run } from "../../lib/types";
 import { HoldButton, type MenuPoint } from "../ui";
 import { enterOnce } from "../../lib/kinbot/enter";
@@ -26,11 +28,22 @@ export type ChatItemsProps = {
   onMenu?: (point: MenuPoint, chat: ChatRow) => void;
   renaming?: string | null;
   onRename?: (chat: ChatRow, title: string) => void;
+  /** F2 on a row (#293). */
+  onStartRename?: (chat: ChatRow) => void;
   /** What shows when the bot has only its main conversation. The column's one-line hint by default; null for nothing. */
   empty?: ReactNode;
 };
 
-export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRename, empty }: ChatItemsProps) {
+export function ChatItems({
+  bot,
+  chats,
+  onOpen,
+  onMenu,
+  renaming = null,
+  onRename,
+  onStartRename,
+  empty,
+}: ChatItemsProps) {
   const { groups, open, archived, selected, lives, showArchived, toggleArchived } = chats;
   const item = (chat: ChatRow, isRenaming: boolean) => (
     <li key={chat.threadId} data-key={chat.threadId}>
@@ -42,6 +55,7 @@ export function ChatItems({ bot, chats, onOpen, onMenu, renaming = null, onRenam
         onOpen={() => onOpen(chat.threadId)}
         onMenu={onMenu && ((point) => onMenu(point, chat))}
         onRename={(title) => onRename?.(chat, title)}
+        onStartRename={onStartRename && (() => onStartRename(chat))}
       />
     </li>
   );
@@ -165,6 +179,7 @@ function ChatItem({
   onOpen,
   onMenu,
   onRename,
+  onStartRename,
 }: {
   chat: ChatRow;
   live: ChatLive | undefined;
@@ -173,7 +188,9 @@ function ChatItem({
   onOpen: () => void;
   onMenu?: (point: MenuPoint) => void;
   onRename: (title: string) => void;
+  onStartRename?: () => void;
 }) {
+  const naming = useNaming(chat, live);
   const Icon = CHAT_ICONS[chatIconKey(chat)];
   const tone = chat.archived ? undefined : live?.kind;
   if (renaming)
@@ -219,8 +236,9 @@ function ChatItem({
               chat.archived ? "text-muted" : "text-fg",
             )}
           >
-            {chat.title}
+            {naming ? <ShimmerText>{t("chatName.naming")}</ShimmerText> : chat.title}
           </span>
+          {!naming && !chat.main && <TitleMark threadId={chat.threadId} className="self-center" />}
           {!(live?.kind === "working" && !chat.archived) && (
             <span className="kin-chat-time tabular shrink-0 text-[11px] text-text-subtle">{timeAgo(chat.at)}</span>
           )}
@@ -236,6 +254,12 @@ function ChatItem({
       ref={enterOnce}
       onClick={onOpen}
       onMenu={onMenu}
+      onKeyDown={(event) => {
+        if (event.key === "F2" && onStartRename && !chat.main && !chat.archived) {
+          event.preventDefault();
+          onStartRename();
+        }
+      }}
       aria-current={current}
       className={className}
     >

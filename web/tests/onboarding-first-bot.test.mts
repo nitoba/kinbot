@@ -237,7 +237,7 @@ test('Continue on the "already here" card completes the step with no slug', asyn
   assert.deepEqual(posted, [{ op: "complete", step: "bot" }, passedOver]);
 });
 
-test("a bot T3 gave no conversation is said in a toast like the dialog does, and the last step doesn't claim a chat", async () => {
+test("a bot T3 gave no conversation is said in a toast like the dialog does, and the last step still starts one", async () => {
   noConversation = true;
   await show();
   await nameIt("Atlas");
@@ -254,21 +254,20 @@ test("a bot T3 gave no conversation is said in a toast like the dialog does, and
   await env.unmount();
   resetOnboardingForTest();
   await show();
-  assert.equal(title(), "You're ready, Maria!");
+  assert.equal(title(), "What have you been putting off?");
   assert.doesNotMatch(text(document.body), /waiting in its first chat/);
-  assert.match(text(document.querySelector(".kin-ob-lede")), /Atlas is made, but T3 didn't start its first chat/);
-  assert.ok(document.querySelector(".kin-ob-warn-chat"), "a card says what to do");
-  assert.equal(text(primary()).trim(), "Go to Home", "there is no chat to say hi in");
+  // Start makes a chat of its own, so a bot with no first chat can still begin with the answer.
+  assert.ok(document.querySelector(".kin-ob-later-go"));
 });
 
-test("a bot with its chat is still waiting in it", async () => {
+test("the last step names the bot that starts with the answer", async () => {
   bots = { atlas: botOf("atlas", "Atlas", { primary: true }) };
   useApp.setState({ bots });
   server = { ...server, at: "ready", botSlug: "atlas", outcomes: { t3: "done", providers: "done", bot: "done" } };
   await show();
-  assert.match(text(document.querySelector(".kin-ob-lede")), /Atlas is waiting in its first chat/);
-  assert.ok(!document.querySelector(".kin-ob-warn-chat"));
-  assert.match(text(primary()), /Say hi to Atlas/);
+  assert.match(text(document.querySelector(".kin-ob-lede")), /Tell Atlas\. It starts there, today\./);
+  assert.match(text(document.querySelector(".kin-ob-later-note")), /Atlas opens a chat with it and gets started\./);
+  assert.equal(text(primary()).trim(), "Skip");
 });
 
 test('"Not now" skips the first bot: nothing is made, and the guide goes on', async () => {
@@ -280,7 +279,7 @@ test('"Not now" skips the first bot: nothing is made, and the guide goes on', as
   assert.equal(title(), "Install the app");
 });
 
-// ---------- the three first requests ----------
+// ---------- the answer to "What have you been putting off?" (issue #287) ----------
 
 const ready = async () => {
   bots = { atlas: botOf("atlas", "Atlas", { primary: true }) };
@@ -288,22 +287,27 @@ const ready = async () => {
   server = { ...server, at: "ready", botSlug: "atlas", outcomes: { t3: "done", providers: "done", bot: "done" } };
   await show();
 };
-const request = (id: string) => document.querySelector<HTMLButtonElement>(`[data-request="${id}"]`)!;
+const start = () => document.querySelector<HTMLButtonElement>(".kin-ob-later-go")!;
+const typeAnswer = () => typeInto(document.querySelector(".kin-ob-later-box"), "Plan my week");
 const finishes = () => posted.filter((action: any) => action.op === "finish").length;
 const sent = () =>
   dispatched.filter((command) => /plan my week/i.test(JSON.stringify(command.message ?? command.text ?? "")));
 
-test("pressing a first request makes one chat, sends its message once and ends the guide; nothing goes before that", async () => {
+test("Start makes the bot's first chat with the answer, sends it once and ends the guide; nothing goes before that", async () => {
   await ready();
   assert.deepEqual([chats, dispatched, posted], [[], [], []], "showing the page asks for nothing");
+  await typeAnswer();
   let release!: () => void;
   chatGate = new Promise((resolve) => (release = resolve));
-  const card = request("week");
+  const button = start();
   // Two presses in the same instant, as a double click lands before the page can redraw.
-  await env.act(async () => (card.click(), card.click(), await flush()));
+  await env.act(async () => (button.click(), button.click(), await flush()));
   assert.equal(chats.length, 1, "a double click makes one chat");
-  assert.ok(card.disabled && request("mail").disabled, "and no card can be pressed while it goes");
-  assert.ok(primary().disabled, "nor Say hi");
+  assert.ok(
+    document.querySelector<HTMLTextAreaElement>(".kin-ob-later-box")!.disabled,
+    "the answer waits while it goes",
+  );
+  assert.ok(primary().disabled, "nor can Skip be pressed");
   assert.equal(finishes(), 0, "the guide isn't over before the chat exists");
   await env.act(async () => (release(), await flush(), await flush()));
   await settle();
@@ -312,18 +316,20 @@ test("pressing a first request makes one chat, sends its message once and ends t
   assert.equal(finishes(), 1);
 });
 
-test("a first request whose chat can't be made says why, sends nothing, and can be tried again", async () => {
+test("an answer whose chat can't be made says why, sends nothing, and can be tried again", async () => {
   await ready();
+  await typeAnswer();
   chatStatus = 503;
-  await click(request("week"));
+  await click(start());
   await settle();
   assert.match(String(useApp.getState().toast), /The gateway is busy/);
   assert.deepEqual(sent(), []);
   assert.equal(finishes(), 0);
-  assert.equal(title(), "You're ready, Maria!", "the person stays with the cards");
-  assert.ok(!request("week").disabled && !primary().disabled);
+  assert.equal(title(), "What have you been putting off?", "the person stays with the answer");
+  assert.equal(document.querySelector<HTMLTextAreaElement>(".kin-ob-later-box")!.value, "Plan my week");
+  assert.ok(!start().disabled && !primary().disabled);
   chatStatus = 200;
-  await click(request("week"));
+  await click(start());
   await settle();
   assert.equal(sent().length, 1);
   assert.equal(finishes(), 1);

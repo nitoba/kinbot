@@ -42,3 +42,21 @@ export async function deleteSection(name: string, members: readonly Pick<Bot, "s
     sections: (settings?.sections ?? []).filter((entry) => entry !== name),
   }));
 }
+
+/**
+ * Renames a section (#293): its bots go to the new name and the saved list keeps the section where it was. A name another
+ * section already has (without regard to case) is that section: the two become one, and the saved list keeps the other's place.
+ */
+export async function renameSection(from: string, to: string, members: readonly Pick<Bot, "slug">[]) {
+  const name = to.replace(/\s+/g, " ").trim();
+  if (!name || name === from) return;
+  const taken = (entry: string) => entry.toLowerCase() === name.toLowerCase();
+  let target = name;
+  await changeSettings((settings) => {
+    const saved = settings?.sections ?? [];
+    target = saved.find((entry) => entry !== from && taken(entry)) ?? name;
+    const renamed = saved.flatMap((entry) => (entry === from ? (saved.includes(target) ? [] : [target]) : [entry]));
+    return { sections: renamed.includes(target) ? renamed : [...renamed, target] };
+  });
+  for (const bot of members) await updateBot(bot.slug, { section: target });
+}

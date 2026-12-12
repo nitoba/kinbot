@@ -17,14 +17,14 @@ export type Live = {
   /** The names of the providers that can run a bot. */
   connected: string[];
   installed: boolean;
-  /** Notifications on this device are on. */
-  notifying: boolean;
   /** The first bot's name, when it exists. */
   botName: string | null;
   /** How many tools other apps on this computer hold that could be imported; null until the search is over (0 if it failed), and where nobody asked. */
   toolsFound: number | null;
   /** The install has an account: "Create your access" was the guide's first step and is done (issue #240). */
   account?: boolean;
+  /** The guide is open on a phone: its phone step installs the app too, so "Install the app" is left out (issue #288). */
+  phone?: boolean;
 };
 
 export const noLive: Live = {
@@ -32,7 +32,6 @@ export const noLive: Live = {
   providersKnown: false,
   connected: [],
   installed: false,
-  notifying: false,
   botName: null,
   toolsFound: null,
 };
@@ -42,7 +41,7 @@ export type StepCopy = { title: string; lede: string };
 /** A step's title and lede, in the current language (read when drawn: the language can change). */
 export const copyOf = (step: StepId): StepCopy => ({
   title: t(`onboarding.step.${step}.title`),
-  lede: step === "ready" ? "" : t(`onboarding.step.${step}.lede` as "onboarding.step.t3.lede"),
+  lede: t(`onboarding.step.${step}.lede` as "onboarding.step.t3.lede"),
 });
 
 /** The rail's short titles. */
@@ -105,28 +104,27 @@ function subOf(step: StepId, status: RailStatus, state: OnboardingState, live: L
     case "app":
       return status === "done" || live.installed ? t("onboarding.sub.installed") : null;
     case "notify":
-      return status === "done" && live.notifying ? t("onboarding.sub.turnedOn") : null;
+      return status === "done" ? t("onboarding.sub.onPhone") : null;
     case "ready":
       return null;
   }
 }
-
-/** "Skip setup for now" (the rail's link, the phone's "Skip") is for a guide still going: the last step is the end of it. */
-export const canPause = (step: StepId) => step !== "ready";
 
 /** What the T3 step's card says under "T3 Code is connected": the version when the gateway knows it. */
 export const t3Line = (version: string | null | undefined) =>
   version ? t("onboarding.t3.version", { version }) : t("onboarding.t3.local");
 
 /**
- * The steps the person walks ("35 · First run"): five on the usual path. T3 Code shows only when it doesn't answer (or while
- * the person is on it), and "Connect your apps" only when another app on this computer has a tool to bring, or they are on it
- * or did it already.
+ * The steps the person walks ("35 · First run", "41 · First wave"): five on the usual path. T3 Code shows only when it doesn't
+ * answer (or while the person is on it), and "Connect your apps" only when another app on this computer has a tool to bring, or
+ * they are on it or did it already. On a phone, "Take it on your phone" installs the app itself, so "Install the app" is left
+ * out unless the person is on it or settled it on a computer.
  */
 export function pathOf(state: OnboardingState, live: Live): StepId[] {
   return STEPS.filter((id) => {
     if (id === "t3") return state.at === "t3" || live.t3 === "down";
     if (id === "connect") return state.at === "connect" || state.outcomes.connect === "done" || !!live.toolsFound;
+    if (id === "app") return !live.phone || state.at === "app" || !!state.outcomes.app;
     return true;
   });
 }
@@ -268,63 +266,4 @@ export function providerEvent(before: ProviderInfo[] | null, now: ProviderInfo[]
   if (running(now) && !running(before)) return { type: "working" };
   if (running(before) && !running(now)) return { type: "rest" };
   return null;
-}
-
-// ---------- the last step's summary ----------
-
-export type SummaryRow = { id: StepId; name: string; text: string; status: "done" | "skipped" };
-
-/** What was set and what was skipped, one row each, for "You're ready". Steps the person never reached count as skipped. */
-export function summaryOf(
-  state: OnboardingState,
-  live: Live,
-  extra: { account: string | null; botRole: string | null; botModel: string | null },
-): SummaryRow[] {
-  const done = (id: StepId) => state.outcomes[id] === "done";
-  const rows: SummaryRow[] = [
-    {
-      id: "t3",
-      name: "T3 Code",
-      text: done("t3") || live.t3 === "open" ? t("onboarding.sum.t3Done") : t("onboarding.sum.t3None"),
-      status: done("t3") || live.t3 === "open" ? "done" : "skipped",
-    },
-    {
-      id: "providers",
-      name: live.connected[0] ?? t("onboarding.sum.account"),
-      text:
-        live.connected.length > 0
-          ? (extra.account ?? t("onboarding.sum.accountDone"))
-          : t("onboarding.sum.accountSkipped"),
-      status: live.connected.length > 0 ? "done" : "skipped",
-    },
-    {
-      id: "bot",
-      name: live.botName ?? t("onboarding.sum.bot"),
-      text: live.botName
-        ? [extra.botRole, extra.botModel ? t("onboarding.sum.botThinks", { model: extra.botModel }) : null]
-            .filter(Boolean)
-            .join(" · ") || t("onboarding.sum.botReady")
-        : t("onboarding.sum.botSkipped"),
-      status: live.botName ? "done" : "skipped",
-    },
-    {
-      id: "connect",
-      name: t("onboarding.sum.connectors"),
-      text: done("connect") ? t("onboarding.sum.connectorsDone") : t("onboarding.sum.connectorsSkipped"),
-      status: done("connect") ? "done" : "skipped",
-    },
-    {
-      id: "app",
-      name: t("onboarding.sum.app"),
-      text: live.installed || done("app") ? t("onboarding.sum.appDone") : t("onboarding.sum.appSkipped"),
-      status: live.installed || done("app") ? "done" : "skipped",
-    },
-    {
-      id: "notify",
-      name: t("onboarding.sum.notify"),
-      text: live.notifying ? t("onboarding.sum.notifyDone") : t("onboarding.sum.notifySkipped"),
-      status: live.notifying ? "done" : "skipped",
-    },
-  ];
-  return rows;
 }

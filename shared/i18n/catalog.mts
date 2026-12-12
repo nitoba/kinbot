@@ -128,6 +128,8 @@ import { EN_REST_HEALTH2 } from "./en/rest-health2.mts";
 import { PT_REST_HEALTH2 } from "./pt-BR/rest-health2.mts";
 import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
+import { EN_TO_READ } from "./en/to-read.mts";
+import { PT_TO_READ } from "./pt-BR/to-read.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -136,6 +138,7 @@ export const EN = {
   ...EN_HELPERS,
   ...EN_HELPER_PANEL,
   ...EN_HOME,
+  ...EN_TO_READ,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
@@ -203,6 +206,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_HELPERS,
   ...PT_HELPER_PANEL,
   ...PT_HOME,
+  ...PT_TO_READ,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,

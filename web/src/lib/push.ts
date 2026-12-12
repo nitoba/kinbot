@@ -2,6 +2,7 @@
 // when the app is open, the page's own notification logic remains in charge.
 import { clientId, deviceKind, isActive, watchInput } from "./kinbot/activity.ts"; // Quiet while a desktop is active
 import { t } from "./i18n.ts";
+import { isInstalledWindow } from "./kinbot/install.ts";
 function keyBytes(value: string): ArrayBuffer {
   const padded = value.replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - (value.length % 4)) % 4);
   return Uint8Array.from(atob(padded), (character) => character.charCodeAt(0)).buffer;
@@ -206,6 +207,10 @@ async function removeSubscription(): Promise<PushResult> {
 // (WATCHING_MS in server/push.mts), so one lost report doesn't let a push through.
 const PRESENCE_MS = 12_000;
 
+/** Whether this page is the installed app (the home screen's, on a phone). */
+const installed = () =>
+  isInstalledWindow({ navigator, matchMedia: typeof matchMedia === "function" ? matchMedia : undefined });
+
 /** The room, conversation or Bot's chat this page has open, or nothing when it looks away. */
 export type PushView = { bot: string | null; room: string | null; thread?: string | null };
 
@@ -256,7 +261,8 @@ export function startPushPresence(watching: () => PushView, onChange: (listener:
           bot,
           room,
           thread: thread ?? null,
-          client: { id, device, active: here },
+          // (#288) A phone also says whether it runs as the installed app: the first run's phone step ticks "Install" with it.
+          client: { id, device, active: here, ...(device === "phone" ? { installed: installed() } : {}) },
         }),
         keepalive: true,
       });

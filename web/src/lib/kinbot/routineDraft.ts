@@ -163,13 +163,14 @@ const idea = (id: RoutineIdeaId, plan: Pick<RoutineDraft, "frequency" | "time" |
   },
 });
 
-type RoutineIdeaId = "brief" | "spending" | "backups" | "papers";
+type RoutineIdeaId = "brief" | "bills" | "price" | "birthdays";
 
+/** (#287) Everyday ideas: what a person who doesn't write code would ask for first. */
 export const ROUTINE_IDEAS: RoutineIdea[] = [
   idea("brief", { frequency: "weekly", time: "08:00", days: DEFAULT_DAYS }),
-  idea("spending", { frequency: "weekly", time: "18:00", days: [0] }),
-  idea("backups", { frequency: "daily", time: "03:00", days: DEFAULT_DAYS }),
-  idea("papers", { frequency: "webhook", time: "08:00", days: DEFAULT_DAYS }),
+  idea("bills", { frequency: "weekly", time: "09:00", days: [1] }),
+  idea("price", { frequency: "daily", time: "10:00", days: DEFAULT_DAYS }),
+  idea("birthdays", { frequency: "daily", time: "08:00", days: DEFAULT_DAYS }),
 ];
 
 export function toggleDay(days: readonly number[], day: number) {

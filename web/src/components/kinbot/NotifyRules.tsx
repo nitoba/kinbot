@@ -2,7 +2,7 @@
 // what each kind of notice does (rings, quiet, off), and the bots one by one. The gateway's push sender keeps these
 // (shared/notify-rules.mts); nothing here hides anything from Needs you, and the page says so at the foot.
 import { clsx } from "clsx";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import {
   BellRingIcon,
   CalendarClockIcon,
@@ -36,7 +36,7 @@ import { Select } from "../SettingsParts";
 import { Pill, Switch } from "../ui";
 import { Card, Chip, Row, Rows, Section, Tile } from "./finish";
 import { FieldStatus, Target } from "./SettingRows";
-import { Segmented } from "./SettingsKit";
+import { MenuPopup, Segmented } from "./SettingsKit";
 import { useFieldSave } from "./useFieldSave";
 
 const KIND_ICON: Record<NotifyKind, IconComponent> = {
@@ -91,10 +91,10 @@ function QuietHours({ rules, change, status }: { rules: NotifyRules; change: Cha
   return (
     <Target id="notifications.quiet">
       <Section title={t("notify.quiet.title")} hint={t("notify.quiet.hint")} action={status}>
-        <Card tint="var(--bot)" selected={quiet.on} className="kf-rows kin-quiet" data-on={quiet.on || undefined}>
+        <Card tint="var(--info)" selected={quiet.on} className="kf-rows kin-quiet" data-on={quiet.on || undefined}>
           <Row
             lead={
-              <Tile tint={quiet.on ? "bot" : undefined}>
+              <Tile tint={quiet.on ? "var(--info)" : undefined}>
                 <MoonIcon size={19} />
               </Tile>
             }
@@ -161,7 +161,20 @@ function QuietHours({ rules, change, status }: { rules: NotifyRules; change: Cha
   );
 }
 
-/** A time of day, "22:00". One equal to the other end of the window is refused: the window would be empty. */
+/** Every half hour of the day, "00:00" to "23:30", plus the saved time when it is between two. */
+const pad = (n: number) => String(n).padStart(2, "0");
+
+function clockOptions(value: string): (readonly [string, string])[] {
+  const times = Array.from({ length: 48 }, (_, i) => `${pad(Math.floor(i / 2))}:${i % 2 ? "30" : "00"}`);
+  if (!times.includes(value)) times.push(value);
+  const english = getLocale() === "en";
+  return times.toSorted().map((time) => {
+    const [hour, minute] = time.split(":").map(Number) as [number, number];
+    return [time, english ? `${hour % 12 || 12}:${pad(minute)} ${hour < 12 ? "AM" : "PM"}` : time] as const;
+  });
+}
+
+/** A time of day, "22:00", from the app's own list. One equal to the other end of the window is refused: it would be empty. */
 function TimeField({
   label,
   value,
@@ -174,25 +187,72 @@ function TimeField({
   onChange: (value: string) => void;
 }) {
   return (
-    <label className="kin-time kf-input">
+    <span className="kin-time">
       <ClockIcon size={14} aria-hidden="true" />
-      <input
-        type="time"
-        aria-label={label}
+      <Select
+        label={label}
         value={value}
-        step={300}
-        onChange={(event) => {
-          const next = event.currentTarget.value;
-          if (/^\d{2}:\d{2}$/u.test(next) && next !== other) onChange(next);
-        }}
+        options={clockOptions(value).filter(([time]) => time !== other)}
+        onChange={onChange}
       />
-    </label>
+    </span>
+  );
+}
+
+const modes = () => (["sound", "quiet", "off"] as const).map((mode) => [mode, t(`notify.mode.${mode}`)] as const);
+
+function KindTile({ kind }: { kind: NotifyKind }) {
+  const Icon = KIND_ICON[kind];
+  return (
+    <Tile>
+      <Icon size={19} />
+    </Tile>
+  );
+}
+
+/** On a phone (board "phone-notificacoes"): the kind's short name, its mode and a chevron; the row opens the three modes. */
+function KindMenuRow({
+  kind,
+  mode,
+  onChange,
+}: {
+  kind: NotifyKind;
+  mode: NotifyMode;
+  onChange: (mode: NotifyMode) => void;
+}) {
+  const anchor = useRef<HTMLSpanElement>(null);
+  const [open, setOpen] = useState(false);
+  const name = t(`notify.kind.${kind}`);
+  return (
+    <>
+      <Row
+        data-kind={kind}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-label={t("notify.modeLabel", { kind: name })}
+        lead={<KindTile kind={kind} />}
+        title={kind === "problem" ? name : t(`notify.kind.${kind}.short`)}
+        end={
+          <span ref={anchor} className="text-[13px] text-muted">
+            {t(`notify.mode.${mode}`)}
+          </span>
+        }
+        onClick={() => setOpen(true)}
+      />
+      {open && (
+        <MenuPopup
+          anchor={anchor}
+          label={t("notify.modeLabel", { kind: name })}
+          items={modes().map(([value, label]) => ({ label, checked: value === mode, onSelect: () => onChange(value) }))}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 
 function Kinds({ rules, change }: { rules: NotifyRules; change: Change }) {
   const phone = useMobileChat();
-  const modes = (["sound", "quiet", "off"] as const).map((mode) => [mode, t(`notify.mode.${mode}`)] as const);
   const set = (kind: NotifyKind, mode: NotifyMode) =>
     change((saved) => ({ ...saved, kinds: { ...saved.kinds, [kind]: mode } }));
   return (
@@ -210,41 +270,27 @@ function Kinds({ rules, change }: { rules: NotifyRules; change: Change }) {
             detail={phone ? undefined : t("notify.kind.request.text")}
             end={<Chip tone="ok">{t("notify.alwaysRings")}</Chip>}
           />
-          {NOTIFY_KINDS.map((kind) => {
-            const Icon = KIND_ICON[kind];
-            const name = t(`notify.kind.${kind}`);
-            const label = t("notify.modeLabel", { kind: name });
-            return (
+          {NOTIFY_KINDS.map((kind) =>
+            phone ? (
+              <KindMenuRow key={kind} kind={kind} mode={rules.kinds[kind]} onChange={(mode) => set(kind, mode)} />
+            ) : (
               <Row
                 key={kind}
                 data-kind={kind}
-                lead={
-                  <Tile>
-                    <Icon size={19} />
-                  </Tile>
-                }
-                title={phone && kind !== "problem" ? t(`notify.kind.${kind}.short`) : name}
-                detail={phone ? undefined : t(`notify.kind.${kind}.text`)}
+                lead={<KindTile kind={kind} />}
+                title={t(`notify.kind.${kind}`)}
+                detail={t(`notify.kind.${kind}.text`)}
                 end={
-                  phone ? (
-                    <Select
-                      label={label}
-                      value={rules.kinds[kind]}
-                      options={modes}
-                      onChange={(mode) => set(kind, mode)}
-                    />
-                  ) : (
-                    <Segmented
-                      label={label}
-                      value={rules.kinds[kind]}
-                      options={modes}
-                      onChange={(mode) => set(kind, mode)}
-                    />
-                  )
+                  <Segmented
+                    label={t("notify.modeLabel", { kind: t(`notify.kind.${kind}`) })}
+                    value={rules.kinds[kind]}
+                    options={modes()}
+                    onChange={(mode) => set(kind, mode)}
+                  />
                 }
               />
-            );
-          })}
+            ),
+          )}
         </Rows>
       </Section>
     </Target>

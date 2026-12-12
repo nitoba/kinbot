@@ -348,6 +348,10 @@
     transform: translateY(-50%);
     white-space: nowrap;
   }
+  /* Nothing to say: no box at all (its fading background would show as a smudge). */
+  .kf-row-status:empty {
+    display: none;
+  }
   /* The whole row is the button. */
   .kf-row[data-press] {
     cursor: pointer;

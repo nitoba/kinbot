@@ -25,10 +25,16 @@ const NAMES: Readonly<Record<string, string>> = {
   grok: "Grok",
 };
 
+/** The plan's name for a provider Kinbot knows ("Claude", not "Claude Code"), or null. */
+export function knownProvider(instanceId: string | null | undefined): string | null {
+  const id = instanceId ?? "";
+  return NAMES[id] ?? NAMES[id.split(/[-_:]/u)[0] ?? ""] ?? null;
+}
+
 /** A provider instance as a person names it, when nothing better is known (the page has the provider's own name). */
 export function providerName(instanceId: string | null | undefined): string {
   const id = instanceId ?? "";
-  return NAMES[id] ?? NAMES[id.split(/[-_:]/u)[0] ?? ""] ?? (id ? id[0]!.toUpperCase() + id.slice(1) : "AI");
+  return knownProvider(id) ?? (id ? id[0]!.toUpperCase() + id.slice(1) : "AI");
 }
 
 export function limitTitle(locale: Locale, provider: string, window: LimitWindow | null = null): string {

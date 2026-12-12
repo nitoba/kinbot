@@ -9,7 +9,14 @@ import { openNeeds, openSettings, useApp } from "../../store";
 import { resumeGatewayEvents } from "../../store/events";
 import type { Bot, Provider, ThreadShell } from "../../lib/types";
 import { appQuotaOf } from "../../../../shared/app-quota.mts";
-import { limitChatLine, limitHomeLine, limitOf, limitTitle, providerName } from "../../../../shared/limit-alert.mts";
+import {
+  knownProvider,
+  limitChatLine,
+  limitHomeLine,
+  limitOf,
+  limitTitle,
+  providerName,
+} from "../../../../shared/limit-alert.mts";
 import { quietUntil, readNotifyRules } from "../../../../shared/notify-rules.mts";
 import { spokenTime, spokenWhen } from "../../../../shared/spoken-time.mts";
 import { Pill } from "../ui";
@@ -18,6 +25,7 @@ import { Card, Tile, type CardTone } from "./finish";
 /** One alert: what happened, one line, one action. The chat's sits in the conversation; Home's leads the page. */
 export function Alert({
   tone,
+  tint: own,
   icon,
   title,
   action,
@@ -26,16 +34,19 @@ export function Alert({
   ...rest
 }: {
   tone: CardTone | "info";
+  /** A colour of its own for an alert that is no state (the quiet hours' night). */
+  tint?: string;
   icon: ReactNode;
   title: ReactNode;
   action?: ReactNode;
   compact?: boolean;
   children?: ReactNode;
 } & Omit<React.HTMLAttributes<HTMLDivElement>, "title">) {
-  const tint = tone === "info" ? undefined : tone;
+  const tint = own ?? (tone === "info" ? undefined : tone);
   return (
     <Card
       {...rest}
+      tint={own}
       role={tone === "danger" ? "alert" : "status"}
       tone={tone === "info" ? undefined : tone}
       className="kin-alert kin-swap"
@@ -56,9 +67,15 @@ export function Alert({
 
 const zoneOf = (settings: { timezone?: string } | null | undefined) => settings?.timezone?.trim() || undefined;
 
-/** The provider's own name when the app knows it ("Claude"), else what its instance is called. */
-const nameOf = (providers: readonly Provider[], instanceId: string | null | undefined) =>
-  providers.find((provider) => provider.instanceId === instanceId)?.displayName?.trim() || providerName(instanceId);
+/** The plan's name ("Claude") for a provider Kinbot knows, else the provider's own name, else what its instance is called. */
+const nameOf = (providers: readonly Provider[], instanceId: string | null | undefined) => {
+  const provider = providers.find((entry) => entry.instanceId === instanceId);
+  return (
+    knownProvider(instanceId) ??
+    knownProvider(provider?.driver) ??
+    (provider?.displayName?.trim() || providerName(instanceId))
+  );
+};
 
 /** Ticks once a minute while it is shown, so "in a few minutes" and the quiet window follow the clock. */
 export function useMinute(): number {
@@ -237,7 +254,8 @@ export function HomeAlerts({ needs }: { needs: number }) {
       ))}
       {quiet !== null && (
         <Alert
-          tone="bot"
+          tone="info"
+          tint="var(--info)"
           icon={<MoonIcon size={18} />}
           title={t("alert.quiet.title", { time: spokenTime(locale, quiet, zone) })}
           data-home-alert="quiet"

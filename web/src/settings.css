@@ -540,29 +540,22 @@
   font-size: 13px;
 }
 .kin-time {
+  position: relative;
   display: inline-flex;
-  height: 40px;
   align-items: center;
-  gap: 8px;
-  padding-inline: 12px 8px;
-  color: var(--fg-muted);
-  cursor: text;
 }
-.kin-time > input {
-  width: 4.6em;
-  border: 0;
-  background: transparent;
-  color: var(--fg);
+.kin-time > svg {
+  position: absolute;
+  z-index: 1;
+  left: 12px;
+  color: var(--fg-muted);
+  pointer-events: none;
+}
+.kin-time .settings-select {
+  min-width: 0;
+  padding-left: 32px;
   font-size: 15px;
   font-variant-numeric: tabular-nums;
-  outline: none;
-}
-.kin-time > input::-webkit-calendar-picker-indicator {
-  display: none;
-}
-.kin-time:focus-within {
-  border-color: color-mix(in srgb, var(--action) 62%, var(--edge));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--action) 18%, transparent);
 }
 .kin-notify-foot {
   display: flex;

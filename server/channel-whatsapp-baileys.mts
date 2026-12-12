@@ -7,8 +7,19 @@
 // The session (its keys) is one JSON string, made only when `saveSession`'s writer asks for it (channel-whatsapp-config.mts
 // seals it): a busy number's session reaches megabytes and its keys change with every message, so a change only marks it.
 // Ids are the library's own kind (`generateMessageIDV2`), so nothing marks a message as sent by Kinbot.
+//
+// Which chat a message the owner wrote went to is read here, from the stanza as it arrives: the library's decoder makes
+// the chat the owner whenever a stanza has no `recipient`, or one it doesn't count (the Meta AI chat, `…@bot`), and then
+// drops the recipient from what it hands over. So each message is handed over with `toSelf`: its stanza came from the
+// owner and was addressed to the owner. A message whose stanza wasn't seen is not.
 import { ChannelMediaError } from "./channels.mts";
-import type { WaConnection, WaMediaRef, WaSocket, WhatsAppLibrary } from "./channel-whatsapp.mts";
+import {
+  bareJid,
+  type WaConnection,
+  type WaMediaRef,
+  type WaSocket,
+  type WhatsAppLibrary,
+} from "./channel-whatsapp.mts";
 
 type Baileys = typeof import("baileys");
 /** What the bridge uses of the library (a test hands in a fake of these). */
@@ -56,6 +67,11 @@ const codeOf = (error: unknown) =>
 
 /** How long a close waits for the messages already read to be handed over. */
 const DRAIN_MS = 1_500;
+/** Stanza ids remembered for `toSelf`: far more than a batch in flight. */
+const STANZAS_KEPT = 2_000;
+
+/** A stanza's attributes, as the library's binary node carries them. */
+type StanzaAttrs = Record<string, string | undefined>;
 
 export async function loadBaileys(): Promise<WhatsAppLibrary> {
   return baileysBridge(await import("baileys"));
@@ -120,6 +136,32 @@ export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
       void Promise.resolve()
         .then(() => socket.connect())
         .catch(() => {});
+      // Each message stanza, before the library decodes it: whether it went from the owner to the owner's own chat. Put
+      // first, so the verdict is there before the library can hand the message over. An id seen once on any other stanza
+      // stays refused.
+      const toSelf = new Map<string, boolean>();
+      /** The exact chat keys the library queues the owner's own messages under (the stanza's `recipient`). */
+      const selfChats = new Set<string>();
+      const owner = (jid: string | undefined) => {
+        const bare = bareJid(jid);
+        return !!bare && (bare === bareJid(creds.me?.id) || bare === bareJid(creds.me?.lid));
+      };
+      const ws = socket.ws as { prependListener?: (event: string, listener: (node: any) => void) => unknown };
+      ws.prependListener?.("CB:message", (node: { attrs?: StanzaAttrs } | undefined) => {
+        const attrs = node?.attrs ?? {};
+        const id = attrs.id;
+        if (!id) return;
+        const self =
+          owner(attrs.from) &&
+          owner(attrs.recipient) &&
+          !attrs.participant &&
+          attrs.category !== "peer" &&
+          toSelf.get(id) !== false;
+        toSelf.delete(id);
+        toSelf.set(id, self);
+        if (toSelf.size > STANZAS_KEPT) toSelf.delete(toSelf.keys().next().value!);
+        if (self && selfChats.size < 8) selfChats.add(attrs.recipient!);
+      });
       socket.ev.on("creds.update", (update) => {
         Object.assign(creds, update);
         save(true);
@@ -137,7 +179,15 @@ export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
           });
         },
         onMessages(listener) {
-          socket.ev.on("messages.upsert", ({ type, messages }) => listener({ type, messages: messages as any }));
+          socket.ev.on("messages.upsert", ({ type, messages }) =>
+            listener({
+              type,
+              messages: messages.map((message) => ({
+                ...(message as any),
+                toSelf: !!message.key?.id && toSelf.get(message.key.id) === true,
+              })),
+            }),
+          );
         },
         newId: () => generateMessageIDV2(creds.me?.id),
         async sendText(jid, text, id) {
@@ -149,14 +199,13 @@ export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
         async close() {
           // The connection closes first (nothing new is read, the listeners stay); then what was already read, and told
           // to WhatsApp as arrived, finishes going through the library's queue to `messages.upsert`; then the socket ends.
-          // The queue is waited for as a whole (its unkeyed form, which Baileys warns about once): which chats are in it
-          // isn't known here.
+          // Only the owner's own chat is waited for (the library queues by chat): anything else is dropped anyway.
           try {
             await socket.disconnect();
           } catch {}
           await Promise.race([
             Promise.resolve()
-              .then(() => socket.messageMutex.mutex(async () => {}))
+              .then(() => Promise.all([...selfChats].map((chat) => socket.messageMutex.mutex(chat, async () => {}))))
               // The library hands a batch over once the task that read it returned.
               .then(() => new Promise((resolve) => setImmediate(resolve)))
               .catch(() => {}),

@@ -2,6 +2,7 @@
 // real one is never imported here, so no test opens a connection. The key store, the session written only when asked,
 // the socket's settings, closing without losing what was read, ids, downloads and the quiet logger.
 import assert from "node:assert/strict";
+import { EventEmitter } from "node:events";
 import { test } from "node:test";
 import { baileysBridge, quietLogger, type BaileysParts } from "./channel-whatsapp-baileys.mts";
 import { ChannelMediaError } from "./channels.mts";
@@ -26,7 +27,10 @@ function fakeBaileys({ chunks = [Buffer.from("abc")], failWith = null as unknown
   let config: any = null;
   /** What the library is still working on when the socket closes (a message read, its receipt sent). */
   let inFlight: Promise<void> = Promise.resolve();
+  /** Where the library reads raw stanzas (`CB:message`), before it decodes them. */
+  const ws = new EventEmitter();
   const socket = {
+    ws,
     ev: {
       on(name: string, listener: Listener) {
         listeners.set(name, [...(listeners.get(name) ?? []), listener]);
@@ -39,10 +43,11 @@ function fakeBaileys({ chunks = [Buffer.from("abc")], failWith = null as unknown
       calls.push("disconnect");
     },
     messageMutex: {
-      async mutex(task: () => Promise<void>) {
+      async mutex(key: string | (() => Promise<void>), task?: () => Promise<void>) {
+        if (typeof key === "function") throw new Error("the unkeyed form is deprecated in Baileys");
         await inFlight;
-        calls.push("drained");
-        return task();
+        calls.push(`drained ${key}`);
+        return task!();
       },
     },
     async end() {
@@ -78,6 +83,8 @@ function fakeBaileys({ chunks = [Buffer.from("abc")], failWith = null as unknown
     emit: (name: string, payload: unknown) => {
       for (const listener of listeners.get(name) ?? []) listener(payload);
     },
+    /** A message stanza arrives, as WhatsApp sent it. */
+    stanza: (attrs: Record<string, string>) => ws.emit("CB:message", { tag: "message", attrs, content: [] }),
     hold(work: Promise<void>) {
       inFlight = work;
     },
@@ -185,7 +192,8 @@ test("closing stops reading first, lets what was already read reach Kinbot, then
   await new Promise((resolve) => setImmediate(resolve));
   fake.calls.length = 0;
   let finish!: () => void;
-  // A message is being decrypted: its receipt went out, the library hands it over when it is done.
+  // A message in the owner's chat is being decrypted: its receipt went out, the library hands it over when it is done.
+  fake.stanza({ id: "late", from: "5511987654321:3@s.whatsapp.net", recipient: "5511987654321@s.whatsapp.net" });
   fake.hold(
     new Promise<void>((resolve) => (finish = resolve)).then(() =>
       fake.emit("messages.upsert", { type: "notify", messages: [{ key: { id: "late" } }] }),
@@ -196,10 +204,14 @@ test("closing stops reading first, lets what was already read reach Kinbot, then
   assert.deepEqual(fake.calls, ["disconnect"], "the socket isn't ended while a message is on its way");
   finish();
   await closed;
-  assert.deepEqual(fake.calls, ["disconnect", "drained", "end"]);
   assert.deepEqual(
-    got.map((one) => one.key?.id),
-    ["late"],
+    fake.calls,
+    ["disconnect", "drained 5511987654321@s.whatsapp.net", "end"],
+    "the owner's chat is waited for, under the key the library queues it by",
+  );
+  assert.deepEqual(
+    got.map((one) => [one.key?.id, one.toSelf]),
+    [["late", true]],
   );
 });
 
@@ -231,4 +243,35 @@ test("the library's logger says only an error's words, once a minute, never the 
   logger.child().fatal("closed");
   assert.deepEqual(lines, ["channels: whatsapp library: failed to decrypt", "channels: whatsapp library: closed"]);
   assert.ok(!lines.join().includes("private"));
+});
+
+test("each message says whether its stanza went from the owner to the owner, and an id seen elsewhere stays refused", () => {
+  const fake = fakeBaileys();
+  const { socket } = open(fake);
+  const got: WaRawMessage[] = [];
+  socket.onMessages(({ messages }) => got.push(...messages));
+  const phone = "5511987654321:0@s.whatsapp.net";
+  const lid = "123456789012345:0@lid";
+  fake.stanza({ id: "self-pn", from: phone, recipient: "5511987654321@s.whatsapp.net" });
+  fake.stanza({ id: "self-lid", from: lid, recipient: "123456789012345@lid", addressing_mode: "lid" });
+  fake.stanza({ id: "meta-ai", from: phone, recipient: "867051314767696@bot" });
+  fake.stanza({ id: "no-recipient", from: phone });
+  fake.stanza({ id: "peer", from: phone, recipient: "5511987654321@s.whatsapp.net", category: "peer" });
+  fake.stanza({ id: "friend", from: phone, recipient: "5511900000001@s.whatsapp.net" });
+  fake.stanza({ id: "from-friend", from: "5511900000001@s.whatsapp.net", recipient: "5511987654321@s.whatsapp.net" });
+  fake.stanza({ id: "twice", from: phone, recipient: "5511900000001@s.whatsapp.net" });
+  fake.stanza({ id: "twice", from: phone, recipient: "5511987654321@s.whatsapp.net" });
+  const ids = ["self-pn", "self-lid", "meta-ai", "no-recipient", "peer", "friend", "from-friend", "twice", "unseen"];
+  fake.emit("messages.upsert", { type: "notify", messages: ids.map((id) => ({ key: { id } })) });
+  assert.deepEqual(Object.fromEntries(got.map((one) => [one.key!.id, one.toSelf])), {
+    "self-pn": true,
+    "self-lid": true,
+    "meta-ai": false,
+    "no-recipient": false,
+    peer: false,
+    friend: false,
+    "from-friend": false,
+    twice: false,
+    unseen: false,
+  });
 });

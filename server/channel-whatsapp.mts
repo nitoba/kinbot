@@ -29,7 +29,9 @@ export type WaConnection = {
  * (Utils/decode-wa-message.js): `remoteJid` is the chat (for a message the owner wrote, the person it went to);
  * `remoteJidAlt` is the *sender's* other id (LID or phone), so on everything the owner writes, to anyone, it is the
  * owner; `category: "peer"` marks a message between the owner's own devices (history and app-state sync, keys), which
- * has no chat at all.
+ * has no chat at all. When a stanza has no `recipient`, or one the decoder doesn't count (the Meta AI chat, `…@bot`), the
+ * decoder makes the chat the owner too, then drops the recipient: so `toSelf`, from the bridge, says what the stanza
+ * itself said.
  */
 export type WaRawMessage = {
   key?: {
@@ -45,6 +47,8 @@ export type WaRawMessage = {
   messageTimestamp?: number | { toNumber(): number } | null;
   pushName?: string | null;
   message?: Record<string, any> | null;
+  /** The bridge saw this message's stanza come from the owner, addressed to the owner. Anything else isn't the self chat. */
+  toSelf?: boolean | null;
 };
 
 /** What the library needs to fetch a received file again: WhatsApp's address of it and the key that opens it. */
@@ -161,7 +165,7 @@ export function selfMessage(
 ): { message: InboundMessage; files: { id: string; ref: WaMediaRef }[] } | null {
   const key = raw.key;
   const id = key?.id ?? "";
-  if (!key || !id || key.fromMe !== true) return null;
+  if (!key || !id || key.fromMe !== true || raw.toSelf !== true) return null;
   // Between the owner's own devices (no chat), or a status or a broadcast list the owner wrote: none is the self chat.
   if (raw.category === "peer" || raw.broadcast || raw.statusKind || raw.isGroupStatus) return null;
   if (sent?.has(id)) return null;

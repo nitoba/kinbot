@@ -119,6 +119,7 @@ function fakeLibrary() {
    * A message as Baileys 7.2.0 decodes it (Utils/decode-wa-message.js): `remoteJid` is the chat, and in a 1:1 chat
    * `remoteJidAlt` is the *sender's* other id (the owner's, on whatever the owner writes, to anyone); a group, status or
    * broadcast list has none. `peer`: a message between the owner's own devices (no recipient: the chat is the owner).
+   * `toSelf` as the bridge marks it: the stanza went from the owner to the owner's own number.
    */
   const raw = (
     remoteJid: string,
@@ -128,7 +129,8 @@ function fakeLibrary() {
       id = `3A${String(++ordinal).padStart(10, "0")}`,
       at = Date.now(),
       peer = false,
-    }: { fromMe?: boolean; id?: string; at?: number; peer?: boolean } = {},
+      toSelf = fromMe && !peer && (remoteJid === SELF || remoteJid === SELF_LID),
+    }: { fromMe?: boolean; id?: string; at?: number; peer?: boolean; toSelf?: boolean } = {},
   ): WaRawMessage => {
     const broadcast = remoteJid.endsWith("@broadcast");
     const shared = remoteJid.endsWith("@g.us") || broadcast;
@@ -142,6 +144,7 @@ function fakeLibrary() {
       messageTimestamp: Math.floor(at / 1000),
       pushName: "Bruno",
       message,
+      toSelf,
     };
   };
   return {
@@ -621,6 +624,7 @@ test("the self message parser: wrappers opened, replies followed, files describe
   const made = selfMessage(
     {
       key: { id: "3AABC", remoteJid: SELF, fromMe: true },
+      toSelf: true,
       messageTimestamp: 1_800_000_000,
       message: {
         ephemeralMessage: {
@@ -644,7 +648,7 @@ test("the self message parser: wrappers opened, replies followed, files describe
   assert.equal(made.message.media[0]!.size, 2048);
   assert.equal(made.files[0]!.ref.directPath, "/i/1");
   assert.equal(
-    selfMessage({ key: { id: "x", remoteJid: SELF, fromMe: false }, message: { conversation: "a" } }, ME),
+    selfMessage({ key: { id: "x", remoteJid: SELF, fromMe: false }, toSelf: true, message: { conversation: "a" } }, ME),
     null,
   );
 });
@@ -736,6 +740,13 @@ test("a chat with someone else never becomes a request, though Baileys puts the 
   assert.ok(selfMessage(bySelf, { ...ME, lid: null }), "an owner whose LID isn't known yet still reaches the bots");
   assert.equal(selfMessage({ ...bySelf, key: { ...bySelf.key, remoteJidAlt: FRIEND_LID } }, ME), null);
   assert.equal(selfMessage(env.wa.raw("status@broadcast", { conversation: "my status" }), ME), null);
+  // What the owner writes to Meta AI, or a stanza with no recipient: the decoder makes the chat the owner, the bridge
+  // didn't see it addressed to the owner. Unmarked counts as not.
+  for (const jid of [SELF, SELF_LID]) {
+    assert.equal(selfMessage(env.wa.raw(jid, { conversation: "to Meta AI" }, { toSelf: false }), ME), null);
+    const { toSelf: _, ...unmarked } = env.wa.raw(jid, { conversation: "unmarked" });
+    assert.equal(selfMessage(unmarked, ME), null);
+  }
 });
 
 test("a message WhatsApp was told arrived is kept even when it is handed over while Kinbot stops", async (t) => {

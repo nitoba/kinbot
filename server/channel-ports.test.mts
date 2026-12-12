@@ -243,27 +243,32 @@ test("a CLI request older than a minute, or with no time, is dropped unread; a f
   assert.deepEqual(await takeRequest(root), { id: "fresh", action: "status" });
 });
 
-test("a CLI stopped with Ctrl+C while it waits takes its request, and the token in it, away", async (t) => {
-  const root = await folder(t);
-  // The CLI's wait, in a process of its own (Node or Bun, whichever runs the tests).
-  const script = path.join(root, "ask.mts");
-  await writeFile(
-    script,
-    `import { askGateway } from ${JSON.stringify(new URL("./channel-config.mts", import.meta.url).href)};
+// Windows has no SIGINT to send a process; the CLI's handler is the same code there.
+test(
+  "a CLI stopped with Ctrl+C while it waits takes its request, and the token in it, away",
+  { skip: process.platform === "win32" },
+  async (t) => {
+    const root = await folder(t);
+    // The CLI's wait, in a process of its own (Node or Bun, whichever runs the tests).
+    const script = path.join(root, "ask.mts");
+    await writeFile(
+      script,
+      `import { askGateway } from ${JSON.stringify(new URL("./channel-config.mts", import.meta.url).href)};
 await askGateway(${JSON.stringify(root)}, { action: "connect", token: "123456789:AAEexampleExampleExampleExample_xyz12" }, { timeoutMs: 20000 });
 `,
-  );
-  const child = spawn(process.execPath, [script], { stdio: "ignore" });
-  t.after(() => {
-    if (child.exitCode === null) child.kill("SIGKILL");
-  });
-  const end = Date.now() + 10_000;
-  while (!existsSync(requestFile(root))) {
-    if (Date.now() > end) assert.fail("the request never appeared");
-    await new Promise((resolve) => setTimeout(resolve, 20));
-  }
-  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
-  child.kill("SIGINT");
-  assert.equal(await exited, 130);
-  assert.equal(existsSync(requestFile(root)), false);
-});
+    );
+    const child = spawn(process.execPath, [script], { stdio: "ignore" });
+    t.after(() => {
+      if (child.exitCode === null) child.kill("SIGKILL");
+    });
+    const end = Date.now() + 10_000;
+    while (!existsSync(requestFile(root))) {
+      if (Date.now() > end) assert.fail("the request never appeared");
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+    child.kill("SIGINT");
+    assert.equal(await exited, 130);
+    assert.equal(existsSync(requestFile(root)), false);
+  },
+);

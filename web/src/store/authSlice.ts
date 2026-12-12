@@ -23,6 +23,8 @@ import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperB
 import { receiveMemoryEvent } from "../lib/kinbot/memoryReview";
 import { routerChanged } from "../lib/kinbot/router";
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/kinbot/routineHealthStore"; // How each routine has been doing
+import { loadToRead, receiveToRead } from "../lib/kinbot/toRead"; // (#292) Home's "To read"
+import { loadChatTitles, receiveChatTitles } from "../lib/kinbot/chatTitles"; // (#293) Whose name a chat carries
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
 import { rememberNodes } from "../lib/nodeFailover";
@@ -424,6 +426,8 @@ function startRuntime() {
     onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
     onRouter: routerChanged, // (#125) The room router changed on another device
     onRoutineHealth: () => receiveRoutineHealth(), // a run finished, or the gateway found a missed one
+    onToRead: receiveToRead, // (#292) a routine's result came, or was read on another device
+    onChatTitles: receiveChatTitles, // (#293) whose name a chat carries
     onReconnect: () => {
       void refreshBots().then(() => flushPendingOutbox());
       resyncRooms();
@@ -434,10 +438,14 @@ function startRuntime() {
       void loadApprovalRules();
       void loadHelperRequests();
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
+      void loadToRead();
+      void loadChatTitles();
     },
   });
   void loadApprovalNotice();
   void loadHelperRequests(); // the Needs you count shows them from the first screen
+  void loadToRead(); // (#292) Home's "To read" is there when Home opens
+  void loadChatTitles(); // (#293) the chats' names say whose they are
   void loadApprovalRules(); // The bot's rules decide where T3 runs it (runtimeMode), so they are here before the first send
   runtimeStarted = true;
 }

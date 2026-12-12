@@ -28,6 +28,7 @@ import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
+import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
 import { SHOWCASE_SECTIONS, SHOWCASE_USER, seedShowcaseRoom } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
 import { bwrapInvocation, bwrapStatus } from "./sandbox.mts";
@@ -416,6 +417,12 @@ async function seed(root: string, scenario = "basic") {
   if (scenario === "adopt" || scenario === "connectors") await seedRepo(root); // Connectors adopts it, to check Executor's per-bot list reaches adopted bots too
   if (scenario === "connectors") await seedToolHomes(root); // The other AI apps' config files, for Import
   if (scenario === "health") await seedHealth(root);
+  if (showcase || scenario === "home")
+    await seedToRead(
+      root,
+      samplesFor(scenario).map((sample) => sample.slug),
+      process.env.KINBOT_FIXTURE_LOCALE === "pt-BR" ? "pt" : "en",
+    ); // (#292) Home's "To read": a text, a table and a figure
   if (scenario === "memory") await seedMemory(root);
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "what-i-did") await seedDidFiles(root);

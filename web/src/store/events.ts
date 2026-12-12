@@ -26,6 +26,10 @@ export type GatewayEventHandlers = {
   onHelperRequests?: () => void;
   /** a routine's runs changed on the gateway (a run finished, a missed one was found): read the health dots again. */
   onRoutineHealth?: () => void;
+  /** (#292) A routine's result to read on Home came, or was read here or on another device. */
+  onToRead?: () => void;
+  /** (#293) A chat's name was given by its bot or by hand: whose it is changed. */
+  onChatTitles?: () => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -71,6 +75,8 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("router", () => handlers.onRouter?.());
     es.addEventListener("helper-requests", () => handlers.onHelperRequests?.());
     es.addEventListener("routine-health", () => handlers.onRoutineHealth?.());
+    es.addEventListener("to-read", () => handlers.onToRead?.());
+    es.addEventListener("chat-titles", () => handlers.onChatTitles?.());
     es.onerror = () => {
       if (source !== es) return;
       es.close();

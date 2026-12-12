@@ -16,6 +16,7 @@ import { NotificationsNudge } from "./NotificationsNudge";
 import { PhoneNudge } from "./OnboardingPhone";
 import { NeedsPanel, WorkingPanel } from "./HomePanels";
 import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
+import { ToReadPanel } from "./HomeToRead"; // (#292) What the routines found, to read here
 import { TodayPanel } from "./HomeToday";
 import { AccountUsage } from "./HomeUsage";
 import { Strip } from "./Strip";
@@ -82,6 +83,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                   {t("home.offline")}
                 </Strip>
               )}
+              <ToReadPanel narrow={narrow} />
               <div className="home-grid home-grid-even">
                 <NeedsPanel model={model} />
                 <WorkingPanel model={model} />

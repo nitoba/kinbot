@@ -16,6 +16,8 @@
 @import "./inset.css"; /* the desktop shell: the page in one rounded container beside the sidebar */
 @import "./lists.css"; /* the list screens: Needs you, All chats, Home, Routines, Work */
 @import "./home.css"; /* Home and Needs you, boards 28 and 29: the panels, the timeline, the bars, the rows */
+@import "./to-read.css"; /* Home's "To read" (#292): the results of routines as cards */
+@import "./chat-rename.css"; /* Renaming a chat in place, and whose name it is (#293) */
 @import "./controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */
 @import "./settings.css"; /* issue #92 front 4: the designed Settings pages */

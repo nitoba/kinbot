@@ -3,6 +3,7 @@
 // people ignored, the self chat, approvals through the link, voice notes, files over the limit, reconnecting, a session
 // WhatsApp ended, the day's cap, and nothing lost across a restart.
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
@@ -14,7 +15,6 @@ import { createChannelRoutes } from "./channel-routes.mts";
 import { createChannelStore } from "./channel-store.mts";
 import { whatsappText } from "./channel-text.mts";
 import {
-  OWN_ID_PREFIX,
   createWhatsAppAdapter,
   selfMessage,
   type WaConnection,
@@ -27,6 +27,7 @@ import { createWhatsAppService } from "./channel-whatsapp-service.mts";
 import {
   ChannelMediaError,
   createChannelHub,
+  stopEach,
   type ChannelBot,
   type ChannelPorts,
   type ThreadProjection,
@@ -39,6 +40,7 @@ const ME = { id: "5511987654321:7@s.whatsapp.net", lid: "123456789012345:7@lid",
 const SELF = "5511987654321@s.whatsapp.net";
 const SELF_LID = "123456789012345@lid";
 const FRIEND = "5511900000001@s.whatsapp.net";
+const FRIEND_LID = "987654321098765@lid";
 const GROUP = "120363000000000001@g.us";
 /** What the fake library saves as the session: it must never show up in a file in the clear, or in a view. */
 const SESSION = "SESSION-KEYS-noise-Signal-identity-xyz";
@@ -47,12 +49,14 @@ const en = (key: MessageKey, params?: Params) => translate("en", key, params);
 /** One socket the fake library opened: its listeners, what it sent, and whether it was ended or logged out. */
 type FakeSocket = {
   session: string | null;
-  saveSession: (session: string) => void;
+  saveSession: (session: () => string, options?: { now?: boolean }) => void;
   resend: (id: string) => string | null;
   connection: ((update: WaConnection) => void)[];
   messages: ((batch: { type: string; messages: WaRawMessage[] }) => void)[];
   ended: boolean;
   loggedOut: boolean;
+  /** Runs while the socket closes: what the library had read (and acknowledged) and hands over only now. */
+  whileClosing: (() => void) | null;
 };
 
 function fakeLibrary() {
@@ -71,11 +75,16 @@ function fakeLibrary() {
         messages: [],
         ended: false,
         loggedOut: false,
+        whileClosing: null,
       };
       sockets.push(socket);
       return {
         onConnection: (listener) => void socket.connection.push(listener),
         onMessages: (listener) => void socket.messages.push(listener),
+        // As Baileys' generateMessageIDV2: what every WhatsApp Web sends, nothing of Kinbot's own.
+        newId: () =>
+          "3EB0" +
+          createHash("sha256").update(`${++ordinal}-${Math.random()}`).digest("hex").toUpperCase().slice(0, 18),
         async sendText(jid, text, id) {
           if (socket.ended) throw new Error("socket closed");
           sent.push({ jid, text, id });
@@ -84,7 +93,9 @@ function fakeLibrary() {
           socket.loggedOut = true;
           for (const listener of socket.connection) listener({ connection: "close", code: 401, me: ME });
         },
-        end() {
+        async close() {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          socket.whileClosing?.();
           socket.ended = true;
         },
       };
@@ -104,17 +115,35 @@ function fakeLibrary() {
   const deliver = (messages: WaRawMessage[], type = "notify") => {
     for (const listener of current().messages) listener({ type, messages });
   };
-  /** A message as Baileys hands it over. */
+  /**
+   * A message as Baileys 7.2.0 decodes it (Utils/decode-wa-message.js): `remoteJid` is the chat, and in a 1:1 chat
+   * `remoteJidAlt` is the *sender's* other id (the owner's, on whatever the owner writes, to anyone); a group, status or
+   * broadcast list has none. `peer`: a message between the owner's own devices (no recipient: the chat is the owner).
+   */
   const raw = (
     remoteJid: string,
     message: Record<string, any>,
-    { fromMe = true, id = `3A${String(++ordinal).padStart(10, "0")}`, at = Date.now() } = {},
-  ): WaRawMessage => ({
-    key: { id, remoteJid, fromMe },
-    messageTimestamp: Math.floor(at / 1000),
-    pushName: "Bruno",
-    message,
-  });
+    {
+      fromMe = true,
+      id = `3A${String(++ordinal).padStart(10, "0")}`,
+      at = Date.now(),
+      peer = false,
+    }: { fromMe?: boolean; id?: string; at?: number; peer?: boolean } = {},
+  ): WaRawMessage => {
+    const broadcast = remoteJid.endsWith("@broadcast");
+    const shared = remoteJid.endsWith("@g.us") || broadcast;
+    const byLid = remoteJid.endsWith("@lid");
+    const remoteJidAlt = shared ? undefined : fromMe ? (byLid ? SELF : SELF_LID) : byLid ? FRIEND : FRIEND_LID;
+    return {
+      key: { id, remoteJid, remoteJidAlt, fromMe },
+      ...(peer ? { category: "peer" } : {}),
+      broadcast,
+      ...(remoteJid === "status@broadcast" ? { statusKind: "personal" } : {}),
+      messageTimestamp: Math.floor(at / 1000),
+      pushName: "Bruno",
+      message,
+    };
+  };
   return {
     library,
     sockets,
@@ -128,7 +157,7 @@ function fakeLibrary() {
     qr: (code = "2@qr-code,abc,def,ghi") => emit({ qr: code, me: null }),
     /** The phone scans the QR: the session is saved, WhatsApp asks for a new connection, and it opens linked. */
     scan() {
-      current().saveSession(SESSION);
+      current().saveSession(() => SESSION, { now: true });
       emit({ connection: "close", code: 515, me: ME });
       emit({ connection: "open", me: ME });
     },
@@ -342,10 +371,11 @@ test("the self chat by its LID is the same chat; Kinbot's own messages never com
   const before = env.kinbot.dispatched.length;
   // What Kinbot sent, echoed back by WhatsApp to this device (as the phone sees it too).
   const echoed = env.wa.sent.at(-1)!;
-  assert.ok(echoed.id.startsWith(OWN_ID_PREFIX));
+  assert.match(echoed.id, /^3EB0[0-9A-F]{18}$/u, "a WhatsApp Web id like any other");
+  assert.ok(!echoed.id.startsWith("3EB04B42"), "no prefix of Kinbot's own marks it as automated");
   env.wa.self(echoed.text, { id: echoed.id });
   env.wa.self("an old one", { at: Date.now() - 86_400_000 });
-  env.wa.self("again", { id: echoed.id.replace(OWN_ID_PREFIX, "3EB0FFFF") });
+  env.wa.self("again", { id: `3EB0${"F".repeat(18)}` });
   await env.until(() => env.wa.texts().some((text) => text.includes("Atlas heard: again")), "the next reply");
   assert.equal(env.kinbot.dispatched.length, before + 1, "the echo and history from before the link are skipped");
   assert.equal(env.wa.current().resend(echoed.id), echoed.text, "the phone can ask for Kinbot's message again");
@@ -543,6 +573,8 @@ test("the adapter keeps a human pace: only the owner's chat, and a cap a day wit
     vault: {
       session: () => SESSION,
       saveSession: () => {},
+      sent: () => [],
+      saveSent: () => {},
       media: () => null,
       saveMedia: () => {},
       linkedAt: () => null,
@@ -643,7 +675,7 @@ test("replacing the vault key re-seals the WhatsApp session, and a change made d
   const config = createWhatsAppConfig({ file, keyFile, writeEveryMs: 5 });
   await config.load();
   await config.startLinking();
-  config.vault.saveSession(SESSION);
+  config.vault.saveSession(() => SESSION);
   await config.bindOwner(SELF, "Bruno");
   await config.flush();
   const oldKey = await readFile(keyFile);
@@ -656,7 +688,7 @@ test("replacing the vault key re-seals the WhatsApp session, and a change made d
     // The library turns its keys over while the swap runs: that write waits, then lands sealed with the new key.
     hold: (work) =>
       config.exclusive(async () => {
-        config.vault.saveSession(`${SESSION}-turned`);
+        config.vault.saveSession(() => `${SESSION}-turned`);
         return work();
       }),
   });
@@ -671,4 +703,190 @@ test("replacing the vault key re-seals the WhatsApp session, and a change made d
   const again = createWhatsAppConfig({ file, keyFile });
   await again.load();
   assert.equal(again.vault.session(), `${SESSION}-turned`);
+});
+
+test("a chat with someone else never becomes a request, though Baileys puts the owner's id in remoteJidAlt", async (t) => {
+  const env = await setup(t);
+  // The owner writes to a friend from the phone: this device gets a copy with remoteJid = the friend, fromMe, and
+  // remoteJidAlt = the owner's other id (the sender's). By phone number and by LID.
+  const toFriend = env.wa.raw(FRIEND, { conversation: "to the friend, by number" });
+  const toFriendLid = env.wa.raw(FRIEND_LID, { conversation: "to the friend, by LID" });
+  assert.equal(toFriend.key!.remoteJidAlt, SELF_LID, "the fake says what the real decoder says");
+  assert.equal(toFriendLid.key!.remoteJidAlt, SELF);
+  // A message between the owner's own devices has no recipient: Baileys makes the chat the owner.
+  const peer = env.wa.raw(SELF, { conversation: "synced between devices" }, { peer: true });
+  env.wa.deliver([toFriend, toFriendLid, peer]);
+  env.wa.self("only this one");
+  await env.until(() => env.wa.texts().some((text) => text.includes("Atlas heard: only this one")), "the reply");
+  assert.deepEqual(
+    env.kinbot.dispatched.map((one) => one.text),
+    ["only this one"],
+  );
+  assert.equal(env.inbox().length, 1);
+
+  for (const me of [ME, { ...ME, lid: null }]) {
+    assert.equal(selfMessage(toFriend, me), null, "the friend's chat, by number");
+    assert.equal(selfMessage(toFriendLid, me), null, "the friend's chat, by LID");
+    assert.equal(selfMessage(peer, me), null, "between the owner's devices");
+  }
+  // The self chat, both ways, with the alternate id the decoder gives it; one whose alternate is someone else is refused.
+  const bySelf = env.wa.raw(SELF, { conversation: "a" });
+  const bySelfLid = env.wa.raw(SELF_LID, { conversation: "a" });
+  assert.ok(selfMessage(bySelf, ME) && selfMessage(bySelfLid, ME));
+  assert.ok(selfMessage(bySelf, { ...ME, lid: null }), "an owner whose LID isn't known yet still reaches the bots");
+  assert.equal(selfMessage({ ...bySelf, key: { ...bySelf.key, remoteJidAlt: FRIEND_LID } }, ME), null);
+  assert.equal(selfMessage(env.wa.raw("status@broadcast", { conversation: "my status" }), ME), null);
+});
+
+test("a message WhatsApp was told arrived is kept even when it is handed over while Kinbot stops", async (t) => {
+  const env = await setup(t);
+  // Baileys sends the delivery receipt, then hands the message over; the stop lands in between.
+  const closing = env.wa.current();
+  closing.whileClosing = () => {
+    for (const listener of closing.messages)
+      listener({ type: "notify", messages: [env.wa.raw(SELF, { conversation: "said as it stopped" })] });
+  };
+  await env.restart();
+  env.wa.emit({ connection: "open", me: ME });
+  await env.until(
+    () => env.wa.texts().some((text) => text.includes("Atlas heard: said as it stopped")),
+    "the message handed over during the stop",
+  );
+});
+
+test("a message handed over while a dropped connection closes is kept, and the next connection goes on", async (t) => {
+  const env = await setup(t);
+  const dropped = env.wa.current();
+  dropped.whileClosing = () => {
+    for (const listener of dropped.messages)
+      listener({ type: "notify", messages: [env.wa.raw(SELF, { conversation: "as the network went" })] });
+  };
+  env.wa.emit({ connection: "close", code: 428, me: ME });
+  await env.until(() => env.wa.sockets.length === 3, "a new connection");
+  env.wa.emit({ connection: "open", me: ME });
+  await env.until(
+    () => env.kinbot.dispatched.some((one) => one.text === "as the network went"),
+    "the message reaching the bot",
+  );
+});
+
+test("Kinbot's last messages outlive a restart: the phone can ask for one again, and its echo is no request", async (t) => {
+  const env = await setup(t);
+  env.wa.self("hello there");
+  await env.until(() => env.wa.texts().some((text) => text.includes("Atlas heard: hello there")), "the reply");
+  const reply = env.wa.sent.at(-1)!;
+  await env.restart();
+  assert.equal(env.wa.current().resend(reply.id), reply.text, "the phone asks for it again after the restart");
+  const onDisk = await readFile(env.file, "utf8");
+  assert.ok(!onDisk.includes("Atlas heard"), "kept sealed");
+  env.wa.emit({ connection: "open", me: ME });
+  const before = env.kinbot.dispatched.length;
+  env.wa.self(reply.text, { id: reply.id });
+  env.wa.self("next");
+  await env.until(() => env.wa.texts().some((text) => text.includes("Atlas heard: next")), "the next reply");
+  assert.equal(env.kinbot.dispatched.length, before + 1, "the echo of Kinbot's own message is skipped");
+});
+
+test("a broken session (500, 411) stops and asks to connect again; WhatsApp's restart request never loops", async (t) => {
+  for (const code of [500, 411]) {
+    const env = await setup(t);
+    env.wa.emit({ connection: "close", code, me: ME });
+    await env.until(() => !!env.parts.config.dropped(), `the drop on ${code}`);
+    const view = await env.parts.service.view();
+    assert.equal(view.stage, "dropped");
+    assert.equal(view.dropped?.reason, "bad-session");
+    assert.equal(view.unlinkOnPhone, true, "the phone still lists the device: the card says to remove it");
+    const count = env.wa.sockets.length;
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    assert.equal(env.wa.sockets.length, count, "nothing tries again on its own");
+  }
+
+  const env = await setup(t);
+  const start = env.wa.sockets.length;
+  for (let round = 0; round < 6; round++) env.wa.emit({ connection: "close", code: 515, me: ME });
+  assert.equal(env.wa.sockets.length, start + 3, "three restarts at once, then it waits like any other drop");
+  assert.equal((await env.parts.service.view()).stage, "reconnecting");
+});
+
+test("letting go of a link WhatsApp can't be reached for tells the owner to remove Kinbot on the phone", async (t) => {
+  const env = await setup(t);
+  // Offline: disconnect can't unlink the device on the phone.
+  env.wa.emit({ connection: "close", code: 428, me: ME });
+  const socket = env.wa.current();
+  let view = await env.parts.service.disconnect();
+  assert.equal(socket.loggedOut, false);
+  assert.equal(view.stage, "off");
+  assert.equal(view.owner, null);
+  assert.equal(view.unlinkOnPhone, true);
+  assert.equal((await readFile(env.file, "utf8")).includes('sealed": null'), true, "nothing but the note is kept");
+
+  // Linking again keeps saying it until the phone scans the new QR (the owner sees the list then).
+  view = await env.parts.service.connect(true);
+  assert.equal(view.unlinkOnPhone, true);
+  env.wa.qr();
+  env.wa.scan();
+  await env.until(() => !!env.parts.config.owner(), "the owner");
+  assert.equal((await env.parts.service.view()).unlinkOnPhone, undefined);
+
+  // A new QR over a linked session that is offline lets that one go without reaching the phone too.
+  env.wa.emit({ connection: "close", code: 428, me: ME });
+  view = await env.parts.service.connect(true);
+  assert.equal(view.stage, "linking");
+  assert.equal(view.unlinkOnPhone, true);
+
+  // Connected: the device is unlinked on the phone, and nothing is asked.
+  env.wa.qr();
+  env.wa.scan();
+  await env.until(() => !!env.parts.config.owner(), "the owner again");
+  view = await env.parts.service.disconnect();
+  assert.equal(env.wa.current().loggedOut, true);
+  assert.equal(view.unlinkOnPhone, undefined);
+});
+
+test("the session's text is made only when it is written: often-changing keys write at most every 15 s, credentials at once", async (t) => {
+  const root = await mkdtemp(path.join(tmpdir(), "kinbot-whatsapp-writes-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  let writes = 0;
+  const file = path.join(root, "keys", "whatsapp.json");
+  const config = createWhatsAppConfig({
+    file,
+    keyFile: path.join(root, "keys", "vault-key"),
+    beforeWrite: () => void writes++,
+  });
+  await config.load();
+  await config.startLinking();
+  const before = writes;
+  let made = 0;
+  const session = () => (made++, SESSION);
+  for (let round = 0; round < 200; round++) config.vault.saveSession(session);
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(made, 0, "a key change only marks the session");
+  assert.equal(writes, before, "and writes nothing yet");
+  config.vault.saveSession(session, { now: true });
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  assert.equal(made, 1, "new credentials: made once");
+  assert.equal(writes, before + 1, "and written at once");
+  config.vault.saveSession(session);
+  await config.flush();
+  assert.equal(made, 2, "a stop writes what is pending");
+  await config.flush();
+  assert.equal(writes, before + 2, "nothing pending, nothing written");
+});
+
+test("each channel stops on its own deadline: a slow WhatsApp never cuts Telegram's stop short", async () => {
+  let telegramDone = false;
+  const started = Date.now();
+  await stopEach(
+    [
+      () => new Promise(() => {}),
+      async () => {
+        await new Promise((resolve) => setTimeout(resolve, 150));
+        telegramDone = true;
+      },
+    ],
+    200,
+  );
+  assert.ok(telegramDone, "the other stop got all its time");
+  assert.ok(Date.now() - started < 1_000, "and the slow one was given up on at its deadline");
+  await stopEach([() => Promise.reject(new Error("boom")), async () => {}], 50);
 });

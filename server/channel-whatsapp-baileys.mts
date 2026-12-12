@@ -4,16 +4,29 @@
 //
 // What it is told: no history sync, no "online" on connect, no link previews (nothing fetched from a link in a reply), its
 // own sent messages not echoed back, and a logger that writes only its errors, without their data (which can carry text).
-// The session (its keys) is one JSON string handed to `saveSession`, which seals it (channel-whatsapp-config.mts).
+// The session (its keys) is one JSON string, made only when `saveSession`'s writer asks for it (channel-whatsapp-config.mts
+// seals it): a busy number's session reaches megabytes and its keys change with every message, so a change only marks it.
+// Ids are the library's own kind (`generateMessageIDV2`), so nothing marks a message as sent by Kinbot.
 import { ChannelMediaError } from "./channels.mts";
 import type { WaConnection, WaMediaRef, WaSocket, WhatsAppLibrary } from "./channel-whatsapp.mts";
 
 type Baileys = typeof import("baileys");
+/** What the bridge uses of the library (a test hands in a fake of these). */
+export type BaileysParts = Pick<
+  Baileys,
+  | "BufferJSON"
+  | "initAuthCreds"
+  | "makeWASocket"
+  | "proto"
+  | "Browsers"
+  | "downloadContentFromMessage"
+  | "generateMessageIDV2"
+>;
 
-const quiet = () => {};
+const quiet = (..._args: unknown[]) => {};
 
 /** Baileys' logger, quiet: an error says only its message, once a minute at most for the same words. */
-function quietLogger(log: (line: string) => void) {
+export function quietLogger(log: (line: string) => void) {
   const said = new Map<string, number>();
   const error = (obj: unknown, msg?: string) => {
     const words = (typeof obj === "string" ? obj : (msg ?? "")).slice(0, 160);
@@ -41,9 +54,16 @@ function quietLogger(log: (line: string) => void) {
 const codeOf = (error: unknown) =>
   (error as { output?: { statusCode?: number } } | undefined)?.output?.statusCode ?? null;
 
+/** How long a close waits for the messages already read to be handed over. */
+const DRAIN_MS = 1_500;
+
 export async function loadBaileys(): Promise<WhatsAppLibrary> {
-  const lib: Baileys = await import("baileys");
-  const { BufferJSON, initAuthCreds, makeWASocket, proto, Browsers, downloadContentFromMessage } = lib;
+  return baileysBridge(await import("baileys"));
+}
+
+export function baileysBridge(lib: BaileysParts): WhatsAppLibrary {
+  const { BufferJSON, initAuthCreds, makeWASocket, proto, Browsers, downloadContentFromMessage, generateMessageIDV2 } =
+    lib;
   return {
     open({ session, saveSession, resend, log }): WaSocket {
       const saved = session
@@ -51,7 +71,8 @@ export async function loadBaileys(): Promise<WhatsAppLibrary> {
         : null;
       const creds = saved?.creds ?? initAuthCreds();
       const keys: Record<string, Record<string, unknown>> = saved?.keys ?? {};
-      const save = () => saveSession(JSON.stringify({ creds, keys }, BufferJSON.replacer));
+      const sessionText = () => JSON.stringify({ creds, keys }, BufferJSON.replacer);
+      const save = (now = false) => saveSession(sessionText, { now });
       const socket = makeWASocket({
         auth: {
           creds,
@@ -92,7 +113,7 @@ export async function loadBaileys(): Promise<WhatsAppLibrary> {
       });
       socket.ev.on("creds.update", (update) => {
         Object.assign(creds, update);
-        save();
+        save(true);
       });
       const me = () =>
         creds.me?.id ? { id: String(creds.me.id), lid: creds.me.lid ?? null, name: creds.me.name ?? null } : null;
@@ -109,15 +130,31 @@ export async function loadBaileys(): Promise<WhatsAppLibrary> {
         onMessages(listener) {
           socket.ev.on("messages.upsert", ({ type, messages }) => listener({ type, messages: messages as any }));
         },
+        newId: () => generateMessageIDV2(creds.me?.id),
         async sendText(jid, text, id) {
           await socket.sendMessage(jid, { text, linkPreview: null }, { messageId: id });
         },
         async logout() {
           await socket.logout();
         },
-        end() {
+        async close() {
+          // The connection closes first (nothing new is read, the listeners stay); then what was already read, and told
+          // to WhatsApp as arrived, finishes going through the library's queue to `messages.upsert`; then the socket ends.
+          // The queue is waited for as a whole (its unkeyed form, which Baileys warns about once): which chats are in it
+          // isn't known here.
           try {
-            socket.end(undefined);
+            await socket.disconnect();
+          } catch {}
+          await Promise.race([
+            Promise.resolve()
+              .then(() => socket.messageMutex.mutex(async () => {}))
+              // The library hands a batch over once the task that read it returned.
+              .then(() => new Promise((resolve) => setImmediate(resolve)))
+              .catch(() => {}),
+            new Promise((resolve) => setTimeout(resolve, DRAIN_MS).unref?.()),
+          ]);
+          try {
+            await socket.end(undefined);
           } catch {}
         },
       };

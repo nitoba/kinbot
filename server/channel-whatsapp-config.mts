@@ -3,8 +3,11 @@
 // the files the owner sent are sealed with the Vault's key in `sealed` (the key replacement re-seals it, `at: "sealed"`);
 // beside the seal sit only what the owner is shown: who linked, when, the switches, and why the link dropped.
 //
-// The session changes often (WhatsApp's keys turn over as messages come), so its writes are put together: one write a
-// second at most, and every pending write is done before a stop and before the key replacement looks at the file.
+// The session changes often (WhatsApp's keys turn over as messages come) and grows to megabytes on a busy number, so a
+// change only marks it: its text is made and sealed at most once every 15 s, at once only when the account's own
+// credentials change, and always before a stop and before the key replacement looks at the file. Nothing in it is pruned
+// here: the keys of chats Kinbot ignores still decrypt what reaches this device, and without them the library would ask
+// the senders' phones to send again (noise WhatsApp sees).
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import { readPrivate } from "./executor-saved.mts";
@@ -15,7 +18,9 @@ import type { ChannelOwner } from "./channel-config.mts";
 
 /** How long a received file can still be fetched for the bot (the hub tries a few times, then says it failed). */
 const MEDIA_KEEP_MS = 7 * 86_400_000;
-const WRITE_EVERY_MS = 1_000;
+const WRITE_EVERY_MS = 15_000;
+/** Kinbot's own last messages kept (sealed) across a restart: the phone may ask for one again. */
+const SENT_KEEP = 50;
 
 type Stored = {
   version: 1;
@@ -30,6 +35,11 @@ type Stored = {
   voice: boolean;
   answers: string | null;
   sealed: VaultEnvelope | null;
+  /**
+   * A link was let go without reaching WhatsApp (it wasn't connected), so the phone may still list Kinbot under Linked
+   * devices: the card asks the owner to remove it there. Cleared by the next link.
+   */
+  unlinkOnPhone?: true;
 };
 const EMPTY: Stored = {
   version: 1,
@@ -43,8 +53,12 @@ const EMPTY: Stored = {
   sealed: null,
 };
 
-type Secret = { session: string | null; media: Record<string, { ref: WaMediaRef; at: string }> };
-const NO_SECRET: Secret = { session: null, media: {} };
+type Secret = {
+  session: string | null;
+  media: Record<string, { ref: WaMediaRef; at: string }>;
+  sent: [string, string][];
+};
+const NO_SECRET: Secret = { session: null, media: {}, sent: [] };
 
 export type WhatsAppSaved = {
   /** A session is saved (a number is linked, or a QR is being scanned). */
@@ -57,10 +71,12 @@ export type WhatsAppSaved = {
   answers: string | null;
   /** The seal is there but won't open (Kinbot moved to another computer without its vault key). */
   unreadable?: true;
+  /** The phone may still list Kinbot under Linked devices: remove it there. */
+  unlinkOnPhone?: true;
 };
 
 const str = (value: unknown) => (typeof value === "string" ? value : null);
-const REASONS = new Set<WaDropReason>(["logged-out", "refused", "replaced", "expired"]);
+const REASONS = new Set<WaDropReason>(["logged-out", "refused", "replaced", "expired", "bad-session"]);
 /** `5511987654321@s.whatsapp.net` → `+55 11 98765-4321`-ish: the number the owner knows, never the id's other parts. */
 export const numberOf = (jid: string) => {
   const digits = jid.split("@")[0]!.split(":")[0]!.replace(/\D/gu, "");
@@ -87,6 +103,8 @@ export function createWhatsAppConfig({
   let secret: Secret | undefined;
   let unreadable = false;
   let dirty = false;
+  /** Makes the session's text: called only when the sealed part is written. */
+  let pendingSession: (() => string) | null = null;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let queue: Promise<unknown> = Promise.resolve();
   const serial = <T,>(task: () => Promise<T>) => {
@@ -119,6 +137,7 @@ export function createWhatsAppConfig({
         voice: raw.voice !== false,
         answers: str(raw.answers),
         sealed: raw.sealed ?? null,
+        ...(raw.unlinkOnPhone === true ? { unlinkOnPhone: true as const } : {}),
       };
     } catch {
       warn("WhatsApp: the saved setup couldn't be read, so it is ignored.");
@@ -138,6 +157,12 @@ export function createWhatsAppConfig({
       secret = {
         session: typeof opened.session === "string" ? opened.session : null,
         media: opened.media && typeof opened.media === "object" ? opened.media : {},
+        sent: Array.isArray(opened.sent)
+          ? opened.sent.filter(
+              (one): one is [string, string] =>
+                Array.isArray(one) && typeof one[0] === "string" && typeof one[1] === "string",
+            )
+          : [],
       };
     } catch {
       unreadable = true;
@@ -146,14 +171,24 @@ export function createWhatsAppConfig({
     return secret;
   }
 
+  /** The session's text, made now from what the library holds. */
+  function settle() {
+    if (!pendingSession || !secret) return;
+    secret.session = pendingSession();
+    pendingSession = null;
+  }
+
   async function write(next: Stored, sealed: Secret | null) {
     beforeWrite?.();
     const cutoff = now().getTime() - MEDIA_KEEP_MS;
-    if (sealed)
+    if (sealed) {
+      if (sealed === secret) settle();
       for (const [id, entry] of Object.entries(sealed.media))
         if (Date.parse(entry.at) < cutoff) delete sealed.media[id];
+      if (sealed.sent.length > SENT_KEEP) sealed.sent.splice(0, sealed.sent.length - SENT_KEEP);
+    }
     const envelope =
-      sealed && (sealed.session || Object.keys(sealed.media).length)
+      sealed && (sealed.session || Object.keys(sealed.media).length || sealed.sent.length)
         ? encrypt(await loadOrCreateKey(keyFile), sealed)
         : sealed
           ? null
@@ -164,16 +199,26 @@ export function createWhatsAppConfig({
     cache = body;
   }
 
-  /** Writes what changed in the sealed part, at most once a second. */
-  function later() {
+  /** Writes what changed in the sealed part, at most once every `writeEveryMs` (`soon`: at the next turn). */
+  function later(soon = false) {
     dirty = true;
-    if (timer) return;
-    timer = setTimeout(() => {
-      timer = null;
-      void flush().catch((error) => warn(`WhatsApp: the session couldn't be saved (${(error as Error).message}).`));
-    }, writeEveryMs);
+    if (timer && !soon) return;
+    if (timer) clearTimeout(timer);
+    timer = setTimeout(
+      () => {
+        timer = null;
+        void flush().catch((error) => warn(`WhatsApp: the session couldn't be saved (${(error as Error).message}).`));
+      },
+      soon ? 0 : writeEveryMs,
+    );
     timer.unref?.();
   }
+  const dropPending = () => {
+    if (timer) clearTimeout(timer);
+    timer = null;
+    dirty = false;
+    pendingSession = null;
+  };
 
   /** Every pending write, done now. */
   function flush() {
@@ -208,6 +253,7 @@ export function createWhatsAppConfig({
         voice: stored.voice,
         answers: stored.answers,
         ...(unreadable ? { unreadable: true as const } : {}),
+        ...(stored.unlinkOnPhone ? { unlinkOnPhone: true as const } : {}),
       };
     },
     owner: (): ChannelOwner | null => read().owner,
@@ -216,14 +262,22 @@ export function createWhatsAppConfig({
     answers: () => read().answers,
     dropped: () => read().dropped,
     linkedAt: () => read().linkedAt,
-    hasSession: () => !!secret?.session,
+    hasSession: () => !!secret?.session || !!pendingSession,
     /** The adapter's vault (synchronous: `load` opened it first). */
     vault: {
-      session: () => secret?.session ?? null,
-      saveSession(session: string) {
+      session: () => (settle(), secret?.session ?? null),
+      saveSession(session: () => string, options?: { now?: boolean }) {
         if (unreadable) return;
         secret ??= structuredClone(NO_SECRET);
-        secret.session = session;
+        pendingSession = session;
+        later(options?.now === true);
+      },
+      sent: () => [...(secret?.sent ?? [])],
+      saveSent(id: string, text: string) {
+        if (unreadable) return;
+        secret ??= structuredClone(NO_SECRET);
+        secret.sent.push([id, text]);
+        if (secret.sent.length > SENT_KEEP * 2) secret.sent.splice(0, secret.sent.length - SENT_KEEP);
         later();
       },
       media: (id: string) => secret?.media[id]?.ref ?? null,
@@ -237,22 +291,27 @@ export function createWhatsAppConfig({
     },
     flush,
     /** A new link: the owner read the risk; any old session, owner and drop are gone. */
-    startLinking: () =>
+    startLinking: ({ unlinkOnPhone = false }: { unlinkOnPhone?: boolean } = {}) =>
       serial(async () => {
-        if (timer) clearTimeout(timer);
-        timer = null;
-        dirty = false;
+        dropPending();
         unreadable = false;
         secret = structuredClone(NO_SECRET);
-        const stored = read();
+        const { unlinkOnPhone: before, ...stored } = read();
         await write(
-          { ...stored, owner: null, linkedAt: null, dropped: null, riskAcceptedAt: now().toISOString() },
+          {
+            ...stored,
+            owner: null,
+            linkedAt: null,
+            dropped: null,
+            riskAcceptedAt: now().toISOString(),
+            ...(unlinkOnPhone || before ? { unlinkOnPhone: true as const } : {}),
+          },
           secret,
         );
       }),
     /** The number that scanned the QR is the owner from now on. */
     bindOwner: (id: string, name: string) =>
-      update((stored) => ({
+      update(({ unlinkOnPhone: _seen, ...stored }) => ({
         ...stored,
         owner: { id, name, pairedAt: stored.owner?.id === id ? stored.owner.pairedAt : now().toISOString() },
         linkedAt: stored.linkedAt ?? now().toISOString(),
@@ -261,26 +320,33 @@ export function createWhatsAppConfig({
     /** WhatsApp ended the link: the session can't be used again, so it goes; the card says why. */
     drop: (reason: WaDropReason) =>
       serial(async () => {
-        if (timer) clearTimeout(timer);
-        timer = null;
-        dirty = false;
+        dropPending();
         secret = structuredClone(NO_SECRET);
         const stored = read();
-        await write({ ...stored, dropped: { reason, at: now().toISOString() } }, secret);
+        // A broken session (500, 411) or one another program took over leaves the device listed on the phone.
+        await write(
+          {
+            ...stored,
+            dropped: { reason, at: now().toISOString() },
+            ...(reason === "bad-session" || reason === "replaced" ? { unlinkOnPhone: true as const } : {}),
+          },
+          secret,
+        );
       }),
     setNeedsYou: (on: boolean) => update((stored) => ({ ...stored, needsYou: on })),
     setVoice: (on: boolean) => update((stored) => ({ ...stored, voice: on })),
     setAnswers: (slug: string | null) => update((stored) => ({ ...stored, answers: slug })),
-    disconnect: () =>
+    /** Forgets everything; `unlinkOnPhone`: the phone wasn't reached, so only that note stays, for the card. */
+    disconnect: ({ unlinkOnPhone = false }: { unlinkOnPhone?: boolean } = {}) =>
       serial(async () => {
-        if (timer) clearTimeout(timer);
-        timer = null;
-        dirty = false;
+        dropPending();
         beforeWrite?.();
+        const note = unlinkOnPhone || read().unlinkOnPhone === true;
         await fs.rm(file, { force: true });
         cache = structuredClone(EMPTY);
         secret = structuredClone(NO_SECRET);
         unreadable = false;
+        if (note) await write({ ...structuredClone(EMPTY), unlinkOnPhone: true }, null);
       }),
     /**
      * As the Telegram setup's: the key replacement runs `work` between writes. What is pending is written first, so the
@@ -291,7 +357,7 @@ export function createWhatsAppConfig({
       if (timer) clearTimeout(timer);
       timer = null;
       return serial(async () => {
-        if (dirty && secret && !unreadable) {
+        if ((dirty || pendingSession) && secret && !unreadable) {
           dirty = false;
           await write(read(), secret);
         }
@@ -307,6 +373,7 @@ export function createWhatsAppConfig({
     reload() {
       cache = undefined;
       secret = undefined;
+      pendingSession = null;
     },
   };
 }

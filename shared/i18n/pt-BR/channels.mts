@@ -70,6 +70,7 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
     "O WhatsApp recusou este número. O Kinbot parou de tentar; confira o número no celular.",
   "channels.wa.dropped.replaced": "Outra cópia do Kinbot ou outro programa assumiu esta conexão. Conecte de novo aqui.",
   "channels.wa.dropped.expired": "O código expirou antes de ser escaneado. Gere outro.",
+  "channels.wa.dropped.bad-session": "O WhatsApp não aceita mais a sessão salva desta conexão. Conecte de novo.",
   "channels.wa.nearCap":
     "O Kinbot mandou {count} mensagens no WhatsApp hoje. Para proteger seu número, ele para em {cap} e continua amanhã; no Kinbot ele segue respondendo.",
 };

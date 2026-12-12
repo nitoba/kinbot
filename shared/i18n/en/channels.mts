@@ -67,6 +67,7 @@ export const EN_CHANNELS = {
   "channels.wa.dropped.refused": "WhatsApp refused this number. Kinbot stopped trying; check the number on the phone.",
   "channels.wa.dropped.replaced": "Another copy of Kinbot or another program took over this link. Connect again here.",
   "channels.wa.dropped.expired": "The QR ran out before it was scanned. Make a new one.",
+  "channels.wa.dropped.bad-session": "WhatsApp can't use this link's saved session any more. Connect again.",
   "channels.wa.nearCap":
     "Kinbot sent {count} messages on WhatsApp today. To keep your number safe it stops at {cap} and goes on tomorrow; Kinbot itself keeps answering.",
 } as const;

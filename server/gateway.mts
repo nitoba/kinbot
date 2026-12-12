@@ -177,7 +177,7 @@ import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a pus
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
 import { createPhoneLink, phoneRoutes } from "./phone-link.mts"; // (#288) the first run's phone step
 import { createTelegramConfig } from "./channel-config.mts";
-import { createChannelHub } from "./channels.mts";
+import { createChannelHub, stopEach } from "./channels.mts";
 import { createChannelPorts } from "./channel-ports.mts";
 import { createChannelRoutes } from "./channel-routes.mts";
 import { createTelegramService } from "./channel-service.mts";
@@ -6599,14 +6599,8 @@ async function stopGateway() {
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
-  // WhatsApp's session is written down first; then the hub stops with Telegram's service.
-  await Promise.race([
-    (async () => {
-      await whatsappChannel?.stop().catch(() => {});
-      await telegramChannel.stop().catch(() => {});
-    })(),
-    new Promise((resolve) => setTimeout(resolve, 3_000)),
-  ]);
+  // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
+  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
   try {
     db.close();
   } catch {}

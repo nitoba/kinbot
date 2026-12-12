@@ -182,8 +182,10 @@ export function createWhatsAppService({
       const owner = config.owner();
       if (attached && owner && attached.status().state === "ok")
         throw refuse("WhatsApp is already connected. Disconnect it first.", 409);
+      // A linked session let go while WhatsApp can't be reached stays listed on the phone: the card says to remove it.
+      const unlinkOnPhone = !!owner && config.hasSession() && !config.dropped();
       await detach();
-      await config.startLinking();
+      await config.startLinking({ unlinkOnPhone });
       store.forget("whatsapp");
       await attach();
     });
@@ -194,16 +196,20 @@ export function createWhatsAppService({
   /** Unlinks the device on the phone when it can, then forgets the session, the owner and the channel's messages. */
   async function disconnect() {
     await inTurn(async () => {
+      await config.load();
       const adapter = attached;
-      if (adapter?.status().state === "ok") {
+      // Linked once and not ended by WhatsApp: the phone lists this device until it is unlinked from here or there.
+      let unlinkOnPhone = !!config.owner() && config.hasSession() && !config.dropped();
+      if (unlinkOnPhone && adapter?.status().state === "ok") {
         const socketGone = await Promise.race([
           adapter.logout().then(() => true),
           new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 5_000)),
         ]).catch(() => false);
-        if (!socketGone) log("channels: whatsapp couldn't unlink the device on the phone; remove it there too");
+        unlinkOnPhone = !socketGone;
       }
+      if (unlinkOnPhone) log("channels: whatsapp couldn't unlink the device on the phone; remove it there too");
       await detach();
-      await config.disconnect();
+      await config.disconnect({ unlinkOnPhone });
       store.forget("whatsapp");
     });
     log("channels: whatsapp disconnected");

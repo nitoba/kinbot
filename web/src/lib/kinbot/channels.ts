@@ -84,7 +84,7 @@ export function connectFailure(error: unknown): "wrong" | "unreachable" {
  * (`dropped.reason`). `unreadable`: the sealed session won't open on this computer.
  */
 export type WhatsAppStage = "off" | "linking" | "on" | "reconnecting" | "dropped" | "unreadable";
-export type WhatsAppDrop = "logged-out" | "refused" | "replaced" | "expired";
+export type WhatsAppDrop = "logged-out" | "refused" | "replaced" | "expired" | "bad-session";
 
 export type WhatsAppStatus = {
   stage: WhatsAppStage;
@@ -96,6 +96,8 @@ export type WhatsAppStatus = {
   voice: boolean;
   answers: string | null;
   unreadable?: true;
+  /** A link was let go without reaching WhatsApp: the phone may still list Kinbot under Linked devices. */
+  unlinkOnPhone?: true;
   /** The QR's contents while linking; null otherwise. */
   qr: string | null;
   link: { state: TelegramLinkState; error: string | null; lastOkAt: string | null };

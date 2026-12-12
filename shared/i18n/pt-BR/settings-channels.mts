@@ -121,6 +121,8 @@ export const PT_SETTINGS_CHANNELS: Record<keyof typeof EN_SETTINGS_CHANNELS, str
   "chan.wa.again": "Conectar de novo",
   "chan.wa.newCode": "Gerar outro",
   "chan.wa.unreadable": "A sessão salva não abre neste computador (a chave do cofre mudou). Conecte de novo.",
+  "chan.wa.unlinkOnPhone":
+    "O Kinbot não alcançou o WhatsApp para sair do seu celular. No celular, abra WhatsApp › Aparelhos conectados e remova o Kinbot.",
   "chan.wa.testSent": "Enviado. Veja a sua conversa com você mesmo no WhatsApp.",
   "chan.wa.confirm.title": "Apagar o WhatsApp?",
   "chan.wa.confirm.text":

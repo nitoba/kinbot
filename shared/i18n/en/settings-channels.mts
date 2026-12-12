@@ -117,6 +117,8 @@ export const EN_SETTINGS_CHANNELS = {
   "chan.wa.again": "Connect again",
   "chan.wa.newCode": "New code",
   "chan.wa.unreadable": "The saved session doesn't open on this computer (the Vault's key changed). Connect again.",
+  "chan.wa.unlinkOnPhone":
+    "Kinbot couldn't reach WhatsApp to leave your phone. On the phone, open WhatsApp › Linked devices and remove Kinbot there.",
   "chan.wa.testSent": "Sent. Have a look at your chat with yourself in WhatsApp.",
   "chan.wa.confirm.title": "Remove WhatsApp?",
   "chan.wa.confirm.text":

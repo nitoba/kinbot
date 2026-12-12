@@ -3,7 +3,7 @@
 // connected (who answers, the two switches, the queue, a test), a link WhatsApp ended (connect again), and disconnect.
 // The QR is the gateway's; the page only draws it, and reads again every two seconds while it waits.
 import { clsx } from "clsx";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 import { CheckIcon, MessageCircleIcon, QrCodeIcon, Settings2Icon, UnplugIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { agoText } from "../../lib/kinbot/account/accountModel";
@@ -64,6 +64,12 @@ export function WhatsAppCard({
     }
   };
   const errorNote = error ? <ErrorNote>{error}</ErrorNote> : null;
+  // A link let go while WhatsApp couldn't be reached: the phone may still list Kinbot.
+  const unlinkNote = view.unlinkOnPhone ? (
+    <Note tone="warn" data-unlink-on-phone="">
+      {t("chan.wa.unlinkOnPhone")}
+    </Note>
+  ) : null;
 
   if (confirming)
     return (
@@ -77,7 +83,8 @@ export function WhatsAppCard({
         onCancel={() => setConfirming(false)}
       />
     );
-  if (view.stage === "linking") return <LinkStep view={view} narrow={narrow} onCancel={() => setConfirming(true)} />;
+  if (view.stage === "linking")
+    return <LinkStep view={view} narrow={narrow} note={unlinkNote} onCancel={() => setConfirming(true)} />;
   if (view.stage === "on" || view.stage === "reconnecting")
     return <Connected view={view} onView={onView} narrow={narrow} onDisconnect={() => setConfirming(true)} />;
   if (view.stage === "dropped" || view.stage === "unreadable") {
@@ -95,6 +102,7 @@ export function WhatsAppCard({
           detail={words}
         />
         <div className="kin-ch-body pt-0">
+          {unlinkNote}
           {errorNote}
           <div className="kin-ch-foot justify-end">
             <Pill variant="ghost" onClick={() => setConfirming(true)} className="max-md:h-11">
@@ -125,6 +133,7 @@ export function WhatsAppCard({
             {t("chan.wa.risk.text")}
           </Note>
         )}
+        {unlinkNote}
         {errorNote}
         <div className="kin-ch-foot">
           <span className="kin-ch-quiet mr-auto">
@@ -146,7 +155,17 @@ export function WhatsAppCard({
 }
 
 /** The QR and its three steps, while the gateway waits for the phone to scan it. */
-function LinkStep({ view, narrow, onCancel }: { view: WhatsAppStatus; narrow?: boolean; onCancel: () => void }) {
+function LinkStep({
+  view,
+  narrow,
+  note,
+  onCancel,
+}: {
+  view: WhatsAppStatus;
+  narrow?: boolean;
+  note: ReactNode;
+  onCancel: () => void;
+}) {
   const steps = [t("chan.wa.s.a"), t("chan.wa.s.b"), t("chan.wa.s.c")];
   return (
     <Card tint={TINT} className="kin-ch-card kin-swap" data-flow="" data-channel="whatsapp">
@@ -178,6 +197,7 @@ function LinkStep({ view, narrow, onCancel }: { view: WhatsAppStatus; narrow?: b
             </p>
           </div>
         </div>
+        {note}
         <div className="kin-ch-foot">
           <span className="kin-ch-quiet mr-auto">{t("chan.wa.only")}</span>
           <Pill variant="ghost" onClick={onCancel} className="max-md:h-11">

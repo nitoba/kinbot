@@ -8,7 +8,6 @@
 //
 // The library is behind `WhatsAppLibrary`, so tests drive a fake one and the real one is loaded (and opens a connection)
 // only when the gateway runs WhatsApp.
-import { randomBytes } from "node:crypto";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 import { whatsappText } from "./channel-text.mts";
 import type { AdapterStatus, ChannelAdapter, InboundMedia, InboundMessage } from "./channels.mts";
@@ -25,7 +24,13 @@ export type WaConnection = {
   me?: WaMe | null;
 };
 
-/** A message as the library hands it over (Baileys' `WAMessage`, or a test's copy of one). */
+/**
+ * A message as the library hands it over (Baileys' `WAMessage`, or a test's copy of one). As Baileys 7.2.0 decodes it
+ * (Utils/decode-wa-message.js): `remoteJid` is the chat (for a message the owner wrote, the person it went to);
+ * `remoteJidAlt` is the *sender's* other id (LID or phone), so on everything the owner writes, to anyone, it is the
+ * owner; `category: "peer"` marks a message between the owner's own devices (history and app-state sync, keys), which
+ * has no chat at all.
+ */
 export type WaRawMessage = {
   key?: {
     id?: string | null;
@@ -33,6 +38,10 @@ export type WaRawMessage = {
     remoteJidAlt?: string | null;
     fromMe?: boolean | null;
   } | null;
+  category?: string | null;
+  broadcast?: boolean | null;
+  statusKind?: string | null;
+  isGroupStatus?: boolean | null;
   messageTimestamp?: number | { toNumber(): number } | null;
   pushName?: string | null;
   message?: Record<string, any> | null;
@@ -50,18 +59,29 @@ export type WaMediaRef = {
 export interface WaSocket {
   onConnection(listener: (update: WaConnection) => void): void;
   onMessages(listener: (batch: { type: string; messages: WaRawMessage[] }) => void): void;
+  /** A new message id, made the way the library makes its own: nothing in it says Kinbot sent it. */
+  newId(): string;
   /** Sends plain text under the id Kinbot chose, with no link preview. */
   sendText(jid: string, text: string, id: string): Promise<void>;
   /** Unlinks this device on the phone too. */
   logout(): Promise<void>;
-  end(): void;
+  /**
+   * Stops reading from WhatsApp, lets what was already read reach `onMessages` (WhatsApp was told it arrived, and won't
+   * send it again), then ends the socket.
+   */
+  close(): Promise<void>;
 }
 
 export interface WhatsAppLibrary {
   /** A socket over the saved session (null: a new one, linked by QR). Every change to the session goes to `saveSession`. */
   open(options: {
     session: string | null;
-    saveSession: (session: string) => void;
+    /**
+     * The session changed: `session` makes its text, called only when it is written down (the session grows to megabytes
+     * on a busy number, and its keys turn over with every message). `now`: the account's own credentials changed, so it
+     * is written at once.
+     */
+    saveSession: (session: () => string, options?: { now?: boolean }) => void;
     /** The text of a message Kinbot sent, when the phone asks for it again (it couldn't read it). */
     resend: (id: string) => string | null;
     log: (line: string) => void;
@@ -73,18 +93,20 @@ export interface WhatsAppLibrary {
 /** Where the adapter keeps what must outlive a restart, sealed by the caller (channel-whatsapp-config.mts). */
 export type WaVault = {
   session(): string | null;
-  saveSession(session: string): void;
+  saveSession(session: () => string, options?: { now?: boolean }): void;
+  /** Kinbot's last messages, by id (sealed): the phone may ask for one again after a restart. */
+  sent(): [string, string][];
+  saveSent(id: string, text: string): void;
   media(id: string): WaMediaRef | null;
   saveMedia(id: string, ref: WaMediaRef): void;
   /** When this number was linked: anything older is history, not a request. */
   linkedAt(): string | null;
 };
 
-export type WaDropReason = "logged-out" | "refused" | "replaced" | "expired";
+export type WaDropReason = "logged-out" | "refused" | "replaced" | "expired" | "bad-session";
 
-/** Ids Kinbot gives what it sends: what comes back with one of them is its own, never a request. */
-export const OWN_ID_PREFIX = "3EB04B42";
-const ownId = () => OWN_ID_PREFIX + randomBytes(7).toString("hex").toUpperCase();
+/** WhatsApp asks for a new connection right after the QR is scanned; more of them in a row than this is a fault. */
+const MAX_RESTARTS = 3;
 
 /** WhatsApp shows long texts whole, behind "Read more": fewer, bigger pieces read like a person writing. */
 const MAX_TEXT = 6_000;
@@ -135,14 +157,20 @@ function unwrap(message: Record<string, any> | null | undefined): Record<string,
 export function selfMessage(
   raw: WaRawMessage,
   me: WaMe,
-  { linkedAt = null, sent }: { linkedAt?: string | null; sent?: Set<string> } = {},
+  { linkedAt = null, sent }: { linkedAt?: string | null; sent?: { has(id: string): boolean } } = {},
 ): { message: InboundMessage; files: { id: string; ref: WaMediaRef }[] } | null {
   const key = raw.key;
   const id = key?.id ?? "";
   if (!key || !id || key.fromMe !== true) return null;
-  if (id.startsWith(OWN_ID_PREFIX) || sent?.has(id)) return null;
+  // Between the owner's own devices (no chat), or a status or a broadcast list the owner wrote: none is the self chat.
+  if (raw.category === "peer" || raw.broadcast || raw.statusKind || raw.isGroupStatus) return null;
+  if (sent?.has(id)) return null;
   const self = new Set([bareJid(me.id), bareJid(me.lid)].filter(Boolean));
-  if (!self.has(bareJid(key.remoteJid)) && !self.has(bareJid(key.remoteJidAlt))) return null;
+  // The chat decides: `remoteJid` must be the owner. `remoteJidAlt` is the sender's other id, the owner on whatever the
+  // owner writes to a friend too, so it only confirms (when the owner's id of that kind is known), never admits.
+  if (!self.has(bareJid(key.remoteJid))) return null;
+  const alt = bareJid(key.remoteJidAlt);
+  if (alt && !self.has(alt) && (!alt.endsWith("@lid") || me.lid)) return null;
   const seconds = toNumber(raw.messageTimestamp);
   const sentAt = Number.isFinite(seconds) && seconds > 0 ? new Date(seconds * 1000) : new Date();
   if (linkedAt && sentAt.getTime() < Date.parse(linkedAt) - 60_000) return null;
@@ -234,6 +262,7 @@ export function createWhatsAppAdapter({
   dailyCap = DAILY_CAP,
   dailyWarn = DAILY_WARN,
   retryMs = 5_000,
+  closeMs = 2_000,
 }: {
   library: WhatsAppLibrary;
   vault: WaVault;
@@ -252,21 +281,45 @@ export function createWhatsAppAdapter({
   dailyCap?: number;
   dailyWarn?: number;
   retryMs?: number;
+  /** How long a stop waits for the socket to hand over what it had read. */
+  closeMs?: number;
 }): ChannelAdapter & { me(): WaMe | null; logout(): Promise<void> } {
   let running = false;
   let socket: WaSocket | null = null;
   let me: WaMe | null = null;
   let open = false;
   let failures = 0;
+  let restarts = 0;
   let timer: ReturnType<typeof setTimeout> | null = null;
   let inbound: Promise<void> = Promise.resolve();
+  let stopping: Promise<void> | null = null;
+  /** Sockets done handing messages over: closed, and what they had read is passed on. */
+  const finished = new WeakSet<WaSocket>();
+  const closing = new Map<WaSocket, Promise<void>>();
   /** Kinbot's own messages, by id: what the phone may ask for again, and what must never come back as a request. */
-  const sent = new Map<string, string>();
+  const sent = new Map<string, string>(vault.sent());
   const status: AdapterStatus = { state: "stopped", error: null, lastOkAt: null };
 
   function remember(id: string, text: string) {
     sent.set(id, text);
     if (sent.size > 300) sent.delete(sent.keys().next().value!);
+    vault.saveSent(id, text);
+  }
+
+  /** Closes a socket once; its messages are still taken until what it had read is passed on. */
+  function shut(opened: WaSocket) {
+    let done = closing.get(opened);
+    if (!done) {
+      done = opened
+        .close()
+        .catch(() => {})
+        .finally(() => {
+          finished.add(opened);
+          closing.delete(opened);
+        });
+      closing.set(opened, done);
+    }
+    return done;
   }
 
   function connect(receive: (message: InboundMessage) => Promise<void>) {
@@ -290,6 +343,7 @@ export function createWhatsAppAdapter({
       if (update.connection === "open") {
         open = true;
         failures = 0;
+        restarts = 0;
         status.state = "ok";
         status.error = null;
         status.lastOkAt = now().toISOString();
@@ -299,14 +353,27 @@ export function createWhatsAppAdapter({
       if (update.connection !== "close") return;
       open = false;
       socket = null;
-      opened.end();
+      void shut(opened);
       const code = update.code ?? null;
       const linked = !!me;
-      // WhatsApp asks for a new connection right after the QR is scanned: the same session, at once.
-      if (code === 515) return connect(receive);
-      if (code === 401 || code === 403 || code === 440 || (!linked && (code === 408 || code === 428))) {
-        const reason: WaDropReason =
-          code === 401 ? "logged-out" : code === 403 ? "refused" : code === 440 ? "replaced" : "expired";
+      // WhatsApp asks for a new connection right after the QR is scanned: the same session, at once (a few times; more in
+      // a row waits like any other drop, so a fault never loops).
+      if (code === 515 && restarts < MAX_RESTARTS) {
+        restarts++;
+        return connect(receive);
+      }
+      // 500: the session's keys are broken; 411: the phone and this device disagree on the account. Neither mends itself.
+      const badSession = code === 500 || code === 411;
+      if (code === 401 || code === 403 || code === 440 || badSession || (!linked && (code === 408 || code === 428))) {
+        const reason: WaDropReason = badSession
+          ? "bad-session"
+          : code === 401
+            ? "logged-out"
+            : code === 403
+              ? "refused"
+              : code === 440
+                ? "replaced"
+                : "expired";
         status.state = code === 440 ? "conflict" : reason === "expired" ? "stopped" : "refused";
         status.error = t(`channels.wa.dropped.${reason}` as MessageKey);
         log(`channels: whatsapp closed (${reason}); Kinbot stops trying until you connect again`);
@@ -324,9 +391,11 @@ export function createWhatsAppAdapter({
       timer.unref?.();
     });
     opened.onMessages(({ messages }) => {
-      if (socket !== opened || !me) return;
+      // Not "is it the current socket": WhatsApp was told a message arrived before the library hands it over, so one that
+      // comes while this socket closes (a stop, a drop) is kept all the same, or it is lost for good.
+      if (finished.has(opened) || !me) return;
       for (const raw of messages) {
-        const made = selfMessage(raw, me, { linkedAt: vault.linkedAt(), sent: new Set(sent.keys()) });
+        const made = selfMessage(raw, me, { linkedAt: vault.linkedAt(), sent });
         if (!made) continue;
         for (const file of made.files) vault.saveMedia(file.id, file.ref);
         // One at a time, in order; the hub keeps each before the next.
@@ -350,7 +419,7 @@ export function createWhatsAppAdapter({
   }
 
   async function sendNow(jid: string, text: string) {
-    const id = ownId();
+    const id = socket!.newId();
     remember(id, text);
     await socket!.sendText(jid, text, id);
     return id;
@@ -372,16 +441,24 @@ export function createWhatsAppAdapter({
       running = true;
       connect(receive);
     },
-    async stop() {
-      running = false;
-      if (timer) clearTimeout(timer);
-      timer = null;
-      const closing = socket;
-      socket = null;
-      open = false;
-      closing?.end();
-      await inbound.catch(() => {});
-      status.state = "stopped";
+    /** Closes the link, then waits for what it had read to be kept (each step with a deadline: a stop never hangs). */
+    stop() {
+      stopping ??= (async () => {
+        running = false;
+        if (timer) clearTimeout(timer);
+        timer = null;
+        const last = socket;
+        socket = null;
+        open = false;
+        if (last) void shut(last);
+        await Promise.race([
+          Promise.all(closing.values()),
+          new Promise((resolve) => setTimeout(resolve, closeMs).unref?.()),
+        ]);
+        await inbound.catch(() => {});
+        status.state = "stopped";
+      })();
+      return stopping;
     },
     async send(message) {
       const self = me ? bareJid(me.id) : null;

@@ -256,13 +256,14 @@ test("WhatsApp: Connect with QR says the risk was read, then shows the QR with i
   assert.match(text(), /Only what you send to yourself/);
 });
 
+const card = () => document.querySelector('[data-channel="whatsapp"]')!;
+
 test("WhatsApp connected: who answers, the switches, a test, and disconnect behind a confirmation", async () => {
   wa = waOn;
   answers["PATCH /api/channels/whatsapp"] = (body) => ({ status: 200, body: { whatsapp: (wa = { ...wa, ...body }) } });
   answers["POST /api/channels/whatsapp/test"] = () => ({ status: 200, body: { whatsapp: wa } });
   answers["DELETE /api/channels/whatsapp"] = () => ({ status: 200, body: { whatsapp: (wa = waOff) } });
   await show();
-  const card = () => document.querySelector('[data-channel="whatsapp"]')!;
   assert.match(card().textContent ?? "", /Connected/);
   assert.match(card().textContent ?? "", /Messages to yourself become requests for Atlas/);
   assert.match(card().textContent ?? "", /\+5511987654321/);
@@ -297,6 +298,39 @@ test("WhatsApp: a link WhatsApp ended says why and offers to connect again; a QR
   await show();
   assert.match(text(), /The QR ran out/);
   assert.ok(buttonNamed(/New code/));
+});
+
+test("WhatsApp let go without reaching the phone: the card says to remove Kinbot in Linked devices", async () => {
+  wa = {
+    ...waOff,
+    dropped: { reason: "bad-session", at: "2026-12-12T10:00:00.000Z" },
+    stage: "dropped",
+    unlinkOnPhone: true,
+  };
+  answers["POST /api/channels/whatsapp"] = () => ({
+    status: 200,
+    body: { whatsapp: (wa = { ...waLinking, unlinkOnPhone: true }) },
+  });
+  await show();
+  assert.match(text(), /saved session any more/);
+  assert.ok(document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'));
+  assert.match(text(), /Linked devices and remove Kinbot there/);
+  await click(buttonNamed(/Connect again/));
+  assert.match(text(), /Point it at this code/);
+  assert.ok(document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'), "said while the new QR waits");
+  await env.unmount();
+
+  wa = { ...waOff, unlinkOnPhone: true };
+  await show();
+  assert.ok(
+    document.querySelector('[data-channel="whatsapp"] [data-unlink-on-phone]'),
+    "and on the card that was let go",
+  );
+  await env.unmount();
+
+  wa = waOff;
+  await show();
+  assert.ok(!document.querySelector("[data-unlink-on-phone]"), "not when the phone was reached");
 });
 
 test("a gateway that can't be read says so, with Try again", async () => {

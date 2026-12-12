@@ -348,7 +348,7 @@
     transform: translateY(-50%);
     white-space: nowrap;
   }
-  /* Nothing to say: no box at all (its fading background would show as a smudge). */
+  /* At rest it holds nothing: no band of the card's colour over a row that sits on another surface. */
   .kf-row-status:empty {
     display: none;
   }

@@ -1,6 +1,6 @@
 # Canais de conversa: Telegram agora, WhatsApp depois (issue #74)
 
-Status: camada de canais e adaptador do Telegram implementados (este PR). A tela em Configurações vem com a rodada de design; até lá, o CLI (`kinbot channels telegram …`) e as rotas `/api/channels` fazem tudo. O WhatsApp é o próximo PR, pelo caminho decidido pelo dono em 2026-12-12: número pessoal como aparelho vinculado.
+Status: camada de canais, adaptador do Telegram e a tela **Configurações › Canais** (Pencil seção 41) implementados. A tela e o CLI (`kinbot channels telegram …`) usam as mesmas rotas `/api/channels`. O WhatsApp é o próximo PR, pelo caminho decidido pelo dono em 2026-12-12: número pessoal como aparelho vinculado.
 
 ## O que o dono ganha
 
@@ -96,9 +96,14 @@ Risco de bloqueio e como manter o volume humano:
 - Sem links encurtados e sem pré-visualização automática de links.
 - Se a biblioteca reportar sessão encerrada ou bloqueio, parar de tentar, mostrar o estado e não reconectar em laço.
 
+## A tela (Configurações › Canais)
+
+`web/src/components/kinbot/SettingsChannels.tsx` e `ChannelsTelegram.tsx`. O Telegram conecta em três passos: o token do BotFather (colar a mensagem inteira também serve; o token vai para o cofre e a página o esquece assim que o Telegram o aceita), o link de pareamento com QR (no celular, o botão abre o Telegram) esperando o `/start`, e pronto, com **Mandar um teste**. Conectado, o cartão mostra quem responde (o bot da conversa do dono: escolhido aqui ou por `/use`), **Mandar o Precisa de você**, **Áudios viram texto aqui** (desligado, a gravação vai ao bot como arquivo), a fila, e os estados reconectando (com o que chegou com o Kinbot fora), token recusado, bot em uso por outro programa, e desconectar com confirmação. O WhatsApp aparece como “Em breve”, com o aviso de risco de bloqueio, sem botão.
+
+Rotas a mais para a tela: `PATCH /api/channels/telegram` aceita um de `needsYou`, `voice` ou `answers`; `POST /api/channels/telegram/test` manda um oi na conversa do dono.
+
 ## O que falta
 
-- A tela em Configurações (rodada de design), que usa `/api/channels`.
 - O adaptador do WhatsApp (acima).
 - Precisa de você com botões (hoje é texto + link).
 - Respostas a perguntas (`user_input_request`) direto no chat; hoje vão para o Kinbot pelo link.

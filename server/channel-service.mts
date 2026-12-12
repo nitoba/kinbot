@@ -65,6 +65,8 @@ export function createTelegramService({
     pairingMatches: (code: string) => config.pairingMatches(code),
     bindOwner: (id: string, name: string) => config.bindOwner(id, name),
     needsYou: () => config.needsYou(),
+    voice: () => config.voice(),
+    answers: () => config.answers(),
   };
 
   /** Runs the adapter the saved token says: none, or one for that token. */
@@ -110,8 +112,12 @@ export function createTelegramService({
 
   async function view(): Promise<TelegramStatus> {
     const status = hub.status("telegram");
+    const saved = await config.view();
+    // Who answers is the owner's chat's bot now (`/use` in Telegram changes it too), else the one Settings chose.
+    const answering = saved.owner ? await hub.ownerBot("telegram").catch(() => null) : null;
     return {
-      ...(await config.view()),
+      ...saved,
+      answers: answering?.slug ?? saved.answers,
       link: status.adapter,
       waiting: status.waiting,
       working: status.working,
@@ -166,6 +172,31 @@ export function createTelegramService({
     return view();
   }
 
+  async function setVoice(on: unknown) {
+    if (typeof on !== "boolean") throw refuse("voice must be true or false.");
+    await config.setVoice(on);
+    return view();
+  }
+
+  /** The bot the owner's chat talks to from now on (null: the Main Bot); `/use` in the chat still changes it. */
+  async function setAnswers(slug: unknown) {
+    if (slug !== null && typeof slug !== "string") throw refuse("answers must be a bot or null.");
+    const all = await hub.bots();
+    const bot = slug === null ? (all.find((one) => one.primary) ?? null) : all.find((one) => one.slug === slug);
+    if (slug !== null && !bot) throw refuse("No bot with that name can take messages.", 404);
+    await config.setAnswers(slug);
+    const owner = config.owner();
+    if (owner && bot) store.setChatBot("telegram", owner.id, bot.slug);
+    return view();
+  }
+
+  /** A hello in the owner's chat, so they see it works. */
+  async function test() {
+    if (!config.bot()) throw refuse("Connect a Telegram bot first.", 409);
+    if (!(await hub.test("telegram"))) throw refuse("Pair your Telegram account first.", 409);
+    return view();
+  }
+
   /** What the CLI asked for, answered in its file. */
   async function takeCliRequest() {
     if (!keysDir || takingRequest) return;
@@ -203,6 +234,9 @@ export function createTelegramService({
     pair,
     disconnect,
     setNeedsYou,
+    setVoice,
+    setAnswers,
+    test,
     sync,
     takeCliRequest,
     async start() {

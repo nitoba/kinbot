@@ -19,6 +19,7 @@ export type SectionId =
   | "vault"
   | "machines"
   | "remote-access"
+  | "channels"
   | "computer"
   | "updates"
   | "usage-stats"
@@ -324,6 +325,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     label: "settings.nav.remote-access",
     subtitle: "settings.sub.remote-access",
     rows: [row("remote.ways", "settings.row.remote.ways", "settings.row.remote.ways.help")],
+  }),
+  // (#74) Talking to the bots from a messaging app: Telegram now, WhatsApp next.
+  build({
+    id: "channels",
+    group: "access",
+    label: "settings.nav.channels",
+    subtitle: "settings.sub.channels",
+    rows: [
+      row("channels.telegram", "settings.row.channels.telegram", "settings.row.channels.telegram.help"),
+      row("channels.answers", "settings.row.channels.answers", "settings.row.channels.answers.help"),
+      row("channels.needsYou", "settings.row.channels.needsYou", "settings.row.channels.needsYou.help"),
+      row("channels.voice", "settings.row.channels.voice", "settings.row.channels.voice.help"),
+      row("channels.whatsapp", "settings.row.channels.whatsapp", "settings.row.channels.whatsapp.help"),
+    ],
   }),
   build({
     id: "updates",

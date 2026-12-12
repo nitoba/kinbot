@@ -20,6 +20,7 @@ export function t3LinkNotice(state: "lost" | "back"): PushPayload {
         url: "/",
         kind: "failed",
         unlessWatching: true,
+        topic: "problem",
         timestamp: Date.now(),
       }
     : {
@@ -29,6 +30,7 @@ export function t3LinkNotice(state: "lost" | "back"): PushPayload {
         url: "/",
         kind: "finished",
         unlessWatching: true,
+        topic: "problem",
         timestamp: Date.now(),
       };
 }
@@ -42,6 +44,7 @@ export function restartNotice(): PushPayload {
     url: "/",
     kind: "finished",
     unlessWatching: true,
+    topic: "problem",
     timestamp: Date.now(),
   };
 }

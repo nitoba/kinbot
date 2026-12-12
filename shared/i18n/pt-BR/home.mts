@@ -134,6 +134,5 @@ export const PT_HOME: Record<keyof typeof EN_HOME, string> = {
   "home.first.create": "Criar meu bot",
   "home.first.note": "Depois você pode trocar o nome, a cara e dar instruções a ele.",
 
-  "home.offline": "Sem conexão com o T3 Code. O Início mostra o que sabia por último; os botões de resposta esperam.",
   "home.time.yesterday": "Ontem",
 };

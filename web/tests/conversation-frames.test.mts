@@ -1015,7 +1015,7 @@ test("offline: a strip says T3 can't be reached, Retry now asks again, and queue
   const waiting = document.querySelector("[data-waiting]");
   assert.ok(waiting, "the queued message");
   assert.ok(waiting.textContent!.includes("Ok, approve it. I'm on my phone."));
-  assert.ok(waiting.textContent!.includes("Queued · sends when T3 is back"));
+  assert.ok(waiting.textContent!.includes("kept"), "the message is kept (#291)");
   assert.equal(text(".kin-composer-status .kin-swap"), "Offline · 1 message queued");
   // Back online: the strip and the line go.
   await env.act(async () => {

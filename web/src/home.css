@@ -101,6 +101,41 @@
 .home-nudge > [data-notify-stage] {
   padding-right: 44px;
 }
+/* Home's reminder for whoever skipped "Take it on your phone" (issue #288). */
+.kin-phone-nudge {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 12px 14px 16px;
+}
+.kin-phone-nudge-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.kin-phone-nudge-copy b {
+  font-size: 14px;
+  font-weight: 500;
+}
+.kin-phone-nudge-copy span {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+}
+@media (max-width: 640px) {
+  .kin-phone-nudge {
+    flex-wrap: wrap;
+  }
+  .kin-phone-nudge-copy {
+    flex-basis: calc(100% - 110px);
+  }
+  .kin-phone-nudge > .kf-btn {
+    order: 3;
+    width: 100%;
+    height: 44px;
+  }
+}
 .home-panel-title {
   margin: 0;
   font-size: 16.5px;

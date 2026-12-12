@@ -1,5 +1,6 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import type { AccessLevel } from "../../../shared/access-level.mts";
+import type { NotifyRules } from "../../../shared/notify-rules.mts";
 
 export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory" | "access";
 
@@ -149,6 +150,8 @@ export type Settings = {
   starReminderDismissed?: boolean;
   /** The newest version whose "What's new" was read, for every device. Null until the gateway sets the baseline. */
   whatsNewSeen?: string | null;
+  /** (#289) Settings › Notifications: quiet hours and the choice per kind. Read with readNotifyRules (shared/notify-rules.mts). */
+  notify?: NotifyRules;
 };
 
 export type ProviderOptionSelection = { id: string; value: string | boolean };

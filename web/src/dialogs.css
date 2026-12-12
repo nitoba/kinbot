@@ -324,3 +324,89 @@
 .kin-adopt-state {
   color: var(--fg-muted);
 }
+
+/* The new bot's templates (issue #287, "41 · First wave"): three cards a row, each a radio in the colour of the bot it makes. */
+.kin-templates {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+.kin-template {
+  display: flex;
+  min-height: 148px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 14px 16px 14px;
+  text-align: left;
+}
+.kin-template-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.kin-template-head b {
+  min-width: 0;
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 600;
+}
+.kin-template-check {
+  display: grid;
+  width: 22px;
+  height: 22px;
+  margin-left: auto;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--on-action);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-template-check {
+    animation: kin-template-pick 220ms var(--ease-kin, ease-out) both;
+  }
+}
+@keyframes kin-template-pick {
+  from {
+    opacity: 0;
+    transform: scale(0.5);
+  }
+}
+.kin-template-sub {
+  flex: 1;
+  color: var(--fg-muted);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+.kin-template-routines {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.kin-template-routines svg {
+  flex: none;
+}
+.kin-template[data-selected] .kin-template-routines {
+  color: var(--fg-muted);
+}
+.kin-template:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+@media (max-width: 760px) {
+  .kin-templates {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 420px) {
+  .kin-templates {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .kin-template {
+    min-height: 0;
+  }
+}

@@ -10,9 +10,10 @@ import {
   GitBranchIcon,
   MonitorIcon,
   PanelRightIcon,
+  PencilIcon,
   SquarePenIcon,
 } from "../../icons";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { openDialog, setDetailsOpen, toast, useApp } from "../../store";
 import { botTextColor } from "../../lib/character";
 import { botTokens } from "../../lib/kinbot/botTokens";
@@ -26,6 +27,7 @@ import type { Bot } from "../../lib/types";
 import { MachineBadge } from "../MachineBadge";
 import { ActivityAvatar } from "../ActivityAvatar";
 import { ChatSwitcher } from "./ChatSwitcher";
+import { InlineRename, useRename } from "./ChatRename"; // (#293) Rename here: the pencil, a double click, F2
 import { ChatContextMeter } from "./ContextMeter"; // #65
 import { DevServerChip } from "./DevServerChip"; // #89
 import { Spinner } from "./Shimmer";
@@ -78,9 +80,15 @@ export function ConversationHeader({
   const shell = useApp((state) => (threadId ? state.threads[threadId] : undefined));
   const threads = useApp((state) => state.threads);
   const [switching, setSwitching] = useState(false);
+  const [editing, setEditing] = useState(false);
   const titleButton = useRef<HTMLButtonElement>(null);
+  const opening = useRef<number | undefined>(undefined);
+  const rename = useRename();
   const main = !!threadId && threadId === bot.mainThreadId;
   const title = main ? t("words.main") : chatTitle(shell?.title);
+  // The main conversation keeps its name; a chat can be renamed from here.
+  const canRename = !!threadId && !main && !!shell;
+  useEffect(() => () => window.clearTimeout(opening.current), []);
   const subagents = runningSubagents(threads, threadId);
   // While the chip leaves, it keeps the last count it showed.
   const [shownSubagents, setShownSubagents] = useState(subagents);
@@ -92,19 +100,62 @@ export function ConversationHeader({
       <nav aria-label={t("words.conversation")} className="flex min-w-0 flex-1 items-center gap-1.5 text-[13.5px]">
         <span className="kin-conv-bot min-w-[3ch] truncate text-muted">{bot.name}</span>
         <ChevronRightIcon size={13} aria-hidden="true" className="shrink-0 text-text-subtle" />
-        <button
-          ref={titleButton}
-          type="button"
-          aria-haspopup="dialog"
-          aria-expanded={switching}
-          onClick={() => setSwitching(true)}
-          title={t("words.switchChat")}
-          className="kin-crumb flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-fg hover:bg-hover"
-        >
-          <span className="truncate">{title}</span>
-          <ChevronDownIcon size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
-          <span className="sr-only">{t("words.switchChatSr")}</span>
-        </button>
+        {editing && canRename ? (
+          <InlineRename
+            value={shell?.title || title}
+            label={t("chatName.renameHeader")}
+            className="kin-crumb-rename"
+            onDone={(next) => {
+              setEditing(false);
+              if (next !== null) rename(threadId!, shell?.title ?? "", next);
+              requestAnimationFrame(() => titleButton.current?.focus());
+            }}
+          />
+        ) : (
+          <span className="kin-crumb-wrap" data-renamable={canRename ? "" : undefined}>
+            <button
+              ref={titleButton}
+              type="button"
+              aria-haspopup="dialog"
+              aria-expanded={switching}
+              onClick={(event) => {
+                // A double click renames, so a single one waits a moment to see whether a second comes. A key press doesn't wait.
+                if (!canRename || event.detail === 0) return setSwitching(true);
+                if (event.detail > 1) return;
+                window.clearTimeout(opening.current);
+                opening.current = window.setTimeout(() => setSwitching(true), 220);
+              }}
+              onDoubleClick={() => {
+                if (!canRename) return;
+                window.clearTimeout(opening.current);
+                setEditing(true);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "F2" && canRename) {
+                  event.preventDefault();
+                  setEditing(true);
+                }
+              }}
+              title={t("words.switchChat")}
+              className="kin-crumb flex min-w-0 items-center gap-1.5 rounded-lg px-2 py-1 font-semibold text-fg hover:bg-hover"
+            >
+              <span className="truncate">{title}</span>
+              <ChevronDownIcon size={14} aria-hidden="true" className="kin-crumb-caret shrink-0 text-muted" />
+              <span className="sr-only">{t("words.switchChatSr")}</span>
+            </button>
+            {canRename && (
+              <button
+                type="button"
+                className="kin-crumb-pencil"
+                aria-label={t("chatName.renameHeader")}
+                title={t("chatName.renameHeader")}
+                onClick={() => setEditing(true)}
+              >
+                <PencilIcon size={13} aria-hidden="true" />
+              </button>
+            )}
+          </span>
+        )}
         {environmentId && <MachineBadge environmentId={environmentId} />}
         {(live || statusText) && (
           <span

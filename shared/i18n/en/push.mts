@@ -36,5 +36,6 @@ export const EN_PUSH = {
   "push.restarted": "Kinbot stopped unexpectedly and is running again.",
   "push.expires": "Waiting for you. Expires in {minutes} min.",
   "push.test": "Notifications work. This is a test.",
+  "push.testPhone": "Your bots can reach you here. This is a test.",
   "push.noDevice": "This device has no push subscription.",
 };

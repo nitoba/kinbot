@@ -829,6 +829,17 @@ export async function startFakeT3(
             ui ??
             neverSilent ??
             mcp);
+  // (#291) KINBOT_FIXTURE_LIMIT=atlas,dev: those bots' chats wait for their plan, back in 3 h 40 min (the plain limit alert).
+  for (const slug of (process.env.KINBOT_FIXTURE_LIMIT ?? "").split(",").filter(Boolean)) {
+    const thread = threads.find((entry) => entry.id === `thread-${slug}`) as unknown as
+      Record<string, unknown> | undefined;
+    if (thread)
+      thread.limitRecovery = {
+        runId: `run-limit-${slug}`,
+        resetAt: new Date(Date.now() + 220 * 60_000).toISOString(),
+        autoResume: true,
+      };
+  }
   const receipts = new Map<string, { sequence: number }>();
   const discussionRequests = new Map<string, FixtureRequest[]>(); // An approval a Bot asks for inside a discussion (a message that says "approval")
   const subscriptions = new Map<

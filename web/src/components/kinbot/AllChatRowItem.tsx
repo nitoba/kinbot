@@ -11,6 +11,7 @@ import { faceStatusOf } from "../../lib/kinbot/faceBadge";
 import { StatusFace } from "./StatusFace";
 import { HoldButton, type MenuPoint } from "../ui";
 import { Highlight } from "./Highlight";
+import { TitleMark } from "./ChatRename"; // (#293) Whose name it is
 import { enterOnce } from "../../lib/kinbot/enter";
 import { t } from "../../lib/i18n";
 
@@ -215,6 +216,7 @@ export function AllChatRowItem(props: RowProps) {
             >
               {found ? <Highlight text={row.title} query={found.query} /> : row.title}
             </span>
+            {!row.main && <TitleMark threadId={row.threadId} className="self-center" />}
             {/* A search result names its bot beside the title, then lists the lines it found below. */}
             {inlineBot && (
               <span className="max-w-[65%] shrink-0 truncate font-display text-[12px] font-semibold text-bot-text">

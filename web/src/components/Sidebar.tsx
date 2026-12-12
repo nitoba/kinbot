@@ -87,7 +87,11 @@ import {
   type ChatSurface,
 } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
-import { deleteSection as deleteSavedSection, moveSection } from "../lib/kinbot/botMapActions"; // Section changes read the saved order in the settings queue
+import {
+  deleteSection as deleteSavedSection,
+  moveSection,
+  renameSection as renameSavedSection,
+} from "../lib/kinbot/botMapActions"; // Section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotsSection, NewBotRail, RailBots, roleName } from "./kinbot/SidebarBots";
 import { RailBrand } from "./kinbot/SidebarBrand";
@@ -272,8 +276,19 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       x: event.clientX,
       y: event.clientY,
       items: [
-        // The audit did not establish the Android Rename form or desktop save behavior.
-        { label: t("words.rename"), icon: <PencilIcon size={14} />, disabled: true },
+        {
+          label: t("words.rename"),
+          icon: <PencilIcon size={14} />,
+          onSelect: () => {
+            const next = prompt(t("sidebarMain.sectionName"), name)?.trim();
+            if (!next || next === name) return;
+            void renameSavedSection(
+              name,
+              next,
+              Object.values(bots).filter((bot) => bot.section === name),
+            ).catch((error) => toast(error instanceof Error ? error.message : t("words.updateBotFailed")));
+          },
+        },
         {
           label: wide ? t("sidebarMain.moveUpWide") : t("words.moveUp"),
           icon: <ArrowUpIcon size={14} />,

@@ -14,6 +14,7 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "usage"
   | "room-router"
   | "connectors"
   | "vault"
@@ -199,8 +200,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "notifications",
     group: "you",
     label: "settings.nav.notifications",
-    subtitle: "settings.sub.notifications",
-    rows: [row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help")],
+    subtitle: "notify.page.sub",
+    rows: [
+      row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help"),
+      row("notifications.quiet", "notify.quiet.title", "notify.quiet.hint"), // #289
+      row("notifications.kinds", "notify.kinds.title", "notify.kinds.help"),
+      row("notifications.bots", "notify.bots.title", "notify.bots.help"),
+    ],
   }),
   build({
     id: "voice",
@@ -279,6 +285,20 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("models.avatar", "settings.row.models.avatar", "settings.row.models.avatar.help"),
       row("models.providers", "settings.row.models.providers", "settings.row.models.providers.help"),
       row("models.usage", "settings.row.models.usage", "settings.row.models.usage.help"),
+    ],
+  }),
+  build({
+    id: "usage",
+    group: "bots",
+    label: "plan.nav",
+    subtitle: "plan.sub",
+    rows: [
+      row("usage.forecast", "plan.row.forecast", "plan.row.forecast.help"),
+      row("usage.prices", "plan.row.prices", "plan.row.prices.help"),
+      row("usage.unit", "plan.row.unit", "plan.row.unit.help"),
+      row("usage.warn", "plan.row.warn", "plan.row.warn.help"),
+      row("usage.pause", "plan.row.pause", "plan.row.pause.help"),
+      row("usage.top", "plan.row.top", "plan.row.top.help"),
     ],
   }),
   build({
@@ -424,7 +444,7 @@ const LEGACY_PANES: Record<string, SectionId | null> = {
   updates: "updates",
   beta: "beta",
   "usage-stats": "usage-stats",
-  usage: "models",
+  usage: "usage",
   models: "models",
 };
 

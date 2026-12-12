@@ -36,6 +36,38 @@ const windows = (five: number, week: number) => [
   { id: "weekly", label: "Weekly", usedPercent: week, resetsAt: new Date(Date.now() + 3 * DAY).toISOString() },
 ];
 
+/**
+ * Usage and limits (#290): `KINBOT_FIXTURE_USAGE` names what Claude's plan looks like, so each state of that page can be put
+ * in front of the app. Unset, the spend scenario is what it always was (no limits for Claude, 34% and 86% for the default
+ * provider, 61% and 12% for Codex). Codex is near its limit in every preset; the plan windows start a known time ago, so the
+ * pace they imply is the same on every run.
+ */
+const usageWindows = (week: number, daysIn: number, session?: number) => [
+  ...(session === undefined
+    ? []
+    : [
+        {
+          id: "five-hour",
+          label: "Session",
+          usedPercent: session,
+          resetsAt: new Date(Date.now() + 2 * 3_600_000 + 40 * 60_000).toISOString(),
+        },
+      ]),
+  {
+    id: "weekly",
+    label: "Weekly",
+    usedPercent: week,
+    resetsAt: new Date(Date.now() + (7 - daysIn) * DAY).toISOString(),
+  },
+];
+const USAGE_PRESETS: Record<string, { claude: Raw[] | null; codex: Raw[] }> = {
+  design: { claude: usageWindows(62, 4, 34), codex: usageWindows(86, 5) },
+  near: { claude: usageWindows(84, 5), codex: usageWindows(86, 5) },
+  limit: { claude: usageWindows(70, 4, 100), codex: usageWindows(86, 5) },
+  little: { claude: usageWindows(8, 1), codex: usageWindows(86, 5) },
+  api: { claude: null, codex: usageWindows(86, 5) },
+};
+
 export function seedSpend<Base extends Raw>({
   base,
   threads,
@@ -78,6 +110,12 @@ export function seedSpend<Base extends Raw>({
   turn(atlas, "atlas-brief-1", days(1), { inputTokens: 100_000, outputTokens: 8_000 }, PRICED_MODEL, "run-brief-1");
   turn(atlas, "atlas-brief-2", days(2), { inputTokens: 110_000, outputTokens: 9_000 }, PRICED_MODEL, "run-brief-2");
   turn(atlas, "atlas-brief-3", days(3), { inputTokens: 600_000, outputTokens: 40_000 }, PRICED_MODEL, "run-brief-3");
+  // A week and more of history, for Usage and limits: enough days for "your plan already paid for itself" to have data.
+  if (process.env.KINBOT_FIXTURE_USAGE) {
+    turn(atlas, "atlas-old-1", days(9), { inputTokens: 900_000, outputTokens: 50_000 }, PRICED_MODEL);
+    turn(atlas, "atlas-old-2", days(8), { inputTokens: 700_000, outputTokens: 40_000 }, PRICED_MODEL);
+    turn("thread-dev", "dev-old-1", days(8), { inputTokens: 500_000, outputTokens: 20_000 }, UNPRICED_MODEL);
+  }
   // The afternoon sweep, running now, in its own thread.
   const sweep = threads.find((thread) => thread.id === "thread-routine-sweep");
   const sweepRun = sweep && runs.get(sweep.id)?.at(-1)?.id;
@@ -94,6 +132,7 @@ export function seedSpend<Base extends Raw>({
   }
 
   const checkedAt = new Date().toISOString();
+  const preset = USAGE_PRESETS[process.env.KINBOT_FIXTURE_USAGE ?? ""];
   const interrupted: { threadId: string; runId: string }[] = [];
   return {
     ...base,
@@ -111,7 +150,7 @@ export function seedSpend<Base extends Raw>({
         installed: true,
         status: "ready",
         models: [{ slug: "fixture-codex", name: "Codex", isDefault: true }],
-        usageLimits: { checkedAt, windows: windows(61, 12) },
+        usageLimits: { checkedAt, windows: preset ? preset.codex : windows(61, 12) },
       },
       {
         instanceId: "claudeAgent",
@@ -121,6 +160,7 @@ export function seedSpend<Base extends Raw>({
         installed: true,
         status: "ready",
         models: [{ slug: "fixture-claude", name: "Claude", isDefault: true }],
+        ...(preset?.claude ? { usageLimits: { checkedAt, windows: preset.claude } } : {}),
       },
     ],
     // T3's own usage summary: priced by model, with the cost split by kind, as the price book reads it.

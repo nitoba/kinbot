@@ -26,6 +26,8 @@ import { EN_QUESTIONS } from "./en/questions.mts";
 import { PT_QUESTIONS } from "./pt-BR/questions.mts";
 import { EN_SPEND } from "./en/spend.mts";
 import { PT_SPEND } from "./pt-BR/spend.mts";
+import { EN_PLAN } from "./en/plan.mts";
+import { PT_PLAN } from "./pt-BR/plan.mts";
 import { EN_WORK } from "./en/work.mts";
 import { PT_WORK } from "./pt-BR/work.mts";
 import { EN_ROUTINES } from "./en/routines.mts";
@@ -130,6 +132,8 @@ import { EN_REST_HEALTH2 } from "./en/rest-health2.mts";
 import { PT_REST_HEALTH2 } from "./pt-BR/rest-health2.mts";
 import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
+import { EN_TO_READ } from "./en/to-read.mts";
+import { PT_TO_READ } from "./pt-BR/to-read.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -138,6 +142,7 @@ export const EN = {
   ...EN_HELPERS,
   ...EN_HELPER_PANEL,
   ...EN_HOME,
+  ...EN_TO_READ,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
@@ -147,6 +152,7 @@ export const EN = {
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
   ...EN_SPEND,
+  ...EN_PLAN,
   ...EN_WORK,
   ...EN_SKILLS,
   ...EN_APPS,
@@ -206,6 +212,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_HELPERS,
   ...PT_HELPER_PANEL,
   ...PT_HOME,
+  ...PT_TO_READ,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,
@@ -215,6 +222,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_QUESTIONS,
   ...PT_ROUTINES,
   ...PT_SPEND,
+  ...PT_PLAN,
   ...PT_WORK,
   ...PT_SKILLS,
   ...PT_APPS,

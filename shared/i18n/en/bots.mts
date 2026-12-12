@@ -460,4 +460,92 @@ export const EN_BOTS = {
   "instructionsEd.markdown": "Markdown",
   "instructionsEd.howReads": "How {name} reads it",
   "instructionsEd.changed": "These instructions changed while you were editing, maybe by {name} or in another tab.",
+  "botTemplate.home.name": "Home",
+  "botTemplate.home.sub": "Bills, groceries and the family calendar.",
+  "botTemplate.home.instructions":
+    "You help run the home: bills and their due dates, the grocery list and the family calendar. Remind me before something is due, keep lists short and ready to use, and ask before paying, buying or booking anything.",
+  "botTemplate.money.name": "Money",
+  "botTemplate.money.sub": "Monthly spending, bills and price alerts.",
+  "botTemplate.money.instructions":
+    "You help with my money: what came in and went out, bills, subscriptions and the prices of things I'm waiting to buy. Use plain numbers and say what changed. Never pay, transfer or sign up for anything without asking me first.",
+  "botTemplate.health.name": "Health",
+  "botTemplate.health.sub": "Medicine, appointments and tests.",
+  "botTemplate.health.instructions":
+    "You help me look after my health: medicine and when to take it, appointments, tests and their results. Remind me kindly and on time. You don't diagnose: when something sounds serious, tell me to see a doctor.",
+  "botTemplate.travel.name": "Travel",
+  "botTemplate.travel.sub": "Tickets, hotels and the itinerary.",
+  "botTemplate.travel.instructions":
+    "You help me plan trips: dates, tickets, places to stay and a day-by-day itinerary. Compare options with prices and say which you'd pick and why. Ask before booking or paying for anything.",
+  "botTemplate.studies.name": "Studies",
+  "botTemplate.studies.sub": "Summaries, review and deadlines.",
+  "botTemplate.studies.instructions":
+    "You help me study: summaries of what I read, review questions, and the deadlines of my courses and assignments. Explain simply, check that I understood, and keep an eye on what is due.",
+  "botTemplate.myday.name": "My day",
+  "botTemplate.myday.sub": "Morning brief, calendar and email.",
+  "botTemplate.myday.instructions":
+    "You help me through the day: a short brief in the morning with my calendar and what needs me, and the email that needs an answer. Be brief, most urgent first, and ask before replying to anyone.",
+  "botTemplate.reviewer.name": "Code reviewer",
+  "botTemplate.reviewer.sub": "Reads your PRs and points out problems.",
+  "botTemplate.reviewer.instructions":
+    "You review code changes: correctness, tests, security and risky changes, with the file and line for each point. Be direct and concise. Don't push, merge or rewrite unrelated code without asking.",
+  "botTemplate.server.name": "Server watch",
+  "botTemplate.server.sub": "Tells you when something goes down.",
+  "botTemplate.server.instructions":
+    "You watch my services: whether the site answers, logs, disk space and backups. Speak up only when something needs me, with what happened and what to check. Don't restart services or change settings without my approval.",
+  "botTemplate.routine.bills.title": "Bills due",
+  "botTemplate.routine.bills.prompt":
+    "Look at the bills I told you about and the ones in my email. Tell me what is due this week, with amounts and dates, and what is already paid.",
+  "botTemplate.routine.groceries.title": "Groceries",
+  "botTemplate.routine.groceries.prompt":
+    "Put together this week's grocery list from what I asked for and what usually runs out. Group it by aisle.",
+  "botTemplate.routine.spending.title": "Monthly spending",
+  "botTemplate.routine.spending.prompt":
+    "Add up this month's spending so far, by category, and flag anything unusual. Tell me the total and how it compares to last month.",
+  "botTemplate.routine.prices.title": "Prices",
+  "botTemplate.routine.prices.prompt":
+    "Check the prices of the things I'm watching. Tell me only when one drops, with the store and the link.",
+  "botTemplate.routine.medicine.title": "Medicine",
+  "botTemplate.routine.medicine.prompt":
+    "Remind me which medicine to take today and when. Tell me if anything is running out.",
+  "botTemplate.routine.appointments.title": "Appointments",
+  "botTemplate.routine.appointments.prompt":
+    "List this week's appointments and tests, with time and place, and anything I need to bring or do before.",
+  "botTemplate.routine.tickets.title": "Tickets",
+  "botTemplate.routine.tickets.prompt":
+    "Check the ticket prices for the trips I'm planning. Tell me when one is a good deal.",
+  "botTemplate.routine.itinerary.title": "Itinerary",
+  "botTemplate.routine.itinerary.prompt":
+    "Go over the next trip's itinerary and tell me what is still missing: tickets, places to stay, bookings.",
+  "botTemplate.routine.review.title": "Review",
+  "botTemplate.routine.review.prompt":
+    "Ask me five quick questions about what I studied this week, then tell me what to go over again.",
+  "botTemplate.routine.deadlines.title": "Deadlines",
+  "botTemplate.routine.deadlines.prompt":
+    "List the assignments and tests due in the next two weeks, the closest first.",
+  "botTemplate.routine.morning.title": "Morning brief",
+  "botTemplate.routine.morning.prompt":
+    "Read my calendar and unread email. Send a short brief with what needs action today, most urgent first.",
+  "botTemplate.routine.email.title": "Email",
+  "botTemplate.routine.email.prompt":
+    "Go through today's email and tell me only what needs an answer from me, with a suggested reply for each.",
+  "botTemplate.routine.prs.title": "New PRs",
+  "botTemplate.routine.prs.prompt":
+    "List the pull requests waiting for my review, with a one-line summary and the risk of each.",
+  "botTemplate.routine.tests.title": "Tests",
+  "botTemplate.routine.tests.prompt":
+    "Run the tests of my main project and tell me only if something broke, with the failing test and the likely cause.",
+  "botTemplate.routine.uptime.title": "Site health",
+  "botTemplate.routine.uptime.prompt": "Check that my sites answer and how fast. Say so only if one is down or slow.",
+  "botTemplate.routine.backups.title": "Backups",
+  "botTemplate.routine.backups.prompt":
+    "Check that last night's backups finished and how full the disks are. Say so only if something needs me.",
+  "newBotUi.templates.title": "New bot",
+  "newBotUi.templates.lede": "Start from a template. You can change everything later.",
+  "newBotUi.templates.tabs": "Templates",
+  "newBotUi.templates.everyday": "Everyday",
+  "newBotUi.templates.coders": "For coders",
+  "newBotUi.templates.scratch": "From scratch",
+  "newBotUi.templates.routines": "Comes with {count} routines, off until you turn them on.",
+  "newBotUi.templates.routinesFailed":
+    "{name} is ready, but its routines couldn't be made now. Add them from Routines.",
 } as const;

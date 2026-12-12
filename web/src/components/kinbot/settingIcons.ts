@@ -2,6 +2,7 @@
 // row that has no icon here is drawn without a tile instead of with a wrong one. Kinbot's own icons only.
 import {
   AudioLinesIcon,
+  BellIcon,
   BotIcon,
   BrainIcon,
   CircleUserIcon,
@@ -89,6 +90,9 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "updates.auto": ClockIcon,
   "updates.t3": ServerIcon,
   "usage-stats.share": GaugeIcon,
+  "usage.unit": GaugeIcon,
+  "usage.warn": BellIcon,
+  "usage.pause": HandIcon,
   "beta.projects": FolderKanbanIcon,
   "beta.settleBotThreads": BotIcon,
   "beta.profiles": UsersIcon,

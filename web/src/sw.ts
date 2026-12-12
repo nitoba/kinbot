@@ -510,7 +510,16 @@ self.addEventListener("push", (event) => {
   if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp))
     options.timestamp = payload.timestamp;
   event.waitUntil(
-    inTurn(tag, async () => self.registration.showNotification(title, { ...options, ...(await images()) })),
+    inTurn(tag, async () => {
+      await self.registration.showNotification(title, { ...options, ...(await images()) });
+      // (#288) The first run's phone test: the computer waits to hear that it was shown here.
+      if (tag === "test:phone")
+        await fetch("/api/push/received", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(await keyHeaders()) },
+          body: JSON.stringify({ tag }),
+        }).catch(() => {});
+    }),
   );
 });
 

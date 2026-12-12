@@ -3,8 +3,17 @@
 // is "No data", with the last number it gave, never a row that quietly disappears.
 import { resetsIn, type ProviderUsage, type UsageWindow } from "../usageApi.ts";
 import { t } from "../i18n.ts";
+import { windowLength } from "../../../../shared/plan-forecast.mts";
 
-export type QuotaRing = { id: string; label: string; percent: number; resetsAt: string | null; resets: string | null };
+export type QuotaRing = {
+  id: string;
+  label: string;
+  percent: number;
+  resetsAt: string | null;
+  resets: string | null;
+  /** How long the window runs, from T3's own words for it (null when they say nothing): what "will it last" is judged by. */
+  lengthMs?: number | null;
+};
 
 /** What a provider last reported, kept by the browser so a stop in reporting can say what it knew before. */
 export type SeenQuota = { percent: number; at: string };
@@ -50,6 +59,7 @@ export function quotaRows(
         percent: Math.round(window.percent),
         resetsAt: window.resetsAt,
         resets: window.resetsAt ? resetsIn(window.resetsAt, now) : null,
+        lengthMs: windowLength(window),
       }))
       .toSorted((a, b) => ringOrder(a) - ringOrder(b));
     const noData = rings.length === 0;

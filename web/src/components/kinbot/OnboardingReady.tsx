@@ -1,166 +1,135 @@
-// The last step ("35 · First run · Ready"): a celebration, three first requests to send to the new bot with one tap, and
-// "Say hi". What was set up and what was skipped is under "What's set up". A request is sent only when its card is pressed.
+// The last step ("41 · First wave · What have you been putting off?", issue #287): one question, a box for the answer, four
+// everyday ideas that fill it in, and "Start with <bot>", which opens the bot's first chat with that answer and ends the guide.
+// "Skip" ends it too and goes to Home. Nothing is sent until the person presses Start.
 import { useRef, useState } from "react";
-import {
-  ArrowRightIcon,
-  CalendarDaysIcon,
-  CheckIcon,
-  ChevronDownIcon,
-  MailIcon,
-  MessageCircleIcon,
-  MinusIcon,
-  PlaneIcon,
-} from "../../icons";
+import { ArrowRightIcon, CalendarDaysIcon, MailIcon, PlaneIcon, ReceiptIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { askBot } from "../../lib/kinbot/homeActions";
 import { onboard } from "../../lib/kinbot/onboarding";
-import { summaryOf } from "../../lib/kinbot/onboardingModel";
-import { useProviders } from "../../lib/kinbot/providers";
-import { statusOf } from "../../lib/kinbot/providersModel";
-import type { Bot } from "../../lib/types";
-import { openHome, select, toast, useApp } from "../../store";
-import { modelDisplayName } from "../ModelPicker";
-import { Spinner } from "../ui";
-import { Card, StepFrame, useStep } from "./OnboardingParts";
+import { openHome, toast, useApp } from "../../store";
+import { Avatar } from "../Avatar";
+import { Pill } from "../ui";
+import { botColor } from "../../lib/character";
+import { Card } from "./finish";
+import { StepFrame, useStep } from "./OnboardingParts";
 
-const REQUESTS = [
-  { id: "week", icon: CalendarDaysIcon, tint: "#3b8cff" },
-  { id: "mail", icon: MailIcon, tint: "#ef5350" },
-  { id: "trip", icon: PlaneIcon, tint: "#9b6bff" },
+const IDEAS = [
+  { id: "bills", icon: ReceiptIcon },
+  { id: "dentist", icon: CalendarDaysIcon },
+  { id: "bank", icon: MailIcon },
+  { id: "trip", icon: PlaneIcon },
 ] as const;
 
-function Requests({ bot, finish, onSending }: { bot: Bot; finish: () => void; onSending: (sending: boolean) => void }) {
-  const [sending, setSending] = useState<string | null>(null);
-  // One request per visit: a second press in the same instant, or after the first one went, sends nothing.
-  const taken = useRef(false);
-  const ask = async (id: (typeof REQUESTS)[number]["id"]) => {
-    if (taken.current) return;
-    taken.current = true;
-    setSending(id);
-    onSending(true);
-    try {
-      // askBot opens the new chat only from Home. The chat is made first: if it can't be, the person stays here with the cards.
-      openHome();
-      await askBot(bot, t(`onboarding.ready.request.${id}.message`), []);
-      onSending(false);
-      finish();
-    } catch (error) {
-      toast(error instanceof Error ? error.message : t("home.ask.failed", { bot: bot.name }));
-      taken.current = false;
-      setSending(null);
-      onSending(false);
-    }
-  };
-  return (
-    <ul className="kin-ob-requests">
-      {REQUESTS.map(({ id, icon: Icon, tint }) => (
-        <li key={id}>
-          <button
-            type="button"
-            data-request={id}
-            disabled={sending !== null}
-            aria-busy={sending === id || undefined}
-            onClick={() => void ask(id)}
-            style={{ ["--tint" as string]: tint }}
-          >
-            <span className="kin-ob-request-tile" aria-hidden="true">
-              {sending === id ? <Spinner size={16} /> : <Icon size={20} />}
-            </span>
-            <b>{t(`onboarding.ready.request.${id}.title`)}</b>
-            <span>{t(`onboarding.ready.request.${id}.text`)}</span>
-            <em>
-              <span className="block min-w-0 truncate">{t("onboarding.ready.ask", { name: bot.name })}</span>{" "}
-              <ArrowRightIcon size={14} aria-hidden="true" />
-            </em>
-          </button>
-        </li>
-      ))}
-    </ul>
-  );
-}
+/** How long an answer may be: a first message, not a document. */
+const ANSWER_MAX = 2_000;
 
 export function ReadyStep() {
   const step = useStep();
-  const { state, live } = step;
-  const [sending, setSending] = useState(false);
-  // The bot this guide made; with none (Set up again on an install that has bots) the main bot is the one to say hi to.
+  const { state } = step;
+  // The bot this guide made; with none (Set up again on an install that has bots) the main bot is the one to start with.
   const bot = useApp((s) =>
     state.botSlug ? s.bots[state.botSlug] : Object.values(s.bots).find((entry) => entry.primary),
   );
-  const person = useApp((s) => s.settings?.userName?.trim());
-  const providers = useApp((s) => s.providers);
-  const list = useProviders((s) => s.list);
-  const connectedProvider = list?.find((provider) => statusOf(provider) === "connected");
-  const rows = summaryOf(
-    state,
-    { ...live, botName: bot?.name ?? null },
-    {
-      account: connectedProvider?.account?.email ?? connectedProvider?.account?.label ?? null,
-      botRole: bot?.label || null,
-      botModel: bot?.model ? modelDisplayName(bot.model, providers) : null,
-    },
-  );
-  // The page asks the crew to celebrate when it gets here.
-  const name = bot?.name ?? null;
-  // T3 made the bot but never started its conversation (the dialog toasts the same): there is no chat to say hi in.
-  const chatless = bot?.mainThreadId === null;
+  const [answer, setAnswer] = useState("");
+  const [sending, setSending] = useState(false);
+  // One chat per answer: a second press in the same instant (a double click) finds it taken before the page redraws.
+  const taken = useRef(false);
+  // A bot T3 never gave a project can't open a chat: the step only says where to go.
+  const canAsk = !!bot?.projectId;
   const finish = () => {
     step.send({ type: "click" });
     void onboard({ op: "finish" });
   };
-  const sayHi = () => {
+  const skip = () => {
     finish();
-    if (bot && !chatless) select(bot.slug);
-    else openHome();
+    openHome();
+  };
+  const start = async () => {
+    const text = answer.trim();
+    if (!bot || !text || taken.current) return;
+    taken.current = true;
+    setSending(true);
+    try {
+      // askBot opens the new chat only from Home. The chat is made first: if it can't be, the person stays here with the answer.
+      openHome();
+      await askBot(bot, text, []);
+      finish();
+    } catch (error) {
+      toast(error instanceof Error ? error.message : t("home.ask.failed", { bot: bot.name }));
+      taken.current = false;
+      setSending(false);
+    }
   };
   return (
     <StepFrame
       step="ready"
-      eyebrow={t("onboarding.ready.eyebrow")}
-      heading={person ? t("onboarding.ready.title", { name: person }) : undefined}
-      lede={
-        name
-          ? chatless
-            ? t("onboarding.ready.chatless", { name })
-            : t("onboarding.ready.waiting", { name })
-          : t("onboarding.ready.noBot")
-      }
+      lede={canAsk ? t("onboarding.later.lede", { name: bot.name }) : t("onboarding.ready.noBot")}
       footer={{
-        note: t("onboarding.ready.note"),
-        primary: {
-          label: name && !chatless ? t("onboarding.ready.hi", { name }) : t("onboarding.ready.home"),
-          onClick: sayHi,
-          disabled: sending,
-          icon: name && !chatless ? <MessageCircleIcon size={15} aria-hidden="true" /> : undefined,
-          arrow: !name || chatless,
-        },
+        back: true,
+        primary: canAsk
+          ? { label: t("onboarding.later.skip"), onClick: skip, quiet: true, disabled: sending }
+          : { label: t("onboarding.ready.home"), onClick: skip },
       }}
     >
-      {chatless && (
-        <Card tone="warn" className="kin-ob-warn-chat">
-          <p className="kin-ob-card-title">{t("onboarding.ready.warn", { name: name ?? "" })}</p>
-          <p className="kin-ob-card-text">{t("onboarding.ready.warnText")}</p>
+      {canAsk && (
+        <Card tint={botColor(bot.color)} className="kin-ob-later">
+          <textarea
+            className="kin-ob-later-box"
+            aria-label={t("onboarding.later.label")}
+            placeholder={t("onboarding.later.placeholder")}
+            value={answer}
+            maxLength={ANSWER_MAX}
+            rows={3}
+            disabled={sending}
+            onChange={(event) => setAnswer(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === "Enter" && (event.metaKey || event.ctrlKey)) void start();
+            }}
+          />
+          <p className="kin-ob-later-ideas">{t("onboarding.later.ideas")}</p>
+          <div className="kin-ob-later-chips">
+            {IDEAS.map(({ id, icon: Icon }) => {
+              const text = t(`onboarding.later.idea.${id}.text`);
+              return (
+                <button
+                  key={id}
+                  type="button"
+                  data-idea={id}
+                  aria-pressed={answer === text}
+                  disabled={sending}
+                  onClick={() => setAnswer(text)}
+                >
+                  <Icon size={14} aria-hidden="true" />
+                  {t(`onboarding.later.idea.${id}.label`)}
+                </button>
+              );
+            })}
+          </div>
+          <div className="kin-ob-later-foot">
+            <Avatar
+              shape={bot.shape}
+              color={bot.color}
+              material={bot.material}
+              picture={bot.avatarImage}
+              size={26}
+              state={sending ? "working" : answer.trim() ? "happy" : "idle"}
+            />
+            <span className="kin-ob-later-note">{t("onboarding.later.note", { name: bot.name })}</span>
+            <Pill
+              className="kin-ob-later-go"
+              disabled={!answer.trim()}
+              loading={sending}
+              onClick={() => void start()}
+              aria-label={t("onboarding.later.start", { name: bot.name })}
+            >
+              <ArrowRightIcon size={15} aria-hidden="true" />
+              <span className="truncate">
+                {sending ? t("onboarding.later.starting") : t("onboarding.later.start", { name: bot.name })}
+              </span>
+            </Pill>
+          </div>
         </Card>
       )}
-      {bot?.projectId && !chatless && <Requests bot={bot} finish={finish} onSending={setSending} />}
-      <details className="kin-ob-recap">
-        <summary>
-          {t("onboarding.ready.summary")} <ChevronDownIcon size={14} aria-hidden="true" />
-        </summary>
-        <Card className="kin-ob-summary" aria-label={t("onboarding.ready.summary")}>
-          {rows.map((row) => (
-            <div key={row.id} className="kin-ob-sumrow" data-status={row.status}>
-              {row.status === "done" ? (
-                <CheckIcon size={14} aria-hidden="true" />
-              ) : (
-                <MinusIcon size={14} aria-hidden="true" />
-              )}
-              <b>{row.name}</b>
-              <span>{row.text}</span>
-            </div>
-          ))}
-        </Card>
-      </details>
     </StepFrame>
   );
 }

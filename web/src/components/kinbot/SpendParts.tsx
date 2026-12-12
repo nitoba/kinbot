@@ -10,8 +10,9 @@ import {
   capNotCounting,
   capStanding,
   costUnknown,
+  formatUsd,
   isCapPaused,
-  parseLimit,
+  limitInput,
   routineCapKey,
   spendLine,
   spendText,
@@ -75,11 +76,16 @@ export function CapMeter({ cap, name }: { cap: CapView; name: string }) {
 
 /** A routine's limit as typed and not saved yet: what it would become, and whether the form has it to save. */
 export function capDraft(text: string | null, cap: Pick<CapView, "limitUsd"> | undefined) {
-  const parsed = parseLimit(text ?? (cap ? String(cap.limitUsd) : ""));
+  // Typed in the unit the person counts in (reais, a share of the plan), judged in the gateway's dollars.
+  const input = limitInput();
+  const shown = cap ? input.text(cap.limitUsd) : "";
+  const parsed = input.parse(text ?? shown);
+  // A limit shown in another unit is rounded, so what was typed is the same limit when it reads as what is shown.
+  const same = parsed === (cap?.limitUsd ?? null) || (parsed != null && cap && Math.abs(parsed - cap.limitUsd) < 0.005);
   return {
     parsed,
     invalid: parsed === undefined,
-    dirty: text !== null && (parsed === undefined || parsed !== (cap?.limitUsd ?? null)),
+    dirty: text !== null && (parsed === undefined || (text.trim() !== shown && !same)),
   };
 }
 
@@ -112,18 +118,22 @@ export function CapEditor({
   useWatchSpend();
   const cap = useSpend((s) => s.view?.caps[capKey]);
   const priced = useSpend((s) => s.view?.pricedModels);
+  // The unit is read from the view: a change of it (Usage and limits) redraws the field.
+  const unitChosen = useSpend((s) => s.view?.display);
   const id = useId();
   const [own, setOwn] = useState<string | null>(null);
   const draft = typed ? typed.text : own;
   const setDraft = typed ? typed.set : setOwn;
   const [error, setError] = useState("");
   const resume = useBudgetAction();
-  const text = draft ?? (cap ? String(cap.limitUsd) : "");
+  const input = limitInput();
+  const text = draft ?? (cap ? input.text(cap.limitUsd) : "");
   const { parsed, dirty: changed, invalid } = capDraft(draft, cap);
   const dirty = changed && !invalid;
+  const needsPrice = !quiet && unitChosen?.unit === "percent" && !unitChosen.planUsd;
 
   const save = async () => {
-    if (parsed === undefined) return setError(t("spend.invalid"));
+    if (parsed === undefined) return setError(t(input.invalid));
     setError("");
     try {
       await setCapLimit(capKey, parsed);
@@ -140,7 +150,7 @@ export function CapEditor({
           {t("spend.limit")}
         </label>
         <span className="kin-cap-input">
-          <span aria-hidden="true">$</span>
+          {input.prefix && <span aria-hidden="true">{input.prefix}</span>}
           <input
             id={id}
             inputMode="decimal"
@@ -148,7 +158,11 @@ export function CapEditor({
             autoFocus={autoFocus}
             placeholder={t("spend.noLimit")}
             value={text}
-            aria-label={t(unit === "a month" ? "spend.limitLabel.month" : "spend.limitLabel.run", { name })}
+            aria-label={
+              input.kind === "usd"
+                ? t(unit === "a month" ? "spend.limitLabel.month" : "spend.limitLabel.run", { name })
+                : t(input.kind === "brl" ? "plan.cap.labelBrl" : "plan.cap.labelPercent", { name })
+            }
             aria-invalid={parsed === undefined || undefined}
             onChange={(event) => {
               setDraft(event.target.value);
@@ -158,8 +172,15 @@ export function CapEditor({
               if (event.key === "Enter" && dirty) void save();
             }}
           />
+          {input.suffix && <span aria-hidden="true">{input.suffix}</span>}
         </span>
-        <span className="text-[12.5px] text-muted">{t(unit === "a month" ? "spend.perMonth" : "spend.perRun")}</span>
+        <span className="text-[12.5px] text-muted">
+          {input.kind === "percent" && `${t("plan.cap.percentOfPlan")} `}
+          {t(unit === "a month" ? "spend.perMonth" : "spend.perRun")}
+          {input.kind === "percent" &&
+            typeof parsed === "number" &&
+            ` · ${t("plan.cap.about", { money: formatUsd(parsed) })}`}
+        </span>
         {dirty && (
           <Pill variant="soft" onClick={save} className="kin-cap-save">
             {t(parsed === null ? "spend.remove" : "spend.save")}
@@ -168,9 +189,10 @@ export function CapEditor({
       </div>
       {(error || parsed === undefined) && (
         <p role="alert" className="text-[12.5px] text-danger-text">
-          {error || t("spend.invalid")}
+          {error || t(input.invalid)}
         </p>
       )}
+      {needsPrice && <p className="text-[12.5px] text-muted">{t("plan.cap.needPrice")}</p>}
       {cap && <CapMeter cap={cap} name={name} />}
       {cap?.state.phase === "paused" && (
         <div className="flex flex-wrap items-center gap-2">

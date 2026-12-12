@@ -132,6 +132,10 @@ export type ChannelIdentity = {
   pairingMatches(code: string): boolean;
   bindOwner(id: string, name: string): Promise<void>;
   needsYou(): boolean;
+  /** Whether voice notes are written down; off, the recording goes to the bot as a file. Absent: on. */
+  voice?(): boolean;
+  /** The bot a chat talks to until the owner picks another (a slug); absent or null: the Main Bot. */
+  answers?(): string | null;
 };
 
 // ── what the gateway gives the hub ────────────────────────────────────────────────────────────────────────────────
@@ -445,13 +449,27 @@ export function createChannelHub({
       store.setChatBot(channel, message.chatId, byReply.slug);
       return { bot: byReply, all };
     }
-    const chosen = store.chatBot(channel, message.chatId);
-    const bot =
+    return { bot: chatBotOf(channel, message.chatId, all), all };
+  }
+  /** The bot a chat talks to now: the one picked in it, else the one Settings chose, else the Main Bot. */
+  function chatBotOf(channel: ChannelId, chatId: string, all: ChannelBot[]) {
+    const chosen = store.chatBot(channel, chatId) ?? adapters.get(channel)?.identity.answers?.() ?? null;
+    return (
       all.find((candidate) => candidate.slug === chosen) ??
       all.find((candidate) => candidate.primary) ??
       all[0] ??
-      null;
-    return { bot, all };
+      null
+    );
+  }
+
+  /** A short hello to the paired owner, from the bot that answers there (Settings' "Send a test"). */
+  async function sayTest(channel: ChannelId): Promise<boolean> {
+    const owner = adapters.get(channel)?.identity.owner();
+    if (!owner) return false;
+    // A private chat's id is the person's id on Telegram and WhatsApp alike.
+    const bot = chatBotOf(channel, owner.id, await bots());
+    say(channel, owner.id, t("channels.test", { bot: bot?.name ?? "Kinbot" }), bot ? { botSlug: bot.slug } : {});
+    return true;
   }
 
   async function command(channel: ChannelId, row: InboxRow, message: InboundMessage): Promise<boolean> {
@@ -530,7 +548,10 @@ export function createChannelHub({
         );
         continue;
       }
-      if (media.kind === "voice" || media.kind === "audio") {
+      const listen = entry.identity.voice?.() !== false;
+      if (!listen && (media.kind === "voice" || media.kind === "audio"))
+        sayOnce(row, `${key}:kept`, t("channels.voiceOff", { bot: bot.name }));
+      if (listen && (media.kind === "voice" || media.kind === "audio")) {
         let words: string;
         try {
           words = (
@@ -1013,6 +1034,14 @@ export function createChannelHub({
       for (const id of Array.from(adapters.keys())) await detach(id);
     },
     needsYou,
+    test: sayTest,
+    /** The bots a chat can talk to (they have a main conversation). */
+    bots,
+    /** The bot the owner's chat on a channel talks to now. */
+    async ownerBot(id: ChannelId) {
+      const owner = adapters.get(id)?.identity.owner();
+      return owner ? chatBotOf(id, owner.id, await bots()) : null;
+    },
     /** Where a one-time link goes, once (the `/go/<token>` route). */
     useLink: (token: string) => store.useLink(token, iso()),
     status(id: ChannelId) {

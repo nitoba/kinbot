@@ -2,6 +2,8 @@
 // owner's own, a file uploaded to the bot's machine, a voice note written down by this computer's T3) and the CLI's
 // request through the keys' folder, answered by the running gateway.
 import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
@@ -10,7 +12,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { translate, type MessageKey, type Params } from "../shared/i18n/index.mts";
 import { channelsCommand } from "./channel-cli.mts";
-import { createTelegramConfig, requestFile } from "./channel-config.mts";
+import { createTelegramConfig, requestFile, takeRequest } from "./channel-config.mts";
 import { createChannelPorts } from "./channel-ports.mts";
 import { createTelegramService } from "./channel-service.mts";
 import { createChannelStore } from "./channel-store.mts";
@@ -197,4 +199,71 @@ test("the CLI's request is answered by the gateway through the keys' folder, and
   await channelsCommand(["telegram", "status"], io);
   assert.deepEqual(said, ["Telegram: not connected."]);
   await assert.rejects(channelsCommand(["whatsapp", "connect"], io), /WhatsApp comes next/);
+});
+
+/** Whether ffmpeg's arguments have `word` before the input (`-i`), where it binds the input. */
+const beforeInput = (list: string[], word: string) => list.slice(0, list.indexOf("-i")).includes(word);
+
+test("ffmpeg reads only the pipe, as the one container the audio's type names; any other type never reaches it", async (t) => {
+  const root = await folder(t);
+  const t3 = await fakeT3(t);
+  const argsFile = path.join(root, "args");
+  const ffmpeg = path.join(root, "ffmpeg");
+  await writeFile(ffmpeg, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\ncat >/dev/null\nprintf 'abcd'\n`);
+  await chmod(ffmpeg, 0o755);
+  const { ports: made } = ports(t3.baseUrl, { ffmpeg });
+  const args = async () => (await readFile(argsFile, "utf8")).trim().split("\n");
+
+  await made.transcribe(Buffer.from("OggS"), "audio/ogg");
+  let seen = await args();
+  assert.equal(seen[seen.indexOf("-protocol_whitelist") + 1], "pipe");
+  assert.equal(seen[seen.indexOf("-f") + 1], "ogg");
+  assert.ok(beforeInput(seen, "-protocol_whitelist") && beforeInput(seen, "ogg"), "both bind the input");
+
+  await made.transcribe(Buffer.from("ID3"), "audio/mpeg");
+  seen = await args();
+  assert.equal(seen[seen.indexOf("-f") + 1], "mp3");
+
+  await rm(argsFile);
+  await assert.rejects(made.transcribe(Buffer.from("#EXTM3U"), "application/vnd.apple.mpegurl"), /couldn't be read/);
+  await assert.rejects(made.transcribe(Buffer.from("x"), ""), /couldn't be read/);
+  assert.equal(existsSync(argsFile), false, "ffmpeg never ran");
+});
+
+test("a CLI request older than a minute, or with no time, is dropped unread; a fresh one is taken", async (t) => {
+  const root = await folder(t);
+  const write = (body: object) => writeFile(requestFile(root), JSON.stringify(body), { mode: 0o600 });
+  const token = "123456789:AAEexampleExampleExampleExample_xyz12";
+  await write({ id: "old", action: "connect", token, createdAt: Date.now() - 2 * 60_000 });
+  assert.equal(await takeRequest(root), null);
+  assert.equal(existsSync(requestFile(root)), false, "the old request, and its token, are gone");
+  await write({ id: "untimed", action: "connect", token });
+  assert.equal(await takeRequest(root), null);
+  await write({ id: "fresh", action: "status", createdAt: Date.now() });
+  assert.deepEqual(await takeRequest(root), { id: "fresh", action: "status" });
+});
+
+test("a CLI stopped with Ctrl+C while it waits takes its request, and the token in it, away", async (t) => {
+  const root = await folder(t);
+  // The CLI's wait, in a process of its own (Node or Bun, whichever runs the tests).
+  const script = path.join(root, "ask.mts");
+  await writeFile(
+    script,
+    `import { askGateway } from ${JSON.stringify(new URL("./channel-config.mts", import.meta.url).href)};
+await askGateway(${JSON.stringify(root)}, { action: "connect", token: "123456789:AAEexampleExampleExampleExample_xyz12" }, { timeoutMs: 20000 });
+`,
+  );
+  const child = spawn(process.execPath, [script], { stdio: "ignore" });
+  t.after(() => {
+    if (child.exitCode === null) child.kill("SIGKILL");
+  });
+  const end = Date.now() + 10_000;
+  while (!existsSync(requestFile(root))) {
+    if (Date.now() > end) assert.fail("the request never appeared");
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+  const exited = new Promise<number | null>((resolve) => child.once("exit", (code) => resolve(code)));
+  child.kill("SIGINT");
+  assert.equal(await exited, 130);
+  assert.equal(existsSync(requestFile(root)), false);
 });

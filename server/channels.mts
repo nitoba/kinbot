@@ -50,7 +50,7 @@ export type OutboundMessage = {
   replyTo?: string | null;
 };
 /** A message as the outbox keeps it: its Markdown (to cut it again) and the pieces that go after it, in order. */
-type QueuedMessage = OutboundMessage & { source?: string; then?: QueuedMessage[] };
+type QueuedMessage = OutboundMessage & { source?: string; after?: QueuedMessage[] };
 
 /**
  * What a send that failed says: wait and try again, or don't (a message the channel refuses as it is). `tooLong`: the
@@ -350,10 +350,12 @@ export function createChannelHub({
   /** Buttons for a channel: its own, or numbered choices the owner answers with "1", "2"… */
   function buttonsFor(channel: ChannelId, chatId: string, choices: { label: string; action: ButtonAction }[][]) {
     const entry = adapters.get(channel)!;
+    // One time for the whole list: a number picks from the newest list, which is the buttons made at that time.
+    const at = iso();
     const rows = choices.map((row) =>
       row.map((choice) => {
         const token = randomBytes(12).toString("base64url");
-        store.addButton(token, channel, chatId, JSON.stringify(choice.action), iso());
+        store.addButton(token, channel, chatId, JSON.stringify(choice.action), at);
         return { label: choice.label, token };
       }),
     );
@@ -373,13 +375,13 @@ export function createChannelHub({
       const gap = entry.adapter.limits.minGapMs + Math.floor(Math.random() * (entry.adapter.limits.jitterMs + 1));
       if (now().getTime() - (lastSent.get(key) ?? 0) < gap) continue;
       const queued = JSON.parse(row.data) as QueuedMessage;
-      const { source, then = [], ...message } = queued;
+      const { source, after = [], ...message } = queued;
       lastSent.set(key, now().getTime());
       try {
         const sent = await entry.adapter.send(message);
         if (row.botSlug) store.sent(row.channel, row.chatId, sent.externalId, row.botSlug, iso());
         // The pieces a piece was cut into go one after another, in this same row, so nothing else comes between.
-        if (then.length) store.rewriteOutbox(row.id, JSON.stringify({ ...then[0], then: then.slice(1) }), iso());
+        if (after.length) store.rewriteOutbox(row.id, JSON.stringify({ ...after[0], after: after.slice(1) }), iso());
         else store.markOutbox(row.id, "sent", row.attempts + 1, iso());
       } catch (error) {
         const failure = error instanceof ChannelSendError ? error : null;
@@ -392,7 +394,7 @@ export function createChannelHub({
           });
           const [first, ...rest] = again;
           if (first) {
-            store.rewriteOutbox(row.id, JSON.stringify({ ...first, then: [...rest, ...then] }), iso());
+            store.rewriteOutbox(row.id, JSON.stringify({ ...first, after: [...rest, ...after] }), iso());
             continue;
           }
         }
@@ -745,7 +747,7 @@ export function createChannelHub({
       type === "user_input_request" && Array.isArray(item.questions)
         ? ports.mask(
             (item.questions as { question?: unknown }[])
-              .map((entry) => asText(entry.question))
+              .map((asked) => asText(asked.question))
               .filter(Boolean)
               .join("\n"),
           )

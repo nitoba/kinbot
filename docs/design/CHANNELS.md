@@ -14,7 +14,7 @@ O dono conversa com os bots do Kinbot pelo Telegram como conversaria no app: tex
 | `server/channel-store.mts` | Caixa de entrada e de saída no SQLite do Kinbot (`kinbot.db`), qual bot cada conversa usa, quem escreveu cada mensagem enviada, botões e links. Nada secreto: links e botões só por token aleatório (links guardados como hash). |
 | `server/channel-text.mts` | Markdown → pedaços do tamanho do canal (bloco de código fechado e reaberto no corte) → HTML do Telegram. Troca diagramas e gráficos por uma frase. Puro, sem rede. |
 | `server/channel-telegram.mts` | O adaptador do Telegram: Bot API oficial com *long polling* (`getUpdates`), sem webhook nem endereço público. |
-| `server/channel-config.mts` | `telegram.json` na pasta de chaves: token selado com a chave do cofre, dono pareado, hash do código de pareamento, Precisa de você ligado ou não. Também o pedido do CLI. |
+| `server/channel-config.mts` | `telegram.json` na pasta de chaves: token selado com a chave do cofre, dono pareado, hash do código de pareamento, Precisa de você ligado ou não. Também o pedido do CLI, com a hora em que foi feito: o gateway descarta um pedido com mais de 60 s, e o CLI o apaga ao ser interrompido (Ctrl+C). |
 | `server/channel-service.mts` | Liga config, adaptador e hub; conectar, parear, desconectar; atende o CLI. |
 | `server/channel-ports.mts` | O que o hub pede ao gateway: bots, T3 (pelo pool de máquinas), nível de acesso, máscara, endereço remoto, transcrição. |
 | `server/channel-routes.mts` | `/api/channels…` (para a futura tela) e `/go/<token>` (o link de uso único). |
@@ -28,7 +28,7 @@ Um canal novo é só um `ChannelAdapter` (em `channels.mts`); o hub não muda.
 ```ts
 interface ChannelAdapter {
   id: "telegram" | "whatsapp";
-  limits: { maxText: number; minGapMs: number; jitterMs: number; buttons: boolean };
+  limits: { maxText: number; maxRendered: number; minGapMs: number; jitterMs: number; buttons: boolean };
   render(markdown: string): string;   // Markdown na marcação do canal
   plain(text: string): string;        // texto escapado para a marcação
   bold(text: string): string;
@@ -47,11 +47,12 @@ E a identidade do dono no canal (`ChannelIdentity`): `owner()`, `pairingMatches(
 
 Regras que o hub garante para qualquer canal:
 
-- **Nada se perde.** A mensagem é gravada na caixa de entrada antes de o adaptador confirmar ao canal (no Telegram, o `offset` do próximo `getUpdates`). Uma parada no meio faz o canal mandar de novo, e a chave única `(canal, id externo)` descarta a cópia. A entrega ao T3 usa um `messageId` derivado do id externo, então repetir é o mesmo comando. Uma mensagem que chegou com o Kinbot desligado é entregue na volta, com o aviso “você mandou isto às HH:MM”. Com o T3 fora do ar, a mensagem espera (com recuo exponencial) e o dono é avisado uma vez; depois de um dia sem conseguir, o dono é avisado e ela para. Um turno que ainda rodava quando o gateway parou é acompanhado de novo na volta.
+- **Nada se perde.** A mensagem é gravada na caixa de entrada antes de o adaptador confirmar ao canal (no Telegram, o `offset` do próximo `getUpdates`). Uma parada no meio faz o canal mandar de novo, e a chave única `(canal, id externo)` descarta a cópia. A entrega ao T3 usa um `messageId` derivado do id externo, então repetir é o mesmo comando; e antes de entregar de novo (uma parada entre a entrega e a marcação) ou quando o T3 recusa, o hub pergunta ao T3 se a conversa já tem a mensagem, então nada depende de como o T3 trata um comando repetido. Ao parar, o gateway espera a passada em curso (com prazo) antes de fechar o banco. Uma mensagem que chegou com o Kinbot desligado é entregue na volta, com o aviso “você mandou isto às HH:MM”. Com o T3 fora do ar, a mensagem espera (com recuo exponencial) e o dono é avisado uma vez; depois de um dia sem conseguir, o dono é avisado e ela para. Um turno que ainda rodava quando o gateway parou é acompanhado de novo na volta.
 - **Ordem.** Uma mensagem por conversa de cada vez, na entrada e na saída.
 - **Só o dono.** Só a conta pareada é atendida. Estranhos e grupos são ignorados; o log diz só “uma conta que não é o dono” e o id, uma vez por hora por conta, nunca o que foi escrito.
 - **Ritmo.** No máximo 30 mensagens do dono por minuto por conversa (o resto espera, nada é descartado); na saída, `minGapMs` + até `jitterMs` aleatório entre mensagens para a mesma conversa; `retry_after` do canal é respeitado.
-- **Respostas longas** são cortadas em `maxText` (num parágrafo quando dá), e um bloco de código cortado é fechado e reaberto.
+- **Respostas longas** são cortadas em `maxText` (num parágrafo quando dá), e um bloco de código cortado é fechado e reaberto. Um pedaço que cresceu ao virar a marcação do canal (as colunas de uma tabela) além de `maxRendered` é cortado de novo; se o canal ainda o achar longo (400 “message is too long”), é cortado de novo na mesma linha da fila, sem perder a ordem.
+- **Estranhos.** Uma mensagem de quem não é o dono é ignorada e perde o texto; fica só quem e quando, até a limpeza da semana.
 - **O que o canal não mostra** (diagramas, gráficos, cartões `ui_show`) vira frase + link de volta.
 - **Segredos.** O que o bot escreveu passa pela mesma máscara do push (#180) antes de sair.
 
@@ -61,11 +62,11 @@ Regras que o hub garante para qualquer canal:
 2. **Conectar.** `kinbot channels telegram connect` pede o token (do terminal ou stdin, nunca da linha de comando). O gateway confere com `getMe`; nada é salvo se o Telegram recusar. O token é selado com a chave do cofre em `telegram.json` e entra na troca de chave do cofre (`keyRotation`, `at: "sealed"`).
 3. **Parear.** A resposta é um link `https://t.me/<bot>?start=<código>`, de uso único, por 15 minutos. O primeiro `/start <código>` torna aquela conta do Telegram a dona; o código é gasto. `kinbot channels telegram pair` gera outro (o dono antigo continua até outro parear).
 4. **Conversar.** Por padrão a conversa vai para o **Bot Principal**. `/bots` lista a equipe com botões; `/use <nome>` troca; responder a uma mensagem de um bot continua com aquele bot. Quando há mais de um bot, a resposta começa com o nome dele.
-5. **Áudio.** O áudio é baixado, convertido pelo `ffmpeg` e transcrito pelo T3 **deste** computador. O dono vê a transcrição (“🎤 …”) e o bot recebe o texto. Sem `ffmpeg`, o dono é avisado de como resolver.
-6. **Foto e arquivo** vão como anexo para a conversa do bot (como um compartilhamento), até 20 MB.
-7. **Aprovações.** Um pedido comum chega com **Aprovar** / **Agora não**. Antes de responder, o hub lê o pedido de novo: ainda esperando, o mesmo pedido (impressão digital de `approval-rules`). Cada botão vale uma vez.
-8. **O que nunca termina no Telegram:** dinheiro, o que não se desfaz, qualquer coisa perto de senha ou do Cofre, pedidos de segredo, formulários de apps conectados e perguntas. Esses chegam como texto e um **link de uso único** (30 minutos) para a conversa no Kinbot, onde o login ainda é pedido. Sem acesso remoto ligado, a mensagem diz para abrir o Kinbot no computador.
-9. **Precisa de você.** `kinbot channels telegram needs-you on` manda também os avisos de “esperando por você” que o push manda, com o link de uso único.
+5. **Áudio.** O áudio é baixado, convertido pelo `ffmpeg` e transcrito pelo T3 **deste** computador. O `ffmpeg` só lê o pipe (`-protocol_whitelist pipe`) e só o formato que o tipo do áudio diz (`-f ogg` para a nota de voz); um tipo fora da lista nem chega a ele. O dono vê a transcrição (“🎤 …”) e o bot recebe o texto. Sem `ffmpeg`, o dono é avisado de como resolver.
+6. **Foto e arquivo** vão como anexo para a conversa do bot (como um compartilhamento), até 20 MB. Um arquivo maior (pelo tamanho que a mensagem diz, ou pelo 400 “file is too big” do Telegram) ou recusado de vez é avisado uma vez e pulado: o texto da mensagem e as mensagens seguintes seguem na hora.
+7. **Aprovações.** Só o que apenas lê chega com **Aprovar** / **Agora não**: ler um arquivo, ou um comando simples da lista de `isSafeCommand` (`ls`, `cat`, `git status`…), sem nada perto de senha ou do Cofre (nomes lidos com `_`, `__` e `.` como espaço). Antes de responder, o hub lê o pedido de novo: ainda esperando, o mesmo pedido (impressão digital de `approval-rules`). Cada botão vale uma vez.
+8. **O que nunca termina no Telegram:** todo o resto (uma lista de permitidos, não de proibidos): alterar arquivo, permissões, rede, apps e ferramentas conectados, interpretadores, comandos encadeados ou desconhecidos, qualquer tipo novo de pedido, pedidos de segredo, formulários de apps conectados e perguntas. Esses chegam como texto e um **link de uso único** (30 minutos) para a conversa no Kinbot, onde o login ainda é pedido. Sem acesso remoto ligado, a mensagem diz para abrir o Kinbot no computador.
+9. **Precisa de você.** `kinbot channels telegram needs-you on` manda também os avisos de “esperando por você” que o push manda, mascarados como o push, com o link de uso único.
 10. **Desconectar** apaga token, dono e mensagens do canal.
 
 ## Isolamento
@@ -81,7 +82,7 @@ Decisão do dono (2026-12-12): **número pessoal como aparelho vinculado**, com 
 
 Como encaixa sem mudar o hub:
 
-- `WhatsAppAdapter implements ChannelAdapter` com `id: "whatsapp"`, `limits.buttons: false` (o hub já lista as opções numeradas e aceita “1”, “2”… como resposta), `render` para `*negrito*`, `_itálico_`, ```` ``` ```` e listas, sem HTML.
+- `WhatsAppAdapter implements ChannelAdapter` com `id: "whatsapp"`, `limits.buttons: false` (o hub já lista as opções numeradas de `/bots` e aceita “1”, “2”… como resposta; uma aprovação num canal sem botões vai sempre pelo link, e um número nunca a responde), `render` para `*negrito*`, `_itálico_`, ```` ``` ```` e listas, sem HTML.
 - **Pareamento**: em vez do token, o adaptador mostra um QR (o app escaneia em Aparelhos conectados). A identidade do dono é o próprio número que vinculou: só a conversa **consigo mesmo** (“Mensagem para você”) ou de um número que o dono escolher é atendida; nada de grupos.
 - **Sessão**: os arquivos de sessão da biblioteca ficam numa pasta do Kinbot dentro da pasta de chaves (escondida dos bots), nunca no workspace de um bot; desconectar apaga a pasta.
 - **Confirmar só depois de guardar**: o `receive` do hub resolve depois da gravação; o adaptador só marca como lida/processada depois disso, e na volta pede o histórico recente que a biblioteca oferece, deixando a chave única descartar o que já entrou (o problema do OpenBot #13160, mensagens perdidas depois de reiniciar).

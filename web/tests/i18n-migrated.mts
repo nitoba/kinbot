@@ -17,6 +17,11 @@ export const MIGRATED: readonly string[] = [
   "web/src/components/kinbot/OnboardingConnect.tsx",
   "web/src/components/kinbot/OnboardingCrew.tsx",
   "web/src/components/kinbot/OnboardingFirstBot.tsx",
+  // The first wave's first run and templates (#287, #288)
+  "web/src/components/kinbot/OnboardingPhone.tsx",
+  "web/src/components/kinbot/NewBotTemplates.tsx",
+  "web/src/lib/kinbot/phoneLink.ts",
+  "web/src/lib/kinbot/everydayBots.ts",
   "web/src/components/kinbot/NotificationsStep.tsx",
   "web/src/components/kinbot/NotificationsNudge.tsx",
   "web/src/components/kinbot/FinishSetup.tsx",

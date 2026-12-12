@@ -225,11 +225,19 @@ afterEach(async () => {
 });
 
 const flush = () => new Promise((resolve) => setTimeout(resolve, 0));
-const render = () =>
-  act(async () => {
+// The dialog opens on its templates (issue #287); these tests are about the two steps "From scratch" opens.
+const render = async () => {
+  await act(async () => {
     root.render(h(NewBot));
     await flush();
   });
+  const scratch = document.querySelector<HTMLElement>('.kin-new-bot [role="tab"][data-id="scratch"]');
+  if (scratch)
+    await act(async () => {
+      scratch.click();
+      await flush();
+    });
+};
 const sheet = () => {
   const el = document.querySelector<HTMLElement>(".kin-new-bot");
   assert.ok(el, "the dialog is open");
@@ -898,4 +906,42 @@ test("a machine picked and then lost falls back to this one, and picking one cou
   assert.ok(!sheet().querySelector("[data-host-field]"), "it can't host any more, so no picker");
   await clickText(/Create Casa/);
   assert.equal("environmentId" in created()[0].body, false, "made here");
+});
+
+// ---------- Templates (issue #287) ----------
+
+const templatesOpen = () =>
+  act(async () => {
+    root.render(h(NewBot));
+    await flush();
+  });
+const cards = () => [...document.querySelectorAll<HTMLElement>("[data-template]")].map((card) => card.dataset.template);
+
+test("the dialog opens on the everyday templates, Home picked; the technical ones wait under For coders", async () => {
+  await templatesOpen();
+  assert.match(sheet().textContent!, /Start from a template\. You can change everything later\./);
+  assert.deepEqual(cards(), ["home", "money", "health", "travel", "studies", "myday"]);
+  const home = document.querySelector('[data-template="home"]')!;
+  assert.equal(home.getAttribute("aria-checked"), "true");
+  assert.match(home.textContent!, /Bills due · Groceries/);
+  assert.match(sheet().textContent!, /Comes with 2 routines, off until you turn them on\./);
+  await click(document.querySelector('[role="tab"][data-id="coders"]'));
+  assert.deepEqual(cards(), ["reviewer", "server"]);
+  assert.ok(byText(/Create Code reviewer/), "the first of the tab is picked");
+  assert.equal(created().length, 0, "looking makes nothing");
+});
+
+test("Create Home makes the bot from the template at once: its name, job, instructions and face", async () => {
+  await templatesOpen();
+  await click(document.querySelector('[data-template="money"]'));
+  await click(document.querySelector('[data-template="home"]'));
+  await clickText(/Create Home/);
+  assert.equal(created().length, 1);
+  const body = created()[0].body;
+  assert.equal(body.name, "Home");
+  assert.equal(body.label, "Bills, groceries and the family calendar.");
+  assert.match(body.instructions, /bills and their due dates/);
+  assert.equal(body.shape, "dome");
+  assert.equal(body.color, "magenta");
+  assert.equal(useApp.getState().dialog, null, "the dialog closes");
 });

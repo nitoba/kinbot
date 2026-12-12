@@ -174,6 +174,7 @@ import { createPushNotifier, createPushStore, type PushPayload, type PushThread 
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { createPhoneLink, phoneRoutes } from "./phone-link.mts"; // (#288) the first run's phone step
 import { createTelegramConfig } from "./channel-config.mts";
 import { createChannelHub } from "./channels.mts";
 import { createChannelPorts } from "./channel-ports.mts";
@@ -1080,6 +1081,7 @@ const pushStore = createPushStore({
   beforeWrite: checkKeys,
   mask: (text) => masker.maskNotice(text),
 }); // keysDir; (#180) a notification's title and body are masked, a token its caller cut included
+const phoneLink = createPhoneLink(); // (#288) the first run's phone step: what this computer can tell about the phone
 /**
  * a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
  * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
@@ -5811,6 +5813,22 @@ const server = http.createServer(async (req, res) => {
         account!.store.notePush(here.device.id, body.subscription.endpoint);
       return send(res, 200, result, { "cache-control": "no-store" });
     }
+    if (
+      (p === "/api/phone" || p === "/api/phone/test" || p === "/api/push/received") &&
+      (await phoneRoutes(
+        phoneLink,
+        pushStore,
+        {
+          send,
+          readBody: (request) => {
+            requireJson(request);
+            return readBody(request, 4096);
+          },
+        },
+        { title: PRODUCT_NAME, body: tr("push.testPhone") },
+      )(req, res, p))
+    )
+      return;
     if (p === "/api/push/presence" && req.method === "POST") {
       // a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
       if (!presenceAllowed(req, hasSession(req)))
@@ -5818,6 +5836,7 @@ const server = http.createServer(async (req, res) => {
       requireJson(req);
       const body = await readBody(req);
       const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // The heartbeat of a page, with or without push
+      if (body?.client?.device === "phone") phoneLink.seen(body.client.installed === true); // (#288) the phone step's "connected" and "installed"
       if (!result.ok) return send(res, 400, { error: result.message });
       return send(res, 200, result, { "cache-control": "no-store" });
     }

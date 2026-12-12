@@ -275,21 +275,6 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.idea.brief.title": "Resumo do dia",
   "routines.idea.brief.prompt":
     "Leia minha agenda e os e-mails não lidos. Mande um resumo curto do que precisa de ação hoje, o mais urgente primeiro.",
-  "routines.idea.spending.label": "Resumir os gastos da semana",
-  "routines.idea.spending.when": "Todo domingo às 18:00",
-  "routines.idea.spending.title": "Gastos da semana",
-  "routines.idea.spending.prompt":
-    "Some o que saiu esta semana, por categoria, e avise de qualquer coisa fora do normal. Diga o total.",
-  "routines.idea.backups.label": "Conferir backups e espaço em disco",
-  "routines.idea.backups.when": "Toda noite às 3:00",
-  "routines.idea.backups.title": "Conferir backups",
-  "routines.idea.backups.prompt":
-    "Confira se os backups da noite terminaram e quanto os discos estão cheios. Só avise se algo precisar de mim.",
-  "routines.idea.papers.label": "Resumir artigos novos sobre RAG",
-  "routines.idea.papers.when": "Quando chega um item de RSS",
-  "routines.idea.papers.title": "Resumir artigos novos",
-  "routines.idea.papers.prompt":
-    "Resuma em cinco linhas o artigo deste pedido: o que ele afirma, como testou e se importa para mim.",
   "date.pick": "Escolher a data",
   "date.choose": "Escolha a data",
   "date.prevMonth": "Mês anterior",
@@ -328,4 +313,19 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.limited.bot": "{bot} chegou ao limite do mês: {standing}.",
   "routines.limited.run": "Uma execução chegou ao limite: {standing}.",
   "routines.limited.body": "Ela não executa até você continuar.",
+  "routines.idea.bills.label": "Me dizer quais contas vencem",
+  "routines.idea.bills.when": "Toda segunda às 9:00",
+  "routines.idea.bills.title": "Contas que vencem",
+  "routines.idea.bills.prompt":
+    "Olhe as contas que eu te passei e as que estão no meu e-mail. Me diga o que vence nesta semana, com valores e datas.",
+  "routines.idea.price.label": "Avisar quando um preço baixar",
+  "routines.idea.price.when": "Todo dia às 10:00",
+  "routines.idea.price.title": "Alerta de preço",
+  "routines.idea.price.prompt":
+    "Confira os preços do que estou acompanhando. Só me avise quando algum baixar, com a loja e o link.",
+  "routines.idea.birthdays.label": "Me lembrar dos aniversários",
+  "routines.idea.birthdays.when": "Todo dia às 8:00",
+  "routines.idea.birthdays.title": "Aniversários",
+  "routines.idea.birthdays.prompt":
+    "Veja na agenda e nos contatos os aniversários dos próximos três dias. Me lembre, com uma ideia de mensagem ou presente.",
 };

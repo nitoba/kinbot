@@ -13,6 +13,7 @@ import { HomeAsk } from "./HomeAsk";
 import { FinishSetup, useGuidePaused } from "./FinishSetup";
 import { AccountInvitation } from "./account/Invitation"; // (#240) An install from before accounts is invited to make one
 import { NotificationsNudge } from "./NotificationsNudge";
+import { PhoneNudge } from "./OnboardingPhone";
 import { NeedsPanel, WorkingPanel } from "./HomePanels";
 import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
 import { TodayPanel } from "./HomeToday";
@@ -66,7 +67,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
                 </div>
               </div>
               <HomeAsk bots={bots} narrow={narrow} />
-              {paused ? <FinishSetup /> : <NotificationsNudge />}
+              {paused ? <FinishSetup /> : <PhoneNudge fallback={<NotificationsNudge />} />}
               {offline && (
                 <Strip
                   tone="warn"

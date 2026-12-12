@@ -345,6 +345,13 @@ export function createPushStore({
       return (await load()).subscriptions.length;
     },
 
+    /** (#288) The subscriptions whose page said it is a phone: the first run's phone step tests these. */
+    async phoneEndpoints(): Promise<string[]> {
+      return (await load()).subscriptions
+        .filter((item) => (item.kind ?? activity.kindOf(item.endpoint)) === "phone")
+        .map((item) => item.endpoint);
+    },
+
     /** Whether this exact endpoint is subscribed here (a refused registration is not). */
     async has(endpoint: unknown): Promise<boolean> {
       return (

@@ -35,6 +35,7 @@
 @import "./voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
 @import "./skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 @import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */
+@import "./channels.css"; /* Settings › Channels: Telegram's three steps and card, WhatsApp coming soon (issue #74) */
 @import "./helpers.css"; /* the helpers' team card in the chat: its tree, light, receipt (issue #220) */
 @import "./helper-panel.css"; /* a helper's panel beside the chat, a sheet on a phone (issue #220 part 2) */
 @import "./rich.css"; /* the rich card and its pieces: the request cards, their receipts and the seal (issue #207) */

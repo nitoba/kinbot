@@ -58,4 +58,7 @@ export const EN_CHANNELS = {
   "channels.cmd.bots": "Who you can talk to",
   "channels.cmd.use": "Talk to another bot: /use name",
   "channels.cmd.help": "How this works",
+  "channels.test": "👋 A test from Kinbot. It works: write here and **{bot}** answers.",
+  "channels.voiceOff":
+    "Voice notes aren't turned into text (Kinbot, Settings › Channels), so the recording went to **{bot}** as a file.",
 } as const;

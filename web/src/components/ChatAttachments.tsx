@@ -329,16 +329,24 @@ export function PendingAttachments({
   items,
   onRemove,
   vision,
+  label,
 }: {
   items: { attachment: Attachment; state: "uploading" | "ready"; progress?: number }[];
   onRemove: (id: string) => void;
   vision?: PendingVision;
+  /** Names the strip, where the screen has more than one place to put files. */
+  label?: string;
 }) {
   // The strip is part of the composer only while it has something to show. An empty wrapper
   // still carried its top padding and left a blank band over the text field.
   if (items.length === 0) return null;
   return (
-    <ScrollStrip outer="composer-pending-strip" className="composer-pending">
+    <ScrollStrip
+      outer="composer-pending-strip"
+      className="composer-pending"
+      role={label ? "group" : undefined}
+      aria-label={label}
+    >
       {items.map(({ attachment: a, state, progress }, index) => (
         <PendingAttachment
           key={a.id}

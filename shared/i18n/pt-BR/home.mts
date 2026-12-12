@@ -26,7 +26,6 @@ export const PT_HOME: Record<keyof typeof EN_HOME, string> = {
   "home.ask.label": "Pergunte qualquer coisa ou comece uma conversa",
   "home.ask.placeholder": "Pergunte qualquer coisa ou comece uma conversa…",
   "home.ask.attachments": "Anexos",
-  "home.ask.remove": "Remover {name}",
   "home.ask.chatWith": "Conversar com {bot}",
   "home.ask.noBotToAsk": "Nenhum bot para perguntar",
   "home.ask.noBot": "Nenhum bot",

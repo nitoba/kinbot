@@ -6,7 +6,14 @@ import { BlindModelNotice, CameraBlockedNotice, CameraButton } from "./ComposerP
 import { useBotVision } from "../lib/useBotVision"; // #73
 import { ComposerActions, type ComposerAction } from "./ComposerActions";
 import { useDictation } from "../lib/kinbot/useDictation";
-import { ComposerIdeas, ComposerShell, FIELD_MAX, fadeField, fitField } from "./kinbot/composer/ComposerShell";
+import {
+  ComposerIdeas,
+  ComposerShell,
+  FIELD_MAX,
+  fadeField,
+  fitField,
+  ideasFor,
+} from "./kinbot/composer/ComposerShell";
 import { ComposerModel } from "./kinbot/composer/ComposerModel";
 import { ComposerSend } from "./kinbot/composer/ComposerSend";
 import { DictateButton, DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
@@ -699,10 +706,3 @@ export function ChatComposer({
     </ComposerShell>
   );
 }
-
-/** A few things to ask a bot nobody has written to yet. */
-const ideasFor = (name: string) => [
-  t("composer.ideaCan", { name }),
-  t("composer.ideaFile", { name }),
-  t("composer.ideaTask"),
-];

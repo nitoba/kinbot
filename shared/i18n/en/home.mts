@@ -23,7 +23,6 @@ export const EN_HOME = {
   "home.ask.label": "Ask anyone, or start a chat with one bot",
   "home.ask.placeholder": "Ask anyone, or start a chat with one bot…",
   "home.ask.attachments": "Attachments",
-  "home.ask.remove": "Remove {name}",
   "home.ask.chatWith": "Chat with {bot}",
   "home.ask.noBotToAsk": "No bot to ask",
   "home.ask.noBot": "No bot",

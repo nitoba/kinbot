@@ -21,13 +21,15 @@ export const sizeOfScale = (scale: number | undefined): TextSize =>
     Math.abs(TEXT_SCALE[size] - (scale ?? 100)) < Math.abs(TEXT_SCALE[best] - (scale ?? 100)) ? size : best,
   );
 
+let memory: TextSize | null = null; // when storage can't be written, the choice still holds until the page closes
+
 /** What this device chose, or null when it has not. Storage that cannot be read is "not chosen". */
 export function deviceTextSize(): TextSize | null {
   try {
     const value = localStorage.getItem(KEY);
-    return isSize(value) ? value : null;
+    return isSize(value) ? value : memory;
   } catch {
-    return null;
+    return memory;
   }
 }
 
@@ -40,7 +42,6 @@ const subscribe = (listener: () => void) => {
     window.removeEventListener("storage", listener);
   };
 };
-let memory: TextSize | null = null; // when storage can't be written, the choice still holds until the page closes
 
 /** Keeps the choice on this device and tells the page at once. */
 export function setDeviceTextSize(size: TextSize) {
@@ -57,7 +58,7 @@ export function setDeviceTextSize(size: TextSize) {
 export function useDeviceTextSize(): TextSize | null {
   return useSyncExternalStore(
     subscribe,
-    () => deviceTextSize() ?? memory,
+    () => deviceTextSize(),
     () => null,
   );
 }

@@ -135,7 +135,7 @@ test("Appearance: every pick saves at once, and the page is the board's groups",
   await section("AppearanceSection");
   assert.deepEqual(
     $$("section[aria-label]").map((group) => group.getAttribute("aria-label")),
-    ["Theme", "Themes", "Details", "This device"],
+    ["Theme", "Text size", "Themes", "Details", "This device"],
   );
   assert.deepEqual(
     $$("[role=radiogroup][aria-label=Theme] [role=radio]").map((el) => el.textContent!.trim()),
@@ -158,7 +158,7 @@ test("Appearance: Corners and Font are kept on the gateway, for every device; Te
   await settle();
   assert.equal(localStorage.getItem("kinbot.textSize"), "l", "the size is this device's choice");
   assert.equal(radio("Text size", "L")!.getAttribute("aria-checked"), "true");
-  assert.ok($("[data-setting=\"appearance.size\"]"), "the row is on the page, not behind Details");
+  assert.ok($('[data-setting="appearance.size"]'), "the row is on the page, not behind Details");
   await click(radio("Corners", "Round"));
   await settle();
   await click(radio("Font", "Inter"));

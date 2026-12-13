@@ -6,12 +6,21 @@ import { useMemo } from "react";
 import { PlayIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { canSample, sampleKey, startSample, useSample } from "../../lib/kinbot/modelSample";
-import type { Bot, ModelSelection } from "../../lib/types";
+import type { Bot, ModelSelection, Provider } from "../../lib/types";
 import { useApp } from "../../store";
 import { Avatar } from "../Avatar";
-import { modelDisplayName, type ModelConfirmStep } from "../ModelPicker";
+import { getDisplayModelName } from "../../lib/modelTraits";
+import type { ModelConfirmStep } from "../ModelPicker";
 import { Pill } from "../ui";
 import { ShimmerText } from "./Shimmer";
+
+/** The model's name as the picker lists it (the same words as the chip above the sentence). */
+function modelName(selection: ModelSelection, providers: Provider[]): string {
+  const model = providers
+    .find((p) => p.instanceId === selection.instanceId)
+    ?.models.find((m) => m.slug === selection.model);
+  return model ? getDisplayModelName(model) : selection.model;
+}
 
 /** What the step says under its title: the sentence, then the example when there is one. */
 function Body({ bot, selection, name }: { bot: Bot; selection: ModelSelection; name: string }) {
@@ -70,7 +79,7 @@ export function useModelChangeStep(
             title: t("modelWarn.title", { name: bot.name }),
             lead: <Avatar shape={bot.shape} color={bot.color} picture={bot.avatarImage} size={44} state="idle" />,
             describe: (selection: ModelSelection) => (
-              <Body bot={bot} selection={selection} name={modelDisplayName(selection, providers)} />
+              <Body bot={bot} selection={selection} name={modelName(selection, providers)} />
             ),
             footerExtra: (selection: ModelSelection) => <Example bot={bot} selection={selection} />,
             actionLabel: t("modelWarn.change"),

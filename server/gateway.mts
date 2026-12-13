@@ -264,7 +264,7 @@ import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
 import { createUiTools } from "./ui-mcp.mts"; // (#204) ui_show: a bot draws a card in the chat
-import { createLocationTools } from "./location-mcp.mts"; // (#303) location_ask: asked once, only when a request needs it
+import { createLocationTools, readLocationTurn } from "./location-mcp.mts"; // (#303) location_ask: asked once, only when a request needs it
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
@@ -3566,7 +3566,27 @@ const chatNameTools = {
 };
 
 const uiTools = createUiTools({ log: (line) => console.log(line) });
-const locationTools = createLocationTools({ log: (line) => console.log(line) });
+const locationTools = createLocationTools({
+  log: (line) => console.log(line),
+  // (#303) The one chat of the bot that is running now (none or several: unknown, so refused), and what its history says.
+  turnFor: async (slug) => {
+    const bot = await getBot(slug);
+    if (!bot) return null;
+    const roomList = await rooms.list();
+    // Its room threads count too, whatever project they sit in: an ask from one must be found, to be refused.
+    const inRooms = roomList
+      .flatMap((room) => room.members)
+      .filter((member) => member.slug === slug && member.threadId);
+    const running = busyBotThreads(await shellThreads(), [
+      bot,
+      ...inRooms.map((member) => ({ mainThreadId: member.threadId })),
+    ]).filter((thread) => !thread.lineage?.parentThreadId);
+    if (running.length !== 1) return null;
+    const threadId = running[0]!.id;
+    const room = roomThreadIds(roomList).includes(threadId);
+    return { threadId, room, ...readLocationTurn(await previewProjection(threadId), room) };
+  },
+});
 
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));

@@ -579,8 +579,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           out.push({ kind: "browser", id: i.id, runId: i.runId ?? null });
         }
         if (isLocationAsk(i)) {
-          // A refused ask (the bot asked twice at once) draws nothing: the first card is still there.
-          if (i.status !== "failed" && !/wait for their answer/.test(outputText(i)))
+          // An ask the gateway refused (a room, a routine, a No already given, twice at once) draws nothing; every refusal
+          // starts "Not asked:" (server/location-mcp.mts).
+          if (i.status !== "failed" && !/Not asked:/.test(outputText(i)))
             out.push({
               kind: "location-ask",
               id: i.id,

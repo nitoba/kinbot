@@ -22,11 +22,13 @@
       box-shadow var(--motion-in) ease-out,
       scale var(--motion-fast) var(--ease-kin);
   }
-  .kin-rv-play > svg {
-    translate: 1px 0; /* a play triangle looks centred a little right of the middle */
+  /* The icon's own round body would fill the button: only its mark shows. */
+  .kin-rv-play:not([data-playing]) > svg {
+    --kbs-body-opacity: 0;
+    translate: 0.5px 0; /* a play triangle looks centred a little right of the middle */
   }
   .kin-rv-play[data-playing] > svg {
-    translate: 0 0;
+    --kbs-body-opacity: 1;
   }
   .kin-rv-play:not(:disabled):hover {
     background: color-mix(in srgb, var(--fg) 12%, var(--surface-tile));
@@ -83,6 +85,10 @@
     align-items: center;
     gap: 8px;
   }
+  /* Every bot's list is as wide, so the play buttons line up down the card. */
+  .kin-rv-actions .settings-select {
+    min-width: 172px;
+  }
   .kin-rv-meter {
     display: block;
     width: min(260px, 100%);
@@ -128,9 +134,19 @@
     min-height: 240px;
   }
   @media (max-width: 639px) {
-    .kin-rv-row .kf-row-end .settings-select,
-    .kin-rv-row .kf-row-end .kin-select {
-      max-width: 44vw;
+    .kin-rv-here {
+      display: none;
+    }
+    /* Stacked under the name, as every row with a list is on a phone: the list takes the width. */
+    .kin-rv-row .kf-row-end > .kin-rv-actions:has(.settings-select) {
+      width: 100%;
+    }
+    .kin-rv-actions > :has(> .settings-select) {
+      flex: 1 1 auto;
+    }
+    .kin-rv-actions .settings-select {
+      width: 100%;
+      min-width: 0;
     }
   }
 

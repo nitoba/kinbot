@@ -173,6 +173,8 @@ export function createListen(deps: ListenDeps) {
   let timers: unknown[] = [];
   let ticker: unknown = null;
   let track: LocalTrack | null = null;
+  /** Ends the wait of a local voice's `play` when it is silenced before it decided. */
+  let release: (() => void) | null = null;
   const watchers = new Set<() => void>();
   const set = (next: ListenState) => {
     state = next;
@@ -188,6 +190,8 @@ export function createListen(deps: ListenDeps) {
   const silence = () => {
     track?.stop();
     track = null;
+    release?.();
+    release = null;
     deps.synth?.cancel();
   };
 
@@ -330,6 +334,7 @@ export function createListen(deps: ListenDeps) {
     const estimate = Math.max(1, speakable.length / (CHARS_PER_SECOND * rate));
     return new Promise<boolean>((resolve) => {
       let started = false;
+      release = () => resolve(true);
       const giveUp = () => {
         if (started || mine !== generation) return;
         opened.stop();

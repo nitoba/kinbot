@@ -150,9 +150,9 @@ function PreviewButton({
       onClick={() => (playing ? listen().stop() : void listen().play({ id, text, preview, bot, label: name }))}
     >
       {playing ? (
-        <SquareIcon size={10} aria-hidden="true" className="kin-icon-solid" />
+        <SquareIcon size={12} aria-hidden="true" className="kin-icon-solid" />
       ) : (
-        <PlayIcon size={13} aria-hidden="true" className="kin-icon-solid" />
+        <PlayIcon size={22} aria-hidden="true" />
       )}
     </button>
   );
@@ -181,7 +181,13 @@ function VoiceRow({
     download?.phase === "downloading" || download?.phase === "verifying" || install.state === "downloading";
   const here = !starter || starter === voice.voice;
   const kind = voice.kind ? t("rv.kind", { kind: voice.kind }) : "";
-  let detail = [languageLabel(voice.language), kind, t("rv.onComputer")].filter(Boolean).join(" · ");
+  let detail: React.ReactNode = (
+    <>
+      {[languageLabel(voice.language), kind].filter(Boolean).join(" · ")}
+      {/* The section already says it; a phone keeps the line short */}
+      <span className="kin-rv-here"> · {t("rv.onComputer")}</span>
+    </>
+  );
   let tone: "warn" | "danger" | undefined;
   let end: React.ReactNode = null;
   let meter: React.ReactNode = null;

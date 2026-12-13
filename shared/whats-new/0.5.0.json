@@ -1,0 +1,56 @@
+{
+  "important": true,
+  "date": "2026-12-13",
+  "items": [
+    {
+      "icon": "smartphone",
+      "title": { "en": "Talk from Telegram and WhatsApp", "pt-BR": "Converse pelo Telegram e pelo WhatsApp" },
+      "text": {
+        "en": "Message your bots from the chat app you already use. Only you are answered, voice notes become text on your computer, and money or passwords always open a one-time Kinbot page.",
+        "pt-BR": "Fale com seus bots pelo app de mensagens que você já usa. Só você é atendido, áudios viram texto no seu computador, e dinheiro ou senhas sempre abrem uma página do Kinbot que vale uma vez."
+      },
+      "try": { "go": "settings/channels", "label": { "en": "Connect a channel", "pt-BR": "Conectar um canal" } }
+    },
+    {
+      "icon": "book-open",
+      "title": { "en": "To read, on Home", "pt-BR": "Para ler, no Início" },
+      "text": {
+        "en": "What your routines found waits on Home as cards, and the notification brings the start of it instead of just \"Finished\".",
+        "pt-BR": "O que suas rotinas encontraram espera no Início em cartões, e a notificação traz o começo do resultado em vez de só \"Terminou\"."
+      },
+      "try": { "go": "home", "label": { "en": "Go to Home", "pt-BR": "Ir para o Início" } }
+    },
+    {
+      "icon": "bell",
+      "title": { "en": "Quiet hours", "pt-BR": "Horário de silêncio" },
+      "text": {
+        "en": "Choose when bots stay quiet and what notifies you, by kind and by bot. Nothing silenced ever leaves Needs you, and what expires can still get through.",
+        "pt-BR": "Escolha quando os bots ficam quietos e o que te avisa, por tipo e por bot. Nada silenciado some do Precisa de você, e o que vence ainda pode passar."
+      },
+      "try": { "go": "settings/notifications", "label": { "en": "Set quiet hours", "pt-BR": "Ajustar o silêncio" } }
+    },
+    {
+      "icon": "zap",
+      "title": { "en": "Will my plan last?", "pt-BR": "O plano vai durar?" },
+      "text": {
+        "en": "Usage and limits answers in one sentence, in % of your plan, reais or dollars, and shows when your plan has already paid for itself.",
+        "pt-BR": "Uso e limites responde numa frase, em % do plano, reais ou dólares, e mostra quando o seu plano já se pagou."
+      },
+      "try": { "go": "settings/usage", "label": { "en": "See usage", "pt-BR": "Ver o uso" } }
+    },
+    {
+      "icon": "sparkles",
+      "title": { "en": "Bots for everyday life", "pt-BR": "Bots para o dia a dia" },
+      "text": {
+        "en": "New bots start from Home, Money, Health, Travel, Studies or My day. The first run takes Kinbot to your phone and asks what you've been putting off.",
+        "pt-BR": "Bots novos começam de Casa, Dinheiro, Saúde, Viagem, Estudos ou Meu dia. O primeiro uso leva o Kinbot para o celular e pergunta o que você vem adiando."
+      }
+    }
+  ],
+  "fixes": [
+    { "en": "Chats get a short name from their bot, and a name you give is never changed.", "pt-BR": "As conversas ganham um nome curto do bot, e um nome que você dá nunca muda." },
+    { "en": "The sidebar grows with use: new items appear when they have something in them.", "pt-BR": "A barra lateral cresce com o uso: itens novos aparecem quando têm algo dentro." },
+    { "en": "Plan limits, no internet and paused apps are said in one plain line, also on your phone.", "pt-BR": "Limite do plano, falta de internet e app pausado aparecem numa frase simples, também no celular." }
+  ],
+  "moreFixes": 20
+}

@@ -180,18 +180,19 @@ test("names that only exist on the home network, and the metadata service's name
     assert.equal(refusal(value), "private", value);
 });
 
+// Each name answers an address that reaches the test server on its port: only the address rule keeps it out.
+const reachable: Resolver = async (host) => {
+  if (host === "loopback.example.com") return [{ address: "127.0.0.1", family: 4 }];
+  if (host === "mapped.example.com") return [{ address: "::ffff:127.0.0.1", family: 6 }];
+  if (host === "mixed.example.com")
+    return [
+      { address: "127.0.0.1", family: 4 },
+      { address: "93.184.216.34", family: 4 },
+    ];
+  throw new Error("ENOTFOUND");
+};
+
 test("a name is judged by every address of its DNS answer, when the socket connects", async () => {
-  // Each name answers an address that reaches the test server on its port: only the address rule keeps it out.
-  const reachable: Resolver = async (host) => {
-    if (host === "loopback.example.com") return [{ address: "127.0.0.1", family: 4 }];
-    if (host === "mapped.example.com") return [{ address: "::ffff:127.0.0.1", family: 6 }];
-    if (host === "mixed.example.com")
-      return [
-        { address: "127.0.0.1", family: 4 },
-        { address: "93.184.216.34", family: 4 },
-      ];
-    throw new Error("ENOTFOUND");
-  };
   routes.set("/judged", html(PAGE));
   const previews = createLinkPreviews({ resolve: reachable, guard: strictOnPort });
   for (const host of ["loopback.example.com", "mapped.example.com", "mixed.example.com", "nowhere.example.com"]) {

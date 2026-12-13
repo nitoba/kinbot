@@ -185,8 +185,8 @@ export function ApprovalFrame({
   const expiry = pending ? expiryState(expiresAt, now) : "none";
   const sending = disabled && !offline && !!hint;
   const sendingThis = (option: ApprovalOption) => sending && sent === option.decision;
-  // (#301) Money, or what can't be undone: a finger holds to approve, and the bot's face follows the hold.
-  const hold = pending && needsHold(requestKind, command);
+  // (#301) Every approval but a file's: a finger holds to approve, and the bot's face follows the hold.
+  const hold = pending && needsHold(requestKind);
   const [holdPhase, setHoldPhase] = useState<HoldPhase>("idle");
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));

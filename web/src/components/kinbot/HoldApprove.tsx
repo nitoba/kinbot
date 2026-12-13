@@ -1,4 +1,4 @@
-// (#301) The approve button of an approval that spends money or can't be undone (Pencil section 42, frame 05 and state sheet 5).
+// (#301) The approve button of every approval but a file's (Pencil section 42, frame 05 and state sheet 5).
 // On a touch screen it says "Hold to approve" and fills from the left while the finger stays (~0.6 s), with a buzz where the
 // device has one; letting go early empties it and says "Hold until it fills". The keyboard, a mouse and a screen reader approve
 // at once (lib/kinbot/holdToApprove.ts). The bot's face in the card's header reacts while it fills (ApprovalFrame).

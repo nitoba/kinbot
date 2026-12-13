@@ -38,52 +38,13 @@ const { buildEntries, needsHold, previewLinks, telLink, remarkPhoneLinks, defaul
   `data:text/javascript;base64,${Buffer.from(entryChunk(bundle).code).toString("base64")}`
 );
 
-test("#301 a finger holds to approve money and what can't be undone; everything else is a tap", () => {
-  for (const [kind, text] of [
-    ["command", "rm -rf ~/projects/old"],
-    ["command", "sudo rm -f /var/log/app.log"],
-    ["command", "cd repo && git push --force origin main"],
-    ["command", "git push -f"],
-    ["command", "git reset --hard HEAD~3"],
-    ["command", "git clean -fdx"],
-    ["command", "git branch -D feature"],
-    ["command", "psql -c 'DROP TABLE users'"],
-    ["command", "sqlite3 db 'delete from orders'"],
-    ["command", "dd if=/dev/zero of=/dev/sda"],
-    ["command", "mkfs.ext4 /dev/sdb1"],
-    ["command", "find . -name '*.tmp' -delete"],
-    ["command", "docker system prune -af"],
-    ["command", "kubectl delete ns prod"],
-    ["command", "terraform destroy"],
-    ["command", "gh repo delete nitoba/old --yes"],
-    ["command", "curl -X POST https://api.example.com/charge -d amount=R$ 184,20"],
-    ["mcp-elicitation", "Pay the Light bill: R$ 184,20, due Friday"],
-    ["mcp-elicitation", "Pagar boleto da Light"],
-    ["mcp-elicitation", "Fazer um Pix de 50 para Ana"],
-    ["permission", "Buy 2 tickets"],
-    ["permission", "Transferir para a conta poupança"],
-    ["mcp-elicitation", "Delete 32 emails from the inbox"],
-    ["mcp-elicitation", "Send an email to the landlord"],
-    ["mcp-elicitation", "Cancelar minha assinatura da Netflix"],
-    ["mcp-elicitation", "Excluir a planilha de gastos"],
-    [undefined, "US$ 12.00 for the upgrade"],
-  ] as const)
-    assert.equal(needsHold(kind, text), true, `${kind}: ${text}`);
-  for (const [kind, text] of [
-    ["command", "ls -la"],
-    ["command", "rm notes.txt"],
-    ["command", "git push origin feat/x"],
-    ["command", "npm test"],
-    ["command", "git status && git diff"],
-    ["command", "echo 'pay attention'"], // a word in a command isn't a payment
-    ["file-change", "Delete everything in src/ (R$ 10)"], // file edits can be undone
-    ["file-read", "rm -rf /"],
-    ["mcp-elicitation", "Read the calendar for tomorrow"],
-    ["permission", "Create a draft reply"],
-    ["mcp-elicitation", ""],
-    [undefined, undefined],
-  ] as const)
-    assert.equal(needsHold(kind, text), false, `${kind}: ${text}`);
+test("#301 on a touch screen every approval holds, but a file's change or read: nothing is judged from its words", () => {
+  // What a list of risky words missed (the review of #327: `curl -X POST` to Stripe, `git push origin main`, `rm important.db`,
+  // an app's `send_email`) holds now, because whatever the approval says, it holds.
+  for (const kind of ["command", "permission", "mcp-elicitation", "network", "tool", undefined])
+    assert.equal(needsHold(kind), true, String(kind));
+  assert.equal(needsHold("file-change"), false, "a file's change can be undone");
+  assert.equal(needsHold("file-read"), false, "a read changes nothing");
 });
 
 test("#302 the links of a reply that get a card: never code or images, each once, three at most, in order", () => {
@@ -109,6 +70,13 @@ test("#302 the links of a reply that get a card: never code or images, each once
   assert.deepEqual(
     previewLinks("[entrar](https://executor.local/connect)", (url: string) => url.includes("executor")),
     [],
+  );
+  // A link with a token in it is never fetched without a click (shared/link-secret.mts): it stays a plain link.
+  assert.deepEqual(
+    previewLinks(
+      `[reset](https://example.com/reset?token=abc) https://example.com/cb#access_token=x https://example.com/s?q=${"a".repeat(201)} https://example.com/ok?page=2`,
+    ),
+    ["https://example.com/ok?page=2"],
   );
 });
 
@@ -200,9 +168,12 @@ test("#303 location_ask is Kinbot's card; the answer is its receipt, not a bubbl
   ordinal = 0;
   const refused = ask({
     status: "failed",
-    output: "You just asked. The card is still in the chat: wait for their answer",
+    output: "Not asked: you just asked. The card is still in the chat: wait for their answer",
   });
   assert.deepEqual(build([refused]), []);
+  ordinal = 0;
+  const inRoom = ask({ output: "Not asked: this is a room, where the location card isn't shown." });
+  assert.deepEqual(build([inRoom]), [], "a refusal the tool reports without failing draws nothing either");
   ordinal = 0;
   const other = ask({ toolName: "mcp__someone__location_ask" });
   assert.equal(

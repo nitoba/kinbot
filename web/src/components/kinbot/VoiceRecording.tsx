@@ -93,7 +93,7 @@ function MicrophoneRow() {
         />
       </Setting>
       {devices && !named && (
-        <div className="kin-mic-note">
+        <div className="kin-mic-choice-note">
           <Note
             tone="warn"
             icon={<MicIcon size={16} />}
@@ -109,7 +109,7 @@ function MicrophoneRow() {
         </div>
       )}
       {missing && (
-        <div className="kin-mic-note">
+        <div className="kin-mic-choice-note">
           <Note
             tone="warn"
             icon={<MicOffIcon size={16} />}

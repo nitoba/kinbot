@@ -204,12 +204,12 @@ test("with the microphone not allowed yet the names are hidden, and the page ask
   devices = [{ kind: "audioinput", deviceId: "", label: "" }];
   await env.mount(h(RecordSection));
   await settle();
-  assert.match(text(q(".kin-mic-note")), /Allow the microphone to see the list.*Allow/);
+  assert.match(text(q(".kin-mic-choice-note")), /Allow the microphone to see the list.*Allow/);
   devices = [{ kind: "audioinput", deviceId: "usb", label: "Headset USB" }];
   await click([...document.querySelectorAll("button")].find((el) => text(el) === "Allow"));
   await settle();
   assert.equal(opened.length >= 1, true, "the browser was asked for the microphone");
-  assert.equal(q(".kin-mic-note"), null);
+  assert.equal(q(".kin-mic-choice-note"), null);
 });
 
 test("a chosen microphone that was unplugged: the default records, and the page says which one is gone", async () => {
@@ -217,7 +217,7 @@ test("a chosen microphone that was unplugged: the default records, and the page 
   devices = [{ kind: "audioinput", deviceId: "mac", label: "MacBook Microphone" }];
   await env.mount(h(RecordSection));
   await settle();
-  assert.match(text(q(".kin-mic-note")), /Headset USB was unplugged.*Using the system's default microphone/);
+  assert.match(text(q(".kin-mic-choice-note")), /Headset USB was unplugged.*Using the system's default microphone/);
   assert.match(text(q('[data-setting="voice.mic"]')), /System default · Kinbot remembers/);
 });
 

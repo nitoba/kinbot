@@ -681,10 +681,10 @@ export function ChatComposer({
             />
           )}
           <ComposerQuestionBar dock={dock} />
-          {threadId && running && (
+          {threadId && running && !recorder.active && (
             <StopFeedback threadId={threadId} stopAll={stopAll} escTwice={embedded || archived} />
           )}
-          {(!dock.primary || (!dock.answering && hasDraft)) && (
+          {!recorder.active && (!dock.primary || (!dock.answering && hasDraft)) && (
             <ComposerSend
               stop={running && !hasDraft && dock.mode !== "open"}
               onStop={stopAll.stop}

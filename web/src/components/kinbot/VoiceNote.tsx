@@ -68,9 +68,9 @@ function Player({ source, seconds, seed }: { source: Source; seconds: number | n
         title={failed ? t("vn.cantPlay") : undefined}
       >
         {playing ? (
-          <PauseIcon size={15} className="kin-icon-solid" />
+          <PauseIcon size={20} />
         ) : (
-          <PlayIcon size={15} className="kin-icon-solid" />
+          <PlayIcon size={20} />
         )}
       </button>
       <span
@@ -83,7 +83,7 @@ function Player({ source, seconds, seed }: { source: Source; seconds: number | n
         }}
       >
         {bars.map((height, index) => (
-          <i key={index} data-on={index / BARS < progress || undefined} style={{ height: height + 2 }} />
+          <i key={index} data-on={index / BARS < progress || undefined} style={{ height: Math.round(height * 1.3) }} />
         ))}
       </span>
       <span className="kin-vn-time">{mediaDuration(playing || elapsed ? elapsed : (length ?? 0))}</span>

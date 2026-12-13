@@ -232,12 +232,11 @@ export function RecordStatus({ recorder }: { recorder: VoiceRecorder }) {
           {recorder.record === "hands-free" ? t("vn.handsFreeHint") : t("vn.lockedHint")}
         </span>
       ) : (
-        <span
-          className="kin-vrec-slide"
-          style={{ transform: `translateX(${drag.dx * 0.6}px)`, opacity: 1 - near * 0.7 }}
-        >
-          <ChevronLeftIcon size={14} aria-hidden="true" />
-          {t("vn.slideCancel")}
+        <span className="kin-vrec-slide">
+          <span style={{ transform: `translateX(${drag.dx * 0.6}px)`, opacity: 1 - near * 0.7 }}>
+            <ChevronLeftIcon size={14} aria-hidden="true" />
+            {t("vn.slideCancel")}
+          </span>
         </span>
       )}
     </span>

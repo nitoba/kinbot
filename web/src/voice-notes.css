@@ -61,7 +61,7 @@
   width: 3px;
   flex-shrink: 0;
   border-radius: 2px;
-  background: color-mix(in srgb, var(--fg-muted) 50%, transparent);
+  background: color-mix(in srgb, var(--fg-muted) 72%, transparent);
   transition: background 120ms ease-out;
 }
 .kin-vn-wave > i[data-on] {
@@ -161,30 +161,41 @@
 }
 
 /* ---- Recording in the composer ---- */
+/* The words slide left under a clip, so they never cover the time. */
 .kin-vrec-slide {
+  display: inline-flex;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--fg-muted);
+}
+.kin-vrec-slide > span {
   display: inline-flex;
   min-width: 0;
   align-items: center;
   gap: 4px;
-  overflow: hidden;
-  color: var(--fg-muted);
-  text-overflow: ellipsis;
+  white-space: nowrap;
   will-change: transform;
 }
+/* The hint on top, the wave under it; both leave the microphone's column free for the lock. */
 .kin-vrec-hint {
   position: absolute;
-  top: 10px;
-  right: 24px;
+  top: 12px;
+  right: 72px;
   left: 24px;
   overflow: hidden;
   color: var(--fg-muted);
   font-size: 12px;
-  text-align: center;
+  text-align: left;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 .kin-cmp-field:has(> .kin-vrec-hint) > .kin-cmp-wave {
-  top: 22px;
+  top: auto;
+  right: 72px;
+  height: 40px;
+}
+.kin-cmp-field:has(> .kin-vrec-hint) > .kin-cmp-wave > i {
+  height: 30px;
 }
 .kin-vrec-mic {
   position: relative;
@@ -221,7 +232,7 @@
   box-shadow: var(--shine), var(--float);
   color: var(--fg-muted);
 }
-.kin-cmp-tray .kin-vrec-stop {
+.kin-cmp-tray .composer-dictate.kin-vrec-stop {
   border-radius: 999px;
   background: var(--action);
   color: var(--on-action);
@@ -239,7 +250,7 @@
   .kin-vrec-lock {
     animation: kin-vrec-lock 260ms var(--ease-spring) both;
   }
-  .kin-cmp-tray .kin-vrec-stop {
+  .kin-cmp-tray .composer-dictate.kin-vrec-stop {
     animation: kin-vn-pop 220ms var(--ease-spring) both;
   }
 }
@@ -277,7 +288,7 @@
 .kin-mic-meter > i[data-on] {
   background: var(--action);
 }
-.kin-mic-note {
+.kin-mic-choice-note {
   padding: 0 16px 14px;
 }
 @media (max-width: 640px) {

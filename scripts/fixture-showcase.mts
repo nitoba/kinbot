@@ -549,6 +549,50 @@ export function seedShowcase({
     lastVisitedAt: ago(100),
     updatedAt: ago(184),
   });
+  // (#298) Voice messages: one said into the microphone, an audio the phone shared, and one sent as text only.
+  const paraty = chat("thread-atlas-paraty", "atlas", "Long weekend in Paraty");
+  const voiceNote = (seconds: number, from: "recorded" | "shared", transcript: string) =>
+    `<voice-note seconds="${seconds}" from="${from}" via="local">\n${transcript}\n</voice-note>`;
+  const audio = (id: string, name: string, sizeBytes: number) => ({
+    type: "file",
+    id,
+    name,
+    mimeType: name.endsWith(".ogg") ? "audio/ogg" : "audio/webm",
+    sizeBytes,
+  });
+  Object.assign(
+    user(
+      paraty,
+      36,
+      voiceNote(
+        14,
+        "recorded",
+        "Send me a few options for an inn in Paraty for the long weekend, near the historic centre, up to $80 a night.",
+      ),
+    ),
+    { attachments: [audio("fixture-voice-1", "Voice message 10-02.webm", 23_400)] },
+  );
+  say(
+    paraty,
+    35,
+    "I picked three, all less than ten minutes on foot from the historic centre:\n\n- **Pousada do Sandi**: $76 a night, breakfast included, rated 9.1.\n- **Casa Turquesa**: $79 a night, pool, four minutes from the centre.\n- **Pousada Arte Colonial**: $58 a night, seven minutes on foot.\n\nWant me to hold one?",
+  );
+  Object.assign(
+    user(
+      paraty,
+      22,
+      voiceNote(
+        41,
+        "shared",
+        "Hi, it's Ana. I confirmed the Saturday booking for 8 pm, for six people. They asked us to arrive ten minutes early.",
+      ),
+    ),
+    { attachments: [audio("fixture-voice-2", "PTT-20261213-WA0007.ogg", 66_100)] },
+  );
+  say(paraty, 21, "Noted: dinner on Saturday at 8 pm for six, arrive at 7:50. I put it in your calendar.");
+  user(paraty, 9, "Remind me to pay the condo fee tomorrow");
+  say(paraty, 8, "I'll remind you tomorrow at 9 am.");
+  finished(paraty, 8, 9);
   const savings = chat("thread-fin-savings", "financas", "December savings transfer");
   const savingsRun = live(savings, 52, "waiting");
   user(
@@ -923,7 +967,8 @@ export function seedShowcase({
       modelUnloadTimeout: "min_5",
       gpuDevices: [],
     },
-    transcribe: () => ({ status: 200, body: { text: "" } }),
+    // What a recording says, so a voice message or dictation in the showcase has words (#298).
+    transcribe: () => ({ status: 200, body: { text: "Remind me to pay the condo fee tomorrow." } }),
     inspect: () => ({ fixtureOnly: true, scenario: "showcase", calls }),
     armFailure: () => false,
     respond(tag: string, payload: { type?: string; threadId?: string; requestId?: string; decision?: unknown }) {

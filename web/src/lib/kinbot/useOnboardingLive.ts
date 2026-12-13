@@ -1,7 +1,6 @@
 // What is true now for the onboarding (lib/kinbot/onboardingModel.ts's `Live`), read from the stores the app already has and
 // never kept anywhere else: the T3 link (the connection and the offline flag the sidebar's footer reads), the providers' list
-// (R3), whether the app is installed (R4) and the first bot. Notifications (R5) live in the step's own device read, so the step
-// reports them (`setNotifying`).
+// (R3), whether the app is installed (R4) and the first bot. What the phone did is the phone step's own (lib/kinbot/phoneLink.ts).
 import { useEffect, useMemo, useState } from "react";
 import { useApp } from "../../store";
 import { importable, importApi } from "./connectorsAdd";
@@ -56,7 +55,6 @@ export function useOnboardingLive(botSlug: string | undefined, { tools = false }
   const list = useProviders((state) => state.list);
   const { kind } = useInstall();
   const bot = useApp((state) => (botSlug ? state.bots[botSlug] : undefined));
-  const [notifying, setNotifying] = useState(false);
   const live: Live = useMemo(
     () => ({
       ...noLive,
@@ -64,11 +62,10 @@ export function useOnboardingLive(botSlug: string | undefined, { tools = false }
       providersKnown: list !== null,
       connected: (list ?? []).filter(canRun).map((provider) => provider.name),
       installed: kind === "installed",
-      notifying,
       botName: bot?.name ?? null,
       toolsFound,
     }),
-    [connection, offline, list, kind, notifying, bot?.name, toolsFound],
+    [connection, offline, list, kind, bot?.name, toolsFound],
   );
-  return { live, setNotifying };
+  return { live };
 }

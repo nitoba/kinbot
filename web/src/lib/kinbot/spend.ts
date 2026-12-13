@@ -1,17 +1,41 @@
 // The app's reading of spend and caps (issues #55 and #56): words for a cost, the standing of a cap, and which bots
 // the budget has paused. Everything here is pure; `spendStore.ts` fetches the data and the components draw it.
 import { capKey, capPercent, type CapState, type PauseCause } from "../../../../shared/spend-cap.mts";
-import { costState, type CapView, type Spend, type SpendView } from "../../../../shared/spend.mts";
+import { costState, type CapView, type Spend, type SpendDisplay, type SpendView } from "../../../../shared/spend.mts";
 import { fmt, getLocale, t } from "../i18n.ts";
 import { formatTokens } from "../usageApi.ts";
 
 export type { CapView, Spend, SpendView };
 
+// ---- How the person counts money (Settings › Usage and limits, #290) ----
+
+/**
+ * The unit the gateway says the person chose, read by every place that writes a money amount. It travels with the spend view,
+ * so a screen that shows spend already has it; `spendStore` sets it whenever a view arrives. Null, or an unknown unit, is dollars.
+ */
+let display: SpendDisplay | null = null;
+export const setSpendDisplay = (next: SpendDisplay | null | undefined) => {
+  display = next && next.usdBrl > 0 ? next : null;
+};
+export const spendDisplay = () => display;
+const inReais = () => display?.unit === "brl";
+
+/** `R$ 0,42`, `R$ 1.204`, `<R$ 0,01` for something real but tiny, from a number of dollars at the person's quote. */
+function reais(usd: number): string {
+  const value = usd * (display?.usdBrl ?? 1);
+  if (value > 0 && value < 0.005) return `<${fmt.money(0.01, "BRL")}`;
+  return fmt.money(value, "BRL", value >= 1000 ? { maximumFractionDigits: 0 } : undefined);
+}
+
 /** `US$ 0,42`, without the cents from a thousand up. */
 const dollarsPt = (value: number) => fmt.money(value, "USD", value >= 1000 ? { maximumFractionDigits: 0 } : undefined);
 
-/** `$0.42`, `$12.30`, `$1,204`, and `<$0.01` for something real but tiny; `US$ 0,42` in Portuguese. */
+/**
+ * `$0.42`, `$12.30`, `$1,204`, and `<$0.01` for something real but tiny; `US$ 0,42` in Portuguese. In reais (`R$ 2,31`) when
+ * that is the unit the person chose: the amount is the same dollars at today's quote, so it is only ever approximate.
+ */
 export function formatUsd(usd: number): string {
+  if (inReais()) return reais(usd);
   if (getLocale() === "pt-BR") return usd > 0 && usd < 0.005 ? `<${dollarsPt(0.01)}` : dollarsPt(usd);
   if (usd > 0 && usd < 0.005) return "<$0.01";
   if (usd >= 1000) return `$${Math.round(usd).toLocaleString("en-US")}`;
@@ -131,15 +155,76 @@ export function budgetNeeds(view: SpendView | null): BudgetNeed[] {
   );
 }
 
-/** What a person types for a limit: dollars, with or without a sign. null is "no limit"; undefined is not a number. */
+/** What a person types for a limit, in the unit they count in: an amount, with or without a sign. null is "no limit"; undefined is not a number. */
 export function parseLimit(text: string): number | null | undefined {
-  const bare = text.trim().replace(/^(?:US)?\$\s*/i, "");
+  const bare = text.trim().replace(/^(?:US|R)?\$\s*/i, "");
   // "12,50" is twelve and a half, the way it is written in Portuguese; "1,250" is a thousand.
   const clean = /^\d+,\d{1,2}$/.test(bare) ? bare.replace(",", ".") : bare.replace(/,/g, "");
   if (clean === "") return null;
   if (!/^\d+(\.\d{1,2})?$/.test(clean)) return undefined;
   const value = Number(clean);
   return value > 0 && value <= 1_000_000 ? value : undefined;
+}
+
+/**
+ * How a limit is typed and read back in the unit the person chose. A limit is always dollars in the gateway; this converts at
+ * the edge: `text` is what the field shows for a limit, `parse` is what a typed value is worth in dollars (undefined when it
+ * isn't a number, null when empty). `percent` falls back to dollars until a plan has a price, since a share of nothing is nothing.
+ */
+export type LimitInput = {
+  kind: "usd" | "brl" | "percent";
+  prefix: string;
+  suffix: string;
+  text: (usd: number) => string;
+  parse: (text: string) => number | null | undefined;
+  /** The message that says what to type when what was typed isn't an amount in this unit. */
+  invalid: "spend.invalid" | "plan.cap.invalidBrl" | "plan.cap.invalidPercent";
+};
+
+const roundTo = (value: number, places: number) => {
+  const scale = 10 ** places;
+  return Math.round(value * scale) / scale;
+};
+/** A number as it is typed: no thousands, a comma in Portuguese. */
+const typed = (value: number) => (getLocale() === "pt-BR" ? String(value).replace(".", ",") : String(value));
+
+export function limitInput(): LimitInput {
+  if (display?.unit === "brl")
+    return {
+      kind: "brl",
+      prefix: "R$",
+      suffix: "",
+      text: (usd) => typed(roundTo(usd * display!.usdBrl, 2)),
+      parse: (text) => {
+        const typedReais = parseLimit(text);
+        return typedReais ? roundTo(typedReais / display!.usdBrl, 6) : typedReais;
+      },
+      invalid: "plan.cap.invalidBrl",
+    };
+  if (display?.unit === "percent" && display.planUsd && display.planUsd > 0)
+    return {
+      kind: "percent",
+      prefix: "",
+      suffix: "%",
+      text: (usd) => typed(roundTo((usd / display!.planUsd!) * 100, 1)),
+      parse: (text) => {
+        const bare = text.trim().replace(/%$/, "").trim();
+        if (bare === "") return null;
+        if (!/^\d+(?:[.,]\d{1,2})?$/.test(bare)) return undefined;
+        const share = Number(bare.replace(",", "."));
+        const usd = (share / 100) * display!.planUsd!;
+        return share > 0 && usd <= 1_000_000 ? roundTo(usd, 6) : undefined;
+      },
+      invalid: "plan.cap.invalidPercent",
+    };
+  return {
+    kind: "usd",
+    prefix: "$",
+    suffix: "",
+    text: (usd) => String(usd),
+    parse: parseLimit,
+    invalid: "spend.invalid",
+  };
 }
 
 export const MIN_STALL = 1;

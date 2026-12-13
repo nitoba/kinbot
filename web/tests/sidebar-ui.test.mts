@@ -2,7 +2,7 @@
 // the count bubble of each bot, read from the thread shells the app holds; the section folding; "New bot".
 // Never `assert.equal` on a DOM node: a failing one prints the whole tree.
 import assert from "node:assert/strict";
-import { after, afterEach, test } from "node:test";
+import { after, afterEach, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 
 type Store = { getState: () => Record<string, unknown>; setState: (patch: object) => void };
@@ -29,6 +29,7 @@ const env = await moduleEnv<{
   questionDraft: (identity: object, questions: unknown[]) => { getSnapshot: () => { response: string } };
   roomOrder: (rooms: Record<string, unknown>) => { id: string }[];
   useApp: Store;
+  useSidebarGrowth: Store;
   COLUMN_LIMITS: { sidebar: { initial: number } };
 }>(
   "sidebar-ui",
@@ -48,12 +49,15 @@ const env = await moduleEnv<{
              export { WorkRows } from ${path("components/useWorkOverview.ts")};
              export { t3 } from ${path("lib/t3.ts")};
              export { questionDraft } from ${path("lib/questionDrafts.ts")};
+             export { useSidebarGrowth } from ${path("lib/kinbot/sidebarGrowth.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
 const { h, mod } = env;
 // The hover card reads and builds boxes; the harness does not hand over the window's DOMRect.
 Object.defineProperty(globalThis, "DOMRect", { configurable: true, value: env.window.DOMRect });
 after(() => env.close());
+// These tests are about what each row holds, so every row is there; sidebar-growth.test.mts is about when they join.
+beforeEach(() => mod.useSidebarGrowth.setState({ showAll: true }));
 afterEach(async () => {
   await env.unmount();
   mod.useApp.setState({

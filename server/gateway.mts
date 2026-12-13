@@ -170,15 +170,20 @@ import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
-import { createPushNotifier, createPushStore, type PushPayload, type PushThread } from "./push.mts";
+import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
+import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
+import { createPhoneLink, phoneRoutes } from "./phone-link.mts"; // (#288) the first run's phone step
 import { createTelegramConfig } from "./channel-config.mts";
-import { createChannelHub } from "./channels.mts";
+import { createChannelHub, stopEach } from "./channels.mts";
 import { createChannelPorts } from "./channel-ports.mts";
 import { createChannelRoutes } from "./channel-routes.mts";
 import { createTelegramService } from "./channel-service.mts";
+import { createWhatsAppConfig } from "./channel-whatsapp-config.mts";
+import { createWhatsAppService } from "./channel-whatsapp-service.mts";
+import { loadBaileys } from "./channel-whatsapp-baileys.mts";
 import { createChannelStore } from "./channel-store.mts";
 import { localizedError } from "./error-words.mts"; // the refusals, in that language
 import { isLanguage, isLocale, resolveLocale, translate, type MessageKey } from "../shared/i18n/index.mts";
@@ -386,6 +391,14 @@ import {
   startedBefore,
   whatsNewSeenPatch,
 } from "./whats-new.mts"; // What's new after an update (#200)
+import {
+  CHAT_NAME_TOOLS,
+  createChatNameTools,
+  createChatTitles,
+  createChatTitlesRoutes,
+  type NameableThread,
+} from "./chat-titles.mts"; // (#293) The bot names a chat once; the person's name stays
+import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -441,6 +454,7 @@ import { databaseLinkFix, fixOf } from "./link-fix.mts";
 import { createSpendGuard, createPriceSource, type GuardTask } from "./spend.mts"; // Spend and caps (#55, #56)
 import { liveRunFromProjection, recently, type LiveProjection } from "./spend-live.mts";
 import { createSpendRoutes } from "./spend-routes.mts";
+import { createPlanUsage, createPlanUsageRoutes, createRateSource } from "./plan-usage.mts"; // Usage and limits (#290)
 import { spendPush } from "./spend-notice.mts";
 import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { parseCapKey } from "../shared/spend-cap.mts";
@@ -675,6 +689,7 @@ const sealedWithVaultKey = () =>
     path.join(keysDir, "router.json"),
     path.join(keysDir, "voice-service.json"),
     path.join(keysDir, "telegram.json"),
+    path.join(keysDir, "whatsapp.json"),
   ]);
 refuseNewKeys((keyFile) =>
   path.resolve(keyFile) === path.resolve(cfg.vaultKeyFile) && sealedWithVaultKey()
@@ -835,6 +850,10 @@ const onboarding = createOnboardingStore({
   file: path.join(appDir, "onboarding.json"),
   onChange: (state) => events.emit("onboarding", state),
 });
+const chatTitles = createChatTitles({
+  file: path.join(appDir, "chat-titles.json"),
+  onChange: () => events.emit("chat-titles", {}),
+}); // (#293) Whose name a chat carries: its bot's, once, or the person's, for good
 const chatLinks = createChatLinksStore({ file: path.join(appDir, "chat-links.json") });
 const needsDismissed = createDismissedStore({
   file: path.join(appDir, "needs-dismissed.json"),
@@ -894,6 +913,7 @@ const keyRotation = createKeyRotation({
     { id: "router", label: "The room router's key", file: path.join(keysDir, "router.json"), at: "sealed" },
     { id: "voice", label: "The voice service's key", file: path.join(keysDir, "voice-service.json"), at: "sealed" },
     { id: "telegram", label: "The Telegram bot's token", file: path.join(keysDir, "telegram.json"), at: "sealed" },
+    { id: "whatsapp", label: "The WhatsApp session", file: path.join(keysDir, "whatsapp.json"), at: "sealed" },
   ],
   files: [botMcpTokenPath, envFilePath, keyPlacesNow.secretsEnvFile, maskKeyPath],
   maskKey: { file: maskKeyPath, content: maskKeyFileContent },
@@ -903,7 +923,9 @@ const keyRotation = createKeyRotation({
   hold: (work) =>
     vault.exclusive(() =>
       cloudTranscription.exclusive(() =>
-        routerStore.exclusive(() => voiceService.exclusive(() => telegramConfig.exclusive(work))),
+        routerStore.exclusive(() =>
+          voiceService.exclusive(() => telegramConfig.exclusive(() => whatsappConfig.exclusive(work))),
+        ),
       ),
     ),
   isolated: () => isolationEnabled(dataRoot),
@@ -1079,7 +1101,36 @@ const pushStore = createPushStore({
   file: path.join(keysDir, "push.json"),
   beforeWrite: checkKeys,
   mask: (text) => masker.maskNotice(text),
+  // (#289) Quiet hours and the owner's choices per kind and per bot. A muted bot's notice goes nowhere; its requests still wait in Needs you.
+  policy: async (payload) => {
+    if (
+      payload.bot &&
+      (await listBots().catch(() => [])).some((bot) => bot.slug === payload.bot && bot.notifications === false)
+    )
+      return "drop";
+    const settings = await settingsOrDefaults();
+    const timeZone = settings.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    return notifyVerdict(
+      { topic: topicOf(payload), expiresAt: payload.expiresAt ?? null },
+      readNotifyRules(settings.notify),
+      Date.now(),
+      timeZone,
+    );
+  },
 }); // keysDir; (#180) a notification's title and body are masked, a token its caller cut included
+const phoneLink = createPhoneLink(); // (#288) the first run's phone step: what this computer can tell about the phone
+const phoneRoute = phoneRoutes(
+  phoneLink,
+  pushStore,
+  {
+    send,
+    readBody: (request) => {
+      requireJson(request);
+      return readBody(request, 4096);
+    },
+  },
+  () => ({ title: PRODUCT_NAME, body: tr("push.testPhone") }),
+);
 /**
  * a new secret on disk, whole or not at all; the caller swaps the one in memory only once it is there. The rename
  * is safe from bots only because the keys' folder is hidden whole: over a file hidden on its own, it would show again.
@@ -1281,6 +1332,12 @@ const telegramConfig = createTelegramConfig({
   keyFile: cfg.vaultKeyFile,
   beforeWrite: checkKeys,
 });
+// (#74) The WhatsApp channel's linked-device session, sealed with the vault's key in the keys' folder too.
+const whatsappConfig = createWhatsAppConfig({
+  file: path.join(keysDir, "whatsapp.json"),
+  keyFile: cfg.vaultKeyFile,
+  beforeWrite: checkKeys,
+});
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 const roomEngine = createRoomEngine({
   router: roomRouter,
@@ -1296,6 +1353,7 @@ const roomEngine = createRoomEngine({
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
     await pushStore.send({
       ...payload,
+      ...(payload.kind === "finished" ? { topic: "botTalk" as const } : {}), // (#289) a room's reply is the bots' conversation
       tag: payload.tag ?? payload.url, // a room's request has its own tag, so its "resolved" can close it
       ...(await roomIdentity(bot)),
       timestamp: Date.now(),
@@ -1346,6 +1404,17 @@ const modelGuard = createModelGuard({
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   log: (line) => console.log(line),
 });
+// (#292) The results of routine runs nobody has opened, for Home's "To read". The chat keeps the history.
+const toRead = createToRead({
+  file: path.join(appDir, "to-read.json"),
+  mask: masker.maskValue,
+  onChange: () => events.emit("to-read", {}),
+});
+const keepResult = resultKeeper({
+  bots: () => listBots(),
+  record: (taskId) => routinePrefs.get(taskId),
+  store: toRead,
+});
 const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc,
   file: path.join(appDir, "routine-history.json"),
@@ -1357,6 +1426,10 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
       console.error("push: missed run", error.message),
     ),
   onChange: () => events.emit("routine-health"),
+  onResult: (result, task) =>
+    void keepResult(result, task).catch((error) =>
+      console.error("to-read: couldn't keep a result", (error as Error).message),
+    ),
 });
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
 const routineAlertRoutes = createRoutineAlertRoutes({
@@ -1937,6 +2010,8 @@ const DEFAULT_SETTINGS = {
   starReminderDismissed: false,
   // The newest version whose "What's new" the owner has read, for every device; the first start sets the baseline (whats-new.mts).
   whatsNewSeen: null as string | null,
+  // (#289) Settings › Notifications: quiet hours and the choice per kind (shared/notify-rules.mts reads it leniently).
+  notify: DEFAULT_NOTIFY_RULES,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -1977,7 +2052,7 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
 async function getSettings() {
   const saved = (await readSavedSettings()) ?? {};
-  return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta) };
+  return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta), notify: readNotifyRules(saved.notify) };
 }
 /**
  * For reads that only show or use the settings: an unreadable settings.json falls back to the defaults, so the app
@@ -3463,6 +3538,23 @@ const routineProgressTools = {
     "Also one progress note per routine you run (routine_progress_* tools), kept in your own folder: where a routine's work stands between fresh runs.",
 };
 
+const chatNameTools = {
+  tools: CHAT_NAME_TOOLS,
+  call: createChatNameTools({
+    titles: chatTitles,
+    getBot: async (slug) => getBot(slug),
+    threads: async () => ((await t3Adapter.getShellSnapshot()).threads ?? []) as NameableThread[],
+    rename: async (threadId, title) => {
+      await (
+        await t3rpc()
+      ).dispatch({ commandId: randomUUID(), type: "thread.metadata.update", threadId, title }, { timeoutMs: 15_000 });
+    },
+    log: (line) => console.log(line),
+  }),
+  instructions:
+    "After your first reply in a new chat, name it once with chat_name_set (two to six words, in the chat's language, never mentioned in your reply); a name the person gave is never changed.",
+};
+
 const uiTools = createUiTools({ log: (line) => console.log(line) });
 
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
@@ -3663,6 +3755,7 @@ const botTools = createBotTools({
       (await projectsOn()) ? projectTools : null,
       roomMcpTools,
       routineProgressTools,
+      chatNameTools,
       uiTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
@@ -4024,6 +4117,20 @@ const routineModelRoutes = createRoutineModelRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
+const toReadRoutes = createToReadRoutes({
+  store: toRead,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const chatTitlesRoutes = createChatTitlesRoutes({
+  store: chatTitles,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const chatLinksRoutes = createChatLinksRoutes({
   store: chatLinks,
   send,
@@ -4122,8 +4229,29 @@ const spendProjection = recently(async (threadId: string) => {
   const client = await withTimeout(t3rpc(), 10000, "T3 timed out");
   return withTimeout(client.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out");
 }, 1000);
+const spendPrices = createPriceSource({
+  call: async (tag, payload) =>
+    withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
+  today: spendToday,
+});
+// Settings › Usage and limits (#290): the unit, the plans' prices and where a limit warns and pauses; the guard reads the last two.
+const planUsage = createPlanUsage({
+  file: path.join(appDir, "plan-usage.json"),
+  entries: () => usagePass.ledger.entries(),
+  prices: spendPrices,
+  zone: async () => (await spendToday()).zone,
+  beforeFacts: async () => {
+    if (Date.now() - usagePass.lastPassAt > 120_000)
+      await Promise.race([usagePass.refresh(), new Promise((resolve) => setTimeout(resolve, 2000).unref())]);
+  },
+  rate: () => planRate.get(),
+  changed: () => spendGuard.judgeAll(),
+});
+const planRate = createRateSource({ file: path.join(appDir, "fx-rate.json"), needed: () => planUsage.wantsReais() });
 const spendGuard = createSpendGuard({
   file: path.join(appDir, "spend-caps.json"),
+  thresholds: () => planUsage.thresholds(),
+  display: () => planUsage.display(),
   ledger: usagePass.ledger, // The usage pass's own ledger, so a finished turn is counted once
   refresh: async (threadId, bot) => {
     const { zone } = await spendToday();
@@ -4138,11 +4266,7 @@ const spendGuard = createSpendGuard({
     }
   },
   live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
-  prices: createPriceSource({
-    call: async (tag, payload) =>
-      withTimeout((await withTimeout(t3rpc(), 10000, "T3 timed out")).call(tag, payload), 15000, "T3 timed out"),
-    today: spendToday,
-  }),
+  prices: spendPrices,
   tasks: spendTasks,
   tasksOfBot: async (slug, tasks) => {
     const bots = await listBots();
@@ -4220,6 +4344,13 @@ const spendRoutes = createSpendRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   botExists: async (slug) => (await getBot(slug)) !== null,
+});
+const planUsageRoutes = createPlanUsageRoutes({
+  plan: planUsage,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
 });
 // The anomaly watch runs every minute, and T3's scheduler is made to agree with the caps every minute and at start.
 setInterval(
@@ -4678,8 +4809,20 @@ const telegramChannel = createTelegramService({
   beforeWrite: checkKeys,
   t: tr,
 });
+// (#74) WhatsApp on the owner's own number; the library loads (and connects) only once the owner links it. A second
+// profile shares the number's session no more than its phone would: only the personal profile runs it.
+const whatsappChannel = secondaryProfile
+  ? null
+  : createWhatsAppService({
+      config: whatsappConfig,
+      hub: channelHub,
+      store: channelStore,
+      loadLibrary: loadBaileys,
+      t: tr,
+    });
 const channelRoutes = createChannelRoutes({
   telegram: telegramChannel,
+  whatsapp: whatsappChannel,
   useLink: (token) => channelHub.useLink(token),
   send,
   readBody,
@@ -5700,6 +5843,11 @@ const server = http.createServer(async (req, res) => {
         if ("beta" in patch) next.beta = patchBeta(current.beta, patch.beta);
         if ("codingWork" in patch) next.codingWork = codingWorkPatch(patch.codingWork);
         if ("desktop" in patch) next.desktop = desktopPatch(patch.desktop);
+        if ("notify" in patch) {
+          const rules = patchNotifyRules(current.notify, patch.notify); // (#289) quiet hours and the choice per kind
+          if ("error" in rules) return send(res, 400, { error: rules.error });
+          next.notify = rules.value;
+        }
         if ("autoReview" in patch && typeof patch.autoReview !== "boolean")
           return send(res, 400, { error: "autoReview must be true or false" });
         // Full access as the default reaches every bot with no level of its own (#224): the same confirmation one bot takes,
@@ -5811,6 +5959,7 @@ const server = http.createServer(async (req, res) => {
         account!.store.notePush(here.device.id, body.subscription.endpoint);
       return send(res, 200, result, { "cache-control": "no-store" });
     }
+    if (await phoneRoute(req, res, p)) return; // (#288) the first run's phone step
     if (p === "/api/push/presence" && req.method === "POST") {
       // a script on this machine (a Bot that isn't isolated) sends no Origin, and could keep the phone quiet by saying a desktop is active.
       if (!presenceAllowed(req, hasSession(req)))
@@ -5819,6 +5968,7 @@ const server = http.createServer(async (req, res) => {
       const body = await readBody(req);
       const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // The heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
+      if (body?.client?.device === "phone") phoneLink.seen(body.client.installed === true); // (#288) the phone step's "connected" and "installed"
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/unsubscribe" && req.method === "POST") {
@@ -5864,6 +6014,7 @@ const server = http.createServer(async (req, res) => {
     if (await channelRoutes.handle(req, res, url)) return;
     if (await providerRoutes.handle(req, res, url)) return;
     if (await spendRoutes.handle(req, res, url)) return;
+    if (await planUsageRoutes.handle(req, res, url)) return;
     if (await themeRoutes.handle(req, res, url)) return;
     if (await gatewayHealth.routes.handle(req, res, url)) return; // /api/health/report, /checks/:id, /actions/:id
     if (await evidenceRoutes.handle(req, res, url)) return; // (#64) POST /api/bots/:slug/evidence/files
@@ -5873,6 +6024,8 @@ const server = http.createServer(async (req, res) => {
     if (await needsDismissedRoutes.handle(req, res, url)) return;
     if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;
+    if (await toReadRoutes.handle(req, res, url)) return;
+    if (await chatTitlesRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
@@ -6395,6 +6548,7 @@ const expiryWarner = createExpiryWarner({
 const pushNotifier = createPushNotifier({
   connect: t3rpc,
   bots: listBots,
+  timeZone: async () => (await settingsOrDefaults()).timezone?.trim() || undefined, // (#291) "back at 18h40" in the owner's time
   send: (payload: PushPayload) => {
     void channelHub.needsYou(payload).catch(() => {}); // (#74) to the chat apps where the owner turned it on
     return pushStore.send(payload);
@@ -6422,6 +6576,9 @@ if (!remoteOnly) {
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
+void whatsappChannel
+  ?.start()
+  .catch((error) => console.error("channels: whatsapp couldn't start", (error as Error).message)); // (#74) and what WhatsApp held for this device
 
 if (envTailnet) {
   if (!exposure.tailnetUsers.size) throw new Error("TAILNET_PORT needs TAILNET_USERS");
@@ -6442,7 +6599,8 @@ async function stopGateway() {
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
-  await Promise.race([telegramChannel.stop().catch(() => {}), new Promise((resolve) => setTimeout(resolve, 3_000))]);
+  // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.
+  await stopEach([() => whatsappChannel?.stop() ?? Promise.resolve(), () => telegramChannel.stop()], 3_000);
   try {
     db.close();
   } catch {}

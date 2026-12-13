@@ -57,6 +57,8 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.appearance.sidebar": "Sidebar",
   "settings.row.appearance.sidebar.help":
     "Collapsed shows faces only; expanded shows names and live status. ⌘B toggles. Only on this device.",
+  "settings.row.appearance.sidebar-all": "Show everything in the sidebar",
+  "settings.row.appearance.sidebar-all.help": "For people who'd rather see every item from the start.",
   "settings.row.appearance.fullscreen": "Full screen",
   "settings.row.appearance.fullscreen.help": "Hide the status bar on mobile. Comes back after a tap.",
 
@@ -103,7 +105,7 @@ export const EN_SETTINGS_ROWS = {
     "Create a Bot from a ZIP exported from another Kinbot. You review its instructions, memory, skills and routines before anything is written.",
   "settings.row.bots.spending": "Spending limits",
   "settings.row.bots.spending.help":
-    "Cap what each bot may spend in a month. It warns at 80% and pauses at 100%, and you can continue anyway.",
+    "Cap what each bot may spend in a month. It warns and pauses where you chose in Usage and limits (80% and 100% to start), and you can continue anyway.",
   "settings.row.bots.skills": "Skills",
   "settings.row.bots.skills.help": "What your Bots know how to do, and the ones you add.",
 

@@ -13,6 +13,7 @@ import type { ChatLive } from "../../lib/kinbot/chatStatus";
 import { HoldButton, type MenuPoint } from "../ui";
 import { CHAT_ICONS } from "./chatIcons";
 import { ChatSub } from "./ChatItems";
+import { TitleMark } from "./ChatRename"; // (#293) Whose name it is
 import { useRowSwipe } from "./useRowSwipe";
 import { getLocale, t } from "../../lib/i18n";
 
@@ -58,6 +59,7 @@ export function SheetRowBody({
               {chat.title}
             </span>
           )}
+          {!title && !chat.main && <TitleMark threadId={chat.threadId} className="self-center" />}
           {!working && !title && (
             <span className="kin-chat-time tabular shrink-0 text-text-subtle">{clock(chat.at)}</span>
           )}

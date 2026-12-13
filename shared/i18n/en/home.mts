@@ -139,6 +139,5 @@ export const EN_HOME = {
   "home.first.note": "You can rename it, change its face and give it instructions after.",
 
   // The page's states
-  "home.offline": "No connection to T3 Code. Home shows what it knew last; the answer buttons wait.",
   "home.time.yesterday": "Yesterday",
 };

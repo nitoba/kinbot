@@ -1,6 +1,8 @@
 // Every catalog, and the key type that follows from English. Add a screen's words in its own en/<area>.mts and
 // pt-BR/<area>.mts; the pt-BR file is typed by the English one, so a key without its Portuguese does not type-check.
 import { EN_COMMON } from "./en/common.mts";
+import { EN_ALERTS } from "./en/alerts.mts";
+import { PT_ALERTS } from "./pt-BR/alerts.mts";
 import { PT_COMMON } from "./pt-BR/common.mts";
 import { EN_CHAT } from "./en/chat.mts";
 import { PT_CHAT } from "./pt-BR/chat.mts";
@@ -24,6 +26,8 @@ import { EN_QUESTIONS } from "./en/questions.mts";
 import { PT_QUESTIONS } from "./pt-BR/questions.mts";
 import { EN_SPEND } from "./en/spend.mts";
 import { PT_SPEND } from "./pt-BR/spend.mts";
+import { EN_PLAN } from "./en/plan.mts";
+import { PT_PLAN } from "./pt-BR/plan.mts";
 import { EN_WORK } from "./en/work.mts";
 import { PT_WORK } from "./pt-BR/work.mts";
 import { EN_ROUTINES } from "./en/routines.mts";
@@ -56,6 +60,8 @@ import { EN_PUSH } from "./en/push.mts";
 import { PT_PUSH } from "./pt-BR/push.mts";
 import { EN_CHANNELS } from "./en/channels.mts";
 import { PT_CHANNELS } from "./pt-BR/channels.mts";
+import { EN_SETTINGS_CHANNELS } from "./en/settings-channels.mts";
+import { PT_SETTINGS_CHANNELS } from "./pt-BR/settings-channels.mts";
 import { EN_WHATS_NEW } from "./en/whats-new.mts";
 import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_ACCOUNT } from "./en/account.mts";
@@ -126,6 +132,8 @@ import { EN_REST_HEALTH2 } from "./en/rest-health2.mts";
 import { PT_REST_HEALTH2 } from "./pt-BR/rest-health2.mts";
 import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
+import { EN_TO_READ } from "./en/to-read.mts";
+import { PT_TO_READ } from "./pt-BR/to-read.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -134,14 +142,17 @@ export const EN = {
   ...EN_HELPERS,
   ...EN_HELPER_PANEL,
   ...EN_HOME,
+  ...EN_TO_READ,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
   ...EN_CHANNELS,
+  ...EN_SETTINGS_CHANNELS,
   ...EN_REQUESTS,
   ...EN_QUESTIONS,
   ...EN_ROUTINES,
   ...EN_SPEND,
+  ...EN_PLAN,
   ...EN_WORK,
   ...EN_SKILLS,
   ...EN_APPS,
@@ -191,6 +202,7 @@ export const EN = {
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
   ...EN_DICTATION,
+  ...EN_ALERTS,
 };
 export type MessageKey = keyof typeof EN;
 const PT: Record<MessageKey, string> = {
@@ -200,14 +212,17 @@ const PT: Record<MessageKey, string> = {
   ...PT_HELPERS,
   ...PT_HELPER_PANEL,
   ...PT_HOME,
+  ...PT_TO_READ,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,
   ...PT_CHANNELS,
+  ...PT_SETTINGS_CHANNELS,
   ...PT_REQUESTS,
   ...PT_QUESTIONS,
   ...PT_ROUTINES,
   ...PT_SPEND,
+  ...PT_PLAN,
   ...PT_WORK,
   ...PT_SKILLS,
   ...PT_APPS,
@@ -257,6 +272,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
   ...PT_DICTATION,
+  ...PT_ALERTS,
 };
 
 export const CATALOG: Record<"en" | "pt-BR", Record<MessageKey, string>> = { en: EN, "pt-BR": PT };

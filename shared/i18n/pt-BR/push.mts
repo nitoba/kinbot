@@ -38,5 +38,6 @@ export const PT_PUSH: Record<keyof typeof EN_PUSH, string> = {
   "push.restarted": "O Kinbot parou de repente e já está funcionando de novo.",
   "push.expires": "Esperando por você. Expira em {minutes} min.",
   "push.test": "As notificações funcionam. Isto é um teste.",
+  "push.testPhone": "Seus bots conseguem te chamar aqui. Isto é um teste.",
   "push.noDevice": "Este dispositivo não tem inscrição de notificações.",
 };

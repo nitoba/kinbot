@@ -10,6 +10,7 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import { pausedLine } from "../../lib/kinbot/spend";
 import { useBudgetPausedBot } from "../../lib/kinbot/spendHooks";
 import { enterOnce } from "../../lib/kinbot/enter";
+import { useSidebarGrowth } from "../../lib/kinbot/sidebarGrowth";
 import {
   ROSTER_SPOKEN,
   rosterBubble,
@@ -24,6 +25,7 @@ import {
   dropTargets,
   edgeLine,
   groupOf,
+  sectionShows,
   movedLine,
   sectionPatch,
   stepTarget,
@@ -96,8 +98,11 @@ export function SectionHeader({
   onToggle,
   addLabel,
   onAdd,
+  fresh,
 }: {
   title: string;
+  /** The section just joined the sidebar and has not been opened: a small "New" after its name (issue #294). */
+  fresh?: boolean;
   count: number;
   open: boolean;
   onToggle: () => void;
@@ -114,6 +119,11 @@ export function SectionHeader({
         className="flex h-full min-w-0 flex-1 items-center gap-1 rounded-md text-left text-[11px] font-semibold tracking-[0.8px] text-text-subtle uppercase hover:text-fg"
       >
         {title}
+        {fresh && (
+          <span className="kin-bubble kin-nav-count kin-nav-new" data-tone="fresh">
+            {t("sidebar.new")}
+          </span>
+        )}
         <ChevronDownIcon
           size={11}
           aria-hidden="true"
@@ -372,6 +382,7 @@ export function BotsSection({
   const all = useMemo(() => [...pinned, ...groups.flatMap((group) => group.bots)], [pinned, groups]);
   const rosters = useRosters(all, selected);
   const root = useRef<HTMLElement>(null);
+  const showAll = useSidebarGrowth((state) => state.showAll);
 
   // (#89) Dragging a bot into another section, and the keyboard's way to the same (Alt+ArrowDown / Alt+ArrowUp on a
   // row). "Move to" in the bot's menu is the way that needs neither, and saves the same thing.
@@ -452,34 +463,37 @@ export function BotsSection({
       />
       <Fold open={open}>
         {pinned.map((bot) => row(bot, null))}
-        {groups.map((group) => (
-          <div key={group.name || "_"} className="kin-drop-zone" {...(group.name ? zone(group.name) : {})}>
-            {group.name && (
-              <button
-                type="button"
-                aria-expanded={!folded[group.name]}
-                aria-label={t("sidebar.groupCount", { name: group.name, count: group.bots.length })}
-                onClick={() => setFolded((current) => ({ ...current, [group.name]: !current[group.name] }))}
-                onContextMenu={(event) => {
-                  event.preventDefault();
-                  if (group.name !== "Unassigned") onSectionMenu(event, group.name);
-                }}
-                className="group flex h-6 w-full items-center gap-1 px-2.5 text-[11.5px] text-text-subtle hover:text-fg"
-              >
-                {group.name}
-                <ChevronDownIcon
-                  size={11}
-                  aria-hidden="true"
-                  className={clsx(
-                    "opacity-0 transition-[opacity,transform] group-hover:opacity-100",
-                    folded[group.name] && "-rotate-90",
-                  )}
-                />
-              </button>
-            )}
-            <Fold open={!folded[group.name]}>{group.bots.map((bot) => row(bot, group.name || UNASSIGNED))}</Fold>
-          </div>
-        ))}
+        {groups
+          // A section with no bot has no heading (#294), unless everything is shown or a bot is on its way to one.
+          .filter((group) => !group.name || sectionShows(group, showAll, !!drag))
+          .map((group) => (
+            <div key={group.name || "_"} className="kin-drop-zone" {...(group.name ? zone(group.name) : {})}>
+              {group.name && (
+                <button
+                  type="button"
+                  aria-expanded={!folded[group.name]}
+                  aria-label={t("sidebar.groupCount", { name: group.name, count: group.bots.length })}
+                  onClick={() => setFolded((current) => ({ ...current, [group.name]: !current[group.name] }))}
+                  onContextMenu={(event) => {
+                    event.preventDefault();
+                    if (group.name !== "Unassigned") onSectionMenu(event, group.name);
+                  }}
+                  className="group flex h-6 w-full items-center gap-1 px-2.5 text-[11.5px] text-text-subtle hover:text-fg"
+                >
+                  {group.name}
+                  <ChevronDownIcon
+                    size={11}
+                    aria-hidden="true"
+                    className={clsx(
+                      "opacity-0 transition-[opacity,transform] group-hover:opacity-100",
+                      folded[group.name] && "-rotate-90",
+                    )}
+                  />
+                </button>
+              )}
+              <Fold open={!folded[group.name]}>{group.bots.map((bot) => row(bot, group.name || UNASSIGNED))}</Fold>
+            </div>
+          ))}
         {drag && targets.length > 0 && !groups.some((group) => group.name === UNASSIGNED) && (
           // While a bot is dragged and nobody is unassigned yet, there is still a place to put it back.
           <div className="kin-drop-zone kin-drop-empty" {...zone(UNASSIGNED)}>

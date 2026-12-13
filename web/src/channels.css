@@ -1,0 +1,383 @@
+/* Settings › Channels (#74; Pencil section 41 "Canais", its phone board and its state sheet). Telegram's and WhatsApp's own
+ * colours are the only fixed ones: the apps are known by them, in every theme. Everything else is the finish's tokens. Motion
+ * is transform and opacity, inside prefers-reduced-motion: no-preference. */
+.kin-ch,
+.kin-ch-card {
+  --ch-telegram: #2aabee;
+  --ch-whatsapp: #25d366;
+}
+
+/* Outside the layer: settings.css' address line (unlayered) grows its siblings across a row; here they stack. */
+.kin-ch-pair .kin-address,
+.kin-ch-pair .kin-address ~ .kf-btn {
+  flex: none;
+}
+
+@layer components {
+  .kin-ch {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+  }
+  .kin-ch-card {
+    display: flex;
+    flex-direction: column;
+  }
+  .kin-ch-head {
+    display: flex;
+    min-height: 76px;
+    align-items: center;
+    gap: 14px;
+    padding: 16px;
+  }
+  .kin-ch-title {
+    display: flex;
+    min-width: 0;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 10px;
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 600;
+    line-height: 24px;
+    color: var(--fg);
+    text-wrap: balance;
+  }
+  .kin-ch-head-end {
+    display: flex;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .kin-ch-body {
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
+    padding: 0 16px 16px;
+  }
+  .kin-ch-foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 10px;
+  }
+  .kin-ch-quiet {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    line-height: 18px;
+    color: var(--fg-muted);
+  }
+
+  /* The app's own logo square: its colour, a soft light from the top, a white mark. */
+  .kin-ch-logo.kf-tile {
+    background: linear-gradient(180deg, color-mix(in srgb, white 22%, transparent), transparent 62%), var(--ch);
+    box-shadow:
+      inset 0 1px 0 color-mix(in srgb, white 35%, transparent),
+      0 6px 18px -6px color-mix(in srgb, var(--ch) 70%, transparent);
+    color: white;
+  }
+  .kin-ch-card[data-soon] .kin-ch-logo {
+    box-shadow: inset 0 1px 0 color-mix(in srgb, white 35%, transparent);
+  }
+
+  /* Where the steps are, in three dots. */
+  .kin-ch-dots {
+    display: flex;
+    gap: 5px;
+  }
+  .kin-ch-dots > i {
+    width: 7px;
+    height: 7px;
+    border-radius: 999px;
+    background: var(--surface-tile);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    transition:
+      background-color var(--motion-in) ease-out,
+      transform 220ms var(--ease-kin);
+  }
+  .kin-ch-dots > i[data-on] {
+    background: var(--ch-telegram);
+    box-shadow: none;
+  }
+
+  /* Step 1: BotFather's three steps, each with its tick. */
+  .kin-ch-steps {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-size: 13.5px;
+    line-height: 20px;
+    color: var(--fg);
+  }
+  .kin-ch-steps > li {
+    display: flex;
+    align-items: flex-start;
+    gap: 12px;
+  }
+  .kin-ch-tick {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--success-bg);
+    color: var(--success-text);
+  }
+  .kin-ch-link {
+    font-weight: 500;
+    color: var(--fg);
+    text-decoration: underline;
+    text-decoration-color: color-mix(in srgb, var(--ch-telegram) 70%, transparent);
+    text-underline-offset: 3px;
+  }
+  .kin-ch-link:hover {
+    text-decoration-color: currentColor;
+  }
+
+  /* The token's field: a dark well, the key, Paste at its right. */
+  .kin-ch-token {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    gap: 10px;
+    padding: 0 6px 0 14px;
+    border-radius: 12px;
+    background: var(--surface-inset);
+    box-shadow: inset 0 0 0 1px var(--hairline);
+    transition: box-shadow var(--motion-fast) ease-out;
+  }
+  .kin-ch-token:focus-within {
+    box-shadow:
+      inset 0 0 0 1px color-mix(in srgb, var(--ch-telegram) 70%, var(--edge)),
+      0 0 0 3px color-mix(in srgb, var(--ch-telegram) 18%, transparent);
+  }
+  .kin-ch-token[data-invalid] {
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--danger) 70%, transparent);
+  }
+  .kin-ch-token input {
+    min-width: 0;
+    flex: 1;
+    height: 42px;
+    background: none;
+    outline: none;
+    font-family: var(--font-mono, ui-monospace, monospace);
+    font-size: 13px;
+    color: var(--fg);
+  }
+  .kin-ch-token input::placeholder {
+    color: var(--text-subtle);
+  }
+  .kin-ch-paste {
+    height: 32px;
+    padding: 0 10px;
+    border-radius: 9px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--success-text);
+    transition: background-color var(--motion-fast) ease-out;
+  }
+  .kin-ch-paste:hover {
+    background: var(--success-bg);
+  }
+
+  /* Step 2: the QR beside the link and the wait. */
+  .kin-ch-pair {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+  .kin-ch-qr {
+    padding: 8px;
+    box-shadow: 0 10px 30px -12px color-mix(in srgb, var(--ch-telegram) 60%, transparent);
+  }
+  .kin-ch-wait {
+    display: flex;
+    align-items: center;
+    gap: 9px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--success-text);
+  }
+  .kin-ch-wait > i,
+  .kin-ch-pulse {
+    position: relative;
+    width: 8px;
+    height: 8px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .kin-ch-pulse {
+    color: var(--warn);
+  }
+
+  /* Step 3: the ring that closes on the check. */
+  .kin-ch-done {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .kin-ch-ring {
+    display: grid;
+    width: 48px;
+    height: 48px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--success-bg);
+    box-shadow:
+      inset 0 0 0 3px var(--success),
+      0 0 24px -6px color-mix(in srgb, var(--success) 70%, transparent);
+    color: var(--success-text);
+  }
+  .kin-ch-done-title {
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 22px;
+    color: var(--fg);
+  }
+
+  /* Connected: the switches in a well under "Who answers". */
+  /* The two switches: a well inside the card, rows on its own surface. */
+  .kin-ch-switches.settings-card {
+    border-color: var(--hairline);
+    border-radius: 16px;
+    background: var(--surface-inset);
+    box-shadow: none;
+  }
+  .kin-ch-switches .kf-row-status {
+    background: linear-gradient(90deg, transparent, var(--surface-inset) 20px);
+  }
+  /* The card a person is working in, and the one that is on: the app's blue along the edge. */
+  .kin-ch-card[data-flow],
+  .kin-ch-card[data-stage="on"] {
+    border-color: color-mix(in srgb, var(--ch-telegram) 45%, var(--edge));
+  }
+  .kin-ch-card[data-channel="whatsapp"][data-flow],
+  .kin-ch-card[data-channel="whatsapp"][data-stage="on"] {
+    border-color: color-mix(in srgb, var(--ch-whatsapp) 45%, var(--edge));
+  }
+  .kin-ch-card [data-setting="channels.answers"],
+  .kin-ch-card [data-setting="channels.wa.answers"] {
+    padding-inline: 0;
+    min-height: 0;
+  }
+  .kin-ch-who {
+    min-width: 200px;
+    max-width: 280px;
+  }
+  .kin-ch-ok {
+    display: grid;
+    width: 16px;
+    height: 16px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--success);
+    color: var(--surface-raised);
+  }
+  .kin-ch-adjusting {
+    border-color: var(--edge-hover);
+  }
+  .kin-ch-risk-short {
+    font-size: 13px;
+    line-height: 20px;
+    color: var(--warn-text);
+  }
+  .kin-ch-safety {
+    margin-top: 14px;
+  }
+
+  /* A phone: Test and Adjust side by side, the QR left out (the link opens Telegram on this very phone). */
+  .kin-ch-phone-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+    padding: 0 16px 16px;
+  }
+  @media (max-width: 640px) {
+    .kin-ch-head {
+      min-height: 0;
+      align-items: flex-start;
+      flex-wrap: wrap;
+    }
+    .kin-ch-head-end {
+      width: 100%;
+    }
+    .kin-ch-head-end > .kf-btn {
+      flex: 1;
+    }
+    .kin-ch-foot > .kf-btn {
+      flex: 1;
+    }
+    .kin-ch-foot > .kin-ch-quiet {
+      width: 100%;
+    }
+    .kin-ch-who {
+      max-width: none;
+      width: 100%;
+    }
+    .kin-ch-dots {
+      display: none;
+    }
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .kin-ch-steps > li {
+    animation: kf-rise 260ms var(--ease-kin) both;
+    animation-delay: calc(var(--i, 0) * 60ms + 80ms);
+  }
+  .kin-ch-dots > i[data-on]:last-of-type,
+  .kin-ch-dots > i[data-on]:has(+ i:not([data-on])) {
+    animation: kin-ch-dot 420ms var(--ease-kin);
+  }
+  .kin-ch-wait > i::after,
+  .kin-ch-pulse::after {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: currentColor;
+    content: "";
+    animation: kf-ring-wave 1.6s ease-out infinite;
+  }
+  .kin-ch-ring {
+    animation: kin-ch-pop 520ms var(--ease-kin) both;
+  }
+  .kin-ch-ring .rich-check path {
+    animation-delay: 220ms;
+  }
+  .kin-ch-logo.kf-tile {
+    transition: transform 220ms var(--ease-kin);
+  }
+  .kin-ch-card:hover .kin-ch-logo.kf-tile {
+    transform: translateY(-1px) rotate(-4deg);
+  }
+  .kin-ch-card[data-stage="reconnecting"] .kin-ch-logo {
+    animation: kf-breathe 2.4s ease-in-out infinite;
+  }
+  .kin-ch-qr {
+    animation: kin-ch-pop 420ms var(--ease-kin) both;
+  }
+}
+@keyframes kin-ch-pop {
+  from {
+    opacity: 0;
+    transform: scale(0.6);
+  }
+  70% {
+    transform: scale(1.06);
+  }
+}
+@keyframes kin-ch-dot {
+  40% {
+    transform: scale(1.6);
+  }
+}

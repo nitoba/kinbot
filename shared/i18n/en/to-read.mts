@@ -1,0 +1,26 @@
+// English words of Home's "To read" (#292) and of a chat's name (#293). Its keys are the type of the pt-BR file.
+export const EN_TO_READ = {
+  "toRead.title": "To read",
+  "toRead.count": "{count, plural, one {# result} other {# results}} to read",
+  "toRead.markAll": "Mark all as read",
+  "toRead.markAllShort": "Mark read",
+  "toRead.open": "Open",
+  "toRead.read": "Read",
+  "toRead.dismiss": "Mark as read",
+  "toRead.unread": "Unread",
+  "toRead.failed": "Couldn't mark it as read. Try again.",
+  "toRead.openNamed": "Open {routine}, from {bot}",
+  "toRead.more": "{count} more to read",
+  "toRead.fewer": "Show fewer",
+  "toRead.table": "{routine}: a summary of the result",
+
+  "chatName.naming": "Giving it a name…",
+  "chatName.byBot": "named by the bot",
+  "chatName.byHand": "your name, it won't change",
+  "chatName.renaming": "renaming",
+  "chatName.renameHeader": "Rename this chat",
+  "chatName.renameNamed": "Rename {title}",
+  "chatName.save": "Save name",
+  "chatName.cancel": "Cancel renaming",
+  "chatName.key": "F2",
+} as const;

@@ -133,6 +133,19 @@ const CLOUD = {
   options: { openai: ["gpt-4o-transcribe", "gpt-live-transcribe"], gemini: ["gemini-3-flash"] },
   hasKey: { openai: true, gemini: false },
 };
+const noWeek = { monthUsd: 0, monthTokens: 0, monthUnpricedTokens: 0, week: [0, 0, 0, 0, 0, 0, 0] };
+const PLAN_USAGE = {
+  settings: { unit: "percent", warnAt: 80, pauseAt: 100, plans: {}, apiLimits: {} },
+  rate: { usdBrl: 5.5, at: "2026-12-01T00:00:00.000Z", source: "default" },
+  facts: {
+    today: "2026-12-12",
+    zone: "UTC",
+    since: null,
+    weekDays: ["2026-12-07", "2026-12-08", "2026-12-09", "2026-12-10", "2026-12-11", "2026-12-12", "2026-12-13"],
+    makers: { claude: noWeek, openai: noWeek, gemini: noWeek, other: noWeek },
+    bots: [],
+  },
+};
 const defaultHandler = async (req: Req): Promise<Response> => {
   if (req.url === "/api/settings") {
     if (req.method === "PUT") settings = { ...settings, ...(req.body as object) };
@@ -152,6 +165,41 @@ const defaultHandler = async (req: Req): Promise<Response> => {
   if (req.url === "/t3/.well-known/t3/environment")
     return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
   if (req.url === "/api/vault") return Response.json({ items: [] });
+  if (req.url.startsWith("/api/plan-usage")) return Response.json(PLAN_USAGE); // (#290) Settings › Usage and limits
+  if (req.url === "/api/channels")
+    return Response.json({
+      telegram: {
+        connected: true,
+        bot: { id: "1", username: "AtlasBot", name: "Atlas" },
+        owner: { name: "Ana", pairedAt: "2026-12-12T10:00:00.000Z" },
+        pairing: null,
+        needsYou: false,
+        voice: true,
+        answers: null,
+        connectedAt: "2026-12-12T10:00:00.000Z",
+        link: { state: "ok", error: null, lastOkAt: null },
+        waiting: 0,
+        working: 0,
+        toSend: 0,
+        lastReceivedAt: null,
+      },
+      whatsapp: {
+        stage: "on",
+        session: true,
+        owner: { name: "Ana", number: "+5511987654321", pairedAt: "2026-12-12T10:00:00.000Z" },
+        linkedAt: "2026-12-12T10:00:00.000Z",
+        dropped: null,
+        needsYou: false,
+        voice: true,
+        answers: null,
+        qr: null,
+        link: { state: "ok", error: null, lastOkAt: null },
+        waiting: 0,
+        working: 0,
+        toSend: 0,
+        lastReceivedAt: null,
+      },
+    }); // (#74) Settings › Channels, Telegram and WhatsApp connected
   return Response.json({ error: "Not part of this test" }, { status: 503 });
 };
 const bot = (slug: string, extra = {}) => ({
@@ -285,7 +333,7 @@ test("every place that opened the modal opens the page, on the section it asked 
 
   // What Details, the account menu, the model picker, the mobile dialog and the update notice set before they open it.
   const asked: [string, string][] = [
-    ["usage", "models"],
+    ["usage", "usage"],
     ["notifications", "notifications"],
     ["models", "models"],
     ["access", "remote-access"],
@@ -391,7 +439,7 @@ test("a deep link opens the page on its section", () => {
 
 // ---------- the page ----------
 
-test("the side navigation: four groups and Advanced, seventeen sections, the open one marked", async () => {
+test("the side navigation: four groups and Advanced, eighteen sections, the open one marked", async () => {
   await open("appearance");
   const nav = $("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
@@ -401,8 +449,8 @@ test("the side navigation: four groups and Advanced, seventeen sections, the ope
     ]),
     [
       ["You", ["Your account", "General", "Appearance", "Notifications", "Voice"]],
-      ["Bots", ["Bots", "Permissions", "Models"]],
-      ["Access", ["Connectors", "Vault", "Remote access"]],
+      ["Bots", ["Bots", "Permissions", "Models", "Usage and limits"]],
+      ["Access", ["Connectors", "Vault", "Remote access", "Channels"]],
       ["System", ["Updates"]],
       ["Advanced", ["Advanced", "Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
@@ -540,11 +588,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 17);
+  assert.equal($$("[data-section]", nav).length, 19);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 17);
+  assert.equal($$("[data-section]", nav).length, 19);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -1017,7 +1065,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 17);
+  assert.equal($$("[data-section]").length, 19);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("account.name"), "the list shows no settings");

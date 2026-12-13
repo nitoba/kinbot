@@ -3,11 +3,13 @@ import type { SectionId } from "../../lib/kinbot/settingsModel";
 import type { Settings } from "../../lib/types";
 import { BotsSection } from "./SettingsBotsPage";
 import { ModelsSection, PermissionsSection } from "./SettingsBots";
+import { UsageSection } from "./UsageSection";
 import { RouterSection } from "./RouterSection";
 import { ConnectorsSection } from "./ConnectorsSection";
 import { ComputerSection } from "./SettingsAccess";
 import { MachinesSection } from "./SettingsMachines";
 import { RemoteAccessSection } from "./SettingsRemote";
+import { ChannelsSection } from "./SettingsChannels";
 import { VaultSection } from "./SettingsVault";
 import { BetaSection, UpdatesSection, UsageStatsSection } from "./SettingsSystem";
 import { NotificationsSection } from "./SettingsNotifications";
@@ -34,6 +36,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <PermissionsSection settings={settings} narrow={narrow} />;
     case "models":
       return <ModelsSection settings={settings} />;
+    case "usage":
+      return <UsageSection />;
     case "room-router":
       return <RouterSection />;
     case "connectors":
@@ -44,6 +48,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <MachinesSection />;
     case "remote-access":
       return <RemoteAccessSection />;
+    case "channels":
+      return <ChannelsSection narrow={narrow} />;
     case "computer":
       return <ComputerSection settings={settings} />;
     case "updates":

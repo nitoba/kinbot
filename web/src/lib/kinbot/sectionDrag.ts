@@ -14,6 +14,13 @@ export function dropTargets(groups: readonly Group[]): string[] {
   return named.length ? [...named, UNASSIGNED] : [];
 }
 
+/**
+ * Whether a section's heading is in the sidebar: it has a bot, or "Show everything in the sidebar" is on, or a bot is being dragged
+ * (an empty section is still a place to drop it). The group with no name has no heading and is not asked.
+ */
+export const sectionShows = (group: { bots: readonly unknown[] }, showAll: boolean, dragging: boolean) =>
+  group.bots.length > 0 || showAll || dragging;
+
 /** Whether dragging means anything: there is a section to go to. */
 export const dragEnabled = (groups: readonly Group[]) => dropTargets(groups).length > 0;
 

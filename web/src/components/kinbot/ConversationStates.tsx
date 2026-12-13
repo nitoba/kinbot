@@ -20,6 +20,7 @@ import { archiveChat, createChat } from "../../lib/kinbot/chatActions";
 import { chatDraft } from "../../lib/chatDrafts";
 import { t3AppLink } from "../../lib/botThreads";
 import { useOfflineSince, useOutbox } from "../../lib/kinbot/offline";
+import { useBrowserOffline } from "./PlainAlerts";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { clockTime } from "../../lib/messageTime";
 import { queuedSender, queuedWork, useRuntimeWork } from "../../lib/runtimeApi";
@@ -161,6 +162,7 @@ export function LoadFailedChat({
 export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; threadId?: string | null }) {
   const since = useOfflineSince();
   const waiting = useOutbox(threadId).length;
+  const deviceDown = useBrowserOffline(); // (#291) the device has no network at all: say so plainly
   return (
     <div
       role="status"
@@ -169,13 +171,22 @@ export function OfflineBanner({ onRetry, threadId }: { onRetry: () => void; thre
       <WifiOffIcon size={15} aria-hidden="true" className="shrink-0" />
       <p className="min-w-0 flex-1">
         <strong className="font-semibold">
-          {t("convStates.cantReach", {
-            since: since !== null ? t("convStates.since", { time: clockTime(new Date(since)) }) : "",
-          })}
+          {deviceDown
+            ? t("alert.offline.title")
+            : t("convStates.cantReach", {
+                since: since !== null ? t("convStates.since", { time: clockTime(new Date(since)) }) : "",
+              })}
         </strong>
         <span className="max-sm:hidden">
           {" "}
-          · {waiting > 0 ? t("convStates.willSend", { count: waiting }) : t("convStates.draftStays")}
+          ·{" "}
+          {deviceDown
+            ? waiting > 0
+              ? t("alert.offline.text")
+              : t("alert.offline.draft")
+            : waiting > 0
+              ? t("convStates.willSend", { count: waiting })
+              : t("convStates.draftStays")}
         </span>
       </p>
       <Pill variant="soft" onClick={onRetry} className="kin-offline-retry">
@@ -206,7 +217,17 @@ export function OutboxBubbles({ threadId }: { threadId: string }) {
   return (
     <>
       {entries.map((entry) => (
-        <WaitingBubble key={entry.id} kind="outbox" text={entry.text} label={<>{t("convStates.queued")}</>} />
+        <WaitingBubble
+          key={entry.id}
+          kind="outbox"
+          text={entry.text}
+          label={
+            <>
+              <ClockIcon size={12} aria-hidden="true" />
+              {t("alert.kept")}
+            </>
+          }
+        />
       ))}
     </>
   );

@@ -59,6 +59,8 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.sidebar": "Barra lateral",
   "settings.row.appearance.sidebar.help":
     "Recolhida mostra só os rostos; aberta mostra nomes e o que cada bot faz agora. ⌘B alterna. Só neste aparelho.",
+  "settings.row.appearance.sidebar-all": "Mostrar tudo na barra lateral",
+  "settings.row.appearance.sidebar-all.help": "Para quem prefere ver todos os itens desde o começo.",
   "settings.row.appearance.fullscreen": "Tela cheia",
   "settings.row.appearance.fullscreen.help": "Esconde a barra de status no celular. Volta com um toque.",
 
@@ -103,7 +105,7 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
     "Cria um bot a partir de um ZIP exportado de outro Kinbot. Você confere instruções, memória, habilidades e rotinas antes de qualquer coisa ser gravada.",
   "settings.row.bots.spending": "Limites de gasto",
   "settings.row.bots.spending.help":
-    "Limite o que cada bot pode gastar por mês. Avisa aos 80% e pausa aos 100%, e você pode continuar mesmo assim.",
+    "Limite o que cada bot pode gastar por mês. Avisa e pausa onde você escolheu em Uso e limites (80% e 100% no começo), e você pode continuar mesmo assim.",
   "settings.row.bots.skills": "Habilidades",
   "settings.row.bots.skills.help": "O que seus bots sabem fazer, e as que você adiciona.",
 

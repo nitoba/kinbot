@@ -451,6 +451,7 @@ self.addEventListener("push", (event) => {
     timestamp?: unknown;
     kind?: unknown;
     show?: unknown;
+    silent?: unknown;
     iconData?: unknown;
     badgeData?: unknown;
   } = {};
@@ -503,11 +504,22 @@ self.addEventListener("push", (event) => {
     body: typeof payload.body === "string" ? payload.body : swWord("Finished", "Terminou"), // i18n-ok
     tag,
     data,
+    // The owner's "Quiet" for this kind of notice (#289): shown, without sound or vibration.
+    ...(payload.silent === true ? { silent: true } : {}),
   };
   if (typeof payload.timestamp === "number" && Number.isFinite(payload.timestamp))
     options.timestamp = payload.timestamp;
   event.waitUntil(
-    inTurn(tag, async () => self.registration.showNotification(title, { ...options, ...(await images()) })),
+    inTurn(tag, async () => {
+      await self.registration.showNotification(title, { ...options, ...(await images()) });
+      // (#288) The first run's phone test: the computer waits to hear that it was shown here.
+      if (tag === "test:phone")
+        await fetch("/api/push/received", {
+          method: "POST",
+          headers: { "content-type": "application/json", ...(await keyHeaders()) },
+          body: JSON.stringify({ tag }),
+        }).catch(() => {});
+    }),
   );
 });
 

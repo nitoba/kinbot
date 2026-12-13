@@ -87,7 +87,11 @@ import {
   type ChatSurface,
 } from "../lib/notificationDots";
 import { availableSections } from "../lib/sections";
-import { deleteSection as deleteSavedSection, moveSection } from "../lib/kinbot/botMapActions"; // Section changes read the saved order in the settings queue
+import {
+  deleteSection as deleteSavedSection,
+  moveSection,
+  renameSection as renameSavedSection,
+} from "../lib/kinbot/botMapActions"; // Section changes read the saved order in the settings queue
 import type { Bot, ThreadShell } from "../lib/types";
 import { BotsSection, NewBotRail, RailBots, roleName } from "./kinbot/SidebarBots";
 import { RailBrand } from "./kinbot/SidebarBrand";
@@ -95,6 +99,8 @@ import { RailScroll } from "./kinbot/RailScroll";
 import { BotMapRow } from "./kinbot/BotMapRow";
 import { WorkRow } from "./kinbot/WorkRow";
 import { SidebarNav } from "./kinbot/SidebarNav";
+import { useGrowthDriver, useSidebarGrowth } from "../lib/kinbot/sidebarGrowth";
+import { sectionShows } from "../lib/kinbot/sectionDrag";
 import { SidebarBrand } from "./kinbot/SidebarBrand";
 import { SidebarFooter } from "./kinbot/SidebarFooter";
 import { InstallApp } from "./kinbot/InstallApp"; // "Install app"
@@ -184,6 +190,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
   const [deletingSection, setDeletingSection] = useState<string | null>(null);
   const [sectionBusy, setSectionBusy] = useState(false);
   const page = useApp((s) => s.page);
+  useGrowthDriver(page); // Routines, Work, Bot map and Rooms join the sidebar when they have something (#294)
   const selectedThreadId = useApp((s) => s.selectedThreadId);
   const dialog = useApp((s) => s.dialog);
   const detailsOpen = useApp((s) => s.detailsOpen);
@@ -220,6 +227,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
     const timer = setInterval(() => tick((v) => v + 1), 30_000);
     return () => clearInterval(timer);
   }, []);
+  const showAllSections = useSidebarGrowth((state) => state.showAll);
   const [showHidden, setShowHidden] = useState(false);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>({});
   const list = useRef<HTMLDivElement>(null);
@@ -270,8 +278,19 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
       x: event.clientX,
       y: event.clientY,
       items: [
-        // The audit did not establish the Android Rename form or desktop save behavior.
-        { label: t("words.rename"), icon: <PencilIcon size={14} />, disabled: true },
+        {
+          label: t("words.rename"),
+          icon: <PencilIcon size={14} />,
+          onSelect: () => {
+            const next = prompt(t("sidebarMain.sectionName"), name)?.trim();
+            if (!next || next === name) return;
+            void renameSavedSection(
+              name,
+              next,
+              Object.values(bots).filter((bot) => bot.section === name),
+            ).catch((error) => toast(error instanceof Error ? error.message : t("words.updateBotFailed")));
+          },
+        },
         {
           label: wide ? t("sidebarMain.moveUpWide") : t("words.moveUp"),
           icon: <ArrowUpIcon size={14} />,
@@ -699,47 +718,50 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         )}
         {/* The BOTS list */}
         {wide &&
-          groups.map((g) => (
-            // On a desktop the sections are BOTS' (above); the phone's list keeps these
-            <div key={g.name || "_"} className="mb-2">
-              {g.name && (
-                <RosterButton
-                  onMenu={(event) => {
-                    if (g.name !== "Unassigned") openSectionMenu(event, g.name);
-                  }}
-                  onClick={() => setCollapsed((c) => ({ ...c, [g.name]: !c[g.name] }))}
-                  aria-expanded={!collapsed[g.name]}
-                  aria-label={t("sidebarMain.section", { name: g.name, count: g.bots.length })}
-                  className="bot-section-title group flex h-7 w-full items-center gap-1 px-2.5 text-[12.5px] text-muted hover:text-fg"
-                >
-                  {g.name}
-                  {collapsed[g.name] && <span className="section-count">{g.bots.length}</span>}
-                  <ChevronDownIcon
-                    size={12}
-                    className={clsx(
-                      "section-chevron opacity-0 transition group-hover:opacity-100",
-                      collapsed[g.name] && "-rotate-90",
-                    )}
-                  />
-                </RosterButton>
-              )}
-              {!collapsed[g.name] && !g.bots.length && (
-                <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("words.noChatsShort")}</p>
-              )}
-              {!collapsed[g.name] &&
-                g.bots.map((b) => (
-                  <div key={b.slug}>
-                    <BotRow
-                      large={wide}
-                      visible={documentVisible}
-                      bot={b}
-                      selected={selected === b.slug}
-                      onMenu={openMenu}
+          groups
+            // A section with no bot has no heading (#294), unless everything is shown.
+            .filter((g) => !g.name || sectionShows(g, showAllSections, false))
+            .map((g) => (
+              // On a desktop the sections are BOTS' (above); the phone's list keeps these
+              <div key={g.name || "_"} className="mb-2">
+                {g.name && (
+                  <RosterButton
+                    onMenu={(event) => {
+                      if (g.name !== "Unassigned") openSectionMenu(event, g.name);
+                    }}
+                    onClick={() => setCollapsed((c) => ({ ...c, [g.name]: !c[g.name] }))}
+                    aria-expanded={!collapsed[g.name]}
+                    aria-label={t("sidebarMain.section", { name: g.name, count: g.bots.length })}
+                    className="bot-section-title group flex h-7 w-full items-center gap-1 px-2.5 text-[12.5px] text-muted hover:text-fg"
+                  >
+                    {g.name}
+                    {collapsed[g.name] && <span className="section-count">{g.bots.length}</span>}
+                    <ChevronDownIcon
+                      size={12}
+                      className={clsx(
+                        "section-chevron opacity-0 transition group-hover:opacity-100",
+                        collapsed[g.name] && "-rotate-90",
+                      )}
                     />
-                  </div>
-                ))}
-            </div>
-          ))}
+                  </RosterButton>
+                )}
+                {!collapsed[g.name] && !g.bots.length && (
+                  <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("words.noChatsShort")}</p>
+                )}
+                {!collapsed[g.name] &&
+                  g.bots.map((b) => (
+                    <div key={b.slug}>
+                      <BotRow
+                        large={wide}
+                        visible={documentVisible}
+                        bot={b}
+                        selected={selected === b.slug}
+                        onMenu={openMenu}
+                      />
+                    </div>
+                  ))}
+              </div>
+            ))}
 
         {wide ? <RoomsSection large /> : <RoomsList />}
         {/* ROOMS */}

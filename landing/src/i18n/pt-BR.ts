@@ -384,7 +384,7 @@ export const ptBR: Dictionary = {
     tabs: [
       { id: 'linux', label: 'Linux' },
       { id: 'macos', label: 'macOS', badge: 'novo' },
-      { id: 'windows', label: 'Windows', badge: 'em breve' },
+      { id: 'windows', label: 'Windows', badge: 'limitado' },
     ],
     steps: [
       {
@@ -401,9 +401,10 @@ export const ptBR: Dictionary = {
       },
     ],
     firstBot: { name: 'Pip', says: 'Oi! Com o que posso ajudar?' },
-    windowsBody: 'O Windows vem depois.',
+    windowsBody:
+      'O Windows ainda não tem instalador, e os bots ainda não ficam separados dos seus arquivos por lá. Com o T3 Code instalado, dá para instalar o Kinbot pelo PowerShell.',
     setupAlt: 'A tela de instalação do Kinbot, onde o Porcelana conecta suas contas de IA.',
-    watch: 'Acompanhar versões',
+    windowsLink: 'Ver os passos no Windows',
     mobileHint: 'No celular o comando não roda. Copie o link e abra no seu computador.',
     copyLong: 'Copiar comando',
     copyFailNote: 'Não deu para copiar. O comando está selecionado: aperte Ctrl+C.',
@@ -436,7 +437,7 @@ export const ptBR: Dictionary = {
       },
       {
         q: 'Funciona no meu computador?',
-        a: 'Linux e macOS, sim. O Windows vem depois.',
+        a: 'Linux e macOS, sim. No Windows dá para instalar pelo PowerShell, mas ainda não há instalador e os bots não ficam separados dos seus arquivos por lá.',
       },
       {
         q: 'Como eu removo?',

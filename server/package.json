@@ -2,7 +2,7 @@
   "name": "bot-gateway",
   "private": true,
   "type": "module",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "scripts": {
     "start": "node gateway.mjs",
     "typecheck": "bun check -p tsconfig.json --no-pretty"
@@ -12,6 +12,7 @@
     "node": ">=22.18"
   },
   "dependencies": {
+    "baileys": "7.2.0",
     "better-auth": "1.7.30",
     "linkedom": "^0.18.14",
     "open-bot-avatar": "0.5.2",

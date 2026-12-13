@@ -588,6 +588,70 @@
 .kin-offline-retry {
   height: 32px;
 }
+/* (#291) The connection is back: green, for a few seconds. */
+.kin-back-bar {
+  border-bottom: 1px solid color-mix(in srgb, var(--success) 32%, transparent);
+  background: linear-gradient(
+    90deg,
+    color-mix(in srgb, var(--success) 15%, transparent),
+    color-mix(in srgb, var(--success) 5%, transparent)
+  );
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-back-bar {
+    animation: kin-swap-in var(--motion-in) var(--ease-kin);
+  }
+}
+
+/* (#291) A plain alert: the plan's limit, no internet, an app that paused, the quiet hours. One line of what, one of
+   what happens next, one action. In a conversation it is compact; on Home it leads the page. */
+.kin-alert {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 14px;
+  padding: 14px 16px;
+  border-radius: 18px;
+}
+.kin-alert[data-compact] {
+  gap: 12px;
+  margin-block: 12px;
+  padding: 10px 12px;
+  border-radius: 14px;
+}
+.kin-alert-copy {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  gap: 2px;
+}
+.kin-alert-copy > strong {
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 20px;
+  text-wrap: balance;
+}
+.kin-alert-copy > span {
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.kin-alert[data-compact] .kin-alert-copy > strong {
+  font-size: 13.5px;
+}
+.kin-alert > :last-child:is(button) {
+  flex-shrink: 0;
+}
+@media (max-width: 520px) {
+  .kin-alert {
+    flex-wrap: wrap;
+  }
+  .kin-alert > :last-child:is(button) {
+    margin-left: auto;
+  }
+}
 
 /* ---- The day, and the way back to the last message ---- */
 .kin-day {
@@ -691,7 +755,7 @@
 .kin-conv-head > nav {
   overflow: hidden;
 }
-.kin-conv-head > nav > .kin-crumb {
+.kin-conv-head > nav > .kin-crumb-wrap {
   flex-shrink: 1;
 }
 .kin-conv-bot {

@@ -845,3 +845,68 @@ test("a stranger's words aren't kept once the message is ignored", async (t) => 
   assert.equal(rows[0]!.state, "ignored");
   assert.ok(!rows[0]!.data.includes("my secret plan"), "the words are dropped");
 });
+
+test("Settings' choices: who answers, voice notes off, and Send a test", async (t) => {
+  const env = await setup(t);
+  await assert.rejects(env.parts.service.test(), /Pair your Telegram account first/);
+  await env.pair();
+  let view = await env.parts.service.view();
+  assert.equal(view.voice, true, "voice notes are written down by default");
+  assert.equal(view.answers, "atlas", "the paired chat talks to the Main Bot");
+
+  // Who answers: Nova from now on; the screen reads it back, and the chat's next message goes there.
+  await assert.rejects(env.parts.service.setAnswers("nobody"), /No bot/);
+  view = await env.parts.service.setAnswers("nova");
+  assert.equal(view.answers, "nova");
+  env.telegram.message(OWNER, "hi");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /Nova heard: hi/), "Nova's reply");
+
+  // `/use` in the chat changes it too, and the screen shows that.
+  env.telegram.message(OWNER, "/use atlas");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /talking to <b>Atlas<\/b> now/), "/use");
+  assert.equal((await env.parts.service.view()).answers, "atlas");
+
+  // Send a test: a hello from the bot that answers.
+  await env.parts.service.test();
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /A test from Kinbot/), "the test");
+  assert.match(lastWith(env.telegram.sent(OWNER.id), /A test from Kinbot/)!.body.text, /<b>Atlas<\/b> answers/);
+
+  // Voice notes off: nothing is written down; the recording goes to the bot as a file, and the owner is told once.
+  view = await env.parts.service.setVoice(false);
+  assert.equal(view.voice, false);
+  const before = env.kinbot.dispatched.length;
+  env.telegram.voice(OWNER, "voice-file-2");
+  await env.until(() => env.kinbot.dispatched.length > before, "the recording to reach the bot");
+  assert.equal(env.kinbot.dispatched.at(-1)!.text, "");
+  assert.equal(env.kinbot.dispatched.at(-1)!.attachments.length, 1);
+  assert.ok(!texts(env.telegram.sent(OWNER.id)).some((text) => text.includes("🎤")), "nothing was transcribed");
+  await env.until(() => !!lastWith(env.telegram.sent(OWNER.id), /aren't turned into text/), "the note");
+  await assert.rejects(env.parts.service.setVoice("yes"), /true or false/);
+});
+
+test("the Settings routes: one choice per PATCH, a test needs a paired owner, and no view carries the token", async (t) => {
+  const env = await setup(t);
+  const sent: { status: number; body: any }[] = [];
+  const routes = createChannelRoutes({
+    telegram: env.parts.service,
+    useLink: () => null,
+    send: (_res, status, body) => void sent.push({ status, body }),
+    readBody: async (req) => (req as unknown as { body: unknown }).body,
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  const call = async (method: string, pathname: string, body?: unknown) => {
+    await routes.handle({ method, body } as never, {} as never, new URL(`http://kinbot${pathname}`));
+    return sent.at(-1)!;
+  };
+  assert.equal((await call("POST", "/api/channels/telegram/test")).status, 409);
+  assert.equal((await call("PATCH", "/api/channels/telegram", { voice: false, needsYou: true })).status, 400);
+  const voice = await call("PATCH", "/api/channels/telegram", { voice: false });
+  assert.equal(voice.status, 200);
+  assert.equal(voice.body.telegram.voice, false);
+  assert.equal((await call("PATCH", "/api/channels/telegram", { answers: "nova" })).body.telegram.answers, "nova");
+  await env.pair();
+  assert.equal((await call("POST", "/api/channels/telegram/test")).status, 200);
+  const all = await call("GET", "/api/channels");
+  assert.ok(!JSON.stringify(all.body).includes(TOKEN.split(":")[1]!), "the token never leaves");
+});

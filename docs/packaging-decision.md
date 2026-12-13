@@ -25,6 +25,11 @@ extension.
 Kinbot packages for Windows as a first-class target, and Windows asks for no
 elevation at any point.
 
+**State today (issue #295):** this is the design, not what is published. No
+release has carried the installer or the portable zip yet (the `release-windows`
+job runs after the release job and has never published them), and Windows has no
+bot isolation (#171). The README, the landing page and the release notes say so.
+
 - The portable bundle (`windows/build-bundle.ps1`) is the download: `Kinbot.exe`,
   `app\` and a bundled Node. The first run copies the app to
   `%LOCALAPPDATA%\Programs\Kinbot`, adds Start Menu and Startup shortcuts with

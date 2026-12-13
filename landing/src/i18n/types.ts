@@ -194,7 +194,7 @@ export interface Dictionary {
     firstBot: { name: string; says: string };
     windowsBody: string;
     setupAlt: string;
-    watch: string;
+    windowsLink: string;
     mobileHint: string;
     copyLong: string;
     copyFailNote: string;

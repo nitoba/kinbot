@@ -271,21 +271,6 @@ export const EN_ROUTINES = {
   "routines.idea.brief.title": "Daily brief",
   "routines.idea.brief.prompt":
     "Read my calendar and unread email. Send a short brief with what needs action today, most urgent first.",
-  "routines.idea.spending.label": "Sum up the week's spending",
-  "routines.idea.spending.when": "Every Sunday at 6 PM",
-  "routines.idea.spending.title": "Weekly spending",
-  "routines.idea.spending.prompt":
-    "Sum up what went out this week, by category, and flag anything unusual. Tell me the total.",
-  "routines.idea.backups.label": "Check backups and disk space",
-  "routines.idea.backups.when": "Every night at 3 AM",
-  "routines.idea.backups.title": "Check backups",
-  "routines.idea.backups.prompt":
-    "Check that last night's backups finished and how full the disks are. Say so only if something needs me.",
-  "routines.idea.papers.label": "Summarize new papers on RAG",
-  "routines.idea.papers.when": "When an RSS item arrives",
-  "routines.idea.papers.title": "Summarize new papers",
-  "routines.idea.papers.prompt":
-    "Summarize the paper this request is about in five lines: what it claims, how it tested it, and whether it matters to me.",
   "date.pick": "Pick a date",
   "date.choose": "Choose a date",
   "date.prevMonth": "Previous month",
@@ -324,4 +309,19 @@ export const EN_ROUTINES = {
   "routines.limited.bot": "{bot} reached its monthly limit: {standing}.",
   "routines.limited.run": "A run reached the limit: {standing}.",
   "routines.limited.body": "It doesn't run until you continue.",
+  "routines.idea.bills.label": "Tell me which bills are due",
+  "routines.idea.bills.when": "Every Monday at 9",
+  "routines.idea.bills.title": "Bills due",
+  "routines.idea.bills.prompt":
+    "Look at the bills I told you about and the ones in my email. Tell me what is due this week, with amounts and dates.",
+  "routines.idea.price.label": "Warn me when a price drops",
+  "routines.idea.price.when": "Every day at 10",
+  "routines.idea.price.title": "Price alert",
+  "routines.idea.price.prompt":
+    "Check the prices of the things I'm watching. Tell me only when one drops, with the store and the link.",
+  "routines.idea.birthdays.label": "Remind me of birthdays",
+  "routines.idea.birthdays.when": "Every day at 8",
+  "routines.idea.birthdays.title": "Birthdays",
+  "routines.idea.birthdays.prompt":
+    "Look in my calendar and contacts for birthdays in the next three days. Remind me, with an idea for a message or a gift.",
 };

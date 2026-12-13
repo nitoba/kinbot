@@ -14,11 +14,13 @@ export type SectionId =
   | "bots"
   | "permissions"
   | "models"
+  | "usage"
   | "room-router"
   | "connectors"
   | "vault"
   | "machines"
   | "remote-access"
+  | "channels"
   | "computer"
   | "updates"
   | "usage-stats"
@@ -185,6 +187,7 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("appearance.font", "settings.row.appearance.font", "settings.row.appearance.font.help"),
       row("appearance.accent", "settings.row.appearance.accent", "settings.row.appearance.accent.help"),
       row("appearance.sidebar", "settings.row.appearance.sidebar", "settings.row.appearance.sidebar.help"),
+      row("appearance.sidebar-all", "settings.row.appearance.sidebar-all", "settings.row.appearance.sidebar-all.help"),
       row(
         "appearance.fullscreen",
         "settings.row.appearance.fullscreen",
@@ -197,8 +200,13 @@ export const SECTIONS: readonly SettingsSection[] = [
     id: "notifications",
     group: "you",
     label: "settings.nav.notifications",
-    subtitle: "settings.sub.notifications",
-    rows: [row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help")],
+    subtitle: "notify.page.sub",
+    rows: [
+      row("notifications.device", "settings.row.notifications.device", "settings.row.notifications.device.help"),
+      row("notifications.quiet", "notify.quiet.title", "notify.quiet.hint"), // #289
+      row("notifications.kinds", "notify.kinds.title", "notify.kinds.help"),
+      row("notifications.bots", "notify.bots.title", "notify.bots.help"),
+    ],
   }),
   build({
     id: "voice",
@@ -280,6 +288,20 @@ export const SECTIONS: readonly SettingsSection[] = [
     ],
   }),
   build({
+    id: "usage",
+    group: "bots",
+    label: "plan.nav",
+    subtitle: "plan.sub",
+    rows: [
+      row("usage.forecast", "plan.row.forecast", "plan.row.forecast.help"),
+      row("usage.prices", "plan.row.prices", "plan.row.prices.help"),
+      row("usage.unit", "plan.row.unit", "plan.row.unit.help"),
+      row("usage.warn", "plan.row.warn", "plan.row.warn.help"),
+      row("usage.pause", "plan.row.pause", "plan.row.pause.help"),
+      row("usage.top", "plan.row.top", "plan.row.top.help"),
+    ],
+  }),
+  build({
     id: "connectors",
     group: "access",
     label: "connectors.section.label",
@@ -319,6 +341,23 @@ export const SECTIONS: readonly SettingsSection[] = [
     label: "settings.nav.remote-access",
     subtitle: "settings.sub.remote-access",
     rows: [row("remote.ways", "settings.row.remote.ways", "settings.row.remote.ways.help")],
+  }),
+  // (#74) Talking to the bots from a messaging app: Telegram, and WhatsApp on the owner's own number.
+  build({
+    id: "channels",
+    group: "access",
+    label: "settings.nav.channels",
+    subtitle: "settings.sub.channels",
+    rows: [
+      row("channels.telegram", "settings.row.channels.telegram", "settings.row.channels.telegram.help"),
+      row("channels.answers", "settings.row.channels.answers", "settings.row.channels.answers.help"),
+      row("channels.needsYou", "settings.row.channels.needsYou", "settings.row.channels.needsYou.help"),
+      row("channels.voice", "settings.row.channels.voice", "settings.row.channels.voice.help"),
+      row("channels.whatsapp", "settings.row.channels.whatsapp", "settings.row.channels.whatsapp.help"),
+      row("channels.wa.answers", "settings.row.channels.answers", "settings.row.channels.wa.answers.help"),
+      row("channels.wa.needsYou", "settings.row.channels.needsYou", "settings.row.channels.wa.needsYou.help"),
+      row("channels.wa.voice", "settings.row.channels.voice", "settings.row.channels.voice.help"),
+    ],
   }),
   build({
     id: "updates",
@@ -408,7 +447,7 @@ const LEGACY_PANES: Record<string, SectionId | null> = {
   updates: "updates",
   beta: "beta",
   "usage-stats": "usage-stats",
-  usage: "models",
+  usage: "usage",
   models: "models",
 };
 

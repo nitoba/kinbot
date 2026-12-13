@@ -248,7 +248,7 @@ test("Notifications: the switch turns push on for this device and registers it",
   assert.ok(buttonNamed("Send a test"), "and now it can be tested");
 });
 
-test("Notifications: Send a test asks for this device only; the bin turns it off; the others are counted", async () => {
+test("Notifications: Send a test asks for this device only; the switch turns it off; the others are counted", async () => {
   browser("granted", { registered: true, devices: 3 });
   await section("NotificationsSection");
   assert.match(text(), /2 other devices/);
@@ -256,7 +256,7 @@ test("Notifications: Send a test asks for this device only; the bin turns it off
   await settle();
   assert.deepEqual(sent("POST", "/api/push/test")[0].body, { endpoint: ENDPOINT });
   assert.match(text(), /Test sent/);
-  await click(labeled("Turn off notifications on this device"));
+  await click(pushSwitch());
   await settle();
   assert.equal(sent("POST", "/api/push/unsubscribe").length, 1);
   assert.equal(pushSwitch().getAttribute("aria-checked"), "false");
@@ -269,6 +269,40 @@ test("Notifications: a blocked browser gets the board's banner and a re-check, a
   assert.match(text(), /lock icon/);
   assert.ok(buttonNamed("Check again"));
   assert.equal(pushSwitch().hasAttribute("disabled"), true);
+});
+
+test("Notifications: quiet hours, the choice per kind and a bot's switch save the owner's rules (#289)", async () => {
+  browser("granted", { registered: true });
+  const saved: unknown[] = [];
+  routes["PUT /api/bots/casa"] = (call) => (saved.push(call.body), { ...bot("casa"), ...call.body });
+  routes["GET /api/bots"] = () => ({
+    bots: [bot("atlas", { primary: true }), bot("dev", { section: "Work" }), bot("casa", { notifications: false })],
+  });
+  await section("NotificationsSection");
+  assert.deepEqual(
+    $$("section[aria-label]").map((group) => group.getAttribute("aria-label")),
+    ["On this device", "Quiet hours", "What notifies", "Per bot"],
+  );
+  assert.match(text(), /Off · everything rings when it arrives/);
+  assert.equal($("[aria-label='Quiet from']"), null, "the window shows once it is on");
+  await click($<HTMLElement>("[role=switch][aria-label='Silence at night']")!);
+  await settle();
+  assert.equal(puts().at(-1)?.notify.quiet.on, true);
+  assert.ok($("[aria-label='Quiet from']"), "the hours");
+  await click(radio("Which nights", "Weekdays")!);
+  await settle();
+  assert.equal(puts().at(-1)?.notify.quiet.days, "weekdays");
+  assert.equal(puts().at(-1)?.notify.quiet.on, true, "a later change keeps the earlier one");
+  assert.match($("[data-kind=request]")!.textContent!, /Always rings/, "requests can't be turned off");
+  await click(radio("How Bots talking notifies", "Rings")!);
+  await settle();
+  assert.equal(puts().at(-1)?.notify.kinds.botTalk, "sound");
+  assert.match(text(), /Silencing never hides anything/);
+  await click($<HTMLElement>("[role=switch][aria-label='Notifications from Casa']")!);
+  await settle();
+  assert.deepEqual(saved, [{ notifications: false }]);
+  assert.match($("[data-bot=casa]")!.textContent!, /Muted · its requests still wait in Needs you/);
+  assert.ok(buttonNamed("Notify again"));
 });
 
 // ---------- Bots ----------

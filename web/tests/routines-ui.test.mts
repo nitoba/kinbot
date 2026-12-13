@@ -1131,7 +1131,7 @@ test("with no routines the page invites you to start one, with ideas that open a
     "the header has no button until there is a list",
   );
   const ideas = [...host.querySelectorAll("button")].filter((el) =>
-    /Brief me on calendar and email|Check backups and disk space/.test(el.textContent),
+    /Brief me on calendar and email|Warn me when a price drops/.test(el.textContent),
   );
   assert.equal(ideas.length, 2);
   assert.match(ideas[0].textContent, /Every weekday at 8/);

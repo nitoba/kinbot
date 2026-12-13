@@ -10,7 +10,8 @@ import { botTokens } from "../../lib/kinbot/botTokens";
 import type { StepId } from "../../../../shared/onboarding.mts";
 import { restOf, TIMING } from "../../lib/kinbot/crewReactions";
 import { acknowledgeElsewhere, onboard, useOnboarding, useOnboardingStore } from "../../lib/kinbot/onboarding";
-import { canPause, progressOf, providerEvent, railOf, stepBefore } from "../../lib/kinbot/onboardingModel";
+import { progressOf, providerEvent, railOf, stepBefore } from "../../lib/kinbot/onboardingModel";
+import { deviceKind } from "../../lib/kinbot/activity";
 import { useProviders } from "../../lib/kinbot/providers";
 import { useCrew } from "../../lib/kinbot/useCrew";
 import { useNarrow, useOnline } from "../../lib/kinbot/useNarrow";
@@ -23,7 +24,8 @@ import { OnboardingCrew } from "./OnboardingCrew";
 import { ConnectStep } from "./OnboardingConnect";
 import { FirstBotStep } from "./OnboardingFirstBot";
 import { Step, type StepContext } from "./OnboardingParts";
-import { AppStep, NotifyStep, T3Step } from "./OnboardingSteps";
+import { AppStep, T3Step } from "./OnboardingSteps";
+import { PhoneStep } from "./OnboardingPhone";
 import { ProvidersStep } from "./OnboardingAccounts";
 import { ReadyStep } from "./OnboardingReady";
 
@@ -33,7 +35,7 @@ const BODIES: Record<StepId, () => React.JSX.Element> = {
   bot: FirstBotStep,
   connect: ConnectStep,
   app: AppStep,
-  notify: NotifyStep,
+  notify: PhoneStep,
   ready: ReadyStep,
 };
 
@@ -69,20 +71,18 @@ function Guide({
 }) {
   const narrow = useNarrow();
   const online = useOnline();
-  const { live: seen, setNotifying } = useOnboardingLive(state.botSlug, { tools: true });
+  const { live: seen } = useOnboardingLive(state.botSlug, { tools: true });
   // "Create your access" was the first step, and it is done: the account exists (issue #240).
   const hasAccount = useAccount((account) => account.state?.status === "ready");
-  const live = useMemo(() => (hasAccount ? { ...seen, account: true } : seen), [seen, hasAccount]);
+  // On a phone the phone step is the one that installs the app (issue #288).
+  const [phone] = useState(() => deviceKind() === "phone");
+  const live = useMemo(() => ({ ...seen, phone, ...(hasAccount ? { account: true } : {}) }), [seen, phone, hasAccount]);
   // The page takes the colour of the bot being made, and keeps the colour of the one that was.
   const [tint, setTint] = useState<string | null>(null);
-  const person = useApp((s) => s.settings?.userName);
   const bot = useApp((s) => (state.botSlug ? s.bots[state.botSlug] : undefined));
   const { shown, leaving } = useShown(state.at);
   const locked = shown === "bot" && live.providersKnown && live.connected.length === 0;
-  const rest = useMemo(
-    () => restOf(shown, { t3: live.t3, locked, person: person || undefined, bot: bot?.name }),
-    [shown, live.t3, locked, person, bot?.name],
-  );
+  const rest = useMemo(() => restOf(shown, { t3: live.t3, locked }), [shown, live.t3, locked]);
   const { view, send } = useCrew(rest);
   // Which steps there are waits for the look at the other apps, a moment at most: the total never changes mid-way.
   const known = live.toolsFound !== null;
@@ -102,17 +102,16 @@ function Guide({
 
   // With no tool anywhere to bring, "Connect your apps" is passed over on the way out of the first bot: after the gateway
   // has the bot step, so a save that fails never skips past it.
+  // On a phone, "Install the app" is passed over the same way: the phone step adds the app to the home screen itself.
   const leave = async (action: { op: "complete" | "skip"; step: StepId; botSlug?: string }) => {
     await onboard(action);
     if (action.step === "bot" && live.toolsFound === 0 && useOnboardingStore.getState().state?.at === "connect")
       await onboard({ op: "skip", step: "connect" });
+    if (live.phone && useOnboardingStore.getState().state?.at === "app") await onboard({ op: "go", at: "notify" });
   };
 
-  // The crew arrives with the page, and celebrates on the last step.
+  // The crew arrives with the page.
   useEffect(() => send({ type: "arrive" }), [send]);
-  useEffect(() => {
-    if (shown === "ready") send({ type: "finish" });
-  }, [shown, send]);
 
   // What the providers' list does (a sign-in ends, an install fails) is the crew's news on the providers step.
   const list = useProviders((s) => s.list);
@@ -128,7 +127,6 @@ function Guide({
     live,
     narrow,
     send,
-    setNotifying,
     setTint,
     next: (step, botSlug) => {
       send({ type: "step-done" });
@@ -185,16 +183,14 @@ function Guide({
         onPointerOver={over}
         onInput={input}
       >
-        {!narrow && (
-          <Rail items={rail} onGo={context.go} onSkip={canPause(state.at) ? pause : undefined} current={state.at} />
-        )}
+        {!narrow && <Rail items={rail} onGo={context.go} onSkip={pause} current={state.at} />}
         <main className={clsx("kin-ob-panel", !narrow && "kin-inset")} data-inset={narrow ? undefined : ""}>
           {narrow && (
             <TopBar
               {...progressOf(state, live)}
               segments={segmentsOf(progressOf(state, live).total, progressOf(state, live).at)}
               known={known}
-              onSkip={canPause(state.at) ? pause : undefined}
+              onSkip={pause}
             />
           )}
           {!online && (
@@ -223,7 +219,6 @@ function Guide({
                     : null
                 }
                 narrow={narrow}
-                party={shown === "ready"}
               />
             )}
             {elsewhere ? (

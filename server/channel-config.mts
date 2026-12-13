@@ -30,6 +30,10 @@ type Stored = {
   owner: ChannelOwner | null;
   pairing: { codeHash: string; expiresAt: string } | null;
   needsYou: boolean;
+  /** Voice notes are written down on this computer and the bot gets the words; off, the owner is told to write. */
+  voice: boolean;
+  /** The bot a new chat talks to (a slug); null: the Main Bot. */
+  answers: string | null;
   connectedAt: string | null;
   sealed: VaultEnvelope | null;
 };
@@ -39,6 +43,8 @@ const EMPTY: Stored = {
   owner: null,
   pairing: null,
   needsYou: false,
+  voice: true,
+  answers: null,
   connectedAt: null,
   sealed: null,
 };
@@ -50,6 +56,9 @@ export type TelegramView = {
   owner: { name: string; pairedAt: string } | null;
   pairing: { expiresAt: string } | null;
   needsYou: boolean;
+  voice: boolean;
+  /** The bot the owner's chat talks to now (a slug); null: the Main Bot. */
+  answers: string | null;
   connectedAt: string | null;
   /** The seal is there but won't open (Kinbot moved to another computer without its vault key). */
   unreadable?: true;
@@ -106,6 +115,8 @@ export function createTelegramConfig({
         owner,
         pairing,
         needsYou: raw.needsYou === true,
+        voice: raw.voice !== false,
+        answers: str(raw.answers),
         connectedAt: str(raw.connectedAt),
         sealed: raw.sealed ?? null,
       };
@@ -151,6 +162,8 @@ export function createTelegramConfig({
       owner: stored.owner ? { name: stored.owner.name, pairedAt: stored.owner.pairedAt } : null,
       pairing: live ? { expiresAt: live.expiresAt } : null,
       needsYou: stored.needsYou,
+      voice: stored.voice,
+      answers: stored.answers,
       connectedAt: stored.connectedAt,
       ...(stored.sealed && !open ? { unreadable: true as const } : {}),
     };
@@ -162,6 +175,8 @@ export function createTelegramConfig({
     token: () => queue.then(tokenNow, tokenNow),
     owner: (): ChannelOwner | null => read().owner,
     needsYou: () => read().needsYou,
+    voice: () => read().voice,
+    answers: () => read().answers,
     bot: () => read().bot,
     /** Saves a checked token and the bot it belongs to. A new bot forgets the old owner; the same bot keeps it. */
     connect: (value: string, bot: TelegramBotInfo) =>
@@ -210,6 +225,16 @@ export function createTelegramConfig({
       serial(async () => {
         const stored = read();
         await write({ ...stored, needsYou: on });
+      }),
+    setVoice: (on: boolean) =>
+      serial(async () => {
+        const stored = read();
+        await write({ ...stored, voice: on });
+      }),
+    setAnswers: (slug: string | null) =>
+      serial(async () => {
+        const stored = read();
+        await write({ ...stored, answers: slug });
       }),
     disconnect: () =>
       serial(async () => {

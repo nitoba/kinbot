@@ -17,6 +17,7 @@ import {
 } from "../icons";
 import { GroupAvatar } from "./Avatar";
 import { HoldButton, Menu, Modal, Pill, Spinner, type MenuItem, type MenuPoint } from "./ui";
+import { useGrowth } from "../lib/kinbot/sidebarGrowth";
 import { loadRooms, openDialog, removeRoom, saveRoom, saveSettings, selectRoom, toast, useApp } from "../store";
 import { type RoomSummary } from "../lib/rooms";
 import { copyText } from "../lib/t3";
@@ -177,6 +178,7 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
   const roomSeen = useApp((s) => s.roomSeen);
   const [collapsed, setCollapsed] = useState<Record<string, boolean>>(readCollapsed);
   const { openRoomMenu, nodes: roomMenu } = useRoomMenu();
+  const grown = useGrowth("rooms", page === "room");
 
   // Rooms that aren't open still get replies: refresh the list now and then so their unread dot
   // and "answering" state don't wait for a reload.
@@ -222,6 +224,8 @@ export function RoomsSection({ large = false }: { large?: boolean }) {
   const selected = (room: RoomSummary) => page === "room" && selectedRoom === room.id;
   const unread = (room: RoomSummary) => roomUnread(room, roomSeen[room.id], selected(room)); // Only what is for the person
   const fold = (key: string) => setCollapsed((current) => ({ ...current, [key]: !current[key] }));
+  // Rooms come into the sidebar with the first one (the list above keeps loading, so the first one is found).
+  if (!grown.show) return null;
 
   return (
     <div className="room-list mb-2">

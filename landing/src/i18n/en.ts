@@ -384,7 +384,7 @@ export const en: Dictionary = {
     tabs: [
       { id: 'linux', label: 'Linux' },
       { id: 'macos', label: 'macOS', badge: 'new' },
-      { id: 'windows', label: 'Windows', badge: 'soon' },
+      { id: 'windows', label: 'Windows', badge: 'limited' },
     ],
     steps: [
       {
@@ -401,9 +401,10 @@ export const en: Dictionary = {
       },
     ],
     firstBot: { name: 'Pip', says: 'Hi! What should I help with?' },
-    windowsBody: 'Windows is coming later.',
+    windowsBody:
+      'Windows has no installer yet, and bots aren’t kept apart from your files there yet. If T3 Code is installed, you can install Kinbot from PowerShell.',
     setupAlt: 'The Kinbot setup screen, where Porcelana connects your AI accounts.',
-    watch: 'Watch releases',
+    windowsLink: 'See the Windows steps',
     mobileHint: 'On a phone the command can’t run. Copy the link and open it on your computer.',
     copyLong: 'Copy command',
     copyFailNote: 'Couldn’t copy. The command is selected: press Ctrl+C.',
@@ -436,7 +437,7 @@ export const en: Dictionary = {
       },
       {
         q: 'Does it work on my computer?',
-        a: 'Linux and macOS, yes. Windows is coming later.',
+        a: 'Linux and macOS, yes. On Windows you can install it from PowerShell, but there’s no installer yet and bots aren’t kept apart from your files there.',
       },
       {
         q: 'How do I remove it?',

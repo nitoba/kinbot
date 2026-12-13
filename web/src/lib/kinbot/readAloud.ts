@@ -13,7 +13,7 @@ export function createReadAloud(engine: Listen) {
   let seen: Set<string> | null = null;
   /** Every entry of this chat, so Listen on one of them is this chat's to stop when it is left. */
   const mine = new Set<string>();
-  let queue: { id: string; text: string; label: string | null }[] = [];
+  let queue: { id: string; text: string; label: string | null; bot: string | null }[] = [];
   const pump = () => {
     // A failed reply is over: the next one goes on (it replaces the failed pill, which has told its story).
     const { phase } = engine.getSnapshot();
@@ -34,7 +34,12 @@ export function createReadAloud(engine: Listen) {
      */
     feed(
       entries: readonly SpokenEntry[],
-      { enabled, label, live = true }: { enabled: boolean; label: string | null; live?: boolean },
+      {
+        enabled,
+        label,
+        bot = null,
+        live = true,
+      }: { enabled: boolean; label: string | null; bot?: string | null; live?: boolean },
     ) {
       for (const entry of entries) mine.add(entry.id);
       if (!live) return;
@@ -47,7 +52,7 @@ export function createReadAloud(engine: Listen) {
         if (entry.streaming || seen.has(entry.id)) continue;
         seen.add(entry.id);
         if (enabled && entry.text && speakableText(entry.text).trim())
-          queue.push({ id: entry.id, text: entry.text, label });
+          queue.push({ id: entry.id, text: entry.text, label, bot });
       }
       queue = queue.slice(-3);
       if (!enabled) queue = [];

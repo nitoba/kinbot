@@ -57,6 +57,7 @@ import {
 } from "./fixture-scenarios.mts";
 import { seedQuestions } from "./fixture-questions.mts"; // (#227)
 import { createVoiceModelsFixture } from "./fixture-voice-models.mts";
+import { createReplyVoicesFixture } from "./fixture-reply-voices.mts";
 import type {
   FixtureInteractions,
   FixtureItem,
@@ -748,6 +749,8 @@ export async function startFakeT3(
       : (showcaseFx as unknown as ReturnType<typeof seedLatestT3> | null);
   // T3 0.1.16's speech models, downloads and all (scripts/fixture-voice-models.mts).
   const voiceModels = scenario === "dictation" || showcase ? createVoiceModelsFixture({ english: showcase }) : null;
+  // (#304) T3 0.1.16's local voices for the replies (scripts/fixture-reply-voices.mts).
+  const replyVoices = scenario === "dictation" || showcase ? createReplyVoicesFixture() : null;
   const avatars = scenario === "avatars" ? seedAvatars({ threads, items, runs, model: MODEL }) : null;
   const activity = scenario === "activity" ? seedActivity({ threads, items, runs, model: MODEL }) : null;
   // The Needs you page and per-bot access share one set of waiting requests; each bot's threads carry its level's mode.
@@ -1181,6 +1184,7 @@ export async function startFakeT3(
       if (scenario === "whats-new" && url.pathname === "/fixture/releases" && req.method === "GET")
         return json(res, 200, whatsNewReleases(String(url.searchParams.get("current")))); // (#200) GitHub's list for the What's new scenario
       if (voiceModels && (await voiceModels.http(req, url, (status, body) => json(res, status, body)))) return;
+      if (replyVoices && (await replyVoices.http(req, url, (status, body) => json(res, status, body), res))) return;
       if (latest && url.pathname === "/api/voice/status" && req.method === "GET")
         return json(res, 200, latest.voiceStatus);
       if (latest && url.pathname === "/api/voice/transcribe" && req.method === "POST") {
@@ -2133,6 +2137,7 @@ export async function startFakeT3(
       stopActivity?.();
       browserFx?.close();
       voiceModels?.close();
+      replyVoices?.close();
       for (const ws of wss.clients) ws.terminate();
       await new Promise((resolve) => wss.close(resolve));
       await new Promise((resolve) => {

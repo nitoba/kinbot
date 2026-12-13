@@ -33,11 +33,11 @@ const threadId = {
 const summary = {
   type: "string",
   description:
-    "One short sentence in the first person, in the chat's language, saying what you changed (\"Adjusted my instructions\", \"Fixed the Invoices skill\"). The person sees it as the card's title.",
+    'One short sentence in the first person, in the chat\'s language, saying what you changed ("Adjusted my instructions", "Fixed the Invoices skill"). The person sees it as the card\'s title.',
 };
 const detail = {
   type: "string",
-  description: "One line on what it means for them (\"Bank emails now come in 3 lines.\"). Optional.",
+  description: 'One line on what it means for them ("Bank emails now come in 3 lines."). Optional.',
 };
 
 export const SELF_CHANGE_TOOLS = [
@@ -48,7 +48,12 @@ export const SELF_CHANGE_TOOLS = [
       "Replace your standing instructions (the part of your instructions the person writes and sees in the Instructions tab) with new text. Use this, never a file edit, when you change how you work: the person sees one line with what changed and can undo it. Send the whole new text, not a part.",
     inputSchema: {
       type: "object",
-      properties: { text: { type: "string", description: "The whole new text, plain prose." }, summary, detail, threadId },
+      properties: {
+        text: { type: "string", description: "The whole new text, plain prose." },
+        summary,
+        detail,
+        threadId,
+      },
       required: ["text", "summary", "threadId"],
     },
   },
@@ -94,7 +99,10 @@ export const SELF_CHANGE_TOOLS = [
     inputSchema: {
       type: "object",
       properties: {
-        app: { type: "string", description: `The app's name as people know it ("Gmail"), at most ${APP_CONNECT_LIMITS.app} characters.` },
+        app: {
+          type: "string",
+          description: `The app's name as people know it ("Gmail"), at most ${APP_CONNECT_LIMITS.app} characters.`,
+        },
         why: {
           type: "string",
           description: `One line in the chat's language on what you'll use it for ("To read the bank's emails."), at most ${APP_CONNECT_LIMITS.why} characters.`,
@@ -235,7 +243,12 @@ export function createSelfChangeTools({
           default:
             return fail(`Unknown tool ${name}`);
         }
-        const change = await changes.apply(bot.slug, { kind, target, ...words }, subjectOf(bot, { kind, target }), next);
+        const change = await changes.apply(
+          bot.slug,
+          { kind, target, ...words },
+          subjectOf(bot, { kind, target }),
+          next,
+        );
         if (!change) return json({ changed: false, note: "That is already how it is: nothing changed." });
         log(`${bot.slug}: ${name} ${change.id}`);
         onChange(bot.slug);

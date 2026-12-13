@@ -71,6 +71,8 @@ import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_UI } from "./en/ui.mts";
+import { EN_CHANGES } from "./en/self-changes.mts";
+import { PT_CHANGES } from "./pt-BR/self-changes.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
 import { EN_CHATS } from "./en/chats.mts";
 import { PT_CHATS } from "./pt-BR/chats.mts";
@@ -171,6 +173,7 @@ export const EN = {
   ...EN_ACCOUNT,
   ...EN_MEMORY,
   ...EN_UI,
+  ...EN_CHANGES,
   ...EN_CHATS,
   ...EN_CONVERSATION,
   ...EN_ROOMS,
@@ -241,6 +244,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_ACCOUNT,
   ...PT_MEMORY,
   ...PT_UI,
+  ...PT_CHANGES,
   ...PT_CHATS,
   ...PT_CONVERSATION,
   ...PT_ROOMS,

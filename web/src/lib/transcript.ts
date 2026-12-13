@@ -16,6 +16,7 @@ import { joinsTeam } from "./kinbot/helpers";
 import { fromPerson } from "../../../shared/turn.mts";
 import { checkUiSpec, type UiCheck, type UiSpec } from "../../../shared/ui-spec.mts";
 import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
+import { appConnectedCardId, appConnectWords } from "../../../shared/app-connect.mts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { t } from "./i18n.ts";
 
@@ -106,12 +107,37 @@ export type Entry =
       moved: boolean;
     }
   | { kind: "ui-drawing"; id: string; at: string; runId: string | null }
+  /** (#297) The bot changed itself through the gateway: one sentence, "What changed" and Undo (the change is read by its id). */
+  | {
+      kind: "self-change";
+      id: string;
+      at: string;
+      runId: string | null;
+      subject: SelfChangeSubject;
+      changeId: string;
+      summary: string;
+      detail: string;
+    }
+  /** (#300) The bot asked for an app; `connected` is the message the page sent once it was (hidden, the card says it). */
+  | {
+      kind: "app-connect";
+      id: string;
+      at: string;
+      runId: string | null;
+      app: string;
+      why: string;
+      connected: { messageId: string; at: string } | null;
+      /** The person wrote something else instead: the card stays as "not connected". */
+      moved: boolean;
+    }
   | { kind: "ui-failed"; id: string; at: string; runId: string | null; errors: string[] }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "continuation"; id: string; at: string; threadId: string; title: string } // "Continued from Production server" (#65)
   | { kind: "compaction"; id: string; at: string; before: number | null; after: number | null; summary: string | null } // "Summarized here · 168k → 12k" (#65)
   | { kind: "automated"; id: string; at: string; fromBot: Bot | null; message: AutomatedMessage };
+
+export type SelfChangeSubject = "instructions" | "skill" | "setting";
 
 /** The message a card's answer became (its id is `ui-answer:<card id>`), as the thread recorded it. */
 export type UiAnswer = { messageId: string; text: string; at: string };
@@ -279,6 +305,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     if (cardId && !uiAnswers.has(cardId))
       uiAnswers.set(cardId, { messageId: item.messageId, text: item.text ?? "", at: item.startedAt ?? item.updatedAt });
   }
+  // (#300) The message that told the bot an app is connected: the card shows it, not a bubble.
+  const appConnected = new Map<string, { messageId: string; at: string }>();
+  for (const item of items) {
+    const cardId = item.type === "user_message" ? appConnectedCardId(item.messageId) : null;
+    if (cardId && !appConnected.has(cardId))
+      appConnected.set(cardId, { messageId: item.messageId, at: item.startedAt ?? item.updatedAt });
+  }
   const out: Entry[] = [];
   // Runs that showed a page inline, even when a later render of the same file replaced its card.
   const pageRuns = new Set<string>();
@@ -327,7 +360,7 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
         break;
       }
       case "user_message": {
-        if (answeredMessages.has(i.messageId)) break;
+        if (answeredMessages.has(i.messageId) || appConnectedCardId(i.messageId)) break;
         // (#65) The person's own `/compact` and T3's idle compaction are the divider, not a bubble. Anyone else's
         // (another bot, a routine) compacts the chat too, so it says who asked.
         if (isCompactMessage(i)) {
@@ -553,6 +586,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           out.push(uiEntry(i, input, uiAnswers.get(i.id) ?? null));
           break;
         }
+        if (fromBotServer(i) && (name === "app_connect" || name.startsWith("self_change_"))) {
+          const entry = selfEntry(i, name, input, appConnected.get(i.id) ?? null);
+          if (entry) out.push(entry);
+          break;
+        }
         if (i.status === "failed") break;
         if (/vault_save_(login|contact)$/.test(name)) {
           const out_ = outputText(i);
@@ -625,6 +663,10 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   for (const entry of out)
     if (entry.kind === "ui-card" && !entry.answer)
       entry.moved = laterWords.some((item) => item.ordinal > entry.ordinal);
+    else if (entry.kind === "app-connect" && !entry.connected) {
+      const ordinal = sorted.find((item) => item.id === entry.id)?.ordinal ?? Infinity;
+      entry.moved = laterWords.some((item) => item.ordinal > ordinal && !appConnectedCardId(item.messageId));
+    }
   // A team whose bot has written after it (in the same run) is "answered": once all its helpers are back, the card is a receipt.
   const spoke = new Set<string | null>();
   for (let at = out.length - 1; at >= 0; at--) {
@@ -712,6 +754,38 @@ function readUiCall(i: TurnItem, input: any, answer: UiAnswer | null): Entry {
   const checked = checkedSpec(i, input);
   if ("errors" in checked) return { kind: "ui-failed", id: i.id, at, runId, errors: checked.errors };
   return { kind: "ui-card", id: i.id, at, runId, ordinal: i.ordinal, spec: checked.spec, answer, moved: false };
+}
+
+const SUBJECTS: Record<string, SelfChangeSubject> = {
+  self_change_instructions: "instructions",
+  self_change_skill: "skill",
+  self_change_setting: "setting",
+};
+
+/** (#297, #300) A change the gateway made and recorded, or an app the bot asked for. Nothing while it runs, or when it failed. */
+function selfEntry(
+  i: TurnItem,
+  name: string,
+  input: any,
+  connected: { messageId: string; at: string } | null,
+): Entry | null {
+  if (i.status !== "completed") return null;
+  const at = i.startedAt ?? i.updatedAt;
+  const runId = i.runId ?? null;
+  if (name === "app_connect") {
+    const words = appConnectWords(input?.app, input?.why);
+    if ("error" in words || !/"shown"\s*:\s*true/.test(outputText(i))) return null;
+    return { kind: "app-connect", id: i.id, at, runId, ...words, connected, moved: false };
+  }
+  const subject = SUBJECTS[name];
+  const changeId = /"changeId"\s*:\s*"(chg_[a-f0-9]{16})"/.exec(outputText(i))?.[1];
+  if (!subject || !changeId) return null;
+  const line = (value: unknown, max: number) =>
+    typeof value === "string" ? value.replace(/\s+/g, " ").trim().slice(0, max) : "";
+  const summary = line(input?.summary, 120);
+  return summary
+    ? { kind: "self-change", id: i.id, at, runId, subject, changeId, summary, detail: line(input?.detail, 200) }
+    : null;
 }
 
 /** A tool's output as text, whatever shape the runtime stored it in (escaped JSON included). */

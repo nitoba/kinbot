@@ -61,7 +61,12 @@ test("Undo never writes over a later change, and says why", async (t) => {
   const dir = await temp(t);
   const changes = createSelfChanges({ dir });
   const subject = memory("one");
-  const change = (await changes.apply("atlas", { kind: "instructions", target: "", summary: "s", detail: "" }, subject, "two"))!;
+  const change = (await changes.apply(
+    "atlas",
+    { kind: "instructions", target: "", summary: "s", detail: "" },
+    subject,
+    "two",
+  ))!;
   subject.value = "three"; // the person edited them afterwards
   const stale = await changes.undo("atlas", change.id, () => subject);
   assert.equal(stale.ok, false);
@@ -70,7 +75,10 @@ test("Undo never writes over a later change, and says why", async (t) => {
   subject.value = null; // and then the thing was deleted
   const gone = await changes.undo("atlas", change.id, () => subject);
   assert.equal(!gone.ok && gone.reason, "gone");
-  assert.deepEqual(await changes.undo("atlas", "chg_0000000000000000", () => subject), { ok: false, reason: "unknown" });
+  assert.deepEqual(await changes.undo("atlas", "chg_0000000000000000", () => subject), {
+    ok: false,
+    reason: "unknown",
+  });
 });
 
 test("writing what is already there records nothing", async (t) => {
@@ -125,7 +133,10 @@ test("the tools check the bot's words and settings before anything is written", 
   });
   const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas", legacy: false } };
   const call = async (name: string, args: Record<string, unknown>) =>
-    (await tools.call(name, { threadId: "thr_1", ...args }, context)) as { content: { text: string }[]; isError?: boolean };
+    (await tools.call(name, { threadId: "thr_1", ...args }, context)) as {
+      content: { text: string }[];
+      isError?: boolean;
+    };
   const noWords = await call("self_change_setting", { setting: "color", value: "blue", summary: "  " });
   assert.equal(noWords.isError, true);
   const model = await call("self_change_setting", { setting: "model", value: "sonnet", summary: "Switched model" });

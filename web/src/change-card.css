@@ -1,0 +1,240 @@
+/* A bot's change to itself (#297: ChangeCard.tsx) and the app a request needs (#300: AppConnectCard.tsx), board 42.
+ * Both are rich cards (rich.css): the tint, the tile, the row and the footer are theirs. What is here: the change's toggle,
+ * its diff, the undone and problem states, the app's colour glow, the "finish in the window" line and the connected check.
+ * Tokens only; motion is transform/opacity, and nothing moves under prefers-reduced-motion. */
+@layer components {
+  /* ---- The change ---- */
+  .chg-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 32px;
+    padding: 0 8px;
+    border-radius: 9px;
+    color: var(--fg-muted);
+    font-size: 13px;
+    font-weight: 500;
+    white-space: nowrap;
+    transition:
+      color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out;
+  }
+  .chg-toggle:hover {
+    color: var(--fg);
+    background: var(--rich-fill);
+  }
+  .chg-toggle:focus-visible,
+  .chg-row-undo:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 1px;
+  }
+  .chg-caret {
+    transition: rotate var(--motion-fast) ease-out;
+  }
+  [data-open] .chg-caret {
+    rotate: 180deg;
+  }
+  .chg-undo {
+    height: 34px;
+    padding-inline: 12px;
+  }
+  .chg-diff {
+    margin: 0 14px 14px;
+    padding: 8px;
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    background: var(--rich-inset);
+  }
+  .chg-diff-lines {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+    font-family: var(--font-mono);
+    font-size: 12.5px;
+    line-height: 19px;
+  }
+  .chg-diff-lines li {
+    display: flex;
+    gap: 10px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    overflow-wrap: anywhere;
+    white-space: pre-wrap;
+  }
+  .chg-diff-lines li[data-op="remove"] {
+    background: color-mix(in srgb, var(--danger) 9%, transparent);
+  }
+  .chg-diff-lines li[data-op="add"] {
+    background: color-mix(in srgb, var(--success) 10%, transparent);
+  }
+  .chg-diff-op {
+    flex: none;
+    width: 8px;
+    font-weight: 600;
+  }
+  li[data-op="remove"] .chg-diff-op {
+    color: var(--danger-text);
+  }
+  li[data-op="add"] .chg-diff-op {
+    color: var(--success-text);
+  }
+  .chg-diff-none,
+  .chg-diff-more {
+    margin: 6px 10px 2px;
+    color: var(--fg-muted);
+    font-size: 12px;
+  }
+  /* Undone: the row stays, quiet, so the chat still says what happened. */
+  .chg-undone .rich-row-main {
+    background: none;
+  }
+  .chg-undone .rich-row-title {
+    color: var(--fg-muted);
+    font-weight: 500;
+  }
+  .chg-undone .rich-tile {
+    opacity: 0.55;
+  }
+  .chg-undone-chip {
+    padding: 4px 10px;
+    border-radius: 8px;
+    background: var(--rich-fill);
+    color: var(--fg-faint);
+    font-size: 12px;
+    font-weight: 500;
+  }
+  /* The same change in "What I did": Undo is a quiet link where the row's meta goes. */
+  .chg-row-undo {
+    border-radius: 6px;
+    color: var(--tint-text, var(--fg-muted));
+    font-weight: 500;
+  }
+  .chg-row-undo:hover:not(:disabled) {
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .chg-row-problem {
+    color: var(--warn-text);
+  }
+
+  /* ---- The app ---- */
+  /* The app's own colour (Gmail's red) glows from the corner, as on the Connectors page; the bot's tint otherwise. */
+  .appc-card[style*="--appc-tint"] .rich-head,
+  .appc-card[style*="--appc-tint"] .rich-row-main {
+    background: radial-gradient(
+      120% 220% at 0% 0%,
+      color-mix(in srgb, var(--appc-tint) 16%, transparent) 0%,
+      transparent 60%
+    );
+  }
+  .appc-card[style*="--appc-tint"][data-waiting] {
+    border-color: color-mix(in srgb, var(--appc-tint) 45%, var(--edge));
+    box-shadow:
+      inset 0 0 0 0.5px color-mix(in srgb, var(--appc-tint) 45%, transparent),
+      var(--lift);
+  }
+  .appc-tile {
+    background: var(--surface-tile);
+  }
+  .appc-safe {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .appc-safe svg {
+    color: var(--success-text);
+  }
+  .appc-failed {
+    color: var(--danger-text);
+  }
+  .appc-wait {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 18px 16px;
+    color: var(--tint-text);
+    font-size: 12.5px;
+  }
+  .appc-wait-dot {
+    width: 7px;
+    height: 7px;
+    flex: none;
+    border-radius: 999px;
+    background: currentColor;
+  }
+  .appc-reopen {
+    margin-left: auto;
+    border-radius: 6px;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+  }
+  .appc-reopen:hover {
+    color: var(--fg);
+  }
+  .appc-done {
+    display: grid;
+    width: 30px;
+    height: 30px;
+    place-items: center;
+    border: 2px solid var(--success);
+    border-radius: 999px;
+    color: var(--success-text);
+  }
+  .appc-quiet {
+    box-shadow: none;
+  }
+  .appc-quiet .rich-row-main {
+    padding-block: 10px;
+    background: none;
+  }
+  .appc-quiet .rich-row-title {
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .appc-wait-dot {
+      animation: appc-breathe 1.6s ease-in-out infinite;
+    }
+    .appc-done {
+      animation: appc-pop 260ms cubic-bezier(0.2, 0.9, 0.3, 1.3) backwards;
+    }
+    .chg-diff {
+      animation: rich-strip-in var(--motion-in) ease-out;
+    }
+  }
+  @keyframes appc-breathe {
+    50% {
+      opacity: 0.35;
+      scale: 0.8;
+    }
+  }
+  @keyframes appc-pop {
+    from {
+      opacity: 0;
+      scale: 0.6;
+    }
+  }
+
+  /* ---- Phone: the change's buttons go under its sentence ---- */
+  @media (max-width: 639px) {
+    .chg-card .rich-row-main {
+      flex-wrap: wrap;
+    }
+    .chg-card .rich-row-aside {
+      width: 100%;
+      justify-content: flex-end;
+      padding-left: 50px;
+    }
+    .chg-card .chg-undo {
+      width: auto;
+      height: 36px;
+      font-size: 13px;
+    }
+    .chg-diff {
+      margin: 0 12px 12px;
+    }
+  }
+}

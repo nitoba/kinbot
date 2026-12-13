@@ -8,6 +8,7 @@
 import { randomBytes } from "node:crypto";
 import { constants, promises as fs } from "node:fs";
 import path from "node:path";
+import { plainText } from "../shared/plain-text.mts";
 import { replaceFile } from "./safe-write.mts";
 
 export type ChangeKind = "instructions" | "skill" | "setting";
@@ -43,18 +44,13 @@ const SLUG = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const FILE_LIMIT = 4 << 20;
 
 const oneLine = (value: unknown, max: number) =>
-  typeof value === "string"
-    ? value
-        .replace(/[\u0000-\u001f\u007f]+/gu, " ")
-        .replace(/\s+/gu, " ")
-        .trim()
-        .slice(0, max)
-    : "";
+  typeof value === "string" ? plainText(value).replace(/\s+/gu, " ").trim().slice(0, max) : "";
 
 /** The bot's sentence and line, checked: a summary is required, both are one plain line. */
 export function changeWords(summary: unknown, detail: unknown): { summary: string; detail: string } {
   const said = oneLine(summary, CHANGE_LIMITS.summary);
-  if (!said) throw Object.assign(new Error("summary is required: one sentence, in the chat's language."), { status: 400 });
+  if (!said)
+    throw Object.assign(new Error("summary is required: one sentence, in the chat's language."), { status: 400 });
   return { summary: said, detail: oneLine(detail, CHANGE_LIMITS.detail) };
 }
 
@@ -75,7 +71,9 @@ export function shortDiff(
   for (let i = a.length - 1; i >= 0; i--)
     for (let j = b.length - 1; j >= 0; j--)
       table[i * cols + j] =
-        a[i] === b[j] ? table[(i + 1) * cols + j + 1]! + 1 : Math.max(table[(i + 1) * cols + j]!, table[i * cols + j + 1]!);
+        a[i] === b[j]
+          ? table[(i + 1) * cols + j + 1]! + 1
+          : Math.max(table[(i + 1) * cols + j]!, table[i * cols + j + 1]!);
   const lines: DiffLine[] = [];
   let i = 0;
   let j = 0;
@@ -98,12 +96,13 @@ export const viewOf = (change: SelfChange): ChangeView => {
   return { ...rest, ...shortDiff(before, after) };
 };
 
+const textOrNull = (x: unknown) => (x === null ? null : typeof x === "string" ? x : undefined);
+
 function parseChange(value: unknown): SelfChange | null {
   if (!value || typeof value !== "object") return null;
   const v = value as Record<string, unknown>;
-  const text = (x: unknown) => (x === null ? null : typeof x === "string" ? x : undefined);
-  const before = text(v.before);
-  const after = text(v.after);
+  const before = textOrNull(v.before);
+  const after = textOrNull(v.after);
   if (
     typeof v.id !== "string" ||
     !ID.test(v.id) ||

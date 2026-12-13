@@ -47,6 +47,7 @@
 @import "./pages.css"; /* the finish of the main pages: their bar, Home, Needs you, All chats, the sidebar, search, the notices */
 @import "./bot-map.css"; /* the Bot map: the sky, the orbit, the sections and the panel */
 @import "./ui-card.css"; /* the cards a bot draws: pieces, choices, charts, steps and their states (issue #204) */
+@import "./change-card.css"; /* a bot's change to itself with Undo (#297), and the app a request needs (#300) */
 
 /* ---- Type: Geist for text, Geist Mono for code and numbers, Bricolage Grotesque for names. ---- */
 /* Kinbot's index.css already sets --font-sans/--font-mono in its @theme, and Tailwind keeps the first

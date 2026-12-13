@@ -240,9 +240,6 @@ export function AppConnectCard({
               ) : undefined
             }
           >
-            <button type="button" className={richButton("soft")} onClick={notNow} disabled={busy}>
-              {t("appc.notNow")}
-            </button>
             <button
               type="button"
               className={richButton("primary")}
@@ -258,6 +255,9 @@ export function AppConnectCard({
               ) : (
                 t("appc.connect")
               )}
+            </button>
+            <button type="button" className={richButton("soft")} onClick={notNow} disabled={busy}>
+              {t("appc.notNow")}
             </button>
           </RichFooter>
         )}

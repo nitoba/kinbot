@@ -14,7 +14,7 @@ const env = await moduleEnv("wave2-small", (path) =>
     `export { TEXT_SCALE, applyTextSize, deviceTextSize, setDeviceTextSize, sizeOfScale, textScale } from ${path("lib/kinbot/textSize.ts")};`,
     `export { MODEL_PHOTO_LIMIT, needsReduction, reduceForModel, reducedFrom } from ${path("lib/photoReduce.ts")};`,
     `export { ReducedNote } from ${path("components/kinbot/ReducedNote.tsx")};`,
-    `export { lastAnswer, sampleKey } from ${path("lib/kinbot/modelSample.ts")};`,
+    `export { lastAnswer, runSample, sampleKey, startSample } from ${path("lib/kinbot/modelSample.ts")};`,
     `export { useModelChangeStep } from ${path("components/kinbot/ModelChangeWarning.tsx")};`,
     `export { ModelPicker } from ${path("components/ModelPicker.tsx")};`,
     `export { useApp } from ${path("store.ts")};`,
@@ -217,4 +217,103 @@ test("the example is the model's last answer, trimmed and kept short", () => {
   assert.equal(m.lastAnswer([]), null);
   assert.equal(m.lastAnswer([{ type: "assistant_message", text: "x".repeat(900) }])!.length, 700);
   assert.equal(m.sampleKey("atlas", { instanceId: "codex", model: "mini" }), "atlas|codex|mini");
+});
+
+const fakeSteps = (overrides: Record<string, unknown> = {}) => {
+  const log: string[] = [];
+  let ids = 0;
+  const steps = {
+    log,
+    dispatch: async (command: any) => void log.push(`${command.type}:${command.threadId ?? command.targetThreadId}`),
+    send: async (_slug: string, text: string, threadId: string) =>
+      void log.push(`send:${threadId}:${text.slice(0, 20)}`),
+    waitUntilDone: async () => void log.push("done"),
+    isSideChat: () => true,
+    turnItems: async () => [{ type: "assistant_message", text: "Bom dia! Vá caminhar." }],
+    stopIfRunning: async () => void log.push("stop?"),
+    newId: () => `id${++ids}`,
+    ...overrides,
+  };
+  return steps;
+};
+
+test("the example runs in a hidden side chat of an empty archived job, then both are deleted", async () => {
+  const steps = fakeSteps();
+  const text = await m.runSample(bot, { instanceId: "codex", model: "mini" }, steps);
+  assert.equal(text, "Bom dia! Vá caminhar.");
+  assert.deepEqual(
+    steps.log.map((line: string) => line.replace(/:.*/, "")),
+    ["thread.create", "thread.archive", "thread.fork", "send", "done", "stop?", "thread.delete", "thread.delete"],
+  );
+  assert.equal(steps.log[0], "thread.create:id1");
+  assert.equal(steps.log[2], "thread.fork:id2", "the question goes to the side chat, never the bot's own chat");
+  assert.deepEqual(steps.log.slice(-2), ["thread.delete:id2", "thread.delete:id1"]);
+});
+
+test("an example that fails still cleans up, and says nothing was read", async () => {
+  for (const [name, overrides] of [
+    [
+      "fork refused",
+      {
+        dispatch: async (c: any) => {
+          if (c.type === "thread.fork") throw new Error("no");
+        },
+      },
+    ],
+    ["no answer", { turnItems: async () => [] }],
+    [
+      "too slow",
+      {
+        waitUntilDone: async () => {
+          throw new Error("timeout");
+        },
+      },
+    ],
+  ] as const) {
+    const deleted: string[] = [];
+    const steps = fakeSteps({
+      ...overrides,
+      dispatch: async (c: any) => {
+        if (c.type === "thread.delete") deleted.push(c.threadId);
+        else if ((overrides as any).dispatch) await (overrides as any).dispatch(c);
+      },
+    });
+    await assert.rejects(() => m.runSample(bot, { instanceId: "codex", model: "mini" }, steps), undefined, name);
+    assert.deepEqual(deleted.toSorted(), ["id1", "id2"], `${name}: both threads are removed`);
+  }
+});
+
+test("the warning shows the example while it is written, the answer when it comes, and a plain failure when it does not", async () => {
+  await pickMini();
+  const selection = { instanceId: "codex", model: "mini", options: [] };
+  let release: () => void = () => {};
+  const gate = new Promise<void>((resolve) => (release = resolve));
+  const steps = fakeSteps({ waitUntilDone: () => gate });
+  let started: Promise<void> = Promise.resolve();
+  await env.act(async () => {
+    started = m.startSample(bot, selection, steps);
+  });
+  assert.match(document.querySelector("[data-bot-modal]")!.textContent!, /GPT-5 mini is writing an example…/);
+  assert.ok(env.buttonNamed("See an example")!.hasAttribute("disabled"), "one at a time");
+  await env.act(async () => {
+    release();
+    await started;
+  });
+  const dialog = document.querySelector("[data-bot-modal]")!.textContent!;
+  assert.match(dialog, /How GPT-5 mini would say it/);
+  assert.match(dialog, /Bom dia! Vá caminhar\./);
+  await click(env.buttonNamed("Change"));
+  assert.equal(applied.length, 1, "the example never changed anything by itself");
+
+  await unmount();
+  await pickMini();
+  const failing = fakeSteps({ turnItems: async () => [] });
+  await env.act(async () => {
+    await m.startSample(bot, { instanceId: "codex", model: "mini", options: [] }, failing).catch(() => {});
+  });
+  assert.match(
+    document.querySelector('[role="alert"]')!.textContent!,
+    /Couldn't write an example\. Nothing was changed\./,
+  );
+  assert.ok(env.buttonNamed("Try again"), "the same button asks again");
 });

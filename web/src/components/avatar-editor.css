@@ -910,7 +910,7 @@
 /* Desktop: the preview on the left; the header row and every choice on the right. */
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .bot-modal-backdrop > .avatar-editor-sheet {
-    width: min(860px, calc(100vw - 48px));
+    width: min(860px, calc(var(--screen-w) - 48px));
     max-width: none;
   }
   .avatar-editor-sheet {

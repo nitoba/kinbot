@@ -80,12 +80,12 @@ function finished(threadId: string): Promise<void> {
 const running = new Map<string, Promise<void>>();
 
 /** Asks the model once. A second ask while one runs waits for the same answer. */
-export function startSample(bot: Bot, selection: ModelSelection): Promise<void> {
+export function startSample(bot: Bot, selection: ModelSelection, steps: SampleSteps = realSteps): Promise<void> {
   const key = sampleKey(bot.slug, selection);
   const known = running.get(key);
   if (known) return known;
   publish(key, { status: "running" });
-  const job = run(bot, selection)
+  const job = (canSample(bot) ? runSample(bot, selection, steps) : Promise.reject(new Error("unavailable")))
     .then((text) => publish(key, { status: "done", text }))
     .catch(() => publish(key, { status: "failed" }))
     .finally(() => void running.delete(key));
@@ -93,18 +93,53 @@ export function startSample(bot: Bot, selection: ModelSelection): Promise<void> 
   return job;
 }
 
-async function run(bot: Bot, selection: ModelSelection): Promise<string> {
-  if (!canSample(bot)) throw new Error("unavailable");
-  const jobId = uuid();
-  const threadId = uuid();
+/** What the example needs from T3 and the app; the tests give it fakes. */
+export type SampleSteps = {
+  dispatch: (command: Record<string, unknown>, options?: { timeoutMs?: number }) => Promise<unknown>;
+  send: (slug: string, text: string, threadId: string) => Promise<unknown>;
+  waitUntilDone: (threadId: string) => Promise<void>;
+  isSideChat: (threadId: string) => boolean;
+  turnItems: (threadId: string) => Promise<readonly TurnItem[]>;
+  stopIfRunning: (threadId: string) => Promise<void>;
+  newId: () => string;
+};
+
+const realSteps: SampleSteps = {
+  dispatch: (command, options) => t3.dispatch(command as never, options),
+  send: (slug, text, threadId) => sendMessage(slug, text, [], threadId),
+  waitUntilDone: finished,
+  isSideChat: (threadId) => {
+    const thread = useApp.getState().threads[threadId];
+    return !!thread && isSideChat(thread);
+  },
+  turnItems: async (threadId) =>
+    (
+      await threadClient(threadId).call<{ turnItems?: TurnItem[] }>("orchestration.getThreadProjection", {
+        threadId: threadTarget(threadId).threadId,
+      })
+    ).turnItems ?? [],
+  stopIfRunning: async (threadId) => {
+    if (useApp.getState().threads[threadId]?.activeRunId) await interrupt(threadId).catch(() => {});
+  },
+  newId: uuid,
+};
+
+/** The whole exchange: an empty archived job, a hidden side chat of it, one question, the answer, and both gone again. */
+export async function runSample(
+  bot: Pick<Bot, "slug" | "projectId">,
+  selection: ModelSelection,
+  steps: SampleSteps = realSteps,
+): Promise<string> {
+  const jobId = steps.newId();
+  const threadId = steps.newId();
   const actor = { createdBy: "user", creationSource: "web" };
   const cleanup = async () => {
-    if (useApp.getState().threads[threadId]?.activeRunId) await interrupt(threadId).catch(() => {});
-    await t3.dispatch({ type: "thread.delete", threadId }).catch(() => {});
-    await t3.dispatch({ type: "thread.delete", threadId: jobId }).catch(() => {});
+    await steps.stopIfRunning(threadId);
+    await steps.dispatch({ type: "thread.delete", threadId }).catch(() => {});
+    await steps.dispatch({ type: "thread.delete", threadId: jobId }).catch(() => {});
   };
   try {
-    await t3.dispatch(
+    await steps.dispatch(
       {
         type: "thread.create",
         ...actor,
@@ -119,8 +154,8 @@ async function run(bot: Bot, selection: ModelSelection): Promise<string> {
       },
       { timeoutMs: 30_000 },
     );
-    await t3.dispatch({ type: "thread.archive", threadId: jobId });
-    await t3.dispatch(
+    await steps.dispatch({ type: "thread.archive", threadId: jobId });
+    await steps.dispatch(
       {
         type: "thread.fork",
         ...actor,
@@ -132,18 +167,13 @@ async function run(bot: Bot, selection: ModelSelection): Promise<string> {
       },
       { timeoutMs: 30_000 },
     );
-    await sendMessage(bot.slug, samplePrompt(), [], threadId);
-    await finished(threadId);
-    const thread = useApp.getState().threads[threadId];
-    if (!thread || !isSideChat(thread)) throw new Error("lost");
-    const projection = await threadClient(threadId).call<{ turnItems?: TurnItem[] }>(
-      "orchestration.getThreadProjection",
-      { threadId: threadTarget(threadId).threadId },
-    );
-    const text = lastAnswer(projection.turnItems ?? []);
+    await steps.send(bot.slug, samplePrompt(), threadId);
+    await steps.waitUntilDone(threadId);
+    if (!steps.isSideChat(threadId)) throw new Error("lost");
+    const text = lastAnswer(await steps.turnItems(threadId));
     if (!text) throw new Error("empty");
     return text;
   } finally {
-    void cleanup();
+    await cleanup();
   }
 }

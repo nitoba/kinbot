@@ -24,13 +24,15 @@ html[data-font="system"] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
-/* Text size is a zoom of the whole page; the root box is divided by it so it still fills the window. */
+/* Text size is a zoom of the whole page (--kin-zoom, set by lib/kinbot/themeLook.ts). A browser that follows the CSS zoom
+   standard (Chrome 128+, Firefox, Safari) already sizes the root against the window, so <html> is simply 100 % high; but
+   it also stretches viewport units by the zoom, so a "full height" sheet would run 25 % off the screen at XL. The two
+   variables below are the window's height and width in the page's own units: use them instead of 100dvh and 100vw. */
 html {
   zoom: var(--kin-zoom, 1);
-}
-/* Only <html> is divided: body and #root are 100 % of it, so dividing them too would shrink the page again. */
-html {
-  height: calc(100% / var(--kin-zoom, 1));
+  height: 100%;
+  --screen-h: calc(100dvh / var(--kin-zoom, 1));
+  --screen-w: calc(100vw / var(--kin-zoom, 1));
 }
 
 /* The cross-fade: while a theme changes, colour properties ease for a moment (320 ms, ease-out). */
@@ -813,13 +815,13 @@ html {
   gap: 18px;
 }
 .kin-editor-stage .kin-preview {
-  height: min(780px, calc(100dvh - 176px));
+  height: min(780px, calc(var(--screen-h) - 176px));
   min-height: 520px;
 }
 .kin-editor-panel {
   position: relative;
   display: flex;
-  height: min(780px, calc(100dvh - 176px));
+  height: min(780px, calc(var(--screen-h) - 176px));
   min-height: 520px;
   flex-direction: column;
   border: 1px solid var(--edge);
@@ -1325,7 +1327,7 @@ html {
 @media (max-width: 860px) {
   .kin-editor {
     display: flex;
-    min-height: calc(100dvh - 120px);
+    min-height: calc(var(--screen-h) - 120px);
     flex-direction: column;
   }
   .kin-editor-grid {

@@ -103,7 +103,8 @@
 
 /* "I shrank the photo to fit the model": a quiet line under the photo, in the composer and in the sent message (#305). */
 .kin-photo-note {
-  margin: 4px 2px 0;
+  max-width: 260px;
+  margin: 4px 2px 0 auto;
   color: var(--fg-muted);
   font-size: 11.5px;
   line-height: 1.35;
@@ -111,6 +112,7 @@
   text-wrap: balance;
 }
 .chat-pending-words .kin-photo-note {
+  max-width: none;
   margin: 2px 0 0;
   text-align: left;
 }

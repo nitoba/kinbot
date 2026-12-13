@@ -77,6 +77,9 @@
   }
 
   /* ---- the rows ---- */
+  .kin-rv-part {
+    white-space: nowrap;
+  }
   .kin-rv-row[data-in-use] .kf-row-title {
     color: var(--fg);
   }
@@ -135,6 +138,9 @@
   }
   @media (max-width: 639px) {
     .kin-rv-here {
+      display: none;
+    }
+    .kin-rv-word {
       display: none;
     }
     /* Stacked under the name, as every row with a list is on a phone: the list takes the width. */

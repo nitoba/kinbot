@@ -183,7 +183,13 @@ function VoiceRow({
   const kind = voice.kind ? t("rv.kind", { kind: voice.kind }) : "";
   let detail: React.ReactNode = (
     <>
-      {[languageLabel(voice.language), kind].filter(Boolean).join(" · ")}
+      <span className="kin-rv-part">{languageLabel(voice.language)}</span>
+      {kind && (
+        <>
+          {" · "}
+          <span className="kin-rv-part">{kind}</span>
+        </>
+      )}
       {/* The section already says it; a phone keeps the line short */}
       <span className="kin-rv-here"> · {t("rv.onComputer")}</span>
     </>
@@ -261,9 +267,15 @@ function VoiceRow({
     );
   } else
     end = (
-      <Pill variant="soft" onClick={() => void downloadVoice(voice.model, voice.voice)}>
+      <Pill
+        variant="soft"
+        aria-label={`${t("rv.download", { size: size(install.size) })} · ${voice.name}`}
+        onClick={() => void downloadVoice(voice.model, voice.voice)}
+      >
         <DownloadIcon size={14} aria-hidden="true" />
-        {t("rv.download", { size: size(install.size) })}
+        {/* A phone keeps the size: the arrow says the rest */}
+        <span className="kin-rv-word">{t("rv.downloadWord")} · </span>
+        {size(install.size)}
       </Pill>
     );
   return (

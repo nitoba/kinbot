@@ -31,6 +31,7 @@ import { LocalModelPanel } from "./DictationLocal";
 import { RecordSection } from "./VoiceRecording";
 import { useDictationLanguage } from "./DictationModelParts";
 import { useApp } from "../../store";
+import { BotVoicesSection, ReplyVoicesSection } from "./ReplyVoices";
 import { t } from "../../lib/i18n";
 
 // ── Dictation ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -533,6 +534,8 @@ export function VoiceSection() {
       <RecordSection />
       <DictationCard />
       <WhoWritesCard />
+      <ReplyVoicesSection />
+      <BotVoicesSection />
       <ReadingCard />
     </>
   );

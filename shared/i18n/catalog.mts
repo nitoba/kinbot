@@ -67,10 +67,14 @@ import { PT_WHATS_NEW } from "./pt-BR/whats-new.mts";
 import { EN_ACCOUNT } from "./en/account.mts";
 import { EN_DICTATION } from "./en/dictation.mts";
 import { PT_DICTATION } from "./pt-BR/dictation.mts";
+import { EN_REPLY_VOICES } from "./en/reply-voices.mts";
+import { PT_REPLY_VOICES } from "./pt-BR/reply-voices.mts";
 import { PT_ACCOUNT } from "./pt-BR/account.mts";
 import { EN_MEMORY } from "./en/memory.mts";
 import { PT_MEMORY } from "./pt-BR/memory.mts";
 import { EN_UI } from "./en/ui.mts";
+import { EN_CHANGES } from "./en/self-changes.mts";
+import { PT_CHANGES } from "./pt-BR/self-changes.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
 import { EN_CHATS } from "./en/chats.mts";
 import { PT_CHATS } from "./pt-BR/chats.mts";
@@ -174,6 +178,7 @@ export const EN = {
   ...EN_ACCOUNT,
   ...EN_MEMORY,
   ...EN_UI,
+  ...EN_CHANGES,
   ...EN_CHATS,
   ...EN_CONVERSATION,
   ...EN_ROOMS,
@@ -205,6 +210,7 @@ export const EN = {
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
   ...EN_DICTATION,
+  ...EN_REPLY_VOICES,
   ...EN_ALERTS,
 };
 export type MessageKey = keyof typeof EN;
@@ -245,6 +251,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_ACCOUNT,
   ...PT_MEMORY,
   ...PT_UI,
+  ...PT_CHANGES,
   ...PT_CHATS,
   ...PT_CONVERSATION,
   ...PT_ROOMS,
@@ -276,6 +283,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
   ...PT_DICTATION,
+  ...PT_REPLY_VOICES,
   ...PT_ALERTS,
 };
 

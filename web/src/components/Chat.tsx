@@ -118,6 +118,8 @@ import { threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
+import { ChangeCard } from "./kinbot/ChangeCard";
+import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
@@ -390,6 +392,7 @@ export function Chat({
     threadId,
     entries,
     label: identity.name,
+    bot: bot.slug,
     live: !!data && data.stale !== true && !embedded && !archived,
   }); // (#75) Read new replies aloud; remember the replies' words for dictation
   const activeRun = runs
@@ -1214,6 +1217,7 @@ function EntryViewRow({
                 onReply={onReply}
                 onCite={onCite}
                 listen={entry.streaming ? undefined : (identity ?? bot).name}
+                voiceOf={bot.slug}
                 streaming={entry.streaming}
               />
             )}
@@ -1256,6 +1260,19 @@ function EntryViewRow({
       return <UiCardSlot entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-drawing":
       return <UiDrawing />;
+    case "self-change":
+      return (
+        <ChangeCard
+          bot={bot}
+          subject={entry.subject}
+          changeId={entry.changeId}
+          summary={entry.summary}
+          detail={entry.detail}
+          readOnly={!onReply || putAway}
+        />
+      );
+    case "app-connect":
+      return <AppConnectCard entry={entry} bot={bot} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-failed":
       return <UiFailed entry={entry} threadId={threadId} />;
     case "error":
@@ -1272,6 +1289,7 @@ export function BotBubble({
   onReply,
   onCite,
   listen,
+  voiceOf,
   streaming,
 }: {
   text: string;
@@ -1282,6 +1300,7 @@ export function BotBubble({
   onReply?: (text: string, itemId?: string, partial?: boolean) => void;
   onCite?: (text: string) => void;
   /** (#75) The speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string;
+  /** (#304) The bot whose voice reads it. */ voiceOf?: string;
   /** The reply is still arriving: its last bubble fades words in and shows a caret. */ streaming?: boolean;
 }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
@@ -1331,7 +1350,7 @@ export function BotBubble({
       </MessageImages>
       {listen !== undefined && itemId && (
         <div className="mt-1">
-          <ListenButton id={itemId} text={text} label={listen} />
+          <ListenButton id={itemId} text={text} label={listen} bot={voiceOf} />
         </div>
       )}
       {/* (#75) Outside the message body, so Copy and Cite never take it */}

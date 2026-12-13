@@ -451,7 +451,7 @@ test("coarse landscape retains content scrolling and bounded Settings/dialog dec
   );
   assert.equal(computed(".settings-modal").position, "static");
   assert.equal(computed(".settings-modal").maxHeight, "100%");
-  // happy-dom cannot compute dvh; inspect that declaration directly.
+  // happy-dom cannot compute dvh, nor the page's --screen-h (themes.css); inspect that declaration directly.
   const backdrop = sheets
     .find(({ name }) => name === "mobile-settings.css")
     .css.nodes.find((rule): rule is Rule => rule.type === "rule" && rule.selector === ".bot-modal-backdrop");
@@ -459,7 +459,7 @@ test("coarse landscape retains content scrolling and bounded Settings/dialog dec
     backdrop.nodes.find(
       (declaration): declaration is Declaration => declaration.type === "decl" && declaration.prop === "height",
     ).value,
-    "100dvh",
+    "var(--screen-h)",
   );
   assert.equal(computed(".settings-modal").maxWidth, "100%");
   assert.equal(computed(".dialog-body").overflowY, "auto");

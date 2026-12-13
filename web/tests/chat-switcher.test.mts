@@ -662,7 +662,7 @@ test("the sheet animates only when motion is welcome, and keeps clear of the scr
   assert.doesNotMatch(sheetCss, /animation:|transition:/, "every sheet animation sits behind no-preference");
   assert.match(css, /prefers-reduced-motion: no-preference\) \{\s*\.kin-sheet-backdrop \{\s*animation/);
   assert.match(css, /padding-bottom: max\(16px, env\(safe-area-inset-bottom\)\)/, "the home indicator");
-  assert.match(css, /100dvh - max\(44px, env\(safe-area-inset-top\)\)/, "the status bar");
+  assert.match(css, /var\(--screen-h\) - max\(44px, env\(safe-area-inset-top\)\)/, "the status bar");
   assert.match(css, /\.kin-sheet \.kin-chat-item \{\s*min-height: 62px/, "rows are taller than the 44 px touch target");
   assert.match(
     css,

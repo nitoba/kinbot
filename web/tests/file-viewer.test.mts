@@ -159,7 +159,7 @@ test("Escape and a press on the backdrop close it; a press on the head does not"
 test("the stylesheet draws the dialog on a desktop and leaves a phone alone", () => {
   const section = css.slice(css.indexOf("/* ---- File viewer"));
   const desktop = section.slice(section.indexOf("@media (width > 760px)"));
-  assert.match(desktop, /grid-template-columns: min\(880px, calc\(100vw - 64px\)\)/, "880px wide");
+  assert.match(desktop, /grid-template-columns: min\(880px, calc\(var\(--screen-w\) - 64px\)\)/, "880px wide");
   assert.match(desktop, /\.image-viewer-bar \{[^}]*border-radius: 20px 20px 0 0/);
   assert.match(desktop, /\.image-viewer-foot \{[^}]*border-radius: 0 0 20px 20px/);
   assert.match(desktop, /\.image-viewer-stage \{[^}]*height: min\(420px/, "the stage is 420px");

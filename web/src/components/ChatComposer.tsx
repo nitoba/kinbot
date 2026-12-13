@@ -515,6 +515,7 @@ export function ChatComposer({
           <textarea
             ref={ta}
             readOnly={mobile}
+            spellCheck
             enterKeyHint={mobile ? "enter" : undefined}
             aria-autocomplete="list"
             aria-controls={mention && optionCount > 0 ? mentionListId : undefined}

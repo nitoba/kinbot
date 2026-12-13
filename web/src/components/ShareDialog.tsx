@@ -33,6 +33,7 @@ import { botVision } from "../lib/vision";
 import type { Bot } from "../lib/types";
 import "./share-sheet.css";
 import { t } from "../lib/i18n";
+import { foldIncludes } from "../../../shared/fold.mts";
 
 type ShareState =
   | { status: "loading" }
@@ -100,11 +101,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     [bots],
   );
   const matches = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
+    const needle = query.trim();
     if (!needle) return available;
-    return available.filter((bot) =>
-      `${bot.name} ${bot.label ?? ""} ${bot.section ?? ""}`.toLocaleLowerCase().includes(needle),
-    );
+    return available.filter((bot) => foldIncludes(`${bot.name} ${bot.label ?? ""} ${bot.section ?? ""}`, needle));
   }, [available, query]);
   // Each Bot is listed once. With a few Bots (the boards' four) they are one list, the recent ones first, and nothing to
   // search. With more, the shortcuts are the recent Bots (hidden while searching, when every match shows) and the rest of the

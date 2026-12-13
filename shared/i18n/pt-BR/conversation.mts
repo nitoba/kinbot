@@ -98,6 +98,7 @@ export const PT_CONVERSATION: Record<keyof typeof EN_CONVERSATION, string> = {
   "attach.uploadingNamed": "Enviando {name}",
   "attach.photo": "Foto · {size}",
   "attach.uploadingPercent": "Enviando… {percent}%",
+  "attach.reduced": "Reduzi a foto para caber no modelo (de {from} para {to}).",
   "attach.canSee": "{name} consegue ver imagens",
   "attach.cantSee": "Não consegue ver imagens{model}",
   "banner.nowActive": "{name} agora está ativo em {machine}",

@@ -14,6 +14,7 @@ import "./questions.css"; // The bot's question that rises from behind the compo
 import "./scroll-strip.css";
 import { LocaleBoundary } from "./components/LocaleBoundary";
 import { applyCorners } from "./lib/corners";
+import { applyTextSize } from "./lib/kinbot/textSize"; // this device's text size, before the first paint
 import { watchAppUpdate } from "./lib/kinbot/appUpdate"; // "New version · Reload"
 import { watchInstall } from "./lib/kinbot/install"; // "Install app"
 import { installOverlayExit } from "./lib/kinbot/overlayExit"; // Overlays fade out
@@ -30,6 +31,7 @@ captureLink();
 watchLinks(); // a link opened in a tab that is already running changes only the hash
 watchSession();
 applyCorners();
+applyTextSize();
 installOverlayExit();
 installReplyVoices();
 watchInstall(); // The install event can fire before the app renders, so listen first

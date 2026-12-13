@@ -151,6 +151,15 @@ test("the saved choice: the gateway takes a voice, the browser, or nothing, per 
 
 // ── Listen with a local voice ──────────────────────────────────────────────────────────────────────────────────────
 
+/** The parts of SpeechSynthesisUtterance the engine uses; a listener is kept as its `on…` property. */
+const utterance = (text: string): any => {
+  const made: any = { text, rate: 1, lang: "", voice: null };
+  made.addEventListener = (type: string, listener: unknown) => {
+    made[`on${type}`] = listener;
+  };
+  return made;
+};
+
 /** A clock a test drives, and a browser whose speech starts on `start()`. */
 function world() {
   let clockMs = 0;
@@ -159,9 +168,9 @@ function world() {
   const spoken: any[] = [];
   let current: any = null;
   const synth = {
-    speak(utterance: any) {
-      spoken.push(utterance);
-      current = utterance;
+    speak(said: any) {
+      spoken.push(said);
+      current = said;
     },
     cancel() {
       const gone = current;
@@ -169,13 +178,6 @@ function world() {
       gone?.onerror?.({ error: "interrupted" });
     },
     getVoices: () => [{ voiceURI: "luciana", name: "Luciana", lang: "pt-BR", default: true }],
-  };
-  const utterance = (text: string): any => {
-    const made: any = { text, rate: 1, lang: "", voice: null };
-    made.addEventListener = (type: string, listener: unknown) => {
-      made[`on${type}`] = listener;
-    };
-    return made;
   };
   const deps = {
     synth,

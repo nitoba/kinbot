@@ -29,6 +29,7 @@ import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
+import { seedRoutineGate } from "./fixture-routine-gate.mts"; // (#296, #299) A routine's check, and this computer's nights
 import { SHOWCASE_SECTIONS, SHOWCASE_USER, seedShowcaseRoom } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
 import { bwrapInvocation, bwrapStatus } from "./sandbox.mts";
@@ -222,6 +223,7 @@ export function gatewayInvocation(
         ? { T3_ENVIRONMENTS_FILE: path.join(root, "environments.json") }
         : {}),
       T3_TOKEN_FILE: path.join(root, "unused-token"),
+      KINBOT_KEEP_AWAKE_DRY: "1", // (#299) "Keep the computer awake" can be on, and never holds this computer's sleep
       KINBOT_PROC_ROOT: path.join(root, "proc"), // (#160) A made-up process table: nothing runs until a test says so
       T3_SECRETS_DIR: path.join(root, "secrets"),
       VAULT_FILE: path.join(root, "vault", "vault.enc"),
@@ -423,6 +425,8 @@ async function seed(root: string, scenario = "basic") {
       samplesFor(scenario).map((sample) => sample.slug),
       process.env.KINBOT_FIXTURE_LOCALE === "pt-BR" ? "pt" : "en",
     ); // (#292) Home's "To read": a text, a table and a figure
+  if (scenario === "routines")
+    await seedRoutineGate(path.join(root, "bots/.botapp"), process.env.KINBOT_FIXTURE_LOCALE === "pt-BR" ? "pt" : "en");
   if (scenario === "memory") await seedMemory(root);
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "what-i-did") await seedDidFiles(root);

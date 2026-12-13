@@ -1422,7 +1422,12 @@ const keepResult = resultKeeper({
 });
 // (#296, #299) A routine's check before its run, why a run was missed, and keeping the computer awake near routines.
 const awakeJournal = createAwakeJournal({ file: path.join(appDir, "awake-journal.json"), log: (l) => console.log(l) });
-const keepAwake = createKeepAwake({ file: path.join(appDir, "keep-awake.json"), why: () => tr("gate.inhibitWhy") });
+const keepAwake = createKeepAwake({
+  file: path.join(appDir, "keep-awake.json"),
+  why: () => tr("gate.inhibitWhy"),
+  // The fixture's: a computer that can be kept awake, with nothing really held (the developer's own computer sleeps as usual).
+  dry: process.env.KINBOT_KEEP_AWAKE_DRY === "1",
+});
 let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
 const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
   const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));

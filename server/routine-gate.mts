@@ -383,7 +383,8 @@ export function createRoutineGate({
         const span = spanAt(spans, slot);
         return span?.kind === "asleep" || span?.kind === "off";
       });
-      const hour = usualSleepHour(spans, at, timeZone);
+      // The hour on T3's clock, the one routines run on; the owner's setting until T3 said it.
+      const hour = usualSleepHour(spans, at, zone ?? timeZone);
       if (skipped.length < 2 || hour === null) return [];
       const routines = new Set(skipped.map((row) => row.taskId)).size;
       return [

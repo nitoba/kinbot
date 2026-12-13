@@ -4,6 +4,7 @@
 // leaves nothing held for long. The choice is this computer's, kept in a small file beside the gateway's other data.
 import { spawn as nodeSpawn, type ChildProcess } from "node:child_process";
 import { existsSync, promises as fs, readFileSync } from "node:fs";
+import { EventEmitter } from "node:events";
 import path from "node:path";
 import { replaceFile } from "./safe-write.mts";
 
@@ -32,12 +33,21 @@ type Task = {
 };
 type Spawn = (command: string, args: string[]) => ChildProcess;
 
+/** Whether a file is there; a runtime that may not look (Node's permission model) says no, and nothing is held. */
+const exists = (file: string) => {
+  try {
+    return existsSync(file);
+  } catch {
+    return false;
+  }
+};
+
 /** The command that holds sleep off for `seconds`, or null where there is none. */
 export function holdCommand(
   platform: NodeJS.Platform,
   seconds: number,
   why: string,
-  found: (file: string) => boolean = existsSync,
+  found: (file: string) => boolean = exists,
 ): { command: string; args: string[] } | null {
   const secs = String(Math.max(1, Math.ceil(seconds)));
   if (platform === "darwin") return { command: "/usr/bin/caffeinate", args: ["-i", "-t", secs] };
@@ -70,7 +80,8 @@ export function createKeepAwake({
   now = () => Date.now(),
   why = () => "A routine runs soon",
   tickMs = 30_000,
-  found = existsSync,
+  found: look = exists,
+  dry = false,
   log = () => {},
 }: {
   file: string;
@@ -81,8 +92,12 @@ export function createKeepAwake({
   why?: () => string;
   tickMs?: number;
   found?: (file: string) => boolean;
+  /** The fixture's: the computer can be kept awake, and a hold is a process that does nothing. */
+  dry?: boolean;
   log?: (line: string) => void;
 }) {
+  const found = dry ? () => true : look;
+  if (dry) spawn = () => Object.assign(new EventEmitter(), { kill: () => true }) as unknown as ChildProcess;
   let on = false;
   try {
     on = JSON.parse(readFileSync(file, "utf8"))?.on === true;

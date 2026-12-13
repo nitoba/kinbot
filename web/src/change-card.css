@@ -126,7 +126,7 @@
   .appc-card[style*="--appc-tint"] .rich-row-main {
     background: radial-gradient(
       120% 220% at 0% 0%,
-      color-mix(in srgb, var(--appc-tint) 16%, transparent) 0%,
+      color-mix(in srgb, var(--appc-tint) 24%, transparent) 0%,
       transparent 60%
     );
   }

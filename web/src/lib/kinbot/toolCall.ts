@@ -401,7 +401,8 @@ function toolOf(item: TurnItem): CallDescription {
     ...base,
     kind: isApp ? "app" : "tool",
     words,
-    target: mainArgument(input) || null,
+    // (#297) A change's card says what changed: the row doesn't repeat the whole new text.
+    target: (name.startsWith("self_change_") ? text(input?.name) : mainArgument(input)) || null,
     error: state === "failed" ? firstErrorLine(failure) : null,
     body: body(state === "failed" ? failure : ""),
   };

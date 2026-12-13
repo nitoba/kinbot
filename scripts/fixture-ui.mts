@@ -20,6 +20,7 @@ import type {
 } from "./fixture-scenarios.mts";
 import { FLIGHTS, FORM, INCIDENT, MIGRATION, PIECES, PLANS, SCHEDULE, SPENDING } from "../shared/ui-examples.mts";
 import { checkUiSpec } from "../shared/ui-spec.mts";
+import { seedChangeConnect } from "./fixture-change-connect.mts";
 
 /** The bots whose colours the board's cards wear. */
 export const UI_SAMPLES: FixtureSample[] = [
@@ -133,6 +134,9 @@ export function seedUi({
           0.4,
         );
       },
+      /** (#297, #300) A call on the bots' own tool server, as recorded. */
+      tool: (name: string, input: object, output: object) =>
+        push("dynamic_tool", { toolName: `mcp__bot__${name}`, input, output: JSON.stringify(output) }, 0.4),
       finish: (ended: number | null = at - 20) => {
         const list = runs.get(thread.id)!;
         list.push({
@@ -345,6 +349,7 @@ export function seedUi({
   w.finish();
 
   // Archived: read only.
+  seedChangeConnect({ chat, turn }); // (#297, #300) a change with Undo, and the app a request needs
   const archived = chat("thread-ui-archived", "atlas", "Arquivado", 90, { archivedAt: ago(60) });
   const r = turn(archived, "thread-ui-archived-run", { at: 130 });
   r.user("Qual plano de servidor eu escolho?");

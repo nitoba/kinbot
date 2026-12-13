@@ -28,6 +28,7 @@ import { seedDidFiles } from "./fixture-did.mts"; // (#64) The files "What I did
 import { seedWhatsNew, whatsNewDir, whatsNewVersions } from "./fixture-whats-new.mts"; // (#200) What's new after an update
 import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
+import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
 import { SHOWCASE_SECTIONS, SHOWCASE_USER, seedShowcaseRoom } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
@@ -425,6 +426,8 @@ async function seed(root: string, scenario = "basic") {
     ); // (#292) Home's "To read": a text, a table and a figure
   if (scenario === "memory") await seedMemory(root);
   if (scenario === "memory-review") await seedMemoryReview(root);
+  if (scenario === "generative-ui")
+    await seedChangeLedger(appKeysDir(path.join(root, "home"), path.join(root, "home", ".kinbot"))); // (#297) the changes' records
   if (scenario === "what-i-did") await seedDidFiles(root);
   if (scenario === "whats-new") await seedWhatsNew(root, packageVersion);
   // The notice an automatic update leaves: the app shows "Updated to v…" once.

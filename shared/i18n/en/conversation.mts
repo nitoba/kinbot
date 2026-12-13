@@ -96,6 +96,7 @@ export const EN_CONVERSATION = {
   "attach.uploadingNamed": "Uploading {name}",
   "attach.photo": "Photo · {size}",
   "attach.uploadingPercent": "Uploading… {percent}%",
+  "attach.reduced": "I shrank the photo to fit the model (from {from} to {to}).",
   "attach.canSee": "{name} can see images",
   "attach.cantSee": "Can't see images{model}",
   "banner.nowActive": "{name} is now active on {machine}",

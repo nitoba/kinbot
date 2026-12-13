@@ -47,6 +47,7 @@ import {
   useRemembered,
 } from "./finish";
 import { t } from "../../lib/i18n";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 type Sheet =
   | null
@@ -232,21 +233,19 @@ export function VaultSection() {
   }, []);
 
   const matches = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     const sort = <T extends VaultItem>(list: T[]) =>
       list
-        .filter(
-          (item) =>
-            !q ||
+        .filter((item) =>
+          foldIncludes(
             [
               item.title,
               item.type === "login"
                 ? `${(item.websites ?? [item.website]).join(" ")} ${item.username} ${item.hints}`
                 : `${contactSummary(item)} ${item.label} ${addressLines(item).join(" ")}`,
-            ]
-              .join(" ")
-              .toLowerCase()
-              .includes(q),
+            ].join(" "),
+            q,
+          ),
         )
         .toSorted((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
     const all = items ?? [];

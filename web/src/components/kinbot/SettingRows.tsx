@@ -127,11 +127,14 @@ export function Setting({
   id,
   field,
   stack,
+  detail,
   children,
 }: {
   id: string;
   field?: Pick<FieldSave, "state" | "retry">;
   stack?: boolean;
+  /** What the row says now, in place of its helper (#298: the microphone in use). A search still reads the helper. */
+  detail?: ReactNode;
   children?: ReactNode;
 }) {
   const { entry, query, hit } = useRow(id);
@@ -169,6 +172,8 @@ export function Setting({
             <div key="failed" role="alert" className="kf-row-detail kin-swap" data-tone="danger">
               {t("field.failed", { message: failed })}
             </div>
+          ) : detail && !words ? (
+            <div className="kf-row-detail">{detail}</div>
           ) : (
             <Helper text={entry.helper} query={words} />
           )}

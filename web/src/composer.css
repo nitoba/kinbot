@@ -874,7 +874,7 @@
   bottom: 54px;
   left: -2px;
   width: 236px;
-  max-width: calc(100vw - 3rem);
+  max-width: calc(var(--screen-w) - 3rem);
   padding: 6px;
   border: 1px solid var(--edge-hover);
   border-radius: 18px;

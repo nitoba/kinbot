@@ -14,6 +14,7 @@ import { badgeFor, isChanged, problems, resetRole, setRole, type RowBadge } from
 import { slideColour, useBurst, useShake } from "../../lib/kinbot/themeMotion";
 import { ThemeColourPicker } from "./ThemeColourPicker";
 import { t as tr } from "../../lib/i18n";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 const shown = (value: string) => {
   const c = parseColor(value);
@@ -144,10 +145,8 @@ export function ThemeAdvanced({
   const [filter, setFilter] = useState("");
   const results = useMemo(() => checkRoles(resolveFace(theme, mode)), [theme, mode]);
   const count = problems(results);
-  const query = filter.trim().toLowerCase();
-  const list = ROLES.filter(
-    (r) => !query || `${roleLabel(r.id)} ${roleHint(r.id)} ${groupLabel(r.group)}`.toLowerCase().includes(query),
-  );
+  const query = filter.trim();
+  const list = ROLES.filter((r) => foldIncludes(`${roleLabel(r.id)} ${roleHint(r.id)} ${groupLabel(r.group)}`, query));
   const top = useRef<HTMLDivElement>(null);
 
   // A part of the preview that was clicked scrolls its row into view.

@@ -81,6 +81,7 @@ import { BoardItemChip } from "./BoardItemChip";
 import { parseItemLink } from "../lib/projects";
 import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
+import { PendingVoiceNotes, VoiceNoteBubble, voiceParts } from "./kinbot/VoiceNote";
 import { ChatComposer } from "./ChatComposer";
 import { ChatBanners } from "./ChatBanners";
 import { ContextStrip } from "./kinbot/ContextStrip"; // (#65) The quiet strip above the composer
@@ -777,6 +778,8 @@ export function Chat({
                   {threadId && !embedded && <ContinuedInRow bot={bot} threadId={threadId} />}
                   {/* (#65) "Continued in …" */}
                   {threadId && !embedded && <OutboxBubbles threadId={threadId} />}
+                  {threadId && !embedded && <PendingVoiceNotes threadId={threadId} />}
+                  {/* (#298) voice messages being written down, or that couldn't be */}
                   {/* What waits for the connection */}
                   {threadId && (
                     <ConversationWork
@@ -1145,13 +1148,14 @@ function EntryViewRow({
       );
     case "bot-event":
       return <BotEvent bots={entry.bots} count={entry.count} />;
-    case "user":
+    case "user": {
       if (entry.redo) return <RedoMark itemId={entry.id} at={entry.at} note={entry.text} runId={entry.runId} />; // (#64) a redo is a line, not a bubble
+      const voice = entry.voice && voiceParts(entry.voice, entry.attachments); // (#298) a voice message: the audio, its words under it
       return (
         <MessageImages>
           <Sent where={threadId} className={clsx("flex flex-col items-end", tight ? "mt-1" : "mt-3")}>
             <ChatMessageActions
-              text={entry.text}
+              text={voice ? [voice.voice.transcript, entry.text].filter(Boolean).join("\n\n") : entry.text}
               at={entry.at}
               threadId={threadId}
               itemId={entry.id}
@@ -1163,7 +1167,10 @@ function EntryViewRow({
             >
               {!!entry.chatRefs?.length && <MessageChatRefs bot={bot} refs={entry.chatRefs} />}
               {entry.replyTo && <ReplyChip quote={entry.replyTo} onJump={onJump} />}
-              {entry.attachments.length > 0 && <AttachmentList attachments={entry.attachments} onAsk={onAsk} />}
+              {(voice ? voice.others : entry.attachments).length > 0 && (
+                <AttachmentList attachments={voice ? voice.others : entry.attachments} onAsk={onAsk} />
+              )}
+              {voice && <VoiceNoteBubble voice={voice.voice} attachment={voice.audio} seed={entry.id} />}
               {entry.text && (
                 <div
                   data-message-body="plain"
@@ -1183,6 +1190,7 @@ function EntryViewRow({
           </Sent>
         </MessageImages>
       );
+    }
     case "thread-report":
       return <ThreadReport entry={entry} bot={bot} />;
     case "bot":

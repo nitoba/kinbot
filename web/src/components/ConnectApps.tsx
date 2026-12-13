@@ -35,6 +35,7 @@ import {
   type ExecutorStatus,
 } from "../lib/executor";
 import { ModalFooter } from "./kinbot/ModalFooter"; // The shared dialog footer
+import { foldIncludes } from "../../../shared/fold.mts";
 
 type View =
   | { kind: "catalog"; entry: CatalogEntry }
@@ -91,9 +92,7 @@ export function ConnectApps({
   const [view, setView] = useState<View>({ kind: "list" });
   const [query, setQuery] = useState("");
   const matchingSkills = skills.filter((skill) =>
-    [skill.title, skill.name, skill.description].some((value) =>
-      value.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-    ),
+    [skill.title, skill.name, skill.description].some((value) => foldIncludes(value, query)),
   );
   const [category, setCategory] = useState("");
   const [shelf, setShelf] = useState(false);
@@ -267,14 +266,12 @@ export function ConnectApps({
     [catalog],
   );
   const matches = useMemo(() => {
-    const search = query.trim().toLocaleLowerCase();
+    const search = query.trim();
     return (catalog ?? []).filter(
       (entry) =>
         (!category || category === "__all" || entry.category === category) &&
         (!search ||
-          [entry.name, entry.id, entry.description, entry.category ?? ""].some((value) =>
-            value.toLocaleLowerCase().includes(search),
-          )),
+          [entry.name, entry.id, entry.description, entry.category ?? ""].some((value) => foldIncludes(value, search))),
     );
   }, [catalog, query, category]);
   useEffect(() => setVisibleCount(CATALOG_PAGE_SIZE), [catalog, query, category]);
@@ -379,9 +376,7 @@ export function ConnectApps({
     else if (initialUrl) loadLink();
     else retryList();
   };
-  const installed = (status?.connections ?? []).filter(
-    (app) => !query || app.name.toLowerCase().includes(query.toLowerCase()),
-  );
+  const installed = (status?.connections ?? []).filter((app) => foldIncludes(app.name, query));
   const incompleteStatus =
     !!status?.error || !!status?.connections.some((app) => app.status === "unknown" || app.error);
   const connectedCount =

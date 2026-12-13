@@ -28,6 +28,7 @@ import { Chips, DictationNoticeBar } from "./DictationPanel";
 import { Setting, SettingsCard, Target } from "./SettingRows";
 import { Choice, Segmented } from "./SettingsKit";
 import { LocalModelPanel } from "./DictationLocal";
+import { RecordSection } from "./VoiceRecording";
 import { useDictationLanguage } from "./DictationModelParts";
 import { useApp } from "../../store";
 import { BotVoicesSection, ReplyVoicesSection } from "./ReplyVoices";
@@ -530,6 +531,7 @@ function WhoWritesCard() {
 export function VoiceSection() {
   return (
     <>
+      <RecordSection />
       <DictationCard />
       <WhoWritesCard />
       <ReplyVoicesSection />

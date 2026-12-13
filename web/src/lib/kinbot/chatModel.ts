@@ -12,10 +12,14 @@ export function useChatModel(bot: Bot, threadId: string | null) {
   const model = main
     ? chatModelFrom(bot, shell, project)
     : (shell?.modelSelection ?? project?.defaultModelSelection ?? null);
-  const change = (selection: ModelSelection) =>
-    (threadId && !main
+  /** The change itself; it throws when T3 refuses (the warning step shows why and keeps the pick). */
+  const apply = (selection: ModelSelection): Promise<unknown> =>
+    threadId && !main
       ? t3.dispatch({ type: "thread.model-selection.set", threadId, modelSelection: selection })
-      : setBotModel(bot.slug, selection)
-    ).catch((error: unknown) => toast(error instanceof Error ? error.message : t("details.modelFailed")));
-  return { model, change };
+      : setBotModel(bot.slug, selection);
+  const change = (selection: ModelSelection) =>
+    apply(selection).catch((error: unknown) =>
+      toast(error instanceof Error ? error.message : t("details.modelFailed")),
+    );
+  return { model, change, apply };
 }

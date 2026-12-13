@@ -3099,36 +3099,42 @@ export function seedRoutines({
         "Read my calendar, unread email and the Florianópolis weather. Send a short brief with what needs action today, most urgent first.",
     },
   );
-  // Its runs happen in Atlas's chat: three of them for the History tab, the newest two finished and the first one failed.
-  [
-    ["completed", 1],
-    ["completed", 2],
-    ["failed", 3],
-  ].forEach(([status, back]) => {
-    const at = atLocal(-(back as number), "07:30").toISOString();
+  // Its runs happen in Atlas's chat: four of them for the History tab, the newest two finished and the one before failed. The
+  // oldest started 12 minutes late (#299: the fixture's journal says there was no internet then). Their messages carry T3's
+  // own id, `scheduled-task-message:<task>:<ms>:scheduled`, so the gateway knows each was scheduled and when.
+  (
+    [
+      ["completed", 1, "07:30"],
+      ["completed", 2, "07:30"],
+      ["failed", 3, "07:30"],
+      ["completed", 6, "07:42"],
+    ] as const
+  ).forEach(([status, back, time], index) => {
+    const at = atLocal(-back, time).toISOString();
+    const message = `scheduled-task-message:${brief.id}:${Date.parse(at)}:scheduled`;
     runs.get(atlas.id)!.unshift({
       id: `run-brief-${back}`,
-      userMessageId: `run-brief-${back}-message`,
+      userMessageId: message,
       threadId: atlas.id,
-      ordinal: 4 - (back as number),
-      status: status as string,
+      ordinal: 4 - index,
+      status,
       requestedAt: at,
       startedAt: at,
       completedAt: at,
       modelSelection: model,
     });
     items.get(atlas.id)!.push({
-      id: `run-brief-${back}-message`,
+      id: message,
       threadId: atlas.id,
       runId: `run-brief-${back}`,
       type: "user_message",
-      ordinal: 100 + (back as number),
+      ordinal: 100 + back,
       status: "completed",
       startedAt: at,
       completedAt: at,
       updatedAt: at,
       text: brief.prompt,
-      messageId: `run-brief-${back}-message`,
+      messageId: message,
       scheduledTaskId: brief.id,
       createdBy: "user",
       creationSource: "web",

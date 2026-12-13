@@ -34,6 +34,7 @@ import { MermaidDiagram } from "./MermaidDiagram";
 import "katex/dist/katex.min.css";
 import "./MermaidDiagram.css";
 import { t } from "../lib/i18n";
+import { foldIncludes } from "../../../shared/fold.mts";
 
 export type RichMarkdownProps = {
   children: string;
@@ -196,9 +197,9 @@ function RichTable({ children, node: _node, ...props }: ComponentPropsWithoutRef
   if (interactive) {
     const headRow = Children.toArray(thead.props.children)[0];
     headCells = isValidElement<{ children?: ReactNode }>(headRow) ? Children.toArray(headRow.props.children) : [];
-    const needle = query.trim().toLowerCase();
+    const needle = query.trim();
     visibleRows = bodyRows
-      .filter((row) => !needle || textOfNode(row).toLowerCase().includes(needle))
+      .filter((row) => foldIncludes(textOfNode(row), needle))
       .sort((a, b) => {
         if (!sort) return 0;
         const ca = isValidElement<{ children?: ReactNode }>(a) ? Children.toArray(a.props.children)[sort.col] : null;

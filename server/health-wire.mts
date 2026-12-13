@@ -92,6 +92,7 @@ export function createGatewayHealth({
   localhost,
   backup,
   folders,
+  routineSleep,
   send,
   readBody,
   requireJson,
@@ -125,6 +126,8 @@ export function createGatewayHealth({
   backup?: () => BackupReport | null;
   /** (#162, #175) The keys' folder that started again, and copies of hidden folders. Null: no rows. */
   folders?: () => FoldersReport | null;
+  /** (#299) This computer usually sleeps when routines are due, or couldn't be kept awake: a notice, else no row. */
+  routineSleep?: () => Promise<HealthCheck[]>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -267,6 +270,18 @@ export function createGatewayHealth({
               return tr("hl.srcFolders");
             },
             run: async () => foldersChecks(folders()),
+            fallback: () => [],
+          } satisfies Source,
+        ]
+      : []),
+    ...(routineSleep
+      ? [
+          {
+            owns: (id: string) => id === "routine-sleep",
+            get title() {
+              return tr("gate.health.source");
+            },
+            run: routineSleep,
             fallback: () => [],
           } satisfies Source,
         ]

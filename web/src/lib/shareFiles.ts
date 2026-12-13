@@ -2,6 +2,7 @@
 // the bots can't read (the person decides: "Send anyway" as a plain file) and which will never go (too big,
 // too many, unreadable). Pure: the dialog and the queue that sends later read the same answer.
 import { isVisionImage } from "./vision.ts";
+import { isAudioFile } from "./kinbot/voiceNote.ts";
 import {
   formatShareSize,
   MAX_SHARE_FILE_BYTES,
@@ -44,6 +45,7 @@ const READABLE_EXTENSIONS =
 export function isReadableShareFile(name: string, mimeType: string): boolean {
   const type = mimeType.split(";", 1)[0].trim().toLowerCase();
   if (type.startsWith("image/")) return isVisionImage(type);
+  if (isAudioFile(name, type)) return true; // (#298) written down on this computer before it goes
   if (NOT_TEXT.has(type)) return false;
   if (type.startsWith("text/") || READABLE_TYPES.has(type)) return true;
   if (!type || type === "application/octet-stream") return READABLE_EXTENSIONS.test(name);

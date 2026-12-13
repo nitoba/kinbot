@@ -65,4 +65,13 @@ export const EN_SPEND = {
   "model.applyFailed": "Couldn’t apply this change",
   "model.back": "Back",
   "model.saving": "Saving…",
+  "modelWarn.title": "{name}'s way of talking may change",
+  "modelWarn.text": "Switching to {model} may change how {name} talks. Instructions and memory stay the same.",
+  "modelWarn.example": "See an example",
+  "modelWarn.writing": "{model} is writing an example…",
+  "modelWarn.sampleLabel": "How {model} would say it",
+  "modelWarn.sampleFailed": "Couldn't write an example. Nothing was changed.",
+  "modelWarn.samplePrompt":
+    "A quick example, so I can see how you sound with this model: in two or three sentences, say good morning to me and name one thing worth doing today. Use no tools and open no files.",
+  "modelWarn.change": "Change",
 };

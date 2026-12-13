@@ -6,11 +6,12 @@
 import { clsx } from "clsx";
 import { useId, useRef, useState, type InputHTMLAttributes, type KeyboardEvent } from "react";
 import { Popup } from "./Popup";
+import { fold } from "../../../../shared/fold.mts";
 
 /** The suggestions that fit what is typed: those containing it, any case, never the exact text already there. */
 export function matchSuggestions(suggestions: readonly string[], typed: string): string[] {
-  const needle = typed.trim().toLowerCase();
-  return suggestions.filter((entry) => entry.toLowerCase() !== needle && entry.toLowerCase().includes(needle));
+  const needle = fold(typed.trim());
+  return suggestions.filter((entry) => fold(entry) !== needle && fold(entry).includes(needle));
 }
 
 export function Suggest({

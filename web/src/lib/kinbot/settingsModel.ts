@@ -219,6 +219,10 @@ export const SECTIONS: readonly SettingsSection[] = [
     label: "settings.nav.voice",
     subtitle: "settings.sub.voice",
     rows: [
+      row("voice.hold", "settings.row.voice.hold", "settings.row.voice.hold.help"), // #298
+      row("voice.hands-free", "settings.row.voice.hands-free", "settings.row.voice.hands-free.help"),
+      row("voice.mic", "settings.row.voice.mic", "settings.row.voice.mic.help"),
+      row("voice.send-as", "settings.row.voice.send-as", "settings.row.voice.send-as.help"),
       row("voice.language", "settings.row.voice.language", "settings.row.voice.language.help"),
       row("voice.try", "settings.row.voice.try", "settings.row.voice.try.help"),
       row("voice.voice", "settings.row.voice.voice", "settings.row.voice.voice.help"),

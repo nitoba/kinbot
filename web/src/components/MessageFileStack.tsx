@@ -23,11 +23,12 @@ function linkName(link: MessageFileLink): string {
 
 const WAVE_BARS = 44;
 
-function waveBars(name: string): number[] {
+/** Bars that look like a voice, the same every time for the same name (also a voice message's, kinbot/VoiceNote.tsx). */
+export function waveBars(name: string, count = WAVE_BARS): number[] {
   let seed = 0;
   for (let index = 0; index < name.length; index++) seed = (seed * 31 + name.charCodeAt(index)) >>> 0;
   return Array.from(
-    { length: WAVE_BARS },
+    { length: count },
     (_, index) => 4 + Math.abs((Math.sin(seed + index * 12.9898) * 43758.5453) % 1) * 16,
   );
 }

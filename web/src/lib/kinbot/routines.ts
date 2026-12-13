@@ -182,7 +182,7 @@ export function zoneNote(zone: string, own: string, now: number) {
 
 const dayNumber = (w: Wall) => Math.round(Date.UTC(w.year, w.month, w.day) / DAY);
 const wallClock = (w: Wall) => clockText(`${w.hour}:${w.minute}`);
-const dateText = (w: Wall) => t("routines.date", { month: monthName(w.month), day: w.day });
+export const dateText = (w: Wall) => t("routines.date", { month: monthName(w.month), day: w.day });
 
 /** "Mon Dec 7" ("seg 7" in Portuguese, where the week's strip names the month once): the day of an instant in a zone. */
 export function dayText(ms: number, zone: string) {
@@ -360,6 +360,8 @@ export type RoutineInputs = {
   zone: string;
   /** Task id → the time of its missed run that nobody has answered (routineHealth.ts); absent when none. */
   missed?: Readonly<Record<string, { at: string; count: number } | null | undefined>>;
+  /** (#296) Task id → the run's time its check held: T3 has it off for that minute, and it is on. */
+  held?: Readonly<Record<string, string>>;
 };
 
 /**
@@ -525,10 +527,22 @@ const byNext = (a: RoutineView, b: RoutineView) => {
 };
 
 /** One view per routine a bot owns. A routine in a shared project that no link resolves has no bot: it is counted, not drawn. */
-export function routineViews({ tasks, bots, records, rows, runThreads, now, zone, missed = {} }: RoutineInputs) {
+export function routineViews({
+  tasks,
+  bots,
+  records,
+  rows,
+  runThreads,
+  now,
+  zone,
+  missed = {},
+  held = {},
+}: RoutineInputs) {
   const views: RoutineView[] = [];
   let unlinked = 0;
-  for (const task of tasks) {
+  for (const t3Task of tasks) {
+    // Held by its check: on, with nothing to run this time (its next time comes back with T3's next snapshot).
+    const task = held[t3Task.id] && !t3Task.enabled ? { ...t3Task, enabled: true } : t3Task;
     const owner = routineOwner(task, [...bots], records);
     if (owner.kind !== "bot") {
       if (owner.kind === "ambiguous") unlinked += 1;
@@ -536,7 +550,9 @@ export function routineViews({ tasks, bots, records, rows, runThreads, now, zone
     }
     const place = routinePlace(task, owner.bot);
     const threadId = runThreads[task.id] ?? null;
-    const standing = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
+    const found = statusOf(task, rowsOf(task, threadId, rows), threadId, now, zone, missed[task.id] ?? null);
+    const standing =
+      task !== t3Task && found.status === "on-schedule" ? { ...found, next: t("routines.next.nothingNew") } : found;
     views.push({
       id: task.id,
       task,

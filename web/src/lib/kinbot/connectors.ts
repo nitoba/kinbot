@@ -9,6 +9,7 @@ import { plainText } from "../../../../shared/plain-text.mts";
 import type { ExecutorCopies } from "../../../../shared/executor-copies.mts";
 import { maskedSummary } from "../../../../shared/mcp-import.mts";
 import { appLine, appTone } from "./connectApps.ts";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 export type Backend = "cloud" | "self-hosted";
 
@@ -317,6 +318,5 @@ export function mcpShown(server: McpServer): string {
 }
 
 export function matchesServer(name: string, server: McpServer, query: string): boolean {
-  const q = query.trim().toLocaleLowerCase();
-  return !q || `${name} ${mcpSummary(server)}`.toLocaleLowerCase().includes(q);
+  return foldIncludes(`${name} ${mcpSummary(server)}`, query);
 }

@@ -1,6 +1,7 @@
 // The All chats page's data (delivery 5; "05 · All chats" in docs/design). Every bot's chats in one list: the main
 // conversation and the tagged chats, never a routine, side chat, drawing or subagent (`botChats` decides that, like the
 // bot's own list). This file only filters, sorts, groups and plans bulk actions; it reads no store and calls no RPC.
+import { spokenText } from "./voiceNote.ts";
 import { botChats, chatActivity, type ChatPreviews, type ChatRow, type ChatThread } from "./chats.ts";
 import { titleMatches, type ChatHit } from "./chatSearch.ts";
 import { parseChatRefs } from "./chatRefs.ts";
@@ -439,7 +440,9 @@ export function previewMessages(
         {
           id: item.id,
           role,
-          text: (role === "user" && fromPerson(item) ? redoWords(parseChatRefs(said).text) : parseChatRefs(said).text)
+          text: spokenText(
+            role === "user" && fromPerson(item) ? redoWords(parseChatRefs(said).text) : parseChatRefs(said).text,
+          )
             .trim()
             .slice(0, 600),
           ordinal: item.ordinal,

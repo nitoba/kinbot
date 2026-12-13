@@ -82,6 +82,8 @@ type FixtureSocket = {
 /** The start of a file's address, where T3 puts what it signed. */
 const SIGNED = "/api/assets/fixture.signed";
 export const MODEL: FixtureModel = { instanceId: "fixture", model: "fixture-idle" };
+// The polished scenarios (showcase and the landing shots) offer a second model, so the warning before a bot changes model can be seen.
+const POLISHED_EXTRA_MODELS = [{ slug: "fixture-small", name: "Sonnet 5.5" }];
 export const STAMP = "2026-01-01T12:00:00.000Z";
 export const SAMPLES: FixtureSample[] = [
   { slug: "alpha", name: "Alpha", shape: "sphere", color: "teal", primary: true },
@@ -895,7 +897,7 @@ export async function startFakeT3(
             displayName: "Claude Code",
             enabled: true,
             status: "ready",
-            models: [{ slug: MODEL.model, name: "Opus 5.5", isDefault: true }],
+            models: [{ slug: MODEL.model, name: "Opus 5.5", isDefault: true }, ...POLISHED_EXTRA_MODELS],
           }
         : {
             instanceId: "fixture",

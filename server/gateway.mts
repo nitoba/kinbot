@@ -171,6 +171,11 @@ import { createConnectorBotsRoutes, createConnectorBotsStore } from "./connector
 import { createThreadMeta, createThreadPreviews } from "./thread-meta.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
+import { createAwakeJournal } from "./awake-journal.mts"; // (#299) off, asleep, offline: why a routine was missed
+import { createKeepAwake } from "./keep-awake.mts"; // (#299) Keep the computer awake near routines
+import { createRoutineGate } from "./routine-gate.mts"; // (#296) a routine's check, before the AI runs
+import { ROUTINE_CHECK_TOOLS, createRoutineCheckTools } from "./routine-gate-mcp.mts";
+import { runCheck } from "./routine-check-run.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
 import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
 import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
@@ -1422,12 +1427,58 @@ const keepResult = resultKeeper({
   record: (taskId) => routinePrefs.get(taskId),
   store: toRead,
 });
+// (#296, #299) A routine's check before its run, why a run was missed, and keeping the computer awake near routines.
+const awakeJournal = createAwakeJournal({ file: path.join(appDir, "awake-journal.json"), log: (l) => console.log(l) });
+const keepAwake = createKeepAwake({
+  file: path.join(appDir, "keep-awake.json"),
+  why: () => tr("gate.inhibitWhy"),
+  // The fixture's: a computer that can be kept awake, with nothing really held (the developer's own computer sleeps as usual).
+  dry: process.env.KINBOT_KEEP_AWAKE_DRY === "1",
+});
+let routineTasks: Parameters<typeof routineGate.noticeTasks>[0] = [];
+const routineOwnerOf = async (task: (typeof routineTasks)[number]) => {
+  const found = routineOwner(task, await listBots(), await routinePrefs.get(task.id).catch(() => null));
+  return found && found !== "ambiguous" ? found : null;
+};
+const routineGate = createRoutineGate({
+  file: path.join(appDir, "routine-checks.json"),
+  rpc: t3rpc,
+  owner: async (task) => {
+    const bot = await routineOwnerOf(task);
+    return bot ? { slug: bot.slug, dir: bot.workspaceRoot } : null;
+  },
+  run: (input) =>
+    runCheck({ ...input, sandbox: { isolated: () => isolationEnabled(dataRoot), sandbox: () => helperSandbox() } }),
+  journal: awakeJournal,
+  keepAwake,
+  onChange: () => events.emit("routine-health"),
+  log: (line) => console.log(line),
+});
+const routineCheckTools = {
+  tools: ROUTINE_CHECK_TOOLS,
+  call: createRoutineCheckTools({
+    gate: routineGate,
+    tasks: () => routineTasks,
+    ownerOf: async (task) => (await routineOwnerOf(task))?.slug ?? null,
+    log: (line) => console.log(line),
+  }),
+  instructions:
+    "A routine that only matters when something is new can run a small check first (routine_check_* tools): with nothing new, no model runs and nobody is told.",
+};
 const routineHistoryRoutes = createRoutineHistoryRoutes({
   rpc: t3rpc,
   file: path.join(appDir, "routine-history.json"),
   db,
   mask: masker.maskValue, // (#180) a run's result, as the routine's history shows it
-  onTasks: (tasks) => modelGuard.noticeTasks(tasks),
+  extraRows: (taskId) => routineGate.rows(taskId),
+  annotate: (row, task) => routineGate.annotate(row, task),
+  onLink: (up) => awakeJournal.link(up),
+  onTasks: (tasks, zone) => {
+    routineTasks = tasks;
+    routineGate.noticeTasks(tasks, zone);
+    keepAwake.noticeTasks(tasks);
+    return modelGuard.noticeTasks(tasks);
+  },
   onMissed: (row, task) =>
     void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) =>
       console.error("push: missed run", error.message),
@@ -3846,6 +3897,7 @@ const botTools = createBotTools({
       (await projectsOn()) ? projectTools : null,
       roomMcpTools,
       routineProgressTools,
+      routineCheckTools,
       chatNameTools,
       uiTools,
       locationTools,
@@ -4296,6 +4348,12 @@ const gatewayHealth = createGatewayHealth({
           soon: oldCopiesNow.state === "waiting" && oldCopiesHeld(keyPlacesNow) ? oldCopiesNow.until : null,
         },
   // (#162) What the keys' folder lost when it started again; (#175) copies of hidden folders a bot can read.
+  // (#299) This computer usually sleeps when routines are due.
+  routineSleep: async () =>
+    routineGate.sleepChecks(
+      await routineHistoryRoutes.history.missedSince(Date.now() - 7 * 86_400_000),
+      (await settingsOrDefaults()).timezone?.trim() || undefined,
+    ),
   folders: () => ({
     keysDir,
     lost: readStartedEmpty(keysDir),
@@ -6100,6 +6158,7 @@ const server = http.createServer(async (req, res) => {
     if (await linkPreviewRoutes.handle(req, res, url)) return; // (#302)
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
+    if (await routineGate.handle(req, res, url, readBody)) return;
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
@@ -6675,6 +6734,9 @@ notifyMissed = (task, slot) => pushNotifier.missed(task, slot);
 if (!remoteOnly) {
   pushNotifier.start();
   routineHistoryRoutes.start();
+  awakeJournal.start();
+  keepAwake.start();
+  routineGate.start();
 } // The history watches T3 from the start, so a missed run is found when the service comes back
 void pushStore.start().catch((error) => console.error("push: couldn't start", (error as Error).message)); // What a stopped gateway left held is sent when no desktop is active
 void telegramChannel.start().catch((error) => console.error("channels: couldn't start", (error as Error).message)); // (#74) what Telegram kept while Kinbot was off arrives now
@@ -6699,6 +6761,9 @@ async function stopGateway() {
   events.closeAll();
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
+  routineGate.close();
+  keepAwake.close(); // A hold on sleep goes with the gateway
+  awakeJournal.close();
   // (#74) The long poll is cut (the next start isn't refused as a second reader) and a hand-over in flight is marked before
   // the database closes; a deadline, so a stop never hangs on the network.
   // WhatsApp (its session written down) and Telegram's service (with the hub) stop side by side, each with its own 3 s.

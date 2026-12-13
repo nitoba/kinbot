@@ -21,6 +21,8 @@ export type HealthActionId =
   | "install"
   | "open-notifications"
   | "open-remote"
+  /** (#299) The Routines page, at "Keep the computer awake near routines". */
+  | "open-keep-awake"
   | "fix-path"
   | "checkpoint-kinbot"
   | "backup-kinbot"

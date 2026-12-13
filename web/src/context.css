@@ -75,7 +75,7 @@
 /* The panel (popover and sheet). */
 .kin-ctx-pop {
   width: 360px;
-  max-width: calc(100vw - 16px);
+  max-width: calc(var(--screen-w) - 16px);
   border: 1px solid var(--edge);
   border-radius: 18px;
   background: var(--sheen), var(--surface-raised);

@@ -46,8 +46,8 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.themes": "Temas",
   "settings.row.appearance.themes.help":
     "Escolha um pronto, crie o seu ou traga um do T3 Code. Importar, exportar e novo tema.",
-  "settings.row.appearance.size": "Tamanho",
-  "settings.row.appearance.size.help": "Deixa tudo maior ou menor, como um zoom.",
+  "settings.row.appearance.size": "Tamanho do texto",
+  "settings.row.appearance.size.help": "Vale para o app inteiro, neste aparelho.",
   "settings.row.appearance.corners": "Cantos",
   "settings.row.appearance.corners.help":
     "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",
@@ -68,6 +68,15 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.notifications.device.help":
     "Aprovações, perguntas, rotinas que falharam e trabalho pronto chegam até com a aba fechada.",
 
+  "settings.row.voice.hold": "Segurar para falar",
+  "settings.row.voice.hold.help":
+    "Grava enquanto você segura o microfone. Solte para enviar, arraste para o lado para cancelar.",
+  "settings.row.voice.hands-free": "Mãos livres",
+  "settings.row.voice.hands-free.help": "Toque uma vez para começar e outra para parar. Bom para falar mais tempo.",
+  "settings.row.voice.mic": "Microfone",
+  "settings.row.voice.mic.help": "O Kinbot lembra neste aparelho.",
+  "settings.row.voice.send-as": "Mandar como",
+  "settings.row.voice.send-as.help": "Áudio com o texto embaixo, como no WhatsApp, ou só o texto.",
   "settings.row.voice.language": "Idioma",
   "settings.row.voice.language.help": "Como o microfone escuta.",
   "settings.row.voice.try": "Experimentar",

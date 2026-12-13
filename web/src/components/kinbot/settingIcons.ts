@@ -73,6 +73,8 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "voice.voice": Volume2Icon,
   "voice.speed": GaugeIcon,
   "voice.read-aloud": AudioLinesIcon,
+  "voice.reply-voices": Volume2Icon,
+  "voice.bot-voices": BotIcon,
   "permissions.default": ShieldCheckIcon,
   "permissions.chat-permissions": MessagesSquareIcon,
   "permissions.helper-bots": BotIcon,

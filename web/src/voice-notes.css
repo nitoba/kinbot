@@ -197,6 +197,20 @@
 .kin-cmp-field:has(> .kin-vrec-hint) > .kin-cmp-wave > i {
   height: 30px;
 }
+/* Locked or hands-free there is no lock to make room for. */
+.kin-vrec-hint[data-phase="locked"],
+.kin-cmp-field:has(> .kin-vrec-hint[data-phase="locked"]) > .kin-cmp-wave {
+  right: 24px;
+}
+@media (max-width: 640px) {
+  .kin-vrec-hint {
+    left: 20px;
+  }
+  .kin-vrec-hint[data-phase="locked"],
+  .kin-cmp-field:has(> .kin-vrec-hint[data-phase="locked"]) > .kin-cmp-wave {
+    right: 20px;
+  }
+}
 .kin-vrec-mic {
   position: relative;
   display: grid;

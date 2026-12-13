@@ -67,11 +67,7 @@ function Player({ source, seconds, seed }: { source: Source; seconds: number | n
         aria-label={playing ? t("vn.pause") : t("vn.play")}
         title={failed ? t("vn.cantPlay") : undefined}
       >
-        {playing ? (
-          <PauseIcon size={20} />
-        ) : (
-          <PlayIcon size={20} />
-        )}
+        {playing ? <PauseIcon size={20} /> : <PlayIcon size={20} />}
       </button>
       <span
         className="kin-vn-wave"

@@ -304,7 +304,7 @@ export function VoiceButton({
 /** Under the wave while it records: how to send or give up. */
 export function RecordHint({ recorder }: { recorder: VoiceRecorder }) {
   return (
-    <p className="kin-vrec-hint" aria-live="polite">
+    <p className="kin-vrec-hint" aria-live="polite" data-phase={recorder.phase}>
       {recorder.phase === "locked"
         ? recorder.record === "hands-free"
           ? t("vn.handsFreeFoot")

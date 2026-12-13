@@ -258,6 +258,17 @@ const WORK_MIGRATION: Work = {
 };
 
 // ───────────────────────────── the seed ─────────────────────────────
+/** (#298) A voice message as the composer sends it: the audio's words, for the bot, in a <voice-note> block. */
+const voiceNote = (seconds: number, from: "recorded" | "shared", transcript: string) =>
+  `<voice-note seconds="${seconds}" from="${from}" via="local">\n${transcript}\n</voice-note>`;
+const audio = (id: string, name: string, sizeBytes: number) => ({
+  type: "file",
+  id,
+  name,
+  mimeType: name.endsWith(".ogg") ? "audio/ogg" : "audio/webm",
+  sizeBytes,
+});
+
 export function seedShowcase({
   threads,
   items,
@@ -551,15 +562,6 @@ export function seedShowcase({
   });
   // (#298) Voice messages: one said into the microphone, an audio the phone shared, and one sent as text only.
   const paraty = chat("thread-atlas-paraty", "atlas", "Long weekend in Paraty");
-  const voiceNote = (seconds: number, from: "recorded" | "shared", transcript: string) =>
-    `<voice-note seconds="${seconds}" from="${from}" via="local">\n${transcript}\n</voice-note>`;
-  const audio = (id: string, name: string, sizeBytes: number) => ({
-    type: "file",
-    id,
-    name,
-    mimeType: name.endsWith(".ogg") ? "audio/ogg" : "audio/webm",
-    sizeBytes,
-  });
   Object.assign(
     user(
       paraty,

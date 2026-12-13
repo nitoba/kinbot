@@ -197,7 +197,10 @@ test("hold to talk is the default; Hands-free and Text only are remembered on th
   await click(radios[3]);
   assert.equal(readVoicePrefs().record, "hands-free");
   assert.equal(readVoicePrefs().sendAs, "text");
-  assert.match(text(q('[data-setting="voice.mic"]')), /Microphone.*System default · Kinbot remembers it on this device\./);
+  assert.match(
+    text(q('[data-setting="voice.mic"]')),
+    /Microphone.*System default · Kinbot remembers it on this device\./,
+  );
 });
 
 test("with the microphone not allowed yet the names are hidden, and the page asks for it", async () => {

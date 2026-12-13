@@ -1,13 +1,25 @@
 // (#302) Every case the link-preview fetch guards (the list is at the top of link-preview.mts). The servers here listen on
 // 127.0.0.1: tests that need to reach them name them through a resolver that says so and a guard that allows only that
-// address and port; every refusal test runs with the real, strict rule.
+// address and port. A refusal test points at an address that WOULD reach the test server (127.0.0.1, or ::ffff:127.0.0.1, on
+// its port), so the only thing that can keep it out is the address rule: take the guard out and the test server is hit.
 import assert from "node:assert/strict";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
 import zlib from "node:zlib";
 import sharp from "sharp";
-import { cleanText, createLinkPreviews, fetchPublic, readMeta, refusal, type Resolver } from "./link-preview.mts";
+import type { LookupAddress } from "node:dns";
+import {
+  Refused,
+  cleanText,
+  createLinkPreviews,
+  fetchPublic,
+  guardedLookup,
+  readMeta,
+  refusal,
+  strictAddress,
+  type Resolver,
+} from "./link-preview.mts";
 
 type Handler = (req: http.IncomingMessage, res: http.ServerResponse) => void;
 const routes = new Map<string, Handler>();
@@ -73,6 +85,9 @@ const testGuard = {
   allowAddress: (address: string) => address === "127.0.0.1",
   allowPort: (url: URL) => url.port === String(port),
 };
+/** The real address rule, on the test server's port: what a reply's link meets, but able to reach the test server. */
+const strictOnPort = { allowAddress: strictAddress, allowPort: testGuard.allowPort };
+const landed = (path: string) => hits.filter((hit) => hit.endsWith(path));
 const at = (path: string, host = "site.example.com") => `http://${host}:${port}${path}`;
 const page = (url: string, extra: Partial<Parameters<typeof fetchPublic>[1]> = {}) =>
   fetchPublic(url, {
@@ -97,6 +112,8 @@ test("only http and https on their own ports, without credentials, are fetched",
     ["https://example.com:8443/", "port"],
     ["http://example.com:22/", "port"],
     ["http://example.com:443/", "port"],
+    ["https://example.com/reset?token=abc", "secret"],
+    [`https://example.com/search?q=${"a".repeat(201)}`, "secret"],
     ["not a url", "address"],
     [`https://example.com/${"a".repeat(2100)}`, "address"],
     ["", "address"],
@@ -163,26 +180,61 @@ test("names that only exist on the home network, and the metadata service's name
     assert.equal(refusal(value), "private", value);
 });
 
-test("a name is judged by every address of its DNS answer", async () => {
-  const preview = createLinkPreviews({ resolve: testResolve }); // the strict rule
-  for (const host of [
-    "intranet.example.com", // 10/8
-    "metadata.example.com", // 169.254.169.254
-    "mixed.example.com", // one public, one private: refused
-    "mapped.example.com", // ::ffff:127.0.0.1
-    "ula.example.com", // fc00::/7
-    "tailnet.example.com", // 100.64/10
-    "site.example.com", // 127.0.0.1
-    "nowhere.example.com", // no answer
-  ])
-    assert.equal(await preview.preview(`https://${host}/`), null, host);
-  assert.equal(hits.length, 0, "nothing reached any server");
+test("a name is judged by every address of its DNS answer, when the socket connects", async () => {
+  // Each name answers an address that reaches the test server on its port: only the address rule keeps it out.
+  const reachable: Resolver = async (host) => {
+    if (host === "loopback.example.com") return [{ address: "127.0.0.1", family: 4 }];
+    if (host === "mapped.example.com") return [{ address: "::ffff:127.0.0.1", family: 6 }];
+    if (host === "mixed.example.com")
+      return [
+        { address: "127.0.0.1", family: 4 },
+        { address: "93.184.216.34", family: 4 },
+      ];
+    throw new Error("ENOTFOUND");
+  };
+  routes.set("/judged", html(PAGE));
+  const previews = createLinkPreviews({ resolve: reachable, guard: strictOnPort });
+  for (const host of ["loopback.example.com", "mapped.example.com", "mixed.example.com", "nowhere.example.com"]) {
+    assert.equal(refusal(at("/judged", host), strictOnPort), null, `${host} passes the checks made before the lookup`);
+    assert.equal(await previews.preview(at("/judged", host)), null, host);
+  }
+  assert.deepEqual(landed("/judged"), [], "nothing reached the test server");
+});
+
+test("the lookup refuses an answer with any address that isn't public, whatever its place in the answer", async () => {
+  const answers: Record<string, LookupAddress[]> = {
+    "intranet.example.com": [{ address: "10.0.0.7", family: 4 }],
+    "metadata.example.com": [{ address: "169.254.169.254", family: 4 }],
+    "public-first.example.com": [
+      { address: "93.184.216.34", family: 4 },
+      { address: "192.168.1.10", family: 4 },
+    ],
+    "mapped.example.com": [{ address: "::ffff:127.0.0.1", family: 6 }],
+    "ula.example.com": [{ address: "fd12:3456::1", family: 6 }],
+    "tailnet.example.com": [{ address: "100.87.1.2", family: 4 }],
+    "nat64.example.com": [{ address: "64:ff9b::a00:1", family: 6 }],
+    "public.example.com": [{ address: "93.184.216.34", family: 4 }],
+  };
+  const lookup = guardedLookup(async (host) => answers[host] ?? [], strictAddress);
+  const ask = (host: string, all: boolean) =>
+    new Promise<{ error: Error | null; address: string | LookupAddress[] }>((done) =>
+      lookup(host, { all }, (error, address) => done({ error, address })),
+    );
+  for (const host of Object.keys(answers).filter((name) => name !== "public.example.com"))
+    for (const all of [false, true]) {
+      const { error } = await ask(host, all);
+      assert.ok(error instanceof Refused, `${host} (all: ${all})`);
+    }
+  assert.ok((await ask("nowhere.example.com", false)).error instanceof Refused, "an empty answer is refused");
+  assert.deepEqual(await ask("public.example.com", false), { error: null, address: "93.184.216.34" });
+  assert.deepEqual(await ask("public.example.com", true), { error: null, address: answers["public.example.com"] });
 });
 
 test("a name that answers public first and private second can't connect to the private one (rebinding)", async () => {
   let calls = 0;
   const flipping: Resolver = async () =>
-    ++calls === 1 ? [{ address: "127.0.0.1", family: 4 }] : [{ address: "127.0.0.2", family: 4 }];
+    // The second answer reaches the same test server: only the guard, asked again at connect time, keeps it out.
+    ++calls === 1 ? [{ address: "127.0.0.1", family: 4 }] : [{ address: "::ffff:127.0.0.1", family: 6 }];
   routes.set("/rebind", html(PAGE.replace("/foto.png", at("/rebind.png"))));
   routes.set("/rebind.png", (_req, res) => {
     res.writeHead(200, { "content-type": "image/png" });
@@ -195,32 +247,45 @@ test("a name that answers public first and private second can't connect to the p
   assert.ok(!hits.some((hit) => hit.endsWith("/rebind.png")), "the picture was never fetched");
 });
 
-test("every redirect is judged again", async () => {
-  routes.set("/to-private-ip", redirect("http://10.0.0.1/admin"));
-  routes.set("/to-loopback-name", redirect("http://localhost/"));
-  routes.set("/to-metadata", redirect("http://169.254.169.254/latest/meta-data/"));
-  routes.set("/to-mapped", redirect("http://[::ffff:7f00:1]/"));
+test("every redirect is judged again, by its address", async () => {
+  routes.set("/landed", html(PAGE));
+  // Every target is on the test server's own port, so the port rule lets each through: the address is what refuses it.
+  const byAddress: Record<string, () => string> = {
+    "/to-private-ip": () => `http://10.0.0.1:${port}/landed`,
+    "/to-loopback-ip": () => `http://127.0.0.2:${port}/landed`,
+    "/to-loopback-name": () => `http://localhost:${port}/landed`,
+    "/to-metadata": () => `http://169.254.169.254:${port}/landed`,
+    "/to-mapped": () => `http://[::ffff:7f00:1]:${port}/landed`, // reaches the test server unless refused
+    "/to-tailnet": () => `http://100.100.100.100:${port}/landed`,
+  };
+  for (const [path, target] of Object.entries(byAddress)) {
+    routes.set(path, redirect(target));
+    assert.equal(refusal(target(), testGuard), "private", `${path} is refused for its address, not its port`);
+  }
+  routes.set(
+    "/to-mapped-dns",
+    redirect(() => at("/landed", "mapped.example.com")), // a name whose answer reaches the test server
+  );
   routes.set(
     "/to-private-dns",
-    redirect(() => at("/", "intranet.example.com")),
+    redirect(() => at("/landed", "intranet.example.com")),
   );
   routes.set("/to-file", redirect("file:///etc/passwd"));
   routes.set(
     "/to-credentials",
-    redirect(() => `http://a:b@site.example.com:${port}/ok`),
+    redirect(() => `http://a:b@site.example.com:${port}/landed`),
   );
   routes.set("/to-other-port", redirect("http://site.example.com:1/"));
   for (const path of [
-    "/to-private-ip",
-    "/to-loopback-name",
-    "/to-metadata",
-    "/to-mapped",
+    ...Object.keys(byAddress),
+    "/to-mapped-dns",
     "/to-private-dns",
     "/to-file",
     "/to-credentials",
     "/to-other-port",
   ])
     assert.equal(await page(at(path)), null, path);
+  assert.deepEqual(landed("/landed"), [], "no redirect reached the test server");
   routes.set("/ok", html(PAGE));
   routes.set("/hop", redirect("/ok"));
   const followed = await page(at("/hop"));
@@ -251,11 +316,35 @@ test("only HTML pages and raster pictures: never SVG, scripts or anything else",
   });
   routes.set("/png-as-html", html(PAGE.replace("/foto.png", "/disguised.png")));
   routes.set("/disguised.png", html("<script>alert(1)</script>"));
+  // Said to be a PNG, but an SVG or a TIFF: sharp would draw either, so the bytes decide, not the header.
+  const svg = Buffer.from(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="40"><rect width="40" height="40" fill="red"/></svg>`,
+  );
+  const tiff = await sharp({ create: { width: 40, height: 40, channels: 3, background: "#f00" } })
+    .tiff()
+    .toBuffer();
+  assert.equal((await sharp(svg).metadata()).format, "svg", "this sharp can draw an SVG");
+  for (const [name, bytes] of [
+    ["svg", svg],
+    ["tiff", tiff],
+  ] as const) {
+    routes.set(`/${name}-as-png-page`, html(PAGE.replace("/foto.png", `/${name}-as.png`)));
+    routes.set(`/${name}-as.png`, (_req, res) => {
+      res.writeHead(200, { "content-type": "image/png" });
+      res.end(bytes);
+    });
+  }
   const previews = createLinkPreviews({ resolve: testResolve, guard: testGuard });
   assert.equal(await page(at("/json")), null);
   assert.equal(await page(at("/untyped")), null);
   assert.equal((await previews.preview(at("/svg-page")))?.image, false);
   assert.equal((await previews.preview(at("/png-as-html")))?.image, false);
+  for (const name of ["svg", "tiff"]) {
+    const card = await previews.preview(at(`/${name}-as-png-page`));
+    assert.ok(card, `${name}: the page still gets its card`);
+    assert.equal(card.image, false, `${name} sent as image/png is no picture`);
+    assert.equal(await previews.image(at(`/${name}-as-png-page`)), null);
+  }
 });
 
 test("a page is read up to its limit, a picture over its limit is dropped, and a gzip bomb stops at the limit", async () => {
@@ -356,4 +445,30 @@ test("what a page says is plain text: entities decoded, tags, control and direct
   assert.equal(meta.image, null, "a picture address that isn't http(s) is dropped");
   const relative = readMeta(`<meta property="og:image" content="../img/x.jpg">`, new URL("https://example.com/a/b/"));
   assert.equal(relative.image?.href, "https://example.com/a/img/x.jpg");
+});
+
+test("a link that looks like it carries a secret is never fetched, nor a redirect to one", async () => {
+  routes.set("/signed", html(PAGE));
+  routes.set(
+    "/to-signed",
+    redirect(() => at("/signed?X-Amz-Signature=0f3a9c")),
+  );
+  const previews = createLinkPreviews({ resolve: testResolve, guard: testGuard });
+  for (const link of [
+    at("/signed?access_token=abc"),
+    at("/signed?session=1"),
+    at(`/signed?q=${"word+".repeat(50)}`),
+    at("/signed#id_token=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"),
+  ]) {
+    assert.equal(refusal(link, testGuard), "secret", link);
+    assert.equal(await previews.preview(link), null, link);
+  }
+  assert.equal(await page(at("/to-signed")), null, "a redirect to a signed link is refused too");
+  assert.deepEqual(
+    hits.filter((hit) => hit.includes("/signed")),
+    [],
+    "nothing was fetched",
+  );
+  routes.set("/signed?page=2", html(PAGE));
+  assert.ok(await previews.preview(at("/signed?page=2")), "an ordinary query is fine");
 });

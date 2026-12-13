@@ -10,8 +10,12 @@
 //   is the guard), so a name that answers differently a second time (DNS rebinding) can't slip a private address in.
 // - Names that only mean something on the home network (localhost, *.local, *.internal, *.lan, *.home.arpa, one-word names) and the
 //   metadata service's own names are refused before any lookup.
+// - A link whose query or fragment is long or looks like it holds a token, a key or a signature is never fetched
+//   (`shared/link-secret.mts`): previews are fetched without a click, so the gateway must not open a sign-in or a reset link.
 // - Every redirect is judged again, as a new address, and there are at most 3 of them.
-// - A page must say it is HTML, a picture that it is PNG, JPEG, WebP, GIF or AVIF (never SVG); anything else is no preview.
+// - A page must say it is HTML, a picture that it is PNG, JPEG, WebP, GIF or AVIF (never SVG); anything else is no preview. What
+//   a picture says it is counts for nothing on its own: its bytes must decode as one of those (an SVG or a TIFF sent as
+//   image/png is no picture), and only then is it drawn.
 // - At most 512 KB of a page is read (the head is enough) and 3 MB of a picture, after decompression, and each fetch has 6 s.
 // - What the page says is text: entities decoded, control and direction characters taken out, cut to a sentence's length. The
 //   picture is decoded and drawn again as WebP (at most 480 px), so nothing the site sent reaches the browser as it was.
@@ -24,6 +28,7 @@ import net from "node:net";
 import zlib from "node:zlib";
 import sharp from "sharp";
 import { isLinkLocalOrMetadata, isMetadataHost, isPublicAddress } from "../shared/ip-address.mts";
+import { looksSecret } from "../shared/link-secret.mts";
 
 export const LINK_PREVIEW_LIMITS = {
   url: 2048,
@@ -51,7 +56,7 @@ export type LinkPreview = {
 };
 
 export type Resolver = (hostname: string) => Promise<LookupAddress[]>;
-type Guard = { allowAddress: (address: string) => boolean; allowPort: (url: URL) => boolean };
+export type Guard = { allowAddress: (address: string) => boolean; allowPort: (url: URL) => boolean };
 
 const defaultResolve: Resolver = (hostname) =>
   new Promise((resolve, reject) =>
@@ -61,7 +66,7 @@ const defaultResolve: Resolver = (hostname) =>
   );
 
 /** Public, and never link-local or metadata (the second check is the same rule said twice, on purpose). */
-const strictAddress = (address: string) => isPublicAddress(address) && !isLinkLocalOrMetadata(address);
+export const strictAddress = (address: string) => isPublicAddress(address) && !isLinkLocalOrMetadata(address);
 const defaultPort = (url: URL) => url.port === "" || url.port === (url.protocol === "https:" ? "443" : "80");
 
 const LOCAL_SUFFIX =
@@ -82,6 +87,7 @@ export function refusal(value: unknown, guard: Pick<Guard, "allowAddress" | "all
   if (url.protocol !== "http:" && url.protocol !== "https:") return "protocol";
   if (url.username || url.password) return "credentials";
   if (!guard.allowPort(url)) return "port";
+  if (looksSecret(url)) return "secret";
   const host = bare(url.hostname).toLowerCase();
   if (net.isIP(host)) return guard.allowAddress(host) ? null : "private";
   if (isMetadataHost(host) || LOCAL_SUFFIX.test(host) || !NAME.test(host)) return "private";
@@ -90,10 +96,10 @@ export function refusal(value: unknown, guard: Pick<Guard, "allowAddress" | "all
 
 const STRICT: Guard = { allowAddress: strictAddress, allowPort: defaultPort };
 
-class Refused extends Error {}
+export class Refused extends Error {}
 
 /** The socket's own name lookup: every address of the answer must pass, and the socket connects only to those. */
-function guardedLookup(resolve: Resolver, allowAddress: (address: string) => boolean) {
+export function guardedLookup(resolve: Resolver, allowAddress: (address: string) => boolean) {
   return (
     hostname: string,
     options: { all?: boolean; family?: number } | number,
@@ -262,6 +268,8 @@ function readCapped(response: IncomingMessage, limit: number, deadline: number) 
 
 const PAGE_TYPES = /^(text\/html|application\/xhtml\+xml)\b/;
 const IMAGE_TYPES = /^image\/(png|jpeg|jpg|webp|gif|avif)\b/;
+/** The formats sharp may decode a picture as (AVIF reads as "heif"). */
+const RASTER_FORMATS: ReadonlySet<string> = new Set(["png", "jpeg", "webp", "gif", "heif", "avif"]);
 
 const ENTITIES: Record<string, string> = {
   amp: "&",
@@ -403,8 +411,12 @@ export function createLinkPreviews({
       timeoutMs,
     });
     if (!fetched?.bytes.length) return null;
+    const input = sharp(fetched.bytes, { limitInputPixels: 24e6, animated: false, failOn: "error" });
+    // What the bytes are, not what the header said: sharp would draw an SVG (and fetch what it links to) or a TIFF too.
+    const { format } = await input.metadata().catch(() => ({ format: undefined }));
+    if (!format || !RASTER_FORMATS.has(format)) return null;
     // Drawn again here: only pixels leave, as WebP, whatever the file held (metadata, scripts, a second format inside).
-    return sharp(fetched.bytes, { limitInputPixels: 24e6, animated: false, failOn: "error" })
+    return input
       .rotate()
       .resize(LINK_PREVIEW_LIMITS.imageSide, LINK_PREVIEW_LIMITS.imageSide, { fit: "inside", withoutEnlargement: true })
       .webp({ quality: 78 })

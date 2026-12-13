@@ -1,6 +1,7 @@
 // (#302) Which links of a reply get a card, and the cards themselves, asked of the gateway (which fetches behind its guard).
 // A reply's code is never read for links, nor are its images; at most three cards, in the order the reply names them.
 import { useEffect, useState } from "react";
+import { looksSecret } from "../../../../shared/link-secret.mts";
 
 export type LinkPreview = { url: string; site: string; title: string; description: string; image: boolean };
 
@@ -42,7 +43,8 @@ export function previewLinks(text: string, skip: (url: string) => boolean = () =
     } catch {
       continue;
     }
-    if (seen.has(normal) || skip(normal)) continue;
+    // A link with a token in it is never fetched without a click (shared/link-secret.mts): it stays a plain link.
+    if (seen.has(normal) || skip(normal) || looksSecret(normal)) continue;
     seen.add(normal);
     links.push(normal);
     if (links.length === MAX_PREVIEWS) break;

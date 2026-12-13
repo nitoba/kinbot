@@ -172,6 +172,7 @@ import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
 import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
 import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
+import { replyVoicesPatch } from "../shared/reply-voices.mts"; // (#304) the voice that reads the replies, one per bot
 import { presenceAllowed } from "./push-quiet.mts";
 import { createStuckReporter, stuckQuietMs } from "./never-silent.mts"; // a push when a bot gets stuck (#57)
 import { ownerLocale, setOwnerLanguage, tr } from "./owner-language.mts"; // the owner's language for what the gateway writes
@@ -5907,6 +5908,11 @@ const server = http.createServer(async (req, res) => {
           const rules = patchNotifyRules(current.notify, patch.notify); // (#289) quiet hours and the choice per kind
           if ("error" in rules) return send(res, 400, { error: rules.error });
           next.notify = rules.value;
+        }
+        if ("replyVoices" in patch) {
+          const voices = replyVoicesPatch(patch.replyVoices);
+          if ("error" in voices) return send(res, 400, { error: voices.error });
+          next.replyVoices = voices.value;
         }
         if ("autoReview" in patch && typeof patch.autoReview !== "boolean")
           return send(res, 400, { error: "autoReview must be true or false" });

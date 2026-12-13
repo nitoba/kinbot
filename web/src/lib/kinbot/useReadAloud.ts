@@ -12,11 +12,14 @@ export function useReadAloud({
   threadId,
   entries,
   label,
+  bot = null,
   live,
 }: {
   threadId: string | null;
   entries: readonly SpokenEntry[];
   label: string;
+  /** (#304) Whose replies, for the bot's own voice. */
+  bot?: string | null;
   live: boolean;
 }) {
   const { readAloud } = useVoicePrefs();
@@ -36,6 +39,6 @@ export function useReadAloud({
       threadId,
       entries.filter((entry) => entry.kind === "bot" && entry.text).map((entry) => entry.text as string),
     );
-    controller.current?.feed(entries, { enabled: readAloud, label, live });
-  }, [threadId, entries, readAloud, label, live]);
+    controller.current?.feed(entries, { enabled: readAloud, label, bot, live });
+  }, [threadId, entries, readAloud, label, bot, live]);
 }

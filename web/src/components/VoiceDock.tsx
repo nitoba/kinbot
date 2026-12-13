@@ -5,7 +5,6 @@ import type { LocalActivity } from "../lib/avatarActivity";
 import { recordVoiceCall, sendMessage, toast } from "../store";
 import {
   browserRecognition,
-  browserSpeak,
   defaultVoiceLang,
   readVoiceSettings,
   saveVoiceSettings,
@@ -19,6 +18,7 @@ import {
 import type { Bot } from "../lib/types";
 import { t } from "../lib/i18n";
 import "./VoiceDock.css";
+import { replySpeak } from "../lib/kinbot/replyVoicePlayer";
 import { Select as ListSelect } from "./kinbot/Select"; // The app's list, not the browser's <select>
 
 const VOICE_ACTIVITY: Partial<Record<VoiceState["phase"], LocalActivity>> = {
@@ -90,7 +90,7 @@ export function VoiceDock({
     if (!createRecognition) return;
     const call = new VoiceSession({
       createRecognition,
-      speak: (text, done) => browserSpeak(() => settingsRef.current, text, done),
+      speak: (text, done) => replySpeak(bot.slug, () => settingsRef.current, text, done), // (#304) the bot's own voice, else the browser's
       send: (text) => sendMessage(bot.slug, text, [], threadId),
       onChange: setState,
       lang: voiceLang(settingsRef.current),

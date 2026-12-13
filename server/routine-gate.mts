@@ -18,7 +18,7 @@ import type { HealthCheck } from "../shared/health.mts";
 import { offsetOf, type RunMeta } from "../shared/routine-run-state.mts";
 import { spanAt, usualSleepHour, type AwakeJournal, type AwakeSpan } from "./awake-journal.mts";
 import type { KeepAwake } from "./keep-awake.mts";
-import { tr } from "./owner-language.mts";
+import { ownerLocale, tr } from "./owner-language.mts";
 import type { CheckResult } from "./routine-check-run.mts";
 import type { RoutineHistoryRow, RoutineTask } from "./routine-history.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -128,7 +128,8 @@ export function createRoutineGate({
     };
   } catch (error) {
     // A damaged file keeps nothing held: no routine stays off because of it. Its checks are lost, the routines run as before.
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") log(`routine checks: couldn't read (${(error as Error).message})`);
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT")
+      log(`routine checks: couldn't read (${(error as Error).message})`);
   }
   let tasks: RoutineTask[] = [];
   let zone: string | null = null;
@@ -347,7 +348,10 @@ export function createRoutineGate({
           Math.abs(Date.parse(candidate.slot) - dispatched) <= 10 * 60_000,
       );
       if (entry)
-        extra.check = { outcome: entry.outcome, ...(entry.summary ? { summary: entry.summary } : {}) } as RunMeta["check"];
+        extra.check = {
+          outcome: entry.outcome,
+          ...(entry.summary ? { summary: entry.summary } : {}),
+        } as RunMeta["check"];
       if (task?.schedule?.type === "fixed_time") {
         const slot = slotBefore(task.schedule.timeOfDay, zone, dispatched);
         const span = slot !== null && dispatched - slot >= LATE_MS ? spanAt(spans, slot) : null;
@@ -386,7 +390,8 @@ export function createRoutineGate({
         {
           ...base,
           title: tr("gate.health.title", {
-            hour: tr("gate.hour", { h24: hour, h12: hour % 12 || 12, ampm: hour < 12 ? "AM" : "PM" }),
+            // The glossary's clock: 2:00 in Portuguese, 2 AM in English.
+            hour: ownerLocale() === "pt-BR" ? `${hour}:00` : `${hour % 12 || 12} ${hour < 12 ? "AM" : "PM"}`,
           }),
           state: "warn",
           message: tr("gate.health.message", { count: routines }),
@@ -395,7 +400,12 @@ export function createRoutineGate({
       ];
     },
     /** `GET /api/routine-checks`, `PUT /api/routine-checks/<id>` and `PUT /api/keep-awake`; behind the gateway's session. */
-    async handle(req: IncomingMessage, res: ServerResponse, url: URL, readBody: (req: IncomingMessage, limit?: number) => Promise<unknown>) {
+    async handle(
+      req: IncomingMessage,
+      res: ServerResponse,
+      url: URL,
+      readBody: (req: IncomingMessage, limit?: number) => Promise<unknown>,
+    ) {
       const p = url.pathname;
       if (p !== "/api/routine-checks" && !p.startsWith("/api/routine-checks/") && p !== "/api/keep-awake") return false;
       res.setHeader("content-type", "application/json");

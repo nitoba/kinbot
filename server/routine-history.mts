@@ -463,8 +463,8 @@ export function createRoutineHistory({
       return serial(() => ({
         observingSince: state.observingSince,
         incomplete: true,
-        rows: [...state.rows.filter((row) => row.taskId === taskId), ...(extraRows?.(taskId) ?? [])].toSorted(
-          (a, b) => b.at.localeCompare(a.at),
+        rows: [...state.rows.filter((row) => row.taskId === taskId), ...(extraRows?.(taskId) ?? [])].toSorted((a, b) =>
+          b.at.localeCompare(a.at),
         ),
       }));
     },

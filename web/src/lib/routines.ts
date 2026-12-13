@@ -5,12 +5,8 @@ import { tagTask } from "./remoteTasks";
 import { pinRoutineModel } from "./kinbot/routineModels";
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
-import {
-  RUN_STATES,
-  type AwakeWhy,
-  type DotState,
-  type RunMeta,
-} from "../../../shared/routine-run-state.mts"; // The five states
+import { RUN_STATES, type DotState, type RunMeta } from "../../../shared/routine-run-state.mts"; // The five states
+import { parseRunMeta } from "./kinbot/runLines";
 const STATES = new Set<string>([...RUN_STATES, "running", "skipped"]);
 
 export type WorkspaceStrategy =
@@ -573,32 +569,6 @@ export type RoutineHistoryRow = {
   /** (#296, #299) What the gateway adds: the check's line, why a run was missed or late, and when it was dispatched. */
   meta?: RunMeta;
 };
-const WHY_KINDS = new Set(["off", "stopped", "asleep", "t3", "offline"]);
-function parseWhy(value: unknown): AwakeWhy | undefined {
-  if (!value || typeof value !== "object") return undefined;
-  const v = value as Record<string, unknown>;
-  return typeof v.kind === "string" && WHY_KINDS.has(v.kind) && typeof v.from === "string" && typeof v.to === "string"
-    ? { kind: v.kind as AwakeWhy["kind"], from: v.from, to: v.to }
-    : undefined;
-}
-/** The parts of a row's meta the page reads; anything else is left out. */
-export function parseRunMeta(value: unknown): RunMeta | undefined {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
-  const v = value as Record<string, unknown>;
-  const meta: RunMeta = {};
-  if (typeof v.dispatchedAt === "string") meta.dispatchedAt = v.dispatchedAt;
-  if (typeof v.count === "number") meta.count = v.count;
-  if (typeof v.summary === "string") meta.summary = v.summary;
-  const check = v.check as Record<string, unknown> | undefined;
-  if (check && (check.outcome === "new" || check.outcome === "failed"))
-    meta.check = { outcome: check.outcome, ...(typeof check.summary === "string" ? { summary: check.summary } : {}) };
-  const why = parseWhy(v.why);
-  if (why) meta.why = why;
-  const late = v.late as Record<string, unknown> | undefined;
-  const lateWhy = parseWhy(late?.why);
-  if (late && typeof late.slot === "string" && lateWhy) meta.late = { slot: late.slot, why: lateWhy };
-  return Object.keys(meta).length ? meta : undefined;
-}
 export async function routineHistory(
   id: string,
   signal: AbortSignal,

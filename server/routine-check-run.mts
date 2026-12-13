@@ -88,12 +88,7 @@ export function readCheckOutput(out: string, code: number | null): CheckResult {
     return { outcome: "failed", error: "no answer" };
   const raw = (parsed as { summary?: unknown }).summary;
   const summary =
-    typeof raw === "string" && raw.trim()
-      ? raw
-          .replace(/\s+/gu, " ")
-          .trim()
-          .slice(0, SUMMARY_MAX)
-      : undefined;
+    typeof raw === "string" && raw.trim() ? raw.replace(/\s+/gu, " ").trim().slice(0, SUMMARY_MAX) : undefined;
   return { outcome: (parsed as { new: boolean }).new ? "new" : "nothing-new", ...(summary ? { summary } : {}) };
 }
 

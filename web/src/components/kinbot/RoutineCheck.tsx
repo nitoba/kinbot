@@ -37,13 +37,7 @@ export function RoutineCheckBlock({
         <>
           <div className="routine-check-card kin-swap">
             <p className="routine-check-by">
-              <Avatar
-                shape={bot.shape}
-                color={bot.color}
-                material={bot.material}
-                picture={bot.avatarImage}
-                size={18}
-              />
+              <Avatar shape={bot.shape} color={bot.color} material={bot.material} picture={bot.avatarImage} size={18} />
               {t("gate.check.by", { bot: bot.name })}
             </p>
             <p className="routine-check-says">{check.says}</p>

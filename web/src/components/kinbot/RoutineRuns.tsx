@@ -167,7 +167,8 @@ export function RoutineRuns({
             {result.rows.map((row) => {
               const words = runWords(row, zone);
               const kind = words.kind;
-              const why = kind === "missed" ? row.meta?.why?.kind : kind === "late" ? row.meta?.late?.why.kind : undefined;
+              const why =
+                kind === "missed" ? row.meta?.why?.kind : kind === "late" ? row.meta?.late?.why.kind : undefined;
               const Icon = (why && WHY_ICON[why]) || ICON[kind];
               return (
                 <li key={row.id} data-run={row.id} data-state={kind} data-why={why} className="run-row">

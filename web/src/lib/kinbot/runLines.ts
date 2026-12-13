@@ -1,11 +1,11 @@
 // (#296, #299) What one row of a routine's History says, in words: "Mon 7:30 AM · Ran" and the line under it. A run its check
 // held is "Nothing new · Without spending the plan"; a missed run says what the computer was doing then ("The computer was off
 // from 2:00 AM to 7:10 AM"); a run that started late says why it waited. Pure: the page draws it, the tests read it.
-import { t } from "../i18n";
+import { t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
-import type { AwakeWhy, DotState } from "../../../../shared/routine-run-state.mts";
-import type { RoutineHistoryRow } from "../routines";
-import { clockText, dateText, wall, weekdayName, upperFirst } from "./routines";
+import type { AwakeWhy, DotState, RunMeta } from "../../../../shared/routine-run-state.mts";
+import type { RoutineHistoryRow } from "../routines.ts";
+import { clockText, dateText, wall, weekdayName, upperFirst } from "./routines.ts";
 
 /** How a run reads: what the gateway says it was, else where its own record says it stands. */
 export type RunKind =
@@ -36,7 +36,8 @@ const OF_STATUS: Partial<Record<string, RunKind>> = {
 /** A run that goes on is one state to the gateway ("running"); its record says whether it waits for the person or in line. */
 export function runKind(row: Pick<RoutineHistoryRow, "state" | "status" | "meta" | "source">): RunKind {
   if (row.status === "nothing_new") return "nothing-new";
-  const base: RunKind = row.state && row.state !== "running" ? row.state : (OF_STATUS[row.status] ?? row.state ?? "unknown");
+  const base: RunKind =
+    row.state && row.state !== "running" ? row.state : (OF_STATUS[row.status] ?? row.state ?? "unknown");
   // Only a run that ended well says more about how it started: a failure says that first.
   if (base === "ok" || base === "quiet") {
     if (row.meta?.check?.outcome === "failed") return "check-failed";
@@ -120,11 +121,39 @@ export function runWords(row: Pick<RoutineHistoryRow, "state" | "status" | "meta
   const slot = Date.parse(row.at);
   let note: string | null = NOTE[kind] ? t(NOTE[kind]!) : null;
   if (kind === "nothing-new")
-    note = row.meta?.summary ? t("gate.run.nothingNewSaid", { summary: row.meta.summary }) : t("gate.run.nothingNewNote");
+    note = row.meta?.summary
+      ? t("gate.run.nothingNewSaid", { summary: row.meta.summary })
+      : t("gate.run.nothingNewNote");
   else if (kind === "missed" && row.meta?.why) note = missedWhy(row.meta.why, slot, zone);
-  else if (kind === "late" && row.meta?.late)
-    note = lateWhy(row.meta.late.why, Date.parse(row.meta.late.slot), zone);
+  else if (kind === "late" && row.meta?.late) note = lateWhy(row.meta.late.why, Date.parse(row.meta.late.slot), zone);
   else if ((kind === "ok" || kind === "quiet") && row.meta?.check?.outcome === "new" && row.meta.check.summary)
     note = row.meta.check.summary;
   return { kind, title: t(KIND_WORDS[kind] ?? "routines.history.unknown"), note };
+}
+
+const WHY_KINDS = new Set(["off", "stopped", "asleep", "t3", "offline"]);
+function parseWhy(value: unknown): AwakeWhy | undefined {
+  if (!value || typeof value !== "object") return undefined;
+  const v = value as Record<string, unknown>;
+  return typeof v.kind === "string" && WHY_KINDS.has(v.kind) && typeof v.from === "string" && typeof v.to === "string"
+    ? { kind: v.kind as AwakeWhy["kind"], from: v.from, to: v.to }
+    : undefined;
+}
+/** The parts of a history row's meta the page reads (`GET /api/routine-history`); anything else is left out. */
+export function parseRunMeta(value: unknown): RunMeta | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  const v = value as Record<string, unknown>;
+  const meta: RunMeta = {};
+  if (typeof v.dispatchedAt === "string") meta.dispatchedAt = v.dispatchedAt;
+  if (typeof v.count === "number") meta.count = v.count;
+  if (typeof v.summary === "string") meta.summary = v.summary;
+  const check = v.check as Record<string, unknown> | undefined;
+  if (check && (check.outcome === "new" || check.outcome === "failed"))
+    meta.check = { outcome: check.outcome, ...(typeof check.summary === "string" ? { summary: check.summary } : {}) };
+  const why = parseWhy(v.why);
+  if (why) meta.why = why;
+  const late = v.late as Record<string, unknown> | undefined;
+  const waited = parseWhy(late?.why);
+  if (late && typeof late.slot === "string" && waited) meta.late = { slot: late.slot, why: waited };
+  return Object.keys(meta).length ? meta : undefined;
 }

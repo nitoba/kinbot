@@ -39,7 +39,6 @@ export const PT_ROUTINE_GATE: Record<keyof typeof EN_ROUTINE_GATE, string> = {
   "gate.awake.refused": "O sistema não deixou o Kinbot segurar o sono. Confira as configurações de energia.",
 
   "gate.inhibitWhy": "Uma rotina vai executar daqui a pouco",
-  "gate.hour": "{h24}:00",
   "gate.health.source": "Rotinas",
   "gate.health.title": "O computador costuma dormir às {hour}",
   "gate.health.message":

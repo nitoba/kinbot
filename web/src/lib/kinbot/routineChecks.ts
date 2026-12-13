@@ -2,7 +2,7 @@
 // routine's check (what its bot wrote, in words, and whether the person has it on), the runs held now because a check found
 // nothing new, and "Keep the computer awake near routines".
 import { create } from "zustand";
-import { apiRequest } from "../api";
+import { apiRequest } from "../api.ts";
 
 export type RoutineCheck = {
   bot: string;
@@ -112,7 +112,10 @@ export async function saveCheckOn(taskId: string, on: boolean) {
 
 /** "Keep the computer awake near routines". */
 export async function saveKeepAwake(on: boolean) {
-  const body = await apiRequest<{ awake?: unknown }>("/api/keep-awake", { method: "PUT", body: JSON.stringify({ on }) });
+  const body = await apiRequest<{ awake?: unknown }>("/api/keep-awake", {
+    method: "PUT",
+    body: JSON.stringify({ on }),
+  });
   const awake = parseAwake(body.awake);
   if (awake) useRoutineChecks.setState({ awake });
 }

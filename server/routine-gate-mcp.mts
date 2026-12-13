@@ -20,7 +20,7 @@ export const ROUTINE_CHECK_TOOLS = [
     description: [
       "Write the small check a routine runs before it calls the AI, so a run with nothing new costs nothing and tells nobody.",
       "Use it when a routine only matters when something changed (new email, a new post, a price that moved). Daily and interval routines only.",
-      'The script runs with /bin/sh about a minute and a half before each run, for at most 45 seconds, inside your isolation: your folder is the working folder (keep what it last saw there, e.g. .bot/checks/<name>.json), the network is there, the Vault and the rest of the computer are not. $KINBOT_SINCE is when the routine last ran.',
+      "The script runs with /bin/sh about a minute and a half before each run, for at most 45 seconds, inside your isolation: your folder is the working folder (keep what it last saw there, e.g. .bot/checks/<name>.json), the network is there, the Vault and the rest of the computer are not. $KINBOT_SINCE is when the routine last ran.",
       'Its last line of output must be JSON: {"new": true, "summary": "3 new emails"} to run the routine, or {"new": false} to skip this run. Anything else, a non-zero exit or a timeout runs the routine anyway.',
       "The person sees `says` (one plain sentence: what it checks, as a question) and can turn the check off.",
     ].join(" "),
@@ -32,7 +32,7 @@ export const ROUTINE_CHECK_TOOLS = [
         says: {
           type: "string",
           description:
-            "The check in the person's words, one question: \"Is there new email in the inbox or a new event since last time?\"",
+            'The check in the person\'s words, one question: "Is there new email in the inbox or a new event since last time?"',
         },
         script: { type: "string", description: "The shell script, at most 8 KB. Never passwords, keys or tokens." },
       },
@@ -42,7 +42,8 @@ export const ROUTINE_CHECK_TOOLS = [
   {
     name: "routine_check_read",
     title: "Read a routine's check",
-    description: "Read the check a routine runs first (what it says, its script, whether the person has it on), or null.",
+    description:
+      "Read the check a routine runs first (what it says, its script, whether the person has it on), or null.",
     inputSchema: {
       type: "object",
       properties: { routineId: routineIdProp, threadId: threadIdProp },
@@ -93,7 +94,9 @@ export function createRoutineCheckTools({
       switch (name) {
         case "routine_check_set": {
           if (!checkable(task))
-            return toolError("Only a daily or interval routine can have a check: a once or webhook routine runs as asked.");
+            return toolError(
+              "Only a daily or interval routine can have a check: a once or webhook routine runs as asked.",
+            );
           const saved = await gate.setCheck(id, bot.slug, args.says, args.script);
           log(`routine: ${bot.slug} wrote a check for ${id}`);
           return toolJson({ says: saved.says, on: saved.on });

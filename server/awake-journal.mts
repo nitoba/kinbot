@@ -96,10 +96,7 @@ export function createAwakeJournal({
         beat: typeof parsed.beat === "string" ? parsed.beat : null,
         spans: parsed.spans.filter(
           (span) =>
-            span &&
-            span.kind in RANK &&
-            Number.isFinite(Date.parse(span.from)) &&
-            Number.isFinite(Date.parse(span.to)),
+            span && span.kind in RANK && Number.isFinite(Date.parse(span.from)) && Number.isFinite(Date.parse(span.to)),
         ),
       };
   } catch {

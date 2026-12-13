@@ -16,18 +16,16 @@ export function KeepAwakeCard() {
   const field = useFieldSave();
   const [picked, setPicked] = useState<boolean | null>(null);
   const ref = useRef<HTMLDivElement>(null);
-  const [lit, setLit] = useState(false);
-  // Opened from Health's "Adjust": scroll to it and light it once.
+  // Opened from Health's "Adjust": scroll to it, light it a moment, then let the request go.
   const shown = !!awake?.supported;
+  const lit = shown && focus;
   useEffect(() => {
-    if (!shown || !focus) return;
-    useRoutineChecks.setState({ focusAwake: false });
+    if (!lit) return;
     const reduce = window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
     ref.current?.scrollIntoView({ block: "center", behavior: reduce ? "auto" : "smooth" });
-    setLit(true);
-    const timer = setTimeout(() => setLit(false), 2400);
+    const timer = setTimeout(() => useRoutineChecks.setState({ focusAwake: false }), 2400);
     return () => clearTimeout(timer);
-  }, [shown, focus]);
+  }, [lit]);
   // A gateway without it, or a computer that can't hold sleep off: no card.
   if (!awake || !awake.supported) return null;
   const on = picked ?? awake.on;

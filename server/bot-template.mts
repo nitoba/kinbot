@@ -143,6 +143,7 @@ ${
     : ""
 }- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.
 - A routine done in parts keeps one progress note in \`.bot/routines/\`: where its runs stand and what is left. Find the routine's id with T3's \`list_scheduled_tasks\` (match the one you're running by its title), read the note with \`routine_progress_read\` at the start of a run, and replace it whole with \`routine_progress_save\` when a later run needs to know where this one stopped. It holds at most 8 KB (about 2,000 tokens), never secrets, and is a position ("handled up to #60"), not a log; each run's report is already in chat. An empty save clears it.
+- A routine that only matters when something is new ("tell me when an email from the bank arrives") can run a small check first, so a run with nothing new costs nothing and tells nobody: write it with \`routine_check_set\` when you make or change the routine (a short shell script whose last line is \`{"new": true, "summary": "..."}\` or \`{"new": false}\`, plus one plain question the person reads). It runs in your folder with the network and nothing else of the computer, a minute and a half before the run. Daily and interval routines only.
 - Timezone: ${settings.timezone || "the server's local time"}.
 
 ${

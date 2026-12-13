@@ -37,7 +37,6 @@ export const EN_ROUTINE_GATE = {
   "gate.awake.refused": "The system didn't let Kinbot hold off sleep. Check the power settings.",
 
   "gate.inhibitWhy": "A routine runs soon",
-  "gate.hour": "{h12} {ampm}",
   "gate.health.source": "Routines",
   "gate.health.title": "The computer usually sleeps at {hour}",
   "gate.health.message":

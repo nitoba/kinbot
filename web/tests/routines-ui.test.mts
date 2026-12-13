@@ -1100,9 +1100,10 @@ test("History lists the runs the gateway has seen, newest first, and opens one",
   assert.ok(fetched.some((call) => call.url.startsWith("/api/routine-history?task=brief")));
   const runs = [...editor().querySelectorAll("[data-run]")];
   assert.equal(runs.length, 5);
-  assert.match(runs[0].textContent, /Ran.*7:30 AM · On schedule/);
-  assert.match(runs[1].textContent, /Failed.*Yesterday 8:00 AM · Run now/);
-  assert.match(runs[2].textContent, /Quiet · nothing to report.*On schedule/, "a quiet pass says so, not 'passed'");
+  // (#299) Each line starts with its day and time, then how it ended; a scheduled run says nothing more about its trigger.
+  assert.match(runs[0].textContent, /7:30 AM · Ran/);
+  assert.match(runs[1].textContent, /8:00 AM · Failed.*Run now/);
+  assert.match(runs[2].textContent, /· Quiet · nothing to report/, "a quiet pass says so, not 'passed'");
   assert.doesNotMatch(runs[2].textContent, /passed/i);
   // Each of the five says which it was, by its own words (#58): a run T3 never ran, and one it ran twice, included.
   assert.deepEqual(
@@ -1729,7 +1730,7 @@ test("History gives the check only to a run that ended well; one that waits, wai
     [false, false, false, false, false, false, true],
   );
   assert.deepEqual(
-    runs.map((run) => run.querySelector(".font-medium").textContent),
+    runs.map((run) => run.querySelector(".font-medium").textContent.replace(/^[^·]*· /, "")),
     ["Waits for you", "In line", "Running now", "Stopped by you", "Started", "No result known", "Ran"],
     "never a raw status",
   );

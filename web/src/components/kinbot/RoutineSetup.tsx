@@ -129,6 +129,8 @@ export type SetupProps = {
   /** Whether "More options" is open: the form opens it when what stops a save is in it. */
   more: boolean;
   onMore: (open: boolean) => void;
+  /** (#296) "Only call the AI when there's something new", between where it answers and "More options". */
+  check?: ReactNode;
 };
 
 /** The address, shortened: enough to tell it from another, never the private part. */
@@ -158,6 +160,7 @@ export function RoutineSetup({
   spend,
   more,
   onMore,
+  check,
 }: SetupProps) {
   const id = useId();
   const notify = routineNotifyCopy(notifications, bot.name);
@@ -385,6 +388,8 @@ export function RoutineSetup({
           />
         </div>
       </Block>
+
+      {check}
 
       <section className="routine-more" data-open={more ? "" : undefined}>
         <button

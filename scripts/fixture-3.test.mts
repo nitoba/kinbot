@@ -486,7 +486,7 @@ test(
 
       // History: the gateway reads the chat's projection and keeps the runs the brief sent.
       let history: Json = { rows: [] };
-      for (let i = 0; i < 40 && history.rows.filter((row: Json) => row.source === "execution").length < 3; i++) {
+      for (let i = 0; i < 40 && history.rows.filter((row: Json) => row.source === "execution").length < 4; i++) {
         history = (await fixture.request("/api/routine-history?task=routine-brief")).body;
         await new Promise((resolve) => setTimeout(resolve, 100));
       }
@@ -495,7 +495,7 @@ test(
           .filter((row: Json) => row.source === "execution")
           .map((row: Json) => row.status)
           .toSorted(),
-        ["completed", "completed", "failed"],
+        ["completed", "completed", "completed", "failed"],
       );
 
       // Save: what the editor sends for the daily brief, with the new name and schedule.

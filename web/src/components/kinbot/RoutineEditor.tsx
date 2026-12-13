@@ -31,6 +31,8 @@ import { RoutineRuns } from "./RoutineRuns";
 import { RoutineSetup } from "./RoutineSetup";
 import { capDraft, spendProblem } from "./SpendParts";
 import { DeletedElsewhere, Failure, StateBanner } from "./RoutineStates";
+import { RoutineCheckBlock } from "./RoutineCheck";
+import { saveCheckOn, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 
 const TABS = ["setup", "history"] as const;
 /** The face wears what the routine is doing: working, waiting on you, failed, asleep (paused). */
@@ -143,8 +145,13 @@ export function RoutineEditor({
   const limit = capDraft(task && !deleted ? capText : null, cap);
   const limited = isCapPaused(cap) ? cap : isCapPaused(botCap) ? botCap : null;
 
+  // (#296) The routine's check is the gateway's too: its switch is saved by the same Save.
+  const check = useRoutineChecks((s) => (task && !deleted ? (s.checks[task.id] ?? null) : null));
+  const [checkOn, setCheckOn] = useState<boolean | null>(null);
+  const checkDirty = !!check && checkOn !== null && checkOn !== check.on;
+
   const changed = !!draft && !!base && isDirty(draft, base);
-  const dirty = changed || limit.dirty;
+  const dirty = changed || limit.dirty || checkDirty;
   // (#71) The hint offers a cheaper model of the chosen one's provider; the check says when T3 ran a run elsewhere.
   const providers = useApp((s) => s.providers);
   const preferences = useApp((s) => s.providerModelPreferences);
@@ -189,9 +196,15 @@ export function RoutineEditor({
     if (limit.invalid) return setMore(true);
     void act("save", t("routines.err.save", { title: draft.title || t("routines.thisRoutine") }), async () => {
       const over = deleted ? null : task;
-      if (over && limit.dirty) {
-        await setCapLimit(routineCapKey(over.id), limit.parsed ?? null);
-        setCapText(null);
+      if (over && checkDirty) {
+        await saveCheckOn(over.id, checkOn!);
+        setCheckOn(null);
+      }
+      if (over && (limit.dirty || checkDirty)) {
+        if (limit.dirty) {
+          await setCapLimit(routineCapKey(over.id), limit.parsed ?? null);
+          setCapText(null);
+        }
         if (!changed) {
           toast(t("routines.toast.saved", { title: over.title }));
           onSaved(over.id);
@@ -219,6 +232,7 @@ export function RoutineEditor({
   const cancel = () => {
     setDraft(base);
     setCapText(null);
+    setCheckOn(null);
     setShown({});
     setFailure(null);
     if (!task || narrow || overlay) onClose();
@@ -379,6 +393,7 @@ export function RoutineEditor({
             ran={view?.ran ?? ""}
             now={now}
             zone={zone}
+            botName={bot.name}
             onOpen={(threadId) => selectThread(bot, threadId)}
           />
         ) : (
@@ -441,6 +456,17 @@ export function RoutineEditor({
               }
               more={more}
               onMore={setMore}
+              check={
+                task && !deleted && (task.schedule.type === "fixed_time" || task.schedule.type === "interval") ? (
+                  <RoutineCheckBlock
+                    check={check}
+                    on={checkOn ?? check?.on ?? false}
+                    onChange={setCheckOn}
+                    bot={bot}
+                    disabled={locked}
+                  />
+                ) : null
+              }
             />
             {narrow && task && !deleted && !confirmDelete && (
               <button

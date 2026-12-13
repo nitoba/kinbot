@@ -6,7 +6,8 @@ import { CheckIcon, ChevronDownIcon, CircleDashedIcon, TriangleAlertIcon, XIcon 
 import { useState } from "react";
 import { formatBytes, type HealthAction, type HealthCheck, type HealthState } from "../../../../shared/health.mts";
 import { dismissNote, recheck, runHealthAction, useHealth } from "../../lib/kinbot/health";
-import { openSettings } from "../../store";
+import { openRoutines, openSettings } from "../../store";
+import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
 import { Modal, Pill } from "../ui";
 import { Slot, Tile } from "./finish";
 import { ModalFooter } from "./ModalFooter";
@@ -155,6 +156,10 @@ export function HealthButton({
     if (action.id === "open-providers") return openSettings("models");
     if (action.id === "open-notifications") return openSettings("notifications");
     if (action.id === "open-remote") return openSettings("remote-access");
+    if (action.id === "open-keep-awake") {
+      focusKeepAwake();
+      return openRoutines();
+    }
     if (action.id === "sign-in" || action.id === "install") return setFlow(action.id);
     if (action.confirm) return setAsking(true);
     go();

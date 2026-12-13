@@ -225,6 +225,8 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("voice.speed", "settings.row.voice.speed", "settings.row.voice.speed.help"),
       row("voice.read-aloud", "settings.row.voice.read-aloud", "settings.row.voice.read-aloud.help"),
       row("voice.preview", "settings.row.voice.preview", "settings.row.voice.preview.help"),
+      row("voice.reply-voices", "settings.row.voice.reply-voices", "settings.row.voice.reply-voices.help"),
+      row("voice.bot-voices", "settings.row.voice.bot-voices", "settings.row.voice.bot-voices.help"),
       row("voice.local", "settings.row.voice.local", "settings.row.voice.local.help", "t3-transcription"),
       row("voice.browser", "settings.row.voice.browser", "settings.row.voice.browser.help"),
       row("voice.service", "settings.row.voice.service", "settings.row.voice.service.help"),

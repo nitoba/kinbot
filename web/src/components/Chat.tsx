@@ -391,6 +391,7 @@ export function Chat({
     threadId,
     entries,
     label: identity.name,
+    bot: bot.slug,
     live: !!data && data.stale !== true && !embedded && !archived,
   }); // (#75) Read new replies aloud; remember the replies' words for dictation
   const activeRun = runs
@@ -1208,6 +1209,7 @@ function EntryViewRow({
                 onReply={onReply}
                 onCite={onCite}
                 listen={entry.streaming ? undefined : (identity ?? bot).name}
+                voiceOf={bot.slug}
                 streaming={entry.streaming}
               />
             )}
@@ -1268,6 +1270,7 @@ export function BotBubble({
   onReply,
   onCite,
   listen,
+  voiceOf,
   streaming,
 }: {
   text: string;
@@ -1278,6 +1281,7 @@ export function BotBubble({
   onReply?: (text: string, itemId?: string, partial?: boolean) => void;
   onCite?: (text: string) => void;
   /** (#75) The speaker's name; set on a finished reply, which then has Listen under it. */ listen?: string;
+  /** (#304) The bot whose voice reads it. */ voiceOf?: string;
   /** The reply is still arriving: its last bubble fades words in and shows a caret. */ streaming?: boolean;
 }) {
   // Agents often write several short paragraphs; they read best as stacked bubbles.
@@ -1328,7 +1332,7 @@ export function BotBubble({
       </MessageImages>
       {listen !== undefined && itemId && (
         <div className="mt-1">
-          <ListenButton id={itemId} text={text} label={listen} />
+          <ListenButton id={itemId} text={text} label={listen} bot={voiceOf} />
         </div>
       )}
       {/* (#75) Outside the message body, so Copy and Cite never take it */}

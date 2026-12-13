@@ -1,0 +1,167 @@
+/* (#304) Reply voices (Pencil section 42, board 03 and state sheet 8): Settings › Voice's list of local voices and the
+ * voice for each bot, and Listen's "with Dora's voice". The round play button at a row's left lights in the action colour
+ * for the voice in use and breathes while it plays; a download's bar slides under its words. Reduced motion keeps every
+ * change as a fade. */
+
+@layer components {
+  /* ---- the play button at a row's left ---- */
+  .kin-rv-play {
+    position: relative;
+    display: grid;
+    width: 38px;
+    height: 38px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 999px;
+    background: var(--surface-tile);
+    box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 6%, transparent);
+    color: var(--fg-muted);
+    transition:
+      background-color var(--motion-fast) ease-out,
+      color var(--motion-fast) ease-out,
+      box-shadow var(--motion-in) ease-out,
+      scale var(--motion-fast) var(--ease-kin);
+  }
+  .kin-rv-play > svg {
+    translate: 1px 0; /* a play triangle looks centred a little right of the middle */
+  }
+  .kin-rv-play[data-playing] > svg {
+    translate: 0 0;
+  }
+  .kin-rv-play:not(:disabled):hover {
+    background: color-mix(in srgb, var(--fg) 12%, var(--surface-tile));
+    color: var(--fg);
+  }
+  .kin-rv-play:not(:disabled):active {
+    scale: 0.92;
+  }
+  .kin-rv-play:disabled {
+    cursor: default;
+    opacity: 0.45;
+  }
+  .kin-rv-play:is([data-lit], [data-playing]) {
+    background: var(--action);
+    color: var(--on-action);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.2),
+      0 6px 18px -8px var(--action);
+  }
+  /* While it plays, a soft ring breathes out of it. */
+  .kin-rv-play[data-playing]::after {
+    position: absolute;
+    inset: -4px;
+    border: 2px solid color-mix(in srgb, var(--action) 55%, transparent);
+    border-radius: inherit;
+    content: "";
+    opacity: 0;
+  }
+  @media (prefers-reduced-motion: no-preference) {
+    .kin-rv-play[data-playing]::after {
+      animation: kin-rv-breathe 1.4s ease-out infinite;
+    }
+    .kin-rv-play[data-waiting] > svg {
+      animation: kin-listen-wait 1.2s ease-in-out infinite;
+    }
+  }
+  @keyframes kin-rv-breathe {
+    0% {
+      opacity: 0.9;
+      scale: 0.92;
+    }
+    100% {
+      opacity: 0;
+      scale: 1.18;
+    }
+  }
+
+  /* ---- the rows ---- */
+  .kin-rv-row[data-in-use] .kf-row-title {
+    color: var(--fg);
+  }
+  .kin-rv-actions {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .kin-rv-meter {
+    display: block;
+    width: min(260px, 100%);
+    margin-top: 8px;
+    animation: kin-rv-in var(--motion-in) var(--ease-kin);
+  }
+  .kin-rv-more {
+    width: 100%;
+    min-height: 44px;
+    border-top: 1px solid var(--edge);
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    transition:
+      color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out;
+  }
+  .kin-rv-more:hover {
+    background: color-mix(in srgb, var(--fg) 4%, transparent);
+    color: var(--fg);
+  }
+  .kin-rv-row {
+    animation: kin-rv-in var(--motion-in) var(--ease-kin) both;
+  }
+  @keyframes kin-rv-in {
+    from {
+      opacity: 0;
+      translate: 0 3px;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .kin-rv-row,
+    .kin-rv-meter {
+      animation-name: kin-rv-fade;
+    }
+    @keyframes kin-rv-fade {
+      from {
+        opacity: 0;
+      }
+    }
+  }
+  .kin-rv-scene {
+    min-height: 240px;
+  }
+  @media (max-width: 639px) {
+    .kin-rv-row .kf-row-end .settings-select,
+    .kin-rv-row .kf-row-end .kin-select {
+      max-width: 44vw;
+    }
+  }
+
+  /* ---- Listen's "with Dora's voice" ---- */
+  .kin-listen-line {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    max-width: 100%;
+  }
+  .kin-listen-voice {
+    min-width: 0;
+    overflow: hidden;
+    color: var(--fg-faint, var(--fg-muted));
+    font-size: 12px;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    opacity: 0;
+    translate: -4px 0;
+    transition:
+      opacity var(--motion-in) ease-out,
+      translate var(--motion-in) var(--ease-kin);
+  }
+  .kin-listen-voice[data-shown],
+  .kin-listen-line:is(:hover, :focus-within) .kin-listen-voice {
+    opacity: 1;
+    translate: 0 0;
+  }
+  @media (hover: none) {
+    .kin-listen-voice:not([data-shown]) {
+      display: none;
+    }
+  }
+}

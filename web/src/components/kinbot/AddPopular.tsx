@@ -15,6 +15,7 @@ import { Notice } from "./ConnectorParts";
 import { PresetIcon } from "./PresetIcon";
 import { PRESET_LOOK } from "../../lib/kinbot/connectApps";
 import { Slot } from "./finish";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 /** What a preset is for, in the person's language. */
 const blurb = (preset: Preset): string => t(`tools.preset.${preset.id}` as MessageKey);
@@ -36,8 +37,8 @@ export function PopularPanel({ taken, targets, environmentId, onClose, onAdded }
   const [connected, setConnected] = useState<string | null>(null);
   const adder = useAdder({ environmentId, targets, onAdded });
   const found = new Set(searchPresets(query).map((entry) => entry.id));
-  const typed = query.trim().toLocaleLowerCase();
-  const shown = PRESETS.filter((entry) => found.has(entry.id) || blurb(entry).toLocaleLowerCase().includes(typed));
+  const typed = query.trim();
+  const shown = PRESETS.filter((entry) => found.has(entry.id) || foldIncludes(blurb(entry), typed));
   const preset: Preset | undefined = PRESETS.find((entry) => entry.id === id);
   const isThere = (entry: Preset) => taken.has(entry.name);
 

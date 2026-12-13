@@ -1,4 +1,5 @@
 import { useWatchSpend } from "./lib/kinbot/spendStore";
+import { textScale, useDeviceTextSize } from "./lib/kinbot/textSize";
 import { Component, lazy, Suspense, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import clsx from "clsx";
 import { usePresence } from "./lib/kinbot/presence"; // The details panel slides in and out
@@ -83,6 +84,7 @@ import { ModalFooter } from "./components/kinbot/ModalFooter";
 import { leadColor, useLead } from "./lib/kinbot/lead";
 import { reloadSignedIn, withTicket } from "./lib/pageKey";
 import { t as tr } from "./lib/i18n";
+import { foldIncludes } from "../../shared/fold.mts";
 
 // Upstream loads what a person opens on demand. Kinbot's own screens above stay in the main bundle, as before.
 const ComputerOverlay = lazy(() =>
@@ -104,7 +106,8 @@ function useTheme() {
   }, [loaded]);
   // The door (sign-in, first access) is drawn before the settings can be read: it follows the system, as the design's light and dark do.
   const atTheDoor = useApp((s) => s.auth === "password" || s.auth === "unreadable");
-  const { theme: chosen, palette, themeId, corners, font, uiScale } = settings ?? {};
+  const { theme: chosen, palette, themeId, corners, font, uiScale: sharedScale } = settings ?? {};
+  const uiScale = textScale(useDeviceTextSize(), sharedScale); // Text size: this device's choice wins over the old shared one
   const theme = chosen ?? (atTheDoor ? "system" : undefined);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
@@ -610,9 +613,7 @@ function MainBotDialog({ intent, initialSlug }: { intent: MainBotIntent; initial
     .sort((a, b) => a.name.localeCompare(b.name));
   const narrow = useNarrow();
   const [query, setQuery] = useState("");
-  const matches = candidates.filter((bot) =>
-    `${bot.name} ${bot.label}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()),
-  );
+  const matches = candidates.filter((bot) => foldIncludes(`${bot.name} ${bot.label}`, query));
   const [choice, setChoice] = useState<string | null>(initialSlug ?? null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");

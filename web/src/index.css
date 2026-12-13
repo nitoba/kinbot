@@ -520,7 +520,7 @@ button {
   right: 0;
   bottom: calc(100% + 6px);
   z-index: 20;
-  max-width: calc(100vw - 32px);
+  max-width: calc(var(--screen-w) - 32px);
   padding: 5px 10px;
   border: 1px solid var(--border);
   border-radius: 999px;
@@ -719,7 +719,7 @@ button {
   background: color-mix(in srgb, var(--attention) 62%, #000);
 }
 .app-menu {
-  max-width: calc(100vw - 16px);
+  max-width: calc(var(--screen-w) - 16px);
 }
 /* In the top layer (lib/kinbot/useTopLayer.ts): without what the browser gives a popover. Its place is inline. */
 .app-menu[popover] {
@@ -733,7 +733,7 @@ button {
 }
 @media (max-width: 760px), (pointer: coarse) and (max-width: 1024px) {
   .app-menu {
-    min-width: min(248px, calc(100vw - 16px));
+    min-width: min(248px, calc(var(--screen-w) - 16px));
     padding: 8px;
     border-radius: 26px;
     border-color: var(--border-strong);
@@ -916,7 +916,7 @@ button {
     flex-direction: column;
     width: 100% !important;
     max-width: none !important;
-    height: 100dvh;
+    height: var(--screen-h);
     max-height: none !important;
     margin: 0 !important;
     border: 0;
@@ -1835,7 +1835,7 @@ button {
   }
   .vault-toolbar {
     position: sticky;
-    top: calc(100dvh - 170px);
+    top: calc(var(--screen-h) - 170px);
     margin-bottom: -40px;
     z-index: 3;
   }
@@ -2622,8 +2622,8 @@ button {
 .bot-modal-backdrop.workspace-page-backdrop > [data-bot-modal].workspace-page-sheet {
   width: 100%;
   max-width: none;
-  height: 100dvh;
-  max-height: 100dvh;
+  height: var(--screen-h);
+  max-height: var(--screen-h);
   border: 0;
   border-radius: 0;
   box-shadow: none;
@@ -3259,10 +3259,10 @@ button {
 
 /* The editor leaves the 280–480px panel on desktop and takes the phone screen on mobile. */
 .instructions-editor {
-  width: min(760px, calc(100vw - 32px));
-  height: min(720px, calc(100dvh - 32px));
-  max-width: min(760px, calc(100vw - 32px));
-  max-height: min(720px, calc(100dvh - 32px));
+  width: min(760px, calc(var(--screen-w) - 32px));
+  height: min(720px, calc(var(--screen-h) - 32px));
+  max-width: min(760px, calc(var(--screen-w) - 32px));
+  max-height: min(720px, calc(var(--screen-h) - 32px));
   overflow: hidden;
 }
 .instructions-editor-shell {

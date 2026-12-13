@@ -15,6 +15,7 @@ import { SkillIcon } from "./SkillIcon";
 import { SearchField } from "./SkillsParts";
 import { SkillRow } from "./Skills";
 import { Skeleton } from "./Shimmer";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 export const UNDO_MS = 5000;
 export const SLIDE_MS = 200;
@@ -59,8 +60,8 @@ export function SkillsInstalled({
   const [leaving, setLeaving] = useState<Record<string, "out" | "undo">>({});
   const timers = useRef(new Map<string, number>());
   const pending = useRef(new Set<string>());
-  const text = query.trim().toLowerCase();
-  const match = (name: string, description: string) => !text || `${name} ${description}`.toLowerCase().includes(text);
+  const text = query.trim();
+  const match = (name: string, description: string) => foldIncludes(`${name} ${description}`, text);
   const own = (installed ?? []).filter((skill) => match(skill.name, skill.description));
   const store = own.filter((skill) => skill.origin === "store");
   const hand = own.filter((skill) => skill.origin === "hand");

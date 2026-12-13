@@ -57,31 +57,3 @@ export function useBurst(level: string, ms = 420): boolean {
   }, [level, ms]);
   return burst;
 }
-
-/** A number that counts up (or down) to `value` over 220 ms, for the % chip of Interface size. */
-export function useCountUp(value: number, ms = COUNT_MS): number {
-  const [shown, setShown] = useState(value);
-  const from = useRef(value);
-  useEffect(() => {
-    if (reducedMotion() || from.current === value) {
-      from.current = value;
-      setShown(value);
-      return;
-    }
-    const start = performance.now();
-    const origin = from.current;
-    let frame = 0;
-    const step = (now: number) => {
-      const t = Math.min(1, (now - start) / ms);
-      setShown(Math.round(origin + (value - origin) * ease(t)));
-      if (t < 1) frame = requestAnimationFrame(step);
-      else from.current = value;
-    };
-    frame = requestAnimationFrame(step);
-    return () => {
-      cancelAnimationFrame(frame);
-      from.current = value;
-    };
-  }, [value, ms]);
-  return shown;
-}

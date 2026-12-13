@@ -33,10 +33,10 @@ import {
   ShieldCheckIcon,
   SparklesIcon,
   SplitIcon,
+  TextCursorIcon,
   UsersIcon,
   Volume2Icon,
   WandSparklesIcon,
-  ZoomInIcon,
   type IconComponent,
 } from "../../icons";
 
@@ -57,7 +57,7 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "general.cloud-model": BrainIcon,
   "general.setup-guide": WandSparklesIcon,
   "appearance.theme": PaletteIcon,
-  "appearance.size": ZoomInIcon,
+  "appearance.size": TextCursorIcon,
   "appearance.corners": MaximizeIcon,
   "appearance.font": SparklesIcon,
   "appearance.accent": PaletteIcon,

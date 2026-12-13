@@ -1269,7 +1269,9 @@ test("the Settings overview leads to Models, where the avatar drawing model is c
 
 test("computed dialog/grid constraints fit phone and landscape widths", async () => {
   const style = document.createElement("style");
+  // The page's own --screen-h/--screen-w live in themes.css (the window in the page's units); here they are the window.
   style.textContent =
+    ":root { --screen-h: 100dvh; --screen-w: 100vw; }\n" +
     (await readFile(new URL("../src/mobile-settings.css", import.meta.url), "utf8")) +
     (await readFile(new URL("../src/components/avatar-editor.css", import.meta.url), "utf8"));
   document.head.append(style);

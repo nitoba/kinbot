@@ -46,8 +46,8 @@ export const EN_SETTINGS_ROWS = {
   "settings.row.appearance.themes": "Themes",
   "settings.row.appearance.themes.help":
     "Pick a preset, make your own, or bring one in from T3 Code. Import, export and new theme.",
-  "settings.row.appearance.size": "Interface size",
-  "settings.row.appearance.size.help": "Makes everything bigger or smaller, like zoom.",
+  "settings.row.appearance.size": "Text size",
+  "settings.row.appearance.size.help": "Applies to the whole app, on this device.",
   "settings.row.appearance.corners": "Corners",
   "settings.row.appearance.corners.help": "How round buttons, cards and fields are: sharp, soft or round.",
   "settings.row.appearance.font": "Font",

@@ -3,6 +3,7 @@
 import { fmt, getLocale, t as tr } from "./i18n.ts";
 import { create } from "zustand";
 import { openEventSource } from "./pageKey.ts";
+import { fold } from "../../../shared/fold.mts";
 
 export const KINDS = ["project", "task", "machine", "service", "repo", "note", "link"] as const;
 export type Kind = (typeof KINDS)[number];
@@ -362,7 +363,7 @@ export function inArea(item: BoardItem, area: string | null, items: Record<strin
 }
 
 export function matchesSearch(item: BoardItem, query: string) {
-  const words = query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const words = fold(query.trim()).split(/\s+/).filter(Boolean);
   if (!words.length) return true;
   const hay = [
     item.title,
@@ -376,9 +377,8 @@ export function matchesSearch(item: BoardItem, query: string) {
     item.fields.host,
     item.fields.branch,
   ]
-    .filter(Boolean)
-    .join(" ")
-    .toLowerCase();
+    .flatMap((part) => (part ? [fold(String(part))] : []))
+    .join(" ");
   return words.every((word) => hay.includes(word));
 }
 

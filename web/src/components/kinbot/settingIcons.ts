@@ -64,6 +64,8 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "appearance.sidebar": PanelLeftOpenIcon,
   "appearance.sidebar-all": PanelLeftOpenIcon,
   "appearance.fullscreen": MaximizeIcon,
+  "voice.mic": MicIcon,
+  "voice.send-as": AudioLinesIcon,
   "voice.language": LanguagesIcon,
   "voice.try": MicIcon,
   "voice.preview": PlayIcon,

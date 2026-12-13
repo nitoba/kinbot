@@ -209,6 +209,7 @@ const radio = (label: string) =>
 test("three cards, as the board draws them, with the copy of each row", async () => {
   await section();
   assert.deepEqual([...document.querySelectorAll("h3")].map(text), [
+    "Record your voice", // #298
     "Dictation",
     "Who writes what you say",
     "Reply voices", // (#304) T3's local voices; "A voice for each bot" shows once there is a bot

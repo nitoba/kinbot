@@ -68,6 +68,14 @@ export const EN_SETTINGS_ROWS = {
     "Approvals, questions, failed routines and finished work reach you even with the tab closed.",
 
   // Voice
+  "settings.row.voice.hold": "Hold to talk",
+  "settings.row.voice.hold.help": "Records while you hold the microphone. Let go to send, slide to the side to cancel.",
+  "settings.row.voice.hands-free": "Hands-free",
+  "settings.row.voice.hands-free.help": "Tap once to start and again to stop. Good for talking longer.",
+  "settings.row.voice.mic": "Microphone",
+  "settings.row.voice.mic.help": "Kinbot remembers it on this device.",
+  "settings.row.voice.send-as": "Send as",
+  "settings.row.voice.send-as.help": "Audio with the text under it, like WhatsApp, or only the text.",
   "settings.row.voice.language": "Language",
   "settings.row.voice.language.help": "How the microphone listens.",
   "settings.row.voice.try": "Try it",

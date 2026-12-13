@@ -1,4 +1,4 @@
-const SAFE_PROTOCOL = /^(https?|ircs?|mailto|xmpp)$/i;
+const SAFE_PROTOCOL = /^(https?|ircs?|mailto|tel|xmpp)$/i; // tel: (#302) a phone number a reply names
 
 /**
  * Keeps a link or image address only when it is relative or uses a protocol that is safe to open

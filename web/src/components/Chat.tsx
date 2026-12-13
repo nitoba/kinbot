@@ -118,6 +118,8 @@ import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
+import { LocationCard } from "./kinbot/LocationCard"; // (#303)
+import { LinkPreviews } from "./kinbot/LinkPreviews"; // (#302)
 import { parseThreadLink } from "../lib/botMessages";
 import { localCalendarKey, useLocalCalendar } from "../lib/messageTime";
 import { MemoryChips } from "./kinbot/MemoryChips";
@@ -1248,6 +1250,8 @@ function EntryViewRow({
       return <UiCardSlot entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-drawing":
       return <UiDrawing />;
+    case "location-ask":
+      return <LocationCard entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-failed":
       return <UiFailed entry={entry} threadId={threadId} />;
     case "error":
@@ -1318,6 +1322,7 @@ export function BotBubble({
               </div>
             ))}
             <MessageFileStack text={text} />
+            {!streaming && <LinkPreviews text={text} />}
           </div>
         </FileStackContext.Provider>
       </MessageImages>
@@ -1481,6 +1486,12 @@ function MessageLink({ href, children }: { href?: string; children?: React.React
     // The link's text is the bot's: it never reaches a card that wears the seal.
     return <ExecutorConnectCard url={href} />;
   }
+  if (/^tel:/i.test(href))
+    return (
+      <a className="md-link" href={href} aria-label={tr("linkPreview.call", { number: textOfNode(children) })}>
+        {children}
+      </a>
+    );
   return (
     <a className="md-link" href={href} target="_blank" rel="noreferrer">
       {/^https?:/i.test(href) && (

@@ -134,6 +134,8 @@ import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
 import { EN_TO_READ } from "./en/to-read.mts";
 import { PT_TO_READ } from "./pt-BR/to-read.mts";
+import { EN_HOLD_LINKS_LOCATION } from "./en/hold-links-location.mts";
+import { PT_HOLD_LINKS_LOCATION } from "./pt-BR/hold-links-location.mts";
 
 export const EN = {
   ...EN_COMMON,
@@ -143,6 +145,7 @@ export const EN = {
   ...EN_HELPER_PANEL,
   ...EN_HOME,
   ...EN_TO_READ,
+  ...EN_HOLD_LINKS_LOCATION,
   ...EN_NEEDS,
   ...EN_ONBOARDING,
   ...EN_PUSH,
@@ -213,6 +216,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_HELPER_PANEL,
   ...PT_HOME,
   ...PT_TO_READ,
+  ...PT_HOLD_LINKS_LOCATION,
   ...PT_NEEDS,
   ...PT_ONBOARDING,
   ...PT_PUSH,

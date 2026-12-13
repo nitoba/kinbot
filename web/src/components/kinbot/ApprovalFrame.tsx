@@ -15,7 +15,7 @@ import {
   WifiOffIcon,
   XIcon,
 } from "../../icons";
-import { type ReactNode, useContext, useEffect, useRef } from "react";
+import { type ReactNode, useContext, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { expiryState } from "../../../../shared/approval-expiry.mts";
 import { approvalTitle, expiresLabel, optionLabel, optionRole } from "../../lib/kinbot/approvalCard";
@@ -23,6 +23,9 @@ import { useEnterApproves } from "../../lib/kinbot/useEnterApproves";
 import { botOfProject } from "../../lib/kinbot/access";
 import type { ApprovalDecision, ApprovalOption } from "../../lib/runtimeRequests";
 import { useApp } from "../../store";
+import { needsHold, type HoldPhase } from "../../lib/kinbot/holdToApprove";
+import { Avatar } from "../Avatar";
+import { HoldApprove } from "./HoldApprove";
 import { ApprovalKeys, ApprovalSlot, EnterApproves } from "./approvalKeys";
 import { DrawnCheck } from "./OptionRow";
 import { Receipt } from "./Receipt";
@@ -182,8 +185,30 @@ export function ApprovalFrame({
   const expiry = pending ? expiryState(expiresAt, now) : "none";
   const sending = disabled && !offline && !!hint;
   const sendingThis = (option: ApprovalOption) => sending && sent === option.decision;
+  // (#301) Money, or what can't be undone: a finger holds to approve, and the bot's face follows the hold.
+  const hold = pending && needsHold(requestKind, command);
+  const [holdPhase, setHoldPhase] = useState<HoldPhase>("idle");
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
+    if (hold && role === "yes")
+      return (
+        <div key={`${option.decision}:${index}`} data-primary="" data-role-slot={role} className={clsx("min-w-0", slot && "w-full")}>
+          <HoldApprove
+            decision={option.decision}
+            label={optionLabel(option, options.indexOf(option), requestKind)}
+            disabled={disabled}
+            busy={sendingThis(option) ? t("request.sending") : undefined}
+            approve={() => void onAct(option.decision)}
+            onPhase={setHoldPhase}
+            className={clsx(
+              "kin-approval-btn inline-flex h-9 items-center justify-center gap-1.5 rounded-[10px] px-4 text-[13px] font-semibold disabled:opacity-50 max-sm:h-12 max-sm:w-full max-sm:text-[15px]",
+              slot && "h-12 w-full text-[15px]",
+              "rich-primary",
+            )}
+          />
+          {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
+        </div>
+      );
     return (
       <div
         key={`${option.decision}:${index}`}
@@ -305,7 +330,16 @@ export function ApprovalFrame({
         <RichHeader
           tile={
             <IconTile bare={!!bot}>
-              {bot ? (
+              {bot && hold && holdPhase !== "idle" ? (
+                <Avatar
+                  shape={bot.shape}
+                  color={bot.color}
+                  material={bot.material}
+                  picture={bot.avatarImage}
+                  size={38}
+                  state={holdPhase === "done" ? "happy" : "excited"}
+                />
+              ) : bot ? (
                 <StatusFace bot={bot} status="waiting" size={38} badge={false} />
               ) : (
                 <ShieldAlertIcon size={20} aria-hidden="true" />

@@ -6,6 +6,7 @@ import { fullscreenSupported, fullscreenWanted, setFullscreen } from "../../lib/
 import { newTheme, type KinbotTheme } from "../../../../shared/theme.mts";
 import { PRESET_IDS } from "../../../../shared/theme-presets.mts";
 import { setShowAll, useSidebarGrowth } from "../../lib/kinbot/sidebarGrowth";
+import { forgetPreviews } from "../../lib/kinbot/linkPreviews";
 import { startTheme } from "../../lib/kinbot/themeEditor";
 import { themeById, useThemes } from "../../lib/kinbot/themeStore";
 import { useThemeUi } from "../../lib/kinbot/themeUi";
@@ -258,6 +259,18 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
           <AccentSetting settings={settings} />
         </SettingsCard>
       )}
+      <SettingsCard title={t("settings.appearance.chat")}>
+        {/* (#302) For every device: off, the gateway fetches no page for a reply's links */}
+        <SwitchSetting
+          id="appearance.link-previews"
+          label={entryOf("appearance.link-previews").label}
+          checked={settings.linkPreviews !== false}
+          save={async (linkPreviews) => {
+            await saveSettings({ linkPreviews });
+            forgetPreviews();
+          }}
+        />
+      </SettingsCard>
       <SettingsCard title={t("settings.appearance.device")} hint={t("settings.appearance.device.hint")}>
         <SegmentedSetting
           id="appearance.sidebar"

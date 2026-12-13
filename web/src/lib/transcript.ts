@@ -16,6 +16,7 @@ import { joinsTeam } from "./kinbot/helpers";
 import { fromPerson } from "../../../shared/turn.mts";
 import { checkUiSpec, type UiCheck, type UiSpec } from "../../../shared/ui-spec.mts";
 import { uiAnswerCardId } from "../../../shared/ui-answer.mts";
+import { readLocationAnswerId, type LocationChoice } from "../../../shared/location-answer.mts";
 import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { t } from "./i18n.ts";
 
@@ -103,6 +104,17 @@ export type Entry =
       spec: UiSpec;
       answer: UiAnswer | null;
       /** The person wrote something else first: the card is only for reading now. */
+      moved: boolean;
+    }
+  | {
+      /** (#303) A bot asked where the person is (`location_ask`): Kinbot's card, and the answer when there is one. */
+      kind: "location-ask";
+      id: string;
+      at: string;
+      runId: string | null;
+      ordinal: number;
+      answer: { messageId: string; text: string; choice: LocationChoice; at: string } | null;
+      /** The person wrote something else first: the card is closed. */
       moved: boolean;
     }
   | { kind: "ui-drawing"; id: string; at: string; runId: string | null }
@@ -279,6 +291,21 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
     if (cardId && !uiAnswers.has(cardId))
       uiAnswers.set(cardId, { messageId: item.messageId, text: item.text ?? "", at: item.startedAt ?? item.updatedAt });
   }
+  // (#303) A location card's answer is the person's message with the card's id: drawn as the card's receipt, not a bubble.
+  const locationCards = new Set(
+    items.filter((item) => item.type === "dynamic_tool" && isLocationAsk(item)).map((item) => item.id),
+  );
+  const locationAnswers = new Map<string, NonNullable<Extract<Entry, { kind: "location-ask" }>["answer"]>>();
+  for (const item of items) {
+    const answer = item.type === "user_message" && fromPerson(item) ? readLocationAnswerId(item.messageId) : null;
+    if (answer && locationCards.has(answer.cardId) && !locationAnswers.has(answer.cardId))
+      locationAnswers.set(answer.cardId, {
+        messageId: item.messageId,
+        text: item.text ?? "",
+        choice: answer.choice,
+        at: item.startedAt ?? item.updatedAt,
+      });
+  }
   const out: Entry[] = [];
   // Runs that showed a page inline, even when a later render of the same file replaced its card.
   const pageRuns = new Set<string>();
@@ -328,6 +355,8 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       }
       case "user_message": {
         if (answeredMessages.has(i.messageId)) break;
+        const location = fromPerson(i) ? readLocationAnswerId(i.messageId) : null;
+        if (location && locationCards.has(location.cardId)) break; // (#303) the card's receipt says it
         // (#65) The person's own `/compact` and T3's idle compaction are the divider, not a bubble. Anyone else's
         // (another bot, a routine) compacts the chat too, so it says who asked.
         if (isCompactMessage(i)) {
@@ -549,6 +578,20 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           browserRuns.add(i.runId ?? "");
           out.push({ kind: "browser", id: i.id, runId: i.runId ?? null });
         }
+        if (isLocationAsk(i)) {
+          // A refused ask (the bot asked twice at once) draws nothing: the first card is still there.
+          if (i.status !== "failed" && !/wait for their answer/.test(outputText(i)))
+            out.push({
+              kind: "location-ask",
+              id: i.id,
+              at: i.startedAt ?? i.updatedAt,
+              runId: i.runId ?? null,
+              ordinal: i.ordinal,
+              answer: locationAnswers.get(i.id) ?? null,
+              moved: false,
+            });
+          break;
+        }
         if (name === "ui_show" && fromBotServer(i)) {
           out.push(uiEntry(i, input, uiAnswers.get(i.id) ?? null));
           break;
@@ -620,10 +663,14 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   // (#204) A card the person didn't answer is closed once they wrote anything else after it.
   // Answering another card isn't moving on: a turn can have drawn two.
   const laterWords = sorted.filter(
-    (item) => item.type === "user_message" && fromPerson(item) && !uiAnswerCardId(item.messageId),
+    (item) =>
+      item.type === "user_message" &&
+      fromPerson(item) &&
+      !uiAnswerCardId(item.messageId) &&
+      !readLocationAnswerId(item.messageId),
   );
   for (const entry of out)
-    if (entry.kind === "ui-card" && !entry.answer)
+    if ((entry.kind === "ui-card" || entry.kind === "location-ask") && !entry.answer)
       entry.moved = laterWords.some((item) => item.ordinal > entry.ordinal);
   // A team whose bot has written after it (in the same run) is "answered": once all its helpers are back, the card is a receipt.
   const spoke = new Set<string | null>();
@@ -671,6 +718,9 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
 }
 
 /** The Bots' own tool server is called `bot`: a tool of the same name on another server isn't Kinbot's. Some agents record the name alone. */
+/** (#303) `location_ask` from Kinbot's own tool server. */
+const isLocationAsk = (i: TurnItem) => shortTool(toolName(i)) === "location_ask" && fromBotServer(i);
+
 function fromBotServer(i: TurnItem): boolean {
   const full = toolName(i);
   const { server } = splitTool(full);

@@ -1,0 +1,302 @@
+/* Second wave (Pencil section 42): hold to approve (#301), a reply's link cards (#302) and the location card (#303). Tokens only;
+ * every piece reads the rich card's tint where it sits in one. Motion is transform, opacity and clip-path, and stops with
+ * prefers-reduced-motion (the hold's fill stays: it is the progress, not decoration). */
+
+/* ---- Hold to approve (#301) ---- */
+.kin-hold {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  transition:
+    transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1),
+    box-shadow 200ms ease-out;
+}
+.kin-hold .kin-hold-label {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+/* The fill: the same words in the ink colour, clipped to how far the finger got. */
+.kin-hold-fill {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--tint);
+  color: var(--tint-ink);
+  clip-path: inset(0 100% 0 0);
+  transition: clip-path 180ms cubic-bezier(0.4, 0, 0.2, 1);
+  pointer-events: none;
+}
+/* On a touch screen the waiting button is an outline in the card's amber: "Hold to approve". */
+.kin-hold[data-hold-touch] {
+  border: 1.5px solid var(--tint);
+  background: color-mix(in srgb, var(--tint) 10%, transparent);
+  color: var(--tint-text);
+}
+.kin-hold[data-hold="holding"] {
+  transform: scale(0.985);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--tint) 22%, transparent);
+}
+.kin-hold[data-hold="holding"] .kin-hold-fill {
+  clip-path: inset(0 0 0 0);
+  transition: clip-path 600ms linear;
+}
+.kin-hold[data-hold="done"] .kin-hold-fill {
+  clip-path: inset(0 0 0 0);
+  transition: none;
+}
+.kin-hold[data-hold="done"] {
+  animation: kin-hold-done 320ms cubic-bezier(0.2, 0.9, 0.3, 1.3);
+}
+.kin-hold[data-too-short] {
+  animation: kin-hold-nudge 300ms ease-out;
+}
+.kin-hold-hint {
+  display: block;
+  margin-top: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  animation: kin-fade-up-in 180ms ease-out;
+}
+@keyframes kin-hold-done {
+  0% {
+    transform: scale(0.985);
+  }
+  60% {
+    transform: scale(1.03);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes kin-hold-nudge {
+  0%,
+  100% {
+    transform: translateX(0);
+  }
+  25% {
+    transform: translateX(-4px);
+  }
+  50% {
+    transform: translateX(3px);
+  }
+  75% {
+    transform: translateX(-2px);
+  }
+}
+@keyframes kin-fade-up-in {
+  from {
+    opacity: 0;
+    transform: translateY(3px);
+  }
+}
+
+/* ---- Link cards under a reply (#302) ---- */
+.kin-link-previews {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: min(100%, 520px);
+  margin: 4px 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.kin-link-previews > li {
+  animation: kin-fade-up-in 220ms ease-out both;
+}
+.kin-link-previews > li:nth-child(2) {
+  animation-delay: 50ms;
+}
+.kin-link-previews > li:nth-child(3) {
+  animation-delay: 100ms;
+}
+.kin-link-card {
+  display: flex;
+  min-height: 78px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine);
+  color: var(--fg);
+  text-decoration: none;
+  transition:
+    border-color 160ms ease-out,
+    transform 160ms ease-out,
+    box-shadow 160ms ease-out;
+}
+a.kin-link-card:hover {
+  border-color: var(--border-strong);
+  transform: translateY(-1px);
+  box-shadow: var(--shine), var(--lift);
+}
+a.kin-link-card:active {
+  transform: scale(0.985);
+}
+a.kin-link-card:focus-visible,
+.kin-link-plain:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.kin-link-picture {
+  flex: 0 0 120px;
+  width: 120px;
+  min-height: 78px;
+  object-fit: cover;
+  background: var(--surface-inset);
+}
+.kin-link-text {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+  justify-content: center;
+  gap: 3px;
+  padding: 10px 14px;
+}
+.kin-link-site {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.kin-link-favicon {
+  width: 14px;
+  height: 14px;
+  flex-shrink: 0;
+  border-radius: 4px;
+  object-fit: contain;
+}
+.kin-link-title {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 19px;
+  text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+.kin-link-description {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 17px;
+  overflow-wrap: anywhere;
+}
+/* Waiting for the gateway: the card's shape, shown only after a moment so a cached answer never flashes it. */
+.kin-link-loading {
+  opacity: 0;
+  animation: kin-fade-up-in 200ms ease-out 150ms forwards;
+}
+.kin-link-loading .kin-link-text {
+  gap: 7px;
+}
+@keyframes kin-link-show {
+  to {
+    opacity: 1;
+  }
+}
+.kin-link-loading {
+  animation-name: kin-link-show;
+}
+/* A link with no preview: a plain line, the address, and "no preview". */
+.kin-link-plain {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface-raised);
+  color: var(--fg-muted);
+  font-size: 13px;
+  text-decoration: none;
+  transition: border-color 160ms ease-out;
+}
+.kin-link-plain:hover {
+  border-color: var(--border-strong);
+}
+.kin-link-plain-url {
+  min-width: 0;
+  flex: 1;
+  overflow: hidden;
+  color: var(--bot-text, var(--accent-text));
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-link-plain-note {
+  flex-shrink: 0;
+  color: var(--fg-faint, var(--fg-muted));
+  font-size: 12px;
+}
+@media (max-width: 640px) {
+  .kin-link-picture {
+    flex-basis: 92px;
+    width: 92px;
+  }
+}
+
+/* ---- The location card (#303) ---- */
+.kin-location .rich-head {
+  padding-bottom: 10px;
+}
+.kin-location-choices {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+.kin-location-btn {
+  width: 100%;
+}
+.kin-location-no {
+  background: transparent;
+}
+.kin-location-problem {
+  margin-bottom: 10px;
+}
+@media (max-width: 640px) {
+  .kin-location-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kin-hold,
+  .kin-hold[data-hold="done"],
+  .kin-hold[data-too-short],
+  .kin-hold-hint,
+  .kin-link-previews > li,
+  .kin-link-card {
+    animation: none;
+    transition: none;
+  }
+  .kin-hold[data-hold="holding"] {
+    transform: none;
+  }
+  .kin-link-loading {
+    animation: none;
+    opacity: 1;
+  }
+  a.kin-link-card:hover,
+  a.kin-link-card:active {
+    transform: none;
+  }
+}

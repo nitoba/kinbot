@@ -73,6 +73,10 @@ export function NotifyRulesSections() {
         <ShieldCheckIcon size={15} aria-hidden="true" />
         <span>{t("notify.neverHides")}</span>
       </p>
+      <p className="kin-notify-foot kf-section">
+        <MessagesSquareIcon size={15} aria-hidden="true" />
+        <span>{t("notify.channels")}</span>
+      </p>
     </>
   );
 }

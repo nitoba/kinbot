@@ -7,6 +7,7 @@
 import { createHash, randomBytes } from "node:crypto";
 import { factsOf, fingerprint, isSafeCommand } from "../shared/approval-rules.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
+import { notifyVerdict, quietUntil, type NotifyRules } from "../shared/notify-rules.mts";
 import { ROOM_RUN_OVER, chainReply, type ChainRun, type ChainTask, type ReplyItem } from "./room-lines.mts";
 import { splitMarkdown, withoutUnshown, type Unshown } from "./channel-text.mts";
 import type { ChannelId, ChannelStore, InboxRow } from "./channel-store.mts";
@@ -169,6 +170,11 @@ export type ChannelPorts = {
   t(key: MessageKey, params?: Params): string;
   /** A secret a bot's words carry, masked as a push masks it (#180), before they leave for a chat app. */
   mask(text: string): string;
+  /**
+   * (#316) The owner's notification rules (#289) as they stand now, for what the hub sends on its own (a Needs you notice):
+   * the quiet hours and choices, the time zone they are read in, and whether `bot` is muted. Absent: nothing is held.
+   */
+  notifyPolicy?(bot?: string | null): Promise<{ rules: NotifyRules; timeZone?: string; muted: boolean }>;
 };
 
 type ButtonAction =
@@ -197,6 +203,8 @@ const HELD_NOTE_ATTEMPTS = 3;
 const GIVE_UP_MS = 24 * 3_600_000;
 const SLOW_MS = 30 * 60_000;
 const LINK_MS = 30 * 60_000;
+/** How many held notices the summary lists before it says how many more wait. */
+const SUMMARY_LINES = 5;
 /** At most this many of the owner's messages a minute per chat; more wait their turn (never dropped). */
 const INBOUND_PER_MINUTE = 30;
 
@@ -940,7 +948,11 @@ export function createChannelHub({
 
   /**
    * A push that says a bot waits for the owner, sent to the channels where the owner turned Needs you on. A conversation
-   * the hub already watches for the owner's message is left out: its request comes with its buttons.
+   * the hub already watches for the owner's message is left out: its request comes with its buttons, as part of the turn
+   * the owner started. (#316) The owner's notification rules (#289) apply here as they do to the push: a muted bot's notice
+   * goes nowhere, and in the quiet hours the notice is held (in the database, so a restart keeps it) and goes out in one
+   * summary when they end, unless it expires before then and the owner lets those through. Nothing leaves Needs you: that
+   * list is read from the conversations.
    */
   async function needsYou(push: {
     title: string;
@@ -950,23 +962,39 @@ export function createChannelHub({
     bot?: string;
     thread?: string;
     kind?: string;
+    expiresAt?: number;
   }) {
+    // The request was answered: what was held for it is stale.
+    if (push.kind === "resolved") return store.unhold(push.tag);
     if (push.kind !== "waiting") return;
     const at = now().getTime();
     if (at - (noticed.get(push.tag) ?? 0) < 10 * 60_000) return;
+    const policy = await ports.notifyPolicy?.(push.bot ?? null).catch(() => null);
+    if (policy?.muted) return;
+    const held =
+      !!policy &&
+      notifyVerdict({ topic: "request", expiresAt: push.expiresAt ?? null }, policy.rules, at, policy.timeZone) ===
+        "drop";
     const watched = store.dispatched();
     for (const [channel, { identity }] of adapters) {
       const owner = identity.owner();
       if (!owner || !identity.needsYou()) continue;
       if (watched.some((row) => row.channel === channel && row.botSlug === push.bot)) continue;
       noticed.set(push.tag, at);
-      const base = await ports.remoteBase().catch(() => null);
-      let link: string | null = null;
-      if (base && push.url.startsWith("/")) {
-        const token = randomBytes(18).toString("base64url");
-        store.addLink(token, push.url, new Date(at).toISOString(), new Date(at + LINK_MS).toISOString());
-        link = `${base.replace(/\/+$/u, "")}/go/${token}`;
+      if (held) {
+        store.hold({
+          channel,
+          tag: push.tag,
+          botSlug: push.bot ?? null,
+          title: ports.mask(push.title),
+          body: ports.mask(push.body),
+          url: push.url,
+          expiresAt: push.expiresAt ?? null,
+          now: iso(),
+        });
+        continue;
       }
+      const link = await linkTo(push.url, at);
       // A private chat's id is the person's id on Telegram and WhatsApp alike.
       say(
         channel,
@@ -976,6 +1004,61 @@ export function createChannelHub({
       );
     }
     if (noticed.size > 500) noticed.delete(noticed.keys().next().value!);
+  }
+
+  /** A one-time link to a page of Kinbot (30 minutes), or null when Kinbot has no address from outside. */
+  async function linkTo(url: string, at: number): Promise<string | null> {
+    const base = await ports.remoteBase().catch(() => null);
+    if (!base || !url.startsWith("/")) return null;
+    const token = randomBytes(18).toString("base64url");
+    store.addLink(token, url, new Date(at).toISOString(), new Date(at + LINK_MS).toISOString());
+    return `${base.replace(/\/+$/u, "")}/go/${token}`;
+  }
+
+  /**
+   * (#316) What the quiet hours held goes out, once they are over (or the owner turned them off): one short summary per
+   * channel, with a link to Needs you. A notice whose bot was muted meanwhile, whose request has expired, or whose channel
+   * no longer sends Needs you is dropped; when the rules can't be read the notices stay held.
+   */
+  async function releaseHeld() {
+    const rows = store.held();
+    if (!rows.length) return;
+    const at = now().getTime();
+    const policy = await ports.notifyPolicy?.().catch(() => null);
+    if (ports.notifyPolicy && !policy) return;
+    if (policy && quietUntil(policy.rules, at, policy.timeZone) !== null) return;
+    const muted = new Map<string, boolean>();
+    const channels = new Set(rows.map((row) => row.channel));
+    for (const channel of channels) {
+      const entry = adapters.get(channel);
+      if (!entry) continue; // not connected right now: held until it is
+      const mine = rows.filter((row) => row.channel === channel);
+      const owner = entry.identity.owner();
+      const keep: typeof mine = [];
+      for (const row of mine) {
+        if (row.botSlug && !muted.has(row.botSlug))
+          muted.set(row.botSlug, (await ports.notifyPolicy?.(row.botSlug).catch(() => null))?.muted === true);
+        const silenced = row.botSlug ? muted.get(row.botSlug) === true : false;
+        const expired = row.expiresAt !== null && row.expiresAt <= at;
+        if (owner && entry.identity.needsYou() && !silenced && !expired) keep.push(row);
+      }
+      if (keep.length && owner) {
+        const shown = keep.slice(0, SUMMARY_LINES).map((row) => {
+          const line = `${ports.mask(row.title)}: ${ports.mask(row.body)}`;
+          return `• ${clip(line.replace(/\s+/gu, " "), 110)}`;
+        });
+        if (keep.length > shown.length) shown.push(t("channels.quiet.more", { count: keep.length - shown.length }));
+        const link = await linkTo(keep.length === 1 ? keep[0]!.url : "/", at);
+        const only = keep.length === 1 ? keep[0]!.botSlug : null;
+        say(
+          channel,
+          owner.id,
+          `**${t("channels.quiet.title", { count: keep.length })}**\n${shown.join("\n")}\n\n${link ? t("channels.openLink", { link }) : t("channels.openHere")}`,
+          only ? { botSlug: only } : {},
+        );
+      }
+      for (const row of mine) store.unhold(row.tag, channel);
+    }
   }
 
   // ── the loop ──
@@ -999,6 +1082,7 @@ export function createChannelHub({
         log(`channels: couldn't read a bot's turn (${(error as Error).message})`);
       }
     }
+    await releaseHeld().catch((error) => log(`channels: couldn't release held notices (${(error as Error).message})`));
     await flushOutbox();
     if (now().getTime() - lastTidy > 3_600_000) {
       lastTidy = now().getTime();

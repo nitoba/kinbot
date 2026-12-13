@@ -49,6 +49,9 @@ export const PT_CHANNELS: Record<keyof typeof EN_CHANNELS, string> = {
   "channels.answerGone": "Esse pedido foi respondido ou mudou nesse meio-tempo.",
   "channels.answerFailed": "A resposta não chegou ao T3 Code.",
   "channels.openLink": "Abra no Kinbot (o link funciona uma vez): {link}",
+  "channels.quiet.title":
+    "{count, plural, one {# coisa esperou por você no horário de silêncio} other {# coisas esperaram por você no horário de silêncio}}",
+  "channels.quiet.more": "…e mais {count}",
   "channels.openHere":
     "Abra o Kinbot no seu computador para ver: ele ainda não tem endereço de fora (Configurações › Acesso remoto).",
   "channels.moreInKinbot": "{bot} mostrou mais do que esta conversa consegue.",

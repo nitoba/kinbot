@@ -61,6 +61,8 @@ export const PT_ALERTS: Record<keyof typeof EN_ALERTS, string> = {
   "notify.bot.muted": "Silenciado · os pedidos continuam em Precisa de você",
   "notify.bot.unmute": "Voltar a avisar",
   "notify.neverHides": "Silenciar nunca esconde nada: um pedido continua em Precisa de você até você responder.",
+  "notify.channels":
+    "Estas regras valem também para o que o Kinbot manda no Telegram e no WhatsApp. A resposta a uma mensagem sua sempre chega.",
 
   "alert.window.fiveHour": "de 5 horas",
   "alert.window.weekly": "semanal",

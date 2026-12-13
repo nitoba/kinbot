@@ -60,6 +60,8 @@ export const EN_ALERTS = {
   "notify.bot.muted": "Muted · its requests still wait in Needs you",
   "notify.bot.unmute": "Notify again",
   "notify.neverHides": "Silencing never hides anything: a request stays in Needs you until you answer.",
+  "notify.channels":
+    "These rules also apply to what Kinbot sends to Telegram and WhatsApp. A reply to your own message always goes out.",
 
   // ---- Plain alerts (#291)
   "alert.window.fiveHour": "5-hour",

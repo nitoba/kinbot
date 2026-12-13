@@ -49,6 +49,8 @@ import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
 import { tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
+import { createLinkPreviews } from "./link-preview.mts"; // (#302) a reply's link cards, fetched here behind the SSRF guard
+import { createLinkPreviewRoutes } from "./link-preview-routes.mts";
 import { createCompressionCache, encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
 import { startProvisioner } from "./provisioner.mts";
 import { createBotEnvironments } from "./bot-environments.mts";
@@ -262,6 +264,7 @@ import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
 import { createUiTools } from "./ui-mcp.mts"; // (#204) ui_show: a bot draws a card in the chat
+import { createLocationTools } from "./location-mcp.mts"; // (#303) location_ask: asked once, only when a request needs it
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
@@ -2012,6 +2015,8 @@ const DEFAULT_SETTINGS = {
   whatsNewSeen: null as string | null,
   // (#289) Settings › Notifications: quiet hours and the choice per kind (shared/notify-rules.mts reads it leniently).
   notify: DEFAULT_NOTIFY_RULES,
+  // (#302) Settings › Appearance › Link previews: off, the gateway fetches no page for a reply's links.
+  linkPreviews: true,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -2050,6 +2055,11 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   if (baseline) await writeJson(settingsPath, baseline);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
+const linkPreviewRoutes = createLinkPreviewRoutes({
+  previews: createLinkPreviews(),
+  enabled: async () => (await settingsOrDefaults()).linkPreviews !== false,
+  send: (res, status, body, headers) => send(res, status, body, headers),
+});
 async function getSettings() {
   const saved = (await readSavedSettings()) ?? {};
   return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta), notify: readNotifyRules(saved.notify) };
@@ -3556,6 +3566,7 @@ const chatNameTools = {
 };
 
 const uiTools = createUiTools({ log: (line) => console.log(line) });
+const locationTools = createLocationTools({ log: (line) => console.log(line) });
 
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
@@ -3757,6 +3768,7 @@ const botTools = createBotTools({
       routineProgressTools,
       chatNameTools,
       uiTools,
+      locationTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,
@@ -5864,6 +5876,8 @@ const server = http.createServer(async (req, res) => {
               bots: reached.map(({ slug, name }) => ({ slug, name })),
             });
         }
+        if ("linkPreviews" in patch && typeof patch.linkPreviews !== "boolean")
+          return send(res, 400, { error: "linkPreviews must be true or false" });
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean")
           return send(res, 400, { error: "chatPermissions must be true or false" });
         if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots))
@@ -5997,6 +6011,7 @@ const server = http.createServer(async (req, res) => {
         "x-content-type-options": "nosniff",
       });
     }
+    if (await linkPreviewRoutes.handle(req, res, url)) return; // (#302)
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await projectRoutes.handle(req, res, url)) return;

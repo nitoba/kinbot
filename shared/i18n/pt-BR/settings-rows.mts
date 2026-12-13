@@ -68,6 +68,15 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.notifications.device.help":
     "Aprovações, perguntas, rotinas que falharam e trabalho pronto chegam até com a aba fechada.",
 
+  "settings.row.voice.hold": "Segurar para falar",
+  "settings.row.voice.hold.help":
+    "Grava enquanto você segura o microfone. Solte para enviar, arraste para o lado para cancelar.",
+  "settings.row.voice.hands-free": "Mãos livres",
+  "settings.row.voice.hands-free.help": "Toque uma vez para começar e outra para parar. Bom para falar mais tempo.",
+  "settings.row.voice.mic": "Microfone",
+  "settings.row.voice.mic.help": "O Kinbot lembra neste aparelho.",
+  "settings.row.voice.send-as": "Mandar como",
+  "settings.row.voice.send-as.help": "Áudio com o texto embaixo, como no WhatsApp, ou só o texto.",
   "settings.row.voice.language": "Idioma",
   "settings.row.voice.language.help": "Como o microfone escuta.",
   "settings.row.voice.try": "Experimentar",

@@ -16,7 +16,8 @@ import {
 } from "./kinbot/composer/ComposerShell";
 import { ComposerModel } from "./kinbot/composer/ComposerModel";
 import { ComposerSend } from "./kinbot/composer/ComposerSend";
-import { DictateButton, DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
+import { DictationNotes, DictationStatus, HeardWords, Wave } from "./kinbot/composer/ComposerVoice";
+import { RecordHint, RecordStatus, useVoiceRecorder, VoiceButton } from "./kinbot/composer/VoiceRecorder";
 import { useComposerLife } from "../lib/kinbot/useComposerLife";
 import { noteSent } from "../lib/kinbot/justSent";
 import { useReportLocalActivity } from "./ActivityAvatar";
@@ -190,7 +191,10 @@ export function ChatComposer({
   };
   // (#75) Dictation is the shared hook (lib/kinbot/useDictation.ts): the mode, the service, the terms, the notices
   const dictation = useDictation({ getText: () => draft.getSnapshot().text, setText, threadId });
-  const { listening, transcribing } = dictation;
+  // (#298) holding the microphone records a voice message instead
+  const recorder = useVoiceRecorder({ bot, threadId, dictation, hasText: !!text.trim() });
+  const listening = dictation.listening || recorder.active;
+  const { transcribing } = dictation;
   useReportLocalActivity(
     threadId,
     listening
@@ -633,13 +637,17 @@ export function ChatComposer({
           {ideas && <ComposerIdeas first={hint} ideas={ideasFor(bot.name)} />}
           {dictating && (
             <>
-              <HeardWords text={text} dictation={dictation} />
+              {recorder.active ? <RecordHint recorder={recorder} /> : <HeardWords text={text} dictation={dictation} />}
               <Wave />
             </>
           )}
         </div>
         <div className="kin-cmp-tray">
-          {dictating && <DictationStatus dictation={dictation} />}
+          {recorder.active ? (
+            <RecordStatus recorder={recorder} />
+          ) : (
+            dictating && <DictationStatus dictation={dictation} />
+          )}
           <div className="kin-cmp-tools" hidden={dictating}>
             <ComposerActions
               mobile={mobile}
@@ -666,7 +674,11 @@ export function ChatComposer({
             )}
           </div>
           {!inVoiceChat && (
-            <DictateButton dictation={dictation} label={t("composer.voiceInputWith", { label: dictation.label })} />
+            <VoiceButton
+              recorder={recorder}
+              dictation={dictation}
+              label={t("composer.voiceInputWith", { label: dictation.label })}
+            />
           )}
           <ComposerQuestionBar dock={dock} />
           {threadId && running && (

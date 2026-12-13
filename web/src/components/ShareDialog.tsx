@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
+  AudioLinesIcon,
   CheckIcon,
   CircleXIcon,
   EyeOffIcon,
@@ -17,7 +18,8 @@ import { Modal, Pill, Spinner } from "./ui";
 import { openDialog, selectThread, toast, useApp } from "../store";
 import { comparePinnedBots } from "../lib/botRoles";
 import { readShareRecipients, recentShareBots, rememberShareRecipient } from "../lib/shareRecent";
-import { sendShare, ShareUploadError, type ShareProgress } from "../lib/shareSend";
+import { sendShare, ShareTranscribeError, ShareUploadError, type ShareProgress } from "../lib/shareSend";
+import { ShimmerText } from "./kinbot/Shimmer";
 import { cancelQueuedShare, onQueuedShareSent, queuedShare, queueShare } from "../lib/shareQueue";
 import { classifyShareFiles, describeShareCount, filesToSend, totalSize } from "../lib/shareFiles";
 import {
@@ -88,6 +90,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
   const [uploads, setUploads] = useState<Record<number, number>>({});
   const [queued, setQueued] = useState(() => queuedShare(shareId) !== null);
   const [switching, setSwitching] = useState(false);
+  // (#298) A shared audio is written down before it goes; when it can't be, the sheet says why.
+  const [transcribing, setTranscribing] = useState(false);
+  const [voiceProblem, setVoiceProblem] = useState<ShareTranscribeError | null>(null);
   const busy = useRef(false);
   const progress = useRef<ShareProgress | null>(null);
   const recipients = useMemo(() => readShareRecipients(), []);
@@ -188,7 +193,8 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     window.setTimeout(() => openDialog(null), LEAVE_MS);
   };
 
-  const send = async () => {
+  const send = () => deliver(true);
+  const deliver = async (words: boolean) => {
     if (busy.current || !chosen || share.status !== "ready") return;
     // Files can't go up with no connection: they stay in the cache, and the first pass once it is back sends them.
     if (!online && sendable.length > 0) {
@@ -205,14 +211,23 @@ export function ShareDialog({ shareId }: { shareId: string }) {
     setSending(true);
     setError("");
     setFailedIndex(null);
+    setVoiceProblem(null);
     setUploads({});
     const queuedText = !online;
     const state = progress.current ?? { files: sendable, uploaded: [], next: 0 };
     progress.current = state;
     const indexes = states.flatMap((item) => (item.file && sendable.includes(item.file) ? [item.index] : []));
     state.onProgress = (position, fraction) => setUploads((current) => ({ ...current, [indexes[position]]: fraction }));
+    state.onTranscribing = setTranscribing;
     try {
-      await sendShare({ bot: chosen, payload: share.payload, note, messageId: share.payload.id, progress: state });
+      await sendShare({
+        bot: chosen,
+        payload: share.payload,
+        note,
+        messageId: share.payload.id,
+        progress: state,
+        words,
+      });
       rememberShareRecipient(chosen.slug);
       await discardShare(browserShareStorage(), shareBase(location.href), share.payload.id).catch(() => {});
       const bot = chosen;
@@ -229,8 +244,9 @@ export function ShareDialog({ shareId }: { shareId: string }) {
       leave();
     } catch (cause) {
       if (cause instanceof ShareUploadError) setFailedIndex(indexes[cause.index] ?? null);
+      if (cause instanceof ShareTranscribeError) setVoiceProblem(cause);
       setError(
-        cause instanceof ShareUploadError
+        cause instanceof ShareUploadError || cause instanceof ShareTranscribeError
           ? ""
           : cause instanceof Error && cause.message
             ? cause.message
@@ -369,6 +385,30 @@ export function ShareDialog({ shareId }: { shareId: string }) {
                 <Pill variant="soft" className="share-problem-action" onClick={send} disabled={sending}>
                   <RotateCwIcon size={14} aria-hidden="true" />
                   {t("share.tryAgain")}
+                </Pill>
+              </div>
+            )}
+            {transcribing && (
+              <p role="status" className="share-problem" data-share-transcribing>
+                <AudioLinesIcon size={16} aria-hidden="true" />
+                <ShimmerText>{t("vn.shareTranscribing")}</ShimmerText>
+              </p>
+            )}
+            {voiceProblem && (
+              <div role="alert" className="share-problem is-error" data-share-voice-failed>
+                <CircleXIcon size={16} aria-hidden="true" />
+                <span className="min-w-0 flex-1">{voiceProblem.message}</span>
+                <Pill variant="soft" className="share-problem-action" onClick={send} disabled={sending}>
+                  <RotateCwIcon size={14} aria-hidden="true" />
+                  {t("share.tryAgain")}
+                </Pill>
+                <Pill
+                  variant="ghost"
+                  className="share-problem-action"
+                  onClick={() => void deliver(false)}
+                  disabled={sending}
+                >
+                  {t("vn.shareWithout")}
                 </Pill>
               </div>
             )}

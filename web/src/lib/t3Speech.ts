@@ -5,6 +5,8 @@
 // options JSON, then 16 kHz mono Float32 PCM, at most five minutes. Older servers lack
 // the `voiceTranscription` capability, so Kinbot keeps using the browser there.
 import { hearStream } from "./kinbot/micLevel.ts";
+import { openMicrophone } from "./kinbot/microphones.ts";
+import type { ChosenMic } from "./kinbot/voicePrefs.ts";
 import { t3http } from "./t3";
 import { t } from "./i18n.ts";
 
@@ -116,13 +118,21 @@ export async function transcribe(
   return body.text.trim();
 }
 
-export type Recording = { stop: () => Promise<Float32Array>; cancel: () => void };
+/** What was recorded: the audio as the browser made it (WebM, Ogg or MP4) and its length. */
+export type Take = { blob: Blob; seconds: number };
+export type Recording = {
+  /** Stops and gives the samples to transcribe. */
+  stop: () => Promise<Float32Array>;
+  /** Stops and gives the audio itself (#298: a voice message keeps it). */
+  keep: () => Promise<Take>;
+  cancel: () => void;
+  /** The chosen microphone was not there: this records with the system's default. */
+  fellBack: ChosenMic | null;
+};
 
-/** Records the microphone until stopped. `onLimit` fires shortly before T3's five-minute cap. */
+/** Records the microphone chosen in Settings › Voice until stopped. `onLimit` fires shortly before T3's five-minute cap. */
 export async function startRecording(onLimit: () => void): Promise<Recording> {
-  const stream = await navigator.mediaDevices.getUserMedia({
-    audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true },
-  });
+  const { stream, fellBack } = await openMicrophone();
   let recorder: MediaRecorder;
   try {
     recorder = new MediaRecorder(stream);
@@ -139,25 +149,35 @@ export async function startRecording(onLimit: () => void): Promise<Recording> {
     recorder.onstop = () => resolve();
   });
   const limit = setTimeout(onLimit, (MAX_SPEECH_SECONDS - 5) * 1000);
+  const began = performance.now();
+  let ended = 0;
   const release = () => {
     clearTimeout(limit);
     deaf();
+    if (!ended) ended = performance.now();
     if (recorder.state !== "inactive") recorder.stop();
     for (const track of stream.getTracks()) track.stop();
   };
   recorder.start(1000);
+  const keep = async (): Promise<Take> => {
+    release();
+    await stopped;
+    // The type without its codecs ("audio/webm"): what T3 takes for an audio file.
+    const type = (recorder.mimeType || "audio/webm").split(";", 1)[0]!.trim();
+    return { blob: new Blob(chunks, { type }), seconds: Math.round((ended - began) / 1000) };
+  };
   return {
     async stop() {
-      release();
-      await stopped;
-      return toSpeechPcm(new Blob(chunks, { type: recorder.mimeType }));
+      return toSpeechPcm((await keep()).blob);
     },
+    keep,
     cancel: release,
+    fellBack,
   };
 }
 
-/** Decodes whatever the browser recorded (WebM, Ogg or MP4) to 16 kHz mono Float32. */
-async function toSpeechPcm(blob: Blob) {
+/** Decodes whatever the browser recorded (WebM, Ogg or MP4), or an audio file another app shared, to 16 kHz mono Float32. */
+export async function toSpeechPcm(blob: Blob) {
   if (!blob.size) return new Float32Array(0);
   const Context =
     window.AudioContext ?? (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;

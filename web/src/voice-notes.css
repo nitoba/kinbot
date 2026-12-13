@@ -1,0 +1,287 @@
+/* (#298) Voice messages: the audio with its words in the conversation, recording one in the composer, and the
+   microphone's level in Settings › Voice. Colours are the finish's tokens (finish.css), so every theme and accent holds. */
+
+/* ---- The bubble ---- */
+.kin-vn {
+  width: min(360px, 100%);
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--lift);
+  color: var(--fg);
+}
+.kin-vn-player {
+  display: flex;
+  height: 38px;
+  align-items: center;
+  gap: 10px;
+  padding-right: 8px;
+}
+.kin-vn-play {
+  display: grid;
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--on-action);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--action) 16%, transparent);
+  transition:
+    transform 160ms var(--ease-kin),
+    opacity var(--motion-fast) ease-out;
+}
+.kin-vn-play:disabled {
+  opacity: 0.45;
+}
+@media (hover: hover) {
+  .kin-vn-play:not(:disabled):hover {
+    transform: scale(1.06);
+  }
+}
+.kin-vn-play:not(:disabled):active {
+  transform: scale(0.92);
+}
+.kin-vn-play:focus-visible {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+.kin-vn-wave {
+  display: flex;
+  min-width: 0;
+  height: 28px;
+  flex: 1 1 auto;
+  align-items: center;
+  gap: 2px;
+  overflow: hidden;
+}
+.kin-vn-wave > i {
+  width: 3px;
+  flex-shrink: 0;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg-muted) 50%, transparent);
+  transition: background 120ms ease-out;
+}
+.kin-vn-wave > i[data-on] {
+  background: var(--action);
+}
+.kin-vn-time {
+  flex-shrink: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.kin-vn-words {
+  margin-top: 8px;
+  padding: 8px 12px 10px;
+  border-radius: 14px;
+  background: var(--surface-inset);
+  box-shadow: inset 0 0 0 1px var(--hairline);
+}
+.kin-vn-caption {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  line-height: 16px;
+}
+.kin-vn > .kin-vn-caption {
+  margin: 6px 4px 2px;
+}
+.kin-vn-dot {
+  width: 6px;
+  height: 6px;
+  flex-shrink: 0;
+  border-radius: 999px;
+  background: var(--fg-muted);
+}
+.kin-vn-text {
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 21px;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.kin-vn-failed {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  margin-top: 6px;
+  padding: 2px 2px 2px 6px;
+  color: var(--warn-text);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.kin-vn-failed > svg {
+  margin-top: 2px;
+  flex-shrink: 0;
+}
+.kin-vn-retry {
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.kin-vn-why {
+  display: block;
+  margin-top: 2px;
+  color: var(--fg-muted);
+}
+.kin-vn-discard {
+  margin: -4px -2px 0 0;
+}
+.kin-vn-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 12px;
+}
+.kin-vn-pending-text {
+  max-width: min(560px, 100%);
+  background: var(--bubble-user);
+  color: var(--bubble-user-fg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-vn-row > * {
+    animation: kin-vn-in 240ms var(--ease-kin) both;
+  }
+  .kin-vn-words,
+  .kin-vn-failed {
+    animation: kin-vn-in 200ms var(--ease-kin) both;
+  }
+}
+@keyframes kin-vn-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+/* ---- Recording in the composer ---- */
+.kin-vrec-slide {
+  display: inline-flex;
+  min-width: 0;
+  align-items: center;
+  gap: 4px;
+  overflow: hidden;
+  color: var(--fg-muted);
+  text-overflow: ellipsis;
+  will-change: transform;
+}
+.kin-vrec-hint {
+  position: absolute;
+  top: 10px;
+  right: 24px;
+  left: 24px;
+  overflow: hidden;
+  color: var(--fg-muted);
+  font-size: 12px;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.kin-cmp-field:has(> .kin-vrec-hint) > .kin-cmp-wave {
+  top: 22px;
+}
+.kin-vrec-mic {
+  position: relative;
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+}
+.kin-cmp-tray .kin-vrec-mic[data-holding] .kin-vrec-btn {
+  z-index: 2;
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--on-action);
+  box-shadow:
+    0 0 0 7px color-mix(in srgb, var(--action) 20%, transparent),
+    0 8px 28px color-mix(in srgb, var(--action) 45%, transparent);
+  scale: 1.28;
+  translate: 0 0;
+}
+.kin-vrec-lock {
+  position: absolute;
+  z-index: 3;
+  bottom: calc(100% + 18px);
+  left: 50%;
+  display: flex;
+  width: 34px;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  margin-left: -17px;
+  padding: 9px 0 7px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--sheen), var(--surface-raised);
+  box-shadow: var(--shine), var(--float);
+  color: var(--fg-muted);
+}
+.kin-cmp-tray .kin-vrec-stop {
+  border-radius: 999px;
+  background: var(--action);
+  color: var(--on-action);
+}
+.kin-cmp-tray .kin-vrec-bin:not(:disabled):hover {
+  color: var(--danger-text);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .kin-cmp-tray .kin-vrec-btn {
+    transition:
+      scale 220ms var(--ease-spring),
+      background var(--motion-fast) ease-out,
+      box-shadow var(--motion-fast) ease-out;
+  }
+  .kin-vrec-lock {
+    animation: kin-vrec-lock 260ms var(--ease-spring) both;
+  }
+  .kin-cmp-tray .kin-vrec-stop {
+    animation: kin-vn-pop 220ms var(--ease-spring) both;
+  }
+}
+@keyframes kin-vrec-lock {
+  from {
+    opacity: 0;
+    translate: 0 12px;
+  }
+}
+@keyframes kin-vn-pop {
+  from {
+    opacity: 0;
+    scale: 0.6;
+  }
+}
+
+/* ---- Settings › Voice: the microphone ---- */
+.kin-mic-meter {
+  display: inline-flex;
+  height: 16px;
+  align-items: center;
+  gap: 2px;
+  margin-right: 10px;
+}
+.kin-mic-meter > i {
+  width: 3px;
+  height: 12px;
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--fg-muted) 32%, transparent);
+  transition: background 80ms linear;
+}
+.kin-mic-meter > i:nth-child(4n + 2) {
+  height: 16px;
+}
+.kin-mic-meter > i[data-on] {
+  background: var(--action);
+}
+.kin-mic-note {
+  padding: 0 16px 14px;
+}
+@media (max-width: 640px) {
+  .kin-mic-meter {
+    display: none;
+  }
+}

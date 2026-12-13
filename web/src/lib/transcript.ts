@@ -1,4 +1,5 @@
 import { automatedMessage, type AutomatedMessage } from "./automatedMessage";
+import { parseVoiceNote, type VoiceNote } from "./kinbot/voiceNote";
 import { REASONING_SELECT_DESCRIPTOR_IDS } from "./modelTraits";
 import type { Bot, ModelSelection, Run, RuntimeRequest, ScheduledTask, TurnItem } from "./types";
 import { botDelivery, shortToolName } from "./botMessages";
@@ -34,6 +35,7 @@ export type Entry =
       chatRefs?: ChatRef[];
       runId: string | null;
       /** (#64) This message asks for a turn to be redone */ redo?: boolean;
+      /** (#298) A voice message: its audio is one of the attachments, its words are here. */ voice?: VoiceNote;
     }
   | {
       kind: "thread-report";
@@ -422,11 +424,13 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
             .trim(),
         );
         const asked = parseRedo(afterRefs); // (#64) a redo's block is hidden; the transcript draws the line "You marked this as not right"
-        const { quote, text } = parseReply(asked.redo ? asked.note : afterRefs);
+        const { quote, text: said } = parseReply(asked.redo ? asked.note : afterRefs);
+        const { voice, text } = parseVoiceNote(said);
         out.push({
           kind: "user",
           id: i.id,
           text,
+          ...(voice ? { voice } : {}),
           attachments: i.attachments ?? [],
           at,
           replyTo: quote,

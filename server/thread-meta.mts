@@ -112,6 +112,7 @@ export function previewText(value: unknown, max = PREVIEW_MAX): string {
     .replace(/^Ultrathink:\s*/i, "")
     .replace(/^(?:<chat-reference [^>]*>[\s\S]*?<\/chat-reference>\s*)+/, "") // @conversation chips
     .replace(/^<reply-context(?:\s[^>]*)?>[\s\S]*?<\/reply-context>\s*/, "")
+    .replace(/<\/?voice-note(?:\s[^>]*)?>/g, "") // (#298) a voice message reads as its words
     .replace(/!\[[^\]]*\]\([^)]*\)/g, "")
     .replace(/\s*<t3-thread:[^>]*>/g, "")
     .replace(/^From [^:\n]{1,80}:\s*/, "")

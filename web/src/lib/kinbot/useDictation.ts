@@ -67,7 +67,7 @@ export type DictationLive = {
 };
 
 /** Names the local model should expect: the bots', then the conversation's terms. */
-function speechHints(context: readonly string[]) {
+export function speechHints(context: readonly string[]) {
   const bots = Object.values(useApp.getState().bots ?? {}).map((bot) => bot.name);
   const hints: string[] = [];
   for (const word of [...bots, ...context]) {
@@ -214,6 +214,9 @@ export function useDictation({
       return toast(t("dict.startFailed", { reason: error instanceof Error ? error.message : String(error) }));
     }
     if (!mounted.current) return recording.cancel();
+    // (#298) the microphone chosen in Settings › Voice is unplugged: the system's default records meanwhile
+    if (recording.fellBack)
+      say({ kind: "fallback", text: t("vn.micGoneShort", { name: recording.fellBack.label || t("vn.chosenMic") }) });
     active.current = handle;
     setListening(true);
     openLive(engine, label);

@@ -25,7 +25,6 @@ export const EN_VOICE_NOTES = {
   "vn.handsFreeFoot": "Hands-free · tap the square to stop and send",
   "vn.stopSend": "Stop and send",
   "vn.discardRecording": "Discard the recording",
-  "vn.micHoldTitle": "Tap to dictate · hold to send a voice message",
   "vn.micTapTitle": "Tap to record a voice message",
   "vn.holdLonger": "Hold the microphone while you talk.",
 

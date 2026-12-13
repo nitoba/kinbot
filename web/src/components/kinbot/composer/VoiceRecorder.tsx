@@ -203,6 +203,7 @@ export function useVoiceRecorder({
     seconds,
     drag,
     record,
+    hasText,
     send: () => finish(true),
     discard: () => finish(false),
     handlers: {
@@ -291,7 +292,7 @@ export function VoiceButton({
         className="composer-dictate kin-vrec-btn touch-none select-none"
         data-record={recorder.record}
         aria-pressed={holding}
-        title={recorder.record === "hold" ? t("vn.micHoldTitle") : t("vn.micTapTitle")}
+        title={recorder.record === "hands-free" && !recorder.hasText ? t("vn.micTapTitle") : t("composer.voiceInput")}
         aria-label={label}
         style={holding ? { transform: `translate(${drag.dx * 0.6}px, ${drag.dy * 0.6}px)` } : undefined}
       >

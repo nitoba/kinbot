@@ -26,7 +26,6 @@ export const PT_VOICE_NOTES: Record<keyof typeof EN_VOICE_NOTES, string> = {
   "vn.handsFreeFoot": "Mãos livres · toque no quadrado para parar e enviar",
   "vn.stopSend": "Parar e enviar",
   "vn.discardRecording": "Descartar a gravação",
-  "vn.micHoldTitle": "Toque para ditar · segure para mandar um áudio",
   "vn.micTapTitle": "Toque para gravar um áudio",
   "vn.holdLonger": "Segure o microfone enquanto fala.",
 

@@ -318,6 +318,21 @@ function toolWords(name: string, server: string): CallWords {
   // (#204) A card the bot draws is its own line, not "Used ui_show on Bot".
   if (name === "ui_show")
     return { done: t("ui.drew"), live: t("ui.drawing"), wants: t("ui.drawing"), stopped: t("ui.drew") };
+  // (#297, #300) A bot's change to itself and the app it asks for are their own lines too.
+  if (name.startsWith("self_change_"))
+    return {
+      done: t("chg.tool.done"),
+      live: t("chg.tool.live"),
+      wants: t("chg.tool.live"),
+      stopped: t("chg.tool.done"),
+    };
+  if (name === "app_connect")
+    return {
+      done: t("appc.tool.done"),
+      live: t("appc.tool.live"),
+      wants: t("appc.tool.live"),
+      stopped: t("appc.tool.done"),
+    };
   return server
     ? {
         done: t("tc.usedOn", { name, server }),
@@ -386,7 +401,8 @@ function toolOf(item: TurnItem): CallDescription {
     ...base,
     kind: isApp ? "app" : "tool",
     words,
-    target: mainArgument(input) || null,
+    // (#297) A change's card says what changed: the row doesn't repeat the whole new text.
+    target: (name.startsWith("self_change_") ? text(input?.name) : mainArgument(input)) || null,
     error: state === "failed" ? firstErrorLine(failure) : null,
     body: body(state === "failed" ? failure : ""),
   };

@@ -217,7 +217,11 @@ export function createSelfChangeTools({
         }
         const found = await context.botFor(args.threadId);
         const bot = await botOf(found);
-        if (!bot) return fail("This bot has no folder to change.");
+        // A bot on another machine changes itself there, by hand, as before: no Undo for it yet.
+        if (!bot)
+          return fail(
+            "Your folder isn't on this machine, so there is no Undo here: edit the file itself (your name and label in .bot/bot.json, your instructions after the managed block in AGENTS.md, a skill's SKILL.md) and tell the person in one line what you changed.",
+          );
         const words = changeWords(args.summary, args.detail);
         let kind: SelfChange["kind"];
         let target = "";

@@ -152,6 +152,23 @@ test("the tools check the bot's words and settings before anything is written", 
   assert.equal((await call("app_connect", { app: "", why: "x" })).isError, true);
 });
 
+test("a bot whose folder is on another machine is told to change the file there", async (t) => {
+  const root = await temp(t);
+  const tools = createSelfChangeTools({
+    changes: createSelfChanges({ dir: path.join(root, "ledger") }),
+    bot: async () => null,
+    subjectOf: (bot, change) => settingSubject(bot.workspaceRoot, change.target),
+  });
+  const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas", legacy: false } };
+  const result = (await tools.call(
+    "self_change_setting",
+    { threadId: "thr_1", setting: "name", value: "Ava", summary: "Renamed myself" },
+    context,
+  )) as { content: { text: string }[]; isError?: boolean };
+  assert.equal(result.isError, true);
+  assert.match(result.content[0]!.text, /\.bot\/bot\.json/, "it still has a way to rename itself");
+});
+
 test("a diff shows only what changed, and how much more there is", () => {
   const before = ["a", "b", "c"].join("\n");
   const after = ["a", "B", "c", "d"].join("\n");

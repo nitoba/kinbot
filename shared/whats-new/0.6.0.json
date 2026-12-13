@@ -1,0 +1,55 @@
+{
+  "important": true,
+  "date": "2026-12-13",
+  "items": [
+    {
+      "icon": "mic",
+      "title": { "en": "Voice messages, your way", "pt-BR": "Áudios do seu jeito" },
+      "text": {
+        "en": "Hold to talk like in WhatsApp, or go hands-free. Pick your microphone, and send the audio with its text underneath. Audio shared from your phone is transcribed too.",
+        "pt-BR": "Segure para falar como no WhatsApp, ou grave com as mãos livres. Escolha o microfone e mande o áudio com o texto embaixo. Áudio compartilhado do celular também vira texto."
+      },
+      "try": { "go": "settings/voice", "label": { "en": "Set up voice", "pt-BR": "Ajustar a voz" } }
+    },
+    {
+      "icon": "audio-lines",
+      "title": { "en": "A natural voice for each bot", "pt-BR": "Uma voz natural para cada bot" },
+      "text": {
+        "en": "Listen and voice chat can use natural Portuguese voices that run on your computer, one per bot. The text never leaves your computer.",
+        "pt-BR": "Ouvir e conversar por voz podem usar vozes naturais em português que rodam no seu computador, uma para cada bot. O texto não sai do seu computador."
+      },
+      "try": { "go": "settings/voice", "label": { "en": "Choose voices", "pt-BR": "Escolher vozes" } }
+    },
+    {
+      "icon": "zap",
+      "title": { "en": "Routines that save your plan", "pt-BR": "Rotinas que poupam o plano" },
+      "text": {
+        "en": "A routine can check first and only call the AI when there's something new. A missed run says why, and Kinbot can keep your computer awake near routine time.",
+        "pt-BR": "Uma rotina pode conferir antes e só chamar a IA quando tem novidade. Uma rotina perdida diz o motivo, e o Kinbot pode manter o computador acordado perto do horário."
+      },
+      "try": { "go": "routines", "label": { "en": "See routines", "pt-BR": "Ver rotinas" } }
+    },
+    {
+      "icon": "wand-sparkles",
+      "title": { "en": "Changes you can undo", "pt-BR": "Mudanças com Desfazer" },
+      "text": {
+        "en": "When a bot changes its own instructions, skills or settings, you see it in one sentence with Undo. A missing app is connected right inside the request.",
+        "pt-BR": "Quando um bot muda as próprias instruções, habilidades ou configurações, você vê numa frase, com Desfazer. Um app que falta é conectado ali mesmo, no pedido."
+      }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Safer on your phone", "pt-BR": "Mais seguro no celular" },
+      "text": {
+        "en": "On touch, approvals ask you to hold. Links show a preview that never opens your own network, and a bot asks for your location only when a request needs it.",
+        "pt-BR": "No toque, aprovações pedem para segurar. Links mostram uma prévia que nunca abre a sua rede, e o bot só pede a localização quando o pedido precisa."
+      }
+    }
+  ],
+  "fixes": [
+    { "en": "Text size in Appearance, and search that ignores accents.", "pt-BR": "Tamanho do texto em Aparência, e busca que ignora acentos." },
+    { "en": "Big photos are reduced instead of refused.", "pt-BR": "Fotos grandes são reduzidas em vez de recusadas." },
+    { "en": "Saving a bot's tools while Kinbot starts no longer loses the change.", "pt-BR": "Salvar as ferramentas de um bot enquanto o Kinbot inicia não perde mais a alteração." }
+  ],
+  "moreFixes": 15
+}

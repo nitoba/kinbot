@@ -18,14 +18,15 @@ const bundle = await buildOnce({
       load: (id) =>
         id === "\0change-connect"
           ? `export { buildEntries } from ${JSON.stringify(`${src}lib/transcript.ts`)};
-export { collectEvidence } from ${JSON.stringify(`${src}lib/kinbot/whatIDid.ts`)};`
+export { collectEvidence } from ${JSON.stringify(`${src}lib/kinbot/whatIDid.ts`)};
+export { blockAnchors } from ${JSON.stringify(`${src}lib/kinbot/whatIDidPlace.ts`)};`
           : undefined,
     },
   ],
   ssr: { noExternal: true },
   build: { ssr: "virtual:change-connect", write: false },
 });
-const { buildEntries, collectEvidence } = await import(
+const { buildEntries, collectEvidence, blockAnchors } = await import(
   `data:text/javascript;base64,${Buffer.from(entryChunk(bundle).code).toString("base64")}`
 );
 
@@ -137,5 +138,26 @@ test("a change made before the bot wrote anything goes under its first words, in
   assert.deepEqual(
     entries.map((entry: any) => entry.kind),
     ["user", "bot", "self-change"],
+  );
+});
+
+test("What I did goes after a change the chat drew under the bot's words", () => {
+  ordinal = 0;
+  const items = [
+    person("Corrige a nota", "m-1"),
+    tool("self_change_skill", { name: "notas", text: "…", summary: "Corrigi a habilidade" }, CHANGE),
+    base("assistant_message", { messageId: "a-1", text: "Pronto." }),
+  ];
+  const shown = build(items).map((entry: any) => ({
+    id: entry.id,
+    ordinal: items.find((item) => item.id === entry.id)!.ordinal,
+    runId: entry.runId ?? null,
+  }));
+  const turns = new Map([["run-1", { evidence: {}, answer: "Pronto." }]]);
+  const anchors = blockAnchors(turns, new Map([["run-1", items]]), shown);
+  assert.deepEqual(
+    [...anchors.keys()],
+    [items[1]!.id],
+    "the block follows the change card, the last thing of the turn",
   );
 });

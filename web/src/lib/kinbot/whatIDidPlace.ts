@@ -96,8 +96,15 @@ export function blockAnchors(
         low = mid + 1;
       } else high = mid - 1;
     }
-    const anchor = at >= 0 ? known[at]! : null;
-    if (anchor && anchor.runId === runId) out.set(anchor.id, runId);
+    let anchor = at >= 0 ? known[at]! : null;
+    if (!anchor || anchor.runId !== runId) continue;
+    // (#297, #300) An earlier entry of the turn the chat drew under its words (a change, an app card) comes before the block.
+    for (let next = entries.indexOf(anchor) + 1; next < entries.length; next++) {
+      const entry = entries[next]!;
+      if (entry.runId !== runId || entry.ordinal > end) break;
+      anchor = entry;
+    }
+    out.set(anchor.id, runId);
   }
   return out;
 }

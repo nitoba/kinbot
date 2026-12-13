@@ -19,6 +19,7 @@ export const EN_HOLD_LINKS_LOCATION = {
   "location.precise": "Precise",
   "location.approximate": "Approximate",
   "location.no": "No",
+  "location.asked": "Asked where you are",
   "location.locating": "Finding you…",
   "location.sending": "Sending…",
   "location.blocked.title": "The browser blocked location",

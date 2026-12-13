@@ -272,6 +272,12 @@ a.kin-link-card:focus-visible,
 .kin-location-problem {
   margin-bottom: 10px;
 }
+/* The receipt's line is the person's own data (where they are): it wraps instead of being cut. */
+[data-location-card][data-receipt] .rich-sub-mono-clip {
+  overflow: visible;
+  white-space: normal;
+  text-wrap: pretty;
+}
 @media (max-width: 640px) {
   .kin-location-choices {
     grid-template-columns: minmax(0, 1fr);

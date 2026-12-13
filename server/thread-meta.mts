@@ -6,6 +6,8 @@ import { roomMessage } from "./room-preamble.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import { isSilentRoutinePass } from "../shared/routine-pass.mts";
 import { didWork, fromPerson } from "../shared/turn.mts"; // What the latest turn was and did (#57)
+import { readLocationAnswerId } from "../shared/location-answer.mts";
+import { tr } from "./owner-language.mts";
 
 const THREAD_ID = /^[\w:%.-]{1,300}$/;
 const ITEM_ID = /^[\w:%.-]{1,600}$/;
@@ -214,6 +216,16 @@ export function latestPreview(
       !item.attachments?.length
     )
       continue; // (#65) a summary request is no message to preview
+    // (#303) A location answer's coordinates go with that message only: the preview, which the gateway and the page both
+    // keep, says what happened, never where.
+    const location = item.type === "user_message" && fromPerson(item) ? readLocationAnswerId(item.messageId) : null;
+    if (location)
+      return withRoutine({
+        kind: "text",
+        role: "user",
+        text: tr(location.choice === "no" ? "location.declined.title" : "location.sent.title"),
+        at,
+      });
     const continued = item.type === "user_message" && fromPerson(item) ? CONTINUED.exec(String(item.text ?? "")) : null; // (#65) Only the person's own block, alone
     if (continued && continued[0].length === String(item.text).length)
       return withRoutine({ kind: "text", role: "user", text: `Continued from ${continued[1]}`.slice(0, 200), at });

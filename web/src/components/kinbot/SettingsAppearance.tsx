@@ -261,12 +261,12 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
               <summary>{t("settings.appearance.details.phone")}</summary>
               <div className="kf-rows settings-card mt-2">
                 <ShapeRows settings={settings} />
-                <LinkPreviewsSetting settings={settings} />
               </div>
             </details>
           </section>
           <SettingsCard title={t("settings.appearance.buttons")}>
             <AccentSetting settings={settings} />
+            <LinkPreviewsSetting settings={settings} />
           </SettingsCard>
         </>
       ) : (

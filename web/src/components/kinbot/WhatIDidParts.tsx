@@ -22,6 +22,7 @@ import { reducedMotion } from "../../lib/kinbot/faceMotion";
 import type { RedoLink } from "./WorkLog";
 import { WorkspaceFileContext } from "../WorkspaceResource";
 import { MaskedText } from "./SecretMark";
+import { ChangeIcon, ChangeUndo } from "./ChangeCard";
 import { fmt, t } from "../../lib/i18n";
 
 /** The element id of a turn's head: "redo of 10:43" and "Redone below ↓" scroll to it. */
@@ -65,6 +66,7 @@ export function Tick() {
 const ICONS = { command: TerminalIcon, page: GlobeIcon, message: SendIcon, tool: WrenchIcon } as const;
 
 function RowIcon({ row }: { row: EvidenceRow }) {
+  if (row.change) return <ChangeIcon subject={row.change.subject} size={16} />;
   if (row.kind !== "file") {
     const Kind = ICONS[row.kind];
     return <Kind size={16} />;
@@ -140,7 +142,7 @@ export function EvidenceRowView({
             )
           : row.note && <span className="kin-did-note">{row.note}</span>}
       </span>
-      {!big && <span className="kin-did-meta">{row.meta}</span>}
+      {row.change ? <ChangeUndo changeId={row.change.id} /> : !big && <span className="kin-did-meta">{row.meta}</span>}
       <span className="kin-did-mark">{!warn && <Mark row={row} />}</span>
       {warn && onAsk && onRedo && (
         <span className="kin-did-actions">

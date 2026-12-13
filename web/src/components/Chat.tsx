@@ -117,6 +117,8 @@ import { threadKey, threadTarget } from "../lib/t3";
 import { threadNewsAt } from "../lib/notificationDots";
 import { MachineBadge } from "./MachineBadge";
 import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, threadLink } from "../lib/threadFamily";
+import { ChangeCard } from "./kinbot/ChangeCard";
+import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
 import { LocationCard } from "./kinbot/LocationCard"; // (#303)
 import { LinkPreviews } from "./kinbot/LinkPreviews"; // (#302)
@@ -1254,6 +1256,19 @@ function EntryViewRow({
       return <UiDrawing />;
     case "location-ask":
       return <LocationCard entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
+    case "self-change":
+      return (
+        <ChangeCard
+          bot={bot}
+          subject={entry.subject}
+          changeId={entry.changeId}
+          summary={entry.summary}
+          detail={entry.detail}
+          readOnly={!onReply || putAway}
+        />
+      );
+    case "app-connect":
+      return <AppConnectCard entry={entry} bot={bot} threadId={threadId} readOnly={!onReply || putAway} />;
     case "ui-failed":
       return <UiFailed entry={entry} threadId={threadId} />;
     case "error":

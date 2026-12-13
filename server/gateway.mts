@@ -266,6 +266,9 @@ import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-pr
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
 import { createUiTools } from "./ui-mcp.mts"; // (#204) ui_show: a bot draws a card in the chat
 import { createLocationTools, readLocationTurn } from "./location-mcp.mts"; // (#303) location_ask: asked once, only when a request needs it
+import { createSelfChanges, type ChangeSubject } from "./self-changes.mts"; // (#297) a bot's changes to itself, with Undo
+import { createSelfChangeTools, settingSubject, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
+import { createSelfChangeRoutes } from "./routes/self-changes.mts";
 import { watchWorktreeRoots } from "./worktree-watch.mts"; // a new worktree is listed at once
 import { createHelperRequests, summarize as summarizeHelperRequest } from "./helper-requests.mts"; // "Ask me first"
 import { DEFAULT_HELPER_BOTS_MODE, HELPER_BOTS_MODES, parseHelperBotsMode } from "../shared/helper-bots.mts";
@@ -3589,6 +3592,62 @@ const locationTools = createLocationTools({
   },
 });
 
+// (#297) A bot's changes to itself go through here, kept in the keys' folder so Undo can put back what was there. (#300) app_connect too.
+const selfChanges = createSelfChanges({ dir: path.join(keysDir, "self-changes"), beforeWrite: checkKeys });
+/** A bot whose folder is on this machine; one on another machine changes itself there. */
+const changingBot = async (slug: string) => {
+  const bot = await getBot(slug).catch(() => null);
+  return bot && bot.workspaceRoot && (!bot.environmentId || bot.environmentId === "local")
+    ? { slug: bot.slug, workspaceRoot: bot.workspaceRoot }
+    : null;
+};
+const instructionsSubject = (slug: string): ChangeSubject => {
+  const bot = async () => {
+    const found = await getBot(slug);
+    if (!found) throw new Error("Bot not found");
+    return found;
+  };
+  return {
+    read: async () => String((await loadInstructions(await bot())).text ?? ""),
+    async write(value) {
+      const found = await bot();
+      const current = await loadInstructions(found);
+      const settings = found.adopted ? await getSettings() : null;
+      const result = await saveInstructions(instructionsTarget(found), {
+        text: value ?? "",
+        expectedRevision: current.revision,
+      });
+      if (!result.ok) throw Object.assign(new Error(result.message), { status: 400 });
+      if (settings) await writeAgentsMd(found, settings);
+      nodeSync.scheduleSync();
+    },
+  };
+};
+const selfChangeSubject: SubjectOf = (bot, change) =>
+  change.kind === "instructions"
+    ? instructionsSubject(bot.slug)
+    : change.kind === "skill"
+      ? skillSubject(bot.workspaceRoot, change.target)
+      : settingSubject(bot.workspaceRoot, change.target);
+const selfChangeUpdated = (slug: string) => events.emit("bots", { action: "updated", slug });
+const selfChangeTools = createSelfChangeTools({
+  changes: selfChanges,
+  bot: (found) => changingBot(found.slug),
+  subjectOf: selfChangeSubject,
+  onChange: selfChangeUpdated,
+  log: (line) => console.log(line),
+});
+const selfChangeRoutes = createSelfChangeRoutes({
+  changes: selfChanges,
+  bot: changingBot,
+  subjectOf: selfChangeSubject,
+  mask: masker.maskValue,
+  onChange: selfChangeUpdated,
+  send,
+  readBody,
+  requireJson,
+});
+
 function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   const list = sources.filter((source): source is ExtraTools => Boolean(source));
   if (list.length === 0) return null;
@@ -3790,6 +3849,7 @@ const botTools = createBotTools({
       chatNameTools,
       uiTools,
       locationTools,
+      selfChangeTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,
@@ -6196,6 +6256,7 @@ const server = http.createServer(async (req, res) => {
         );
       return send(res, 200, { bot: created, report: preview.report }, { "cache-control": "no-store" });
     }
+    if (await selfChangeRoutes.handle(req, res, url)) return;
     if (await botRoutes().handle(req, res, url)) return;
     if (p.startsWith("/api/")) return send(res, 404, { error: "not found" });
 

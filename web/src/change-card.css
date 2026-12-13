@@ -228,13 +228,18 @@
       justify-content: flex-end;
       padding-left: 50px;
     }
-    .chg-card .chg-undo {
-      width: auto;
-      height: 36px;
-      font-size: 13px;
-    }
     .chg-diff {
       margin: 0 12px 12px;
     }
+  }
+}
+
+/* Outside the layer: the change's Undo stays a small button on a phone, beside "What changed", where richButton's phone size
+ * (a full-width 48 px utility) would make it the card's biggest thing. */
+@media (max-width: 639px) {
+  .chg-card .chg-undo {
+    width: auto;
+    height: 36px;
+    font-size: 13px;
   }
 }

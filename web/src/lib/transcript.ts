@@ -667,6 +667,18 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
       const ordinal = sorted.find((item) => item.id === entry.id)?.ordinal ?? Infinity;
       entry.moved = laterWords.some((item) => item.ordinal > ordinal && !appConnectedCardId(item.messageId));
     }
+  // (#297, #300) A change or an app card the bot made before it wrote anything goes under its first words, which wear the
+  // turn's head: above them it would sit outside the bot's turn.
+  for (let at = out.length - 1; at >= 0; at--) {
+    const entry = out[at]!;
+    if ((entry.kind !== "self-change" && entry.kind !== "app-connect") || !entry.runId) continue;
+    const run = entry.runId;
+    if (out.slice(0, at).some((other) => other.kind === "bot" && other.runId === run)) continue;
+    const words = out.findIndex((other, index) => index > at && other.kind === "bot" && other.runId === run);
+    if (words < 0) continue;
+    out.splice(at, 1);
+    out.splice(words, 0, entry);
+  }
   // A team whose bot has written after it (in the same run) is "answered": once all its helpers are back, the card is a receipt.
   const spoke = new Set<string | null>();
   for (let at = out.length - 1; at >= 0; at--) {

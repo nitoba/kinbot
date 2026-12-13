@@ -126,3 +126,16 @@ test("What I did lists the change with its sentence and id; the app request is n
   assert.equal(evidence.tools[0].label, "Corrigi a habilidade Notas fiscais");
   assert.deepEqual(evidence.tools[0].change, { id: "chg_0123456789abcdef", subject: "skill" });
 });
+
+test("a change made before the bot wrote anything goes under its first words, inside its turn", () => {
+  ordinal = 0;
+  const entries = build([
+    person("Corrige a nota", "m-1"),
+    tool("self_change_skill", { name: "notas", text: "…", summary: "Corrigi a habilidade" }, CHANGE),
+    base("assistant_message", { messageId: "a-1", text: "Pronto." }),
+  ]);
+  assert.deepEqual(
+    entries.map((entry: any) => entry.kind),
+    ["user", "bot", "self-change"],
+  );
+});

@@ -24,6 +24,7 @@ import type Katex from "katex";
 import { remarkBotLinks } from "../lib/remarkBotLinks";
 import { remarkProse } from "../lib/remarkProse";
 import { remarkDropHtml } from "../lib/remarkDropHtml";
+import { remarkPhoneLinks } from "../lib/remarkPhoneLinks"; // (#302) a phone number is a link a finger can call
 import { defaultUrlTransform } from "../lib/safeUrl";
 import { remarkSecretMarks } from "../lib/kinbot/remarkSecretMarks";
 import { MaskedText, SecretMark } from "./kinbot/SecretMark";
@@ -343,6 +344,7 @@ export function RichMarkdown({ children, bots = [], components, urlTransform, st
       [remarkMath, { backslashDelimiters: true }],
       remarkProse,
       [remarkBotLinks, { bots: JSON.parse(botsKey) as RichMarkdownProps["bots"] }],
+      remarkPhoneLinks,
       remarkSecretMarks,
       remarkDropHtml,
       [remarkUrlRule, transform],

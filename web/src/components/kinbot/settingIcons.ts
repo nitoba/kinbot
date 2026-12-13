@@ -15,6 +15,7 @@ import {
   HandIcon,
   KeyRoundIcon,
   LanguagesIcon,
+  LinkIcon,
   LaptopIcon,
   LogOutIcon,
   MailIcon,
@@ -64,6 +65,7 @@ export const ROW_ICON: Readonly<Record<string, IconComponent>> = {
   "appearance.sidebar": PanelLeftOpenIcon,
   "appearance.sidebar-all": PanelLeftOpenIcon,
   "appearance.fullscreen": MaximizeIcon,
+  "appearance.link-previews": LinkIcon, // #302
   "voice.mic": MicIcon,
   "voice.send-as": AudioLinesIcon,
   "voice.language": LanguagesIcon,

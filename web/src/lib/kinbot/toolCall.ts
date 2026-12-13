@@ -318,6 +318,11 @@ function toolWords(name: string, server: string): CallWords {
   // (#204) A card the bot draws is its own line, not "Used ui_show on Bot".
   if (name === "ui_show")
     return { done: t("ui.drew"), live: t("ui.drawing"), wants: t("ui.drawing"), stopped: t("ui.drew") };
+  // (#303) Asking where the person is: its card says it, so the line is the same words, never "Used location_ask on Bot".
+  if (name === "location_ask") {
+    const asked = t("location.asked");
+    return { done: asked, live: asked, wants: asked, stopped: asked };
+  }
   // (#297, #300) A bot's change to itself and the app it asks for are their own lines too.
   if (name.startsWith("self_change_"))
     return {

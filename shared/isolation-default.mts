@@ -258,6 +258,14 @@ export const GAPS: readonly Gap[] = [
     issues: [],
     note: "Done in #101 (round 3): the folder reads empty in a bot session, with only attachments and secrets/files back.",
   },
+  {
+    id: "link-previews",
+    sources: ["Prévias de links (#302) são buscadas sem clique"],
+    title: "Link previews are fetched without a click",
+    status: "closed",
+    issues: [],
+    note: "A known limit (#302): a reply's links are fetched by the gateway when the reply is drawn, public addresses only; links whose query looks like a secret are skipped, and Settings › Appearance › Link previews turns every fetch off.",
+  },
 ];
 
 /** Limits of the secret mask (#67), tracked beside the gaps. */

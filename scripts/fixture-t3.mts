@@ -14,6 +14,7 @@ import { BROKEN_CHAT, SLOW_CHAT, SLOW_MS, seedAccessSecrets, seedConversation } 
 import { seedDid } from "./fixture-did.mts"; // (#64) "What I did", a chat for each state of the board
 import { UI_EXAMPLES } from "../shared/ui-examples.mts";
 import { seedUi, UI_SAMPLES } from "./fixture-ui.mts"; // (#204) cards a bot draws, a chat for each state of the board
+import { HLL_SAMPLES, seedHoldLinksLocation } from "./fixture-hold-links-location.mts"; // (#301-#303)
 import { isScriptedTurn, playTurn } from "./fixture-turn.mts";
 import { CONTEXT_SAMPLES, seedContext } from "./fixture-context.mts"; // (#65) The context meter's states
 import { seedNeverSilent } from "./fixture-silent.mts"; // a stuck run, a turn with no reply (#57)
@@ -246,25 +247,27 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
       ? SHOWCASE_SAMPLES
       : scenario === "generative-ui"
         ? UI_SAMPLES
-        : scenario === "avatars"
-          ? AVATAR_SAMPLES
-          : scenario === "activity"
-            ? ACTIVITY_SAMPLES
-            : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
-              ? ACCESS_SAMPLES
-              : scenario === "home-first-time" || scenario === "fresh-install"
-                ? []
-                : scenario === "bot-map"
-                  ? BOT_MAP_SAMPLES
-                  : scenario === "routines" || scenario === "spend"
-                    ? ROUTINES_SAMPLES
-                    : scenario === "skills"
-                      ? SKILLS_SAMPLES
-                      : scenario === "context"
-                        ? CONTEXT_SAMPLES
-                        : scenario === SHARE_SCENARIO
-                          ? SHARE_SAMPLES
-                          : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+        : scenario === "hold-links-location"
+          ? HLL_SAMPLES
+          : scenario === "avatars"
+            ? AVATAR_SAMPLES
+            : scenario === "activity"
+              ? ACTIVITY_SAMPLES
+              : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
+                ? ACCESS_SAMPLES
+                : scenario === "home-first-time" || scenario === "fresh-install"
+                  ? []
+                  : scenario === "bot-map"
+                    ? BOT_MAP_SAMPLES
+                    : scenario === "routines" || scenario === "spend"
+                      ? ROUTINES_SAMPLES
+                      : scenario === "skills"
+                        ? SKILLS_SAMPLES
+                        : scenario === "context"
+                          ? CONTEXT_SAMPLES
+                          : scenario === SHARE_SCENARIO
+                            ? SHARE_SAMPLES
+                            : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -791,6 +794,7 @@ export async function startFakeT3(
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
   const ui = scenario === "generative-ui" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
+  const hll = scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)
   const mcp =
@@ -810,6 +814,7 @@ export async function startFakeT3(
       "what-i-did",
       "memory-review",
       "generative-ui",
+      "hold-links-location",
       "showcase",
     ].includes(scenario)
       ? new Date().toISOString()
@@ -832,6 +837,7 @@ export async function startFakeT3(
             helpersFx ??
             did ??
             ui ??
+            hll ??
             neverSilent ??
             mcp);
   // (#291) KINBOT_FIXTURE_LIMIT=atlas,dev: those bots' chats wait for their plan, back in 3 h 40 min (the plain limit alert).

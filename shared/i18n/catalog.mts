@@ -138,6 +138,8 @@ import { EN_CHAT_PARTS } from "./en/chat-parts.mts";
 import { PT_CHAT_PARTS } from "./pt-BR/chat-parts.mts";
 import { EN_TO_READ } from "./en/to-read.mts";
 import { PT_TO_READ } from "./pt-BR/to-read.mts";
+import { EN_HOLD_LINKS_LOCATION } from "./en/hold-links-location.mts";
+import { PT_HOLD_LINKS_LOCATION } from "./pt-BR/hold-links-location.mts";
 import { EN_VOICE_NOTES } from "./en/voice-notes.mts";
 import { PT_VOICE_NOTES } from "./pt-BR/voice-notes.mts";
 import { EN_ROUTINE_GATE } from "./en/routine-gate.mts";
@@ -151,6 +153,7 @@ export const EN = {
   ...EN_HELPER_PANEL,
   ...EN_HOME,
   ...EN_TO_READ,
+  ...EN_HOLD_LINKS_LOCATION,
   ...EN_VOICE_NOTES,
   ...EN_ROUTINE_GATE,
   ...EN_NEEDS,
@@ -225,6 +228,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_HELPER_PANEL,
   ...PT_HOME,
   ...PT_TO_READ,
+  ...PT_HOLD_LINKS_LOCATION,
   ...PT_VOICE_NOTES,
   ...PT_ROUTINE_GATE,
   ...PT_NEEDS,

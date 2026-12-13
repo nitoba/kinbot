@@ -153,6 +153,8 @@ export type Settings = {
   whatsNewSeen?: string | null;
   /** (#289) Settings › Notifications: quiet hours and the choice per kind. Read with readNotifyRules (shared/notify-rules.mts). */
   notify?: NotifyRules;
+  /** (#302) Settings › Appearance › Link previews: off, no card is drawn and the gateway fetches nothing. On when missing. */
+  linkPreviews?: boolean;
   /** (#304) Settings › Voice: the voice that reads the replies, and one per bot (shared/reply-voices.mts). */
   replyVoices?: ReplyVoices;
 };

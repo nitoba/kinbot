@@ -49,6 +49,8 @@ import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
 import { tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
+import { createLinkPreviews } from "./link-preview.mts"; // (#302) a reply's link cards, fetched here behind the SSRF guard
+import { createLinkPreviewRoutes } from "./link-preview-routes.mts";
 import { createCompressionCache, encodeBody, isCompressible, pickEncoding } from "./static-compression.mts";
 import { startProvisioner } from "./provisioner.mts";
 import { createBotEnvironments } from "./bot-environments.mts";
@@ -268,6 +270,7 @@ import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
 import { createUiTools } from "./ui-mcp.mts"; // (#204) ui_show: a bot draws a card in the chat
+import { createLocationTools, readLocationTurn } from "./location-mcp.mts"; // (#303) location_ask: asked once, only when a request needs it
 import { createSelfChanges, type ChangeSubject } from "./self-changes.mts"; // (#297) a bot's changes to itself, with Undo
 import { createSelfChangeTools, settingSubject, skillSubject, type SubjectOf } from "./self-change-mcp.mts";
 import { createSelfChangeRoutes } from "./routes/self-changes.mts";
@@ -2067,6 +2070,8 @@ const DEFAULT_SETTINGS = {
   whatsNewSeen: null as string | null,
   // (#289) Settings › Notifications: quiet hours and the choice per kind (shared/notify-rules.mts reads it leniently).
   notify: DEFAULT_NOTIFY_RULES,
+  // (#302) Settings › Appearance › Link previews: off, the gateway fetches no page for a reply's links.
+  linkPreviews: true,
 };
 const settingsPath = path.join(appDir, "settings.json");
 async function readSavedSettings(): Promise<SavedSettings | undefined> {
@@ -2105,6 +2110,11 @@ async function readSavedSettings(): Promise<SavedSettings | undefined> {
   if (baseline) await writeJson(settingsPath, baseline);
 }
 const siteIcons = createSiteIcons({ dir: path.join(appDir, "site-icons") });
+const linkPreviewRoutes = createLinkPreviewRoutes({
+  previews: createLinkPreviews(),
+  enabled: async () => (await settingsOrDefaults()).linkPreviews !== false,
+  send: (res, status, body, headers) => send(res, status, body, headers),
+});
 async function getSettings() {
   const saved = (await readSavedSettings()) ?? {};
   return { ...DEFAULT_SETTINGS, ...saved, beta: betaSettings(saved.beta), notify: readNotifyRules(saved.notify) };
@@ -3611,6 +3621,27 @@ const chatNameTools = {
 };
 
 const uiTools = createUiTools({ log: (line) => console.log(line) });
+const locationTools = createLocationTools({
+  log: (line) => console.log(line),
+  // (#303) The one chat of the bot that is running now (none or several: unknown, so refused), and what its history says.
+  turnFor: async (slug) => {
+    const bot = await getBot(slug);
+    if (!bot) return null;
+    const roomList = await rooms.list();
+    // Its room threads count too, whatever project they sit in: an ask from one must be found, to be refused.
+    const inRooms = roomList
+      .flatMap((room) => room.members)
+      .filter((member) => member.slug === slug && member.threadId);
+    const running = busyBotThreads(await shellThreads(), [
+      bot,
+      ...inRooms.map((member) => ({ mainThreadId: member.threadId })),
+    ]).filter((thread) => !thread.lineage?.parentThreadId);
+    if (running.length !== 1) return null;
+    const threadId = running[0]!.id;
+    const room = roomThreadIds(roomList).includes(threadId);
+    return { threadId, room, ...readLocationTurn(await previewProjection(threadId), room) };
+  },
+});
 
 // (#297) A bot's changes to itself go through here, kept in the keys' folder so Undo can put back what was there. (#300) app_connect too.
 const selfChanges = createSelfChanges({ dir: path.join(keysDir, "self-changes"), beforeWrite: checkKeys });
@@ -3869,6 +3900,7 @@ const botTools = createBotTools({
       routineCheckTools,
       chatNameTools,
       uiTools,
+      locationTools,
       selfChangeTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
@@ -5988,6 +6020,8 @@ const server = http.createServer(async (req, res) => {
               bots: reached.map(({ slug, name }) => ({ slug, name })),
             });
         }
+        if ("linkPreviews" in patch && typeof patch.linkPreviews !== "boolean")
+          return send(res, 400, { error: "linkPreviews must be true or false" });
         if ("chatPermissions" in patch && typeof patch.chatPermissions !== "boolean")
           return send(res, 400, { error: "chatPermissions must be true or false" });
         if ("helperBots" in patch && !HELPER_BOTS_MODES.includes(patch.helperBots))
@@ -6121,6 +6155,7 @@ const server = http.createServer(async (req, res) => {
         "x-content-type-options": "nosniff",
       });
     }
+    if (await linkPreviewRoutes.handle(req, res, url)) return; // (#302)
     if (await routineHistoryRoutes.handle(req, res, url)) return;
     if (await routineAlertRoutes.handle(req, res, url)) return;
     if (await routineGate.handle(req, res, url, readBody)) return;

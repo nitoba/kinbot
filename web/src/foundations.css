@@ -34,6 +34,7 @@
 @import "./onboarding.css"; /* the first-run guide: the rail, the step, Kinbot and the crew */
 @import "./account.css"; /* the owner's account: the door, the guide's first step, Settings › Your account (issue #240) */
 @import "./voice.css"; /* voice: Listen under a reply, the dictation bar, Settings › Voice (issue #75) */
+@import "./reply-voices.css"; /* the reply voices: Settings › Voice's local voices, one per bot, and Listen's caption (#304) */
 @import "./skills.css"; /* the skills store: Installed and Store tabs, a skill's page, the add and update sheets */
 @import "./connectors.css"; /* Settings › Connectors: the needs box, the app tiles, the tool rows and the list of bots (issue #210) */
 @import "./channels.css"; /* Settings › Channels: Telegram's three steps and card, WhatsApp coming soon (issue #74) */

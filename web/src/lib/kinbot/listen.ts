@@ -8,9 +8,13 @@
 //        -> idle, or failed (no voice for the language; the browser can't speak; it stopped)
 //
 // Speech goes to the browser a sentence or two at a time (`speechChunks`): long utterances get cut off by several browsers.
+//
+// (#304) With a local voice for the bot (T3's, Settings › Voice), that voice reads instead, the whole reply at once; when it
+// can't (no voice downloaded for the language, T3 off, the voice never starts), the browser's reads as before.
 import { useSyncExternalStore } from "react";
 import { pickVoice, readVoiceSettings, speakableText, speechChunks, type VoiceSettings } from "../voiceChat";
 import { languageName, voiceLanguage } from "./languageNames.ts";
+import type { VoiceRef } from "../../../../shared/reply-voices.mts";
 
 export { languageName, voiceLanguage };
 
@@ -28,6 +32,8 @@ export type ListenState = {
   auto: boolean;
   /** Whose reply, for that bar: "Atlas". */
   label: string | null;
+  /** The local voice reading it ("Dora"), or null for the browser's. */
+  voice: string | null;
 };
 
 export const IDLE: ListenState = {
@@ -39,6 +45,7 @@ export const IDLE: ListenState = {
   language: null,
   auto: false,
   label: null,
+  voice: null,
 };
 
 // ── what language a reply is in ──────────────────────────────────────────────────────────────────────────────────
@@ -109,8 +116,34 @@ export type SynthLike = {
   addEventListener?(type: "voiceschanged", listener: () => void): void;
   removeEventListener?(type: "voiceschanged", listener: () => void): void;
 };
+/** A local voice's playback of one reply. */
+export type LocalTrack = {
+  /** "Dora", for "with Dora's voice". */
+  name: string;
+  /** Starts it: "start" once sound plays, "end" at its end, "error" when it stops before. */
+  start(on: (event: "start" | "end" | "error") => void): void;
+  /** Seconds played. */
+  position(): number;
+  /** The whole length, once known. */
+  duration(): number | null;
+  stop(): void;
+};
+/** The bot's local voice for a reply, or null when the browser's reads it. */
+export type LocalSpeech = {
+  open(request: {
+    text: string;
+    lang: string;
+    bot: string | null;
+    rate: number;
+    /** A preview of one voice, instead of the bot's. */
+    voice?: VoiceRef | null;
+  }): Promise<LocalTrack | null>;
+};
+
 export type ListenDeps = {
   synth: SynthLike | null;
+  /** (#304) T3's voices; missing or null, only the browser's. */
+  local?: () => LocalSpeech | null;
   utterance: (text: string) => UtteranceLike;
   settings: () => Pick<VoiceSettings, "voice" | "rate" | "lang">;
   browserLanguage: () => string;
@@ -126,6 +159,8 @@ const CHARS_PER_SECOND = 14;
 export const VOICES_WAIT_MS = 1500;
 export const MAX_SPEAKABLE = 60_000;
 export const START_WAIT_MS = 6000;
+/** A local voice may load its model first: it gets longer before the browser's takes over. */
+export const LOCAL_START_WAIT_MS = 20_000;
 
 export function createListen(deps: ListenDeps) {
   const now = deps.now ?? Date.now;
@@ -137,6 +172,9 @@ export function createListen(deps: ListenDeps) {
   let generation = 0;
   let timers: unknown[] = [];
   let ticker: unknown = null;
+  let track: LocalTrack | null = null;
+  /** Ends the wait of a local voice's `play` when it is silenced before it decided. */
+  let release: (() => void) | null = null;
   const watchers = new Set<() => void>();
   const set = (next: ListenState) => {
     state = next;
@@ -147,6 +185,14 @@ export function createListen(deps: ListenDeps) {
     timers = [];
     if (ticker !== null) unevery(ticker);
     ticker = null;
+  };
+  /** Silences whatever reads: the local voice, the browser's. */
+  const silence = () => {
+    track?.stop();
+    track = null;
+    release?.();
+    release = null;
+    deps.synth?.cancel();
   };
 
   /** Waits for the browser's voice list: it is often empty until `voiceschanged`. */
@@ -169,7 +215,7 @@ export function createListen(deps: ListenDeps) {
   const fail = (mine: number, failure: ListenFailure, language: string | null = null) => {
     if (mine !== generation) return;
     clearTimers();
-    deps.synth?.cancel();
+    silence();
     set({ ...state, phase: "failed", failure, language, elapsed: 0, total: 0 });
   };
 
@@ -179,23 +225,39 @@ export function createListen(deps: ListenDeps) {
     text,
     auto = false,
     label = null,
+    bot = null,
+    preview = null,
   }: {
     id: string;
     text: string;
     auto?: boolean;
     label?: string | null;
+    /** Whose reply, for its own voice: the bot's slug. */
+    bot?: string | null;
+    /** A preview of one voice (Settings), instead of the bot's. */
+    preview?: VoiceRef | null;
   }) {
     const mine = ++generation;
     clearTimers();
-    deps.synth?.cancel();
+    silence();
     set({ ...IDLE, id, phase: "loading", auto, label });
-    const synth = deps.synth;
-    if (!synth) return fail(mine, "unsupported");
     // The whole reply, a few sentences at a time; only a reply of a book's length is cut.
     const speakable = speakableText(text, MAX_SPEAKABLE);
     if (!speakable) return fail(mine, "error");
     const settings = deps.settings();
     const lang = replyLanguage(speakable, settings, deps.browserLanguage());
+    const local = deps.local?.() ?? null;
+    if (local) {
+      const opened = await local
+        .open({ text: speakable, lang, bot, rate: settings.rate, voice: preview })
+        .catch(() => null);
+      if (mine !== generation) return opened?.stop();
+      if (opened && (await playLocal(mine, opened, speakable, settings.rate, lang))) return;
+      if (mine !== generation) return;
+      set({ ...state, voice: null });
+    }
+    const synth = deps.synth;
+    if (!synth) return fail(mine, "unsupported");
     const found = await voices(synth);
     if (mine !== generation) return;
     const voice = voiceFor(found, settings.voice, lang);
@@ -256,10 +318,62 @@ export function createListen(deps: ListenDeps) {
     next();
   }
 
+  /**
+   * Plays a reply with a local voice. True once it played or failed after its first sound; false when it never started
+   * (the browser's reads it then).
+   */
+  function playLocal(
+    mine: number,
+    opened: LocalTrack,
+    speakable: string,
+    rate: number,
+    lang: string,
+  ): Promise<boolean> {
+    track = opened;
+    set({ ...state, voice: opened.name });
+    const estimate = Math.max(1, speakable.length / (CHARS_PER_SECOND * rate));
+    return new Promise<boolean>((resolve) => {
+      let started = false;
+      release = () => resolve(true);
+      const giveUp = () => {
+        if (started || mine !== generation) return;
+        opened.stop();
+        if (track === opened) track = null;
+        clearTimers();
+        resolve(false);
+      };
+      timers.push(later(giveUp, LOCAL_START_WAIT_MS));
+      const tick = () => {
+        if (mine !== generation || state.phase !== "playing") return;
+        const elapsed = opened.position();
+        const whole = opened.duration();
+        set({ ...state, elapsed, total: Math.max(elapsed + 1, whole ?? Math.max(state.total, estimate)) });
+      };
+      opened.start((event) => {
+        if (mine !== generation) return;
+        if (event === "start" && !started) {
+          started = true;
+          clearTimers();
+          set({ ...state, phase: "playing", elapsed: 0, total: opened.duration() ?? estimate });
+          ticker = every(tick, 250);
+          resolve(true);
+        } else if (event === "end") {
+          clearTimers();
+          track = null;
+          if (started) set({ ...IDLE });
+          else resolve(false);
+        } else if (event === "error") {
+          if (started) fail(mine, "error", languageName(lang));
+          else giveUp();
+        }
+      });
+    });
+  }
+
   function stop() {
     generation++;
     clearTimers();
-    deps.synth?.cancel();
+    silence();
     if (state.phase !== "idle") set({ ...IDLE });
   }
 
@@ -283,6 +397,12 @@ export type Listen = ReturnType<typeof createListen>;
 
 let shared: Listen | null = null;
 /** The page's own: bound to the browser's `speechSynthesis` and to the voice and speed saved in Settings › Voice. */
+let localSpeech: LocalSpeech | null = null;
+/** (#304) The app's local voices (replyVoicePlayer.ts), set once at start so this file and its tests stay free of the store. */
+export function setLocalSpeech(speech: LocalSpeech | null) {
+  localSpeech = speech;
+}
+
 export function listen(): Listen {
   if (shared) return shared;
   const synth =
@@ -291,6 +411,7 @@ export function listen(): Listen {
       : null;
   shared = createListen({
     synth,
+    local: () => localSpeech,
     utterance: (text) => new SpeechSynthesisUtterance(text) as unknown as UtteranceLike,
     settings: () => readVoiceSettings(),
     browserLanguage: () => (typeof navigator !== "undefined" && navigator.language) || "en-US",

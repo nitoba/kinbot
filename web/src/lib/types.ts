@@ -1,6 +1,7 @@
 import type { AvatarMaterialName } from "../../../shared/avatar-material.mts";
 import type { AccessLevel } from "../../../shared/access-level.mts";
 import type { NotifyRules } from "../../../shared/notify-rules.mts";
+import type { ReplyVoices } from "../../../shared/reply-voices.mts";
 
 export type DetailsTab = "details" | "instructions" | "library" | "computer" | "memory" | "access";
 
@@ -152,6 +153,8 @@ export type Settings = {
   whatsNewSeen?: string | null;
   /** (#289) Settings › Notifications: quiet hours and the choice per kind. Read with readNotifyRules (shared/notify-rules.mts). */
   notify?: NotifyRules;
+  /** (#304) Settings › Voice: the voice that reads the replies, and one per bot (shared/reply-voices.mts). */
+  replyVoices?: ReplyVoices;
 };
 
 export type ProviderOptionSelection = { id: string; value: string | boolean };

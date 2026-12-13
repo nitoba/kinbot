@@ -23,6 +23,7 @@ import { useApp, watchedView } from "./store";
 import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `/#setup=…` and `/#password=…` leave the address bar at once
 import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
 import { installPageKey } from "./lib/pageKey"; // (#245) The cookie and this page's own key, together
+import { installReplyVoices } from "./lib/kinbot/replyVoicePlayer"; // (#304) Listen reads with the bot's local voice
 
 installPageKey(); // before anything asks the gateway
 captureLink();
@@ -30,6 +31,7 @@ watchLinks(); // a link opened in a tab that is already running changes only the
 watchSession();
 applyCorners();
 installOverlayExit();
+installReplyVoices();
 watchInstall(); // The install event can fire before the app renders, so listen first
 createRoot(document.getElementById("root")!).render(
   <StrictMode>

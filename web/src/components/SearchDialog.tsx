@@ -46,6 +46,7 @@ import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import type { Bot } from "../lib/types";
 import type { RoomSummary } from "../lib/rooms";
 import { t } from "../lib/i18n";
+import { foldIncludes } from "../../../shared/fold.mts";
 
 type Filter = SearchFilter;
 const FILTERS: Filter[] = ["All", "Messages", "Bots", "Rooms", "Routines", "Files", "Apps"];
@@ -103,7 +104,7 @@ export function SearchDialog() {
   const [matches, setMatches] = useState<MessageMatch[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const emptyRef = useRef<HTMLDivElement>(null);
-  const needle = q.trim().toLowerCase();
+  const needle = q.trim();
   const workspaceKey = JSON.stringify(Object.values(bots).map((bot) => [bot.slug, bot.workspaceRoot]));
 
   useEffect(() => {
@@ -188,7 +189,7 @@ export function SearchDialog() {
       [...Object.values(historicalBots), ...Object.values(bots)].map((bot) => [bot.projectId, bot]),
     );
     const byThread = new Map(list.map((bot) => [bot.mainThreadId, bot]));
-    const matching = (text: string | null | undefined) => !needle || !!text?.toLowerCase().includes(needle);
+    const matching = (text: string | null | undefined) => foldIncludes(text, needle);
     const found: Result[] = [];
     if (filter === "All" || filter === "Bots") {
       for (const bot of list) {

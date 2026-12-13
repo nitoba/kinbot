@@ -1,5 +1,5 @@
 /* The theme engine's look (issue #118; boards "Guide · Themes" and "14 · Themes · …"). The look switches on <html>
- * (corners, font, Interface size, the cross-fade) come first, then the gallery, the editor, import and export.
+ * (corners, font, Text size, the cross-fade) come first, then the gallery, the editor, import and export.
  * Reduced motion: every duration is a variable of motion.css and is 0 s there, and the keyframes below are only
  * declared inside `prefers-reduced-motion: no-preference`, so nothing moves and every change lands at once. */
 
@@ -24,7 +24,7 @@ html[data-font="system"] {
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
 }
 
-/* Interface size is a zoom of the whole page; the root box is divided by it so it still fills the window. */
+/* Text size is a zoom of the whole page; the root box is divided by it so it still fills the window. */
 html {
   zoom: var(--kin-zoom, 1);
 }
@@ -382,14 +382,6 @@ html {
   display: block;
   aspect-ratio: 160 / 118;
   border-radius: 12px;
-}
-.kin-size-chip {
-  min-width: 44px;
-  color: var(--text-subtle);
-  font-family: var(--font-mono);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  text-align: right;
 }
 .kin-shape-details > summary {
   min-height: 60px;
@@ -1500,7 +1492,7 @@ html {
     }
   }
 
-  /* 6 · Interface size: the page scales (a transition of zoom), the % chip counts up in code. */
+  /* 6 · Text size: the page scales (a transition of zoom). */
   html {
     transition: zoom 220ms var(--ease-kin);
   }

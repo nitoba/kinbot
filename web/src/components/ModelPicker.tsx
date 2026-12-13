@@ -67,6 +67,12 @@ export type ModelConfirmStep = {
   busyLabel?: string;
   /** Why the action can't run right now (it stays disabled, the pick is kept). */
   unavailable?: string;
+  /** (#305) A face or mark at the head of the step. */
+  lead?: ReactNode;
+  /** (#305) What sits at the left of the footer, such as "See an example". */
+  footerExtra?: (selection: ModelSelection) => ReactNode;
+  /** (#305) Words the quiet button "Cancel" and has it close the sheet, instead of "Back" to the list. */
+  cancelLabel?: string;
   onConfirm: (selection: ModelSelection) => Promise<void>;
 };
 

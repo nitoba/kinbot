@@ -48,6 +48,7 @@ import type {
 import { factsFromProjection, factsWithEvent, parseFacts, summarizingOf } from "../lib/kinbot/contextUsage"; // The context meter's usage (#65)
 import { isActiveRun } from "../lib/transcript";
 import { get, set, storeShared, useApp, type Attachment, type ThreadData } from "./context";
+import { reduceForModel } from "../lib/photoReduce";
 import {
   botMainThreadKey,
   botReferenceKey,
@@ -1012,10 +1013,11 @@ export function loadThreadFamily(threadId: string): Promise<boolean> {
 
 /** `onProgress` (#73): the fraction of the file sent, for a photo or a share somebody is watching. */
 export async function uploadAttachment(
-  file: File,
+  original: File,
   environmentId?: string,
   onProgress?: (fraction: number) => void,
 ): Promise<Attachment> {
+  const { file } = await reduceForModel(original); // #305: a photo over the model's limit goes smaller, not refused
   const type = file.type.startsWith("image/") ? "image" : "file";
   const { attachmentId, relativeUrl } = await environmentT3(environmentId).call("attachments.createUploadUrl", {
     type,

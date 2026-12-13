@@ -34,6 +34,7 @@ import { parseVaultCsv, type CsvImport } from "../lib/vaultCsv";
 import { siteIconUrl } from "../lib/siteIcons";
 import { TicketImg } from "./TicketImg";
 import { t } from "../lib/i18n";
+import { foldIncludes } from "../../../shared/fold.mts";
 
 // Settings › Vault: tabs with counts, search, New item, a list of logins and
 // contact info, and a dialog per item. Passwords are fetched only to reveal or copy them.
@@ -91,22 +92,20 @@ export function VaultPane() {
   const logins = (items ?? []).filter((i): i is VaultLogin => i.type === "login");
   const contacts = (items ?? []).filter((i): i is VaultContact => i.type === "contact");
   const shown = useMemo(() => {
-    const q = query.trim().toLowerCase();
+    const q = query.trim();
     const pool =
       tab === "payment" ? [] : tab === "login" ? logins : tab === "contact" ? contacts : [...logins, ...contacts];
     return pool
-      .filter(
-        (i) =>
-          !q ||
+      .filter((i) =>
+        foldIncludes(
           [
             i.title,
             i.type === "login"
               ? `${(i.websites ?? [i.website]).join(" ")} ${i.username} ${i.hints}`
               : `${contactSummary(i)} ${i.label} ${addressLines(i).join(" ")}`,
-          ]
-            .join(" ")
-            .toLowerCase()
-            .includes(q),
+          ].join(" "),
+          q,
+        ),
       )
       .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
   }, [items, tab, query]);

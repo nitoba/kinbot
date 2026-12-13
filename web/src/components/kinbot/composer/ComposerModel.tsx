@@ -7,11 +7,13 @@ import { modelChip } from "../../../lib/kinbot/chatStatus";
 import type { Bot } from "../../../lib/types";
 import { useApp } from "../../../store";
 import { ModelPicker } from "../../ModelPicker";
+import { useModelChangeStep } from "../ModelChangeWarning";
 import { ProviderInstanceIcon } from "../../ProviderInstanceIcon";
 
 export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | null }) {
   const providers = useApp((s) => s.providers);
-  const { model, change } = useChatModel(bot, threadId);
+  const { model, change, apply } = useChatModel(bot, threadId);
+  const warning = useModelChangeStep(bot, model, apply);
   const name = modelChip(model, providers);
   if (!name) return null;
   const provider = providers.find((candidate) => candidate.instanceId === model?.instanceId);
@@ -40,6 +42,7 @@ export function ComposerModel({ bot, threadId }: { bot: Bot; threadId: string | 
     <ModelPicker
       value={model}
       onChange={change}
+      confirmStep={warning}
       title={t("details.chooseModel", { name: bot.name })}
       note={t("details.modelHint")}
       trigger={trigger}

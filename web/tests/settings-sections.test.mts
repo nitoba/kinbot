@@ -152,15 +152,18 @@ test("Appearance: every pick saves at once, and the page is the board's groups",
   assert.equal(radio("Theme", "Light")!.getAttribute("aria-checked"), "true");
 });
 
-test("Appearance: Interface size, Corners and Font are kept on the gateway, for every device", async () => {
+test("Appearance: Corners and Font are kept on the gateway, for every device; Text size stays on this one", async () => {
   await section("AppearanceSection");
-  await click(radio("Interface size", "110%"));
+  await click(radio("Text size", "L"));
   await settle();
+  assert.equal(localStorage.getItem("kinbot.textSize"), "l", "the size is this device's choice");
+  assert.equal(radio("Text size", "L")!.getAttribute("aria-checked"), "true");
+  assert.ok($("[data-setting=\"appearance.size\"]"), "the row is on the page, not behind Details");
   await click(radio("Corners", "Round"));
   await settle();
   await click(radio("Font", "Inter"));
   await settle();
-  assert.deepEqual(puts(), [{ uiScale: 110 }, { corners: "round" }, { font: "inter" }]);
+  assert.deepEqual(puts(), [{ corners: "round" }, { font: "inter" }], "Text size never reaches the gateway");
   assert.deepEqual(
     $$("[role=radiogroup][aria-label=Corners] [role=radio]").map((el) => el.textContent!.trim()),
     ["Sharp", "Soft", "Round"],

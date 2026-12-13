@@ -10,6 +10,7 @@ import { WorkspaceResourceViewer } from "./WorkspaceResource";
 import { useOpenImage } from "./ImageViewer";
 import { Spinner } from "./ui";
 import { ScrollStrip } from "./kinbot/ScrollStrip";
+import { ReducedNote } from "./kinbot/ReducedNote";
 import "./composer-photos.css";
 import { t } from "../lib/i18n"; // #73
 
@@ -307,6 +308,7 @@ function Attachment({ attachment, onOpen, owner }: { attachment: ChatAttachment;
           {t("attach.downloadFailed")}
         </p>
       )}
+      {image && <ReducedNote name={attachment.name} sizeBytes={attachment.sizeBytes} />}
       {viewer}
       <span role="status" className="sr-only">
         {downloadState === "started"
@@ -439,6 +441,7 @@ function PendingAttachment({
         ) : (
           !card && size && <p className="chat-pending-detail">{size}</p>
         )}
+        {state === "ready" && a.type === "image" && <ReducedNote name={a.name} sizeBytes={a.sizeBytes} />}
         {card && (
           <p className={clsx("chat-pending-vision", vision.sees ? "is-sees" : "is-blind")}>
             {vision.sees

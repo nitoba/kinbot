@@ -2625,3 +2625,52 @@ button.kin-draw-card:hover {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+
+/* The warning before a bot changes model (#305): the bot's face at the head, the example under the sentence. */
+.kin-model-step[data-lead] {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 10px;
+}
+.kin-model-step[data-lead] > :not(.kin-model-step-lead) {
+  grid-column: 2;
+}
+.kin-model-step-lead {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+.kin-model-sample-slot {
+  min-height: 0;
+}
+.kin-model-sample {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-model-sample[data-state="done"] {
+  color: var(--fg);
+}
+.kin-model-sample figcaption {
+  margin-bottom: 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.kin-model-sample blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.kin-model-sample[data-state="failed"] {
+  border-color: var(--warn-border, var(--edge));
+  color: var(--warn-text);
+}
+.kin-model-example {
+  gap: 6px;
+}

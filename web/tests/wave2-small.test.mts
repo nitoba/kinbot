@@ -286,8 +286,7 @@ test("an example that fails still cleans up, and says nothing was read", async (
 test("the warning shows the example while it is written, the answer when it comes, and a plain failure when it does not", async () => {
   await pickMini();
   const selection = { instanceId: "codex", model: "mini", options: [] };
-  let release: () => void = () => {};
-  const gate = new Promise<void>((resolve) => (release = resolve));
+  const { promise: gate, resolve: release } = Promise.withResolvers<void>();
   const steps = fakeSteps({ waitUntilDone: () => gate });
   let started: Promise<void> = Promise.resolve();
   await env.act(async () => {

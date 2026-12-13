@@ -47,6 +47,9 @@ export const EN_CHANNELS = {
   "channels.answerGone": "That request was answered or changed meanwhile.",
   "channels.answerFailed": "The answer didn't reach T3 Code.",
   "channels.openLink": "Open it in Kinbot (the link works once): {link}",
+  "channels.quiet.title":
+    "{count, plural, one {# thing waited for you in the quiet hours} other {# things waited for you in the quiet hours}}",
+  "channels.quiet.more": "…and {count} more",
   "channels.openHere":
     "Open Kinbot on your computer to see it: it has no address from outside yet (Settings › Remote access).",
   "channels.moreInKinbot": "{bot} showed more than this chat can.",

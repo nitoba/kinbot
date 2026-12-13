@@ -86,6 +86,18 @@ const outboxRow = (row: Record<string, unknown>): OutboxRow => ({
   botSlug: (row.bot_slug as string | null) ?? null,
 });
 
+/** (#316) A Needs you notice held back by the quiet hours. */
+export type HeldRow = {
+  channel: ChannelId;
+  tag: string;
+  botSlug: string | null;
+  title: string;
+  body: string;
+  url: string;
+  expiresAt: number | null;
+  heldAt: string;
+};
+
 export function createChannelStore(db: DatabaseSync) {
   db.exec(`
     CREATE TABLE IF NOT EXISTS channel_inbox (
@@ -120,6 +132,17 @@ export function createChannelStore(db: DatabaseSync) {
       bot_slug TEXT
     );
     CREATE INDEX IF NOT EXISTS idx_channel_outbox_state ON channel_outbox (state, next_at);
+    CREATE TABLE IF NOT EXISTS channel_held (
+      channel TEXT NOT NULL,
+      tag TEXT NOT NULL,
+      bot_slug TEXT,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      url TEXT NOT NULL,
+      expires_at INTEGER,
+      held_at TEXT NOT NULL,
+      PRIMARY KEY (channel, tag)
+    );
     CREATE TABLE IF NOT EXISTS channel_chats (
       channel TEXT NOT NULL,
       chat_id TEXT NOT NULL,
@@ -369,6 +392,50 @@ export function createChannelStore(db: DatabaseSync) {
       ).run(key, value);
     },
 
+    /** (#316) A Needs you notice kept for the end of the quiet hours; the same request again replaces it. */
+    hold(input: {
+      channel: ChannelId;
+      tag: string;
+      botSlug?: string | null;
+      title: string;
+      body: string;
+      url: string;
+      expiresAt?: number | null;
+      now: string;
+    }) {
+      db.prepare(
+        `INSERT OR REPLACE INTO channel_held (channel, tag, bot_slug, title, body, url, expires_at, held_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      ).run(
+        input.channel,
+        input.tag,
+        input.botSlug ?? null,
+        input.title,
+        input.body,
+        input.url,
+        input.expiresAt ?? null,
+        input.now,
+      );
+    },
+    held(): HeldRow[] {
+      return (db.prepare(`SELECT * FROM channel_held ORDER BY held_at, tag`).all() as Record<string, unknown>[]).map(
+        (row) => ({
+          channel: row.channel as ChannelId,
+          tag: String(row.tag),
+          botSlug: (row.bot_slug as string | null) ?? null,
+          title: String(row.title),
+          body: String(row.body),
+          url: String(row.url),
+          expiresAt: row.expires_at === null ? null : Number(row.expires_at),
+          heldAt: String(row.held_at),
+        }),
+      );
+    },
+    /** A held notice goes (it went out in a summary, or the request was answered): one channel's, or every channel's. */
+    unhold(tag: string, channel?: ChannelId) {
+      if (channel) db.prepare(`DELETE FROM channel_held WHERE tag = ? AND channel = ?`).run(tag, channel);
+      else db.prepare(`DELETE FROM channel_held WHERE tag = ?`).run(tag);
+    },
+
     /** Drops what is old: handled messages after a week, used buttons and links after a day. */
     tidy(now: Date) {
       const week = new Date(now.getTime() - 7 * 86_400_000).toISOString();
@@ -383,7 +450,14 @@ export function createChannelStore(db: DatabaseSync) {
     },
     /** Forgets one channel's chats and messages (the owner disconnected it). */
     forget(channel: ChannelId) {
-      for (const table of ["channel_inbox", "channel_outbox", "channel_chats", "channel_sent", "channel_buttons"])
+      for (const table of [
+        "channel_inbox",
+        "channel_outbox",
+        "channel_chats",
+        "channel_sent",
+        "channel_buttons",
+        "channel_held",
+      ])
         db.prepare(`DELETE FROM ${table} WHERE channel = ?`).run(channel);
       db.prepare(`DELETE FROM channel_meta WHERE key LIKE ?`).run(`${channel}:%`);
     },

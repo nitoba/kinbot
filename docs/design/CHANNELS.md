@@ -73,6 +73,15 @@ Regras que o hub garante para qualquer canal:
 9. **Precisa de você.** `kinbot channels telegram needs-you on` manda também os avisos de “esperando por você” que o push manda, mascarados como o push, com o link de uso único.
 10. **Desconectar** apaga token, dono e mensagens do canal.
 
+## Horário de silêncio e regras de notificação (#316)
+
+As regras de **Configurações › Notificações** (#289: horário de silêncio com a exceção do que expira, escolhas por tipo, bot silenciado) valem também para o que a camada de canais manda **por conta própria**: hoje, os avisos de Precisa de você (`needsYou` do hub, que recebe o mesmo envio do push e pergunta ao gateway pela porta `notifyPolicy`, as mesmas regras e o mesmo bot silenciado que o push usa).
+
+- **Bot silenciado**: o aviso não sai, nem agora nem depois, e não fica guardado. O pedido continua em Precisa de você, que lê as conversas, não os envios.
+- **Dentro do horário de silêncio**: o aviso é **segurado** na tabela `channel_held` (um por canal e por pedido; o mesmo pedido de novo troca o anterior; um reinício não perde). Passa na hora só o pedido que expira antes de o horário acabar, quando o dono deixou essa exceção ligada.
+- **Quando o horário acaba** (ou o dono o desliga), o hub manda **um resumo curto** por canal: quantas coisas esperaram, até cinco linhas (“…e mais N”) e um link de uso único (para o pedido, se é um só; para o Kinbot, se são vários). Fora do resumo ficam o pedido já respondido (o “resolved” do push apaga o que estava guardado), o que expirou, o que o dono silenciou nesse meio-tempo e o canal que desligou o Precisa de você. Se as regras não puderem ser lidas, nada é solto nem perdido: continua guardado.
+- **Não é aviso, sempre sai**: a resposta a uma mensagem que o dono acabou de mandar e o que surge no turno dela (pedido com botões, “você mandou isto às…”, “guardei sua mensagem”). O dono está na conversa; segurar isso a travaria.
+
 ## Isolamento
 
 - A ponte roda no gateway, nunca no sandbox de um bot. Um bot não recebe o token nem fala com a Bot API.

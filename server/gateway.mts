@@ -1109,22 +1109,29 @@ const environmentPool = createEnvironmentPool({
   localId: localEnvironmentId,
   resolveEnvironment,
 });
+/** (#289, #316) The owner's notification rules, the zone they are read in, and whether `bot` is muted: what the push and the chat channels both ask. */
+async function notifyPolicy(bot?: string | null) {
+  const muted =
+    !!bot &&
+    (await listBots().catch(() => [])).some((candidate) => candidate.slug === bot && candidate.notifications === false);
+  const settings = await settingsOrDefaults();
+  return {
+    rules: readNotifyRules(settings.notify),
+    timeZone: settings.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
+    muted,
+  };
+}
 const pushStore = createPushStore({
   file: path.join(keysDir, "push.json"),
   beforeWrite: checkKeys,
   mask: (text) => masker.maskNotice(text),
   // (#289) Quiet hours and the owner's choices per kind and per bot. A muted bot's notice goes nowhere; its requests still wait in Needs you.
   policy: async (payload) => {
-    if (
-      payload.bot &&
-      (await listBots().catch(() => [])).some((bot) => bot.slug === payload.bot && bot.notifications === false)
-    )
-      return "drop";
-    const settings = await settingsOrDefaults();
-    const timeZone = settings.timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const { rules, timeZone, muted } = await notifyPolicy(payload.bot);
+    if (muted) return "drop";
     return notifyVerdict(
       { topic: topicOf(payload), expiresAt: payload.expiresAt ?? null },
-      readNotifyRules(settings.notify),
+      rules,
       Date.now(),
       timeZone,
     );
@@ -4948,6 +4955,7 @@ const channelHub = createChannelHub({
       return exposure.landingOnly ? null : remoteAppOrigin(appUrl);
     },
     mask: (text) => masker.maskNotice(text),
+    notifyPolicy, // (#316) the same quiet hours and muted bots as the push
     locale: () => ownerLocale(),
     t: tr,
   }),

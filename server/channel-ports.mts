@@ -24,6 +24,7 @@ export function createChannelPorts({
   withAccess,
   remoteBase,
   mask,
+  notifyPolicy,
   locale,
   t,
   ffmpeg = "ffmpeg",
@@ -42,6 +43,8 @@ export function createChannelPorts({
   withAccess: (slug: string, threadId: string, send: (mode: unknown) => Promise<unknown>) => Promise<unknown>;
   remoteBase: () => Promise<string | null>;
   mask: (text: string) => string;
+  /** (#316) The owner's notification rules, as `ChannelPorts.notifyPolicy` says. */
+  notifyPolicy?: ChannelPorts["notifyPolicy"];
   locale: () => string;
   t: (key: MessageKey, params?: Params) => string;
   ffmpeg?: string;
@@ -127,5 +130,6 @@ export function createChannelPorts({
     remoteBase,
     t,
     mask,
+    ...(notifyPolicy ? { notifyPolicy } : {}),
   };
 }

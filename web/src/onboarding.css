@@ -980,7 +980,7 @@ li[data-status="locked"] .kin-ob-step-title {
   bottom: 16px;
   z-index: 60;
   display: flex;
-  max-width: min(420px, calc(100vw - 32px));
+  max-width: min(420px, calc(var(--screen-w) - 32px));
   align-items: center;
   gap: 12px;
   border-radius: 12px;

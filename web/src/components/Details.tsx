@@ -63,6 +63,7 @@ import {
   useApp,
 } from "../store";
 import { useChatModel } from "../lib/kinbot/chatModel";
+import { useModelChangeStep } from "./kinbot/ModelChangeWarning";
 import { sharedObjects } from "../lib/objectAvatars";
 import { useAvatarDrawing } from "./useAvatarDrawing";
 import { ComputerScreen, DesktopCard, useBotTabs, useDesktop } from "./Computer";
@@ -511,7 +512,8 @@ function ConnectedAppsSection({ bot }: { bot: Bot }) {
 
 /** Which model answers here. Lives with the Bot's other settings rather than in the writing row. */
 function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) {
-  const { model, change } = useChatModel(bot, threadId);
+  const { model, change, apply } = useChatModel(bot, threadId);
+  const warning = useModelChangeStep(bot, model, apply);
   return (
     <div className="details-model">
       <Section title={tr("words.model")}>
@@ -519,6 +521,7 @@ function ModelSection({ bot, threadId }: { bot: Bot; threadId: string | null }) 
           <ModelPicker
             value={model}
             onChange={change}
+            confirmStep={warning}
             title={tr("details.chooseModel", { name: bot.name })}
             note={tr("details.modelHint")}
           />

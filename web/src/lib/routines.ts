@@ -6,6 +6,9 @@ import { pinRoutineModel } from "./kinbot/routineModels";
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
 import { RUN_STATES, type DotState } from "../../../shared/routine-run-state.mts"; // The five states
+import { parseRunMeta, type RoutineHistoryRow } from "./kinbot/runLines";
+
+export type { RoutineHistoryRow };
 const STATES = new Set<string>([...RUN_STATES, "running", "skipped"]);
 
 export type WorkspaceStrategy =
@@ -554,18 +557,6 @@ export function dispatchStatus(status?: string | null) {
         ? t("rd.dispatching")
         : t("rd.noDispatch");
 }
-/** `state` is which of the five the gateway says the run was (null for a run that is no result, such as one the person cancelled); `reconcile` rows are the slots T3 never ran. */
-export type RoutineHistoryRow = {
-  id: string;
-  taskId: string;
-  at: string;
-  status: string;
-  trigger: string;
-  threadId: string | null;
-  runId: string | null;
-  source: "execution" | "dispatch" | "delivery" | "reconcile";
-  state: DotState | null;
-};
 export async function routineHistory(
   id: string,
   signal: AbortSignal,
@@ -585,7 +576,8 @@ export async function routineHistory(
         row.source !== "execution" &&
         row.source !== "dispatch" &&
         row.source !== "delivery" &&
-        row.source !== "reconcile"
+        row.source !== "reconcile" &&
+        row.source !== "check"
       )
         throw new Error(t("rd.invalidSource"));
       return {
@@ -598,6 +590,7 @@ export async function routineHistory(
         runId: row.runId === null ? null : string(row.runId),
         source: row.source,
         state: typeof row.state === "string" && STATES.has(row.state) ? (row.state as DotState) : null,
+        ...(parseRunMeta(row.meta) ? { meta: parseRunMeta(row.meta) } : {}),
       };
     }),
   };

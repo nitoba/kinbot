@@ -47,7 +47,7 @@ export const botGitSandboxed = () => Boolean(settings?.isolated());
 
 const checked = new Map<string, boolean>();
 /** Whether this `bwrap` can bind a folder from an open handle (`--bind-fd`, bubblewrap 0.8+). */
-function bindsFromHandle(bwrap: string): boolean {
+export function bindsFromHandle(bwrap: string): boolean {
   if (!checked.has(bwrap)) {
     const help = spawnSync(bwrap, ["--help"], { encoding: "utf8", timeout: 5000 });
     checked.set(bwrap, `${help.stdout ?? ""}${help.stderr ?? ""}`.includes("--bind-fd"));
@@ -56,7 +56,7 @@ function bindsFromHandle(bwrap: string): boolean {
 }
 
 /** `/bin`, `/lib`, `/lib64`, `/sbin` as the host has them: a link into `/usr` (Fedora, Debian, Arch) or a folder of their own. */
-function systemFolders(): string[] {
+export function systemFolders(): string[] {
   const args: string[] = [];
   for (const name of ["bin", "sbin", "lib", "lib32", "lib64"]) {
     const at = `/${name}`;

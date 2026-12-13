@@ -8,6 +8,7 @@ import path from "node:path";
 import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import { fold } from "../shared/fold.mts";
 
 export type Kind = "project" | "task" | "machine" | "service" | "repo" | "note" | "link";
 export type LinkType = "thread" | "bot" | "item" | "url" | "t3project";
@@ -845,7 +846,7 @@ export function overview(items: Item[], activity: ActivityEntry[], { appUrl = ""
 }
 
 export function find(items: Item[], query: FindQuery = {}, { appUrl = "" }: { appUrl?: string } = {}) {
-  const search = typeof query.search === "string" ? query.search.trim().toLowerCase() : "";
+  const search = typeof query.search === "string" ? fold(query.search.trim()) : "";
   const words = search.split(/\s+/).filter(Boolean);
   const matches = items.filter((item) => {
     if (!query.includeArchived && item.archived) return false;
@@ -867,9 +868,8 @@ export function find(items: Item[], query: FindQuery = {}, { appUrl = "" }: { ap
         item.fields?.path,
         item.fields?.host,
       ]
-        .filter(Boolean)
-        .join(" ")
-        .toLowerCase();
+        .flatMap((part) => (part ? [fold(String(part))] : []))
+        .join(" ");
       if (!words.every((word) => hay.includes(word))) return false;
     }
     return true;

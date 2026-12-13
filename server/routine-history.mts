@@ -68,8 +68,8 @@ export type RoutineHistoryRow = {
   trigger: "webhook" | "manual" | "scheduled" | "unknown";
   threadId: string | null;
   runId: string | null;
-  /** `reconcile` is a slot T3 passed over (status `missed`, or `skipped` when the previous run was held in the queue); it has no thread and no run. */
-  source: "dispatch" | "execution" | "reconcile";
+  /** `reconcile` is a slot T3 passed over (status `missed`, or `skipped` when the previous run was held in the queue); it has no thread and no run. `check` is a run a routine's check held (#296, routine-gate.mts). */
+  source: "dispatch" | "execution" | "reconcile" | "check";
   /** When the scheduler dispatched the run, and for a missed row how many slots and on whose word (shared/routine-run-state.mts). */
   meta?: RunMeta | null;
 };
@@ -158,11 +158,14 @@ export function createRoutineHistory({
   onMissed,
   onChange,
   onResult,
+  extraRows,
 }: {
   file: string;
   now?: () => string;
   limit?: number;
   db?: KinbotDb;
+  /** (#296) Rows kept elsewhere that belong to a routine's runs: the runs its check held (routine-gate.mts). Read, never stored here. */
+  extraRows?: (taskId: string) => RoutineHistoryRow[];
   /** (#292) A run finished with something to read: its words, handed on and never stored here (the "To read" list keeps them). */
   onResult?: (result: RoutineResult) => void;
   /** Called once for each slot found missed, after it is saved (a push, a log) */
@@ -460,8 +463,14 @@ export function createRoutineHistory({
       return serial(() => ({
         observingSince: state.observingSince,
         incomplete: true,
-        rows: state.rows.filter((row) => row.taskId === taskId),
+        rows: [...state.rows.filter((row) => row.taskId === taskId), ...(extraRows?.(taskId) ?? [])].toSorted((a, b) =>
+          b.at.localeCompare(a.at),
+        ),
       }));
+    },
+    /** (#299) Every missed slot since a time, of every routine: what the Health page's sleep notice counts. */
+    missedSince(since: number) {
+      return serial(() => state.rows.filter((row) => row.status === "missed" && Date.parse(row.at) >= since));
     },
     /** The newest observed execution per task, from the persisted refs only: no T3 read. */
     latest(taskIds: string[]) {
@@ -483,7 +492,7 @@ export function createRoutineHistory({
         const clock = Date.parse(now());
         const tasks: Record<string, { dots: HealthDot[]; missed: string | null; missedCount: number }> = {};
         for (const taskId of taskIds) {
-          const rows = state.rows.filter((row) => row.taskId === taskId);
+          const rows = [...state.rows.filter((row) => row.taskId === taskId), ...(extraRows?.(taskId) ?? [])];
           const open = openMissed(rows, clock);
           tasks[taskId] = {
             dots: healthDots(rows, gapOf, count),
@@ -519,6 +528,9 @@ export function createRoutineHistoryRoutes({
   onResult,
   watchMs = 15_000,
   mask = (value) => value,
+  extraRows,
+  annotate,
+  onLink,
 }: {
   rpc: () => Promise<RoutineRpcClient>;
   file: string;
@@ -532,11 +544,17 @@ export function createRoutineHistoryRoutes({
   /** (#292) A run finished with something to read, and the routine it belongs to. */
   onResult?: (result: RoutineResult, task: RoutineTask) => void;
   /** (#71) Every task snapshot, for the model guard (it shares this connection's task stream) */
-  onTasks?: (tasks: RoutineTask[]) => void | Promise<unknown>;
+  onTasks?: (tasks: RoutineTask[], timeZone?: string | null) => void | Promise<unknown>;
   /** How often `start()` checks that the link to T3 is up */
   watchMs?: number;
   /** (#180) A run's result as the page may read it: a secret a bot printed comes out as a mark (`createMasker().maskValue`). */
   mask?: <T>(value: T) => T;
+  /** (#296) The runs a routine's check held, beside the ones T3 ran. */
+  extraRows?: (taskId: string) => RoutineHistoryRow[];
+  /** (#296, #299) What a row says besides its status, when the page reads it: why it was missed or late, what the check said. */
+  annotate?: (row: RoutineHistoryRow, task: RoutineTask | undefined) => RoutineHistoryRow;
+  /** (#299) The link to T3 went down or came back (the awake journal notes how long T3 didn't answer). */
+  onLink?: (up: boolean) => void;
 }) {
   const bounded = <T,>(promise: Promise<T>): Promise<T> => {
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -550,6 +568,7 @@ export function createRoutineHistoryRoutes({
   const history = createRoutineHistory({
     file,
     db,
+    ...(extraRows ? { extraRows } : {}),
     ...(now ? { now } : {}),
     ...(onMissed ? { onMissed } : {}),
     ...(onChange ? { onChange } : {}),
@@ -646,7 +665,7 @@ export function createRoutineHistoryRoutes({
         const snapshot = event.tasks;
         tasks = snapshot;
         try {
-          void Promise.resolve(onTasks?.(snapshot)).catch(() => {});
+          void Promise.resolve(onTasks?.(snapshot, event.timeZone)).catch(() => {});
         } catch {
           /* the model guard must not stop the history */
         }
@@ -721,7 +740,10 @@ export function createRoutineHistoryRoutes({
     start() {
       if (watcher) return;
       const tick = () => {
-        void ready().catch(() => {});
+        void ready().then(
+          () => onLink?.(true),
+          () => onLink?.(false),
+        );
       };
       watcher = setInterval(tick, watchMs);
       watcher.unref?.();
@@ -807,7 +829,10 @@ export function createRoutineHistoryRoutes({
         res.end(
           JSON.stringify({
             ...mask(result),
-            rows: mask(result.rows).map((row) => ({ ...row, state: states.get(row.id) ?? null })),
+            rows: mask(result.rows).map((row) => ({
+              ...(annotate ? annotate(row, target) : row),
+              state: states.get(row.id) ?? null,
+            })),
             observing: healthy,
           }),
         );

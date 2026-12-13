@@ -179,6 +179,29 @@ server are scoped by the Bot's own `threadId`, so another Bot's folder is never 
 the scheduler and the source of each run; the note is only the memory a fresh run would otherwise
 lack.
 
+### A routine's check, and why a run was missed (#296, #299)
+
+A routine can carry a check its bot wrote with `routine_check_set` (bot MCP server, `server/routine-gate-mcp.mts`): one
+plain question the person reads and a short shell script. It is kept in `<appDir>/routine-checks.json` with the person's
+on/off switch (`GET /api/routine-checks`, `PUT /api/routine-checks/<id>`). A minute and a half before a daily or interval
+routine's next run, the gateway runs the script (`server/routine-check-run.mts`) inside the bot's isolation: on Linux a
+bubblewrap sandbox with an empty root, `/usr`, what DNS and TLS need from `/etc`, a private `/tmp`, the network, and the bot's
+folder (bound from a handle opened without following a link) as the only writable place; on macOS the helper profile with the
+network on; with bots not isolated and no sandbox, a plain child in the bot's folder. Its last line of output is JSON,
+`{"new": false}` or `{"new": true, "summary": "..."}`; anything else, a non-zero exit or 45 seconds is a failed check and the
+run goes ahead. With nothing new the gateway holds that one run (`server/routine-gate.mts`): it writes the hold to disk, turns
+the routine off in T3 (`scheduledTasks.setEnabled`) and on again 30 seconds after the run's time, so T3 counts from the next
+time and writes no "missed". A gateway that stops while holding turns the routine on again when it starts. The history shows
+the held run as "Nothing new · Without spending the plan" (a quiet dot), and the page shows a held routine as on.
+
+`server/awake-journal.mts` keeps spans of time this computer couldn't run a routine: off (a minute heartbeat, and a boot time
+after the last beat), asleep (the wall clock jumping past the monotonic one), Kinbot stopped, T3 not answering, and no network.
+The history route adds a missed run's reason and a late run's (`meta.why`, `meta.late`). "Keep the computer awake near
+routines" (`server/keep-awake.mts`, `PUT /api/keep-awake`, the Routines page) holds sleep off only from 10 minutes before an
+enabled routine's run to 3 minutes after it: `systemd-inhibit --what=sleep --mode=block` on Linux, `caffeinate -i` on macOS;
+a refusal is shown in the card and on Health. Health warns when this computer usually sleeps (three nights at one hour in two
+weeks) and two or more runs were missed this week for it.
+
 ## Web Push
 
 The gateway keeps one VAPID key pair and the browser push subscriptions in `~/.config/kinbot/keys/<install>/push.json`

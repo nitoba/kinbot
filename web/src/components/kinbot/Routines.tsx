@@ -16,6 +16,7 @@ import type { Bot } from "../../lib/types";
 import { NEW_ROUTINE, toast, useApp } from "../../store";
 import { RoutineEditor, type NewRoutine } from "./RoutineEditor";
 import { RoutineList } from "./RoutineList";
+import { KeepAwakeCard } from "./KeepAwake";
 import { RoutineWeek, WeekSkeleton } from "./RoutineWeek";
 import { RoutinesFirstTime } from "./RoutinesFirstTime";
 import { PageBar } from "./PageBar";
@@ -267,6 +268,7 @@ export function RoutinesPage({ narrow, onBack }: { narrow: boolean; onBack: () =
               {unlinked > 0 && (
                 <p className="px-1.5 pt-4 text-[12px] text-muted">{t("routines.unlinked", { count: unlinked })}</p>
               )}
+              <KeepAwakeCard />
             </div>
           )}
           {sheet && editing && (

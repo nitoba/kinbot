@@ -46,8 +46,8 @@ export const PT_SETTINGS_ROWS: Record<keyof typeof EN_SETTINGS_ROWS, string> = {
   "settings.row.appearance.themes": "Temas",
   "settings.row.appearance.themes.help":
     "Escolha um pronto, crie o seu ou traga um do T3 Code. Importar, exportar e novo tema.",
-  "settings.row.appearance.size": "Tamanho",
-  "settings.row.appearance.size.help": "Deixa tudo maior ou menor, como um zoom.",
+  "settings.row.appearance.size": "Tamanho do texto",
+  "settings.row.appearance.size.help": "Vale para o app inteiro, neste aparelho.",
   "settings.row.appearance.corners": "Cantos",
   "settings.row.appearance.corners.help":
     "O quanto os botões, cartões e campos são arredondados: retos, suaves ou redondos.",

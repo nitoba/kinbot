@@ -704,10 +704,13 @@ export function macHelperProfile({
   tmp,
   home = homedir(),
   userTmp = tmpdir(),
+  network = false,
 }: {
   botDir: string;
   reads: string[];
   tmp: string;
+  /** (#296) A routine's check reaches the network, as the bot does; the git and skills helpers never do. */
+  network?: boolean;
   home?: string;
   /** The user's own temp folder (`$TMPDIR`), where the helper's `tmp` is made. */
   userTmp?: string;
@@ -729,7 +732,7 @@ export function macHelperProfile({
   return [
     `(version 1)`,
     `(allow default)`,
-    `(deny network*)`,
+    ...(network ? [] : [`(deny network*)`]),
     `(deny mach-lookup)`,
     rule(
       "allow mach-lookup",

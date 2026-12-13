@@ -242,7 +242,7 @@
   width: 100%;
   max-width: 560px;
   /* Never taller than the screen below the status bar, and never over the home indicator. */
-  max-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
+  max-height: calc(var(--screen-h) - max(44px, env(safe-area-inset-top)));
   /* The boards' sheet rests at about 640 px of an 844 px screen, however few chats it holds, and grows with many. */
   min-height: min(640px, 76dvh);
   padding-bottom: max(16px, env(safe-area-inset-bottom));
@@ -259,7 +259,7 @@
     align-items: center;
   }
   .kin-sheet {
-    max-height: min(760px, calc(100dvh - 80px));
+    max-height: min(760px, calc(var(--screen-h) - 80px));
     border-bottom: 1px solid var(--edge);
     border-radius: 24px;
   }
@@ -419,7 +419,7 @@
   display: none;
 }
 .kin-sheet:has(.kin-chat-renaming) {
-  min-height: calc(100dvh - max(44px, env(safe-area-inset-top)));
+  min-height: calc(var(--screen-h) - max(44px, env(safe-area-inset-top)));
 }
 .kin-sheet-find .kin-sheet-search {
   box-shadow: none;
@@ -908,7 +908,7 @@
     width: 100% !important;
     max-width: 560px !important;
     height: auto !important;
-    max-height: calc(100dvh - max(44px, env(safe-area-inset-top))) !important;
+    max-height: calc(var(--screen-h) - max(44px, env(safe-area-inset-top))) !important;
     /* Kinbot's phone rule hides overflow for its full-height panels, whose lists scroll inside. A sheet stops at the
      * cap instead, so what doesn't fit (a short phone, landscape) scrolls here; inner scrollers still shrink first. */
     overflow-y: auto;
@@ -1054,7 +1054,7 @@
 @media (width > 760px) and (not (pointer: coarse)), (width > 1024px) {
   .image-viewer {
     display: grid;
-    grid-template-columns: min(880px, calc(100vw - 64px));
+    grid-template-columns: min(880px, calc(var(--screen-w) - 64px));
     grid-template-rows: auto auto auto auto;
     align-content: center;
     justify-content: center;
@@ -1121,7 +1121,7 @@
   }
   .image-viewer-stage {
     flex: none;
-    height: min(420px, calc(100dvh - 240px));
+    height: min(420px, calc(var(--screen-h) - 240px));
     padding: 24px;
     border-inline: 1px solid var(--border);
     background: var(--bg-app);
@@ -1630,7 +1630,7 @@
 }
 .kin-know-body {
   display: flex;
-  height: min(400px, calc(100dvh - 300px));
+  height: min(400px, calc(var(--screen-h) - 300px));
   min-height: 220px;
 }
 .kin-know-files {
@@ -2627,4 +2627,53 @@ button.kin-draw-card:hover {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The warning before a bot changes model (#305): the bot's face at the head, the example under the sentence. */
+.kin-model-step[data-lead] {
+  display: grid;
+  grid-template-columns: 44px minmax(0, 1fr);
+  column-gap: 14px;
+  row-gap: 10px;
+}
+.kin-model-step[data-lead] > :not(.kin-model-step-lead) {
+  grid-column: 2;
+}
+.kin-model-step-lead {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: start;
+}
+.kin-model-sample-slot {
+  min-height: 0;
+}
+.kin-model-sample {
+  margin: 10px 0 0;
+  padding: 10px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  font-size: 13px;
+}
+.kin-model-sample[data-state="done"] {
+  color: var(--fg);
+}
+.kin-model-sample figcaption {
+  margin-bottom: 4px;
+  color: var(--fg-muted);
+  font-size: 11.5px;
+  font-weight: 500;
+}
+.kin-model-sample blockquote {
+  margin: 0;
+  white-space: pre-wrap;
+  line-height: 1.5;
+}
+.kin-model-sample[data-state="failed"] {
+  border-color: var(--warn-border, var(--edge));
+  color: var(--warn-text);
+}
+.kin-model-example {
+  gap: 6px;
 }

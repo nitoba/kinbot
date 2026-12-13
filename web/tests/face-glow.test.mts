@@ -73,7 +73,7 @@ test("the shading survives a pose change and has one set of layers", async () =>
 
 test("every colour is a token: no loose hex in the halo and shading rules", async () => {
   const css = await readFile(new URL("../src/foundations.css", import.meta.url), "utf8");
-  const section = css.slice(css.indexOf("Faces: halo and inner shading"));
+  const section = css.slice(css.indexOf("Faces: halo and inner shading")).replace(/\/\*[\s\S]*?\*\//g, ""); // a comment may name an issue (#305), which is not a colour
   assert.ok(section.includes("--face-glow-a"), "found the section");
   assert.ok(!/#[0-9a-f]{3,8}\b/i.test(section), "no hex colour in it");
   for (const token of ["--face-glow-a", "--face-rim", "--face-hi"]) {

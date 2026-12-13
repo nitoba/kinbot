@@ -197,7 +197,7 @@ test("the stylesheet makes the phone sheet: grabber, 28px top corners, the statu
   assert.match(phone, /\.kin-modal-sheet::before \{[^}]*width: 38px;[^}]*height: 5px/, "the grabber");
   assert.match(
     phone,
-    /max-height: calc\(100dvh - max\(44px, env\(safe-area-inset-top\)\)\) !important/,
+    /max-height: calc\(var\(--screen-h\) - max\(44px, env\(safe-area-inset-top\)\)\) !important/,
     "the status bar",
   );
   assert.match(phone, /padding-bottom: env\(safe-area-inset-bottom\)/, "the home indicator");

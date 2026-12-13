@@ -23,6 +23,7 @@ import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperB
 import { receiveMemoryEvent } from "../lib/kinbot/memoryReview";
 import { routerChanged } from "../lib/kinbot/router";
 import { receiveRoutineHealth, refreshRoutineHealth } from "../lib/kinbot/routineHealthStore"; // How each routine has been doing
+import { receiveRoutineChecks } from "../lib/kinbot/routineChecks"; // (#296, #299) checks, held runs, keep awake
 import { loadToRead, receiveToRead } from "../lib/kinbot/toRead"; // (#292) Home's "To read"
 import { loadChatTitles, receiveChatTitles } from "../lib/kinbot/chatTitles"; // (#293) Whose name a chat carries
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
@@ -425,7 +426,10 @@ function startRuntime() {
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
     onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
     onRouter: routerChanged, // (#125) The room router changed on another device
-    onRoutineHealth: () => receiveRoutineHealth(), // a run finished, or the gateway found a missed one
+    onRoutineHealth: () => {
+      receiveRoutineHealth(); // a run finished, or the gateway found a missed one
+      receiveRoutineChecks();
+    },
     onToRead: receiveToRead, // (#292) a routine's result came, or was read on another device
     onChatTitles: receiveChatTitles, // (#293) whose name a chat carries
     onReconnect: () => {

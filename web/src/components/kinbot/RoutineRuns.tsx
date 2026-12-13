@@ -9,25 +9,30 @@ import {
   ChevronRightIcon,
   CircleHelpIcon,
   ClockIcon,
+  CoinsIcon,
   CopyIcon,
   EllipsisIcon,
   HandIcon,
+  MoonIcon,
   PlayIcon,
+  PowerIcon,
   SkipForwardIcon,
+  TriangleAlertIcon,
+  WifiOffIcon,
   XIcon,
   type IconComponent,
 } from "../../icons";
 import { useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
-import { labels } from "../../lib/kinbot/labels";
-import { STATE_LABEL, STATE_NOTE, type DotState } from "../../lib/kinbot/routineHealth";
-import { pastText } from "../../lib/kinbot/routines";
+import { runDay, runWords, type RunKind } from "../../lib/kinbot/runLines";
+import type { AwakeWhy } from "../../../../shared/routine-run-state.mts";
 import { routineHistory, type RoutineHistoryRow } from "../../lib/routines";
 import type { ScheduledTask } from "../../lib/types";
 import { spendLine } from "../../lib/kinbot/spend";
 import { useSpend, useWatchSpend } from "../../lib/kinbot/spendStore";
 import { BoneList } from "./finish";
 import { RoutineHealth } from "./RoutineHealth";
+import { RetryRoutine } from "./RetryRoutine";
 import { ShimmerText } from "./Shimmer";
 
 const trigger = (kind: RoutineHistoryRow["trigger"]) =>
@@ -41,22 +46,7 @@ const trigger = (kind: RoutineHistoryRow["trigger"]) =>
 
 type Loaded = Awaited<ReturnType<typeof routineHistory>>;
 
-/** How a run reads: what the gateway says it was, else where its own record says it stands. Only a run that ended well has the check. */
-type RunKind = DotState | "waiting" | "queued" | "starting" | "cancelled" | "dispatched" | "unknown";
-
-const OF_STATUS: Partial<Record<string, RunKind>> = {
-  waiting: "waiting",
-  queued: "queued",
-  preparing: "starting",
-  starting: "starting",
-  cancelled: "cancelled",
-  dispatched: "dispatched",
-  dispatching: "dispatched",
-};
-
-/** A run that goes on is one state to the gateway ("running"); its record says whether it waits for the person or in line. */
-export const runKind = (row: Pick<RoutineHistoryRow, "state" | "status">): RunKind =>
-  row.state && row.state !== "running" ? row.state : (OF_STATUS[row.status] ?? row.state ?? "unknown");
+export { runKind } from "../../lib/kinbot/runLines";
 
 const ICON: Record<RunKind, IconComponent> = {
   ok: CheckIcon,
@@ -72,27 +62,36 @@ const ICON: Record<RunKind, IconComponent> = {
   cancelled: BanIcon,
   dispatched: PlayIcon,
   unknown: CircleHelpIcon,
+  "nothing-new": CoinsIcon,
+  "check-failed": TriangleAlertIcon,
+  late: ClockIcon,
+};
+/** (#299) A missed run's icon says what the computer was doing: off, asleep, no network. */
+const WHY_ICON: Partial<Record<AwakeWhy["kind"], IconComponent>> = {
+  off: PowerIcon,
+  asleep: MoonIcon,
+  offline: WifiOffIcon,
 };
 
-const KIND_WORDS = labels(
-  ["waiting", "queued", "starting", "cancelled", "dispatched", "unknown"] as const,
-  (kind) => `routines.history.${kind}`,
-);
-const wordsOf = (kind: RunKind) =>
-  kind in KIND_WORDS ? KIND_WORDS[kind as keyof typeof KIND_WORDS] : STATE_LABEL[kind as DotState];
-
-/** The line a run says about itself: how it stands, with what that means. */
-function RunState({ kind }: { kind: RunKind }) {
-  const note = STATE_NOTE[kind as DotState];
+/** The line a run says about itself: "Mon 7:30 AM · Ran", then what that means. */
+function RunState({ kind, day, title, note }: { kind: RunKind; day: string; title: string; note: string | null }) {
   return (
     // A run that ended with "(pass)" is quiet: nothing to report, so no notice and no unread dot.
     <span className={kind === "quiet" ? "kin-quiet-run block" : "block"}>
       <span className="block text-[14px] font-medium">
-        {kind === "running" || kind === "starting" ? <ShimmerText>{wordsOf(kind)}</ShimmerText> : wordsOf(kind)}
+        <span className="tabular">{day}</span>
+        {" · "}
+        {kind === "running" || kind === "starting" ? <ShimmerText>{title}</ShimmerText> : title}
       </span>
       {note && <span className="block text-[12.5px] text-muted">{note}</span>}
     </span>
   );
+}
+
+/** The newest missed row with no run after it, or null. */
+export function openMissedId(rows: readonly RoutineHistoryRow[]): string | null {
+  const newest = rows.find((row) => row.source === "execution" || row.status === "missed");
+  return newest?.status === "missed" ? newest.id : null;
 }
 
 export function RoutineRuns({
@@ -100,9 +99,12 @@ export function RoutineRuns({
   ran,
   now,
   zone,
+  botName,
   onOpen,
 }: {
   task: ScheduledTask;
+  /** Whose routine it is, for "Run now"'s words. */
+  botName: string;
   /** "Ran 42 times · last today 7:30 AM". */
   ran: string;
   now: number;
@@ -127,6 +129,8 @@ export function RoutineRuns({
     return () => controller.abort();
   }, [key, task.id]);
   const { result, error } = read.key === key ? read : { result: undefined, error: undefined };
+  // The newest missed run, when no run came after it: the one "Run now" answers.
+  const openId = result ? openMissedId(result.rows) : null;
 
   return (
     <div className="flex flex-col gap-1">
@@ -161,19 +165,20 @@ export function RoutineRuns({
           {!result.rows.length && <p className="text-[13px] text-muted">{t("routines.history.empty")}</p>}
           <ol className="run-timeline">
             {result.rows.map((row) => {
-              const kind = runKind(row);
-              const Icon = ICON[kind];
+              const words = runWords(row, zone);
+              const kind = words.kind;
+              const why = kind === "missed" ? row.meta?.why?.kind : kind === "late" ? row.meta?.late?.why.kind : undefined;
+              const Icon = (why && WHY_ICON[why]) || ICON[kind];
               return (
-                <li key={row.id} data-run={row.id} data-state={kind} className="run-row">
+                <li key={row.id} data-run={row.id} data-state={kind} data-why={why} className="run-row">
                   <span aria-hidden="true" className="run-row-icon">
                     <Icon size={14} />
                   </span>
                   <span className="min-w-0 flex-1">
-                    <RunState kind={kind} />
-                    <span className="block text-[12.5px] text-muted">
-                      {pastText(row.at, now, zone)}
-                      {trigger(row.trigger) ? ` · ${trigger(row.trigger)}` : ""}
-                    </span>
+                    <RunState kind={kind} day={runDay(row.at, now, zone)} title={words.title} note={words.note} />
+                    {trigger(row.trigger) && row.trigger !== "scheduled" && (
+                      <span className="block text-[12.5px] text-muted">{trigger(row.trigger)}</span>
+                    )}
                     {/* Tokens and estimated cost of this run; a run T3 has not reported usage for yet says so. */}
                     {row.source === "execution" && spendLoaded && (
                       <span data-run-cost={row.runId ?? undefined} className="tabular block text-[12px] text-muted">
@@ -183,6 +188,10 @@ export function RoutineRuns({
                       </span>
                     )}
                   </span>
+                  {/* (#299) The missed run nobody has answered yet: run it now, as Needs you offers. */}
+                  {row.id === openId && (
+                    <RetryRoutine missed taskId={task.id} botName={botName} className="run-row-now" />
+                  )}
                   {row.threadId && row.runId && (
                     <button type="button" onClick={() => onOpen(row.threadId as string)} className="run-row-open">
                       <span className="sr-only">{t("routines.openRun")}</span>

@@ -1136,11 +1136,14 @@ a.work-card:focus-visible {
   color: var(--danger-text);
 }
 .run-row[data-state="missed"] .run-row-icon,
+.run-row[data-state="check-failed"] .run-row-icon,
+.run-row[data-state="late"] .run-row-icon,
 .run-row[data-state="waiting"] .run-row-icon {
   background: var(--warn-bg);
   color: var(--warn-text);
 }
 .run-row[data-state="quiet"] .run-row-icon,
+.run-row[data-state="nothing-new"] .run-row-icon,
 .run-row[data-state="skipped"] .run-row-icon,
 .run-row[data-state="queued"] .run-row-icon,
 .run-row[data-state="cancelled"] .run-row-icon,
@@ -1153,6 +1156,21 @@ a.work-card:focus-visible {
 .run-row[data-state="starting"] .run-row-icon {
   background: var(--bot-bg);
   color: var(--bot-text);
+}
+/* (#299) A missed run while the computer was off says it in red, like a failure: nothing ran and nothing could. */
+.run-row[data-state="missed"][data-why="off"] .run-row-icon {
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+/* (#299) "Run now" on the missed run nobody answered: above the row's own link, centred on the row. */
+.run-row-now {
+  position: relative;
+  z-index: 1;
+  align-self: center;
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 10px;
+  font-size: 12.5px;
 }
 .run-row-open {
   display: grid;
@@ -1182,4 +1200,59 @@ a.work-card:focus-visible {
   .run-row:hover .run-row-open > svg {
     translate: none;
   }
+}
+
+/* (#296) "Only call the AI when there's something new": the check its bot wrote, in words, on a tinted inset. */
+.routine-check-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--rw-fill);
+  transition:
+    border-color var(--motion-fast) ease-out,
+    background-color var(--motion-fast) ease-out;
+}
+.routine-check[data-on] .routine-check-card {
+  border-color: color-mix(in oklab, var(--bot) 34%, var(--border));
+  background: color-mix(in oklab, var(--bot) 7%, var(--rw-fill));
+}
+.routine-check-by {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  line-height: 16px;
+}
+.routine-check-says {
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.routine-check-week {
+  margin: 0;
+  padding-left: 2px;
+  color: var(--fg-muted);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.routine-check:not([data-on]) .routine-check-says {
+  color: var(--fg-muted);
+}
+
+/* (#299) Keep the computer awake: opened from Health's "Adjust", the card lights up once. */
+.kin-keep-awake .settings-card {
+  transition:
+    box-shadow var(--motion-base, 220ms) ease-out,
+    border-color var(--motion-base, 220ms) ease-out;
+}
+.kin-keep-awake[data-lit] .settings-card {
+  border-color: color-mix(in oklab, var(--warn) 55%, var(--border));
+  box-shadow: 0 0 0 4px color-mix(in oklab, var(--warn) 16%, transparent);
 }

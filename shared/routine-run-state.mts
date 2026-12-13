@@ -51,7 +51,17 @@ export type RunMeta = {
   count?: number;
   /** For a missed row: `t3` when T3 said so itself, `inferred` when the gateway saw T3 not firing (taken back if a run follows). */
   proof?: "t3" | "inferred";
+  /** (#296) For a run its check held: the check's own one line ("no new email"). */
+  summary?: string;
+  /** (#296) For a run its check let go: what the check said (something new, or it failed and the run went anyway). */
+  check?: { outcome: "new" | "failed"; summary?: string };
+  /** (#299) For a missed run: what this computer was doing then (off, asleep, Kinbot or T3 not running, no network). */
+  why?: AwakeWhy;
+  /** (#299) For a run that started late: when it was due and why it waited. */
+  late?: { slot: string; why: AwakeWhy };
 };
+/** (#299) A span of the awake journal: what kept a run from its time, from when to when. */
+export type AwakeWhy = { kind: "off" | "stopped" | "asleep" | "t3" | "offline"; from: string; to: string };
 /** What is read of a history row: references and a status, never content. */
 export type RunRow = {
   id: string;
@@ -78,6 +88,8 @@ export function outcomeOf(row: Pick<RunRow, "status" | "source">): DotState | nu
   if (row.status === "missed") return "missed";
   if (row.status === "skipped") return "skipped";
   if (row.status === "passed") return "quiet";
+  // (#296) The routine's check found nothing new, so no model ran: quiet, and it cost nothing.
+  if (row.status === "nothing_new") return "quiet";
   if (row.status === "completed") return "ok";
   if (FAILED.has(row.status)) return "failed";
   if (LIVE.has(row.status)) return "running";
@@ -237,7 +249,7 @@ export function nextWatch(task: MissedTask): TaskWatch {
 }
 
 /** The wall-clock offset of `zone` at an instant, in ms (what to add to UTC to read the zone's clock). */
-function offsetOf(zone: string, at: number): number {
+export function offsetOf(zone: string, at: number): number {
   const parts = new Intl.DateTimeFormat("en-US", {
     timeZone: zone,
     hourCycle: "h23",

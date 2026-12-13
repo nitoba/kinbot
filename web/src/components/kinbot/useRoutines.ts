@@ -7,6 +7,7 @@ import { routineOwner } from "../../lib/routineAlerts";
 import { displayTimezone } from "../../lib/routines";
 import { routineViews, routineZone, runThreadOf, zoneNote } from "../../lib/kinbot/routines";
 import { refreshRoutineHealth, useRoutineHealth, watchRoutineHealth } from "../../lib/kinbot/routineHealthStore";
+import { loadRoutineChecks, useRoutineChecks } from "../../lib/kinbot/routineChecks";
 import { refreshRoutineAlerts, refreshRoutineRuns, useApp } from "../../store";
 import { useWorkRows } from "../useWorkOverview";
 import { useNow } from "./useNeedsYou";
@@ -39,8 +40,12 @@ export function useRoutines() {
     [health],
   );
 
+  // (#296) A run held because its check found nothing new: T3 shows the routine off for that minute, the page shows it on.
+  const held = useRoutineChecks((s) => s.held);
+
   // Another device may have linked a routine or changed its alerts; the gateway holds the runs it has seen.
   useEffect(() => void refreshRoutineAlerts(), []);
+  useEffect(() => void loadRoutineChecks(), []);
   // Re-asked when a task appears or ran again: the gateway answers from the runs it has seen.
   const known = tasks.map((task) => `${task.id}\u0000${task.lastRunAt ?? ""}`).join("\n");
   useEffect(() => {
@@ -74,12 +79,12 @@ export function useRoutines() {
 
   return useMemo(
     () => ({
-      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed }),
+      ...routineViews({ tasks, bots: roster, records, rows, runThreads, now, zone, missed, held }),
       now,
       zone,
       zoneNote: note,
       loaded,
     }),
-    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed],
+    [tasks, roster, records, rows, runThreads, now, zone, note, loaded, missed, held],
   );
 }

@@ -31,6 +31,7 @@ import { KinbotMark } from "./KinbotMark";
 import { ThemeEditor } from "./ThemeEditor";
 import { ThemeExport } from "./ThemeExport";
 import { ThemeGallery } from "./ThemeGallery";
+import { TextSizeCard } from "./SettingsTextSize";
 import { ThemeImport } from "./ThemeImport";
 import { ShapeRows } from "./ThemeShape";
 import { useFieldSave } from "./useFieldSave";
@@ -228,6 +229,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
           }
         </Tiles>
       </section>
+      <TextSizeCard settings={settings} />
       <ThemeGallery
         settings={settings}
         actions={{

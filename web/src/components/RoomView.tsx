@@ -1072,6 +1072,7 @@ function RoomComposer({
             aria-controls={mention ? listId : undefined}
             aria-expanded={mention ? true : undefined}
             aria-activedescendant={mention && suggestions.length > 0 ? `${listId}-opt-${mention.index}` : undefined}
+            spellCheck
             enterKeyHint={mobile ? "enter" : undefined}
             className="kin-composer-input scroll-thin"
             onPointerDown={life.engage}

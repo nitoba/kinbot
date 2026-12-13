@@ -9,6 +9,7 @@ import {
   type VerifyServer,
   type VerifyValue,
 } from "./mcp-verify.mts";
+import { withSettingsLock } from "./t3-settings-lock.mts";
 
 /** A value as the app sees it: plain text, or a secret it can only know is there. */
 export type McpValue = string | { stored: boolean };
@@ -333,18 +334,13 @@ export function createMcpServers({
     };
   }
 
-  // Writes read, change and send back whole entries, so one at a time keeps two saves from undoing each other.
-  let writing: Promise<unknown> = Promise.resolve();
-  const serial = <T,>(work: () => Promise<T>): Promise<T> => {
-    const next = writing.then(work, work);
-    writing = next.catch(() => {});
-    return next;
-  };
+  // Writes read, change and send back whole entries, so one at a time per machine (shared with the Bot tools sync)
+  // keeps two saves from undoing each other.
   const own = (record: any, name: string): any =>
     isRecord(record) && Object.hasOwn(record, name) ? record[name] : undefined;
 
   const save = (name: string, input: McpServerInput | null, environmentId?: string | null) =>
-    serial(async () => {
+    withSettingsLock(environmentId, async () => {
       checkName(name);
       const value = await settings(environmentId);
       if (!supported(value)) throw failure("This T3 Code can't manage MCP servers. Update T3 Code first.", 409);
@@ -405,7 +401,7 @@ export function createMcpServers({
 
   /** A project's entry: its own server (`command`/`url`), only `{ enabled }` to switch the environment's, or null to inherit. */
   const saveProject = (projectId: string, name: string, input: McpServerInput | null, environmentId?: string | null) =>
-    serial(async () => {
+    withSettingsLock(environmentId, async () => {
       checkName(name);
       if (!/^[\w:.-]{1,256}$/.test(projectId)) throw failure("Invalid project.");
       const value = await settings(environmentId);

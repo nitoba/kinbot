@@ -67,4 +67,13 @@ export const PT_SPEND: Record<keyof typeof EN_SPEND, string> = {
   "model.applyFailed": "Não deu para aplicar a mudança",
   "model.back": "Voltar",
   "model.saving": "Salvando…",
+  "modelWarn.title": "O jeito de {name} pode mudar",
+  "modelWarn.text": "Trocar para o {model} pode mudar como {name} fala. As instruções e a memória continuam iguais.",
+  "modelWarn.example": "Ver um exemplo",
+  "modelWarn.writing": "O {model} está escrevendo um exemplo…",
+  "modelWarn.sampleLabel": "Como o {model} diria",
+  "modelWarn.sampleFailed": "Não consegui escrever um exemplo. Nada foi trocado.",
+  "modelWarn.samplePrompt":
+    "Um exemplo rápido, para eu ver como você soa com este modelo: em duas ou três frases, me dê bom dia e diga uma coisa que vale fazer hoje. Não use ferramentas nem abra arquivos.",
+  "modelWarn.change": "Trocar",
 };

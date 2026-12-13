@@ -1326,3 +1326,18 @@ button.kin-profile-card:active {
 .kin-settings .settings-select {
   justify-content: space-between;
 }
+
+/* Text size (#305): the sample is the text the page now wears; it hangs under the row inside the same card, in an inset. */
+.kin-textsize-sample {
+  position: relative;
+  padding: 16px 16px 18px;
+  border-top: 1px solid var(--hairline);
+  background: var(--surface-tile);
+  color: var(--fg);
+  font-size: 14px;
+  line-height: 20px;
+  text-wrap: pretty;
+}
+.kin-textsize-sample > p {
+  margin: 0;
+}

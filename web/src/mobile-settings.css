@@ -5,15 +5,15 @@
   --dialog-left: max(16px, env(safe-area-inset-left, 0px));
   --dialog-right: max(16px, env(safe-area-inset-right, 0px));
   box-sizing: border-box;
-  height: 100dvh;
+  height: var(--screen-h);
   grid-template-columns: minmax(0, 1fr);
   grid-template-rows: minmax(0, 1fr);
   padding: var(--dialog-top) var(--dialog-right) var(--dialog-bottom) var(--dialog-left);
   overflow: hidden;
 }
 .bot-modal-backdrop > [data-bot-modal] {
-  max-width: min(100%, calc(100vw - var(--dialog-left) - var(--dialog-right)));
-  max-height: min(90vh, calc(100dvh - var(--dialog-top) - var(--dialog-bottom)));
+  max-width: min(100%, calc(var(--screen-w) - var(--dialog-left) - var(--dialog-right)));
+  max-height: min(90vh, calc(var(--screen-h) - var(--dialog-top) - var(--dialog-bottom)));
   min-height: 0;
   overscroll-behavior: contain;
 }

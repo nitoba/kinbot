@@ -123,7 +123,7 @@ test("the phone is a whole page with one column and the add button pinned", () =
     );
   on(".kin-skill-grid", "grid-template-columns", /minmax\(0, 1fr\)\)?$/);
   on(".kin-skill-detail-add", "position", /fixed/);
-  on(".skills-page.kin-skills", "height", /100dvh/);
+  on(".skills-page.kin-skills", "height", /var\(--screen-h\)/);
   const shape = readFileSync(`${src}lib/kinbot/modalShape.ts`, "utf8");
   assert.match(shape, /"skills-page"/);
 });

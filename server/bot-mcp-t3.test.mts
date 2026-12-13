@@ -7,6 +7,7 @@ import {
   t3HttpEntry,
   type SettingsPool,
 } from "./bot-mcp-t3.mts";
+import { createMcpServers } from "./mcp-servers.mts";
 
 /** A T3 whose settings live in memory; secrets come back redacted, as T3 answers them. */
 function fakeT3(initial: any, { failUpdate = false } = {}) {
@@ -223,4 +224,39 @@ test("clearBotMcpViaT3 removes only the Bot's servers", async () => {
   assert.equal(await clearBotMcpViaT3({ pool: t3.pool, environmentId: "env-nas", projectId: "p1" }), true);
   assert.equal(t3.calls.filter((c) => c.tag === "server.updateSettings").length, 1);
   assert.equal(await clearBotMcpViaT3({ pool: fakeT3({}).pool, environmentId: null, projectId: "p1" }), false);
+});
+
+test("a Bot's tools sync and a save to the same project's servers never undo each other (#320)", async () => {
+  const t3 = fakeT3({ mcpServers: {}, projectSettingsOverrides: {} });
+  // The sync's write is held until released, as on a busy machine where it lands after the user's save.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let syncWriting!: () => void;
+  const syncIsWriting = new Promise<void>((resolve) => (syncWriting = resolve));
+  const syncPool: SettingsPool = {
+    call: async (environmentId, tag, payload) => {
+      if (tag === "server.updateSettings") {
+        syncWriting();
+        await held;
+      }
+      return t3.pool.call(environmentId, tag, payload);
+    },
+  };
+  const mcp = createMcpServers({
+    rpc: (tag, payload) => t3.pool.call(null, tag, payload),
+    mcpTool: async () => null,
+  });
+  const sync = syncBotMcpViaT3({
+    pool: syncPool,
+    environmentId: "local",
+    projectId: "p1",
+    botMcpUrl: "http://127.0.0.1:3780/mcp/bot",
+    botToken: "tok",
+  });
+  await syncIsWriting;
+  const save = mcp.saveProject("p1", "own", { command: "own-mcp" });
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  release();
+  await Promise.all([sync, save]);
+  assert.deepEqual(Object.keys(t3.settings().projectSettingsOverrides.p1.mcpServers).sort(), ["bot", "own"]);
 });

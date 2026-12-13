@@ -33,6 +33,7 @@ import { ProviderInstanceIcon } from "../ProviderInstanceIcon";
 import { Modal, Pill, Switch } from "../ui";
 import { ProviderFlowDialog } from "./ProviderFlow";
 import { ModalFooter } from "./ModalFooter";
+import { foldIncludes } from "../../../../shared/fold.mts";
 
 /** The model and its provider, as the confirm step shows the pick. */
 function PickedModel({ selection, providers }: { selection: ModelSelection; providers: Provider[] }) {
@@ -117,9 +118,8 @@ export function ModelSheet({
 
   const items = listModels({ providers, preferences, tab: activeTab, query, favorites });
   const mixed = activeTab === "all" || activeTab === "favorites";
-  const needle = query.trim().toLowerCase();
-  const locked =
-    activeTab === "all" ? lockedProviders(states).filter((p) => !needle || p.name.toLowerCase().includes(needle)) : [];
+  const needle = query.trim();
+  const locked = activeTab === "all" ? lockedProviders(states).filter((p) => foldIncludes(p.name, needle)) : [];
 
   // The options that go with the model in use.
   const currentProvider = providers.find((p) => p.instanceId === value?.instanceId);
@@ -197,12 +197,13 @@ export function ModelSheet({
       {note && !stepSelection && <p className="kin-modal-note">{note}</p>}
       {stepSelection && confirmStep ? (
         <>
-          <div className="kin-model-step">
+          <div className="kin-model-step" data-lead={confirmStep.lead ? "" : undefined}>
+            {confirmStep.lead && <div className="kin-model-step-lead">{confirmStep.lead}</div>}
             <h3 ref={stepTitle} tabIndex={-1} className="text-[14px] font-semibold outline-none">
               {confirmStep.title}
             </h3>
             <PickedModel selection={stepSelection} providers={providers} />
-            <p className="text-[13px] leading-relaxed text-muted">{confirmStep.describe(stepSelection)}</p>
+            <div className="text-[13px] leading-relaxed text-muted">{confirmStep.describe(stepSelection)}</div>
             {confirmStep.unavailable && <p className="text-[13px] text-warn-text">{confirmStep.unavailable}</p>}
             {stepError && (
               <p role="alert" className="break-words rounded-lg bg-danger-bg px-3 py-2 text-[13px] text-danger-text">
@@ -210,13 +211,20 @@ export function ModelSheet({
               </p>
             )}
           </div>
-          <ModalFooter>
+          <ModalFooter note={confirmStep.footerExtra?.(stepSelection)}>
+            {confirmStep.cancelLabel && (
+              <Pill variant="soft" disabled={stepBusy} onClick={handleClose}>
+                {confirmStep.cancelLabel}
+              </Pill>
+            )}
             <Pill disabled={stepBusy || !!confirmStep.unavailable} onClick={() => void runStep()}>
               {stepBusy ? (confirmStep.busyLabel ?? t("model.saving")) : confirmStep.actionLabel}
             </Pill>
-            <Pill variant="soft" disabled={stepBusy} onClick={backToModels}>
-              {t("model.back")}
-            </Pill>
+            {!confirmStep.cancelLabel && (
+              <Pill variant="soft" disabled={stepBusy} onClick={backToModels}>
+                {t("model.back")}
+              </Pill>
+            )}
           </ModalFooter>
         </>
       ) : (

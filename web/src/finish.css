@@ -976,7 +976,7 @@
     left: 50%;
     display: flex;
     width: max-content;
-    max-width: min(520px, calc(100vw - 32px));
+    max-width: min(520px, calc(var(--screen-w) - 32px));
     min-height: 44px;
     align-items: center;
     gap: 10px;

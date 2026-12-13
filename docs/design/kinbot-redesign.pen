@@ -1428435,7 +1428435,7 @@
                   "name": "Gastos do mês Tile",
                   "clip": true,
                   "width": "fill_container",
-                  "height": 150,
+                  "height": 176,
                   "fill": [
                     "$a-raised",
                     {
@@ -1428843,7 +1428843,7 @@
                   "name": "Tempo hoje Tile",
                   "clip": true,
                   "width": "fill_container",
-                  "height": 120,
+                  "height": 142,
                   "fill": [
                     "$a-raised",
                     {

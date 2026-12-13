@@ -2,7 +2,8 @@
 // the thumbnails, the rows that say why a file stays behind, and the link card.
 import { useEffect, useState } from "react";
 import clsx from "clsx";
-import { FileTextIcon, GlobeIcon, PaperclipIcon, TriangleAlertIcon } from "../icons";
+import { AudioLinesIcon, FileTextIcon, GlobeIcon, PaperclipIcon, TriangleAlertIcon } from "../icons";
+import { isAudioFile } from "../lib/kinbot/voiceNote";
 import { Pill } from "./ui";
 import { shareProblemText, type ShareFileState } from "../lib/shareFiles";
 import { safeShareLink, type SharePayload } from "../lib/shareTarget";
@@ -59,7 +60,11 @@ function Tile({
         <img src={url} alt={state.meta.name} />
       ) : (
         <>
-          <FileTextIcon size={18} aria-hidden="true" className="share-tile-icon" />
+          {isAudioFile(state.meta.name, state.meta.mimeType) ? (
+            <AudioLinesIcon size={18} aria-hidden="true" className="share-tile-icon" />
+          ) : (
+            <FileTextIcon size={18} aria-hidden="true" className="share-tile-icon" />
+          )}
           <span className="share-tile-name">{state.meta.name}</span>
         </>
       )}

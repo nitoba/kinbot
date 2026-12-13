@@ -33,6 +33,7 @@ import { markOpened, openedBefore } from "../../lib/kinbot/whatIDidOpened";
 import { Modal } from "../ui";
 import { EvidenceRowView, RedoForm, clock, redoAnchor, scrollToTurn, turnAnchor } from "./WhatIDidParts";
 import { ShimmerText } from "./Shimmer";
+import { ChangeBot } from "./ChangeCard";
 import { useWorkLog } from "./WorkLog";
 import { t } from "../../lib/i18n";
 
@@ -298,48 +299,50 @@ function TurnBlock({
     />
   );
   return (
-    <div
-      className="kin-did fade-up"
-      style={botTokens(identity.color)}
-      data-tone={block.tone}
-      data-open={open && !phone ? "" : undefined}
-    >
-      <div className={clsx("kin-did-card", !phone && "kin-did-indent")}>
-        <Header
-          block={block}
-          room={room ? name : null}
-          open={open}
-          onToggle={() => {
-            touched.current = true;
-            markOpened(runId);
-            setOpen((value) => !value);
-          }}
-        />
-        {!phone && <Fold open={open}>{body}</Fold>}
+    <ChangeBot.Provider value={{ slug: bot.slug, name }}>
+      <div
+        className="kin-did fade-up"
+        style={botTokens(identity.color)}
+        data-tone={block.tone}
+        data-open={open && !phone ? "" : undefined}
+      >
+        <div className={clsx("kin-did-card", !phone && "kin-did-indent")}>
+          <Header
+            block={block}
+            room={room ? name : null}
+            open={open}
+            onToggle={() => {
+              touched.current = true;
+              markOpened(runId);
+              setOpen((value) => !value);
+            }}
+          />
+          {!phone && <Fold open={open}>{body}</Fold>}
+        </div>
+        {phone && open && (
+          <Modal bare onClose={() => setOpen(false)} label={t("didUi.title")} className="kin-did-sheet w-[560px]">
+            <div className="kin-did-sheet-body" style={botTokens(identity.color)}>
+              <SheetHead block={block} />
+              <BlockBody
+                block={block}
+                big
+                botName={name}
+                checkedAt={checks?.checkedAt ?? null}
+                redone={redone}
+                onAsk={asker}
+                onRedo={quick}
+                form={form}
+                onForm={setForm}
+                sending={sending !== null}
+                error={error}
+                onSend={(note) => void redo(note)}
+              />
+            </div>
+          </Modal>
+        )}
+        <QueuedRedo bot={bot} name={name} threadId={threadId} runId={runId} />
       </div>
-      {phone && open && (
-        <Modal bare onClose={() => setOpen(false)} label={t("didUi.title")} className="kin-did-sheet w-[560px]">
-          <div className="kin-did-sheet-body" style={botTokens(identity.color)}>
-            <SheetHead block={block} />
-            <BlockBody
-              block={block}
-              big
-              botName={name}
-              checkedAt={checks?.checkedAt ?? null}
-              redone={redone}
-              onAsk={asker}
-              onRedo={quick}
-              form={form}
-              onForm={setForm}
-              sending={sending !== null}
-              error={error}
-              onSend={(note) => void redo(note)}
-            />
-          </div>
-        </Modal>
-      )}
-      <QueuedRedo bot={bot} name={name} threadId={threadId} runId={runId} />
-    </div>
+    </ChangeBot.Provider>
   );
 }
 

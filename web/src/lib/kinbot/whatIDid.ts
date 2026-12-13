@@ -48,6 +48,8 @@ export type CommandEvent = {
 export type PageEvent = { id: string; host: string; failed: boolean; ordinal: number };
 export type ToolEvent = {
   id: string;
+  /** (#297) A change the bot made to itself: its row carries Undo. */
+  change?: { id: string; subject: "instructions" | "skill" | "setting" };
   label: string;
   target: string | null;
   failed: boolean;
@@ -121,9 +123,31 @@ function commandFolders(item: TurnItem, command: string): string[] {
   return given;
 }
 
+const CHANGE_SUBJECTS = { instructions: "instructions", skill: "skill", setting: "setting" } as const;
+/** (#297) A change the bot made to itself through the gateway: its own sentence, and the change's id for Undo. */
+function selfChangeOf(item: TurnItem): ToolEvent | null {
+  const name = shortToolName(text(item.toolName) || text(item.tool) || text(item.name));
+  const subject = /^self_change_(instructions|skill|setting)$/.exec(name)?.[1] as
+    keyof typeof CHANGE_SUBJECTS | undefined;
+  if (!subject || item.status !== "completed") return null;
+  const output = typeof item.output === "string" ? item.output : JSON.stringify(item.output ?? "");
+  const id = /\\?"changeId\\?"\s*:\s*\\?"(chg_[a-f0-9]{16})/.exec(output)?.[1];
+  const summary = text(inputOf(item).summary).slice(0, 120);
+  if (!id || !summary) return null;
+  return {
+    id: item.id,
+    change: { id, subject: CHANGE_SUBJECTS[subject] },
+    label: summary,
+    target: null,
+    failed: false,
+    stopped: false,
+    ordinal: item.ordinal,
+  };
+}
+
 /** Tools that are the bot's housekeeping or that only look: they are not "something it did". */
 const QUIET_TOOL =
-  /^(memory_|vault_|orchestrator_|t3_(project|environment|queue|attachment|theme|mcp|worktree|preview|workflow|background|submit)|t3_thread_(read|list|search|organize|wait|group|update|configure)|schedule_task|list_|get_|read_|search_|find_|status$|tabs$|room_discussion_|html_|ui_show$|device_|comment_on_issue|read_issue|link_)/i;
+  /^(memory_|vault_|orchestrator_|t3_(project|environment|queue|attachment|theme|mcp|worktree|preview|workflow|background|submit)|t3_thread_(read|list|search|organize|wait|group|update|configure)|schedule_task|list_|get_|read_|search_|find_|status$|tabs$|room_discussion_|html_|ui_show$|app_connect$|device_|comment_on_issue|read_issue|link_)/i;
 const MESSAGE_TOOL =
   /(^|_)(post|send)_?(message|email|mail|dm|chat|reply|text|sms|slack|telegram|discord|whatsapp)|^(slack|discord|telegram|whatsapp|gmail)[._-]?(post|send)|chat_postMessage|^t3_thread_send$/i;
 const PAGE_TOOLS = new Set(["preview_navigate", "preview_open"]);
@@ -196,6 +220,11 @@ export function collectEvidence(
         if (host && !pages.has(host))
           pages.set(host, { id: item.id, host, failed: item.status === "failed", ordinal: item.ordinal });
       }
+      continue;
+    }
+    const change = selfChangeOf(item);
+    if (change) {
+      out.tools.push(change);
       continue;
     }
     const call = describedCall(item);
@@ -313,6 +342,8 @@ export type EvidenceRow = {
   look: boolean;
   /** Where the file opens in the Library; null for anything that is not a file in the bot's folder. */
   openPath: string | null;
+  /** (#297) The bot's change to itself this row is: it carries Undo. */
+  change?: ToolEvent["change"];
 };
 export type Tone = "checked" | "look" | "unchecked" | "stopped" | "offline" | "error" | "checking";
 export type WhatIDidBlock = {
@@ -558,6 +589,7 @@ export function buildBlock(input: BuildInput): WhatIDidBlock | null {
       note: null,
       look: false,
       openPath: null,
+      ...(tool.change ? { change: tool.change } : {}),
     });
   for (const page of evidence.pages)
     rows.push({

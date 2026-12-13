@@ -3,10 +3,9 @@
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import { setLocale } from "../src/lib/i18n.ts";
-import { parseRunMeta, runDay, runKind, runWords } from "../src/lib/kinbot/runLines.ts";
-import { parseAwake, parseCheck } from "../src/lib/kinbot/routineChecks.ts";
+import { parseRunMeta, runDay, runKind, runWords, type RoutineHistoryRow } from "../src/lib/kinbot/runLines.ts";
+import { parseAwake, parseCheck } from "../src/lib/kinbot/routineCheckShapes.ts";
 import { routineViews } from "../src/lib/kinbot/routines.ts";
-import type { RoutineHistoryRow } from "../src/lib/routines.ts";
 import type { Bot, ScheduledTask } from "../src/lib/types.ts";
 
 afterEach(() => setLocale("en"));

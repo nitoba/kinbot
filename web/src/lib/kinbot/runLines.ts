@@ -4,8 +4,22 @@
 import { t } from "../i18n.ts";
 import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import type { AwakeWhy, DotState, RunMeta } from "../../../../shared/routine-run-state.mts";
-import type { RoutineHistoryRow } from "../routines.ts";
 import { clockText, dateText, wall, weekdayName, upperFirst } from "./routines.ts";
+
+/** `state` is which of the five the gateway says the run was (null for a run that is no result, such as one the person cancelled); `reconcile` rows are the slots T3 never ran. */
+export type RoutineHistoryRow = {
+  id: string;
+  taskId: string;
+  at: string;
+  status: string;
+  trigger: string;
+  threadId: string | null;
+  runId: string | null;
+  source: "execution" | "dispatch" | "delivery" | "reconcile" | "check";
+  state: DotState | null;
+  /** (#296, #299) What the gateway adds: the check's line, why a run was missed or late, and when it was dispatched. */
+  meta?: RunMeta;
+};
 
 /** How a run reads: what the gateway says it was, else where its own record says it stands. */
 export type RunKind =

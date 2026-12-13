@@ -5,8 +5,10 @@ import { tagTask } from "./remoteTasks";
 import { pinRoutineModel } from "./kinbot/routineModels";
 import { useApp } from "../store";
 import type { Bot, ModelSelection, ProjectShell, ScheduledTask, ThreadShell } from "./types";
-import { RUN_STATES, type DotState, type RunMeta } from "../../../shared/routine-run-state.mts"; // The five states
-import { parseRunMeta } from "./kinbot/runLines";
+import { RUN_STATES, type DotState } from "../../../shared/routine-run-state.mts"; // The five states
+import { parseRunMeta, type RoutineHistoryRow } from "./kinbot/runLines";
+
+export type { RoutineHistoryRow };
 const STATES = new Set<string>([...RUN_STATES, "running", "skipped"]);
 
 export type WorkspaceStrategy =
@@ -555,20 +557,6 @@ export function dispatchStatus(status?: string | null) {
         ? t("rd.dispatching")
         : t("rd.noDispatch");
 }
-/** `state` is which of the five the gateway says the run was (null for a run that is no result, such as one the person cancelled); `reconcile` rows are the slots T3 never ran. */
-export type RoutineHistoryRow = {
-  id: string;
-  taskId: string;
-  at: string;
-  status: string;
-  trigger: string;
-  threadId: string | null;
-  runId: string | null;
-  source: "execution" | "dispatch" | "delivery" | "reconcile" | "check";
-  state: DotState | null;
-  /** (#296, #299) What the gateway adds: the check's line, why a run was missed or late, and when it was dispatched. */
-  meta?: RunMeta;
-};
 export async function routineHistory(
   id: string,
   signal: AbortSignal,

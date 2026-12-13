@@ -3,16 +3,10 @@
 // nothing new, and "Keep the computer awake near routines".
 import { create } from "zustand";
 import { apiRequest } from "../api.ts";
+import { parseAwake, parseCheck, record, type KeepAwakeStatus, type RoutineCheck } from "./routineCheckShapes.ts";
 
-export type RoutineCheck = {
-  bot: string;
-  says: string;
-  on: boolean;
-  at: string;
-  /** The last week of checks: how many ran, how many found nothing new. */
-  week: { checked: number; quiet: number };
-};
-export type KeepAwakeStatus = { on: boolean; supported: boolean; until: string | null; error: string | null };
+export { parseAwake, parseCheck };
+export type { KeepAwakeStatus, RoutineCheck };
 
 type Store = {
   checks: Record<string, RoutineCheck>;
@@ -34,36 +28,6 @@ export const useRoutineChecks = create<Store>(() => ({
 /** The Routines page, at "Keep the computer awake near routines". */
 export function focusKeepAwake() {
   useRoutineChecks.setState({ focusAwake: true });
-}
-
-const record = (value: unknown): Record<string, unknown> =>
-  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-
-export function parseCheck(value: unknown): RoutineCheck | null {
-  const v = record(value);
-  if (typeof v.bot !== "string" || typeof v.says !== "string" || typeof v.on !== "boolean") return null;
-  const week = record(v.week);
-  return {
-    bot: v.bot,
-    says: v.says,
-    on: v.on,
-    at: typeof v.at === "string" ? v.at : "",
-    week: {
-      checked: typeof week.checked === "number" ? week.checked : 0,
-      quiet: typeof week.quiet === "number" ? week.quiet : 0,
-    },
-  };
-}
-
-export function parseAwake(value: unknown): KeepAwakeStatus | null {
-  const v = record(value);
-  if (typeof v.on !== "boolean") return null;
-  return {
-    on: v.on,
-    supported: v.supported !== false,
-    until: typeof v.until === "string" ? v.until : null,
-    error: typeof v.error === "string" ? v.error : null,
-  };
 }
 
 let reading: Promise<void> | null = null;

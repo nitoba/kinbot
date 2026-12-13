@@ -188,6 +188,24 @@ export function ApprovalFrame({
   // (#301) Every approval but a file's: a finger holds to approve, and the bot's face follows the hold.
   const hold = pending && needsHold(requestKind);
   const [holdPhase, setHoldPhase] = useState<HoldPhase>("idle");
+  // The main button's words, the same whether a finger must hold it or not: the check in the phone's bar, the ↵ where it works.
+  const yesContent = (option: ApprovalOption) => (
+    <>
+      {slot && <CheckIcon size={17} aria-hidden="true" />}
+      {optionLabel(option, options.indexOf(option), requestKind)}
+      {((keys && pending && noDecision) || (enterHint && !disabled)) && (
+        <kbd aria-hidden="true" className="kin-approval-key ml-1 max-sm:hidden">
+          ↵
+        </kbd>
+      )}
+    </>
+  );
+  const sendingContent = (
+    <>
+      <Spinner size={13} />
+      {t("request.sending")}
+    </>
+  );
   const button = (option: ApprovalOption, index: number) => {
     const role = optionRole(option, options.indexOf(option));
     if (hold && role === "yes")
@@ -200,9 +218,9 @@ export function ApprovalFrame({
         >
           <HoldApprove
             decision={option.decision}
-            label={optionLabel(option, options.indexOf(option), requestKind)}
+            label={yesContent(option)}
             disabled={disabled}
-            busy={sendingThis(option) ? t("request.sending") : undefined}
+            busy={sendingThis(option) ? sendingContent : undefined}
             approve={() => void onAct(option.decision)}
             onPhase={setHoldPhase}
             className={clsx(
@@ -236,14 +254,11 @@ export function ApprovalFrame({
             role === "other" && "rich-soft font-medium",
           )}
         >
-          {slot && role === "yes" && !sendingThis(option) && <CheckIcon size={17} aria-hidden="true" />}
-          {sendingThis(option) && <Spinner size={13} />}
-          {sendingThis(option) ? t("request.sending") : optionLabel(option, options.indexOf(option), requestKind)}
-          {!sendingThis(option) && ((keys && pending && noDecision) || (enterHint && !disabled)) && role === "yes" && (
-            <kbd aria-hidden="true" className="kin-approval-key ml-1 max-sm:hidden">
-              ↵
-            </kbd>
-          )}
+          {sendingThis(option)
+            ? sendingContent
+            : role === "yes"
+              ? yesContent(option)
+              : optionLabel(option, options.indexOf(option), requestKind)}
         </button>
         {option.warning && <div className="mt-1 max-w-48 text-[12px] text-muted">{option.warning}</div>}
       </div>

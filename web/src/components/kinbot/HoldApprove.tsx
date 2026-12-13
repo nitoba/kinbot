@@ -17,10 +17,10 @@ export function HoldApprove({
   onPhase,
   decision,
 }: {
-  /** What the button says where a tap is enough (a mouse): "Approve and run". */
+  /** What the button holds where a tap is enough (a mouse, the keyboard): the same as any approval's ("Approve and run", ↵). */
   label: ReactNode;
   disabled: boolean;
-  /** The answer is on its way: what the button says meanwhile, at the same size. */
+  /** The answer is on its way: what the button holds meanwhile, at the same size. */
   busy?: ReactNode;
   className?: string;
   approve: () => void;
@@ -29,14 +29,18 @@ export function HoldApprove({
 }) {
   const coarse = useCoarsePointer();
   const { phase, tooShort, handlers } = useHold({ enabled: true, disabled, approve, onPhase });
-  const words =
-    phase === "done" ? t("hold.done") : phase === "holding" ? t("hold.holding") : coarse ? t("hold.label") : label;
-  const content = busy ?? (
-    <>
-      {(coarse || phase !== "idle") && <HandIcon size={16} aria-hidden="true" />}
-      {words}
-    </>
-  );
+  // A mouse at rest sees the button every approval has; a finger (or any hold under way, a touch screen laptop's) sees the hold.
+  const words = phase === "done" ? t("hold.done") : phase === "holding" ? t("hold.holding") : t("hold.label");
+  const content =
+    busy ??
+    (coarse || phase !== "idle" ? (
+      <>
+        <HandIcon size={16} aria-hidden="true" />
+        {words}
+      </>
+    ) : (
+      label
+    ));
   return (
     <>
       <button
@@ -52,9 +56,10 @@ export function HoldApprove({
         {...handlers}
       >
         <span className="kin-hold-label">{content}</span>
-        {/* The fill carries the same words in the ink colour, clipped to how far it got, so they read on both halves */}
+        {/* The fill carries the same words in the ink colour, clipped to how far it got, so they read on both halves. At rest it
+            is empty: hidden by its clip anyway, and the button's name stays its words once */}
         <span className="kin-hold-fill" aria-hidden="true">
-          <span className="kin-hold-label">{content}</span>
+          {phase !== "idle" && <span className="kin-hold-label">{content}</span>}
         </span>
       </button>
       {tooShort && (

@@ -33,9 +33,10 @@ for (const key of [
 ])
   Object.defineProperty(globalThis, key, { configurable: true, value: window[key] });
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
-// A phone: the hold is offered where a thumb can land by mistake.
+// A phone: the hold is offered where a thumb can land by mistake. One test turns it into a laptop with a mouse.
+let coarse = true;
 window.matchMedia = ((query: string) => ({
-  matches: query === "(pointer: coarse)",
+  matches: coarse && query === "(pointer: coarse)",
   media: query,
   addEventListener: () => {},
   removeEventListener: () => {},
@@ -77,8 +78,7 @@ after(async () => {
 
 let root: { render: (node: unknown) => void; unmount: () => void };
 let approved = 0;
-beforeEach(async () => {
-  approved = 0;
+const mountButton = async () => {
   const host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);
@@ -87,6 +87,11 @@ beforeEach(async () => {
       h(HoldApprove, { label: "Approve and run", disabled: false, decision: "accept", approve: () => approved++ }),
     ),
   );
+};
+beforeEach(async () => {
+  approved = 0;
+  coarse = true;
+  await mountButton();
 });
 afterEach(async () => {
   await act(async () => root.unmount());
@@ -156,4 +161,22 @@ test("a mouse and the keyboard approve at once", async () => {
   assert.equal(approved, 1);
   await click(); // Enter or Space on the focused button is a click with no touch before it
   assert.equal(approved, 2);
+});
+
+test("with a mouse the button is every approval's, and a touch on its screen still has to hold", async () => {
+  await act(async () => root.unmount());
+  document.body.replaceChildren();
+  coarse = false;
+  await mountButton();
+  assert.equal(button().textContent, "Approve and run", "its words once, with no hand and no hold");
+  assert.ok(!button().querySelector("svg"), "no hand");
+  await pointer("pointerdown", "touch");
+  assert.equal(button().dataset.hold, "holding", "a finger on a touch screen laptop holds too");
+  assert.equal(button().textContent?.includes("Approve and run"), false);
+  await wait(HOLD_MS / 4);
+  await pointer("pointerup", "touch");
+  await click();
+  assert.equal(approved, 0);
+  await wait(HOLD_MS + 100);
+  assert.equal(approved, 0);
 });

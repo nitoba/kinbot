@@ -64,7 +64,8 @@ const defaultResolve: Resolver = (hostname) =>
 const strictAddress = (address: string) => isPublicAddress(address) && !isLinkLocalOrMetadata(address);
 const defaultPort = (url: URL) => url.port === "" || url.port === (url.protocol === "https:" ? "443" : "80");
 
-const LOCAL_SUFFIX = /(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|home\.arpa|localdomain|test|invalid|onion)\.?$/i;
+const LOCAL_SUFFIX =
+  /(^|\.)(localhost|local|internal|intranet|lan|home|corp|private|home\.arpa|localdomain|test|invalid|onion)\.?$/i;
 const NAME = /^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+(?:[a-z]{2,63}|xn--[a-z0-9-]{1,59})\.?$/i;
 const bare = (hostname: string) => hostname.replace(/^\[|\]$/g, "");
 
@@ -202,7 +203,9 @@ function open(url: URL, accept: string, resolve: Resolver, guard: Guard, deadlin
 /** The body, decompressed, read until the limit and no further: a small gzip that unpacks to gigabytes stops at the limit too. */
 function readCapped(response: IncomingMessage, limit: number, deadline: number) {
   return new Promise<{ bytes: Buffer; truncated: boolean }>((done, fail) => {
-    const encoding = String(response.headers["content-encoding"] ?? "identity").toLowerCase().trim();
+    const encoding = String(response.headers["content-encoding"] ?? "identity")
+      .toLowerCase()
+      .trim();
     const decoder =
       encoding === "gzip" || encoding === "x-gzip"
         ? zlib.createGunzip()
@@ -260,7 +263,24 @@ function readCapped(response: IncomingMessage, limit: number, deadline: number) 
 const PAGE_TYPES = /^(text\/html|application\/xhtml\+xml)\b/;
 const IMAGE_TYPES = /^image\/(png|jpeg|jpg|webp|gif|avif)\b/;
 
-const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " ", hellip: "…", ndash: "–", mdash: "—", rsquo: "’", lsquo: "‘", rdquo: "”", ldquo: "“", middot: "·", copy: "©", reg: "®" };
+const ENTITIES: Record<string, string> = {
+  amp: "&",
+  lt: "<",
+  gt: ">",
+  quot: '"',
+  apos: "'",
+  nbsp: " ",
+  hellip: "…",
+  ndash: "–",
+  mdash: "—",
+  rsquo: "’",
+  lsquo: "‘",
+  rdquo: "”",
+  ldquo: "“",
+  middot: "·",
+  copy: "©",
+  reg: "®",
+};
 const decodeEntities = (text: string) =>
   text.replace(/&(#x[0-9a-f]{1,6}|#\d{1,7}|[a-z]{2,8});/gi, (whole, body: string) => {
     if (body[0] === "#") {
@@ -281,7 +301,10 @@ export function cleanText(value: string | undefined, max: number): string {
 }
 
 const attr = (tag: string, name: string) =>
-  new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i").exec(tag)?.slice(1).find((v) => v !== undefined);
+  new RegExp(`\\b${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)'|([^\\s"'>]+))`, "i")
+    .exec(tag)
+    ?.slice(1)
+    .find((v) => v !== undefined);
 
 /** The page's own words about itself: Open Graph first, then Twitter's tags, then <title> and the description. */
 export function readMeta(html: string, base: URL) {
@@ -306,7 +329,10 @@ export function readMeta(html: string, base: URL) {
   }
   return {
     title: cleanText(pick("og:title", "twitter:title") ?? title, LINK_PREVIEW_LIMITS.title),
-    description: cleanText(pick("og:description", "twitter:description", "description"), LINK_PREVIEW_LIMITS.description),
+    description: cleanText(
+      pick("og:description", "twitter:description", "description"),
+      LINK_PREVIEW_LIMITS.description,
+    ),
     image,
   };
 }
@@ -422,7 +448,7 @@ export function createLinkPreviews({
     }
   }
 
-  async function entry(value: unknown): Promise<Entry | null> {
+  async function lookup(value: unknown): Promise<Entry | null> {
     if (refusal(value, guard)) return null;
     const key = new URL(String(value).trim()).href;
     const cached = cache.get(key);
@@ -443,11 +469,11 @@ export function createLinkPreviews({
   return {
     /** The card for a link, or null: refused, unreachable, not a page, or a page that says nothing about itself. */
     async preview(value: unknown): Promise<LinkPreview | null> {
-      return (await entry(value))?.preview ?? null;
+      return (await lookup(value))?.preview ?? null;
     },
     /** The re-encoded picture of a link whose preview has one (fetched again if the cache let it go). */
     async image(value: unknown): Promise<Buffer | null> {
-      return (await entry(value))?.image ?? null;
+      return (await lookup(value))?.image ?? null;
     },
     /** How many links are kept, for the tests. */
     get size() {

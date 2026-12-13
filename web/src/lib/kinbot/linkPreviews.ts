@@ -29,10 +29,11 @@ export function previewLinks(text: string, skip: (url: string) => boolean = () =
     found.push({ at: match.index, url: match[1]! });
   for (const match of body.matchAll(/<(https?:\/\/[^\s>]+)>/gi)) found.push({ at: match.index, url: match[1]! });
   const plain = body.replace(/\[[^\]]*\]\([^)]*\)|<https?:\/\/[^\s>]+>/gi, (whole) => " ".repeat(whole.length));
-  for (const match of plain.matchAll(/https?:\/\/[^\s<>"'`]+/gi)) found.push({ at: match.index, url: trimBare(match[0]) });
+  for (const match of plain.matchAll(/https?:\/\/[^\s<>"'`]+/gi))
+    found.push({ at: match.index, url: trimBare(match[0]) });
   const seen = new Set<string>();
   const links: string[] = [];
-  for (const { url } of found.sort((a, b) => a.at - b.at)) {
+  for (const { url } of found.toSorted((a, b) => a.at - b.at)) {
     let normal: string;
     try {
       const parsed = new URL(url);
@@ -74,14 +75,14 @@ export const previewImageUrl = (url: string) => `/api/link-preview/image?url=${e
 
 /** "loading" until the gateway answers, then the card or "none". */
 export function useLinkPreview(url: string): LinkPreview | "loading" | "none" {
-  const [state, setState] = useState<LinkPreview | "loading" | "none">("loading");
+  // The answer is kept with the link it is for, so a new link reads "loading" without a reset in the effect.
+  const [state, setState] = useState<{ url: string; preview: LinkPreview | "none" } | null>(null);
   useEffect(() => {
     let live = true;
-    setState("loading");
-    void loadPreview(url).then((preview) => live && setState(preview ?? "none"));
+    void loadPreview(url).then((preview) => live && setState({ url, preview: preview ?? "none" }));
     return () => {
       live = false;
     };
   }, [url]);
-  return state;
+  return state?.url === url ? state.preview : "loading";
 }

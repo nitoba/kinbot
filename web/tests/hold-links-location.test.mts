@@ -106,7 +106,10 @@ test("#302 the links of a reply that get a card: never code or images, each once
   assert.deepEqual(previewLinks("Veja (https://example.com/a_(b)) e ftp://x.example.com/ e javascript:alert(1)"), [
     "https://example.com/a_(b)",
   ]);
-  assert.deepEqual(previewLinks("[entrar](https://executor.local/connect)", (url: string) => url.includes("executor")), []);
+  assert.deepEqual(
+    previewLinks("[entrar](https://executor.local/connect)", (url: string) => url.includes("executor")),
+    [],
+  );
 });
 
 test("#302 a phone number is a link a finger can call; prices, dates and ids stay text", () => {
@@ -195,7 +198,10 @@ test("#303 location_ask is Kinbot's card; the answer is its receipt, not a bubbl
   assert.equal(answered[0].answer.choice, "approximate");
   assert.equal(answered[0].answer.text, words);
   ordinal = 0;
-  const refused = ask({ status: "failed", output: "You just asked. The card is still in the chat: wait for their answer" });
+  const refused = ask({
+    status: "failed",
+    output: "You just asked. The card is still in the chat: wait for their answer",
+  });
   assert.deepEqual(build([refused]), []);
   ordinal = 0;
   const other = ask({ toolName: "mcp__someone__location_ask" });

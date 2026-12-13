@@ -76,14 +76,15 @@ export function LocationCard({
   const { ref, armed } = useLayoutGuard(answer ? "receipt" : closed ? "closed" : (problem ?? "ready"));
 
   // The browser may already say no for this site: the card says so before a tap, and the buttons stay (allowing it is one tap away).
+  const open = !answer && !closed;
   useEffect(() => {
-    if (answer || closed) return;
+    if (!open) return;
     let live = true;
     void locationBlocked().then((blocked) => live && blocked && setProblem((current) => current ?? "blocked"));
     return () => {
       live = false;
     };
-  }, [answer, closed]);
+  }, [open]);
 
   const choose = async (choice: LocationChoice) => {
     if (inFlight.current || answer || closed || !armed()) return;
@@ -106,7 +107,11 @@ export function LocationCard({
       }
       setBusy({ choice, step: "sending" });
       try {
-        await sendCardAnswer(threadId, answerWords(choice, position), locationAnswerMessageId(entry.id, choice, attempt));
+        await sendCardAnswer(
+          threadId,
+          answerWords(choice, position),
+          locationAnswerMessageId(entry.id, choice, attempt),
+        );
       } catch {
         setProblem("offline");
       }
@@ -184,7 +189,7 @@ export function LocationCard({
         data-location-card=""
         data-state={problem ?? (busy ? busy.step : "waiting")}
         data-kin-trusted="" // Kinbot's own card: a theme's CSS never hides one of its answers
-        tone={problem && problem !== "offline" ? "warn" : "bot"}
+        tone="bot" // A problem is the amber strip: the answers keep the bot's colour, one strong colour per card
         color={bot?.color}
         className="kin-location"
         aria-label={t("location.title", { bot: botName })}

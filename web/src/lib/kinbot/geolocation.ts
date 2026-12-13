@@ -18,7 +18,11 @@ export async function locationBlocked(): Promise<boolean> {
 export function locate(choice: Exclude<LocationChoice, "no">): Promise<Position> {
   return new Promise((resolve, reject) => {
     // Geolocation exists only on a secure page (https, or localhost): a phone on http://192.168… has none.
-    if (typeof navigator === "undefined" || !navigator.geolocation || (typeof isSecureContext === "boolean" && !isSecureContext))
+    if (
+      typeof navigator === "undefined" ||
+      !navigator.geolocation ||
+      (typeof isSecureContext === "boolean" && !isSecureContext)
+    )
       return reject("unavailable" satisfies LocateProblem);
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => resolve({ latitude: coords.latitude, longitude: coords.longitude, accuracy: coords.accuracy }),

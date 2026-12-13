@@ -12,7 +12,6 @@ export const EN_HOLD_LINKS_LOCATION = {
   "settings.row.appearance.link-previews": "Link previews",
   "settings.row.appearance.link-previews.help":
     "Kinbot opens the link to show its title and picture. Addresses on your home network are never opened.",
-  "settings.appearance.chat": "In the chat",
 
   "location.title": "{bot} wants to know where you are",
   "location.sub": "For this question only. Kinbot doesn't keep it.",
@@ -39,7 +38,6 @@ export const EN_HOLD_LINKS_LOCATION = {
   "location.closed.text": "The conversation moved on.",
   "location.msg.precise": "My location, for this request only (don't save it): {coords}{accuracy}.",
   "location.msg.accuracy": " (accurate to about {n} m)",
-  "location.msg.approximate":
-    "My approximate location (about 1 km), for this request only (don't save it): {coords}.",
+  "location.msg.approximate": "My approximate location (about 1 km), for this request only (don't save it): {coords}.",
   "location.msg.no": "I'd rather not share my location.",
 } as const;

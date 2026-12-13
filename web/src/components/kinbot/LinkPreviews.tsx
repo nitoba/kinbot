@@ -9,7 +9,6 @@ import { t } from "../../lib/i18n";
 import { previewImageUrl, previewLinks, useLinkPreview, type LinkPreview } from "../../lib/kinbot/linkPreviews";
 import { siteIconUrl } from "../../lib/siteIcons";
 import { useApp } from "../../store";
-import "./hold-links-location.css";
 
 /** "exemplo.com.br/oferta": the address as a person reads it, without the scheme and "www.". */
 const readable = (url: string) => {

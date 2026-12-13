@@ -192,7 +192,12 @@ export function ApprovalFrame({
     const role = optionRole(option, options.indexOf(option));
     if (hold && role === "yes")
       return (
-        <div key={`${option.decision}:${index}`} data-primary="" data-role-slot={role} className={clsx("min-w-0", slot && "w-full")}>
+        <div
+          key={`${option.decision}:${index}`}
+          data-primary=""
+          data-role-slot={role}
+          className={clsx("min-w-0", slot && "w-full")}
+        >
           <HoldApprove
             decision={option.decision}
             label={optionLabel(option, options.indexOf(option), requestKind)}

@@ -7,7 +7,6 @@ import type { ReactNode } from "react";
 import { HandIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { useCoarsePointer, useHold, type HoldPhase } from "../../lib/kinbot/holdToApprove";
-import "./hold-links-location.css";
 
 export function HoldApprove({
   label,

@@ -25,11 +25,18 @@ const call = async (on: boolean, path: string) => {
   });
   const url = new URL(path, "http://kinbot.localhost");
   const handled = await routes.handle({ method: "GET" } as IncomingMessage, {} as ServerResponse, url);
-  return { handled, asked, sent: sent as unknown as { status: number; body: unknown; headers?: Record<string, string> } };
+  return {
+    handled,
+    asked,
+    sent: sent as unknown as { status: number; body: unknown; headers?: Record<string, string> },
+  };
 };
 
 test("with previews off nothing is fetched", async () => {
-  for (const path of ["/api/link-preview?url=https://example.com/", "/api/link-preview/image?url=https://example.com/"]) {
+  for (const path of [
+    "/api/link-preview?url=https://example.com/",
+    "/api/link-preview/image?url=https://example.com/",
+  ]) {
     const { handled, asked, sent } = await call(false, path);
     assert.equal(handled, true);
     assert.equal(sent.status, 404);

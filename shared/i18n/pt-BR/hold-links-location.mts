@@ -14,7 +14,6 @@ export const PT_HOLD_LINKS_LOCATION: Record<keyof typeof EN_HOLD_LINKS_LOCATION,
   "settings.row.appearance.link-previews": "Prévia de links",
   "settings.row.appearance.link-previews.help":
     "O Kinbot abre o link para mostrar título e imagem. Endereços da sua rede nunca são abertos.",
-  "settings.appearance.chat": "Na conversa",
 
   "location.title": "{bot} quer saber onde você está",
   "location.sub": "Só para esta pergunta. O Kinbot não guarda.",

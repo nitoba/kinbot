@@ -145,6 +145,21 @@ function AccentSetting({ settings }: { settings: Settings }) {
   );
 }
 
+/** (#302) For every device, like the rest of Details: off, the gateway fetches no page for a reply's links. */
+function LinkPreviewsSetting({ settings }: { settings: Settings }) {
+  return (
+    <SwitchSetting
+      id="appearance.link-previews"
+      label={entryOf("appearance.link-previews").label}
+      checked={settings.linkPreviews !== false}
+      save={async (linkPreviews) => {
+        await saveSettings({ linkPreviews });
+        forgetPreviews();
+      }}
+    />
+  );
+}
+
 export function AppearanceSection({ settings }: { settings: Settings }) {
   const { query } = useContext(SettingsView);
   const modeHit = useRowMatch("appearance.theme");
@@ -246,6 +261,7 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
               <summary>{t("settings.appearance.details.phone")}</summary>
               <div className="kf-rows settings-card mt-2">
                 <ShapeRows settings={settings} />
+                <LinkPreviewsSetting settings={settings} />
               </div>
             </details>
           </section>
@@ -257,20 +273,9 @@ export function AppearanceSection({ settings }: { settings: Settings }) {
         <SettingsCard title={t("settings.appearance.details")} hint={t("settings.appearance.details.hint")}>
           <ShapeRows settings={settings} />
           <AccentSetting settings={settings} />
+          <LinkPreviewsSetting settings={settings} />
         </SettingsCard>
       )}
-      <SettingsCard title={t("settings.appearance.chat")}>
-        {/* (#302) For every device: off, the gateway fetches no page for a reply's links */}
-        <SwitchSetting
-          id="appearance.link-previews"
-          label={entryOf("appearance.link-previews").label}
-          checked={settings.linkPreviews !== false}
-          save={async (linkPreviews) => {
-            await saveSettings({ linkPreviews });
-            forgetPreviews();
-          }}
-        />
-      </SettingsCard>
       <SettingsCard title={t("settings.appearance.device")} hint={t("settings.appearance.device.hint")}>
         <SegmentedSetting
           id="appearance.sidebar"

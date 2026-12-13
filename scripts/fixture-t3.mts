@@ -246,25 +246,25 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
         ? UI_SAMPLES
         : scenario === "hold-links-location"
           ? HLL_SAMPLES
-        : scenario === "avatars"
-          ? AVATAR_SAMPLES
-          : scenario === "activity"
-            ? ACTIVITY_SAMPLES
-            : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
-              ? ACCESS_SAMPLES
-              : scenario === "home-first-time" || scenario === "fresh-install"
-                ? []
-                : scenario === "bot-map"
-                  ? BOT_MAP_SAMPLES
-                  : scenario === "routines" || scenario === "spend"
-                    ? ROUTINES_SAMPLES
-                    : scenario === "skills"
-                      ? SKILLS_SAMPLES
-                      : scenario === "context"
-                        ? CONTEXT_SAMPLES
-                        : scenario === SHARE_SCENARIO
-                          ? SHARE_SAMPLES
-                          : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
+          : scenario === "avatars"
+            ? AVATAR_SAMPLES
+            : scenario === "activity"
+              ? ACTIVITY_SAMPLES
+              : scenario === "per-bot-access" || scenario === "approval-rules" || scenario === "room-discussions"
+                ? ACCESS_SAMPLES
+                : scenario === "home-first-time" || scenario === "fresh-install"
+                  ? []
+                  : scenario === "bot-map"
+                    ? BOT_MAP_SAMPLES
+                    : scenario === "routines" || scenario === "spend"
+                      ? ROUTINES_SAMPLES
+                      : scenario === "skills"
+                        ? SKILLS_SAMPLES
+                        : scenario === "context"
+                          ? CONTEXT_SAMPLES
+                          : scenario === SHARE_SCENARIO
+                            ? SHARE_SAMPLES
+                            : SAMPLES; // per-bot-access, and the discussions' bots have a level of their own; home-first-time has no bots; routines has the Routines page's five bots
 
 /** A machine the fake T3 links (T3's peer links), with threads reached only through its forwarded tools. */
 export type FixtureLink = {
@@ -789,8 +789,7 @@ export async function startFakeT3(
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
   const ui = scenario === "generative-ui" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
-  const hll =
-    scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
+  const hll = scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)
   const mcp =

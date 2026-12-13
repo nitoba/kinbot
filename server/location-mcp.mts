@@ -33,8 +33,7 @@ export function createLocationTools({
     instructions:
       "Also location_ask: asks where the person is, once, only when a request needs it; never store the answer.",
     async call(name, _args, context): Promise<ToolResult> {
-      if (name !== "location_ask")
-        return { content: [{ type: "text", text: `Unknown tool ${name}` }], isError: true };
+      if (name !== "location_ask") return { content: [{ type: "text", text: `Unknown tool ${name}` }], isError: true };
       const bot = context.auth.botSlug ?? "bot";
       const last = lastAsk.get(bot);
       if (last !== undefined && now() - last < LOCATION_ASK_GAP_MS) {

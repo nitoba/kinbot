@@ -41,14 +41,18 @@ const PAGE = `<!doctype html><html><head><meta charset="utf-8">
 const png = await sharp({ create: { width: 900, height: 600, channels: 3, background: "#0a8" } })
   .png()
   .toBuffer();
-const html = (body: string, extra: Record<string, string> = {}): Handler => (_req, res) => {
-  res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...extra });
-  res.end(body);
-};
-const redirect = (to: string | (() => string)): Handler => (_req, res) => {
-  res.writeHead(302, { location: typeof to === "string" ? to : to() });
-  res.end();
-};
+const html =
+  (body: string, extra: Record<string, string> = {}): Handler =>
+  (_req, res) => {
+    res.writeHead(200, { "content-type": "text/html; charset=utf-8", ...extra });
+    res.end(body);
+  };
+const redirect =
+  (to: string | (() => string)): Handler =>
+  (_req, res) => {
+    res.writeHead(302, { location: typeof to === "string" ? to : to() });
+    res.end();
+  };
 
 /** "site.example.com" answers 127.0.0.1, which only this guard allows, and only on the test server's port. */
 const testResolve: Resolver = async (host) => {
@@ -99,7 +103,12 @@ test("only http and https on their own ports, without credentials, are fetched",
     [42, "address"],
   ] as const)
     assert.equal(refusal(value), why, String(value).slice(0, 40));
-  for (const value of ["https://example.com/", "http://example.com/a?b=c", "https://example.com:443/x", "http://news.example.co.uk:80/"])
+  for (const value of [
+    "https://example.com/",
+    "http://example.com/a?b=c",
+    "https://example.com:443/x",
+    "http://news.example.co.uk:80/",
+  ])
     assert.equal(refusal(value), null, value);
 });
 
@@ -191,9 +200,15 @@ test("every redirect is judged again", async () => {
   routes.set("/to-loopback-name", redirect("http://localhost/"));
   routes.set("/to-metadata", redirect("http://169.254.169.254/latest/meta-data/"));
   routes.set("/to-mapped", redirect("http://[::ffff:7f00:1]/"));
-  routes.set("/to-private-dns", redirect(() => at("/", "intranet.example.com")));
+  routes.set(
+    "/to-private-dns",
+    redirect(() => at("/", "intranet.example.com")),
+  );
   routes.set("/to-file", redirect("file:///etc/passwd"));
-  routes.set("/to-credentials", redirect(() => `http://a:b@site.example.com:${port}/ok`));
+  routes.set(
+    "/to-credentials",
+    redirect(() => `http://a:b@site.example.com:${port}/ok`),
+  );
   routes.set("/to-other-port", redirect("http://site.example.com:1/"));
   for (const path of [
     "/to-private-ip",
@@ -259,7 +274,13 @@ test("a page is read up to its limit, a picture over its limit is dropped, and a
     res.end();
   });
   assert.equal(
-    await fetchPublic(at("/big.png"), { accept: "image/*", types: /^image\/png/, limit: 1024, resolve: testResolve, guard: testGuard }),
+    await fetchPublic(at("/big.png"), {
+      accept: "image/*",
+      types: /^image\/png/,
+      limit: 1024,
+      resolve: testResolve,
+      guard: testGuard,
+    }),
     null,
   );
   routes.set("/odd-encoding", html(PAGE, { "content-encoding": "compress" }));
@@ -289,7 +310,7 @@ test("the card: Open Graph words, a picture drawn again as WebP, the site; cache
   });
   let clock = 1_000_000;
   const previews = createLinkPreviews({ resolve: testResolve, guard: testGuard, now: () => clock });
-  const before = hits.length;
+  const start = hits.length;
   const card = await previews.preview(at("/pousada"));
   assert.deepEqual(card, {
     url: at("/pousada"),
@@ -302,9 +323,9 @@ test("the card: Open Graph words, a picture drawn again as WebP, the site; cache
   const info = await sharp(image!).metadata();
   assert.equal(info.format, "webp");
   assert.ok(info.width! <= 480 && info.height! <= 480);
-  assert.equal(hits.length - before, 2, "the page and its picture, once each");
+  assert.equal(hits.length - start, 2, "the page and its picture, once each");
   await previews.preview(at("/pousada"));
-  assert.equal(hits.length - before, 2, "the second ask is answered from the cache");
+  assert.equal(hits.length - start, 2, "the second ask is answered from the cache");
   routes.set("/gone", (_req, res) => {
     res.writeHead(500);
     res.end();

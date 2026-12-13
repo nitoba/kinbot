@@ -9,8 +9,7 @@ const TOUCH_CLICK_MS = 700;
 /** A finger that moves this far off the button has let go of it. */
 const SLOP_PX = 12;
 
-const AMOUNT =
-  /(?:R\$|US\$|\$|€|£|¥)\s?\d|\b\d[\d.,]*\s?(?:BRL|USD|EUR|GBP|reais|d[oó]lares|dollars|euros)\b/i;
+const AMOUNT = /(?:R\$|US\$|\$|€|£|¥)\s?\d|\b\d[\d.,]*\s?(?:BRL|USD|EUR|GBP|reais|d[oó]lares|dollars|euros)\b/i;
 const MONEY_WORDS =
   /\b(?:pay(?:s|ing|ment|ments)?|pague|purchas(?:e|es|ing)|buy(?:ing)?|checkout|transfer(?:s|ring)?|wire|refund|send money|subscribe|donat(?:e|ion)|withdraw(?:al)?|deposit|invoice|charge|pix|boleto|pagar|pagamento|comprar|compra|transferir|transfer[eê]ncia|cobran[çc]a|cobrar|assinar|assinatura|sacar|saque|depositar|doar|doa[çc][aã]o|fatura|reembolso)\b/i;
 const IRREVERSIBLE_WORDS =
@@ -96,7 +95,9 @@ export function useHold({
   /** When a finger last touched or left the button: the click a touch makes comes right after it. */
   const lastTouch = useRef(-Infinity);
   const latest = useRef({ approve, onPhase });
-  latest.current = { approve, onPhase };
+  useEffect(() => {
+    latest.current = { approve, onPhase };
+  });
 
   const setPhase = useCallback((next: HoldPhase) => {
     setPhaseState(next);

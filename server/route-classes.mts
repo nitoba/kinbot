@@ -176,6 +176,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/bot-talk", "org"],
   ["/api/bots", "org"],
   ["/api/bots/changes", "org"],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, "org"], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", "org"],
   ["/api/chat-links", "org"],
   ["/api/chat-titles", "org"],

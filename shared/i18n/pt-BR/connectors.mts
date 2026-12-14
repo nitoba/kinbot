@@ -132,7 +132,7 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
 
   "connectors.choice.for": "Para",
   "connectors.choice.bots": "Bots",
-  "connectors.choice.all": "Todos os bots, inclusive os novos",
+  "connectors.choice.all": "Todos os bots que você tem agora",
   "connectors.choice.canUse": "Pode usar",
   "connectors.choice.cantUse": "Não usa",
   "connectors.choice.pickOne": "Escolha pelo menos um bot.",
@@ -157,7 +157,7 @@ export const PT_CONNECTORS: Record<keyof typeof EN_CONNECTORS, string> = {
   "connectors.executor.chooseBots": "Escolher quais bots recebem o Executor: {label}",
   "connectors.executor.chooseTitle": "Quais bots recebem o Executor",
   "connectors.executor.chooseNote":
-    "O Executor conecta todos os seus aplicativos de uma vez: um bot recebe todos ou nenhum. Um token pessoal não permite limitar um aplicativo a alguns bots. Os bots criados depois recebem o Executor.",
+    "O Executor conecta todos os seus aplicativos de uma vez: um bot recebe todos ou nenhum. Um token pessoal não permite limitar um aplicativo a alguns bots. Um bot criado depois começa sem o Executor até você ligá-lo aqui.",
   "connectors.executor.denied.title": "Os bots estão sem o Executor agora",
   "connectors.executor.denied.text":
     "O Kinbot não consegue ler quais bots recebem o Executor, então nenhum bot o tem por enquanto. Salve sua escolha de novo para resolver.",

@@ -101,9 +101,7 @@ async function answeringNow(
 }
 
 const botOf = (auth: McpAuth): string | ToolResult =>
-  auth.botSlug && !auth.legacy
-    ? auth.botSlug
-    : toolError("Room tools need your own workspace credentials; the shared one can't say which Bot you are.");
+  auth.botSlug || toolError("Room tools need your own workspace credentials: they say which Bot you are.");
 
 export function createRoomMcpTools({
   rooms,

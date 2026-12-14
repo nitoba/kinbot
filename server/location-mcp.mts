@@ -78,7 +78,6 @@ export function createLocationTools({
     async call(name, _args, context): Promise<ToolResult> {
       if (name !== "location_ask") return { content: [{ type: "text", text: `Unknown tool ${name}` }], isError: true };
       const bot = context.auth.botSlug;
-      if (!bot) return refused("only a bot can ask where the person is.");
       const turn = await turnFor(bot).catch(() => null);
       const no = (why: string, text: string) => {
         log(`${bot}: location_ask refused (${why})`);

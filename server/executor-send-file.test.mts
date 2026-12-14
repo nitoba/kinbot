@@ -169,11 +169,7 @@ function setup(
   });
   if (options.forgetOnRevoke) proxy.onRevoke((slug) => tools.forget(slug));
   t.after(() => tools.forget());
-  const call = async (
-    name: string,
-    args: Record<string, unknown>,
-    auth: McpAuth = { botSlug: "ana", legacy: false },
-  ) => {
+  const call = async (name: string, args: Record<string, unknown>, auth: McpAuth = { botSlug: "ana" }) => {
     const result = (await tools.call(name, args, { auth, botFor: async () => ({ slug: "ana" }) })) as {
       content: { text: string }[];
       isError?: boolean;
@@ -302,7 +298,7 @@ test("an approval comes back to the bot and is answered on the same Executor ses
   const stranger = await call(
     "executor_send_file_resume",
     { requestId: "req-1", action: "accept" },
-    { botSlug: "bia", legacy: false },
+    { botSlug: "bia" },
   );
   assert.equal(stranger.error, true);
   const done = await call("executor_send_file_resume", { requestId: "req-1", action: "accept" });
@@ -432,16 +428,10 @@ test("an attachment swapped for a link out is refused", async (t) => {
   assert.equal(executor.calls.length, 0);
 });
 
-test("refused without the bot's own token, without Executor, or without one place for the file", async (t) => {
+test("refused without Executor, or without one place for the file", async (t) => {
   const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "none" });
   const where = await places(t);
   const { call, excluded } = setup(t, executor, where);
-  const shared = await call(
-    "executor_send_file",
-    { path: DRIVE, file: "docs/slip.pdf", input: driveInput },
-    { botSlug: null, legacy: true },
-  );
-  assert.match(shared.said, /bot's own token/);
   const both = await call("executor_send_file", {
     path: DRIVE,
     file: "docs/slip.pdf",
@@ -466,7 +456,7 @@ test("refused without the bot's own token, without Executor, or without one plac
   const elsewhere = await call(
     "executor_send_file",
     { path: DRIVE, file: "docs/slip.pdf", input: driveInput },
-    { botSlug: "remote", legacy: false },
+    { botSlug: "remote" },
   );
   assert.match(elsewhere.said, /isn't on this computer/);
   excluded.add("ana");

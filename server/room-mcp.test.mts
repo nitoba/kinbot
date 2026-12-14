@@ -20,7 +20,7 @@ const bots = ["alpha", "beta", "gamma"].map((slug) => ({
 }));
 const [ALPHA, BETA] = bots;
 const prompt = (room: Room) => promptFor({ room, member: room.members[0], message: { text: "hi" }, lines: [] });
-const BOT = (slug: string | null) => ({ botSlug: slug, legacy: slug === null });
+const BOT = (slug: string) => ({ botSlug: slug });
 
 async function setup(
   t: TestContext,
@@ -73,11 +73,7 @@ async function setup(
     roster: async () => bots,
     projection: projection ?? ((threadId) => rpc.call("orchestration.getThreadProjection", { threadId })),
   });
-  const call = async (
-    name: string,
-    args: Record<string, unknown>,
-    auth: { botSlug: string | null; legacy: boolean } = BOT("alpha"),
-  ) => {
+  const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
     const result = (await tools.call(name, args, { botFor: async () => ({ slug: "x" }), auth })) as {
       content: { text: string }[];
       isError?: boolean;
@@ -148,17 +144,13 @@ test("asking twice for the same discussion in one turn opens it once", async (t)
   assert.equal(sent.length, 1);
 });
 
-test("only the Bot that is answering can open: not a bystander, not the shared bearer, not outside a turn", async (t) => {
+test("only the Bot that is answering can open: not a bystander, not a call that names no bot, not outside a turn", async (t) => {
   const { call, channelAnswering, rooms } = await setup(t);
   const { channel } = await channelAnswering("infra");
   const bystander = await call("room_discussion_open", { room: "infra", title: "Mine" }, BOT("beta"));
   assert.match(bystander.text, /not answering a message in a room/);
-  const legacy = await call("room_discussion_open", { room: "infra", title: "Mine" }, BOT(null));
-  assert.match(legacy.text, /own workspace credentials/);
-  assert.equal(
-    (await call("room_discussion_resolve", { summary: "x" }, { botSlug: "alpha", legacy: true })).error,
-    true,
-  );
+  const nobody = await call("room_discussion_open", { room: "infra", title: "Mine" }, BOT(""));
+  assert.match(nobody.text, /own workspace credentials/);
   const stranger = await call("room_discussion_open", { room: "infra", title: "Mine" }, BOT("gamma"));
   assert.match(stranger.text, /not a member of a room called infra/);
   // The turn is over: its run has an outcome and the turn is done.

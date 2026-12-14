@@ -515,7 +515,7 @@ test("each Bot gets its own Executor approval mode, applied by the gateway on ev
         body: "{}",
       })
     ).status,
-    403,
+    401,
   );
   // A bot's token is revoked alone: the gateway's door shuts for that bot and stays open for the other.
   assert.equal((await app.request("/api/bots/alpha/mcp-token/revoke", "POST")).status, 200);

@@ -26,8 +26,8 @@ const tools = createHelperBotTools({
   audit: (entry) => audited.push({ ...entry, at: new Date(clock).toISOString() }),
   now: () => clock,
 });
-const context = (botSlug: string | null) => ({
-  auth: { botSlug, legacy: botSlug === null },
+const context = (botSlug: string) => ({
+  auth: { botSlug },
   botFor: async () => {
     throw new Error("the thread id isn't what says who is asking");
   },
@@ -76,9 +76,8 @@ test("bot_create is a tool of the bot MCP, and the caller is the bearer's bot", 
   });
 });
 
-test("the shared bearer, and a bearer of a bot that is gone, make nothing", async () => {
+test("a bearer of a bot that is gone makes nothing", async () => {
   const before = made.length;
-  assert.match(text(await tools.call("bot_create", { name: "X" }, context(null))), /doesn't name one/);
   assert.match(text(await tools.call("bot_create", { name: "X" }, context("ghost"))), /wasn't found/);
   assert.match(text(await tools.call("nope", {}, context("alpha"))), /Unknown tool/);
   assert.equal(made.length, before);

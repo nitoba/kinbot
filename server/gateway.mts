@@ -47,7 +47,7 @@ import {
 } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
-import { tokenForBot, tokenMatches } from "./bot-token.mts";
+import { SHARED_TOKEN_REFUSED, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
 import { createLinkPreviews } from "./link-preview.mts"; // (#302) a reply's link cards, fetched here behind the SSRF guard
 import { createLinkPreviewRoutes } from "./link-preview-routes.mts";
@@ -117,7 +117,7 @@ import {
   remotePlacementPatch,
   takenProjects,
 } from "./remote-bots.mts";
-import { clearBotMcpViaT3, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
+import { clearBotMcpViaT3, switchOffMcpServers, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import { createOutageAlerts } from "./machine-alerts.mts";
 import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
@@ -320,6 +320,7 @@ import { createMasker } from "./secret-mask.mts";
 import { createSecretRoutes } from "./secret-routes.mts";
 import { createBotSessionRoutes, createBotSessions, type SessionBot, type SessionThread } from "./bot-sessions.mts";
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
+import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
@@ -984,6 +985,15 @@ const retiredKeys = createRetiredTokens({ file: path.join(keysDir, "retired-keys
 const retiredSeen = new Set<string>();
 /** The sentence for a replaced key, else null; the first request of each bot with one is in the audit. */
 function explainRetired(raw: string) {
+  if (tokenMatches(raw, botMcpToken)) {
+    if (!retiredSeen.has(" shared")) {
+      retiredSeen.add(" shared");
+      try {
+        db.recordAudit({ action: "mcp.token.shared", status: "denied" });
+      } catch {}
+    }
+    return SHARED_TOKEN_REFUSED;
+  }
   const found = retiredKeys.lookup(raw);
   if (!found) return null;
   const key = found.slug ?? "";
@@ -2335,9 +2345,10 @@ await prepareBotHomes(botHomesOptions).catch((error) =>
     error instanceof Error ? error.message : error,
   ),
 );
+const mainBotHomes = createBotHomeStore({ file: botHomesFile, beforeWrite: checkKeys });
 const mainBots = createMainBotRegistry({
   botsRoot: cfg.botsRoot,
-  homes: createBotHomeStore({ file: botHomesFile, beforeWrite: checkKeys }),
+  homes: mainBotHomes,
   settings: createBotSettingsStore({ file: botSettingsFile, beforeWrite: checkKeys }),
   archivedProjects: async () => {
     if (archivedProjectsCache && Date.now() < archivedProjectsCache.expiresAt) return archivedProjectsCache.ids;
@@ -2415,6 +2426,63 @@ const containerAccess = createContainerAccess({
   publish: (folders) => writeContainerBots(isolationPlan(isolationPaths), folders),
   log: (line) => console.warn(line),
 });
+// (#306) The Vault items each bot may use: in the keys' folder too.
+// Every bot there is, by its folder (an unreadable bot.json, an adopted project on a disk that isn't mounted, and the ones in the
+// list of homes included), keeps every item at the first start; a bot first seen later whose folder is older than that does too.
+const vaultAccess = createVaultAccess({
+  file: path.join(keysDir, "vault-access.json"),
+  existingBots: async () => {
+    const homes = await mainBotHomes.all().catch(() => new Map<string, unknown>());
+    return [...new Set([...(await botFolders()).map(({ slug }) => slug), ...homes.keys()])];
+  },
+  createdAt: async (slug) => {
+    const folder = (await botFolders()).find((entry) => entry.slug === slug);
+    // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
+    return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
+  },
+  beforeWrite: checkKeys,
+  log: (line) => console.warn(line),
+});
+/** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
+async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
+  // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
+  // an unreadable one gives no bot anything, and with none at all every bot still has every item, as before.
+  await vaultAccess
+    .set(slug, [])
+    .catch((error) =>
+      console.warn(
+        `[vault] Couldn't write ${slug}'s empty Vault list:`,
+        error instanceof Error ? error.message : error,
+      ),
+    );
+  await connectorBots.newBot(slug, { mcp: !project });
+}
+/**
+ * (#306) Once a new bot has its T3 project, every MCP server there is switched off. Only T3's answer takes the bot off the list
+ * (`startedOff`): while T3 is slow, down or on a machine that's offline it stays on it, and is tried again at the next write of its
+ * tool settings and before its first conversation is opened (`requireStartedOff`). Returns whether it is done.
+ */
+async function switchOffForNewBot(slug: string, environmentId: string | null | undefined, projectId: string) {
+  if (!connectorBots.startsOff(slug)) return true;
+  try {
+    await switchOffMcpServers({ pool: environmentPool, environmentId: environmentId ?? "local", projectId });
+    await connectorBots.startedOff(slug);
+    return true;
+  } catch (error) {
+    console.warn(
+      `[connectors] Couldn't switch ${slug}'s MCP servers off yet; its first conversation waits, and it is tried again:`,
+      error instanceof Error ? error.message : error,
+    );
+    return false;
+  }
+}
+/** (#306) A new bot's first conversation isn't opened while its project could still give it the owner's MCP servers. */
+async function requireStartedOff(slug: string, environmentId: string | null | undefined, projectId: string) {
+  if (await switchOffForNewBot(slug, environmentId, projectId)) return;
+  throw new Error(
+    `${slug}'s first conversation waits until T3 Code switches the owner's MCP servers off in its project; trying again.`,
+  );
+}
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
 // Running dev servers in this machine's Bot workspaces: one shared, short-lived scan for every open chat.
@@ -2455,6 +2523,9 @@ const saveBot = async (slug: string, patch: BotPatch) => {
   ); // No level through a save
   if ("executorApproval" in patch)
     await approvalNotice.settled(slug).catch((error) => console.error("[bots] the approval notice stayed:", error));
+  // The provisioner saves a new bot's project here before it starts the bot's first session.
+  if (typeof patch.projectId === "string" && patch.projectId)
+    await switchOffForNewBot(slug, saved.activeEnvironmentId ?? saved.environmentId, patch.projectId);
   events.emit("bots", { action: "updated", slug });
   return (await withSavedLevel(saved, accessLevels, accessPending))!;
 };
@@ -2755,6 +2826,7 @@ async function writeMcpConfig(
   } catch {
     console.error("Executor credential unavailable; managed Executor MCP is disabled.");
   }
+  if (t3Target?.projectId) await switchOffForNewBot(slug, t3Target.environmentId, t3Target.projectId);
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
   if (t3Target?.projectId && cfg.botMcpUrl) {
     const key = `${t3Target.environmentId ?? "local"}:${t3Target.projectId}`;
@@ -3143,6 +3215,7 @@ async function createBotUnlocked(
   const picture = input.avatarImage == null ? null : await decodeAvatarImage(input.avatarImage);
   const slug = await freeSlug(input.name ?? "bot");
   const dir = botDir(slug);
+  await startsWithNothing(slug);
   if (seed) {
     await fs.mkdir(dir);
     importingSlugs.add(slug);
@@ -3203,6 +3276,11 @@ async function createBotUnlocked(
         runtimeMode,
         workspaceRoot: dir,
         machines: list,
+        // (#306) Its MCP servers are off on that machine before its main conversation is opened there (a second try for a slow T3).
+        beforeThread: async (projectId) => {
+          if (!(await switchOffForNewBot(slug, targetEnv, projectId)))
+            await requireStartedOff(slug, targetEnv, projectId);
+        },
       });
       const updated = await saveBot(
         slug,
@@ -3351,6 +3429,7 @@ async function adoptProject(input: AdoptRequest) {
       register: async (adoption) => {
         const slug = await freeSlug(adoption.project.title);
         const dir = botDir(slug);
+        await startsWithNothing(slug, { project: true }); // the project's MCP servers are the owner's own
         await createRemoteAdoptedData(cfg.botsRoot, dir, adoption.project.title); // (#89) The guarded write a local adoption makes
         const saved = await mainBots.save(
           slug,
@@ -3415,6 +3494,7 @@ async function adoptProject(input: AdoptRequest) {
   const name =
     typeof input.name === "string" && input.name.trim() ? input.name.trim() : (project.title ?? path.basename(dir));
   const slug = await freeSlug(name);
+  await startsWithNothing(slug, { project: true }); // the project's MCP servers are the owner's own
   const git = await gitRepo(dir);
   const { files, createdDirs } = await planAdoption(dir, git);
   const entry: AdoptedBot = {
@@ -3814,13 +3894,12 @@ function combineExtras(...sources: (ExtraTools | null)[]): ExtraTools | null {
   };
 }
 
-/** Accept a Bot's workspace bearer or the legacy shared bearer. */
+/** Accept a Bot's own workspace bearer; the shared secret itself is no bot (#306) and is refused (`explainRetired`). */
 async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
-  if (tokenMatches(raw, botMcpToken)) return { botSlug: null, legacy: true };
   for (const bot of await listBots()) {
     if (tokenMatches(raw, workspaceToken(bot.slug))) {
       retiredKeys.forgive(bot.slug);
-      return { botSlug: bot.slug, legacy: false };
+      return { botSlug: bot.slug };
     }
   }
   return null;
@@ -3993,6 +4072,7 @@ const findThreadOwner = createThreadOwnerFinder({
 });
 const botTools = createBotTools({
   vault,
+  access: vaultAccess,
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
   async findBotByThread(threadId: string) {
     const found = await findThreadOwner(threadId);
@@ -4698,6 +4778,16 @@ await containerAccess
   .catch((error) =>
     console.warn("[containers] Couldn't write the allowed bots:", error instanceof Error ? error.message : error),
   );
+// (#306) The first start with per-bot Vault lists: the bots here keep every item, and a bot made from now on starts with none.
+await vaultAccess
+  .seed()
+  .then((seeded) => seeded && console.log("[vault] The bots here keep every Vault item; new bots start with none."))
+  .catch((error) =>
+    console.warn(
+      "[vault] Couldn't write the per-bot Vault lists, so every bot still uses every item:",
+      error instanceof Error ? error.message : error,
+    ),
+  );
 try {
   isolation.refresh();
 } catch (error) {
@@ -4994,8 +5084,9 @@ const accessViewRoutes = createAccessViewRoutes({
   isRemote: async (bot) =>
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
   uncovered: uncoveredInstance,
-  vault: async () => {
-    const items = await vaultStore.list();
+  vault: async (slug) => {
+    const grant = await vaultAccess.itemsFor(slug);
+    const items = (await vaultStore.list()).filter((item) => mayUse(grant, item.id));
     return {
       logins: items.filter((item) => item.type === "login").length,
       tokens: items.filter((item) => item.botCanRead === true).length,
@@ -5012,6 +5103,21 @@ const accessViewRoutes = createAccessViewRoutes({
     ),
   since: () => isolation.since(),
   masking: () => ({ running: maskRunning, known: masker.stats().known }),
+});
+const vaultAccessRoutes = createVaultAccessRoutes({
+  access: vaultAccess,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
+  itemIds: async () => (await vaultStore.list()).map((item) => item.id),
+  audit: (botSlug, grant) =>
+    recordAudit({
+      botSlug,
+      action: "vault.access",
+      target: grant === "all" ? "all" : `${grant.length} items`,
+    }),
 });
 const containerAccessRoutes = createContainerAccessRoutes({
   access: containerAccess,
@@ -5290,6 +5396,7 @@ async function removeBotWithLevel(slug: string) {
     accessPending,
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
+  void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
@@ -5308,6 +5415,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   await containerAccess.forget(slug);
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {});
+  void vaultAccess.forget(slug).catch(() => {});
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
@@ -6353,6 +6461,7 @@ const server = http.createServer(async (req, res) => {
     if (await isolationRoutes.handle(req, res, url)) return;
     if (await botSessionRoutes.handle(req, res, url)) return; // (#160) /api/isolation/sessions
     if (await containerAccessRoutes.handle(req, res, url)) return; // (#168) PUT /api/bots/:slug/containers
+    if (await vaultAccessRoutes.handle(req, res, url)) return; // (#306) GET/PUT /api/bots/:slug/vault
     if (await accessViewRoutes.handle(req, res, url)) return; // (#67) /api/bots/:slug/access, /api/isolation/criteria
     if (await secretRoutes.handle(req, res, url)) return; // (#67) POST /api/secrets/reveal
     if (p === "/api/thread-meta" && req.method === "GET")
@@ -6830,6 +6939,8 @@ const provisioner = remoteOnly
       writeInstructions: writeBotInstructions,
       localEnvironmentId,
       withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+      // (#306) A new bot's first conversation waits until its project's MCP servers are off.
+      beforeLaunch: (bot) => requireStartedOff(bot.slug, bot.activeEnvironmentId ?? bot.environmentId, bot.projectId!),
     });
 
 // T3 settles a thread after a week idle; the threads Kinbot owns stay active. A new thread is

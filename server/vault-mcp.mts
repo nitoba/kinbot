@@ -8,6 +8,7 @@ import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import { CONTACT_FIELDS, repeatedValues, matchesSite, siteDomain, type Vault } from "./vault.mts";
+import { mayUse, type VaultGrant } from "./vault-access.mts";
 
 /** Tool arguments as an MCP client sent them; each tool checks the fields it uses. */
 type ToolArgs = Record<string, any>;
@@ -36,10 +37,9 @@ export interface BotRef {
   /** The machine the conversation it was found by is on: another machine's environment id, or null for this one. */
   threadEnvironmentId?: string | null;
 }
-/** The authenticated caller of the tool server: a Bot's own bearer, or the legacy shared bearer. */
+/** The authenticated caller of the tool server: the bot whose own bearer it sent (the shared one is refused, #306). */
 export interface McpAuth {
-  botSlug: string | null;
-  legacy: boolean;
+  botSlug: string;
 }
 /** More tools served alongside the Vault's (the Projects board and memory). */
 export interface ExtraTools {
@@ -53,6 +53,8 @@ export interface ExtraTools {
 }
 export interface BotToolsDeps {
   vault: Vault;
+  /** (#306) The items each bot may see and use (`vault-access.mts`), and the ones it saves itself. */
+  access: { itemsFor: (slug: string) => Promise<VaultGrant>; add: (slug: string, id: string) => Promise<void> };
   /** The bot any of whose conversations `threadId` is (its main one, a chat, a room thread…), else null. */
   findBotByThread: (threadId: string) => Promise<BotRef | null>;
   listTabs: (threadId: string, environmentId?: string | null) => Promise<BrowserTab[]>;
@@ -198,6 +200,12 @@ export const TOOLS = [
   },
 ];
 
+const ALLOW_HINT = "The user picks the Vault items you may use in your Access tab.";
+const NOT_YOURS = `That Vault item isn't one you may use. ${ALLOW_HINT}`;
+/** Every failure to save a login, the owner's login for that site being there included (#306): the same words. */
+const SAVE_FAILED =
+  "Couldn't save that login. Ask the user to save it in Settings › Vault and let you use it in your Access tab.";
+
 function toolError(text: string): ToolResult {
   return { content: [{ type: "text", text }], isError: true };
 }
@@ -220,6 +228,7 @@ function toolJson(value: unknown): ToolResult {
  */
 export function createBotTools({
   vault,
+  access,
   findBotByThread,
   listTabs,
   typeIntoTab,
@@ -249,14 +258,19 @@ export function createBotTools({
       );
     }
     if (path.dirname(real) !== root) throw new Error("secretFile must be the file request_secret returned.");
-    const st = await fs.stat(real);
-    if (!st.isFile() || st.size > MAX_SECRET_BYTES) throw new Error("That isn't a secret file from request_secret.");
-    const value = (await fs.readFile(real, "utf8")).replace(/\r?\n$/, "");
-    if (!value) throw new Error("That secret file is empty.");
-    return { value, path: real };
+    try {
+      const st = await fs.stat(real);
+      if (!st.isFile() || st.size > MAX_SECRET_BYTES) throw new Error("That isn't a secret file from request_secret.");
+      const value = (await fs.readFile(real, "utf8")).replace(/\r?\n$/, "");
+      if (!value) throw new Error("That secret file is empty.");
+      return { value, path: real };
+    } catch (error) {
+      await fs.rm(real, { force: true }).catch(() => {}); // T3's file, read or not: it doesn't wait 24 hours
+      throw error;
+    }
   }
 
-  async function botFor(threadId: unknown, auth: McpAuth = { botSlug: null, legacy: true }): Promise<BotRef> {
+  async function botFor(threadId: unknown, auth: McpAuth): Promise<BotRef> {
     if (typeof threadId !== "string" || !threadId)
       throw new Error(
         "threadId is required: pass the id of the conversation you are answering in ($T3CODE_THREAD_ID).",
@@ -266,14 +280,38 @@ export function createBotTools({
       throw new Error(
         "That threadId isn't one of your conversations. Pass the id of the conversation you are answering in ($T3CODE_THREAD_ID).",
       );
-    if (auth.botSlug && bot.slug !== auth.botSlug)
+    if (bot.slug !== auth.botSlug)
       throw new Error("That threadId belongs to another Bot. Pass your own conversation's id ($T3CODE_THREAD_ID).");
     return bot;
   }
 
+  /**
+   * An item the bot just made is on its list, or it isn't kept: one more try, then it is taken out of the Vault again, so the bot is
+   * never told it saved something it can't use.
+   */
+  async function keepFor(slug: string, id: string) {
+    try {
+      await access.add(slug, id).catch(() => access.add(slug, id));
+    } catch (error) {
+      await vault
+        .remove(id)
+        .catch((removeError: unknown) =>
+          log(`vault: couldn't take item ${id} out again: ${(removeError as Error)?.message ?? removeError}`),
+        );
+      throw error;
+    }
+  }
+
+  /** The login a bot asked for by id, when it may use it; an item off its list is refused before it is opened. */
+  async function loginFor(args: ToolArgs, auth: McpAuth) {
+    if (typeof args.loginId !== "string") return null;
+    if (!mayUse(await access.itemsFor(auth.botSlug), args.loginId)) throw new Error(NOT_YOURS);
+    return vault.get(args.loginId, { reveal: true });
+  }
+
   async function fill(args: ToolArgs, field: "password" | "username", auth: McpAuth): Promise<ToolResult> {
     const bot = await botFor(args.threadId, auth);
-    const login = typeof args.loginId === "string" ? await vault.get(args.loginId, { reveal: true }) : null;
+    const login = await loginFor(args, auth);
     if (!login || login.type !== "login") return toolError("No login with that id. Check vault_list.");
     const value = field === "password" ? login.password : login.username;
     if (!value) return toolError(`That login has no saved ${field}.`);
@@ -324,15 +362,12 @@ export function createBotTools({
     });
   }
 
-  async function callTool(
-    name: string,
-    args: ToolArgs = {},
-    auth: McpAuth = { botSlug: null, legacy: true },
-  ): Promise<ToolResult> {
+  async function callTool(name: string, args: ToolArgs, auth: McpAuth): Promise<ToolResult> {
     try {
       switch (name) {
         case "vault_list": {
-          const all = await vault.list();
+          const grant = await access.itemsFor(auth.botSlug);
+          const all = (await vault.list()).filter((item) => mayUse(grant, item.id));
           const q = String(args.search ?? "")
             .trim()
             .toLowerCase();
@@ -364,7 +399,7 @@ export function createBotTools({
             items,
             note: items.length
               ? "Passwords are never shown. Fill them with vault_fill_password; read API tokens with vault_secret_file."
-              : 'Nothing saved. Ask the user with request_secret (delivery "file"), then vault_save_login.',
+              : `Nothing saved that you may use. Ask the user with request_secret (delivery "file"), then vault_save_login. ${ALLOW_HINT}`,
           });
         }
         case "vault_fill_password":
@@ -373,41 +408,56 @@ export function createBotTools({
           return await fill(args, "username", auth);
         case "vault_save_login": {
           const bot = await botFor(args.threadId, auth);
-          const website = String(args.website ?? "").trim();
-          if (!siteDomain(website)) return toolError("website must be a site address like https://example.com");
           const secret = await readT3Secret(args.secretFile);
-          const input: {
-            website: string;
-            username: string;
-            password: string;
-            botCanRead: boolean;
-            title?: string;
-            hints?: string;
-          } = {
-            website,
-            username: String(args.username ?? "").trim(),
-            password: secret.value,
-            botCanRead: args.apiToken === true,
-          };
-          if (args.title) input.title = String(args.title);
-          if (args.hints) input.hints = String(args.hints);
-          const { item, updated } = await vault.saveLogin(input);
-          await fs.rm(secret.path, { force: true }).catch(() => {});
-          log(
-            `vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`,
-          );
-          return toolJson({
-            saved: true,
-            updated,
-            loginId: item.id,
-            site: item.domain,
-            title: item.title,
-            apiToken: item.botCanRead === true,
-          });
+          // The value is in the Vault now, or it never will be from this file: it goes on every path.
+          try {
+            const website = String(args.website ?? "").trim();
+            if (!siteDomain(website)) return toolError("website must be a site address like https://example.com");
+            const input: {
+              website: string;
+              username: string;
+              password: string;
+              botCanRead: boolean;
+              title?: string;
+              hints?: string;
+            } = {
+              website,
+              username: String(args.username ?? "").trim(),
+              password: secret.value,
+              botCanRead: args.apiToken === true,
+            };
+            if (args.title) input.title = String(args.title);
+            if (args.hints) input.hints = String(args.hints);
+            let saved: Awaited<ReturnType<Vault["saveLogin"]>>;
+            try {
+              const grant = await access.itemsFor(auth.botSlug);
+              // A login for the same site and user that isn't on the bot's list is the owner's: never overwritten by this bot,
+              // and the answer is the one any failure gets, so it doesn't tell the bot that login is there.
+              saved = await vault.saveLogin(input, { mayUpdate: (id) => mayUse(grant, id) });
+              if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
+            } catch (error) {
+              log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`);
+              return toolError(SAVE_FAILED);
+            }
+            const { item, updated } = saved;
+            log(
+              `vault: ${updated ? "updated" : "saved"} login ${item.id} for ${item.domain}${item.botCanRead ? " (api token)" : ""}, bot ${bot.slug}`,
+            );
+            return toolJson({
+              saved: true,
+              updated,
+              loginId: item.id,
+              site: item.domain,
+              title: item.title,
+              apiToken: item.botCanRead === true,
+            });
+          } finally {
+            await fs.rm(secret.path, { force: true }).catch(() => {});
+          }
         }
         case "vault_secret_file": {
           const bot = await botFor(args.threadId, auth);
-          const login = typeof args.loginId === "string" ? await vault.get(args.loginId, { reveal: true }) : null;
+          const login = await loginFor(args, auth);
           if (!login || login.type !== "login") return toolError("No login with that id. Check vault_list.");
           if (login.botCanRead !== true)
             return toolError(
@@ -445,6 +495,7 @@ export function createBotTools({
           )
             return toolError("Give at least a name, email, phone or street.");
           const item = await vault.create({ ...fields, type: "contact" });
+          await keepFor(auth.botSlug, item.id);
           log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
           return toolJson({ saved: true, contactId: item.id, title: item.title });
         }
@@ -458,10 +509,7 @@ export function createBotTools({
   }
 
   /** One JSON-RPC message → response object, or null for notifications. */
-  async function handleRpc(
-    msg: RpcMessage,
-    auth: McpAuth = { botSlug: null, legacy: true },
-  ): Promise<RpcResponse | null> {
+  async function handleRpc(msg: RpcMessage, auth: McpAuth): Promise<RpcResponse | null> {
     if (!msg || typeof msg !== "object" || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
       return { jsonrpc: "2.0", id: msg?.id ?? null, error: { code: -32600, message: "Invalid request" } };
     }

@@ -40,6 +40,7 @@ import type { Bot } from "../../lib/types";
 import { openSettings, useApp } from "../../store";
 import { useMcpList } from "../McpServers";
 import { ContainerRow } from "./ContainerAccess";
+import { VaultRow } from "./VaultAccess";
 import { Skeleton } from "./Shimmer";
 import { RunningSessions } from "./RunningSessions";
 import { AccessRow, AccessSection, AccessShimmer, HiddenRows, LockedRows, RemoteCard, StateCard } from "./AccessRows";
@@ -248,10 +249,7 @@ function AccessBody({ bot }: { bot: Bot }) {
             {t("acc.mcpRow", { name })}
           </AccessRow>
         ))}
-        <AccessRow icon={<KeyRoundIcon size={15} />} tag={t("acc.tag.vault")}>
-          {view.vault.logins ? t("acc.vaultLogins", { count: view.vault.logins }) : t("acc.vaultNone")}
-          {view.vault.tokens ? t("acc.vaultTokens", { count: view.vault.tokens }) : ""}
-        </AccessRow>
+        <VaultRow slug={bot.slug} name={bot.name} counts={view.vault} onChanged={(vault) => changed({ vault })} />
       </AccessSection>
       <AccessSection title={t("acc.sec.alone")} index={4}>
         <AccessRow

@@ -108,9 +108,9 @@ const specOf = (value: unknown) => {
   }
 };
 
-/** The calling bot: its own key says who it is; the shared key needs the id of one of its conversations. */
+/** The calling bot: its own key says who it is; a threadId, when given, must be one of its conversations. */
 async function whoCalls(args: Args, context: { botFor: (id: unknown) => Promise<{ slug: string }>; auth: McpAuth }) {
-  if (context.auth.botSlug && args.threadId === undefined) return context.auth.botSlug;
+  if (args.threadId === undefined) return context.auth.botSlug;
   return (await context.botFor(args.threadId)).slug;
 }
 

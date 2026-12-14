@@ -14,14 +14,14 @@ async function dir(t: TestContext) {
   return { root, file: path.join(root, "connectors.json") };
 }
 
-test("a bot gets Executor unless it is on the list of the ones that don't, so a bot made later gets it", async (t) => {
+test("a bot gets Executor unless it is on the list of the ones that don't", async (t) => {
   const d = await dir(t);
   const store = createConnectorBotsStore(d.file);
   assert.equal(store.executorFor("atlas"), true);
   await store.setExecutorExcept(["dev", "atlas", "dev", "Not A Slug!", 7 as never]);
   assert.deepEqual(
     store.read(),
-    { executor: { except: ["atlas", "dev"] }, denied: false },
+    { executor: { except: ["atlas", "dev"] }, mcp: { startOff: [] }, denied: false },
     "sorted, no repeats, only names a bot can have",
   );
   assert.equal(store.executorFor("atlas"), false);
@@ -29,7 +29,7 @@ test("a bot gets Executor unless it is on the list of the ones that don't, so a 
   if (process.platform !== "win32") assert.equal((await stat(d.file)).mode & 0o077, 0, "mode 600");
   assert.deepEqual(
     createConnectorBotsStore(d.file).read(),
-    { executor: { except: ["atlas", "dev"] }, denied: false },
+    { executor: { except: ["atlas", "dev"] }, mcp: { startOff: [] }, denied: false },
     "kept across a restart",
   );
   await store.forget("atlas");
@@ -38,7 +38,52 @@ test("a bot gets Executor unless it is on the list of the ones that don't, so a 
     ["dev"],
     "a deleted bot takes its entry with it",
   );
-  assert.deepEqual(parseConnectorBots("garbage"), { executor: { except: [] } });
+  assert.deepEqual(parseConnectorBots("garbage"), { executor: { except: [] }, mcp: { startOff: [] } });
+});
+
+test("(#306) a bot made now starts without Executor and with its MCP servers to switch off; the bots there before keep theirs", async (t) => {
+  const d = await dir(t);
+  // An install from before: a file with only the old list (or none at all), which is left as it is.
+  await writeFile(d.file, JSON.stringify({ executor: { except: ["dev"] } }), { mode: 0o600 });
+  const store = createConnectorBotsStore(d.file);
+  assert.equal(store.executorFor("atlas"), true, "a bot there before keeps Executor");
+  assert.equal(store.startsOff("atlas"), false, "and its MCP servers");
+  await store.newBot("nova");
+  await store.newBot("proj", { mcp: false }); // made from a project: its MCP servers are the owner's own
+  assert.equal(store.executorFor("nova"), false, "a new bot starts without Executor");
+  assert.equal(store.executorFor("proj"), false);
+  assert.equal(store.startsOff("nova"), true);
+  assert.equal(store.startsOff("proj"), false);
+  assert.equal(store.executorFor("atlas"), true);
+  assert.deepEqual(
+    JSON.parse(await readFile(d.file, "utf8")).executor.except,
+    ["dev", "nova", "proj"],
+    "an older Kinbot reads the same list, so a rollback keeps the new bots out",
+  );
+  // A choice saved on the page keeps the bots still to switch off.
+  await store.setExecutorExcept(["dev"]);
+  assert.equal(store.executorFor("nova"), true, "the owner turned it on");
+  assert.equal(store.startsOff("nova"), true);
+  await store.startedOff("nova");
+  assert.equal(createConnectorBotsStore(d.file).startsOff("nova"), false, "switched off once");
+  await store.newBot("gone");
+  await store.forget("gone");
+  assert.equal(store.startsOff("gone"), false);
+  assert.equal(
+    store.executorFor("gone"),
+    true,
+    "a deleted bot's entries go; a bot made later with its name gets them again",
+  );
+});
+
+test("(#306) a refused file is never written from a guess when a bot is made: nobody gets Executor meanwhile", async (t) => {
+  if (process.platform === "win32") return t.skip("POSIX modes");
+  const d = await dir(t);
+  await writeFile(d.file, JSON.stringify({ executor: { except: [] } }), { mode: 0o644 });
+  const store = createConnectorBotsStore(d.file, { warn: () => {} });
+  await store.newBot("nova");
+  assert.equal(store.executorFor("nova"), false);
+  assert.equal(JSON.parse(await readFile(d.file, "utf8")).executor.except.length, 0, "left as found");
 });
 
 test("a write checks the keys' folder first, a link at the file is replaced and never followed or read", async (t) => {

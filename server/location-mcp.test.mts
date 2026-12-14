@@ -31,16 +31,17 @@ function tools(
 ) {
   return createBotTools({
     vault: {} as Parameters<typeof createBotTools>[0]["vault"],
+    access: { itemsFor: async () => "all" as const, add: async () => {} },
     findBotByThread: async () => ({ slug: "alpha" }),
     listTabs: async () => [],
     typeIntoTab: async () => {},
     extra: createLocationTools({ turnFor, log: (line) => log.push(line), now }),
   });
 }
-const ask = async (bot: ReturnType<typeof tools>, botSlug: string | null = "alpha") =>
+const ask = async (bot: ReturnType<typeof tools>, botSlug = "alpha") =>
   (await bot.handleRpc(
     { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "location_ask", arguments: {} } },
-    { botSlug, legacy: botSlug === null } as never,
+    { botSlug },
   ))!.result as ToolResult;
 const shown = (result: ToolResult) => result.isError === undefined && /"shown":true/.test(result.content[0]!.text);
 const refusedWith = (result: ToolResult, words: RegExp) => {
@@ -51,7 +52,7 @@ const refusedWith = (result: ToolResult, words: RegExp) => {
 
 test("listed, with the rule: only when a request needs it, never up front, never stored", async () => {
   const bot = tools(async () => chat());
-  const list = await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const list = await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { botSlug: "alpha" });
   const tool = (list!.result as { tools: { name: string; description: string; inputSchema: any }[] }).tools.find(
     (entry) => entry.name === "location_ask",
   );
@@ -96,18 +97,6 @@ test("refused in a room, in a turn nobody typed, after a No, and where the chat 
     ),
     /couldn't tell which chat/,
   );
-  let asked = false;
-  refusedWith(
-    await ask(
-      tools(async () => {
-        asked = true;
-        return chat();
-      }),
-      null,
-    ),
-    /only a bot/,
-  );
-  assert.equal(asked, false, "the shared legacy bearer is no bot");
 });
 
 // A chat's history as T3 keeps it: the No is a message the person sent from the card, so it is there after a restart.

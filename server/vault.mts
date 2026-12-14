@@ -452,9 +452,9 @@ export function createVault({
     },
     /**
      * Saves a login a Bot collected with T3's secure card. A login with the same domain and username
-     * is updated instead of duplicated.
+     * is updated instead of duplicated, when `mayUpdate` allows that item (a bot updates only what it may use, #306).
      */
-    saveLogin(input?: VaultInput | null) {
+    saveLogin(input?: VaultInput | null, { mayUpdate = () => true }: { mayUpdate?: (id: string) => boolean } = {}) {
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
@@ -466,6 +466,8 @@ export function createVault({
             (x.username ?? "") === (item.username ?? ""),
         );
         if (i === -1) return { next: [...all, item], result: { item: redact(item), updated: false } };
+        // The caller answers this like any other failure, so it doesn't say such a login is there.
+        if (!mayUpdate(all[i].id)) throw httpError(403, "Not allowed");
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
         if (!("websites" in patch) && repeatedValues(all[i], "website").some((site) => siteDomain(site) === domain))

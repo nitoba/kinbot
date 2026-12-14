@@ -269,6 +269,7 @@ export function startProvisioner({
   intervalMs = 5000,
   callTimeoutMs = T3_CALL_TIMEOUT_MS,
   withAccess,
+  beforeLaunch,
 }: {
   t3Url: string;
   token: string;
@@ -284,6 +285,8 @@ export function startProvisioner({
   localEnvironmentId?: () => Promise<string | null | undefined>;
   /** Sets the bot's saved access mode on a thread, waits for T3's acknowledgement and sends the brief in the same turn of the bot's queue. */
   withAccess?: WithThreadAccess;
+  /** Throws while the bot's first conversation must wait (its project's MCP servers not off yet, #306); the next tick tries again. */
+  beforeLaunch?: (bot: Bot & { projectId: string }) => Promise<void>;
 }) {
   let client: T3Client | null = null;
   let inFlight: Promise<void> | null = null;
@@ -335,9 +338,10 @@ export function startProvisioner({
             const p = byId.get(bot.projectId)!;
             // A project the Bot was made from keeps its own title and icon.
             if (!bot.adopted) await syncBotProject(c, bot, p);
-            if (!bot.mainThreadId)
+            if (!bot.mainThreadId) {
+              await beforeLaunch?.({ ...bot, projectId: bot.projectId });
               await launchMain(c, bot, settings, p.defaultModelSelection, saveBot, Date.now, withAccess);
-            else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot, withAccess);
+            } else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot, withAccess);
           }
         } catch (error) {
           // A T3 that stopped answering would make every later Bot wait out its own timeout: end the tick and reconnect.
@@ -377,6 +381,7 @@ export function startProvisioner({
     }
     await saveBot(bot.slug, { projectId });
     if (!bot.adopted) await syncBotProject(c, bot, { ...existing, id: projectId });
+    await beforeLaunch?.({ ...bot, projectId });
     await launchMain(c, { ...bot, projectId }, settings, model, saveBot, Date.now, withAccess);
   }
 

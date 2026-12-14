@@ -316,8 +316,8 @@ test("the refresh prompt names the card, the question and the tools; the spec is
   assert.match(prompt, /routine_check_set/);
 });
 
-const context = (slug: string | null) => ({
-  auth: { botSlug: slug, legacy: slug === null },
+const context = (slug: string) => ({
+  auth: { botSlug: slug },
   botFor: async (threadId: unknown) => {
     if (threadId === "main-fin") return { slug: "financas" };
     throw new Error("That threadId isn't a Bot's main conversation.");
@@ -369,10 +369,13 @@ test("tools: the bot pins when asked, a suggestion after a No is refused, the ro
   );
   assert.match(text(updated), /"updated":true/);
   assert.equal(isError(await tools.call("dashboard_card_update", { cardId }, context("financas"))), true);
-  // The shared key needs the main thread id.
-  assert.equal(isError(await tools.call("dashboard_card_read", { cardId }, context(null))), true);
+  // A thread id, when given, must be one of the caller's own conversations.
   assert.equal(
-    isError(await tools.call("dashboard_card_read", { cardId, threadId: "main-fin" }, context(null))),
+    isError(await tools.call("dashboard_card_read", { cardId, threadId: "other" }, context("financas"))),
+    true,
+  );
+  assert.equal(
+    isError(await tools.call("dashboard_card_read", { cardId, threadId: "main-fin" }, context("financas"))),
     false,
   );
 });

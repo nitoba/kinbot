@@ -89,14 +89,7 @@ function proxyServer(t: TestContext, executor: { origin: string }, options: { co
   let token: string | null = REAL;
   const excluded = new Set<string>();
   const proxy = createExecutorProxy({
-    resolveAuth: async (raw) =>
-      raw === BOT_A
-        ? { botSlug: "a", legacy: false }
-        : raw === BOT_B
-          ? { botSlug: "b", legacy: false }
-          : raw === "shared"
-            ? { botSlug: null, legacy: true }
-            : null,
+    resolveAuth: async (raw) => (raw === BOT_A ? { botSlug: "a" } : raw === BOT_B ? { botSlug: "b" } : null),
     profile: () =>
       token === null || options.connected?.() === false
         ? null
@@ -233,7 +226,7 @@ test("only a bot's own token, only a bot that has Executor, only from this compu
   assert.equal(refused.status, 401);
   assert.equal(refused.headers.get("www-authenticate"), "Bearer");
   assert.equal((await post({ authorization: "Bearer nope" })).status, 401);
-  assert.equal((await post({ authorization: "Bearer shared" })).status, 403, "the shared bearer names no bot");
+  assert.equal((await post({ authorization: "Bearer shared" })).status, 401, "the shared bearer is no bot's");
   assert.equal(
     (await post({ authorization: `Bearer ${BOT_A}`, "x-forwarded-for": "1.2.3.4" })).status,
     403,
@@ -341,7 +334,7 @@ test("Disconnect while a body is still uploading: nothing reaches Executor, and 
   let token: string | null = "OLD-TOKEN";
   let upstreamCalls = 0;
   const proxy = createExecutorProxy({
-    resolveAuth: async (raw) => (raw === BOT_A ? { botSlug: "a", legacy: false } : null),
+    resolveAuth: async (raw) => (raw === BOT_A ? { botSlug: "a" } : null),
     profile: () =>
       token === null
         ? null
@@ -401,8 +394,7 @@ test("a body that never ends is turned away, and one bot can hold only so many r
   const executor = await fakeExecutor(t);
   let opened = 0;
   const proxy = createExecutorProxy({
-    resolveAuth: async (raw) =>
-      raw === BOT_A ? { botSlug: "a", legacy: false } : raw === BOT_B ? { botSlug: "b", legacy: false } : null,
+    resolveAuth: async (raw) => (raw === BOT_A ? { botSlug: "a" } : raw === BOT_B ? { botSlug: "b" } : null),
     profile: () =>
       executorConfiguration({ EXECUTOR_URL: executor.origin, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: REAL }).profile,
     allowed: () => true,

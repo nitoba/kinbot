@@ -79,10 +79,22 @@ export function botMcpFingerprint(servers: Record<string, HttpMcpDefinition | nu
 export type SyncBotMcpResult = { managedByT3: false } | { managedByT3: true; changed: boolean; fingerprint: string };
 
 async function readSettings(pool: SettingsPool, environmentId: string | null | undefined, timeoutMs: number) {
-  const settings = await pool.call<any>(environmentId, "server.getSettings", {}, timeoutMs).catch(() => null);
+  return readSettingsOrThrow(pool, environmentId, timeoutMs).catch(() => null);
+}
+/** T3 Code's settings; null when it answered without any. Rejects when it answered neither call (down, slow, offline). */
+async function readSettingsOrThrow(pool: SettingsPool, environmentId: string | null | undefined, timeoutMs: number) {
+  let answered = false;
+  const settings = await pool.call<any>(environmentId, "server.getSettings", {}, timeoutMs).then(
+    (value) => ((answered = true), value),
+    () => null,
+  );
   if (settings) return settings;
   // Some T3 Code answers settings only inside its config.
-  const config = await pool.call<any>(environmentId, "server.getConfig", {}, timeoutMs).catch(() => null);
+  const config = await pool.call<any>(environmentId, "server.getConfig", {}, timeoutMs).then(
+    (value) => ((answered = true), value),
+    () => null,
+  );
+  if (!answered) throw failure("T3 Code didn't answer, so the new bot's MCP servers aren't switched off yet.", 502);
   return config?.settings ?? null;
 }
 
@@ -194,6 +206,48 @@ export async function clearBotMcpViaT3({
       );
     } catch {
       throw failure("T3 Code didn't remove the Bot's tools.", 502);
+    }
+    return true;
+  });
+}
+
+/**
+ * (#306) A new bot starts with none of the owner's MCP servers: in its T3 project every server of this machine's settings is
+ * switched off (`{ enabled: false }`, T3's per-project switch), except the bot's own and any the project already has a setting
+ * for. The owner turns them on per bot (Settings › Connectors). Returns false when that T3 Code answered without MCP settings: it
+ * has no servers to give either. Rejects when T3 Code didn't answer (down, slow, the machine offline): nothing is known to be off.
+ */
+export async function switchOffMcpServers({
+  pool,
+  environmentId,
+  projectId,
+  timeoutMs = 15_000,
+}: {
+  pool: SettingsPool;
+  environmentId: string | null | undefined;
+  projectId: string;
+  timeoutMs?: number;
+}): Promise<boolean> {
+  if (!PROJECT_ID.test(projectId)) throw failure("Invalid project.");
+  return withSettingsLock(environmentId, async () => {
+    const settings = await readSettingsOrThrow(pool, environmentId, timeoutMs);
+    if (!supportsMcpSettings(settings)) return false;
+    const current = own(settings.projectSettingsOverrides, projectId) ?? {};
+    const servers: Record<string, T3Entry> = { ...(isRecord(current.mcpServers) ? current.mcpServers : {}) };
+    const off = Object.keys(settings.mcpServers).filter(
+      (name) => name !== BOT_SERVER && name !== EXECUTOR_SERVER && !Object.hasOwn(servers, name),
+    );
+    if (off.length === 0) return true;
+    for (const name of off) servers[name] = { enabled: false };
+    try {
+      await pool.call(
+        environmentId,
+        "server.updateSettings",
+        { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } },
+        timeoutMs,
+      );
+    } catch {
+      throw failure("T3 Code didn't switch the new bot's MCP servers off.", 502);
     }
     return true;
   });

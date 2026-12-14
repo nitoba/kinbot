@@ -128,7 +128,7 @@ export const EN_CONNECTORS = {
 
   "connectors.choice.for": "For",
   "connectors.choice.bots": "Bots",
-  "connectors.choice.all": "All bots, including new ones",
+  "connectors.choice.all": "All bots you have now",
   "connectors.choice.canUse": "Can use",
   "connectors.choice.cantUse": "Doesn't use",
   "connectors.choice.pickOne": "Pick at least one bot.",
@@ -151,7 +151,7 @@ export const EN_CONNECTORS = {
   "connectors.executor.chooseBots": "Choose which bots get Executor: {label}",
   "connectors.executor.chooseTitle": "Which bots get Executor",
   "connectors.executor.chooseNote":
-    "Executor connects all your apps at once: a bot gets every app or none. A personal token can't narrow one app to some bots. Bots made later get Executor.",
+    "Executor connects all your apps at once: a bot gets every app or none. A personal token can't narrow one app to some bots. A bot made later starts without Executor until you turn it on here.",
   "connectors.executor.denied.title": "Bots don't have Executor right now",
   "connectors.executor.denied.text":
     "Kinbot can't read which bots get Executor, so no bot has it for now. Save your choice again to fix it.",

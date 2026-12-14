@@ -819,9 +819,7 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
     instructions:
       "Also executor_send_file: send a file from your folder, or a conversation's attachment, to a connected app through Executor (a Drive upload, an email attachment) without writing a script.",
     async call(name, args: Args, context: { auth: McpAuth }): Promise<ToolResult> {
-      // The shared bearer names no bot: Executor is a bot's own, as on `/mcp/executor`.
       const slug = context.auth.botSlug;
-      if (!slug) return fail("Executor needs a bot's own token.");
       const now = sending.get(slug) ?? 0;
       if (now >= MAX_SENDING_PER_BOT)
         return fail(`You are sending ${now} files already. Wait for one to finish, then send this one.`);

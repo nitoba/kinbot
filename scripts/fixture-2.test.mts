@@ -1226,13 +1226,14 @@ test(
         body: "{}",
       });
       assert.equal(unknown.status, 401, "a bearer the gateway does not know is refused");
-      const shared = await tool(
-        "Bearer fixture-only" /* BOT_MCP_TOKEN, the legacy shared bearer */,
-        "room_discussion_open",
-        { room: "Design review", title: "Anonymous" },
-      );
-      assert.equal(shared.isError, true);
-      assert.match(shared.text, /own workspace credentials/, "the shared bearer cannot say which Bot is asking");
+      // BOT_MCP_TOKEN itself, the shared secret every bot's key is made from: no bot's (#306).
+      const shared = await fetch(fixture.url + "/mcp/bot", {
+        method: "POST",
+        headers: { authorization: "Bearer fixture-only", "content-type": "application/json" },
+        body: "{}",
+      });
+      assert.equal(shared.status, 401, "the shared bearer cannot say which Bot is asking");
+      assert.match(((await shared.json()) as Json).error, /shared bot key no longer opens the bot tools/);
       const refused = await tool(alpha, "room_discussion_open", { room: "Design review", title: "x".repeat(61) });
       assert.equal(refused.isError, true);
       assert.match(refused.text, /longer than 60/);

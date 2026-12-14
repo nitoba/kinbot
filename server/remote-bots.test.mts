@@ -527,3 +527,27 @@ test("adoptRemoteProject asks the same refusal a local project gets, and launche
   })) as any;
   assert.equal(adoption.project.workspaceRoot, "/home/me");
 });
+
+test("(#306) createRemoteBotOnEnvironment opens no main thread while the new bot's project can't be closed first", async () => {
+  const { pool, calls } = fakePool({ "env-nas": { projects: [] } });
+  const seen: string[] = [];
+  await assert.rejects(
+    createRemoteBotOnEnvironment({
+      pool,
+      targetEnvironmentId: "env-nas",
+      bot: { name: "Nova" },
+      workspaceRoot: "/srv/bots/nova",
+      ids: { projectId: "proj-1" },
+      beforeThread: async (projectId) => {
+        seen.push(projectId);
+        throw new Error("T3 Code didn't answer");
+      },
+    }),
+    /didn't answer/,
+  );
+  assert.deepEqual(seen, ["proj-1"], "asked once the project is there");
+  assert.equal(
+    calls.some((c) => c.tag === "orchestration.launchThread"),
+    false,
+  );
+});

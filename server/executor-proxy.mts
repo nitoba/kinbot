@@ -154,8 +154,6 @@ export function createExecutorProxy({
     const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
     if (!auth)
       return sendJson(401, { error: (raw && retired?.(raw)) || "unauthorized" }, { "www-authenticate": "Bearer" });
-    // The shared bearer names no bot, so there is no approval mode or list to apply: only a bot's own token.
-    if (!auth.botSlug) return sendJson(403, { error: "Executor needs a bot's own token." });
     if (!["POST", "GET", "DELETE"].includes(req.method ?? ""))
       return sendJson(405, { error: "Method not allowed" }, { allow: "POST, GET, DELETE" });
     const slug = auth.botSlug;

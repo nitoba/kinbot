@@ -6,12 +6,14 @@ import path from "node:path";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { createVault, matchesSite, siteDomain, redact, loadOrCreateKey, encrypt } from "./vault.mts";
+import { createVaultAccess } from "./vault-access.mts";
 import {
   createBotTools,
   handleMcpHttp,
   TOOLS,
   type BotToolsDeps,
   type BrowserTab,
+  type McpAuth,
   type ToolResult,
 } from "./vault-mcp.mts";
 
@@ -173,10 +175,15 @@ test("domain matching allows subdomains and refuses lookalikes", () => {
   assert.ok(!matchesSite("https://google.com/", ""));
 });
 
-function fakeDeps(t: TempVault, tabs: BrowserTab[]) {
+/** Every item, as the bots of an install from before the per-bot lists (#306) have. */
+const EVERY_ITEM = { itemsFor: async () => "all" as const, add: async () => {} };
+const SCOUT: McpAuth = { botSlug: "scout" };
+
+function fakeDeps(t: TempVault, tabs: BrowserTab[], access: BotToolsDeps["access"] = EVERY_ITEM) {
   const typed: Parameters<BotToolsDeps["typeIntoTab"]>[0][] = [];
-  const tools = createBotTools({
+  const bot = createBotTools({
     vault: t.vault,
+    access,
     findBotByThread: async (id) =>
       id === "thread-1" ? { slug: "scout", name: "Scout", mainThreadId: "thread-1" } : null,
     listTabs: async () => tabs,
@@ -184,7 +191,13 @@ function fakeDeps(t: TempVault, tabs: BrowserTab[]) {
     secretsDir: path.join(t.dir, "t3-secrets"),
     tokenDir: path.join(t.dir, "bot-secrets"),
   });
-  t.pending.push(tools.ready);
+  t.pending.push(bot.ready);
+  // Scout's own bearer, unless a call says otherwise.
+  const tools = {
+    ...bot,
+    callTool: (name: string, args: Record<string, unknown>, auth = SCOUT) => bot.callTool(name, args, auth),
+    handleRpc: (message: unknown, auth = SCOUT) => bot.handleRpc(message, auth),
+  };
   return { tools, typed };
 }
 
@@ -322,13 +335,14 @@ test("every conversation of the calling bot fills on its own tab; another bot's,
     const typed: Parameters<BotToolsDeps["typeIntoTab"]>[0][] = [];
     const tools = createBotTools({
       vault: t.vault,
+      access: EVERY_ITEM,
       findBotByThread: async (id) => owners[id] ?? null,
       listTabs: async (threadId, environmentId) => (listed.push([threadId, environmentId]), tabsOf[threadId] ?? []),
       typeIntoTab: async (x) => typed.push(x),
       tokenDir: path.join(t.dir, "bot-secrets"),
     });
     t.pending.push(tools.ready);
-    const scout = { botSlug: "scout", legacy: false };
+    const scout = { botSlug: "scout" };
     const fill = (threadId: string) => tools.callTool("vault_fill_password", { loginId: login.id, threadId }, scout);
 
     const ok = await fill("chat-2");
@@ -509,7 +523,7 @@ test("MCP over HTTP needs the bearer, refuses tunnel traffic and GET", async () 
   const server = http.createServer((req, res) =>
     handleMcpHttp(req, res, {
       tools,
-      resolveAuth: async (raw) => (raw === "secret-token" ? { botSlug: null, legacy: true } : null),
+      resolveAuth: async (raw) => (raw === "secret-token" ? { botSlug: "scout" } : null),
       readBody,
     }),
   );
@@ -673,6 +687,169 @@ test("legacy encrypted records need no migration and repeated CSV exports retain
     assert.match(contacts, /kind,note,emails,phones/);
     assert.match(contacts, /second@example.invalid/);
     assert.match(contacts, /222/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("(#306) a bot sees and uses only the Vault items on its list; what it saves is its own; the owner's are never overwritten", async () => {
+  const t = await tempVault();
+  try {
+    const mine = await t.vault.create({
+      type: "login",
+      website: "https://a.example",
+      username: "me",
+      password: PASSWORD,
+    });
+    const owners = await t.vault.create({
+      type: "login",
+      website: "https://b.example",
+      username: "boss",
+      password: "owner-only-pass",
+      botCanRead: true,
+    });
+    const access = createVaultAccess({ file: path.join(t.dir, "vault-access.json"), existingBots: async () => [] });
+    await access.seed(); // an install whose bots were all made after the lists
+    await access.set("scout", [mine.id]);
+    const { tools, typed } = fakeDeps(t, [{ tabId: "tab-1", url: "https://b.example/login" }], access);
+
+    const listed = JSON.parse(textOf(await tools.callTool("vault_list", {})));
+    assert.deepEqual(
+      listed.items.map((item: { id: string }) => item.id),
+      [mine.id],
+      "another item isn't listed",
+    );
+    for (const name of ["vault_fill_password", "vault_fill_username", "vault_secret_file"]) {
+      const refused = await tools.callTool(name, { loginId: owners.id, threadId: "thread-1" });
+      assert.equal(refused.isError, true, name);
+      assert.match(textOf(refused), /isn't one you may use/, name);
+      assert.ok(!textOf(refused).includes("owner-only-pass"));
+    }
+    assert.equal(typed.length, 0, "nothing typed from an item off the list");
+    const otherBot = await tools.callTool(
+      "vault_fill_password",
+      { loginId: mine.id, threadId: "thread-1" },
+      { botSlug: "someone" },
+    );
+    assert.match(textOf(otherBot), /belongs to another Bot/, "another bot's thread with this bot's bearer");
+
+    const secrets = path.join(t.dir, "t3-secrets");
+    await mkdir(secrets, { recursive: true });
+    const secret = async (name: string, value: string) => {
+      const file = path.join(secrets, name);
+      await writeFile(file, `${value}\n`, { mode: 0o600 });
+      return file;
+    };
+    const over = await tools.callTool("vault_save_login", {
+      website: "https://b.example",
+      username: "boss",
+      secretFile: await secret("aaa111", "bots-guess"),
+      threadId: "thread-1",
+    });
+    assert.equal(over.isError, true);
+    assert.equal(textOf(over), SAVE_FAILED, "the words of any failure: it doesn't say that login is there");
+    assert.equal((await t.vault.get(owners.id, { reveal: true }))!.password, "owner-only-pass", "left as it was");
+    await assert.rejects(stat(path.join(secrets, "aaa111")), { code: "ENOENT" }, "T3's file goes all the same");
+
+    const saved = JSON.parse(
+      textOf(
+        await tools.callTool("vault_save_login", {
+          website: "https://c.example",
+          username: "bot",
+          secretFile: await secret("bbb222", "new-pass"),
+          threadId: "thread-1",
+        }),
+      ),
+    );
+    const contact = JSON.parse(
+      textOf(
+        await tools.callTool("vault_save_contact", { name: "Sam", email: "sam@example.com", threadId: "thread-1" }),
+      ),
+    );
+    assert.deepEqual(
+      await access.itemsFor("scout"),
+      [mine.id, saved.loginId, contact.contactId].toSorted(),
+      "what it saved is on its list",
+    );
+    assert.deepEqual(await access.itemsFor("other"), [], "and nobody else's");
+
+    // A bot with no list (made after the first start, before the owner picked anything) sees nothing.
+    await access.forget("scout");
+    const none = JSON.parse(textOf(await tools.callTool("vault_list", {})));
+    assert.deepEqual(none.items, []);
+    assert.match(none.note, /Access tab/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+const SAVE_FAILED =
+  "Couldn't save that login. Ask the user to save it in Settings › Vault and let you use it in your Access tab.";
+
+test("(#306) save_login: T3's file goes on every path, and a login the bot can't be given is taken out again", async () => {
+  const t = await tempVault();
+  try {
+    const secrets = path.join(t.dir, "t3-secrets");
+    await mkdir(secrets, { recursive: true });
+    const secret = async (name: string, value = "pass-1") => {
+      const file = path.join(secrets, name);
+      await writeFile(file, `${value}\n`, { mode: 0o600 });
+      return file;
+    };
+    let failures = 0;
+    const added: string[] = [];
+    const access: BotToolsDeps["access"] = {
+      itemsFor: async () => added,
+      add: async (_slug, id) => {
+        if (failures > 0) {
+          failures--;
+          throw new Error("disk full");
+        }
+        added.push(id);
+      },
+    };
+    const { tools } = fakeDeps(t, [], access);
+    const save = async (name: string, args: Record<string, unknown> = {}) =>
+      tools.callTool("vault_save_login", {
+        website: "https://d.example",
+        username: name,
+        secretFile: await secret(name),
+        threadId: "thread-1",
+        ...args,
+      });
+
+    const badSite = await save("one", { website: "not a site" });
+    assert.match(textOf(badSite), /website must be a site address/);
+    await assert.rejects(stat(path.join(secrets, "one")), { code: "ENOENT" }, "a refused call deletes it too");
+    await writeFile(path.join(secrets, "empty"), "", { mode: 0o600 });
+    const empty = await tools.callTool("vault_save_login", {
+      website: "https://d.example",
+      secretFile: path.join(secrets, "empty"),
+      threadId: "thread-1",
+    });
+    assert.match(textOf(empty), /empty/);
+    await assert.rejects(stat(path.join(secrets, "empty")), { code: "ENOENT" }, "an empty one too");
+
+    failures = 1; // one failed write of its list: tried again, and kept
+    const kept = JSON.parse(textOf(await save("two")));
+    assert.deepEqual(added, [kept.loginId]);
+    assert.ok(await t.vault.get(kept.loginId));
+
+    failures = 2; // its list can't be written: the login is taken out again, and the bot is told it isn't saved
+    const lost = await save("three");
+    assert.equal(lost.isError, true);
+    assert.equal(textOf(lost), SAVE_FAILED);
+    assert.deepEqual(
+      (await t.vault.list()).map((item) => item.username),
+      ["two"],
+      "no login left behind that the bot can't use",
+    );
+    await assert.rejects(stat(path.join(secrets, "three")), { code: "ENOENT" });
+
+    failures = 2; // the same for a contact
+    const contact = await tools.callTool("vault_save_contact", { name: "Sam", threadId: "thread-1" });
+    assert.equal(contact.isError, true);
+    assert.equal((await t.vault.list()).length, 1);
   } finally {
     await t.cleanup();
   }

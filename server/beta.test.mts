@@ -174,6 +174,7 @@ test("switched off, projects_* tools are neither listed nor callable; the Vault 
   >[0]["vault"];
   const tools = createBotTools({
     vault,
+    access: { itemsFor: async () => "all" as const, add: async () => {} },
     findBotByThread: async () => ({ slug: "ops", name: "Ops", mainThreadId: "t" }),
     listTabs: async () => [],
     typeIntoTab: async () => {},
@@ -181,13 +182,19 @@ test("switched off, projects_* tools are neither listed nor callable; the Vault 
   });
   const names = async () =>
     (
-      (await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }))!.result as { tools: { name: string }[] }
+      (await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { botSlug: "ops" }))!.result as {
+        tools: { name: string }[];
+      }
     ).tools.map((t) => t.name);
   const call = (name: string, args: Record<string, unknown> = {}) =>
-    tools.handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } });
+    tools.handleRpc(
+      { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } },
+      { botSlug: "ops" },
+    );
   const init = async () =>
     (
-      (await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }))!.result as {
+      (await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }, { botSlug: "ops" }))!
+        .result as {
         instructions: string;
       }
     ).instructions;

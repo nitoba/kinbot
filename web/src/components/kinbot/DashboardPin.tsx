@@ -18,7 +18,7 @@ import {
 import type { Entry } from "../../lib/transcript";
 import type { Bot } from "../../lib/types";
 import { openDashboard, toast, useApp } from "../../store";
-import { DASHBOARD_LIMITS, DEFAULT_TIME, suggestionKey } from "../../../../shared/dashboard.mts";
+import { cardTitle, DASHBOARD_LIMITS, DEFAULT_TIME, suggestionKey } from "../../../../shared/dashboard.mts";
 import type { UiSpec } from "../../../../shared/ui-spec.mts";
 import { Pill, Switch } from "../ui";
 import { RowCard } from "./Receipt";
@@ -50,7 +50,8 @@ export function PinBar({
   bot: Pick<Bot, "slug" | "name">;
   readOnly?: boolean;
 }) {
-  const pinned = useDashboard((state) => pinnedFrom(state.cards, threadId, entry.id));
+  const title = cardTitle(entry.spec);
+  const pinned = useDashboard((state) => pinnedFrom(state.cards, threadId, entry.id, title));
   const [open, setOpen] = useState(false);
   if (readOnly && !pinned) return null;
   return (
@@ -59,6 +60,8 @@ export function PinBar({
         <button type="button" className="dash-pin-btn" data-pinned="" onClick={() => openDashboard(pinned.tabId)}>
           <CheckIcon size={14} aria-hidden="true" />
           {t("dash.pinned")}
+          <span aria-hidden="true">·</span>
+          <span className="dash-pin-open">{t("dash.openShort")}</span>
         </button>
       ) : (
         <button type="button" className="dash-pin-btn" aria-expanded={open} onClick={() => setOpen((on) => !on)}>
@@ -285,7 +288,7 @@ export function PinOffer({
   bot: Pick<Bot, "slug" | "name" | "color">;
   readOnly?: boolean;
 }) {
-  const pinned = useDashboard((state) => pinnedFrom(state.cards, threadId, entry.id));
+  const pinned = useDashboard((state) => pinnedFrom(state.cards, threadId, entry.id, entry.title));
   const declined = useDashboard((state) => state.declined.includes(`${bot.slug}:${suggestionKey(entry.title)}`));
   const [busy, setBusy] = useState<"pin" | "no" | null>(null);
   const settled = pinned ? "pinned" : declined ? "declined" : "open";

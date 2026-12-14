@@ -71,7 +71,8 @@ export const EN_DASHBOARD = {
   "dash.moveTitle": "Move to the tab",
 
   "dash.pin": "Pin to dashboard",
-  "dash.pinned": "On the dashboard",
+  "dash.pinned": "On your dashboard",
+  "dash.openShort": "Open",
   "dash.inTab": "In the tab",
   "dash.newTab": "New tab…",
   "dash.pinAction": "Pin",

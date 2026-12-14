@@ -376,6 +376,64 @@ test("tools: the bot pins when asked, a suggestion after a No is refused, the ro
   );
 });
 
+test("the same chat card is pinned once, whoever pins it: the person, the bot when asked, or a suggestion; unpin lets it back", async (t) => {
+  const { dashboard } = setup(t);
+  const tools = createDashboardTools({ dashboard });
+  const count = async () => (await dashboard.view()).cards.length;
+
+  // The bot pins it (its tool has no call id), then the person taps "Pin to dashboard" on the card above, and accepts the offer.
+  const byBot = JSON.parse(
+    text(
+      await tools.call(
+        "dashboard_pin",
+        { threadId: "main-fin", spec: spec(), ask: "Spending?" },
+        context("financas"),
+      ),
+    ),
+  );
+  const botThread = "main-fin";
+  const byHand = await dashboard.pin(pin({ threadId: botThread, itemId: "item-card" }));
+  assert.equal("already" in byHand, true, "the person's pin of the card the bot pinned is the same card");
+  assert.equal(byHand.card.id, byBot.cardId);
+  const bySuggestion = await dashboard.pin(pin({ threadId: botThread, itemId: "item-offer" }));
+  assert.equal(bySuggestion.card.id, byBot.cardId);
+  assert.equal(await count(), 1);
+
+  // The person pins first; the bot asked to pin the same card is told it is there, and nothing doubles.
+  const first = await dashboard.pin(pin({ threadId: "thread-other", itemId: "item-9", spec: spec("Bills due") }));
+  assert.equal("already" in first, false);
+  assert.equal(await count(), 2);
+  const again = await dashboard.pin(pin({ threadId: "thread-other", itemId: null, spec: spec("Bills due") }));
+  assert.equal(again.card.id, first.card.id);
+  assert.equal(await count(), 2);
+
+  // The same title in another chat, or another card in the same chat, is another card.
+  assert.equal("already" in (await dashboard.pin(pin({ threadId: "thread-third", itemId: "item-1" }))), false);
+  assert.equal("already" in (await dashboard.pin(pin({ itemId: "item-2", spec: spec("Packages") }))), false);
+  assert.equal(await count(), 4);
+
+  // The tool says so instead of "Pinned".
+  const told = JSON.parse(
+    text(
+      await tools.call(
+        "dashboard_pin",
+        { threadId: "main-fin", spec: spec(), ask: "Spending?" },
+        context("financas"),
+      ),
+    ),
+  );
+  assert.equal(told.already, true);
+  assert.equal(told.cardId, byBot.cardId);
+  assert.equal(await count(), 4);
+
+  // Unpinned, the card can be pinned again (the chat's button is back).
+  await dashboard.unpin(byBot.cardId);
+  assert.equal(await count(), 3);
+  const back = await dashboard.pin(pin({ threadId: botThread, itemId: "item-card" }));
+  assert.equal("already" in back, false);
+  assert.notEqual(back.card.id, byBot.cardId);
+});
+
 test("routes: the view, a pin, a change, unpin and Undo, a foreign origin refused, an unknown bot refused", async (t) => {
   const { dashboard } = setup(t);
   const routes = createDashboardRoutes({

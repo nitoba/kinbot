@@ -438,6 +438,10 @@
     border-color: color-mix(in srgb, var(--action) 34%, var(--edge));
     color: color-mix(in srgb, var(--action) 62%, var(--fg));
   }
+  .dash-pin-open {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
   .dash-pin-panel {
     --tint: var(--action);
     display: flex;

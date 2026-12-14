@@ -84,5 +84,20 @@ export function cardTitle(spec: UiSpec, given?: unknown): string {
   );
 }
 
+/** Is this dashboard card the chat card (thread, the call that drew it, its title)? One card per chat and title: the bot's pin tool
+ * doesn't know the call's id, so a card pinned by the bot, by the person or by accepting a suggestion all answer to the same
+ * title. The chat shows "On your dashboard" for it, and a second pin of it is refused (the first is returned). */
+export const isSource = (
+  card: Pick<DashboardCard, "threadId" | "itemId" | "title">,
+  threadId: string,
+  itemId: string | null,
+  title: string,
+) => {
+  if (card.threadId !== threadId) return false;
+  if (itemId && card.itemId === itemId) return true;
+  const key = suggestionKey(title);
+  return !!key && suggestionKey(card.title) === key;
+};
+
 const STALE: readonly StaleReason[] = ["off", "failed", "app", "other"];
 export const isStaleReason = (value: unknown): value is StaleReason => STALE.includes(value as StaleReason);

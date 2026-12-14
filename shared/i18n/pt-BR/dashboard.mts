@@ -73,6 +73,7 @@ export const PT_DASHBOARD: Record<keyof typeof EN_DASHBOARD, string> = {
 
   "dash.pin": "Fixar no painel",
   "dash.pinned": "No painel",
+  "dash.openShort": "Abrir",
   "dash.inTab": "Na aba",
   "dash.newTab": "Nova aba…",
   "dash.pinAction": "Fixar",

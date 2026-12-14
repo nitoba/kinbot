@@ -8,12 +8,15 @@ type Store = { getState: () => Record<string, unknown>; setState: (patch: object
 const env = await moduleEnv<{
   HomeDashboard: unknown;
   DashboardPage: unknown;
+  PinBar: unknown;
+  PinOffer: unknown;
   useDashboard: Store;
   useApp: Store;
 }>(
   "dashboard",
   (path) => `export { HomeDashboard } from ${path("components/kinbot/HomeDashboard.tsx")};
              export { DashboardPage } from ${path("components/kinbot/DashboardPage.tsx")};
+             export { PinBar, PinOffer } from ${path("components/kinbot/DashboardPin.tsx")};
              export { useDashboard } from ${path("lib/kinbot/dashboard.ts")};
              export { useApp } from ${path("store.ts")};`,
 );
@@ -96,4 +99,72 @@ test("an empty dashboard says how cards get there", async () => {
   show([]);
   await env.mount(h(mod.DashboardPage, { narrow: false, onBack: () => {} }));
   assert.match(document.querySelector(".dash-empty")?.textContent ?? "", /Nothing pinned yet/);
+});
+
+// A chat card knows whether it is pinned, whoever pinned it (the person, the bot when asked, or by accepting an offer).
+const CHAT = "thread-financas";
+const cardEntry = (title: string, id = "item-card") => ({
+  kind: "ui-card" as const,
+  id,
+  at: new Date().toISOString(),
+  runId: null,
+  ordinal: 4,
+  spec: card(title).spec,
+});
+const FIN = { slug: "financas", name: "Finance", color: "#5b8" };
+const pinBar = (title: string, threadId = CHAT) =>
+  env.mount(h(mod.PinBar, { entry: cardEntry(title), threadId, bot: FIN }));
+const barText = () => document.querySelector(".dash-pinbar")?.textContent ?? "";
+const pinButton = () => document.querySelector(".dash-pinbar .dash-pin-btn:not([data-pinned])");
+
+test("a chat card the person pinned says 'On your dashboard · Open' instead of offering the pin", async () => {
+  show([card("Spending", { itemId: "item-card" })]);
+  await pinBar("Spending");
+  assert.equal(pinButton() === null, true);
+  assert.match(barText(), /On your dashboard\s*·\s*Open/);
+});
+
+test("a card the bot pinned when asked (no call id) is pinned for the chat card above it", async () => {
+  show([card("Spending")]);
+  await pinBar("Spending");
+  assert.equal(pinButton() === null, true, "no second Pin to dashboard");
+  assert.match(barText(), /On your dashboard/);
+  assert.match(barText(), /Open/);
+});
+
+test("a card pinned by accepting a suggestion is pinned for the chat card the suggestion is about", async () => {
+  show([card("Spending", { itemId: "item-offer" })]);
+  await pinBar("Spending");
+  assert.equal(pinButton() === null, true);
+  assert.match(barText(), /On your dashboard/);
+});
+
+test("unpinned, or pinned from another chat or another card, the chat card offers the pin", async () => {
+  show([card("Spending", { threadId: "thread-other" }), card("Packages")]);
+  await pinBar("Spending");
+  assert.equal(pinButton() === null, false);
+  assert.match(barText(), /Pin to dashboard/);
+
+  // Unpinning it brings the button back.
+  await env.unmount();
+  show([card("Spending")]);
+  await pinBar("Spending");
+  assert.equal(pinButton() === null, true);
+  await env.act(async () => show([]));
+  assert.match(barText(), /Pin to dashboard/);
+});
+
+test("an offer whose card is already on the dashboard reads as pinned, with no Pin button", async () => {
+  show([card("Spending")]);
+  const entry = {
+    kind: "dash-suggest" as const,
+    id: "item-offer",
+    at: new Date().toISOString(),
+    runId: null,
+    spec: card("Spending").spec,
+    ask: "Spending?",
+    title: "Spending",
+  };
+  await env.mount(h(mod.PinOffer, { entry, threadId: CHAT, bot: FIN }));
+  assert.equal(document.querySelector("[data-dash-offer]")?.getAttribute("data-dash-offer"), "pinned");
 });

@@ -22,6 +22,7 @@ import {
   cardTitle,
   DASHBOARD_LIMITS,
   DEFAULT_TIME,
+  isSource,
   isStaleReason,
   oneLine,
   suggestionKey,
@@ -289,10 +290,10 @@ export function createDashboard({
         if (s.cards.length >= DASHBOARD_LIMITS.cards)
           throw fail(400, `The dashboard holds at most ${DASHBOARD_LIMITS.cards} cards.`, "too-many-cards");
         const itemId = typeof input.itemId === "string" && THREAD.test(input.itemId) ? input.itemId : null;
-        const already = itemId
-          ? s.cards.find((card) => card.threadId === input.threadId && card.itemId === itemId)
-          : undefined;
-        if (already) return { view: viewOf(s), card: mask(already) };
+        // The same chat card pinned twice (by the person, by the bot, by a suggestion) is the card that is already there.
+        const title = cardTitle(checked.spec, input.title);
+        const already = s.cards.find((card) => isSource(card, input.threadId, itemId, title));
+        if (already) return { view: viewOf(s), card: mask(already), already: true as const };
         let tab = typeof input.tabId === "string" ? s.tabs.find((entry) => entry.id === input.tabId) : undefined;
         if (!tab) [s, tab] = newTab(s, tabName(input.tabName) || s.tabs[0]?.name || defaultTab());
         const at = now();
@@ -302,7 +303,7 @@ export function createDashboard({
           bot: input.bot,
           threadId: input.threadId,
           itemId,
-          title: cardTitle(checked.spec, input.title),
+          title,
           spec: checked.spec,
           ask: oneLine(mask(input.ask), DASHBOARD_LIMITS.ask),
           size: "small",

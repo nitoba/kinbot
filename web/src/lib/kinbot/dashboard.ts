@@ -6,7 +6,7 @@ import { apiRequest } from "../api";
 import { fmt, t } from "../i18n";
 import { agoText } from "./routines";
 import { checkUiSpec } from "../../../../shared/ui-spec.mts";
-import { DASHBOARD_LIMITS, type DashboardCard, type DashboardView } from "../../../../shared/dashboard.mts";
+import { DASHBOARD_LIMITS, isSource, type DashboardCard, type DashboardView } from "../../../../shared/dashboard.mts";
 
 export type { DashboardCard, DashboardTab, DashboardView } from "../../../../shared/dashboard.mts";
 
@@ -129,9 +129,9 @@ export async function orderTabs(ids: string[]) {
   }
 }
 
-/** The card pinned from this call in this chat, if it is on the dashboard. */
-export const pinnedFrom = (cards: DashboardCard[], threadId: string, itemId: string) =>
-  cards.find((card) => card.threadId === threadId && card.itemId === itemId) ?? null;
+/** The card on the dashboard for this chat card (whoever pinned it: the person, the bot when asked, or a suggestion). */
+export const pinnedFrom = (cards: DashboardCard[], threadId: string, itemId: string, title: string) =>
+  cards.find((card) => isSource(card, threadId, itemId, title)) ?? null;
 
 export const tabCards = (cards: DashboardCard[], tabId: string | null) => cards.filter((card) => card.tabId === tabId);
 

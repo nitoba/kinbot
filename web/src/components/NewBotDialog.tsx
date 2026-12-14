@@ -28,6 +28,7 @@ import { FileButton } from "./kinbot/FileButton";
 import { fmt, t } from "../lib/i18n"; // The app's file button, not the browser's file field
 
 export { AvatarPicker } from "./AvatarEditor";
+import { OrgWhere } from "./kinbot/Organizations";
 
 const SECTION_PREFIX = "section:";
 
@@ -334,6 +335,8 @@ export function NewBotDialog() {
             </p>
           )}
         </div>
+        <OrgWhere />
+        {/* (#306) where it is made, for good */}
       </div>
       <div className="dialog-footer flex items-center gap-2 border-t border-line px-3 py-3">
         <Pill onClick={create} disabled={!canCreate}>

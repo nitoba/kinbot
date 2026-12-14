@@ -235,7 +235,7 @@ test("the room list comes from the device before the gateway answers", async () 
   // A phone can spend seconds failing a request: the list must not wait for that.
   globalThis.fetch = () =>
     new Promise<Response>((_, reject) => setTimeout(() => reject(new TypeError("Failed to fetch")), 400));
-  useApp.setState({ rooms: {} });
+  useApp.setState({ rooms: {}, allRooms: {} }); // (#306) every organization's rooms are the list
   const pending = loadRooms();
   await settle();
   await settle();

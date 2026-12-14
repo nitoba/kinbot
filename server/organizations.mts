@@ -165,6 +165,7 @@ export const ACTIONS = {
   "organization.create": "server",
   "organization.rename": "organization",
   "organization.switch": "organization",
+  "organization.delete": "organization",
   "bot.read": "bot",
   "bot.create": "organization",
   "bot.change": "bot",

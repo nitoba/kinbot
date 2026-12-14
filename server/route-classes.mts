@@ -164,6 +164,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/organizations/", "owner"],
   ["/api/organizations/current", "owner"],
   [/^\/api\/organizations\/(org_[a-f0-9]{12})$/, "owner"],
+  [/^\/api\/organizations\/(org_[a-f0-9]{12})\/logo$/, "owner"],
   // ---------- org ----------
   ["/api/approval-decisions", "org"],
   ["/api/approval-notice", "org"],

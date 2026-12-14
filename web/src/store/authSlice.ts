@@ -9,7 +9,7 @@ import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot 
 import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
-import { get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
+import { botsState, get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
 import { loadOnboarding, receiveOnboarding } from "../lib/kinbot/onboarding";
@@ -29,6 +29,8 @@ import { loadDashboard, receiveDashboard } from "../lib/kinbot/dashboard"; // (#
 import { loadChatTitles, receiveChatTitles } from "../lib/kinbot/chatTitles"; // (#293) Whose name a chat carries
 import { refreshBots, refreshRoutineAlerts, subscribeTasks, syncRemoteTasks } from "./botsSlice";
 import { hydrateRooms, loadRoom, loadRooms, selectRoom } from "./roomsSlice";
+import { loadOrganizations } from "./organizationsSlice"; // (#306) the current organization's bots and rooms
+import { readOrganizations } from "../lib/kinbot/organizations";
 import { rememberNodes } from "../lib/nodeFailover";
 import {
   flushCache,
@@ -129,12 +131,13 @@ async function initialize() {
       botsRoot: config.botsRoot,
       executorUrl: config.executorUrl ?? null,
       settings,
-      bots: Object.fromEntries(bots.map((b) => [b.slug, b])),
+      ...botsState(bots),
       historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])),
     });
     keepBoot({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings, bots, historical });
     openRoute(bots, historical);
     void loadRooms().catch(() => {});
+    void loadOrganizations();
     startRuntime();
     t3.connect();
     void loadVault();
@@ -167,13 +170,14 @@ async function confirmLaunch() {
     set({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings });
     if (revision === storeShared.botsRevision && !storeShared.pendingBotMutations) {
       set({
-        bots: Object.fromEntries(bots.map((b) => [b.slug, b])),
+        ...botsState(bots),
         historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])),
       });
       keepBoot({ botsRoot: config.botsRoot, executorUrl: config.executorUrl ?? null, settings, bots, historical });
     }
     openRoute(Object.values(get().bots), Object.values(get().historicalBots));
     void loadRooms().catch(() => {});
+    void loadOrganizations();
     void loadVault();
     void loadMachines();
     void refreshRoutineAlerts();
@@ -269,7 +273,7 @@ function openFromCopy(cachedBoot: CachedBoot) {
     botsRoot: cachedBoot.botsRoot,
     executorUrl: cachedBoot.executorUrl,
     settings: cachedBoot.settings,
-    bots: Object.fromEntries(cachedBoot.bots.map((b) => [b.slug, b])),
+    ...botsState(cachedBoot.bots),
     historicalBots: Object.fromEntries(cachedBoot.historical.map((b) => [`archived:${b.mainThreadId}`, b])),
   });
   // The share waits for confirmLaunch: an expired session must keep it through sign-in.
@@ -416,9 +420,14 @@ function startRuntime() {
   // Event-driven updates via /api/events SSE (replaces 5s bot poll, 2s room poll, and 60s machine poll).
   startGatewayEvents({
     onBots: () => {
-      if (navigator.onLine !== false) void refreshBots().then(() => flushPendingOutbox());
+      // (#306) where a new bot is, before the bots are shown
+      if (navigator.onLine !== false)
+        void readOrganizations()
+          .then(() => refreshBots())
+          .then(() => flushPendingOutbox());
     }, // a level the gateway applied may free a held message
-    onRooms: resyncRooms,
+    onRooms: () => void readOrganizations().then(resyncRooms),
+    onOrganizations: () => void loadOrganizations(), // (#306) made, renamed, deleted or chosen elsewhere
     onMachines: () => {
       if (navigator.onLine !== false) void loadMachines(true);
     },
@@ -437,6 +446,7 @@ function startRuntime() {
     onDashboard: receiveDashboard, // (#307) a card was pinned, redrawn or unpinned
     onChatTitles: receiveChatTitles, // (#293) whose name a chat carries
     onReconnect: () => {
+      void loadOrganizations();
       void refreshBots().then(() => flushPendingOutbox());
       resyncRooms();
       void loadMachines();

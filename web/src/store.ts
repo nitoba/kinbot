@@ -156,3 +156,10 @@ export {
   openDialog,
   toast,
 } from "./store/uiSlice";
+
+export {
+  loadOrganizations,
+  switchOrganization,
+  createOrganization,
+  deleteOrganization,
+} from "./store/organizationsSlice"; // (#306)

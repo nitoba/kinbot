@@ -1,13 +1,40 @@
 // The owner's organizations (#306, stage 1): list them, make one, rename one, and choose the one the app shows. Nothing
 // filters by organization yet, except that a new bot or room is made in the current one. Every answer goes through `can()`.
+import { randomBytes } from "node:crypto";
+import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
+import path from "node:path";
 import { can, type Actor } from "./organizations.mts";
-import { OrganizationError, type OrganizationRow, type OrganizationsStore } from "./organizations-store.mts";
+import {
+  OrganizationError,
+  ORGANIZATION_LOGO_KINDS,
+  type OrganizationLogoKind,
+  type OrganizationRow,
+  type OrganizationsStore,
+} from "./organizations-store.mts";
 import { tr } from "./owner-language.mts";
+import { sanitizeSvg } from "./svg-logo.mts";
 import { createRouter, type SendFn } from "./routes/router.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 const ONE = /^\/api\/organizations\/(org_[a-f0-9]{12})$/;
+const LOGO_ROUTE = /^\/api\/organizations\/(org_[a-f0-9]{12})\/logo$/;
+/** An organization's logo: PNG, JPG or SVG, at most 2 MB (the web says so before sending). */
+export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
+const LOGO_TYPES: Record<OrganizationLogoKind, string> = { png: "image/png", jpg: "image/jpeg", svg: "image/svg+xml" };
+
+/**
+ * A logo as the gateway keeps it, told by its first bytes (never by the name or the type the browser said), or null. An
+ * SVG is rewritten from an allowlist (svg-logo.mts): what it keeps draws and nothing else.
+ */
+export function readLogo(bytes: Buffer): { kind: OrganizationLogoKind; bytes: Buffer } | null {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
+    return { kind: "png", bytes };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: "jpg", bytes };
+  const svg = sanitizeSvg(bytes.toString("utf8"));
+  return svg === null ? null : { kind: "svg", bytes: Buffer.from(svg) };
+}
+export const logoKind = (bytes: Buffer) => readLogo(bytes)?.kind ?? null;
 
 /** The first organization is named in the owner's language until they rename it. */
 export const organizationLabel = (organization: OrganizationRow) => organization.name ?? tr("organizations.personal");
@@ -18,13 +45,21 @@ export const serverOwner = (store: OrganizationsStore): Actor => ({
   organizations: new Set(store.list().map((organization) => organization.id)),
 });
 
-const view = (organization: OrganizationRow) => ({
-  id: organization.id,
-  name: organizationLabel(organization),
-  personal: organization.personal,
-  renamed: organization.name !== null,
-  createdAt: organization.createdAt,
-});
+const view = (organization: OrganizationRow, store?: OrganizationsStore) => {
+  const look = store?.look(organization.id);
+  return {
+    id: organization.id,
+    name: organizationLabel(organization),
+    personal: organization.personal,
+    renamed: organization.name !== null,
+    createdAt: organization.createdAt,
+    color: look?.color ?? "teal",
+    logo: look?.logo ? `/api/organizations/${organization.id}/logo?v=${look.logo.version}` : null,
+  };
+};
+
+/** What is in an install now: the bots and rooms that exist (a row of one that was deleted isn't counted). */
+export type Contents = { bots: ReadonlyArray<{ slug: string }>; rooms: ReadonlyArray<{ id: string }> };
 
 export function createOrganizationRoutes({
   store,
@@ -32,6 +67,9 @@ export function createOrganizationRoutes({
   readBody,
   requireJson,
   beforeCreate,
+  contents,
+  logoDir,
+  onChange,
 }: {
   store: () => OrganizationsStore | null;
   send: SendFn;
@@ -39,6 +77,13 @@ export function createOrganizationRoutes({
   requireJson: (req: IncomingMessage) => void;
   /** Places what has no organization yet in the first one, while it is still the only one (organizations-store.mts). */
   beforeCreate?: () => Promise<void>;
+  /** The bots and rooms that exist, to count what each organization holds and refuse to delete one that isn't empty.
+   * Without it, the rows count (a row of a deleted bot too). */
+  contents?: () => Promise<Contents>;
+  /** Where the logos are kept: a folder bots can't write (the keys' folder). */
+  logoDir?: string;
+  /** Something about the organizations changed: other tabs and devices read them again. */
+  onChange?: () => void;
 }) {
   const router = createRouter();
   const refuse = (res: Parameters<SendFn>[0], error: unknown) => {
@@ -53,21 +98,24 @@ export function createOrganizationRoutes({
   };
   const forbidden = (res: Parameters<SendFn>[0]) => send(res, 403, { error: "You can't do that here." });
 
-  router.get("/api/organizations", ({ res }) => {
+  router.get("/api/organizations", async ({ res }) => {
     const organizations = open(res);
     if (!organizations) return;
     if (!can(serverOwner(organizations), "organization.list", { kind: "server" })) return forbidden(res);
-    const counts = organizations.counts();
+    const counts = contents ? held(organizations, await contents()) : organizations.counts();
+    const placement = organizations.placements();
     return send(
       res,
       200,
       {
         organizations: organizations.list().map((organization) => ({
-          ...view(organization),
+          ...view(organization, organizations),
           bots: counts.get(organization.id)?.bots ?? 0,
           rooms: counts.get(organization.id)?.rooms ?? 0,
         })),
         current: organizations.current()?.id ?? null,
+        // Where each bot and room is: the web shows only the current organization's (a bot without a row is in the first).
+        placement,
       },
       NO_STORE,
     );
@@ -83,7 +131,9 @@ export function createOrganizationRoutes({
       // Before a second one exists, whatever has no row goes in the first: after, it would belong to none.
       await beforeCreate?.();
       const made = organizations.create(body.name);
-      return send(res, 201, { organization: view(made) }, NO_STORE);
+      if (body.color !== undefined) organizations.setColor(made.id, body.color);
+      onChange?.();
+      return send(res, 201, { organization: view(made, organizations) }, NO_STORE);
     } catch (error) {
       return refuse(res, error);
     }
@@ -99,8 +149,13 @@ export function createOrganizationRoutes({
     if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
       return send(res, 404, { error: "Organization not found." });
     try {
-      const renamed = organizations.rename(id, body.name);
-      return send(res, 200, { organization: view(renamed) }, NO_STORE);
+      if (body.name === undefined && body.color === undefined)
+        throw new OrganizationError("Give the organization a name.");
+      if (body.color !== undefined) organizations.setColor(id, body.color);
+      const renamed = body.name === undefined ? organizations.find(id) : organizations.rename(id, body.name);
+      if (!renamed) throw new OrganizationError("Organization not found.", 404);
+      onChange?.();
+      return send(res, 200, { organization: view(renamed, organizations) }, NO_STORE);
     } catch (error) {
       return refuse(res, error);
     }
@@ -116,11 +171,131 @@ export function createOrganizationRoutes({
       return send(res, 404, { error: "Organization not found." });
     try {
       const current = organizations.switchTo(id);
+      onChange?.();
       return send(res, 200, { current: current.id }, NO_STORE);
     } catch (error) {
       return refuse(res, error);
     }
   });
 
+  router.delete(ONE, async ({ res, match }) => {
+    const organizations = open(res);
+    if (!organizations) return;
+    const id = match![1];
+    if (!can(serverOwner(organizations), "organization.delete", { kind: "organization", org: id }))
+      return send(res, 404, { error: "Organization not found." });
+    try {
+      const left = (contents ? held(organizations, await contents()) : organizations.counts()).get(id) ?? {
+        bots: 0,
+        rooms: 0,
+      };
+      organizations.remove(id, left);
+      if (logoDir) await dropLogos(logoDir, id);
+      onChange?.();
+      return send(res, 200, { deleted: id, current: organizations.current()?.id ?? null }, NO_STORE);
+    } catch (error) {
+      return refuse(res, error);
+    }
+  });
+
+  router.get(LOGO_ROUTE, async ({ res, match }) => {
+    const organizations = open(res);
+    if (!organizations) return;
+    const id = match![1];
+    const logo = organizations.find(id) && organizations.look(id).logo;
+    if (!logoDir || !logo) return send(res, 404, { error: "not found" });
+    const bytes = await readFile(logoFile(logoDir, id, logo.kind)).catch(() => null);
+    if (!bytes) return send(res, 404, { error: "not found" });
+    return send(res, 200, bytes, {
+      "content-type": LOGO_TYPES[logo.kind],
+      // An SVG opened on its own runs nothing and loads nothing.
+      "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "x-content-type-options": "nosniff",
+      "cache-control": "private, max-age=86400",
+    });
+  });
+
+  router.put(LOGO_ROUTE, async ({ req, res, match }) => {
+    // Only an image type: a cross-site form can't send one, and the bytes are checked again below.
+    if (!/^image\/(png|jpeg|svg\+xml)\b/i.test(String(req.headers["content-type"] ?? "")))
+      return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
+    const organizations = open(res);
+    if (!organizations || !logoDir) return organizations && send(res, 503, { error: "not available" });
+    const id = match![1];
+    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
+      return send(res, 404, { error: "Organization not found." });
+    const bytes = await readLimited(req, MAX_LOGO_BYTES);
+    if (!bytes) return send(res, 413, { error: "The logo can be at most 2 MB." });
+    const logo = readLogo(bytes);
+    if (!logo) return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
+    const { kind } = logo;
+    try {
+      if (!organizations.find(id)) throw new OrganizationError("Organization not found.", 404);
+      await mkdir(logoDir, { recursive: true, mode: 0o700 });
+      const target = logoFile(logoDir, id, kind);
+      const temporary = `${target}.${randomBytes(4).toString("hex")}.part`;
+      await writeFile(temporary, logo.bytes, { mode: 0o600 });
+      await rename(temporary, target);
+      await dropLogos(logoDir, id, kind);
+      organizations.setLogo(id, { kind, version: randomBytes(4).toString("hex") });
+      onChange?.();
+      return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
+    } catch (error) {
+      return refuse(res, error);
+    }
+  });
+
+  router.delete(LOGO_ROUTE, async ({ res, match }) => {
+    const organizations = open(res);
+    if (!organizations) return;
+    const id = match![1];
+    if (!can(serverOwner(organizations), "organization.rename", { kind: "organization", org: id }))
+      return send(res, 404, { error: "Organization not found." });
+    try {
+      organizations.setLogo(id, null);
+      if (logoDir) await dropLogos(logoDir, id);
+      onChange?.();
+      return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
+    } catch (error) {
+      return refuse(res, error);
+    }
+  });
+
   return router;
+}
+
+/** How many existing bots and rooms each organization holds. */
+function held(organizations: OrganizationsStore, { bots, rooms }: Contents) {
+  const counts = new Map(organizations.list().map((organization) => [organization.id, { bots: 0, rooms: 0 }]));
+  for (const bot of bots) {
+    const home = organizations.botOrganization(bot.slug);
+    if (home) counts.get(home)!.bots++;
+  }
+  for (const room of rooms) {
+    const home = organizations.roomOrganization(room.id);
+    if (home) counts.get(home)!.rooms++;
+  }
+  return counts;
+}
+
+const logoFile = (dir: string, id: string, kind: OrganizationLogoKind) => path.join(dir, `${id}.${kind}`);
+
+/** Removes an organization's logo files, except the one of `keep`. */
+async function dropLogos(dir: string, id: string, keep?: OrganizationLogoKind) {
+  for (const kind of ORGANIZATION_LOGO_KINDS) if (kind !== keep) await rm(logoFile(dir, id, kind), { force: true });
+}
+
+/** A request's bytes, or null past `limit` (the rest is not read). */
+async function readLimited(req: IncomingMessage, limit: number): Promise<Buffer | null> {
+  const chunks: Buffer[] = [];
+  let size = 0;
+  for await (const chunk of req as AsyncIterable<Buffer>) {
+    size += chunk.length;
+    if (size > limit) {
+      req.resume();
+      return null;
+    }
+    chunks.push(chunk);
+  }
+  return Buffer.concat(chunks);
 }

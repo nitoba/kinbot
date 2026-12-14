@@ -15,6 +15,7 @@ export type GatewayEventName =
   | "to-read" // a routine's result to read on Home was added or read (to-read.mts, #292)
   | "dashboard" // a card was pinned, changed, refreshed or unpinned (dashboard.mts, #307)
   | "chat-titles" // a chat's name was given by its bot or by hand (chat-titles.mts, #293)
+  | "organizations" // an organization was made, renamed, recoloured, deleted or chosen (organization-routes.mts, #306)
   | "helper-requests"; // a bot asked for a helper bot, or the owner answered (helper-requests.mts);  memory reviews (memory-review.mts, #66); Always allow and Never rules (approval-rules.mts); the first-run guide (onboarding.mts); failures dismissed from Needs you (needs-dismissed.mts); a routine's runs changed (routine-history.mts)
 
 /** Whether an event is for a stream that may not see everything (an access key's). */

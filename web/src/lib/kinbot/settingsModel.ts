@@ -7,6 +7,7 @@ import { queryTerms, fold } from "./chatSearch.ts";
 
 export type SectionId =
   | "account"
+  | "organization"
   | "general"
   | "appearance"
   | "notifications"
@@ -134,6 +135,18 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("account.devices", "account.settings.devices", "account.settings.devices.sub", "account"),
       row("account.keys", "account.keys.title", "account.keys.sub"),
       row("account.sign-out", "settings.row.general.sign-out", "settings.row.general.sign-out.help", "sign-out"),
+    ],
+  }),
+  // (#306) The current organization: its name, logo and colour, its AI account and data, what's in it, and deleting it.
+  build({
+    id: "organization",
+    group: "you",
+    label: "org.kind",
+    subtitle: "org.settings.lead",
+    rows: [
+      row("organization.name", "org.name", "org.logo.hint"),
+      row("organization.account", "org.ai.title", "org.data.lead"),
+      row("organization.delete", "org.delete.row", "org.delete.empty"),
     ],
   }),
   build({

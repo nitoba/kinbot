@@ -40,6 +40,7 @@ import type {
 import {
   deadline,
   GATEWAY_PATIENCE_MS,
+  botsState,
   get,
   keepBoot,
   PREVIEWS_KEY,
@@ -56,6 +57,7 @@ import { confirmedRuns, runs } from "../lib/kinbot/providersModel";
 import { forgetThreadCopy, interrupt, sendMessage, threadArrives } from "./threadsSlice";
 import { select } from "./uiSlice";
 import { t } from "../lib/i18n.ts";
+import { claimTabOrganization } from "../lib/kinbot/organizations"; // (#306)
 
 // ---------- routine alerts & runs ----------
 /** Per-routine records from the gateway. A failure leaves the cached copy and the legacy rules in place. */
@@ -133,7 +135,7 @@ export async function refreshBots() {
     return;
   }
   if (revision !== storeShared.botsRevision || storeShared.pendingBotMutations) return;
-  set({ bots: Object.fromEntries(bots.map((b) => [b.slug, b])) });
+  set(botsState(bots));
   if (historical) set({ historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
   keepBoot({
     botsRoot: get().botsRoot,
@@ -400,7 +402,7 @@ export async function unarchiveBotProject(bot: Bot) {
 // ---------- bot mutations ----------
 let botMutations: Promise<unknown> = Promise.resolve();
 function publishBots(bots: Bot[]) {
-  set({ bots: Object.fromEntries(bots.map((bot) => [bot.slug, bot])) });
+  set(botsState(bots));
 }
 function mutateBots<T>(operation: () => Promise<T>): Promise<T> {
   storeShared.botsRevision++;
@@ -434,6 +436,7 @@ export async function createBot(input: {
   if (!model) throw new Error(t("st.noProvider"));
   const bot = await mutateBots(async () => {
     const { environmentId, ...rest } = input;
+    await claimTabOrganization(); // (#306) made in this tab's organization, whatever another tab chose
     const created = await api.createBot({
       ...rest,
       section: input.section ?? null,

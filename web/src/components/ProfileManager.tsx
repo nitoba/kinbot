@@ -37,6 +37,7 @@ const palette: Record<ProfileColor, string> = {
   rose: "#be185d",
   amber: "#a16207",
 };
+import { MoveProfileSoon, ProfilesBecameOrganizations, WhenProfileMoves } from "./kinbot/Organizations";
 const avatarIcons = {
   person: UserRoundIcon,
   work: BriefcaseBusinessIcon,
@@ -268,6 +269,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                 </Pill>
               </div>
             )}
+            {pane === "manage" && <ProfilesBecameOrganizations />}
             <ul className={pane === "manage" ? "grid gap-3" : "grid gap-3 sm:grid-cols-2"}>
               {directory.entries
                 .filter((profile) => pane === "manage" || !profile.archived)
@@ -388,6 +390,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 <ArchiveIcon size={16} />
                               </button>
                             )}
+                            {pane === "manage" && profile.id !== "personal" && <MoveProfileSoon />}
                             {pane === "manage" &&
                               profile.id !== "personal" &&
                               connection?.status === "token-required" && (
@@ -402,6 +405,7 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                   );
                 })}
             </ul>
+            {pane === "manage" && <WhenProfileMoves />}
             <div className="flex flex-wrap items-center justify-between gap-3">
               <label className="flex items-center gap-2 text-[13px]">
                 <Checkbox checked={startup} onChange={(event) => setStartup(event.target.checked)} />{" "}

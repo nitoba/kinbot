@@ -20,6 +20,9 @@ const threads: Record<string, Thread[]> = {
     { id: "owners-own", projectId: "p-repo" },
     { id: "room-t", projectId: "p-rooms" },
     { id: "nobodys", projectId: "p-person" },
+    { id: "kinbot-routine:daily", projectId: "p-repo" },
+    { id: "kinbot-routine:other", projectId: "p-person" },
+    { id: "thread:delegated-task:chat-2%3Ajob", projectId: "p-scout", lineage: { parentThreadId: "chat-2" } },
   ],
   "env-9": [{ id: "far-chat", projectId: "p-far", tags: CHAT }],
 };
@@ -81,4 +84,61 @@ test("a machine that doesn't answer is skipped, not a failure", async () => {
     rooms: async () => [],
   });
   assert.equal((await find("chat-2"))?.bot.slug, "scout");
+});
+
+test("an adopted bot's routine conversation is the bot's; a routine id elsewhere is not", async () => {
+  const { find } = finder();
+  assert.equal(await owner(find, "kinbot-routine:daily"), "repo@local");
+  assert.equal(
+    await owner(find, "kinbot-routine:other"),
+    null,
+    "the prefix alone, outside the bot's project, is no bot's",
+  );
+});
+
+test("a helper's id is found with or without its %3A", async () => {
+  const { find } = finder();
+  assert.equal(await owner(find, "thread:delegated-task:chat-2:job"), "scout@local");
+  assert.equal(await owner(find, "thread:delegated-task:chat-2%3Ajob"), "scout@local");
+});
+
+test("this machine first, others together, a slow one skipped; an owner is remembered a while", async () => {
+  const reads: string[] = [];
+  let at = 0;
+  let botsNow = [scout];
+  const find = createThreadOwnerFinder({
+    botsByEnvironment: async () =>
+      new Map([
+        ["env-slow", [ledger]],
+        ["env-9", [far]],
+        ["local", botsNow],
+      ]),
+    threadsOn: async (environmentId) => {
+      reads.push(environmentId);
+      if (environmentId === "env-slow") return new Promise<Thread[]>(() => {});
+      return threads[environmentId] ?? [];
+    },
+    rooms: async () => [],
+    now: () => at,
+    remoteWaitMs: 20,
+  });
+  assert.equal((await find("chat-2"))?.bot.slug, "scout");
+  assert.deepEqual(reads, ["local"], "found on this machine: the others aren't asked");
+  reads.length = 0;
+  const started = Date.now();
+  assert.equal((await find("far-chat"))?.environmentId, "env-9");
+  assert.ok(Date.now() - started < 1_000, "a machine that doesn't answer holds things up only briefly");
+  assert.deepEqual(reads.toSorted(), ["env-9", "env-slow", "local"]);
+  reads.length = 0;
+  assert.equal((await find("chat-2"))?.bot.slug, "scout");
+  assert.deepEqual(reads, [], "a known owner isn't looked up again");
+  botsNow = [{ ...scout, mainThreadId: "renamed" }];
+  assert.equal((await find("chat-2"))?.bot.mainThreadId, "renamed", "the bot itself is read fresh");
+  botsNow = [];
+  assert.equal(await find("chat-2"), null, "a bot that is gone owns nothing, cached or not");
+  botsNow = [scout];
+  at = 31_000;
+  reads.length = 0;
+  await find("chat-2");
+  assert.deepEqual(reads, ["local"], "after a while it is looked up again");
 });

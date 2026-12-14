@@ -88,6 +88,9 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.deepEqual(byId["other-bots"], ["/home/me/.kinbot/bots/*"]);
   assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/bots/.botapp/kinbot.db"));
   assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/logs"));
+  // #306: the rest of `.botapp`, and the import's backups of the old data folder.
+  assert.ok(byId["kinbot-data"]!.includes("/home/me/.kinbot/bots/.botapp/*"));
+  assert.ok(byId["kinbot-data"]!.includes("/home/me/kinbot-import-backup-*"));
 });
 
 test("a path added to the plan shows on the tab with no change to the tab", () => {
@@ -155,11 +158,12 @@ test("a bot made from a project: the project's folder is the one it works in", (
   // The wrapper can't tell its session from yours in the project, so it doesn't empty the bots' folder there, and the tab doesn't claim it.
   const ids = view.hidden.map((group) => group.id);
   assert.ok(!ids.includes("other-bots") && ids.includes("kinbot-data") && ids.includes("credentials"));
-  // ...and `.botapp` is read-only there too: the wrapper holds it so in a project's session as in a bot's own.
+  // ...and of `.botapp` only the shared memory, read-only (#306), as in a bot's own session.
   assert.deepEqual(
     view.folders.find((folder) => folder.kind === "shared"),
-    { path: "~/.kinbot/bots/.botapp", mode: "read", kind: "shared" },
+    { path: "~/.kinbot/bots/.botapp/shared-memory.md", mode: "read", kind: "shared" },
   );
+  assert.ok(view.hidden.find((group) => group.id === "kinbot-data")!.paths.includes("~/.kinbot/bots/.botapp/*"));
 });
 
 test("isolation off: the bot runs as you, and nothing is listed as hidden or locked", () => {

@@ -400,6 +400,7 @@ export function BrowserView({
                   setSeen(true);
                 }}
                 small={mode === "floating"}
+                inT3Window={tab.inT3Window}
               />
             </ComputerScreen>
           ) : (

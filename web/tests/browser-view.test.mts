@@ -624,3 +624,35 @@ test("clearing cookies goes through the gateway's two steps, and the shared prof
     { step: "confirm", threadId: "thread", tabId: "tab", token: "tok", typed: "default" },
   ]);
 });
+
+test("a first picture that never comes is said with a plain reason and Try again, never a way to T3 Code", async () => {
+  // T3 Code's desktop app draws this tab (T3 doesn't say `headless`), and its window doesn't draw it: no picture comes.
+  const { host, socket, button } = await mount({}, { tabs: [session("tab", { profileId: "default" })] });
+  await settle(() => socket().receive({ type: "control", controller: "agent", canOperate: false }));
+  assert.match(host.textContent, /Connecting to Lab Bot’s browser…/);
+  assert.equal(host.querySelector("[data-stuck]"), null, "not before ten seconds");
+  await settle(() => new Promise((resolve) => setTimeout(resolve, 10_100)));
+  assert.match(host.textContent, /No picture from Lab Bot’s browser yet/);
+  assert.match(host.textContent, /Lab Bot keeps working, but this computer isn’t drawing the page right now/);
+  assert.doesNotMatch(host.textContent, /T3/);
+  assert.equal(host.querySelector("[data-stuck] a"), null, "no link out");
+  const before = sockets.length;
+  await settle(() => button("Try again").click());
+  assert.equal(sockets.length, before + 1, "a new connection");
+  assert.equal(host.querySelector("[data-stuck]"), null);
+  await pngs(socket());
+  assert.match(host.querySelector(".kin-bv-pill").textContent, /Live/);
+});
+
+test("a tab T3 runs itself that sends no picture offers Try again under the connecting card", async () => {
+  const { host, socket, button } = await mount(
+    {},
+    { tabs: [session("tab", { profileId: "default", headless: true })] },
+  );
+  await settle(() => socket().receive({ type: "control", controller: "agent", canOperate: false }));
+  assert.equal(button("Try again"), undefined);
+  await settle(() => new Promise((resolve) => setTimeout(resolve, 10_100)));
+  assert.match(host.textContent, /Connecting to Lab Bot’s browser…/);
+  assert.doesNotMatch(host.textContent, /No picture from/);
+  assert.ok(button("Try again"));
+});

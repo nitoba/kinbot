@@ -119,6 +119,9 @@ export const PT_BROWSER: Record<keyof typeof EN_BROWSER, string> = {
   "bstage.uploadRefused": "O envio foi recusado.",
   "bstage.uploadFailed": "O envio falhou.",
   "bstage.connecting": "Conectando ao navegador de {name}…",
+  "bstage.noPicture": "Ainda sem imagem do navegador de {name}",
+  "bstage.noPictureText":
+    "{name} continua trabalhando, mas este computador não está desenhando a página agora, então nenhuma imagem chega. Tente de novo daqui a pouco.",
   "words.reconnecting": "Reconectando…",
   "bstage.lastPicture": "A última imagem é de {last}",
   "words.paused": "Em pausa",

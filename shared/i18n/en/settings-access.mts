@@ -44,6 +44,10 @@ export const EN_SETTINGS_ACCESS = {
   "remote.scan": "Scan with your phone to open {product}, then add it to your Home Screen.",
   "remote.tsPrivate": "A private https link that only {who} can open, from devices on your tailnet.",
   "remote.you": "you",
+  "remote.needsOperator":
+    "Tailscale needs to let {product} use sharing. Run this command once in a terminal, then try again:",
+  "remote.copyCommand": "Copy command",
+  "remote.commandCopied": "Command copied",
   "remote.tsNoHttps":
     "HTTPS certificates are off for your tailnet. {product} needs them to work as an app on your phone.",
   "remote.tsOnly": "Only {who} can open it, from devices on your tailnet.",

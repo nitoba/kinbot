@@ -21,8 +21,9 @@ function useOfflineSince(offline: boolean) {
   return changed?.offline ? changed.at : mounted;
 }
 
-export function useAllChats() {
-  const bots = useApp((state) => state.bots);
+/** `everywhere`: every organization's bots (#306: search's "All"), not only the current one's. */
+export function useAllChats(everywhere = false) {
+  const bots = useApp((state) => (everywhere ? state.allBots : state.bots));
   const threads = useApp((state) => state.threads);
   const archivedThreads = useApp((state) => state.archivedThreads);
   const previews = useApp((state) => state.previews);

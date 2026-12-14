@@ -59,7 +59,12 @@ const view = (organization: OrganizationRow, store?: OrganizationsStore) => {
 };
 
 /** What is in an install now: the bots and rooms that exist (a row of one that was deleted isn't counted). */
-export type Contents = { bots: ReadonlyArray<{ slug: string }>; rooms: ReadonlyArray<{ id: string }> };
+export type Contents = {
+  bots: ReadonlyArray<{ slug: string }>;
+  rooms: ReadonlyArray<{ id: string }>;
+  /** The Vault items that exist: one left in an organization keeps it from being deleted. Undefined: the Vault can't be read. */
+  vaultItems?: ReadonlyArray<{ id: string }>;
+};
 
 export function createOrganizationRoutes({
   store,
@@ -268,9 +273,16 @@ export function createOrganizationRoutes({
   return router;
 }
 
-/** How many existing bots and rooms each organization holds. */
-function held(organizations: OrganizationsStore, { bots, rooms }: Contents) {
-  const counts = new Map(organizations.list().map((organization) => [organization.id, { bots: 0, rooms: 0 }]));
+/** How many existing bots, rooms and Vault items each organization holds. */
+function held(organizations: OrganizationsStore, { bots, rooms, vaultItems }: Contents) {
+  const counts = new Map(
+    organizations
+      .list()
+      .map((organization) => [
+        organization.id,
+        { bots: 0, rooms: 0, vaultItems: vaultItems ? 0 : (undefined as number | undefined) },
+      ]),
+  );
   for (const bot of bots) {
     const home = organizations.botOrganization(bot.slug);
     if (home) counts.get(home)!.bots++;
@@ -278,6 +290,11 @@ function held(organizations: OrganizationsStore, { bots, rooms }: Contents) {
   for (const room of rooms) {
     const home = organizations.roomOrganization(room.id);
     if (home) counts.get(home)!.rooms++;
+  }
+  // Unknown when the Vault can't be read: the store then counts its own rows.
+  for (const item of vaultItems ?? []) {
+    const home = counts.get(organizations.vaultItemOrganization(item.id) ?? "");
+    if (home) home.vaultItems = (home.vaultItems ?? 0) + 1;
   }
   return counts;
 }

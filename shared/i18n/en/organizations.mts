@@ -95,7 +95,6 @@ export const EN_ORGANIZATIONS = {
     "A bot made from a project uses your own project's apps and AI accounts, so it can only be in {first}. Switch to it and try again.",
   "org.connections.failed": "Couldn't save. {error}",
   "org.vault.body": "{count, plural, =0 {Nothing saved yet} one {# password or card} other {# passwords and cards}}",
-  "org.vault.shared": "Still the same vault as {first}",
   "org.vault.open": "Open vault",
   "org.apps.title": "Connected apps",
   "org.apps.shared": "The same apps as {first}",

@@ -268,7 +268,7 @@ import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./ex
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
-import { OrganizationError, openOrganizationsStore } from "./organizations-store.mts";
+import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
 import { CONNECTIONS_FILE, createConnectionsStore, executorFileOf, heldKey } from "./organization-connections.mts"; // (#306) each organization's AI account, Executor and MCP servers
 import { adoptedMayJoin, linkConnections, serverScope } from "./organization-connections-live.mts";
@@ -334,6 +334,13 @@ import { createContainerAccess, createContainerAccessRoutes } from "./container-
 import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
+import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
+import {
+  createOrganizationsGuard,
+  organizationsMarkerReader,
+  writeOrganizationsMarker,
+} from "./organizations-guard.mts";
+import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
 import {
@@ -1273,6 +1280,40 @@ const organizationsLink = linkOrganizations({
     const [bots, roomList] = await Promise.all([listBots(), rooms.list()]);
     return { bots, rooms: roomList };
   },
+});
+// (#306) Whether the organizations can be told apart now; with two or more that can't (the store not open yet, another
+// machine's), the Vault and the shared memory fail closed (organizations-guard.mts).
+const organizationsView = createOrganizationsGuard({
+  store: organizationsLink.store,
+  peek: () => peekOrganizations(keysDir),
+  marker: organizationsMarkerReader(appDir),
+  log: (line) => console.warn(line),
+});
+/** (#306) The cluster's marker: this machine's organizations, written when they change (or, at the start, when none is there). */
+function markOrganizations(onlyIfMissing: boolean) {
+  const store = organizationsLink.store();
+  if (!store || (onlyIfMissing && store.count() < 2)) return;
+  void writeOrganizationsMarker(
+    appDir,
+    store.list().map((organization) => organization.id),
+    { onlyIfMissing },
+  )
+    .then((wrote) => wrote && nodeSync.scheduleSync())
+    .catch((error) => console.warn("[organizations] Couldn't write the cluster's marker:", (error as Error).message));
+}
+// (#306) Each organization's shared memory (shared-memory-places.mts): the first's is `.botapp/shared-memory.md`, as before.
+const sharedMemoryPlaces = createSharedMemoryPlaces({
+  appDir,
+  store: organizationsLink.store,
+  view: organizationsView,
+});
+isolationPaths.sharedMemoryApart = () => sharedMemoryPlaces.separate();
+// (#306) Each Vault item is in one organization; a bot sees only its own's (vault-organizations.mts).
+const vaultOrganizations = createVaultOrganizations({
+  store: organizationsLink.store,
+  view: organizationsView,
+  itemIds: async () => (await vaultStore.list()).map((item) => item.id),
+  log: (line) => console.warn(line),
 });
 const events = createEventStream({
   onEmit: (event) => {
@@ -3235,6 +3276,8 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     memory,
     instructions,
     isolation: await botIsolation(bot),
+    sharedMemory:
+      sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
   if (adoption) return writeAdoptedInstructions(adoption, block);
   const file = path.join(dir, "AGENTS.md");
@@ -3300,10 +3343,15 @@ async function judgedSnapshot(bot: Bot): Promise<MemorySnapshot> {
   const judge = await memoryReview.judge({ slug: bot.slug, botDir: bot.dataDir });
   return readSnapshot({
     botDir: bot.dataDir,
-    sharedFile: path.join(cfg.botsRoot, ".botapp", "shared-memory.md"),
+    sharedFile: sharedMemoryPlaces.pathFor(bot.slug), // (#306) its organization's
     judge: { bot: judge.main, shared: judge.shared },
   });
 }
+/**
+ * Runs the memory watcher's next round soon. A save from the Memory tab calls it: an adopted Bot's memory is in its project,
+ * outside the watched `botsRoot`, so no notification would bring the save to its instructions before the minute's fallback.
+ */
+let memorySnapshotsSoon = () => {};
 /** Rewrites a Bot's instructions when its memory changed, so a fresh session sees the new snapshot. */
 function startMemoryWatcher() {
   const seen = new Map<string, string>();
@@ -3360,6 +3408,7 @@ function startMemoryWatcher() {
     }, 250);
     debounceTimer.unref?.();
   };
+  memorySnapshotsSoon = schedule;
 
   // On Windows a recursive watch holds directory handles, so moving a Bot to trash can fail.
   if (process.platform !== "win32") {
@@ -3801,6 +3850,26 @@ function adoptedProjectsChanged() {
       console.warn("[isolation] Couldn't lock the projects' .claude:", error instanceof Error ? error.message : error),
     );
 }
+/**
+ * (#306) With a second organization, a bot's session stops finding the first one's shared memory in `.botapp`
+ * (isolation.mts `sharedMemoryApart`): the wrapper is written again when that changes, as for an adopted project.
+ */
+let sharedMemoryWasApart = false;
+function sharedMemoryMaybeMoved() {
+  const apart = sharedMemoryPlaces.separate();
+  if (apart === sharedMemoryWasApart) return;
+  sharedMemoryWasApart = apart;
+  void isolation
+    .exclusive(async () => isolation.refresh())
+    .then(() => (isolationEnabled(dataRoot) ? refreshAllAgentsMd() : undefined))
+    .catch((error) =>
+      console.warn(
+        "[isolation] Couldn't write the wrapper for the organizations' shared memory:",
+        error instanceof Error ? error.message : error,
+      ),
+    );
+}
+setInterval(sharedMemoryMaybeMoved, 60_000).unref();
 
 // ---------- Executor ----------
 async function executorStatus(config = executorConfig) {
@@ -4187,6 +4256,7 @@ const memoryWire = createMemoryWire({
   send,
   mask: masker.maskValue, // (#180) the Memory tab's search hits and pages
   maskSnippet: masker.maskSnippet,
+  sharedFor: sharedMemoryPlaces.searchable, // (#306) the searchable copy is the first organization's
   beforeKeysWrite: checkKeys,
   judge: {
     // (#66) The search copy holds only what the review ledger judged
@@ -4202,6 +4272,7 @@ const memoryWire = createMemoryWire({
 const memoryReview = createMemoryReview({
   keysDir,
   sharedFile: path.join(appDir, "shared-memory.md"),
+  sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug), // (#306) everyBot goes in the bot's organization's
   beforeWrite: checkKeys,
   botOf: async (slug) => {
     const bot = await getBot(slug).catch(() => null);
@@ -4274,7 +4345,7 @@ const findThreadOwner = createThreadOwnerFinder({
 });
 const botTools = createBotTools({
   vault,
-  access: vaultAccess,
+  access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
   async findBotByThread(threadId: string) {
     const found = await findThreadOwner(threadId);
@@ -4317,7 +4388,7 @@ const botTools = createBotTools({
       memoryReview.tools,
     ), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
-const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
+const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson, organizations: vaultOrganizations });
 const organizationRoutes = createOrganizationRoutes({
   store: organizationsLink.store,
   send,
@@ -4328,7 +4399,12 @@ const organizationRoutes = createOrganizationRoutes({
     if (!(await organizationsLink.place()))
       throw new OrganizationError("The bots and rooms couldn't be placed in the first organization. Try again.", 503);
   },
-  contents: async () => ({ bots: await listBots(), rooms: await rooms.list() }),
+  contents: async () => ({
+    bots: await listBots(),
+    rooms: await rooms.list(),
+    // (#306) No Vault file, no items (and no key made just to count them); one that can't be read counts its rows instead.
+    vaultItems: existsSync(cfg.vaultFile) ? await vaultStore.list().catch(() => undefined) : [],
+  }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
   // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
   onDelete: async (id) => {
@@ -4339,6 +4415,8 @@ const organizationRoutes = createOrganizationRoutes({
     events.emit("organizations");
     void connectionsLink.syncFallback(); // (#306) T3's fallback model is off while there are two or more
     holdToOrganizations(); // (#306) a new or deleted organization changes what each bot may use
+    sharedMemoryMaybeMoved(); // (#306) a second organization keeps its shared memory apart
+    markOrganizations(false); // (#306) the other machines of a cluster learn they can't tell them apart
   },
 });
 const connectionsRoutes = createConnectionsRoutes({
@@ -5345,7 +5423,7 @@ const accessViewRoutes = createAccessViewRoutes({
     isRemoteBot(bot as Parameters<typeof isRemoteBot>[0], await localEnvironmentId().catch(() => null)),
   uncovered: uncoveredInstance,
   vault: async (slug) => {
-    const grant = await vaultAccess.itemsFor(slug);
+    const grant = await vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug));
     const items = (await vaultStore.list()).filter((item) => mayUse(grant, item.id));
     return {
       logins: items.filter((item) => item.type === "login").length,
@@ -5739,19 +5817,26 @@ const botRoutes = () =>
         ...files,
         shared: {
           ...files.shared,
-          unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text).catch(() => []),
+          unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text, opts.sharedFile).catch(() => []),
         },
       };
     },
     listMemoryNotes,
     readMemoryNote,
+    // (#306) The Memory tab shows the bot's organization's shared memory
+    sharedMemoryOf: async (slug: string) => {
+      const file = await sharedMemoryPlaces.fileFor(slug);
+      return file ? { file, label: path.relative(cfg.botsRoot, file) } : null;
+    },
     saveMemoryFile: syncAfter(async (input: Parameters<typeof saveMemoryFile>[0]) => {
       // (#66) What the person saves in the editor is theirs, adopted in the same turn as the write
       const bot =
         input.scope === "bot"
           ? (await mainBots.roster()).find((candidate) => candidate.dataDir === input.botDir)
           : null;
-      return memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
+      const result = await memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
+      if (result.ok) memorySnapshotsSoon();
+      return result;
     }),
     memoryTidyPrompt,
     setMemoryTidy,
@@ -6895,6 +6980,9 @@ const server = http.createServer(async (req, res) => {
       send(res, (err as HttpError).status ?? 500, {
         error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command
         ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}),
+        ...((err as HttpError).code === "needs-operator"
+          ? { command: (err as HttpError & { command: string }).command }
+          : {}),
       });
     else res.end();
   }
@@ -7440,6 +7528,8 @@ void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error)
 void organizationsLink.place().then(() => {
   void connectionsLink.syncFallback();
   holdToOrganizations();
+  sharedMemoryMaybeMoved();
+  markOrganizations(true);
 });
 // (#306) T3's fallback model stays off with two organizations or more, also when something turns it back on.
 setInterval(() => void connectionsLink.syncFallback(), 10 * 60_000).unref();

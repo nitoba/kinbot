@@ -52,6 +52,12 @@ const BOTAPP_SYNC_FILES = new Set([
   "mcp-fleet.json",
 ]);
 
+/**
+ * (#306) Which organizations the machine that changed them last has (organizations-guard.mts). `organizations.db` stays in
+ * each machine's keys: this tells another machine, ahead of the Vault, that it can't tell their items apart.
+ */
+const ORGANIZATIONS_MARKER = "organizations.json";
+
 const failure = (message: string, status = 400) => Object.assign(new Error(message), { status });
 
 function eqSecret(a: string, b: string): boolean {
@@ -66,7 +72,7 @@ export function isAllowedSyncPath(rel: string): boolean {
   if (rel === "vault.enc") return true;
   if (rel.startsWith(".botapp/")) {
     const name = rel.slice(".botapp/".length);
-    return !name.includes("/") && BOTAPP_SYNC_FILES.has(name);
+    return !name.includes("/") && (BOTAPP_SYNC_FILES.has(name) || name === ORGANIZATIONS_MARKER);
   }
   // Portable Bot folder files: `<slug>/<subpath>`
   const parts = rel.split("/");
@@ -292,6 +298,8 @@ export function createNodeSync({
   async function manifest(): Promise<SyncFileEntry[]> {
     await beforeManifest?.();
     const relPaths: string[] = [];
+    // First: a peer pulls in this order, so it knows about the organizations before it gets their Vault items.
+    if (existsSync(path.join(appDir, ORGANIZATIONS_MARKER))) relPaths.push(`.botapp/${ORGANIZATIONS_MARKER}`);
     if (existsSync(vaultFile)) relPaths.push("vault.enc");
     for (const name of BOTAPP_SYNC_FILES) {
       const full = path.join(appDir, name);

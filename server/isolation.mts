@@ -221,6 +221,11 @@ export type IsolationPaths = {
   pathDirs?: string[];
   /** What the T3 tools relay reads (`t3-tools-relay.mts`), in the keys' folder. Without it, no session gets a relay. */
   t3ToolsInfo?: string;
+  /**
+   * (#306) Whether each organization has its own shared memory now (two or more): then no session finds the first one's in
+   * `.botapp` (`botAppFiles` is empty), since the wrapper can't tell the bots' organizations apart; the `<memory>` block carries it.
+   */
+  sharedMemoryApart?: () => boolean;
 };
 
 export type IsolationPlan = {
@@ -677,7 +682,9 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botSessions,
     botClaude,
     botClaudeFiles: claudeFilePaths(botClaude),
-    botAppFiles: ["shared-memory.md", "shared-memory.md.tombstones.json"].map((name) => path.join(appDir, name)),
+    botAppFiles: p.sharedMemoryApart?.()
+      ? []
+      : ["shared-memory.md", "shared-memory.md.tombstones.json"].map((name) => path.join(appDir, name)),
     botTranscripts,
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
@@ -1416,7 +1423,11 @@ export function renderWrapper({
   // before them) so it can't be renamed away and remade. A link is skipped: it can't be held, and the gateway refuses to
   // write through one, so Claude starts only the gateway's servers by name (`GATEWAY_MCP_SERVERS`).
   // (#178) `.botapp` as an empty folder with the memory the bots share put back (`botAppFiles`); `botOnly` makes it read-only last.
-  const appShared = `a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && { for f in ${c.botAppFiles.map(quote).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; };`;
+  // (#306) No shared file at all with two organizations or more: `.botapp` is only the empty folder.
+  const appFiles = c.botAppFiles.length
+    ? `for f in ${c.botAppFiles.map(quote).join(" ")}; do [ -f "$f" ] && [ ! -L "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; `
+    : "";
+  const appShared = `a=${quote(c.appDir)}; [ -d "$a" ] && [ ! -L "$a" ] && { ${appFiles}set -- --tmpfs "$a" "$@"; };`;
   const botFiles = [
     // in a bot's session (`k`, set by `botOnly`, which runs first) `botsRoot` is an empty folder with two things put
     // back in it: the bot's own folder (writable) and `.botapp` (read-only). In a session of a bot made from a project (`q`)

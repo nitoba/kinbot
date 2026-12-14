@@ -92,7 +92,6 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
     "Um bot criado a partir de um projeto usa os aplicativos e as contas de IA do seu próprio projeto, por isso só pode ficar na {first}. Mude para ela e tente de novo.",
   "org.connections.failed": "Não deu para salvar. {error}",
   "org.vault.body": "{count, plural, =0 {Nada guardado ainda} one {# senha ou cartão} other {# senhas e cartões}}",
-  "org.vault.shared": "Ainda é o mesmo cofre da {first}",
   "org.vault.open": "Abrir cofre",
   "org.apps.title": "Apps conectados",
   "org.apps.shared": "Os mesmos aplicativos da {first}",

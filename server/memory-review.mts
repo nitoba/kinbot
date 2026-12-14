@@ -119,6 +119,7 @@ const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
 export function createMemoryReview({
   keysDir,
   sharedFile = null,
+  sharedFileFor = null,
   beforeWrite,
   botOf,
   evidence,
@@ -135,6 +136,8 @@ export function createMemoryReview({
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
   sharedFile?: string | null;
+  /** (#306) A bot's organization's shared file (memory-ledger.mts); without it, `sharedFile`. */
+  sharedFileFor?: ((slug: string) => Promise<string | null>) | null;
   beforeWrite?: () => void;
   /** The bot of that slug, with the folder its `memory/` is in; null when there is none. */
   botOf: (slug: string) => Promise<LedgerBot | null>;
@@ -156,6 +159,7 @@ export function createMemoryReview({
   const ledger = createMemoryLedger({
     dir: path.join(keysDir, "memory-ledger"),
     sharedFile,
+    sharedFileFor,
     beforeWrite,
     ...(now ? { now } : {}),
     onChange: ({ slug, action, entry }) =>
@@ -266,7 +270,8 @@ export function createMemoryReview({
         ...input,
         adopt: async (written, before) => {
           try {
-            if (input.scope === "shared") await ledger.adoptSharedLocked(written, before);
+            if (input.scope === "shared")
+              await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
             else if (bot && current) await ledger.adoptLocked(bot, current);
           } catch (error) {
             log(`memory: adopting the person's save failed: ${(error as Error).message}`);
@@ -278,7 +283,7 @@ export function createMemoryReview({
 
     /** What a session and the search copy may read of a bot's files and of the shared one (memory-ledger.mts `judge`). */
     async judge(bot: LedgerBot): Promise<{ main: Judge | null; note: Judge | null; shared: Judge }> {
-      const [own, shared] = await Promise.all([ledger.judge(bot), ledger.judgeShared()]);
+      const [own, shared] = await Promise.all([ledger.judge(bot), ledger.judgeSharedFor(bot.slug)]); // (#306) its organization's
       return { main: own?.main ?? null, note: own?.note ?? null, shared };
     },
     judgeShared: () => ledger.judgeShared(),

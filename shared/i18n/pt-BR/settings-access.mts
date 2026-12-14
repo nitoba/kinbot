@@ -46,6 +46,10 @@ export const PT_SETTINGS_ACCESS: Record<keyof typeof EN_SETTINGS_ACCESS, string>
   "remote.scan": "Aponte a câmera do celular para abrir o {product} e adicione-o à Tela de Início.",
   "remote.tsPrivate": "Um link https privado que só {who} abre, nos aparelhos da sua tailnet.",
   "remote.you": "você",
+  "remote.needsOperator":
+    "O Tailscale precisa deixar o {product} usar o compartilhamento. Rode este comando uma vez no Terminal e tente de novo:",
+  "remote.copyCommand": "Copiar comando",
+  "remote.commandCopied": "Comando copiado",
   "remote.tsNoHttps":
     "Os certificados HTTPS estão desligados na sua tailnet. O {product} precisa deles para funcionar como aplicativo no celular.",
   "remote.tsOnly": "Só {who} abre, nos aparelhos da sua tailnet.",

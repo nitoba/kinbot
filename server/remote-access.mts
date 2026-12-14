@@ -7,6 +7,7 @@
 //   turns it on hosts one address, and Tailscale sends traffic to a host that is up.
 // Choices persist in access.json and are applied again when the gateway starts.
 import { createHash, randomBytes, scrypt as scryptCb, timingSafeEqual, type BinaryLike } from "node:crypto";
+import { userInfo } from "node:os";
 import { keepProxy } from "./loopback-peer.mts";
 import { spawn, type SpawnOptionsWithStdioTuple, type StdioNull, type StdioPipe } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
@@ -299,6 +300,7 @@ const sameTarget = (left: string | null, right: string) =>
   Boolean(left) && URL.parse(left!)?.href === URL.parse(right)?.href;
 /** Tailscale's own refusals, said the way Settings can show them. */
 function serviceError(error: unknown, serviceName: string, action = "serve") {
+  if ((error as { code?: unknown }).code === "needs-operator") return error; // Already says what to run
   const text = String((error as RunError).stderr || (error as Error).message || error).trim();
   if (/must be tagged/i.test(text))
     return Object.assign(
@@ -337,6 +339,22 @@ export interface TailscaleControl {
   clearService?(serviceName: string): Promise<unknown>;
 }
 
+/**
+ * Tailscale lets only root and its "operator" change what Serve shares. Its refusal names the command that makes this
+ * user the operator; Settings shows that command for the owner to run, and Kinbot never runs sudo itself.
+ */
+export function operatorRefusal(error: unknown, user: string = userInfo().username) {
+  const text = String((error as RunError).stderr || (error as Error).message || error);
+  if (!/access denied/i.test(text) || !/tailscale set --operator/.test(text)) return null;
+  const command = `sudo tailscale set --operator=${user}`;
+  return Object.assign(
+    new Error(
+      `Tailscale needs to let ${PRODUCT_NAME} use sharing. Run this once in a terminal, then try again: ${command}`,
+    ),
+    { status: 409, code: "needs-operator", command },
+  );
+}
+
 export function createTailscale({ bin: given, exec = run }: { bin?: string | null; exec?: typeof run } = {}) {
   // Looked up for each call, so one found before bots were isolated isn't run after
   const which = () => (given === undefined ? findTailscale() : given);
@@ -344,6 +362,11 @@ export function createTailscale({ bin: given, exec = run }: { bin?: string | nul
   const env = { ...process.env, SHLVL: process.env.SHLVL || "1" };
   // Only status() checks for a missing binary; elsewhere spawn rejects, as it always has.
   const ts = (args: string[], timeout = 10000) => exec(which() as string, args, { timeout, env });
+  /** A change to what Serve shares, the calls Tailscale refuses to anyone but root and its operator. */
+  const change = (args: string[], timeout?: number) =>
+    ts(args, timeout).catch((error: unknown) => {
+      throw operatorRefusal(error) ?? error;
+    });
   return {
     get bin() {
       return which();
@@ -384,16 +407,16 @@ export function createTailscale({ bin: given, exec = run }: { bin?: string | nul
         return {};
       }
     },
-    serve: (httpsPort: number, localUrl: string) => ts(["serve", "--bg", `--https=${httpsPort}`, localUrl]),
-    unserve: (httpsPort: number) => ts(["serve", `--https=${httpsPort}`, "--set-path=/", "off"]),
+    serve: (httpsPort: number, localUrl: string) => change(["serve", "--bg", `--https=${httpsPort}`, localUrl]),
+    unserve: (httpsPort: number) => change(["serve", `--https=${httpsPort}`, "--set-path=/", "off"]),
     /** Advertise this node behind a shared Tailscale Service VIP (e.g. svc:kinbot) for seamless failover. */
     serveService: (serviceName: string, httpsPort: number, localUrl: string) => {
       const svc = serviceName.startsWith("svc:") ? serviceName : `svc:${serviceName}`;
-      return ts(["serve", "--bg", `--service=${svc}`, `--https=${httpsPort}`, localUrl], 20000);
+      return change(["serve", "--bg", `--service=${svc}`, `--https=${httpsPort}`, localUrl], 20000);
     },
     /** Stop hosting a Service here: drops its routes and stops advertising this machine for it. */
     clearService: (serviceName: string) =>
-      ts(["serve", "clear", serviceName.startsWith("svc:") ? serviceName : `svc:${serviceName}`]),
+      change(["serve", "clear", serviceName.startsWith("svc:") ? serviceName : `svc:${serviceName}`]),
   };
 }
 

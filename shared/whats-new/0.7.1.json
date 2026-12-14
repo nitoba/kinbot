@@ -1,0 +1,42 @@
+{
+  "important": true,
+  "date": "2026-12-14",
+  "items": [
+    {
+      "icon": "key-round",
+      "title": { "en": "Every chat of a bot can sign in", "pt-BR": "Toda conversa do bot consegue entrar" },
+      "text": {
+        "en": "The vault now fills logins in any of a bot's chats, not only its main one, so a task can stay in the chat where you asked for it.",
+        "pt-BR": "O cofre agora preenche logins em qualquer conversa do bot, não só na principal. A tarefa fica na conversa onde você pediu."
+      }
+    },
+    {
+      "icon": "folder-lock",
+      "title": { "en": "Send a file to a connected app", "pt-BR": "Enviar arquivo para um app conectado" },
+      "text": {
+        "en": "Bots can put a file from their folder in Google Drive or attach it to an email through your connected apps, and Kinbot checks it arrived whole. No scripts of their own.",
+        "pt-BR": "Os bots podem pôr um arquivo da pasta deles no Google Drive ou anexar num e-mail pelos apps conectados, e o Kinbot confere se chegou inteiro. Sem programas próprios."
+      }
+    },
+    {
+      "icon": "audio-lines",
+      "title": { "en": "Portuguese voices", "pt-BR": "Vozes em português" },
+      "text": {
+        "en": "The voice list shows every language, yours first, and says each voice's language.",
+        "pt-BR": "A lista de vozes mostra todos os idiomas, o seu primeiro, e diz o idioma de cada voz."
+      },
+      "try": { "go": "settings/voice", "label": { "en": "Choose voices", "pt-BR": "Escolher vozes" } }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Bots reach only what is theirs", "pt-BR": "Cada bot só alcança o que é dele" },
+      "text": {
+        "en": "With isolation on, a bot uses only the tools it is allowed, reads only its own chats and can't open your other browser profiles.",
+        "pt-BR": "Com o isolamento ligado, o bot usa só as ferramentas liberadas, lê só as próprias conversas e não abre seus outros perfis do navegador."
+      }
+    }
+  ],
+  "fixes": [
+    { "en": "The live browser fills its view again instead of a small corner.", "pt-BR": "O navegador ao vivo volta a ocupar o quadro inteiro, e não só um cantinho." }
+  ]
+}

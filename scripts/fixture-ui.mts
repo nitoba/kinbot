@@ -18,6 +18,7 @@ import type {
   FixtureSample,
   FixtureThread,
 } from "./fixture-scenarios.mts";
+import { seedDashboardChats } from "./fixture-dashboard-chats.mts";
 import { FLIGHTS, FORM, INCIDENT, MIGRATION, PIECES, PLANS, SCHEDULE, SPENDING } from "../shared/ui-examples.mts";
 import { checkUiSpec } from "../shared/ui-spec.mts";
 import { seedChangeConnect } from "./fixture-change-connect.mts";
@@ -43,7 +44,9 @@ export function seedUi({
   items,
   runs,
   model,
+  dashboard = false,
 }: {
+  dashboard?: boolean;
   threads: FixtureThread[];
   items: Map<string, FixtureItem[]>;
   runs: Map<string, FixtureRun[]>;
@@ -350,6 +353,7 @@ export function seedUi({
 
   // Archived: read only.
   seedChangeConnect({ chat, turn }); // (#297, #300) a change with Undo, and the app a request needs
+  if (dashboard) seedDashboardChats({ chat, turn }); // (#307) the bot pins a card, and offers to
   const archived = chat("thread-ui-archived", "atlas", "Arquivado", 90, { archivedAt: ago(60) });
   const r = turn(archived, "thread-ui-archived-run", { at: 130 });
   r.user("Qual plano de servidor eu escolho?");

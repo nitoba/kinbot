@@ -794,7 +794,9 @@ export async function startFakeT3(
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
   const ui =
-    scenario === "generative-ui" || scenario === "dashboard" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
+    scenario === "generative-ui" || scenario === "dashboard"
+      ? seedUi({ threads, items, runs, model: MODEL, dashboard: scenario === "dashboard" })
+      : null; // (#204) cards a bot draws
   const hll = scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)

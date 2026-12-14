@@ -417,7 +417,13 @@ function toolOf(item: TurnItem): CallDescription {
     kind: isApp ? "app" : "tool",
     words,
     // (#297) A change's card says what changed: the row doesn't repeat the whole new text.
-    target: (name.startsWith("self_change_") ? text(input?.name) : mainArgument(input)) || null,
+    // (#307) A dashboard call's first argument is a chat's or a card's id: its title says more, and the card shows it.
+    target:
+      (name.startsWith("self_change_")
+        ? text(input?.name)
+        : name.startsWith("dashboard_")
+          ? ""
+          : mainArgument(input)) || null,
     error: state === "failed" ? firstErrorLine(failure) : null,
     body: body(state === "failed" ? failure : ""),
   };

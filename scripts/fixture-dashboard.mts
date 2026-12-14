@@ -216,6 +216,11 @@ const SEEDS: Seed[] = [
   },
 ];
 
+/** A seeded card's spec, for the chats where its bot pins it (fixture-dashboard-chats.mts). */
+export function seededSpec(id: string, pt: boolean): UiSpec {
+  return SEEDS.find((seed) => seed.id === id)!.spec(pt);
+}
+
 /** Writes the file the gateway reads, in the fixture's language. */
 export async function seedDashboard(root: string, locale: "en" | "pt" = "en"): Promise<void> {
   const pt = locale === "pt";

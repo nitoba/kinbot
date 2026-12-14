@@ -293,7 +293,7 @@ export function createDashboard({
         // The same chat card pinned twice (by the person, by the bot, by a suggestion) is the card that is already there.
         const title = cardTitle(checked.spec, input.title);
         const already = s.cards.find((card) => isSource(card, input.threadId, itemId, title));
-        if (already) return { view: viewOf(s), card: mask(already), already: true as const };
+        if (already) return { view: viewOf(s), card: mask(already), already: true };
         let tab = typeof input.tabId === "string" ? s.tabs.find((entry) => entry.id === input.tabId) : undefined;
         if (!tab) [s, tab] = newTab(s, tabName(input.tabName) || s.tabs[0]?.name || defaultTab());
         const at = now();
@@ -317,7 +317,7 @@ export function createDashboard({
         let routineError: string | undefined;
         if (input.keep) ({ card, routineError } = await withRoutine(card, timeOf(input.time)));
         await save({ ...s, cards: [...s.cards, card] });
-        return { view: viewOf(state!), card: mask(card), ...(routineError ? { routineError } : {}) };
+        return { view: viewOf(state!), card: mask(card), already: false, ...(routineError ? { routineError } : {}) };
       }),
 
     change: (id: string, patch: { tabId?: unknown; size?: unknown; home?: unknown; time?: unknown; keep?: unknown }) =>

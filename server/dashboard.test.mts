@@ -169,7 +169,7 @@ test("T3's routines: a run on its way is updating, a failed run is stale, a miss
 test("Refresh now runs the routine and the card is updating; a card with no routine can't", async (t) => {
   const { dashboard, calls } = setup(t);
   const kept = await dashboard.pin(pin());
-  const still = await dashboard.pin(pin({ itemId: "b", keep: false }));
+  const still = await dashboard.pin(pin({ itemId: "b", keep: false, spec: spec("Packages") }));
   const { view } = await dashboard.refresh(kept.card.id);
   assert.ok(view.cards.find((card) => card.id === kept.card.id)!.refreshing);
   assert.ok(calls.includes("run task-1"));
@@ -179,7 +179,7 @@ test("Refresh now runs the routine and the card is updating; a card with no rout
 test("unpin pauses the routine and Undo puts the card back where it was; after the window the routine goes", async (t) => {
   const { dashboard, calls, tick } = setup(t);
   const a = await dashboard.pin(pin({ itemId: "a" }));
-  const b = await dashboard.pin(pin({ itemId: "b", keep: false }));
+  const b = await dashboard.pin(pin({ itemId: "b", keep: false, spec: spec("Packages") }));
   await dashboard.unpin(a.card.id);
   assert.deepEqual(
     (await dashboard.view()).cards.map((card) => card.id),
@@ -203,7 +203,8 @@ test("unpin pauses the routine and Undo puts the card back where it was; after t
 test("order, move to a tab, size, Home's three, time and keep", async (t) => {
   const { dashboard, calls } = setup(t);
   const ids: string[] = [];
-  for (const item of ["a", "b", "c", "d"]) ids.push((await dashboard.pin(pin({ itemId: item, keep: false }))).card.id);
+  for (const item of ["a", "b", "c", "d"])
+    ids.push((await dashboard.pin(pin({ itemId: item, keep: false, spec: spec(`Card ${item}`) }))).card.id);
   const tabId = (await dashboard.view()).tabs[0]!.id;
   let { view } = await dashboard.order(tabId, [ids[2], ids[0]]);
   assert.deepEqual(
@@ -384,16 +385,12 @@ test("the same chat card is pinned once, whoever pins it: the person, the bot wh
   // The bot pins it (its tool has no call id), then the person taps "Pin to dashboard" on the card above, and accepts the offer.
   const byBot = JSON.parse(
     text(
-      await tools.call(
-        "dashboard_pin",
-        { threadId: "main-fin", spec: spec(), ask: "Spending?" },
-        context("financas"),
-      ),
+      await tools.call("dashboard_pin", { threadId: "main-fin", spec: spec(), ask: "Spending?" }, context("financas")),
     ),
   );
   const botThread = "main-fin";
   const byHand = await dashboard.pin(pin({ threadId: botThread, itemId: "item-card" }));
-  assert.equal("already" in byHand, true, "the person's pin of the card the bot pinned is the same card");
+  assert.equal(byHand.already, true, "the person's pin of the card the bot pinned is the same card");
   assert.equal(byHand.card.id, byBot.cardId);
   const bySuggestion = await dashboard.pin(pin({ threadId: botThread, itemId: "item-offer" }));
   assert.equal(bySuggestion.card.id, byBot.cardId);
@@ -401,25 +398,21 @@ test("the same chat card is pinned once, whoever pins it: the person, the bot wh
 
   // The person pins first; the bot asked to pin the same card is told it is there, and nothing doubles.
   const first = await dashboard.pin(pin({ threadId: "thread-other", itemId: "item-9", spec: spec("Bills due") }));
-  assert.equal("already" in first, false);
+  assert.equal(first.already, false);
   assert.equal(await count(), 2);
   const again = await dashboard.pin(pin({ threadId: "thread-other", itemId: null, spec: spec("Bills due") }));
   assert.equal(again.card.id, first.card.id);
   assert.equal(await count(), 2);
 
   // The same title in another chat, or another card in the same chat, is another card.
-  assert.equal("already" in (await dashboard.pin(pin({ threadId: "thread-third", itemId: "item-1" }))), false);
-  assert.equal("already" in (await dashboard.pin(pin({ itemId: "item-2", spec: spec("Packages") }))), false);
+  assert.equal((await dashboard.pin(pin({ threadId: "thread-third", itemId: "item-1" }))).already, false);
+  assert.equal((await dashboard.pin(pin({ itemId: "item-2", spec: spec("Packages") }))).already, false);
   assert.equal(await count(), 4);
 
   // The tool says so instead of "Pinned".
   const told = JSON.parse(
     text(
-      await tools.call(
-        "dashboard_pin",
-        { threadId: "main-fin", spec: spec(), ask: "Spending?" },
-        context("financas"),
-      ),
+      await tools.call("dashboard_pin", { threadId: "main-fin", spec: spec(), ask: "Spending?" }, context("financas")),
     ),
   );
   assert.equal(told.already, true);
@@ -430,7 +423,7 @@ test("the same chat card is pinned once, whoever pins it: the person, the bot wh
   await dashboard.unpin(byBot.cardId);
   assert.equal(await count(), 3);
   const back = await dashboard.pin(pin({ threadId: botThread, itemId: "item-card" }));
-  assert.equal("already" in back, false);
+  assert.equal(back.already, false);
   assert.notEqual(back.card.id, byBot.cardId);
 });
 

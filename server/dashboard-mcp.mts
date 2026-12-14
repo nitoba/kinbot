@@ -159,7 +159,7 @@ export function createDashboardTools({
               time,
             });
             log(`${bot}: dashboard_pin ${result.card.id}`);
-            if ("already" in result)
+            if (result.already)
               return json({
                 pinned: true,
                 already: true,

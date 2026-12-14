@@ -625,19 +625,17 @@ test("clearing cookies goes through the gateway's two steps, and the shared prof
   ]);
 });
 
-test("a first picture that never comes is said: a tab in T3 Code's window links there, and Try again connects anew", async () => {
-  // T3 Code's desktop app draws this tab (T3 doesn't say `headless`), and its window is off screen: no picture comes.
+test("a first picture that never comes is said with a plain reason and Try again, never a way to T3 Code", async () => {
+  // T3 Code's desktop app draws this tab (T3 doesn't say `headless`), and its window doesn't draw it: no picture comes.
   const { host, socket, button } = await mount({}, { tabs: [session("tab", { profileId: "default" })] });
-  useApp.setState({ machines: [{ local: true, environmentId: "env-local" }] });
   await settle(() => socket().receive({ type: "control", controller: "agent", canOperate: false }));
   assert.match(host.textContent, /Connecting to Lab Bot’s browser…/);
   assert.equal(host.querySelector("[data-stuck]"), null, "not before ten seconds");
   await settle(() => new Promise((resolve) => setTimeout(resolve, 10_100)));
-  assert.match(host.textContent, /Lab Bot’s browser is in T3 Code’s window/);
-  assert.match(host.textContent, /only draws this tab while it shows on screen/);
-  const link = host.querySelector<HTMLAnchorElement>("[data-stuck] a");
-  assert.equal(link.textContent, "Open in T3 Code");
-  assert.equal(link.getAttribute("href"), "t3code://threads/env-local/thread");
+  assert.match(host.textContent, /No picture from Lab Bot’s browser yet/);
+  assert.match(host.textContent, /Lab Bot keeps working, but this computer isn’t drawing the page right now/);
+  assert.doesNotMatch(host.textContent, /T3/);
+  assert.equal(host.querySelector("[data-stuck] a"), null, "no link out");
   const before = sockets.length;
   await settle(() => button("Try again").click());
   assert.equal(sockets.length, before + 1, "a new connection");
@@ -646,7 +644,7 @@ test("a first picture that never comes is said: a tab in T3 Code's window links 
   assert.match(host.querySelector(".kin-bv-pill").textContent, /Live/);
 });
 
-test("a tab T3 runs itself that sends no picture offers Try again, without the T3 Code window note", async () => {
+test("a tab T3 runs itself that sends no picture offers Try again under the connecting card", async () => {
   const { host, socket, button } = await mount(
     {},
     { tabs: [session("tab", { profileId: "default", headless: true })] },
@@ -655,6 +653,6 @@ test("a tab T3 runs itself that sends no picture offers Try again, without the T
   assert.equal(button("Try again"), undefined);
   await settle(() => new Promise((resolve) => setTimeout(resolve, 10_100)));
   assert.match(host.textContent, /Connecting to Lab Bot’s browser…/);
-  assert.doesNotMatch(host.textContent, /T3 Code’s window/);
+  assert.doesNotMatch(host.textContent, /No picture from/);
   assert.ok(button("Try again"));
 });

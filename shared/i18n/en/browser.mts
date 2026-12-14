@@ -110,9 +110,9 @@ export const EN_BROWSER = {
   "bstage.uploadRefused": "The upload was refused.",
   "bstage.uploadFailed": "The upload failed.",
   "bstage.connecting": "Connecting to {name}’s browser…",
-  "bstage.inT3Window": "{name}’s browser is in T3 Code’s window",
-  "bstage.inT3WindowText":
-    "T3 Code only draws this tab while it shows on screen in its browser panel. Open the conversation there to see it here too.",
+  "bstage.noPicture": "No picture from {name}’s browser yet",
+  "bstage.noPictureText":
+    "{name} keeps working, but this computer isn’t drawing the page right now, so no picture comes. Try again in a moment.",
   "words.reconnecting": "Reconnecting…",
   "bstage.lastPicture": "The last picture is from {last}",
   "words.paused": "Paused",

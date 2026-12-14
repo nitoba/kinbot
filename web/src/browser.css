@@ -400,10 +400,6 @@
   gap: 8px;
   margin-top: 4px;
 }
-.kin-bv-actions > a.kin-bv-light {
-  display: inline-flex;
-  align-items: center;
-}
 .kin-bv-actions > button:not(.kin-bv-light) {
   min-height: 34px;
   border-radius: 10px;

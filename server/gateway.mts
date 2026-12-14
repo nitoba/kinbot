@@ -1310,7 +1310,13 @@ function organizationConnectionsChanged() {
 async function mcpScopeFor(req: IncomingMessage): Promise<McpOrgScope | null> {
   const org = requestOrganization(req);
   if (connectionsLink.layout().ids.length < 2) return null;
-  const names = Object.keys((await mcpServers().list().catch(() => null))?.servers ?? {});
+  const names = Object.keys(
+    (
+      await mcpServers()
+        .list()
+        .catch(() => null)
+    )?.servers ?? {},
+  );
   const allowed = connectionsLink.serversOfOrg(org, names);
   if (!allowed) return null;
   const global = new Set(names);
@@ -2538,6 +2544,7 @@ async function switchOffForNewBot(slug: string, environmentId: string | null | u
 }
 /** (#306) No MCP server of another organization is on in the bot's project. Tried again at every write of its tools. */
 async function holdToOrganization(slug: string, environmentId: string | null | undefined, projectId: string) {
+  if (connectionsLink.layout().ids.length < 2) return; // one organization: T3 isn't even asked
   try {
     await holdMcpServersToOrg({
       pool: environmentPool,
@@ -4216,8 +4223,15 @@ const connectionsRoutes = createConnectionsRoutes({
   connections: orgConnections,
   link: connectionsLink,
   known: async () => {
-    const [config, list] = await Promise.all([t3Config().catch(() => null), mcpServers().list().catch(() => null)]);
-    const instances: unknown[] = (config?.providers ?? []).map((provider: { instanceId?: unknown }) => provider.instanceId);
+    const [config, list] = await Promise.all([
+      t3Config().catch(() => null),
+      mcpServers()
+        .list()
+        .catch(() => null),
+    ]);
+    const instances: unknown[] = (config?.providers ?? []).map(
+      (provider: { instanceId?: unknown }) => provider.instanceId,
+    );
     return {
       instances: instances.filter((id): id is string => typeof id === "string"),
       servers: Object.keys(list?.servers ?? {}),

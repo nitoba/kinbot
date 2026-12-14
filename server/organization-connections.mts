@@ -85,7 +85,7 @@ const ownIds = (state: ConnectionsState, org: string, kind: ListKind) => {
 };
 
 /** Every id an organization other than `except` has in its own list. */
-function claimedBesides(state: ConnectionsState, layout: OrgLayout, kind: ListKind, except: string | null) {
+export function claimedBesides(state: ConnectionsState, layout: OrgLayout, kind: ListKind, except: string | null) {
   return new Set(layout.ids.filter((id) => id !== except).flatMap((id) => ownIds(state, id, kind) ?? []));
 }
 

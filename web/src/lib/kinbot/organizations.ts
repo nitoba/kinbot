@@ -1,6 +1,7 @@
 // The owner's organizations (#306, stage 1): the list, the current one, and where each bot and room is. The app shows only
 // the current organization's bots and rooms; with one organization, everything is in it and nothing is filtered.
 import { create } from "zustand";
+import { setRequestOrganization } from "./orgRequest.ts";
 
 export const ORG_COLORS = ["teal", "amber", "violet", "pink", "sky", "red", "green", "slate"] as const;
 export type OrgColor = (typeof ORG_COLORS)[number];
@@ -155,6 +156,7 @@ function tabOrganization(): string | null {
   }
 }
 export function keepTabOrganization(id: string | null) {
+  setRequestOrganization(manyOrganizations(get().list) ? id : null);
   try {
     if (id) sessionStorage.setItem(TAB_KEY, id);
     else sessionStorage.removeItem(TAB_KEY);

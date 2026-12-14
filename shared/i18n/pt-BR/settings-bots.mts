@@ -255,6 +255,8 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "models.use": "O que usar",
   "models.use.hint": "Cada bot e cada rotina pode ter o seu.",
   "models.turnOff": "Desligar",
+  "models.backup.organizations":
+    "O modelo reserva fica desligado enquanto você tiver mais de uma organização: ele responderia as conversas de uma organização com a conta de outra.",
   "models.automatic": "Automático",
   "models.avatar.chosen": "Em Automático, o Kinbot escolhe um modelo rápido para desenhar os rostos.",
   "models.avatar.fast":

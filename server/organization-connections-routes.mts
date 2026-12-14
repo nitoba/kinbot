@@ -13,6 +13,14 @@ import { createRouter, type SendFn } from "./routes/router.mts";
 const ROUTE = /^\/api\/organizations\/(org_[a-f0-9]{12})\/connections$/;
 const NO_STORE = { "cache-control": "no-store" };
 
+/** A choice as sent: null (back to the default), a list of ids, or `{ shared: true }`. */
+function choice(value: unknown): ListChoice | null {
+  if (value === null) return null;
+  const parsed = parseChoice(value);
+  if (!parsed) throw new ConnectionsError("Send a list of ids, or { shared: true }.");
+  return parsed;
+}
+
 export function createConnectionsRoutes({
   organizations,
   connections,
@@ -56,17 +64,12 @@ export function createConnectionsRoutes({
     const body = await readBody(req, 8192);
     const id = match![1];
     if (!reach(res, id)) return;
-    const choice = (value: unknown): ListChoice | null => {
-      if (value === null) return null;
-      const parsed = parseChoice(value);
-      if (!parsed) throw new ConnectionsError("Send a list of ids, or { shared: true }.");
-      return parsed;
-    };
     try {
       const layout = link.layout();
       if (body.ai !== undefined) await connections.setChoice(layout, id, "ai", choice(body.ai));
       if (body.mcp !== undefined) await connections.setChoice(layout, id, "mcp", choice(body.mcp));
-      if (typeof body.executorShared === "boolean") await connections.setExecutorShared(layout, id, body.executorShared);
+      if (typeof body.executorShared === "boolean")
+        await connections.setExecutorShared(layout, id, body.executorShared);
     } catch (error) {
       if (error instanceof ConnectionsError) return send(res, error.status, { error: error.message });
       throw error;

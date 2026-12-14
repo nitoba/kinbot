@@ -45,6 +45,8 @@ import { Avatar } from "../Avatar";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
 import { Chip } from "./finish";
+import { OrgAccountDialog } from "./OrgConnectionsDialogs";
+import { useConnectionsOf } from "../../lib/kinbot/orgConnections";
 
 /** Making an organization: one dialog for the whole app, opened from the switcher. */
 export const openNewOrganization = () => setOrganizationState({ creating: true });
@@ -285,15 +287,24 @@ export function OrgSwitching({ children }: { children: ReactNode }) {
   );
 }
 
-/** Whether a usable AI account is there for the current organization. Stage 1: the install's own (the per-organization
- * account comes later), so another organization says "Same account as Personal". */
+/**
+ * Whether a usable AI account is there for the current organization: with one organization, the install's; with more,
+ * the ones it connected (server/organization-connections.mts), or the first one's when the owner chose to share them
+ * ("Same account as Personal"). Until the gateway answered, another organization has none.
+ */
 export function useOrgAccount(): { state: "connected" | "same" | "none"; names: string[] } {
   const providers = useApp((s) => s.providers);
   const states = useProviders((s) => s.list);
   const current = useCurrentOrganization();
+  const many = useOrganizations((s) => manyOrganizations(s.list));
+  const view = useConnectionsOf(many ? current?.id : null);
   const usable = pickable(providers, states).filter((provider) => provider.enabled);
-  if (!usable.length) return { state: "none", names: [] };
-  return { state: current?.personal ? "connected" : "same", names: usable.map((provider) => provider.displayName) };
+  const mine = many ? usable.filter((provider) => view?.ai.ids.includes(provider.instanceId)) : usable;
+  if (!mine.length) return { state: "none", names: [] };
+  return {
+    state: view?.ai.kind === "shared" ? "same" : "connected",
+    names: mine.map((provider) => provider.displayName),
+  };
 }
 
 /** Whether the current organization is a new one with no bot yet: its Home is the first steps. */
@@ -309,6 +320,7 @@ export function OrgFirstSteps() {
   const current = useCurrentOrganization();
   const list = useOrganizations((s) => s.list);
   const account = useOrgAccount();
+  const [choosing, setChoosing] = useState(false);
   if (!current) return null;
   const first = firstOrganization(list);
   const ready = account.state !== "none";
@@ -329,14 +341,15 @@ export function OrgFirstSteps() {
             <span>{t("org.ready.accountBody")}</span>
           </span>
           {ready ? (
-            <Chip tone="warn" dot>
-              {t("org.ai.same", { first: first?.name ?? "" })}
+            <Chip tone={account.state === "same" ? "warn" : "ok"} dot>
+              {account.state === "same" ? t("org.ai.same", { first: first?.name ?? "" }) : t("org.ai.connected")}
             </Chip>
           ) : (
-            <Pill onClick={() => openSettings("models")}>
+            <Pill onClick={() => setChoosing(true)}>
               <PlugIcon size={14} /> {t("org.ready.accountAction")}
             </Pill>
           )}
+          {choosing && <OrgAccountDialog onClose={() => setChoosing(false)} />}
         </li>
         <li data-locked={ready ? undefined : ""}>
           <span className="org-step-n">2</span>

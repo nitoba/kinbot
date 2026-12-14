@@ -1,5 +1,6 @@
 import { plainText } from "../../../shared/plain-text.mts";
 import { t } from "./i18n.ts";
+import { withOrganization } from "./kinbot/orgRequest.ts";
 
 export type ExecutorBackend = "cloud" | "self-hosted";
 export type ExecutorAccount = {
@@ -185,7 +186,8 @@ function link(value: unknown): ExecutorLink {
 async function request<T>(path: string, parse: (value: unknown) => T, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, init);
+    const headers = withOrganization(init?.headers as Record<string, string> | undefined);
+    response = await fetch(path, headers === init?.headers ? init : { ...init, headers });
   } catch (error) {
     if (init?.signal?.aborted) throw error;
     throw new Error(t("exe.unreachable"));

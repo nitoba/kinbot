@@ -28,6 +28,8 @@ import { ModalFooter } from "./ModalFooter";
 import { Chip, Loading, Saved, Section, Tile } from "./finish";
 import { SettingBlock } from "./SettingRows";
 import { LogoPicker, OrgColors, OrgMark, logoProblem, useOrgAccount } from "./Organizations";
+import { OrgAccountDialog, OrgAppsDialog } from "./OrgConnectionsDialogs";
+import { useConnectionsOf } from "../../lib/kinbot/orgConnections";
 
 export function OrganizationSection() {
   const org = useCurrentOrganization();
@@ -53,6 +55,10 @@ function OrganizationPage() {
   const tasks = useApp((s) => s.tasks);
   const vault = useApp((s) => s.vault);
   const account = useOrgAccount();
+  const connections = useConnectionsOf(org.id);
+  /** The first organization keeps everything no other one took: it chooses nothing here. */
+  const chooses = !org.personal && !!connections && !connections.first;
+  const [choosing, setChoosing] = useState<"account" | "apps" | null>(null);
   const [name, setName] = useState(org.name);
   const [nameError, setNameError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
@@ -209,8 +215,8 @@ function OrganizationPage() {
                     ? t("org.ai.same", { first: first?.name ?? "" })
                     : t("org.ai.notConnected")}
               </Chip>
-              <Pill variant="soft" onClick={() => openSettings("models")}>
-                {account.state === "connected" ? t("org.ai.change") : t("org.ai.connect")}
+              <Pill variant="soft" onClick={() => (chooses ? setChoosing("account") : openSettings("models"))}>
+                {account.state === "none" ? t("org.ai.connect") : t("org.ai.change")}
               </Pill>
             </div>
             <div className="org-row">
@@ -235,8 +241,22 @@ function OrganizationPage() {
               </Tile>
               <span className="org-row-copy">
                 <strong>{t("org.apps.title")}</strong>
-                {!org.personal && <span>{t("org.apps.shared", { first: first?.name ?? "" })}</span>}
+                {connections && (
+                  <span>
+                    {connections.mcp.kind === "shared" && connections.executor.kind === "shared"
+                      ? t("org.apps.shared", { first: first?.name ?? "" })
+                      : `${connections.executor.configured ? t("org.apps.executorOn") : t("org.apps.executorOff")} · ${t(
+                          "org.apps.servers",
+                          { count: connections.mcp.ids.length },
+                        )}`}
+                  </span>
+                )}
               </span>
+              {chooses && (
+                <Pill variant="ghost" onClick={() => setChoosing("apps")}>
+                  {t("org.apps.choose")}
+                </Pill>
+              )}
               <Pill variant="soft" onClick={() => openSettings("connectors")}>
                 {t("org.apps.manage")}
               </Pill>
@@ -294,6 +314,8 @@ function OrganizationPage() {
         </Section>
       </SettingBlock>
       {confirming && <ConfirmDelete id={org.id} name={org.name} onClose={() => setConfirming(false)} />}
+      {choosing === "account" && <OrgAccountDialog onClose={() => setChoosing(null)} />}
+      {choosing === "apps" && <OrgAppsDialog onClose={() => setChoosing(null)} />}
     </>
   );
 }

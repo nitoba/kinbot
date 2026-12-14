@@ -3,6 +3,7 @@
 // server/oauth-routes.mts: the calls, and what each way a sign-in can end says. No React here, so the words and the steps are tested alone.
 
 import { getLocale, t } from "../i18n.ts";
+import { withOrganization } from "./orgRequest.ts";
 
 export type FlowFailure =
   | { reason: "wrong-address"; sentTo: string | null }
@@ -39,7 +40,7 @@ export class OAuthError extends Error {
 async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
   const response = await fetch(path, {
     ...init,
-    headers: init.body ? { "content-type": "application/json" } : undefined,
+    headers: withOrganization(init.body ? { "content-type": "application/json" } : undefined),
   });
   const body = await response.json().catch(() => ({}));
   if (!response.ok)

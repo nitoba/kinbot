@@ -9,6 +9,7 @@ import { createSavedExecutorStore, executorConfigurationWith, type SavedExecutor
 import {
   allowedIds,
   choiceView,
+  claimedBesides,
   executorFileOf,
   executorSource,
   homeOf,
@@ -41,7 +42,12 @@ export function linkConnections({
 }) {
   const layout = (): OrgLayout => {
     try {
-      return { ids: organizations()?.list().map((org) => org.id) ?? [] };
+      return {
+        ids:
+          organizations()
+            ?.list()
+            .map((org) => org.id) ?? [],
+      };
     } catch {
       return { ids: [] };
     }
@@ -117,9 +123,14 @@ export function linkConnections({
       const state = connections.read();
       const now = layout();
       const executor = executorOfOrg(org);
+      // What the organization could take: what no other one has in its own list.
+      const free = (kind: "ai" | "mcp", ids: readonly string[]) => {
+        const taken = claimedBesides(state, now, kind, org);
+        return ids.filter((id) => !taken.has(id));
+      };
       return {
-        ai: choiceView(state, now, org, "ai", all.instances),
-        mcp: choiceView(state, now, org, "mcp", all.servers),
+        ai: { ...choiceView(state, now, org, "ai", all.instances), available: free("ai", all.instances) },
+        mcp: { ...choiceView(state, now, org, "mcp", all.servers), available: free("mcp", all.servers) },
         executor: {
           kind:
             executorSource(state, now, org) === "own"

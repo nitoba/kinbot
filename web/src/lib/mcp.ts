@@ -1,6 +1,7 @@
 // T3 Code's MCP servers through the gateway (/api/mcp, docs/mcp.md). A secret only ever comes back as
 // `{ stored }`; the app sends a new one as `{ secret }` and `{ stored: true }` to keep it.
 import type { Bot, TurnItem } from "./types";
+import { withOrganization } from "./kinbot/orgRequest.ts";
 
 export type McpValue = string | { stored: boolean };
 export type McpValueInput = string | { secret: string } | { stored: true };
@@ -48,7 +49,10 @@ export type McpVerify = {
 };
 
 async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const res = await fetch(path, { ...init, headers: init.body ? { "content-type": "application/json" } : undefined });
+  const res = await fetch(path, {
+    ...init,
+    headers: withOrganization(init.body ? { "content-type": "application/json" } : undefined),
+  });
   const body = await res.json().catch(() => ({}));
   if (!res.ok) throw new Error(body.error ?? `HTTP ${res.status}`);
   if (init.method === "PUT" || init.method === "DELETE") changed();

@@ -24,13 +24,16 @@ import {
 import { linkConnections } from "./organization-connections-live.mts";
 import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import { createOAuthRoutes } from "./oauth-routes.mts";
-import { openOrganizationsStore, type OrganizationsStore } from "./organizations-store.mts";
+import { openOrganizationsStore } from "./organizations-store.mts";
 import { createMcpRoutes, type McpOrgScope } from "./routes/mcp.mts";
 
 const A = "org_aaaaaaaaaaaa";
 const B = "org_bbbbbbbbbbbb";
 const C = "org_cccccccccccc";
 const empty: ConnectionsState = { organizations: {} };
+const settle = async () => {
+  for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 5));
+};
 
 function tempDir(t: TestContext) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-org-connections-"));
@@ -148,9 +151,6 @@ test("a bot of the second organization never runs on the first's account: moved 
     orgInstances: (slug, all) => link.instancesFor(slug, all),
   });
   const PERSONAL = { instanceId: "claudeAgent", model: "opus" };
-  const settle = async () => {
-    for (let i = 0; i < 20; i++) await new Promise((resolve) => setTimeout(resolve, 5));
-  };
   const shell = (threads: object[]) =>
     guard.noticeShell({
       kind: "snapshot",
@@ -252,7 +252,9 @@ test("T3's fallback model is off while there are two organizations, and comes ba
   const store = openOrganizationsStore(dir);
   t.after(() => store.close());
   store.placeUnowned({ bots: [], rooms: [] });
-  let settings: { fallbackModelSelection: unknown } = { fallbackModelSelection: { instanceId: "claudeAgent", model: "haiku" } };
+  let settings: { fallbackModelSelection: unknown } = {
+    fallbackModelSelection: { instanceId: "claudeAgent", model: "haiku" },
+  };
   const connections = createConnectionsStore(path.join(dir, CONNECTIONS_FILE));
   const link = linkConnections({
     organizations: () => store,
@@ -320,7 +322,10 @@ test("a bot's project has no MCP server of another organization on", async () =>
   assert.equal(calls.length, 1);
 });
 
-async function serve(t: TestContext, handle: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<unknown>) {
+async function serve(
+  t: TestContext,
+  handle: (req: IncomingMessage, res: ServerResponse, url: URL) => Promise<unknown>,
+) {
   const server = http.createServer(async (req, res) => {
     const url = new URL(req.url!, "http://localhost");
     if (!(await handle(req, res, url))) res.writeHead(404).end("{}");
@@ -393,7 +398,8 @@ test("the MCP page shows an organization only its servers, and none of another's
 
   const oauth = createOAuthRoutes({
     signin: { start: async () => ({ id: "flow" }) } as never,
-    returnAddress: async () => ({ kind: "remote", origin: "https://kinbot.example", host: "kinbot.example", via: "tailscale" }) as never,
+    returnAddress: async () =>
+      ({ kind: "remote", origin: "https://kinbot.example", host: "kinbot.example", via: "tailscale" }) as never,
     send,
     readBody,
     requireJson: () => {},
@@ -431,23 +437,37 @@ test("Settings › Organization reads and changes what an organization connects"
   });
   const ask = await serve(t, routes.handle);
   const before = await ask("GET", `/api/organizations/${company}/connections`);
-  assert.deepEqual(before.body.ai, { kind: "none", ids: [] });
+  assert.deepEqual(before.body.ai, {
+    kind: "none",
+    ids: [],
+    available: ["claudeAgent", "claudeAgent_kinbot-company"],
+  });
   assert.equal(before.body.first, false);
   assert.deepEqual((await ask("GET", `/api/organizations/${first}/connections`)).body.ai, {
     kind: "everything",
     ids: ["claudeAgent", "claudeAgent_kinbot-company"],
+    available: ["claudeAgent", "claudeAgent_kinbot-company"],
   });
   const connected = await ask("PUT", `/api/organizations/${company}/connections`, {
     ai: { ids: ["claudeAgent_kinbot-company"] },
   });
   assert.equal(connected.status, 200);
-  assert.deepEqual(connected.body.ai, { kind: "own", ids: ["claudeAgent_kinbot-company"] });
+  assert.deepEqual(connected.body.ai, {
+    kind: "own",
+    ids: ["claudeAgent_kinbot-company"],
+    available: ["claudeAgent", "claudeAgent_kinbot-company"],
+  });
   assert.equal(changed, 1);
-  assert.deepEqual((await ask("GET", `/api/organizations/${first}/connections`)).body.ai.ids, ["claudeAgent"]);
+  const firstNow = (await ask("GET", `/api/organizations/${first}/connections`)).body.ai;
+  assert.deepEqual(firstNow.ids, ["claudeAgent"]);
+  assert.deepEqual(firstNow.available, ["claudeAgent"], "the first can't take the second's account");
   assert.equal((await ask("PUT", `/api/organizations/${first}/connections`, { ai: { shared: true } })).status, 400);
   assert.equal((await ask("PUT", `/api/organizations/${company}/connections`, { ai: "everything" })).status, 400);
   assert.equal((await ask("GET", "/api/organizations/org_000000000000/connections")).status, 404);
-  const shared = await ask("PUT", `/api/organizations/${company}/connections`, { mcp: { shared: true }, executorShared: true });
+  const shared = await ask("PUT", `/api/organizations/${company}/connections`, {
+    mcp: { shared: true },
+    executorShared: true,
+  });
   assert.equal(shared.body.mcp.kind, "shared");
   assert.equal(shared.body.executor.kind, "shared");
 });

@@ -331,6 +331,16 @@ function toolWords(name: string, server: string): CallWords {
       wants: t("chg.tool.live"),
       stopped: t("chg.tool.done"),
     };
+  // (#307) The dashboard's tools: pinning, offering and the routine's refresh are words, never "Used dashboard_pin on Bot".
+  if (name.startsWith("dashboard_")) {
+    const words =
+      name === "dashboard_pin"
+        ? "dash.tool.pin"
+        : name === "dashboard_suggest"
+          ? "dash.tool.suggest"
+          : "dash.tool.refresh";
+    return { done: t(words), live: t(words), wants: t(words), stopped: t(words) };
+  }
   if (name === "app_connect")
     return {
       done: t("appc.tool.done"),
@@ -407,7 +417,13 @@ function toolOf(item: TurnItem): CallDescription {
     kind: isApp ? "app" : "tool",
     words,
     // (#297) A change's card says what changed: the row doesn't repeat the whole new text.
-    target: (name.startsWith("self_change_") ? text(input?.name) : mainArgument(input)) || null,
+    // (#307) A dashboard call's first argument is a chat's or a card's id: its title says more, and the card shows it.
+    target:
+      (name.startsWith("self_change_")
+        ? text(input?.name)
+        : name.startsWith("dashboard_")
+          ? ""
+          : mainArgument(input)) || null,
     error: state === "failed" ? firstErrorLine(failure) : null,
     body: body(state === "failed" ? failure : ""),
   };

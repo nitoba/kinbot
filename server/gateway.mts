@@ -411,6 +411,8 @@ import {
   type NameableThread,
 } from "./chat-titles.mts"; // (#293) The bot names a chat once; the person's name stays
 import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
+import { createDashboard, createDashboardRoutes, refreshPrompt } from "./dashboard.mts"; // (#307) the dashboard of cards
+import { createDashboardTools } from "./dashboard-mcp.mts";
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -1434,6 +1436,61 @@ const keepResult = resultKeeper({
   record: (taskId) => routinePrefs.get(taskId),
   store: toRead,
 });
+// (#307) The dashboard: cards pinned from chats, each kept fresh by a routine of its bot's that draws it again.
+const dashboard = createDashboard({
+  file: path.join(appDir, "dashboard.json"),
+  mask: masker.maskValue,
+  defaultTab: () => tr("dash.firstTab"),
+  onChange: () => events.emit("dashboard", {}),
+  log: (line) => console.log(line),
+  routines: {
+    async save(card, timeOfDay) {
+      const bot = await getBot(card.bot);
+      if (!bot) throw new Error(tr("dash.noBot"));
+      if (bot.environmentId && bot.environmentId !== "local") throw new Error(tr("dash.remoteBot"));
+      const settings = await settingsOrDefaults();
+      const existing = card.routine ? routineTasks.find((task) => task.id === card.routine!.taskId) : undefined;
+      const response = (await (
+        await t3rpc()
+      ).call(
+        "scheduledTasks.upsert",
+        {
+          ...(existing ? { id: existing.id, requireExisting: true } : {}),
+          commandId: randomUUID(),
+          title: tr("dash.routineTitle", { title: card.title }),
+          prompt: refreshPrompt(card),
+          enabled: true,
+          schedule: { type: "fixed_time", timeOfDay },
+          projectId: bot.projectId,
+          // A conversation of its own, a fresh session each run: a refresh never reads or grows the bot's chat.
+          threadId: existing?.threadId ?? null,
+          threadMode: "fresh_session",
+          workspaceStrategy: { type: "root" },
+          modelSelection: bot.model ?? settings.defaultModel,
+          runtimeMode: runtimeModeFor(bot, settings),
+          interactionMode: "default",
+          createdBy: "user",
+          creationSource: "web",
+        },
+        { timeoutMs: 15_000 },
+      )) as { task?: { id?: unknown } } | null;
+      const id = response?.task?.id;
+      if (typeof id !== "string") throw new Error(tr("dash.noRoutine"));
+      // Whose routine it is, for sure; and a card that updated is no news to be told about.
+      await routinePrefs.set(id, { bot: bot.slug, alerts: { finished: false } }).catch(() => {});
+      return id;
+    },
+    setEnabled: async (id, enabled) => {
+      await (await t3rpc()).call("scheduledTasks.setEnabled", { id, enabled }, { timeoutMs: 15_000 });
+    },
+    remove: async (id) => {
+      await (await t3rpc()).call("scheduledTasks.delete", { id }, { timeoutMs: 15_000 });
+    },
+    runNow: async (id) => {
+      await (await t3rpc()).call("scheduledTasks.runNow", { id }, { timeoutMs: 15_000 });
+    },
+  },
+});
 // (#296, #299) A routine's check before its run, why a run was missed, and keeping the computer awake near routines.
 const awakeJournal = createAwakeJournal({ file: path.join(appDir, "awake-journal.json"), log: (l) => console.log(l) });
 const keepAwake = createKeepAwake({
@@ -1484,17 +1541,22 @@ const routineHistoryRoutes = createRoutineHistoryRoutes({
     routineTasks = tasks;
     routineGate.noticeTasks(tasks, zone);
     keepAwake.noticeTasks(tasks);
+    void dashboard.noticeTasks(tasks).catch(() => {});
     return modelGuard.noticeTasks(tasks);
   },
-  onMissed: (row, task) =>
+  onMissed: (row, task) => {
+    void dashboard.noticeMissed(task.id, row.at).catch(() => {});
     void notifyMissed?.({ ...task, title: task.title ?? "A routine" }, row.at).catch((error: Error) =>
       console.error("push: missed run", error.message),
-    ),
+    );
+  },
   onChange: () => events.emit("routine-health"),
+  // A dashboard card's refresh is the card itself, not a result to read on Home.
   onResult: (result, task) =>
-    void keepResult(result, task).catch((error) =>
-      console.error("to-read: couldn't keep a result", (error as Error).message),
-    ),
+    void dashboard
+      .owns(task.id)
+      .then((own) => (own ? false : keepResult(result, task)))
+      .catch((error) => console.error("to-read: couldn't keep a result", (error as Error).message)),
 });
 const routinePrefs = createRoutinePrefs({ file: path.join(appDir, "routine-alerts.json") });
 const routineAlertRoutes = createRoutineAlertRoutes({
@@ -3695,6 +3757,7 @@ const selfChangeTools = createSelfChangeTools({
   onChange: selfChangeUpdated,
   log: (line) => console.log(line),
 });
+const dashboardTools = createDashboardTools({ dashboard, log: (line) => console.log(line) });
 const selfChangeRoutes = createSelfChangeRoutes({
   changes: selfChanges,
   bot: changingBot,
@@ -3909,6 +3972,7 @@ const botTools = createBotTools({
       uiTools,
       locationTools,
       selfChangeTools,
+      dashboardTools,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,
@@ -4271,6 +4335,14 @@ const routineModelRoutes = createRoutineModelRoutes({
 });
 const toReadRoutes = createToReadRoutes({
   store: toRead,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
+const dashboardRoutes = createDashboardRoutes({
+  dashboard,
+  botExists: async (slug) => (await getBot(slug).catch(() => null)) !== null,
   send,
   readBody,
   requireJson,
@@ -6193,6 +6265,7 @@ const server = http.createServer(async (req, res) => {
     if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;
     if (await toReadRoutes.handle(req, res, url)) return;
+    if (await dashboardRoutes.handle(req, res, url)) return;
     if (await chatTitlesRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;

@@ -227,12 +227,13 @@ export function validateScenario(scenario: string) {
       "share-photos",
       "questions",
       "generative-ui",
+      "dashboard",
       "hold-links-location",
       "showcase",
     ].includes(scenario)
   )
     throw new Error(
-      "Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, whats-new, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, helpers, access, never-silent, providers, accounts, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context, memory-review, share-photos, generative-ui, hold-links-location or showcase.",
+      "Scenario must be basic, interactions, executor, library, landing, latest-t3, avatars, activity, adopt, release-notes, whats-new, rooms, room-discussions, work, chats, needs-you, per-bot-access, approval-rules, all-chats, home, home-first-time, routines, spend, mcp, connectors, bot-map, conversation, helpers, access, never-silent, providers, accounts, fresh-install, update-undone, health, memory, browser, what-i-did, skills, context, memory-review, share-photos, generative-ui, dashboard, hold-links-location or showcase.",
     ); // room-discussions, home, routines, connectors, bot-map, conversation, providers, fresh-install, update-undone, health, memory, browser, what-i-did
 }
 

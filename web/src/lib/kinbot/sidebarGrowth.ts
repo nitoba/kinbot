@@ -7,12 +7,14 @@ import { create } from "zustand";
 import { useRoutineCount } from "../../components/kinbot/useSidebarCounts";
 import { useWorkRows } from "../../components/useWorkOverview";
 import { useApp } from "../../store";
+import { useDashboard } from "./dashboard";
 
-export const GROWING = ["routines", "work", "map", "rooms"] as const;
+export const GROWING = ["routines", "work", "map", "dashboard", "rooms"] as const;
 export type Growing = (typeof GROWING)[number];
 
 /** What each item needs before it means something: the first routine, the first piece of work, a second bot, a room. */
-export type GrowthFacts = { routines: number; work: number; bots: number; rooms: number };
+/** (#307) The dashboard: the first card pinned. */
+export type GrowthFacts = { routines: number; work: number; bots: number; rooms: number; cards: number };
 
 export const hasContent = (item: Growing, facts: GrowthFacts): boolean =>
   item === "routines"
@@ -21,7 +23,9 @@ export const hasContent = (item: Growing, facts: GrowthFacts): boolean =>
       ? facts.work > 0
       : item === "map"
         ? facts.bots > 1
-        : facts.rooms > 0;
+        : item === "dashboard"
+          ? facts.cards > 0
+          : facts.rooms > 0;
 
 /** `shown`: appeared once, stays. `seen`: its page was opened, so its "New" is gone. `baseline`: the first look at an
  * install that already had things; those are shown with no mark, because nothing about them is new. */
@@ -123,9 +127,10 @@ export function useGrowthDriver(page: string | null) {
   const work = useWorkRows().length;
   const bots = useApp((state) => Object.values(state.bots).filter((bot) => !bot.hidden).length);
   const rooms = useApp((state) => Object.keys(state.rooms).length);
+  const cards = useDashboard((state) => state.cards.length);
   const online = useApp((state) => state.auth === "ready" && state.connection === "open");
   const settled = useSettled(online);
-  const live = GROWING.filter((item) => hasContent(item, { routines, work, bots, rooms }));
+  const live = GROWING.filter((item) => hasContent(item, { routines, work, bots, rooms, cards }));
   const liveKey = live.join();
   const open: Growing | null =
     page === "routines"
@@ -134,15 +139,17 @@ export function useGrowthDriver(page: string | null) {
         ? "work"
         : page === "map"
           ? "map"
-          : page === "room"
-            ? "rooms"
-            : null;
+          : page === "dashboard"
+            ? "dashboard"
+            : page === "room"
+              ? "rooms"
+              : null;
   useEffect(() => {
     useSidebarGrowth.setState({ live: liveKey ? (liveKey.split(",") as Growing[]) : [] });
-    const next = growStep(useSidebarGrowth.getState().record, { routines, work, bots, rooms }, settled);
+    const next = growStep(useSidebarGrowth.getState().record, { routines, work, bots, rooms, cards }, settled);
     // The page is open: whatever just joined is being looked at, so it has no mark to wait for.
     setRecord(open ? markSeen(next, open) : next);
-  }, [liveKey, routines, work, bots, rooms, settled, open]);
+  }, [liveKey, routines, work, bots, rooms, cards, settled, open]);
 }
 
 /** True a moment after the app is connected: by then the bots, routines and rooms it already has have arrived. */

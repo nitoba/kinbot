@@ -6,7 +6,7 @@ import { after, afterEach, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 
 type Store = { getState: () => Record<string, unknown>; setState: (patch: object) => void };
-type Facts = { routines: number; work: number; bots: number; rooms: number };
+type Facts = { routines: number; work: number; bots: number; rooms: number; cards: number };
 type Rec = { baseline: boolean; shown: string[]; seen: string[] };
 const env = await moduleEnv<{
   SidebarNav: unknown;
@@ -34,9 +34,9 @@ const { h, mod } = env;
 Object.defineProperty(globalThis, "DOMRect", { configurable: true, value: env.window.DOMRect });
 after(() => env.close());
 
-const NOTHING: Facts = { routines: 0, work: 0, bots: 1, rooms: 0 };
+const NOTHING: Facts = { routines: 0, work: 0, bots: 1, rooms: 0, cards: 0 };
 const EMPTY: Rec = { baseline: false, shown: [], seen: [] };
-const ALL = ["routines", "work", "map", "rooms"];
+const ALL = ["routines", "work", "map", "dashboard", "rooms"];
 
 beforeEach(() => {
   mod.useSidebarGrowth.setState({ record: EMPTY, live: [], showAll: false });
@@ -48,21 +48,22 @@ afterEach(async () => {
 
 const has = (item: string, facts: Partial<Facts>) => mod.hasContent(item, { ...NOTHING, ...facts });
 
-test("each item waits for its own content: a routine, a piece of work, a second bot, a room", () => {
+test("each item waits for its own content: a routine, a piece of work, a second bot, a pinned card, a room", () => {
   assert.deepEqual(
     ALL.map((item) => has(item, {})),
-    [false, false, false, false],
+    [false, false, false, false, false],
     "a new install has none",
   );
   assert.equal(has("routines", { routines: 1 }), true);
   assert.equal(has("work", { work: 1 }), true);
   assert.equal(has("map", { bots: 1 }), false, "the map means nothing with one bot");
   assert.equal(has("map", { bots: 2 }), true);
+  assert.equal(has("dashboard", { cards: 1 }), true, "(#307) the dashboard comes with its first card");
   assert.equal(has("rooms", { rooms: 1 }), true);
 });
 
 test("the first look at an install that already has things shows them with no mark", () => {
-  const veteran = mod.growStep(EMPTY, { routines: 3, work: 0, bots: 4, rooms: 0 }, true);
+  const veteran = mod.growStep(EMPTY, { routines: 3, work: 0, bots: 4, rooms: 0, cards: 0 }, true);
   assert.deepEqual(veteran, { baseline: true, shown: ["routines", "map"], seen: ["routines", "map"] });
   const fresh = mod.growStep(EMPTY, NOTHING, true);
   assert.deepEqual(fresh, { baseline: true, shown: [], seen: [] }, "a new install keeps nothing, and is ready");
@@ -81,7 +82,7 @@ test("what arrives later is New, once, and stays", () => {
 });
 
 test("a half-loaded app decides nothing", () => {
-  assert.equal(mod.growStep(EMPTY, { routines: 2, work: 1, bots: 3, rooms: 1 }, false), EMPTY);
+  assert.equal(mod.growStep(EMPTY, { routines: 2, work: 1, bots: 3, rooms: 1, cards: 1 }, false), EMPTY);
 });
 
 test("a damaged record reads as none", () => {
@@ -176,7 +177,7 @@ test("Show everything in the sidebar brings every item and no mark", async () =>
   mod.setRecord(settled);
   await env.mount(h(Sidebar));
   await env.act(async () => mod.setShowAll(true));
-  assert.deepEqual(labels(), ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map"]);
+  assert.deepEqual(labels(), ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map", "Dashboard"]);
   assert.ok(document.querySelector(".kin-rooms"), "and Rooms, with its 'no rooms yet'");
   assert.equal(document.querySelectorAll(".kin-nav-new").length, 0);
   assert.equal(localStorage.getItem("kinbot.sidebar.all"), "1", "kept on this device");

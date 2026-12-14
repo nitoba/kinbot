@@ -143,6 +143,7 @@ export {
   useProjectsOn,
   openProjects,
   openBotMap,
+  openDashboard,
   openWork,
   openNeeds,
   openHealth,

@@ -2,7 +2,17 @@
 // exist are listed, and a shortcut is shown only where the app really binds it (App.tsx: ⌘N opens the new bot dialog,
 // ⌘, opens Settings, ⌘K this palette); an action with no key has no chip.
 import { raisesDefaultToFull } from "../../../../shared/access-level.mts";
-import { openBotMap, openDialog, openProjects, openRoutines, openSettings, openWork, toast, useApp } from "../../store";
+import {
+  openBotMap,
+  openDashboard,
+  openDialog,
+  openProjects,
+  openRoutines,
+  openSettings,
+  openWork,
+  toast,
+  useApp,
+} from "../../store";
 import { t } from "../i18n.ts";
 import type { Bot } from "../types";
 import { setDefaultAccess } from "./accessActions";
@@ -83,6 +93,15 @@ export function searchActions(chatBot: Bot | undefined): SearchAction[] {
       run: () => {
         openDialog(null);
         openBotMap();
+      },
+    },
+    {
+      id: "dashboard",
+      title: t("dash.openDashboard"),
+      detail: t("dash.title"),
+      run: () => {
+        openDialog(null);
+        openDashboard();
       },
     },
     {

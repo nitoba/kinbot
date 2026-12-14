@@ -23,7 +23,12 @@ export const PRICE_OVERRIDES = {
 
 const DAY = 86_400_000;
 
-const hours = (n: number) => new Date(Date.now() - n * 3_600_000).toISOString();
+// "N hours ago", but never before the start of today (UTC, the zone the fixture's gateway keeps its ledger in): the usage facts
+// count the week by day, so on a Monday's first hours "3 hours ago" would fall in last week and Dev would drop out of "this week".
+const hours = (n: number) => {
+  const now = Date.now();
+  return new Date(Math.max(now - n * 3_600_000, now - (now % DAY))).toISOString();
+};
 const days = (n: number) => new Date(Date.now() - n * DAY + 9 * 3_600_000 - (Date.now() % DAY)).toISOString();
 
 const windows = (five: number, week: number) => [

@@ -121,6 +121,7 @@ import { loadedRunFloor, runOrdinal, supplementSubagents, threadIdentity, thread
 import { ChangeCard } from "./kinbot/ChangeCard";
 import { AppConnectCard } from "./kinbot/AppConnectCard";
 import { UiCardSlot, UiDrawing, UiFailed } from "./kinbot/UiCardSlot";
+import { BotPinned, PinBar, PinOffer } from "./kinbot/DashboardPin"; // (#307)
 import { LocationCard } from "./kinbot/LocationCard"; // (#303)
 import { LinkPreviews } from "./kinbot/LinkPreviews"; // (#302)
 import { parseThreadLink } from "../lib/botMessages";
@@ -1259,7 +1260,17 @@ function EntryViewRow({
       );
     case "ui-card":
       // An archived conversation (a session put away, or a chat) is only for reading: so is a card in it.
-      return <UiCardSlot entry={entry} threadId={threadId} readOnly={!onReply || putAway} />;
+      return (
+        <>
+          <UiCardSlot entry={entry} threadId={threadId} readOnly={!onReply || putAway} />
+          {/* (#307) Any card a bot drew can be pinned to the dashboard */}
+          <PinBar entry={entry} threadId={threadId} bot={bot} readOnly={!onReply || putAway} />
+        </>
+      );
+    case "dash-pinned":
+      return <BotPinned entry={entry} bot={bot} readOnly={!onReply || putAway} />;
+    case "dash-suggest":
+      return <PinOffer entry={entry} threadId={threadId} bot={bot} readOnly={!onReply || putAway} />;
     case "ui-drawing":
       return <UiDrawing />;
     case "location-ask":

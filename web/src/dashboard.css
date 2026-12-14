@@ -1,0 +1,597 @@
+/* The dashboard (#307; board "43 · Painel de cartões"): the page, its cards, pinning from a chat, Home's strip. The card is the
+ * finish's own (`kf-card`); its bot's colour glows in the corner, a card that didn't update wears the amber edge. */
+
+@layer components {
+  .dash-scroll {
+    container: dash / inline-size;
+    min-height: 0;
+    flex: 1 1 auto;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 18px 28px 96px;
+  }
+  .dash-scroll[data-narrow] {
+    padding: 12px 16px 96px;
+  }
+  .dash-error {
+    max-width: 560px;
+  }
+
+  /* ---- Tabs ---- */
+  .dash-tabs-row {
+    display: flex;
+    min-height: 40px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .dash-tabs {
+    min-width: 0;
+    max-width: 100%;
+    flex: 0 1 auto;
+  }
+  .dash-tab-tools {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+  }
+  .dash-tab-input {
+    width: 180px;
+    height: 36px;
+  }
+  .dash-add-tab {
+    flex-shrink: 0;
+  }
+
+  /* ---- The grid: a small card is a third of the row, a wide one half; two columns at a tablet's width, one on a phone ---- */
+  .dash-grid {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+    gap: 16px;
+    align-items: stretch;
+  }
+  .dash-grid > .dash-card[data-size="small"] {
+    grid-column: span 2;
+  }
+  .dash-grid > .dash-card[data-size="wide"] {
+    grid-column: span 3;
+  }
+  @container dash (max-width: 860px) {
+    .dash-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .dash-grid > .dash-card[data-size="small"] {
+      grid-column: span 1;
+    }
+    .dash-grid > .dash-card[data-size="wide"] {
+      grid-column: span 2;
+    }
+  }
+  @container dash (max-width: 560px) {
+    .dash-grid {
+      grid-template-columns: minmax(0, 1fr);
+      gap: 12px;
+    }
+    .dash-grid > .dash-card[data-size] {
+      grid-column: auto;
+    }
+  }
+
+  /* ---- A card ---- */
+  /* Two classes: the finish's own `.kf-card` sets a grey tint and comes later in the same layer. */
+  .dash-card.kf-card {
+    --tint: var(--bot, var(--action));
+  }
+  .dash-card {
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 228px;
+    flex-direction: column;
+    padding: 0;
+  }
+  .dash-card-head {
+    display: flex;
+    min-height: 52px;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 10px 4px 16px;
+  }
+  .dash-card-face {
+    display: grid;
+    width: 24px;
+    height: 24px;
+    flex-shrink: 0;
+    place-items: center;
+  }
+  .dash-card-noface {
+    width: 22px;
+    height: 22px;
+    border-radius: 999px;
+    background: var(--surface-tile);
+  }
+  .dash-card-title {
+    min-width: 0;
+    flex: 1 1 auto;
+    margin: 0;
+    overflow: hidden;
+    font-size: 14px;
+    font-weight: 600;
+    line-height: 20px;
+    text-overflow: ellipsis;
+    text-wrap: balance;
+    white-space: nowrap;
+  }
+  .dash-card-value {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-variant-numeric: tabular-nums;
+  }
+  .dash-card-menu,
+  .dash-card-x {
+    flex-shrink: 0;
+    color: var(--fg-muted);
+  }
+  .dash-card-body {
+    container: dash-card / inline-size;
+    min-width: 0;
+    flex: 1 1 auto;
+    padding: 6px 16px 8px;
+  }
+  /* A row of figures (the hours of a forecast): glanced at here, so smaller than in a chat; on a narrow card, two by two
+   * instead of one under the other (the chat's phone layout) or squeezed digit by digit. */
+  .dash-card-body .uic-grid-cols:has(> .uic-stat) > .uic-stat .uic-stat-value {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  /* A chart is a glance at the trend (the board's sparkline), not the chat's reading size. */
+  .dash-card-body .uic-chart-svg {
+    height: 96px;
+  }
+  @container dash-card (max-width: 420px) {
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 0;
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat {
+      padding: 0 0 0 14px;
+      border: 0;
+      border-left: 1px solid var(--border);
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat:nth-child(odd) {
+      padding-left: 0;
+      border-left: 0;
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat:nth-child(n + 3) {
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
+  }
+  /* The bot's pieces, without the request card around them: the dashboard's card is their frame. */
+  .dash-card-body .rich-body {
+    padding: 0;
+  }
+  .dash-card-foot {
+    display: flex;
+    min-height: 44px;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px 10px 16px;
+  }
+  .dash-status {
+    display: inline-flex;
+    min-width: 0;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 12px;
+    line-height: 16px;
+  }
+  .dash-status > svg {
+    flex-shrink: 0;
+    opacity: 0.8;
+  }
+  .dash-status-text {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    text-wrap: pretty;
+  }
+  .dash-status[data-tone="busy"] {
+    color: color-mix(in srgb, var(--tint) 70%, var(--fg));
+  }
+  .dash-status[data-tone="warning"] {
+    color: var(--warn-text);
+  }
+  .dash-status[data-tone="warning"] > svg {
+    color: var(--warn);
+    opacity: 1;
+  }
+  .dash-busy-dot {
+    width: 7px;
+    height: 7px;
+    flex-shrink: 0;
+    border-radius: 999px;
+    background: var(--tint);
+  }
+  .dash-chat {
+    display: inline-flex;
+    min-height: 32px;
+    flex-shrink: 0;
+    align-items: center;
+    gap: 4px;
+    padding: 0 8px;
+    border-radius: 10px;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    transition:
+      color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out;
+  }
+  .dash-chat:not(:disabled):hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .dash-chat > svg {
+    transition: transform var(--motion-fast) var(--ease-kin);
+  }
+  .dash-chat:not(:disabled):hover > svg {
+    transform: translateX(2px);
+  }
+  .dash-chat:disabled {
+    opacity: 0.5;
+  }
+  .dash-chat:focus-visible,
+  .dash-grip:focus-visible,
+  .dash-pin-btn:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 2px;
+  }
+
+  /* ---- Edit mode ---- */
+  .dash-grip {
+    display: grid;
+    width: 26px;
+    height: 32px;
+    flex-shrink: 0;
+    place-items: center;
+    margin-left: -8px;
+    border-radius: 8px;
+    color: var(--fg-muted);
+    cursor: grab;
+    touch-action: none;
+  }
+  .dash-grip:hover {
+    background: var(--hover);
+    color: var(--fg);
+  }
+  .dash-card[data-editing] {
+    border-style: dashed;
+  }
+  .dash-card[data-dragging] {
+    z-index: 5;
+    border-style: solid;
+    box-shadow: var(--shine), var(--float);
+    cursor: grabbing;
+    transition: none;
+  }
+  .dash-grid[data-dragging] {
+    user-select: none;
+  }
+  .dash-size {
+    flex-shrink: 0;
+  }
+
+  /* ---- Shapes while it loads ---- */
+  .dash-bones {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-top: 6px;
+  }
+
+  /* ---- Nothing pinned ---- */
+  .dash-empty {
+    --tint: var(--action);
+    position: relative;
+    display: flex;
+    min-height: 380px;
+    flex-direction: column;
+    overflow: hidden;
+  }
+  .dash-empty-words {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    max-width: 460px;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin: 0 auto;
+    padding: 34px 20px 0;
+    text-align: center;
+  }
+  .dash-empty-title {
+    margin: 0;
+    font-family: "Bricolage Grotesque Variable", "Geist Variable", system-ui, sans-serif;
+    font-size: 19px;
+    font-weight: 600;
+    line-height: 26px;
+    text-wrap: balance;
+  }
+  .dash-empty-text {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 13.5px;
+    line-height: 20px;
+    text-wrap: pretty;
+  }
+  .dash-empty-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 14px;
+  }
+  .dash-empty-scene {
+    position: absolute;
+    inset: 0;
+  }
+  .dash-example {
+    position: relative;
+    z-index: 1;
+    width: min(360px, calc(100% - 32px));
+    margin: 22px auto 24px;
+  }
+  .dash-example .dash-card {
+    min-height: 0;
+  }
+  .dash-empty-tab {
+    display: flex;
+    min-height: 160px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 24px;
+    border-style: dashed;
+    text-align: center;
+  }
+
+  /* ---- A phone: one column per tab, side by side, a swipe away ---- */
+  .dash-pages {
+    display: flex;
+    margin-inline: -16px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x mandatory;
+    scrollbar-width: none;
+  }
+  .dash-pages::-webkit-scrollbar {
+    display: none;
+  }
+  .dash-phone-page {
+    min-width: 0;
+    flex: 0 0 100%;
+    padding-inline: 16px;
+    scroll-snap-align: start;
+    scroll-snap-stop: always;
+  }
+  .dash-scroll[data-narrow] .dash-card {
+    min-height: 0;
+  }
+
+  /* ---- Undo ---- */
+  .dash-undo-slot {
+    position: fixed;
+    bottom: max(20px, env(safe-area-inset-bottom));
+    left: 50%;
+    z-index: 40;
+    width: min(440px, calc(100vw - 32px));
+    pointer-events: none;
+    transform: translateX(-50%);
+  }
+
+  /* ---- Pinning, under a card in a chat ---- */
+  .dash-pinbar {
+    display: flex;
+    max-width: 674px;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+    margin: -2px 0 6px;
+  }
+  .dash-pin-btn {
+    display: inline-flex;
+    min-height: 32px;
+    align-items: center;
+    gap: 7px;
+    padding: 0 12px;
+    border: 1px solid var(--edge);
+    border-radius: 10px;
+    background: var(--surface-control);
+    color: var(--fg);
+    font-size: 13px;
+    font-weight: 500;
+    transition:
+      border-color var(--motion-fast) ease-out,
+      background-color var(--motion-fast) ease-out,
+      transform var(--motion-fast) var(--ease-kin);
+  }
+  .dash-pin-btn:hover {
+    border-color: var(--edge-hover);
+  }
+  .dash-pin-btn:active {
+    transform: scale(0.97);
+  }
+  .dash-pin-btn[aria-expanded="true"] {
+    border-color: color-mix(in srgb, var(--action) 50%, var(--edge));
+  }
+  .dash-pin-btn[data-pinned] {
+    border-color: color-mix(in srgb, var(--action) 34%, var(--edge));
+    color: color-mix(in srgb, var(--action) 62%, var(--fg));
+  }
+  .dash-pin-open {
+    text-decoration: underline;
+    text-underline-offset: 2px;
+  }
+  .dash-pin-panel {
+    --tint: var(--action);
+    display: flex;
+    width: min(340px, 100%);
+    flex-direction: column;
+    gap: 8px;
+    padding: 16px;
+  }
+  .dash-pin-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 6px;
+  }
+  .dash-pin-title {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 600;
+    line-height: 20px;
+  }
+  .dash-pin-sub {
+    margin: 0;
+    overflow: hidden;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .dash-pin-select {
+    width: 100%;
+  }
+  .dash-pin-keep {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    margin-top: 6px;
+    padding: 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    background: var(--surface-inset);
+  }
+  .dash-pin-keep-icon {
+    display: grid;
+    width: 36px;
+    height: 36px;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 10px;
+    background: var(--surface-tile);
+    color: var(--fg);
+  }
+  .dash-pin-keep-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .dash-pin-keep-hint {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .dash-pin-foot {
+    margin-top: 6px;
+    padding: 0;
+    border: 0;
+  }
+  .dash-row-actions {
+    display: inline-flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 8px;
+  }
+
+  /* ---- Changing the time ---- */
+  .dash-time {
+    display: flex;
+    width: 300px;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+  }
+  .dash-time-title {
+    margin: 0;
+    font-size: 14px;
+    font-weight: 600;
+  }
+  .dash-time-hint {
+    margin: 0;
+    color: var(--fg-muted);
+    font-size: 12.5px;
+    line-height: 17px;
+  }
+  .dash-time-foot {
+    padding: 0;
+    border: 0;
+  }
+
+  /* ---- Home's strip ---- */
+  .home-dash {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .home-dash-head {
+    display: flex;
+    min-height: 30px;
+    align-items: center;
+    gap: 8px;
+    padding-inline: 2px;
+  }
+  .home-dash-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12px;
+  }
+  .home-dash-grid > .dash-card {
+    min-height: 196px;
+  }
+  @media (max-width: 760px) {
+    .home-dash-grid {
+      grid-template-columns: minmax(0, 1fr);
+    }
+    .home-dash-grid > .dash-card {
+      min-height: 0;
+    }
+  }
+}
+
+/* Motion: the panel springs in, an updating card's dot breathes. Only transform and opacity. */
+@media (prefers-reduced-motion: no-preference) {
+  .dash-pin-panel {
+    animation: dash-rise 220ms var(--ease-kin) both;
+  }
+  .dash-busy-dot {
+    animation: dash-breathe 1.4s ease-in-out infinite;
+  }
+  .dash-card[data-editing]:not([data-dragging]) {
+    transition: transform 200ms var(--ease-kin);
+  }
+  @keyframes dash-rise {
+    from {
+      opacity: 0;
+      transform: translateY(-6px) scale(0.98);
+    }
+  }
+  @keyframes dash-breathe {
+    50% {
+      opacity: 0.35;
+      transform: scale(0.8);
+    }
+  }
+}

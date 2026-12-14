@@ -30,6 +30,7 @@ import { startSlowDoor } from "./fixture-slow.mts";
 import { seedRoomDiscussions } from "./fixture-room-discussions.mts";
 import { seedChangeLedger } from "./fixture-change-connect.mts"; // (#297) a bot's changes to itself, with Undo
 import { seedToRead } from "./fixture-to-read.mts"; // (#292) Home's "To read"
+import { seedDashboard } from "./fixture-dashboard.mts"; // (#307) the dashboard of cards
 import { seedRoutineGate } from "./fixture-routine-gate.mts"; // (#296, #299) A routine's check, and this computer's nights
 import { SHOWCASE_SECTIONS, SHOWCASE_USER, seedShowcaseRoom } from "./fixture-showcase.mts"; // Rich data for the landing page's screenshots
 import { BOT_MAP_SECTIONS } from "./fixture-bot-map.mts";
@@ -428,6 +429,7 @@ async function seed(root: string, scenario = "basic") {
     ); // (#292) Home's "To read": a text, a table and a figure
   if (scenario === "routines")
     await seedRoutineGate(path.join(root, "bots/.botapp"), process.env.KINBOT_FIXTURE_LOCALE === "pt-BR" ? "pt" : "en");
+  if (scenario === "dashboard") await seedDashboard(root, process.env.KINBOT_FIXTURE_LOCALE === "pt-BR" ? "pt" : "en"); // (#307) a card in each state
   if (scenario === "memory") await seedMemory(root);
   if (scenario === "memory-review") await seedMemoryReview(root);
   if (scenario === "generative-ui")

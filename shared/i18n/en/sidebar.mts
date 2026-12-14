@@ -4,6 +4,7 @@ export const EN_SIDEBAR = {
   "sidebar.chats": "All chats",
   "sidebar.work": "Work",
   "sidebar.map": "Bot map",
+  "sidebar.dashboard": "Dashboard",
   "sidebar.navigation": "Navigation",
   "sidebar.newItem": "new in the sidebar",
   "sidebar.t3.open": "T3 connected",

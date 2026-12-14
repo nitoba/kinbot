@@ -16,6 +16,7 @@ import { PhoneNudge } from "./OnboardingPhone";
 import { NeedsPanel, WorkingPanel } from "./HomePanels";
 import { BotCards, Crew, FirstTime, RecentChats } from "./HomeParts";
 import { ToReadPanel } from "./HomeToRead"; // (#292) What the routines found, to read here
+import { HomeDashboard } from "./HomeDashboard"; // (#307) The dashboard cards marked "Show on Home"
 import { TodayPanel } from "./HomeToday";
 import { AccountUsage } from "./HomeUsage";
 import { HomeAlerts } from "./PlainAlerts";
@@ -69,6 +70,7 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
               <HomeAlerts needs={model.needsCount} />
               {/* (#291) no connection, a plan at its limit, the quiet hours (#289) */}
               <ToReadPanel narrow={narrow} />
+              <HomeDashboard />
               <div className="home-grid home-grid-even">
                 <NeedsPanel model={model} />
                 <WorkingPanel model={model} />

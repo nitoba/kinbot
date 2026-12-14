@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { clsx } from "clsx";
 import { useApp } from "../../store";
 import { AllChatsRow } from "./AllChatsRow";
-import { BotMapRow } from "./BotMapRow";
+import { BotMapRow, DashboardRow } from "./BotMapRow";
 import { HomeRow } from "./HomeRow";
 import { NeedsYouRow } from "./NeedsYouRow";
 import { RoutinesRow } from "./RoutinesRow";
@@ -19,16 +19,24 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
   const where = `${page}:${compact}`;
   useLayoutEffect(() => {
     if (!where) return; // what moved the open page's row: measuring again is the point
-    const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    setPill((before) =>
-      row
-        ? ({
-            "--pill-w": `${row.offsetWidth}px`,
-            "--pill-h": `${row.offsetHeight}px`,
-            "--pill-at": `translate(${row.offsetLeft}px, ${row.offsetTop}px)`,
-          } as CSSProperties)
-        : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
-    );
+    const measure = () => {
+      const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+      setPill((before) =>
+        row
+          ? ({
+              "--pill-w": `${row.offsetWidth}px`,
+              "--pill-h": `${row.offsetHeight}px`,
+              "--pill-at": `translate(${row.offsetLeft}px, ${row.offsetTop}px)`,
+            } as CSSProperties)
+          : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
+      );
+    };
+    measure();
+    // A row that joins later (the sidebar grows, #294) moves the ones under it: the pill follows.
+    if (!nav.current || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(nav.current);
+    return () => watch.disconnect();
   }, [where]);
   return (
     <nav
@@ -45,6 +53,7 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
       <RoutinesRow compact={compact} current={page === "routines"} />
       <WorkRow compact={compact} current={page === "work"} />
       <BotMapRow compact={compact} current={page === "map"} />
+      <DashboardRow compact={compact} current={page === "dashboard"} />
     </nav>
   );
 }

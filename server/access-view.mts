@@ -37,7 +37,8 @@ export function writableFolders(
   bot: { workspaceRoot: string; adopted?: boolean },
 ): AccessFolder[] {
   const folders: AccessFolder[] = [{ path: bot.workspaceRoot, mode: "write", kind: bot.adopted ? "project" : "bot" }];
-  folders.push({ path: plan.botAppFiles[0]!, mode: "read", kind: "shared" });
+  // (#306) None with two organizations or more: each one's shared memory reaches its bots in the `<memory>` block.
+  if (plan.botAppFiles[0]) folders.push({ path: plan.botAppFiles[0], mode: "read", kind: "shared" });
   // A project's session is the owner's too: it keeps all of T3's attachments.
   for (const dir of plan.writableDirs)
     folders.push({ path: dir, mode: bot.adopted ? "write" : "read", kind: "attachments" });

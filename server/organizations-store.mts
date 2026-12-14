@@ -50,6 +50,15 @@ const V1 = `
   create index room_organization_org on room_organization (organization_id);
   create table organization_meta (key text primary key, value text not null);
 `;
+/**
+ * (#306 stage 1.4) The organization each Vault item is in. Made at every open where it isn't there yet, inside schema 1:
+ * a Kinbot that knows only the first tables opens the file and never reads this one. An item without a row is in the first
+ * organization, so every item from before it (and every item of an install with one organization) stays where it was.
+ */
+const VAULT_ITEMS = `
+  create table if not exists vault_item_organization (item_id text primary key, organization_id text not null references organization (id));
+  create index if not exists vault_item_organization_org on vault_item_organization (organization_id);
+`;
 
 /** What the owner is looking at. A person gets a row of their own in stage 2. */
 const CURRENT = "current:owner";
@@ -111,6 +120,8 @@ export function openOrganizationsStore(
         if (version() < 1) db.exec(V1);
         db.exec(`PRAGMA user_version = ${ORGANIZATIONS_SCHEMA}`);
       });
+    if (!db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'vault_item_organization'").get())
+      transaction(() => db.exec(VAULT_ITEMS));
   } catch (error) {
     db.close();
     throw error;
@@ -386,7 +397,7 @@ export function openOrganizationsStore(
      * Takes an organization off the list. The caller says what is still in it (`left`): only an empty one goes, and the
      * first never does. Rows of bots and rooms that no longer exist go with it; the owner looking at it moves to the first.
      */
-    remove(id: string, left: { bots: number; rooms: number }) {
+    remove(id: string, left: { bots: number; rooms: number; vaultItems?: number | undefined }) {
       return change(() => {
         const organization = find(id);
         if (!organization) throw new OrganizationError("Organization not found.", 404);
@@ -394,6 +405,15 @@ export function openOrganizationsStore(
           throw new OrganizationError("Your first organization can't be deleted.", 409);
         if (left.bots > 0 || left.rooms > 0)
           throw new OrganizationError("Delete this organization's bots and rooms first.", 409);
+        // Its items would fall back to the first organization, where that one's bots could use them.
+        const items =
+          left.vaultItems ??
+          Number(
+            get<{ n: number }>("SELECT COUNT(*) AS n FROM vault_item_organization WHERE organization_id = ?", id)?.n ??
+              0,
+          );
+        if (items > 0) throw new OrganizationError("Delete this organization's Vault items first.", 409);
+        run("DELETE FROM vault_item_organization WHERE organization_id = ?", id);
         run("DELETE FROM bot_organization WHERE organization_id = ?", id);
         run("DELETE FROM room_organization WHERE organization_id = ?", id);
         run("DELETE FROM organization_meta WHERE key IN (?, ?)", COLOR(id), LOGO(id));
@@ -401,6 +421,32 @@ export function openOrganizationsStore(
         if (meta(CURRENT) === id) putMeta(CURRENT, first()!.id);
         return organization;
       });
+    },
+    /** (#306) The organization a Vault item is in: its row, else the first (everything from before organizations is there). */
+    vaultItemOrganization: (itemId: string): string | null =>
+      get<{ organization_id: string }>("SELECT organization_id FROM vault_item_organization WHERE item_id = ?", itemId)
+        ?.organization_id ??
+      first()?.id ??
+      null,
+    /**
+     * Puts a Vault item in an organization (a new one where it was saved, or the owner moving it). The first organization
+     * keeps no rows: an item without one is there, so a Kinbot that doesn't read rows sees it where it was.
+     */
+    placeVaultItem(itemId: string, orgId: string) {
+      change(() => {
+        if (!find(orgId)) throw new OrganizationError("Organization not found.", 404);
+        if (first()?.id === orgId) run("DELETE FROM vault_item_organization WHERE item_id = ?", itemId);
+        else
+          run(
+            "INSERT INTO vault_item_organization (item_id, organization_id) VALUES (?, ?) ON CONFLICT (item_id) DO UPDATE SET organization_id = excluded.organization_id",
+            itemId,
+            orgId,
+          );
+      });
+    },
+    /** A deleted item's row goes, so nothing is left to count against its organization. */
+    forgetVaultItem(itemId: string) {
+      change(() => run("DELETE FROM vault_item_organization WHERE item_id = ?", itemId));
     },
     close: () => {
       if (closed) return;

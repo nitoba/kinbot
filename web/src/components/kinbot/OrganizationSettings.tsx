@@ -219,11 +219,7 @@ function OrganizationPage() {
               </Tile>
               <span className="org-row-copy">
                 <strong>{t("words.vault")}</strong>
-                <span>
-                  {org.personal
-                    ? t("org.vault.body", { count: vault?.length ?? 0 })
-                    : t("org.vault.shared", { first: first?.name ?? "" })}
-                </span>
+                <span>{t("org.vault.body", { count: vault?.length ?? 0 })}</span>
               </span>
               <Pill variant="soft" onClick={() => openSettings("vault")}>
                 {t("org.vault.open")}

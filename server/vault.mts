@@ -478,14 +478,16 @@ export function createVault({
     },
     /**
      * Adds imported items. A login with the same domain and username as a saved one updates it
-     * (password and hints); an identical one is skipped.
+     * (password and hints); an identical one is skipped. Only items `mayMatch` allows are compared (#306: the
+     * organization's); `addedIds` names the items it added.
      */
-    importItems(list: unknown) {
+    importItems(list: unknown, { mayMatch = () => true }: { mayMatch?: (id: string) => boolean } = {}) {
       if (!Array.isArray(list)) throw httpError(400, "items must be a list");
       return mutate((all) => {
         let added = 0,
           updated = 0,
           skipped = 0;
+        const addedIds: string[] = [];
         for (const raw of list.slice(0, MAX_ITEMS)) {
           let item: VaultItem;
           try {
@@ -499,6 +501,7 @@ export function createVault({
             const same = all.findIndex(
               (x) =>
                 x.type === "login" &&
+                mayMatch(x.id) &&
                 (domain
                   ? repeatedValues(x, "website").some((site) => siteDomain(site) === domain)
                   : !siteDomain(x.website)) &&
@@ -531,6 +534,7 @@ export function createVault({
             const same = all.some(
               (x) =>
                 x.type === "contact" &&
+                mayMatch(x.id) &&
                 CONTACT_FIELDS.every(
                   (f) =>
                     f === "title" ||
@@ -546,15 +550,16 @@ export function createVault({
             }
           }
           all.push(item);
+          addedIds.push(item.id);
           added++;
         }
-        return { next: all, result: { added, updated, skipped } };
+        return { next: all, result: { added, updated, skipped, addedIds } };
       });
     },
     /** CSV with passwords: logins in Chrome's format, or contact info in the Bot format. */
-    async exportCsv(type = "login") {
+    async exportCsv(type = "login", { only = () => true }: { only?: (id: string) => boolean } = {}) {
       await settled();
-      const all = await load();
+      const all = (await load()).filter((item) => only(item.id));
       if (type === "contact") {
         const contacts = all.filter((i) => i.type === "contact");
         const repeated = contacts.some(

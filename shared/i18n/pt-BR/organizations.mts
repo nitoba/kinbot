@@ -83,7 +83,6 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.ai.change": "Trocar",
   "org.ai.connect": "Conectar",
   "org.vault.body": "{count, plural, =0 {Nada guardado ainda} one {# senha ou cartão} other {# senhas e cartões}}",
-  "org.vault.shared": "Ainda é o mesmo cofre da {first}",
   "org.vault.open": "Abrir cofre",
   "org.apps.title": "Apps conectados",
   "org.apps.shared": "Ainda são os mesmos apps da {first}",

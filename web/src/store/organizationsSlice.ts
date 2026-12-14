@@ -15,6 +15,7 @@ import {
 import { rescope } from "./context";
 import { refreshBots } from "./botsSlice";
 import { loadRooms } from "./roomsSlice";
+import { loadVault } from "./authSlice";
 import { openHome, toast } from "./uiSlice";
 
 /**
@@ -56,7 +57,7 @@ export async function switchOrganization(id: string): Promise<boolean> {
     return false;
   }
   try {
-    await Promise.all([readOrganizations(), refreshBots(), loadRooms()]);
+    await Promise.all([readOrganizations(), refreshBots(), loadRooms(), loadVault()]); // the vault is one organization's too
   } catch {
     /* the lists stay as they were; the next event reads them again */
   } finally {

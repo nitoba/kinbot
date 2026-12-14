@@ -229,6 +229,7 @@ const firstShared = (text: string): SharedFile => ({
 export function createMemoryLedger({
   dir,
   sharedFile = null,
+  sharedFileFor = null,
   now = () => new Date(),
   newId = () => `mem_${randomUUID().replaceAll("-", "").slice(0, 16)}`,
   beforeWrite = () => {},
@@ -237,6 +238,11 @@ export function createMemoryLedger({
   dir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`: where facts for every bot go. Null: a bot can't save one. */
   sharedFile?: string | null;
+  /**
+   * (#306) Where a bot's facts for every bot go: its organization's shared file (shared-memory-places.mts), made when it isn't
+   * there yet; null when it has none. Without it, `sharedFile`.
+   */
+  sharedFileFor?: ((slug: string) => Promise<string | null>) | null;
   now?: () => Date;
   newId?: () => string;
   /** Run before every write: it throws when the keys' folder is no longer the real, closed one. */
@@ -259,6 +265,7 @@ export function createMemoryLedger({
     });
     return next;
   };
+  const sharedOf = async (slug: string) => (sharedFileFor ? sharedFileFor(slug) : sharedFile);
   const fileOf = (slug: string) => {
     if (!SLUG.test(slug)) throw new Error("That isn't a bot's name.");
     return path.join(dir, `${slug}.json`);
@@ -338,6 +345,7 @@ export function createMemoryLedger({
     state: State,
     { file, shared }: { file?: string; shared?: (text: string) => string } = {},
   ) {
+    const target = shared ? await sharedOf(bot.slug) : null;
     const run = async (sharedBefore: string | null) => {
       const undo: (() => Promise<void>)[] = [];
       try {
@@ -345,11 +353,11 @@ export function createMemoryLedger({
           await writeInside(bot.botDir, state.file, withNewline(file));
           undo.push(() => writeInside(bot.botDir, state.file, state.fileText));
         }
-        if (shared && sharedFile && sharedBefore !== null) {
+        if (shared && target && sharedBefore !== null) {
           const after = shared(sharedBefore);
           if (after !== sharedBefore) {
-            await writeTextAtomic(sharedFile, withNewline(after));
-            undo.push(() => writeTextAtomic(sharedFile, sharedBefore));
+            await writeTextAtomic(target, withNewline(after));
+            undo.push(() => writeTextAtomic(target, sharedBefore));
           }
         }
         await writeLedger(bot.slug, state.ledger);
@@ -358,7 +366,7 @@ export function createMemoryLedger({
         throw error;
       }
     };
-    return shared && sharedFile ? oneWriter(sharedFile, async () => run(await readIfExists(sharedFile))) : run(null);
+    return shared && target ? oneWriter(target, async () => run(await readIfExists(target))) : run(null);
   }
 
   /** The first time: every line already in the file is an entry the bot (or the person, before reviews) wrote. Nothing is locked. */
@@ -675,7 +683,7 @@ export function createMemoryLedger({
         const error = memoryTextError(text);
         if (error) return { result: "refused", message: `${error} Nothing was saved.` };
         const everyBot = input.everyBot === true;
-        if (everyBot && !sharedFile)
+        if (everyBot && !(await sharedOf(bot.slug)))
           return { result: "refused", message: "There is no shared memory here. Save it for yourself instead." };
         const same = byFact(ledger, text, ["active", "pending", "forgotten", "declined"]);
         if (same?.status === "active")

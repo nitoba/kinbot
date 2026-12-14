@@ -48,6 +48,7 @@ export function createBotRoutes({
   avatarBodyLimit,
   codingWorkPatch,
   readMemoryFiles,
+  sharedMemoryOf,
   listMemoryNotes,
   readMemoryNote,
   saveMemoryFile,
@@ -95,9 +96,15 @@ export function createBotRoutes({
   codingWorkPatch: (value: unknown) => any;
   readMemoryFiles: (opts: {
     botDir: string;
-    sharedFile: string;
+    sharedFile: string | null;
     botPath?: string;
+    sharedPath?: string;
   }) => Promise<{ [scope in "bot" | "shared"]: { text: string } }>;
+  /**
+   * (#306) The shared memory of a bot's organization, and how the Memory tab names it; null when the bot has none. Without it,
+   * `.botapp/shared-memory.md`.
+   */
+  sharedMemoryOf?: (slug: string) => Promise<{ file: string; label: string } | null>;
   listMemoryNotes: (botDir: string) => Promise<string[]>;
   readMemoryNote: (botDir: string, name: string) => Promise<string | null>;
   saveMemoryFile: (opts: {
@@ -132,6 +139,10 @@ export function createBotRoutes({
   requireJson: (req: IncomingMessage) => void;
 }) {
   const router = createRouter();
+  const sharedOf = async (slug: string) =>
+    sharedMemoryOf
+      ? sharedMemoryOf(slug)
+      : { file: path.join(appDir, "shared-memory.md"), label: ".botapp/shared-memory.md" };
 
   router.put("/api/main-bot", async ({ req, res }) => {
     requireJson(req);
@@ -152,10 +163,12 @@ export function createBotRoutes({
   router.get("/api/memory", async ({ res, url }) => {
     const bot = await getBot(url.searchParams.get("slug") ?? "");
     if (!bot) return send(res, 404, { error: "Bot not found" });
+    const shared = await sharedOf(bot.slug);
     const files = await readMemoryFiles({
       botDir: bot.dataDir,
-      sharedFile: path.join(appDir, "shared-memory.md"),
+      sharedFile: shared?.file ?? null,
       botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined,
+      ...(shared ? { sharedPath: shared.label } : {}),
     });
     return send(res, 200, { ...maskValue(files), tidyPrompt: memoryTidyPrompt(bot) }, { "cache-control": "no-store" });
   });
@@ -236,6 +249,10 @@ export function createBotRoutes({
     const bot = await getBot(String(body?.slug ?? ""));
     if (!bot) return send(res, 404, { error: "Bot not found" });
     const scope = body?.scope === "shared" ? "shared" : "bot";
+    const shared = await sharedOf(bot.slug);
+    if (scope === "shared" && !shared)
+      return send(res, 409, { error: "There is no shared memory for this bot's organization right now." });
+    const sharedFile = shared?.file ?? path.join(appDir, "shared-memory.md");
     const text =
       typeof body?.text === "string" && body.text.includes("⟦")
         ? restore(
@@ -243,7 +260,7 @@ export function createBotRoutes({
             (
               await readMemoryFiles({
                 botDir: bot.dataDir,
-                sharedFile: path.join(appDir, "shared-memory.md"),
+                sharedFile,
                 botPath: bot.adopted ? ".bot/memory/MEMORY.md" : undefined,
               })
             )[scope].text,
@@ -251,7 +268,7 @@ export function createBotRoutes({
         : body?.text;
     const result = await saveMemoryFile({
       botDir: bot.dataDir,
-      sharedFile: path.join(appDir, "shared-memory.md"),
+      sharedFile,
       scope,
       text,
       expectedRevision: body?.expectedRevision,

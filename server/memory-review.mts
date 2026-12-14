@@ -119,6 +119,7 @@ const pick = (entry: MemoryEntry) => ({ id: entry.id, text: entry.text });
 export function createMemoryReview({
   keysDir,
   sharedFile = null,
+  sharedFileFor = null,
   beforeWrite,
   botOf,
   evidence,
@@ -135,6 +136,8 @@ export function createMemoryReview({
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
   sharedFile?: string | null;
+  /** (#306) A bot's organization's shared file (memory-ledger.mts); without it, `sharedFile`. */
+  sharedFileFor?: ((slug: string) => Promise<string | null>) | null;
   beforeWrite?: () => void;
   /** The bot of that slug, with the folder its `memory/` is in; null when there is none. */
   botOf: (slug: string) => Promise<LedgerBot | null>;
@@ -156,6 +159,7 @@ export function createMemoryReview({
   const ledger = createMemoryLedger({
     dir: path.join(keysDir, "memory-ledger"),
     sharedFile,
+    sharedFileFor,
     beforeWrite,
     ...(now ? { now } : {}),
     onChange: ({ slug, action, entry }) =>

@@ -1,7 +1,7 @@
 // (#306) An organization's colour and logo, deleting one, and what each refuses: a logo that isn't a PNG, JPG or SVG, one
 // over 2 MB, an SVG that scripts, a non-empty organization, and the first one.
 import assert from "node:assert/strict";
-import { mkdtempSync, readdirSync, rmSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -100,9 +100,7 @@ test("a logo is a PNG, JPG or SVG of at most 2 MB, told by its bytes, and is ser
 
   assert.equal((await call("PUT", logo, "just text", "text/plain")).status, 415, "a type that isn't an image");
   assert.equal((await call("PUT", logo, Buffer.from("GIF89a....."), "image/png")).status, 415, "bytes that aren't");
-  const scripted = SVG.replace("<rect", '<rect onload="alert(1)"');
-  assert.equal((await call("PUT", logo, scripted, "image/svg+xml")).status, 415, "an SVG with a handler");
-  assert.equal((await call("PUT", logo, SVG.replace("<rect", "<script>1</script><rect"), "image/svg+xml")).status, 415);
+  assert.equal((await call("PUT", logo, "<html><svg></svg></html>", "image/svg+xml")).status, 415, "not an SVG");
   const big = Buffer.concat([PNG, Buffer.alloc(MAX_LOGO_BYTES)]);
   const tooBig = await call("PUT", logo, big, "image/png");
   assert.equal(tooBig.status, 413);
@@ -116,9 +114,15 @@ test("a logo is a PNG, JPG or SVG of at most 2 MB, told by its bytes, and is ser
   assert.equal(read.headers.get("content-type"), "image/png");
   assert.match(read.headers.get("content-security-policy") ?? "", /default-src 'none'.*sandbox/);
 
-  // An SVG replaces the PNG: one file per organization.
-  assert.equal((await call("PUT", logo, SVG, "image/svg+xml")).status, 200);
-  assert.equal((await call("GET", logo)).headers.get("content-type"), "image/svg+xml");
+  // An SVG replaces the PNG: one file per organization. What scripts is taken out before it is kept.
+  const scripted = SVG.replace("<rect", '<script>alert(1)</script><rect onload="alert(1)"');
+  assert.equal((await call("PUT", logo, scripted, "image/svg+xml")).status, 200);
+  const svg = await call("GET", logo);
+  assert.equal(svg.headers.get("content-type"), "image/svg+xml");
+  assert.equal(svg.headers.get("x-content-type-options"), "nosniff");
+  const kept = readFileSync(path.join(dir, "organization-logos", `${id}.svg`), "utf8");
+  assert.doesNotMatch(kept, /script|onload|alert/);
+  assert.match(kept, /<rect width="1" height="1"\/>/);
   assert.deepEqual(readdirSync(path.join(dir, "organization-logos")), [`${id}.svg`]);
 
   const removed = await call("DELETE", logo);
@@ -131,8 +135,6 @@ test("the logo kind is read from the bytes", () => {
   assert.equal(logoKind(PNG), "png");
   assert.equal(logoKind(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])), "jpg");
   assert.equal(logoKind(Buffer.from(SVG)), "svg");
-  assert.equal(logoKind(Buffer.from("<svg><foreignObject><div/></foreignObject></svg>")), null);
-  assert.equal(logoKind(Buffer.from('<svg><a href="javascript:alert(1)"/></svg>')), null);
   assert.equal(logoKind(Buffer.from("<html><svg></svg></html>")), null);
 });
 

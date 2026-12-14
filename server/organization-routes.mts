@@ -13,6 +13,7 @@ import {
   type OrganizationsStore,
 } from "./organizations-store.mts";
 import { tr } from "./owner-language.mts";
+import { sanitizeSvg } from "./svg-logo.mts";
 import { createRouter, type SendFn } from "./routes/router.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -22,17 +23,17 @@ const LOGO_ROUTE = /^\/api\/organizations\/(org_[a-f0-9]{12})\/logo$/;
 export const MAX_LOGO_BYTES = 2 * 1024 * 1024;
 const LOGO_TYPES: Record<OrganizationLogoKind, string> = { png: "image/png", jpg: "image/jpeg", svg: "image/svg+xml" };
 
-/** What a logo's bytes are, by their first bytes (never by the name or the type the browser said), or null. */
-export function logoKind(bytes: Buffer): OrganizationLogoKind | null {
-  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return "png";
-  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return "jpg";
-  const text = bytes.toString("utf8").replace(/^\uFEFF/, "");
-  if (!/^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*(<!DOCTYPE svg[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(text))
-    return null;
-  // Shown only as an image, under a sandbox: still, a drawing that scripts or embeds a page isn't a logo.
-  if (/<script|<foreignObject|<iframe|<embed|<object|\son[a-z]+\s*=|javascript:/i.test(text)) return null;
-  return "svg";
+/**
+ * A logo as the gateway keeps it, told by its first bytes (never by the name or the type the browser said), or null. An
+ * SVG is rewritten from an allowlist (svg-logo.mts): what it keeps draws and nothing else.
+ */
+export function readLogo(bytes: Buffer): { kind: OrganizationLogoKind; bytes: Buffer } | null {
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { kind: "png", bytes };
+  if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: "jpg", bytes };
+  const svg = sanitizeSvg(bytes.toString("utf8"));
+  return svg === null ? null : { kind: "svg", bytes: Buffer.from(svg) };
 }
+export const logoKind = (bytes: Buffer) => readLogo(bytes)?.kind ?? null;
 
 /** The first organization is named in the owner's language until they rename it. */
 export const organizationLabel = (organization: OrganizationRow) => organization.name ?? tr("organizations.personal");
@@ -208,6 +209,7 @@ export function createOrganizationRoutes({
       "content-type": LOGO_TYPES[logo.kind],
       // An SVG opened on its own runs nothing and loads nothing.
       "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; sandbox",
+      "x-content-type-options": "nosniff",
       "cache-control": "private, max-age=86400",
     });
   });
@@ -223,14 +225,15 @@ export function createOrganizationRoutes({
       return send(res, 404, { error: "Organization not found." });
     const bytes = await readLimited(req, MAX_LOGO_BYTES);
     if (!bytes) return send(res, 413, { error: "The logo can be at most 2 MB." });
-    const kind = logoKind(bytes);
-    if (!kind) return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
+    const logo = readLogo(bytes);
+    if (!logo) return send(res, 415, { error: "The logo must be a PNG, JPG or SVG image." });
+    const { kind } = logo;
     try {
       if (!organizations.find(id)) throw new OrganizationError("Organization not found.", 404);
       await mkdir(logoDir, { recursive: true, mode: 0o700 });
       const target = logoFile(logoDir, id, kind);
       const temporary = `${target}.${randomBytes(4).toString("hex")}.part`;
-      await writeFile(temporary, bytes, { mode: 0o600 });
+      await writeFile(temporary, logo.bytes, { mode: 0o600 });
       await rename(temporary, target);
       await dropLogos(logoDir, id, kind);
       organizations.setLogo(id, { kind, version: randomBytes(4).toString("hex") });

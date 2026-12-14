@@ -19,6 +19,9 @@ import path from "node:path";
 import { keysRootOf } from "./app-keys.mts";
 import { replaceFileSync } from "./safe-write.mts";
 
+/** The start of the import's backup folders' names, each in the home folder: what the old data folder held, whole (`backupDirFor`). */
+export const IMPORT_BACKUP_PREFIX = "kinbot-import-backup-";
+
 /** One file copied to `dst`, what a link points at if `src` is one. (`cpSync` is for folders: on a link to a file it behaves differently in Node and Bun.) */
 export const copyFile = (src: string, dst: string) => copyFileSync(realpathSync(src), dst);
 

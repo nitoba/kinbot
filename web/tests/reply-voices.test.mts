@@ -26,7 +26,9 @@ async function load(path: string): Promise<any> {
     await rm(directory, { recursive: true });
   }
 }
-const { voicesFor, pickVoice, findVoice, describeVoice } = await load("../src/lib/kinbot/replyVoices.ts");
+const { voicesFor, voiceList, preferredLanguages, speaks, pickVoice, findVoice, describeVoice } = await load(
+  "../src/lib/kinbot/replyVoices.ts",
+);
 const { createListen, IDLE, LOCAL_START_WAIT_MS } = await load("../src/lib/kinbot/listen.ts");
 
 const MB = 1_000_000;
@@ -91,6 +93,118 @@ test("Settings lists the small models' voices for the language, Kokoro's Brazili
     ["af_heart", "am_adam", "bf_emma"],
   );
   assert.equal(describeVoice(kokoro(), "ef_dora", "pt"), null, "Kokoro's Spanish Dora doesn't read Portuguese");
+});
+
+// T3 Code's real catalog, as GET /api/voice/synthesis/local/models lists it (T3's server: Kokoro's 31 voices, one Pocket TTS
+// model per language with the same eight voices, Supertonic 3 and Qwen3-TTS reading many languages each).
+const T3_KOKORO_VOICES = [
+  ..."heart alloy aoede bella jessica kore nicole nova river sarah sky".split(" ").map((name) => `af_${name}`),
+  ..."adam echo eric fenrir liam michael onyx puck santa".split(" ").map((name) => `am_${name}`),
+  ..."bf_alice bf_emma bf_isabella bf_lily bm_daniel bm_fable bm_george bm_lewis".split(" "),
+  ..."ef_dora em_alex em_santa ff_siwis hf_alpha hf_beta hm_omega hm_psi if_sara im_nicola".split(" "),
+  ..."pf_dora pm_alex pm_santa".split(" "),
+];
+const POCKET_VOICES = ["Alba", "Anna", "Eve", "Jane", "Charles", "George", "Michael", "Paul"];
+const pocketOf = (language: string, code: string, install = downloadable(127 * MB)) => ({
+  id: `pocket-tts-${language}`,
+  name: `Pocket TTS ${language}`,
+  voices: POCKET_VOICES,
+  languages: [code],
+  install,
+});
+const t3Catalog = ({ kokoroOnDisk = false, portuguese = true } = {}) => [
+  {
+    id: "kokoro-82m",
+    name: "Kokoro",
+    description: "Natural voices, most of them English.",
+    voices: portuguese ? T3_KOKORO_VOICES : T3_KOKORO_VOICES.filter((voice) => !voice.startsWith("p")),
+    languages: portuguese ? ["en", "es", "fr", "hi", "it", "pt"] : ["en", "es", "fr", "hi", "it"],
+    recommended: true,
+    install: kokoroOnDisk ? installed(189 * MB) : downloadable(189 * MB),
+  },
+  { ...qwen(), languages: ["en", "zh", "ja", "ko", "de", "fr", "ru", ...(portuguese ? ["pt"] : []), "es", "it"] },
+  {
+    id: "supertonic-3",
+    name: "Supertonic 3",
+    voices: ["F1", "F2", "M1", "M2"],
+    languages: ["en", "ko", "ja", "es", ...(portuguese ? ["pt"] : [])],
+    install: downloadable(312 * MB),
+  },
+  pocketOf("english", "en"),
+  pocketOf("french", "fr"),
+  ...(portuguese ? [pocketOf("portuguese", "pt")] : []),
+  pocketOf("spanish", "es"),
+];
+
+test("the bug: an English app or browser listed only English voices, though T3 has Brazilian ones", () => {
+  const models = t3Catalog({ kokoroOnDisk: true });
+  const before = voicesFor(models, "en-US");
+  assert.ok(before.length > 30, "many voices…");
+  assert.ok(!before.some((voice: any) => speaks(voice, "pt")), "…and not one in Portuguese");
+
+  // Now every language is listed, labelled; for an English owner Portuguese still comes right after English
+  const list = voiceList(models, preferredLanguages(["en-US", "en-US"]));
+  const keys = list.map((voice: any) => voice.key);
+  assert.ok(keys.includes("kokoro-82m/pf_dora") && keys.includes("pocket-tts-portuguese/Alba"));
+  const order = [...new Set(list.map((voice: any) => voice.language.split("-")[0]))];
+  assert.deepEqual(order.slice(0, 2), ["en", "pt"]);
+  assert.equal(new Set(keys).size, keys.length, "each voice once");
+  assert.ok(
+    list.every((voice: any) => voice.language),
+    "every row says its language",
+  );
+});
+
+test("a Brazilian owner gets the Portuguese voices first, labelled, then English, then the rest", () => {
+  const models = t3Catalog();
+  const preferred = preferredLanguages(["pt-BR", "pt-BR", "en-US"]);
+  assert.deepEqual(preferred, ["pt-BR", "en-US"]);
+  const list = voiceList(models, preferred);
+  assert.deepEqual(
+    list.slice(0, 4).map((voice: any) => [voice.key, voice.language]),
+    [
+      ["kokoro-82m/pf_dora", "pt-BR"],
+      ["kokoro-82m/pm_alex", "pt-BR"],
+      ["kokoro-82m/pm_santa", "pt-BR"],
+      ["pocket-tts-portuguese/Alba", "pt"],
+    ],
+    "Kokoro's Brazilian voices are the first rows, so the first download offered is Dora",
+  );
+  const firstEnglish = list.findIndex((voice: any) => speaks(voice, "en"));
+  const lastPortuguese = list.findLastIndex((voice: any) => speaks(voice, "pt"));
+  assert.ok(lastPortuguese < firstEnglish, "every Portuguese voice before the English ones");
+  assert.ok(
+    list.some((voice: any) => voice.key === "kokoro-82m/af_heart"),
+    "English stays available",
+  );
+  assert.ok(list.some((voice: any) => voice.key === "kokoro-82m/ef_dora" && voice.language === "es"));
+  assert.ok(!list.some((voice: any) => voice.model === "qwen3-tts-1.7b"), "a big model not downloaded stays out");
+
+  // A model of many languages on the computer is listed once, under the owner's language
+  const withQwen = voiceList(
+    models.map((model: any) => (model.id === "qwen3-tts-1.7b" ? { ...model, install: installed(2817 * MB) } : model)),
+    preferred,
+  );
+  const ryan = withQwen.filter((voice: any) => voice.key === "qwen3-tts-1.7b/Ryan");
+  assert.equal(ryan.length, 1);
+  assert.equal(ryan[0].language, "pt");
+
+  // Nothing said at all: Portuguese, then English, as the browser's own voices are sorted
+  assert.deepEqual(preferredLanguages(["", null, undefined]), ["pt-BR", "en-US"]);
+  assert.deepEqual(preferredLanguages(["pt_BR", "en-GB", "pt-PT"]), ["pt-BR", "en-GB"]);
+});
+
+test("a T3 without Portuguese voices: none is listed for it and the browser's reads Portuguese replies", () => {
+  const models = t3Catalog({ kokoroOnDisk: true, portuguese: false });
+  const list = voiceList(models, preferredLanguages(["pt-BR"]));
+  assert.ok(list.length > 0, "the other languages are still there");
+  assert.ok(!list.some((voice: any) => speaks(voice, "pt-BR")), "so Settings says T3 has no voice in Portuguese");
+  assert.deepEqual(pickVoice(models, readReplyVoices(null), "atlas", "pt-BR"), {
+    kind: "browser",
+    lost: null,
+    reason: "none",
+  });
+  assert.equal(pickVoice(models, readReplyVoices(null), "atlas", "en-US").voice.key, "kokoro-82m/af_heart");
 });
 
 test("which voice reads a bot's reply: its own, the one for all, the first downloaded, else the browser's", () => {

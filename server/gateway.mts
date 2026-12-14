@@ -2649,6 +2649,8 @@ async function holdToOrganization(
  * project are left alone (ISOLATION.md). `environmentId`: only the bots on that machine. True when every one was held.
  */
 async function holdAllProjects({ environmentId, strict = false }: { environmentId?: string; strict?: boolean } = {}) {
+  // One organization and nothing switched off before: nothing to hold, and the roster (which reads T3's projects) isn't read.
+  if (connectionsLink.layout().ids.length < 2 && !Object.keys(orgConnections.read().held ?? {}).length) return true;
   const localId = await localEnvironmentId().catch(() => null);
   const here = (env: string | null | undefined) => !env || env === "local" || env === localId;
   let all = true;

@@ -6,6 +6,7 @@ import { useEffect, useId, useState } from "react";
 import { CircleUserIcon, KeyRoundIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { getVaultAccess, setVaultAccess, type VaultGrant } from "../../lib/kinbot/accessApi";
+import { botOrganization } from "../../lib/kinbot/organizations";
 import { vaultApi, type VaultItem } from "../../lib/vault";
 import { Modal, Pill, Switch } from "../ui";
 import { Notice } from "./ConnectorParts";
@@ -65,7 +66,7 @@ function VaultDialog({
   const allId = useId();
   useEffect(() => {
     let live = true;
-    Promise.all([vaultApi.list(), getVaultAccess(slug)]).then(
+    Promise.all([vaultApi.list(botOrganization(slug)), getVaultAccess(slug)]).then(
       ([list, saved]) => {
         if (!live) return;
         setItems(list);
@@ -87,7 +88,7 @@ function VaultDialog({
       const shown = (items ?? []).map((item) => item.id);
       const saved = await setVaultAccess(slug, grant, shown);
       // An item the bot saved while this was open stays on its list (the gateway keeps it), and counts.
-      const now = await vaultApi.list().catch(() => items ?? []);
+      const now = await vaultApi.list(botOrganization(slug)).catch(() => items ?? []);
       onSaved(vaultCounts(now, saved.items));
       onClose();
     } catch (error) {

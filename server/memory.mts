@@ -152,14 +152,15 @@ export async function readSnapshot({
   judge = {},
 }: {
   botDir: string;
-  sharedFile: string;
+  /** Null: the bot has no shared memory (#306: with two organizations or more, a bot in none). */
+  sharedFile: string | null;
   limits?: Partial<MemoryLimits>;
   judge?: { bot?: ((text: string) => string) | null; shared?: ((text: string) => string) | null };
 }): Promise<MemorySnapshot> {
   const merged = { ...MEMORY_LIMITS, ...limits };
   const [botRaw, sharedRaw] = await Promise.all([
-    readIfExists(memoryFilePath(botDir, sharedFile, "bot")),
-    readIfExists(sharedFile),
+    readIfExists(memoryFilePath(botDir, "", "bot")),
+    sharedFile ? readIfExists(sharedFile) : "",
   ]);
   const botText = judge.bot ? judge.bot(botRaw) : botRaw,
     sharedText = judge.shared ? judge.shared(sharedRaw) : sharedRaw;
@@ -209,18 +210,22 @@ export async function readMemoryFiles({
   botDir,
   sharedFile,
   botPath = "memory/MEMORY.md",
+  sharedPath = ".botapp/shared-memory.md",
 }: {
   botDir: string;
-  sharedFile: string;
+  /** Null: the bot has no shared memory (#306). */
+  sharedFile: string | null;
   botPath?: string;
+  /** How the Memory tab names the shared file (#306: an organization's other than the first is in `.botapp/orgs/`). */
+  sharedPath?: string;
 }): Promise<{ bot: MemoryFile; shared: MemoryFile }> {
   const [bot, shared] = await Promise.all([
-    readIfExists(memoryFilePath(botDir, sharedFile, "bot")),
-    readIfExists(sharedFile),
+    readIfExists(memoryFilePath(botDir, "", "bot")),
+    sharedFile ? readIfExists(sharedFile) : "",
   ]);
   return {
     bot: { path: botPath, text: bot, revision: revisionOf(bot) },
-    shared: { path: ".botapp/shared-memory.md", text: shared, revision: revisionOf(shared) },
+    shared: { path: sharedPath, text: shared, revision: revisionOf(shared) },
   };
 }
 

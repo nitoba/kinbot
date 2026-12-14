@@ -23,6 +23,7 @@ export function createMemoryWire({
   judge = null,
   mask,
   maskSnippet,
+  sharedFor,
 }: {
   home: string;
   keysDir: string;
@@ -44,6 +45,8 @@ export function createMemoryWire({
   mask?: <T>(value: T) => T;
   /** (#180) The same for a hit's snippet, which may be cut inside a secret. */
   maskSnippet?: (text: string) => string;
+  /** (#306) Whether a bot's organization's shared memory is the searchable one (the first organization's). */
+  sharedFor?: (slug: string) => boolean;
 }) {
   // The sync is made after the store, but the store's `onReady` needs it: one late-bound call.
   let sync: ReturnType<typeof createMemorySync> | null = null;
@@ -62,7 +65,7 @@ export function createMemoryWire({
     ...storeOverrides,
   });
   sync = createMemorySync({ store, sharedFile, roster, log, judge, ...syncOptions });
-  const search = createMemorySearch({ store });
+  const search = createMemorySearch({ store, ...(sharedFor ? { sharedFor } : {}) });
   return {
     store,
     search,

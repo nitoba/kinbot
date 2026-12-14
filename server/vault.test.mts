@@ -145,7 +145,7 @@ test("import merges by domain and username", async () => {
       { type: "contact", name: "Ada", email: "ada@example.com" },
       { title: "" },
     ]);
-    assert.deepEqual(r, { added: 2, updated: 1, skipped: 2 });
+    assert.deepEqual({ ...r, addedIds: r.addedIds.length }, { added: 2, updated: 1, skipped: 2, addedIds: 2 });
   } finally {
     await t.cleanup();
   }

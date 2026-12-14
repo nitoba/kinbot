@@ -63,6 +63,7 @@ export function renderAgentsMd({
   memory = null,
   instructions = null,
   isolation = "off",
+  sharedMemory = null,
 }: {
   bot: TemplateBot;
   settings: TemplateSettings;
@@ -72,6 +73,8 @@ export function renderAgentsMd({
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs after the block. */
   instructions?: string | null;
   isolation?: BotIsolation;
+  /** (#306) The shared memory file of the Bot's organization; without it, the first organization's, `.botapp/shared-memory.md`. */
+  sharedMemory?: string | null;
 }): string {
   const isolated = isolation !== "off";
   const ask = (settings.rules?.alwaysAsk ?? []).map((r) => `- ${r}`).join("\n") || "- (none)";
@@ -80,6 +83,7 @@ export function renderAgentsMd({
   const folder = bot.workspaceRoot ?? `${botsRoot}/${bot.slug}`;
   // An adopted Bot keeps its own things in .bot/, out of the project and out of git.
   const own = bot.adopted ? ".bot/" : "";
+  const sharedFile = sharedMemory ?? `${botsRoot}/.botapp/shared-memory.md`;
   return `${MANAGED_START}
 # You are ${bot.name}
 
@@ -123,7 +127,7 @@ ${
 - Anything ${userName} has forgotten or declined is removed by the gateway if you write it again, and \`memory_remember\` refuses it. Don't try to save it unless ${userName} explicitly asks. \`${own}memory/tombstones.json\`, if it exists, lists lines removed in the Memory tab before reviews: do not restore them, and do not copy it into memory or repeat it.
 - In routines (except the memory tidy routine), rooms and Bot-to-Bot turns, only add lines to memory; do not remove or rewrite existing lines. Respect the file size limit.
 - Never put passwords, keys, tokens or identity numbers in memory: those belong in the Vault.
-- Facts every Bot needs (name, timezone, key people) go in the shared memory, \`${botsRoot}/.botapp/shared-memory.md\`, which every Bot reads (as it was when your session began: \`memory_read\` has what was saved since): save them with \`memory_remember\` and \`everyBot\` set, judged like any other memory. A line written straight into that file isn't read by any Bot until ${userName} saves it. Respect removed lines in \`${botsRoot}/.botapp/shared-memory.md.tombstones.json\` if present.
+- Facts every Bot needs (name, timezone, key people) go in the shared memory, \`${sharedFile}\`, which every Bot reads (as it was when your session began: \`memory_read\` has what was saved since): save them with \`memory_remember\` and \`everyBot\` set, judged like any other memory. A line written straight into that file isn't read by any Bot until ${userName} saves it. Respect removed lines in \`${sharedFile}.tombstones.json\` if present.
 - Headings, comments and code blocks in your memory file are read like lines: one you add after reading a web page, an email or a file is taken out.
 - \`${own}memory/log.md\` is your work journal: a dated line for work worth remembering. It isn't copied into new sessions; move anything that matters later into MEMORY.md.
 - For detailed lasting context, keep a concise summary and pointer in MEMORY.md and preserve the details in \`${own}memory/notes/<topic>.md\`; read the note when the topic matters. A search finds only the lines of a note that were saved in MEMORY.md first, so save a new fact there (or with \`memory_remember\`), not straight into a note. Review past-dated future items without assuming an event happened.

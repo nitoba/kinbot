@@ -1,31 +1,55 @@
 import type { IncomingMessage } from "node:http";
 import type { Vault, VaultInput } from "../vault.mts";
+import type { VaultOrganizations } from "../vault-organizations.mts";
 import { createRouter, type SendFn } from "./router.mts";
+
+/** (#306) Without organizations every item is in scope and nothing is placed. */
+const NO_ORGANIZATIONS: Pick<VaultOrganizations, "ownerScope" | "inScope" | "placeOwned" | "forget"> = {
+  ownerScope: () => null,
+  inScope: () => () => true,
+  placeOwned: () => {},
+  forget: () => {},
+};
 
 export function createVaultRoutes({
   vault,
   send,
   readBody,
   requireJson,
+  organizations = NO_ORGANIZATIONS,
 }: {
   vault: Vault;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<VaultInput>;
   requireJson: (req: IncomingMessage) => void;
+  /** (#306) The list, the export and what is made or imported are one organization's: `?org=` (the tab's), else the current. */
+  organizations?: Pick<VaultOrganizations, "ownerScope" | "inScope" | "placeOwned" | "forget">;
 }) {
   const router = createRouter();
   const itemPath = /^\/api\/vault\/([\w-]+)$/;
-  router.get("/api/vault", async ({ res }) =>
-    send(res, 200, { items: await vault.list() }, { "cache-control": "no-store" }),
-  );
-  router.post("/api/vault", async ({ req, res }) => {
-    requireJson(req);
-    return send(res, 200, await vault.create(await readBody(req)));
+  const scopeOf = (url: URL) => organizations.ownerScope(url.searchParams.get("org"));
+  /** Puts what is being made in the organization before it is saved: it is never seen where another's bots reach it. */
+  const placeIn = (org: string | null) => (ids: readonly string[]) => {
+    for (const id of ids) organizations.placeOwned(org, id);
+  };
+  router.get("/api/vault", async ({ res, url }) => {
+    const inScope = organizations.inScope(scopeOf(url));
+    const items = (await vault.list()).filter((item) => inScope(item.id));
+    return send(res, 200, { items }, { "cache-control": "no-store" });
   });
-  router.post("/api/vault/import", async ({ req, res }) => {
+  router.post("/api/vault", async ({ req, res, url }) => {
     requireJson(req);
+    const org = scopeOf(url);
+    return send(res, 200, await vault.create(await readBody(req), { place: placeIn(org) }));
+  });
+  router.post("/api/vault/import", async ({ req, res, url }) => {
+    requireJson(req);
+    const org = scopeOf(url);
     const body = await readBody(req, 8 << 20);
-    const result = await vault.importItems(body.items);
+    const { addedIds: _added, ...result } = await vault.importItems(body.items, {
+      mayMatch: organizations.inScope(org),
+      place: placeIn(org),
+    });
     console.log(`vault: imported ${result.added} added, ${result.updated} updated, ${result.skipped} skipped`);
     return send(res, 200, result);
   });
@@ -33,7 +57,7 @@ export function createVaultRoutes({
     const type = url.searchParams.get("type") === "contact" ? "contact" : "login";
     console.log(`vault: exported ${type}s as CSV`);
     const name = type === "contact" ? "bot-vault-contacts.csv" : "bot-vault-logins.csv";
-    return send(res, 200, await vault.exportCsv(type), {
+    return send(res, 200, await vault.exportCsv(type, { only: organizations.inScope(scopeOf(url)) }), {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${name}"`,
       "cache-control": "no-store",
@@ -50,7 +74,11 @@ export function createVaultRoutes({
     requireJson(req);
     return send(res, 200, await vault.update(match![1], await readBody(req)));
   });
-  router.delete(itemPath, async ({ res, match }) => send(res, 200, await vault.remove(match![1])));
+  router.delete(itemPath, async ({ res, match }) => {
+    const result = await vault.remove(match![1]);
+    organizations.forget(match![1]);
+    return send(res, 200, result);
+  });
   router.any(/^\/api\/vault(?:\/|$)/, ({ res }) => send(res, 404, { error: "not found" }));
   return { handle: router.handle };
 }

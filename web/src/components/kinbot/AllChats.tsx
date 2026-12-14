@@ -46,6 +46,7 @@ import { PageBar } from "./PageBar";
 import { WorkspaceResourceViewer } from "../WorkspaceResource";
 import { AllChatRowItem, FoundLines, type RowAction } from "./AllChatRowItem";
 import { AllChatsFilters } from "./AllChatsFilters";
+import { OrgSearchScope } from "./Organizations";
 import { FilesGroup, FirstTime, ListSkeleton, NoResults, Notice, OfflineNotice, SelectionBar } from "./AllChatsParts";
 import { ChatPreview } from "./ChatPreview";
 import { DeleteChatsDialog } from "./DeleteChats";
@@ -69,7 +70,9 @@ async function read(list: readonly AllChatRow[]) {
 }
 
 export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
-  const { bots, rows, sweep, retry, offline, offlineSince } = useAllChats();
+  // (#306) The current organization's chats, or every organization's: the same "All" as search.
+  const [everywhere, setEverywhere] = useState(false);
+  const { bots, rows, sweep, retry, offline, offlineSince } = useAllChats(everywhere);
   const botBySlug = useMemo(() => new Map(bots.map((bot) => [bot.slug, bot])), [bots]);
   const starter = bots.find((candidate) => candidate.primary) ?? bots[0];
   const [stored, setStored] = useState<Filters>(DEFAULT_FILTERS);
@@ -372,6 +375,7 @@ export function AllChatsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       className="all-bar"
     >
       <SearchBox text={text} onChange={changeText} ref={searchBox} narrow={narrow} />
+      <OrgSearchScope everywhere={everywhere} onChange={setEverywhere} />
     </PageBar>
   );
 

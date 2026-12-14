@@ -270,8 +270,9 @@ export const GAPS: readonly Gap[] = [
     id: "shared-memory",
     sources: ["A memória comum dos bots"],
     title: "memory_remember everyBot writes what every bot reads",
-    status: "tracked",
-    issues: [306],
+    status: "closed",
+    issues: [],
+    note: "Done in #306 stage 1: one shared memory per organization (the first's stays `.botapp/shared-memory.md`); a bot writes and reads its own organization's, memory search reaches only the first's, and with two organizations no session finds a shared file in `.botapp`.",
   },
   {
     id: "link-previews",

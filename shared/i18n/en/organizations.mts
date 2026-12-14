@@ -86,7 +86,6 @@ export const EN_ORGANIZATIONS = {
   "org.ai.change": "Change",
   "org.ai.connect": "Connect",
   "org.vault.body": "{count, plural, =0 {Nothing saved yet} one {# password or card} other {# passwords and cards}}",
-  "org.vault.shared": "Still the same vault as {first}",
   "org.vault.open": "Open vault",
   "org.apps.title": "Connected apps",
   "org.apps.shared": "Still the same apps as {first}",

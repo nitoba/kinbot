@@ -65,7 +65,14 @@ export function snippetParts(raw: string): MemorySnippetPart[] {
 
 const scopeOf = (project: string): MemoryHitScope => (project === SHARED_PROJECT ? "shared" : "bot");
 
-export function createMemorySearch({ store }: { store: MemoryStore }) {
+export function createMemorySearch({
+  store,
+  sharedFor = () => true,
+}: {
+  store: MemoryStore;
+  /** (#306) Whether the searchable shared memory (the first organization's) is the bot's organization's. */
+  sharedFor?: (slug: string) => boolean;
+}) {
   async function unavailable(query: string): Promise<MemorySearchResult> {
     const status = await store.status();
     return { available: false, status, query, hits: [] };
@@ -90,8 +97,15 @@ export function createMemorySearch({ store }: { store: MemoryStore }) {
     if (!terms.length) throw new MemoryQueryError("Use some words to look for.");
     const token = await keyFor(slug);
     if (!token || !(await store.alive())) return unavailable(query);
+    // (#306) The searchable shared memory is the first organization's: a bot of another doesn't search it.
+    const shared = sharedFor(slug);
+    if (scope === "shared" && !shared) return { available: true, status: await store.status(), query, hits: [] };
     const projects =
-      scope === "shared" ? [SHARED_PROJECT] : scope === "bot" ? [botProject(slug)] : [botProject(slug), SHARED_PROJECT];
+      scope === "shared"
+        ? [SHARED_PROJECT]
+        : scope === "bot" || !shared
+          ? [botProject(slug)]
+          : [botProject(slug), SHARED_PROJECT];
     const size = Math.max(1, Math.min(25, Math.trunc(limit) || 10));
     let raw: RawHit[];
     try {
@@ -121,6 +135,7 @@ export function createMemorySearch({ store }: { store: MemoryStore }) {
   async function read(slug: string, scope: unknown, pagePath: unknown): Promise<MemoryPage | null> {
     if (scope !== "bot" && scope !== "shared") throw new MemoryQueryError("Which memory: yours, or the shared one?");
     if (!isMemoryPagePath(pagePath)) throw new MemoryQueryError("That isn't a memory page. Use a path from a search.");
+    if (scope === "shared" && !sharedFor(slug)) return null;
     const token = await keyFor(slug);
     if (!token || !(await store.alive())) return null;
     try {

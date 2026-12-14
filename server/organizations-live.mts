@@ -1,7 +1,8 @@
 // The gateway's link to the organizations (#306): opens the registry, places what has no organization, and answers the
 // gateway's questions about rooms and new bots. Until the first placing goes through there is no store here, and nothing
 // is checked: an install keeps working as before organizations while the file can't be opened or written (busy, a full
-// disk, keys that moved), and the link tries again a minute later. With one organization nothing is checked either.
+// disk, keys that moved), and the link tries again a minute later. With one organization nothing is checked either. The Vault
+// and the shared memory don't wait for it: with two organizations they fail closed meanwhile (organizations-guard.mts).
 import { roomMembersProblem } from "./organizations.mts";
 import type { OrganizationsStore, Unplaced } from "./organizations-store.mts";
 

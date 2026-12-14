@@ -1,5 +1,12 @@
 // The Vault as the app sees it. Passwords never come with the list; the item dialog
 // asks for one only when the user reveals or copies it.
+// (#306) The list, what is made or imported and the export are one organization's: this tab's, unless another is named.
+import { manyOrganizations, useOrganizations } from "./kinbot/organizations";
+
+/** `?org=<id>` for an organization (this tab's by default), or nothing while there is only one. */
+function orgQuery(org: string | null = useOrganizations.getState().current, joiner = "?") {
+  return org && manyOrganizations() ? `${joiner}org=${encodeURIComponent(org)}` : "";
+}
 
 export type VaultLogin = {
   id: string;
@@ -67,14 +74,15 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const vaultApi = {
-  list: () => req<{ items: VaultItem[] }>("/api/vault").then((r) => r.items),
+  list: (org?: string | null) => req<{ items: VaultItem[] }>(`/api/vault${orgQuery(org)}`).then((r) => r.items),
   reveal: (id: string) => req<VaultLogin & { password?: string }>(`/api/vault/${id}?reveal=1`),
-  create: (item: ImportItem) => req<VaultItem>("/api/vault", { method: "POST", body: JSON.stringify(item) }),
+  create: (item: ImportItem) =>
+    req<VaultItem>(`/api/vault${orgQuery()}`, { method: "POST", body: JSON.stringify(item) }),
   update: (id: string, patch: LoginInput | ContactInput) =>
     req<VaultItem>(`/api/vault/${id}`, { method: "PUT", body: JSON.stringify(patch) }),
   remove: (id: string) => req<{ ok: true }>(`/api/vault/${id}`, { method: "DELETE" }),
   import: (items: ImportItem[]) =>
-    req<{ added: number; updated: number; skipped: number }>("/api/vault/import", {
+    req<{ added: number; updated: number; skipped: number }>(`/api/vault/import${orgQuery()}`, {
       method: "POST",
       body: JSON.stringify({ items }),
     }),
@@ -82,7 +90,10 @@ export const vaultApi = {
 
 /** Saves the CSV. Asked for with fetch, which sends the page's key: no address opens every password by itself (#245). */
 export async function exportCsv(type: "login" | "contact"): Promise<void> {
-  const res = await fetch(`/api/vault/export.csv${type === "contact" ? "?type=contact" : ""}`, { cache: "no-store" });
+  const res = await fetch(
+    `/api/vault/export.csv${type === "contact" ? `?type=contact${orgQuery(undefined, "&")}` : orgQuery()}`,
+    { cache: "no-store" },
+  );
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const url = URL.createObjectURL(await res.blob());
   const link = document.createElement("a");

@@ -54,7 +54,14 @@ export interface ExtraTools {
 export interface BotToolsDeps {
   vault: Vault;
   /** (#306) The items each bot may see and use (`vault-access.mts`), and the ones it saves itself. */
-  access: { itemsFor: (slug: string) => Promise<VaultGrant>; add: (slug: string, id: string) => Promise<void> };
+  access: {
+    itemsFor: (slug: string) => Promise<VaultGrant>;
+    add: (slug: string, id: string) => Promise<void>;
+    /** (#306) Puts an item the bot saves in its organization, before the item is saved; throws when it can't. */
+    place?: (slug: string, id: string) => void;
+    /** (#306) Whether the bot's organization holds an item, when it saves a login again over it. */
+    holds?: (slug: string, id: string) => boolean;
+  };
   /** The bot any of whose conversations `threadId` is (its main one, a chat, a room thread…), else null. */
   findBotByThread: (threadId: string) => Promise<BotRef | null>;
   listTabs: (threadId: string, environmentId?: string | null) => Promise<BrowserTab[]>;
@@ -285,6 +292,11 @@ export function createBotTools({
     return bot;
   }
 
+  /** (#306) Where a new item of the bot's goes, before it is saved. */
+  const placeFor = (slug: string) => (ids: readonly string[]) => {
+    for (const id of ids) access.place?.(slug, id);
+  };
+
   /**
    * An item the bot just made is on its list, or it isn't kept: one more try, then it is taken out of the Vault again, so the bot is
    * never told it saved something it can't use.
@@ -433,7 +445,11 @@ export function createBotTools({
               const grant = await access.itemsFor(auth.botSlug);
               // A login for the same site and user that isn't on the bot's list is the owner's: never overwritten by this bot,
               // and the answer is the one any failure gets, so it doesn't tell the bot that login is there.
-              saved = await vault.saveLogin(input, { mayUpdate: (id) => mayUse(grant, id) });
+              // (#306) Placed in its organization before it is saved: no other organization's bot sees it in between.
+              saved = await vault.saveLogin(input, {
+                mayUpdate: (id) => mayUse(grant, id) && (access.holds?.(auth.botSlug, id) ?? true),
+                place: placeFor(auth.botSlug),
+              });
               if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
             } catch (error) {
               log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`);
@@ -494,7 +510,7 @@ export function createBotTools({
             !fields.street
           )
             return toolError("Give at least a name, email, phone or street.");
-          const item = await vault.create({ ...fields, type: "contact" });
+          const item = await vault.create({ ...fields, type: "contact" }, { place: placeFor(auth.botSlug) });
           await keepFor(auth.botSlug, item.id);
           log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
           return toolJson({ saved: true, contactId: item.id, title: item.title });

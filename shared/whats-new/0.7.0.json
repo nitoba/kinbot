@@ -1,0 +1,35 @@
+{
+  "important": true,
+  "date": "2026-12-14",
+  "items": [
+    {
+      "icon": "sparkles",
+      "title": { "en": "A dashboard of cards", "pt-BR": "Um painel de cartões" },
+      "text": {
+        "en": "Pin what you check often: a chat's answer, a chart, a routine's result. Cards live in tabs on the Dashboard, refresh with their routine, and can show on Home too.",
+        "pt-BR": "Fixe o que você confere sempre: a resposta de uma conversa, um gráfico, o resultado de uma rotina. Os cartões ficam em abas no Painel, se atualizam com a rotina e podem aparecer no Início."
+      }
+    },
+    {
+      "icon": "bot",
+      "title": { "en": "Bots can pin for you", "pt-BR": "O bot pode fixar por você" },
+      "text": {
+        "en": "Ask a bot to pin something and it does. It can also suggest a card in the chat, and it only goes on the Dashboard if you say yes.",
+        "pt-BR": "Peça para o bot fixar algo e ele fixa. Ele também pode sugerir um cartão na conversa, e o cartão só vai para o Painel se você aceitar."
+      },
+      "try": { "go": "chats", "label": { "en": "Open chats", "pt-BR": "Abrir conversas" } }
+    },
+    {
+      "icon": "bell",
+      "title": { "en": "Quiet hours on Telegram and WhatsApp", "pt-BR": "Silêncio também no Telegram e WhatsApp" },
+      "text": {
+        "en": "Your quiet hours and muted bots now apply to Telegram and WhatsApp too. Messages wait and arrive when the quiet time ends.",
+        "pt-BR": "O horário de silêncio e os bots silenciados agora valem também para o Telegram e o WhatsApp. As mensagens esperam e chegam quando o silêncio acaba."
+      },
+      "try": { "go": "settings/notifications", "label": { "en": "Set quiet hours", "pt-BR": "Ajustar silêncio" } }
+    }
+  ],
+  "fixes": [
+    { "en": "A usage test no longer fails in the first hours of a Monday.", "pt-BR": "Um teste de uso não falha mais nas primeiras horas de segunda-feira." }
+  ]
+}

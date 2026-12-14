@@ -40,6 +40,7 @@ export const PT_REPLY_VOICES: Record<keyof typeof EN_REPLY_VOICES, string> = {
   "rv.lost.download": "Baixar",
   "rv.unsupported":
     "Este T3 Code ainda não tem vozes locais. Atualize para ouvir as respostas com uma voz natural; até lá, a voz do navegador lê.",
+  "rv.noLanguage": "O T3 Code ainda não tem voz em {language}, então a voz do navegador lê as respostas em {language}.",
   "rv.down.title": "O T3 Code não respondeu",
   "rv.down.text": "As vozes ficam nele. Até ele voltar, a voz do navegador lê as respostas.",
   "rv.loading": "Carregando as vozes",

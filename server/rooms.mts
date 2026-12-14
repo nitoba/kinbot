@@ -366,12 +366,18 @@ export function createRooms({
   newId = () => randomBytes(4).toString("hex"),
   onChange,
   db,
+  checkMembers,
 }: {
   file: string;
   now?: () => string;
   newId?: () => string;
   onChange?: () => void;
   db?: KinbotDb;
+  /** (#306) Why these members can't be in this room (they aren't all in its organization), or null. Asked on every save that changes them. */
+  checkMembers?: (
+    room: { id: string; parentId?: string | null },
+    members: ReadonlyArray<{ slug: string }>,
+  ) => string | null;
 }) {
   let cache: RoomsFile | null = null;
   let queue: Promise<unknown> = Promise.resolve();
@@ -513,6 +519,8 @@ export function createRooms({
         }
         if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId))
           throw new RoomsError("no such room", 404); // a discussion is created only while its channel exists, in the same write
+        const refused = checkMembers?.(room, room.members);
+        if (refused) throw new RoomsError(refused, 409);
         state.rooms.push(room);
         return save(state).then(() => clone(room));
       });
@@ -575,6 +583,8 @@ export function createRooms({
             .map((member) => ({ ...member, name: member.name ?? member.slug, removedAt: now() }));
           room.formerMembers = [...room.formerMembers.filter((member) => !kept.has(member.slug)), ...removed];
           room.members = next;
+          const refused = checkMembers?.(room, next);
+          if (refused) throw new RoomsError(refused, 409);
         }
         if (patch.routing && typeof patch.routing === "object")
           room.routing = routingLines(patch.routing, room.members);

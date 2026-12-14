@@ -94,6 +94,17 @@ Settings › Models lists **every** provider the gateway knows (`GET /api/provid
 - **Two races the store handles.** A reply to a request is older than any task event that arrived while it was out (the CLI re-prompts before the reply to the pasted code lands), so `act()` drops it; and a list read before a task began must not wipe the running task (`keepRunning`).
 - Fixture: `node scripts/fixture.mts --scenario providers` (Claude signed out through the CLI, Codex signed in, Grok Build off, Antigravity not installed, T3 installs and signs it in). A running fixture finishes a flow over HTTP on the fake T3's port: `POST /fixture/providers/:id/finish-sign-in | fail-sign-in | step-install | credentials`. The fixture's gateway runs inside a sandbox that forbids processes, so Claude's CLI flow can't start there; to walk it, run a second gateway without the sandbox on the same folder, with a fake `claude` in `<fixture>/home/.local/bin` that curls `/fixture/providers/claudeAgent/credentials` when it is given the code, and never a real one.
 
+## Organizations
+
+Issue #306, stage 1.1: the registry and the rules, no screen yet and nothing filtered.
+
+- **Files.** `server/organizations-store.mts` (`organizations.db` in the keys' folder, 0600, beside `account.db`: the organizations, each bot's and each room's, and the owner's current one; never in `bot.json` or `.botapp`, which a bot can write), `organizations.mts` (whose each thing is, and `can()`), `organization-routes.mts` (`GET/POST /api/organizations`, `PATCH /api/organizations/<id>`, `PUT /api/organizations/current`), `route-classes.mts` (every route the server names, classified).
+- **The first start** makes the first organization (named "Personal" in the owner's language until renamed) and puts every bot and room in it; routines and threads follow their bot. Every start after it does the same for what has no row, while there is only one organization; with two, a bot or room without a row belongs to none, and only the server's owner reaches it. A new bot goes in the organization of the bot that made it, else the current one; a new room in its channel's, else the current one. Going back to an older Kinbot loses nothing: it never opens the file.
+- **Rooms.** Every member is in the room's organization, checked when the members change (`checkMembers`, rooms.mts) and before a message is taken (`mayRun`, room-turn.mts).
+- **Threads.** A bot's main thread, chats and room threads are its organization's. A child counts only when its lineage's root and its own project lead to the same organization; a thread with no parent counts in a bot's own project (stage 2: admins only), never in an adopted one. Adopted bots and bots on other machines are flagged (`guestBlockers`) for organizations with guests.
+- **`can(actor, action, resource)`** is the one decision. Today the actor is the server's owner, who may do everything in the organizations they own; a thing with no organization is theirs alone. Stage 2 adds people as another kind of actor.
+- **Routes.** `route-classes.test.mts` reads every `/api`, `/t3` and `/mcp` literal in `server/` and fails on one the table doesn't classify (`public`, `bot`, `owner`, `org`, `not-a-route`), or on a row the code no longer has.
+
 ## The owner's account
 
 Issue #240. The server is part 1 (below), the screens are part 2 ("The screens", after the API). Types and error codes are in `shared/account.mts`.

@@ -375,6 +375,7 @@ import {
   withoutLevel,
   withSavedLevel,
 } from "./access-levels.mts";
+import { createThreadOwnerFinder } from "./bot-thread-owner.mts";
 import { createAccessRoutes } from "./access-routes.mts";
 import { createSkillsRunner } from "./skills-runner.mts"; // (#120) The skills store
 import { createSkillsCatalog } from "./skills-catalog.mts";
@@ -3959,10 +3960,18 @@ const evidenceRoutes = createEvidenceRoutes({
   readBody,
   requireJson,
 });
+const findThreadOwner = createThreadOwnerFinder({
+  botsByEnvironment,
+  threadsOn: (environmentId) => shellThreads(false, environmentId),
+  rooms: () => rooms.list(),
+});
 const botTools = createBotTools({
   vault,
+  // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
   async findBotByThread(threadId: string) {
-    return (await listBots()).find((b) => b.mainThreadId === threadId) ?? null;
+    const found = await findThreadOwner(threadId);
+    if (!found) return null;
+    return { ...found.bot, threadEnvironmentId: found.environmentId === "local" ? null : found.environmentId };
   },
   listTabs: listServerTabs,
   typeIntoTab,

@@ -3,13 +3,14 @@
 import { checkable, type RoutineGate } from "./routine-gate.mts";
 import type { RoutineTask } from "./routine-history.mts";
 import type { BotRef } from "./vault-mcp.mts";
+import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type ToolArgs = Record<string, unknown>;
 
 const threadIdProp = {
   type: "string",
-  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+  description: THREAD_ID_HELP,
 };
 const routineIdProp = { type: "string", description: "The routine's id from T3's list_scheduled_tasks." };
 

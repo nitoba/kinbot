@@ -15,10 +15,14 @@ export function createPreviewBroker({
   environmentPool: Pick<EnvironmentPool, "call">;
   resolveEnvironment: (environmentId: string | null) => Promise<EnvironmentTarget>;
 }) {
-  async function listServerTabs(threadId: string) {
+  /** `environmentId`, when the caller knows the machine the thread is on (null: this one); else it is looked up. */
+  const machineOf = async (threadId: string, environmentId?: string | null) =>
+    environmentId === undefined ? environmentForThread(threadId) : environmentId;
+
+  async function listServerTabs(threadId: string, environmentId?: string | null) {
     let r: { sessions?: PreviewSession[] } | null = null;
     try {
-      const envId = await environmentForThread(threadId);
+      const envId = await machineOf(threadId, environmentId);
       r = await environmentPool.call<{ sessions?: PreviewSession[] }>(envId, "preview.list", { threadId }, 10_000);
     } catch {
       throw new Error("Couldn't reach your browser on T3 right now. Try again in a moment.");
@@ -33,8 +37,18 @@ export function createPreviewBroker({
    * person using Take control: take control, insert the text, wait until it's applied, release.
    * Errors never include the text.
    */
-  async function typeIntoTab({ threadId, tabId, text }: { threadId: string; tabId: string; text: string }) {
-    const envId = await environmentForThread(threadId);
+  async function typeIntoTab({
+    threadId,
+    tabId,
+    text,
+    environmentId,
+  }: {
+    threadId: string;
+    tabId: string;
+    text: string;
+    environmentId?: string | null;
+  }) {
+    const envId = await machineOf(threadId, environmentId);
     const envTarget = await resolveEnvironment(envId && envId !== "local" ? envId : null);
     return new Promise<void>((resolve, reject) => {
       const target = new URL(envTarget.baseUrl.replace(/^http/, "ws") + "/api/preview-stream/ws");

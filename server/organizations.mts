@@ -71,10 +71,16 @@ export type OrgThread = {
 
 /**
  * How a thread's organization was found. `bot`: it is a bot's main thread, chat or room thread. `lineage`: something one of
- * those started, in that bot's project. `project`: a thread with no parent in a bot's own (not adopted) project, such as one
+ * those started, in a bot's project. `project`: a thread with no parent in a bot's own (not adopted) project, such as one
  * `t3_thread_launch` opened; T3 keeps no parent for those, so stage 2 shows them only to the organization's admins.
+ *
+ * `slug` is always the bot the thread is in: the one whose main thread, chat or room thread it is, else the one whose
+ * project it is in. For `lineage`, `startedBy` is the bot whose thread the lineage starts at: the same bot for its own
+ * helper, another one of the same organization when one bot's thread started work in another's project.
  */
-export type ThreadPlace = { org: string; slug: string; via: "bot" | "lineage" | "project" };
+export type ThreadPlace =
+  | { org: string; slug: string; via: "bot" | "project" }
+  | { org: string; slug: string; via: "lineage"; startedBy: string };
 
 /**
  * The organization a thread is in, or null. A child (a helper, a delegated task, a side chat) counts only when its lineage's
@@ -98,7 +104,7 @@ export function threadPlace(
     botOrg: (slug: string) => OrgId;
   },
 ): ThreadPlace | null {
-  const place = (slug: string, via: ThreadPlace["via"]): ThreadPlace | null => {
+  const place = (slug: string, via: "bot" | "project"): ThreadPlace | null => {
     const org = botOrg(slug);
     return org ? { org, slug, via } : null;
   };
@@ -130,7 +136,9 @@ export function threadPlace(
     }
     if (!root) return null;
     const projectOrg = botOrg(projectBot.slug);
-    return projectOrg && projectOrg === root.org ? { org: root.org, slug: root.slug, via: "lineage" } : null;
+    return projectOrg && projectOrg === root.org
+      ? { org: root.org, slug: projectBot.slug, via: "lineage", startedBy: root.slug }
+      : null;
   }
   if (!projectBot || projectBot.adopted) return null;
   return place(projectBot.slug, "project");

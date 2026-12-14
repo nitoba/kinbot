@@ -7,6 +7,7 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { LOCALES, translate } from "../shared/i18n/index.mts";
 
 export const ORGANIZATIONS_DB = "organizations.db";
 /** Raise it with a step in `migrate`. A version of Kinbot that knows fewer steps refuses the file. */
@@ -52,7 +53,8 @@ const PLACED = "placed:first";
 export type OrganizationRow = { id: string; name: string | null; personal: boolean; createdAt: string };
 /** What `placeUnowned` and the first start are given: today's bots and rooms. */
 export type Unplaced = {
-  bots: ReadonlyArray<{ slug: string }>;
+  /** `createdAt` and `createdBy` (a helper's maker) place a bot made after the first organization (`placeUnowned`). */
+  bots: ReadonlyArray<{ slug: string; createdAt?: string | null; createdBy?: string | null }>;
   rooms: ReadonlyArray<{ id: string; parentId?: string | null }>;
 };
 
@@ -150,8 +152,17 @@ export function openOrganizationsStore(
   const first = () => list()[0] ?? null;
   const count = () => Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM organization")?.n ?? 0);
 
+  /** The first organization is shown as "Personal" or "Pessoal" until renamed: another can't take either name meanwhile. */
+  const unnamedLabels = new Set(
+    LOCALES.map((locale) => translate(locale, "organizations.personal").toLocaleLowerCase()),
+  );
   function nameTaken(name: string, except?: string) {
-    return !!get("SELECT 1 FROM organization WHERE name = ? COLLATE NOCASE AND id IS NOT ?", name, except ?? null);
+    if (get("SELECT 1 FROM organization WHERE name = ? COLLATE NOCASE AND id IS NOT ?", name, except ?? null))
+      return true;
+    return (
+      unnamedLabels.has(name.toLocaleLowerCase()) &&
+      !!get("SELECT 1 FROM organization WHERE name IS NULL AND id IS NOT ?", except ?? null)
+    );
   }
 
   /** The first organization, made when there is none: the install's own, named in the owner's language. */
@@ -171,6 +182,12 @@ export function openOrganizationsStore(
   const roomRow = (id: string) =>
     get<{ organization_id: string }>("SELECT organization_id FROM room_organization WHERE room_id = ?", id)
       ?.organization_id ?? null;
+  const insertBot = (slug: string, orgId: string) =>
+    run(
+      "INSERT INTO bot_organization (slug, organization_id) VALUES (?, ?) ON CONFLICT (slug) DO NOTHING",
+      slug,
+      orgId,
+    );
   /** With one organization, everything is in it. */
   const onlyOne = () => (count() === 1 ? (first()?.id ?? null) : null);
 
@@ -186,10 +203,7 @@ export function openOrganizationsStore(
    * is placed by hand. A discussion room goes where its channel is.
    */
   function placeInto(orgId: string, { bots, rooms }: Unplaced) {
-    const insertBot = db.prepare(
-      "INSERT INTO bot_organization (slug, organization_id) VALUES (?, ?) ON CONFLICT (slug) DO NOTHING",
-    );
-    for (const bot of bots) insertBot.run(bot.slug, orgId);
+    for (const bot of bots) insertBot(bot.slug, orgId);
     const insertRoom = db.prepare(
       "INSERT INTO room_organization (room_id, organization_id) VALUES (?, ?) ON CONFLICT (room_id) DO NOTHING",
     );
@@ -198,24 +212,45 @@ export function openOrganizationsStore(
     for (const room of ordered) insertRoom.run(room.id, (room.parentId && roomRow(room.parentId)) || orgId);
   }
 
+  /**
+   * With two organizations or more, a bot without a row is placed only when it was made after the first organization: then
+   * the owner was looking at one when it was made, and only its placing failed (or it came from somewhere that doesn't
+   * place, such as the CLI). It goes where a new bot goes: its maker's organization, else the current one; a helper whose
+   * maker has none stays without. A bot older than that was missed by the first start (unreadable, or on a machine that was
+   * away): nobody chose for it, so it stays the server owner's alone.
+   */
+  function placeLate(bots: Unplaced["bots"]) {
+    const since = Date.parse(meta(PLACED) ?? "");
+    const current = currentId();
+    if (!Number.isFinite(since) || !current) return;
+    for (const bot of bots) {
+      if (botRow(bot.slug) || !(Date.parse(bot.createdAt ?? "") > since)) continue;
+      const home = bot.createdBy ? botRow(bot.createdBy) : current;
+      if (home) insertBot(bot.slug, home);
+    }
+  }
+
   return {
     file,
     list,
     find,
+    count,
     /** The organization the owner is looking at: the one they chose, else the first. */
     current: (): OrganizationRow | null => {
       const id = currentId();
       return id ? find(id) : null;
     },
     /**
-     * The first start's step, and every start's after it: makes the first organization when there is none and, while it is
-     * the only one, puts every bot and room without one in it. Run again, it changes nothing that is already placed.
+     * The first start's step, and every time the bots are seen after it: makes the first organization when there is none
+     * and, while it is the only one, puts every bot and room without one in it; with more, places the bots made since
+     * (`placeLate`). Run again, it changes nothing that is already placed.
      */
     placeUnowned(unplaced: Unplaced): { organization: OrganizationRow; placed: boolean } {
       return change(() => {
         const organization = ensureFirst();
         const single = count() === 1;
         if (single) placeInto(organization.id, unplaced);
+        else placeLate(unplaced.bots);
         if (!meta(PLACED)) putMeta(PLACED, now());
         return { organization, placed: single };
       });
@@ -249,17 +284,23 @@ export function openOrganizationsStore(
     },
     /** The organization of a bot: its row, or with one organization only, that one. Null: only the server's owner. */
     botOrganization: (slug: string): string | null => botRow(slug) ?? onlyOne(),
+    /** The organization a bot's row says, without the one-organization answer: where a helper it makes goes. */
+    placedBotOrganization: (slug: string): string | null => botRow(slug),
     roomOrganization: (roomId: string): string | null => roomRow(roomId) ?? onlyOne(),
-    /** A new bot is placed once, where it was made; a bot that has a row keeps it (moving a bot is not allowed yet). */
-    placeBot(slug: string, orgId: string) {
+    /**
+     * A new bot is placed once, where it was made; a bot that has a row keeps it (moving a bot is not allowed yet). `fresh`:
+     * the bot's folder didn't exist before it was made, so a row with its slug is a removed bot's and is replaced.
+     */
+    placeBot(slug: string, orgId: string, { fresh = false }: { fresh?: boolean } = {}) {
       change(() => {
         if (!find(orgId)) throw new OrganizationError("Organization not found.", 404);
-        run(
-          "INSERT INTO bot_organization (slug, organization_id) VALUES (?, ?) ON CONFLICT (slug) DO NOTHING",
-          slug,
-          orgId,
-        );
+        if (fresh) run("DELETE FROM bot_organization WHERE slug = ?", slug);
+        insertBot(slug, orgId);
       });
+    },
+    /** A removed bot leaves its organization: a bot made later with its name starts where it is made. */
+    forgetBot(slug: string) {
+      change(() => run("DELETE FROM bot_organization WHERE slug = ?", slug));
     },
     placeRoom(roomId: string, orgId: string) {
       change(() => {

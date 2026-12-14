@@ -1,10 +1,12 @@
-// Every path the gateway names, and who it is for (#306). The gateway answers `/api`, `/t3` and `/mcp` in many modules, as
-// `p === "..."`, `router.get(...)` or a regex; route-classes.test.mts reads them all from the code and fails when one is
-// missing here, or when a row here no longer is in the code. A new route is then classified before it ships, and stage 2
-// opens to people only what is `org` (deny by default: everything else stays the server owner's).
+// Every path the gateway names, and who it is for (#306). The gateway answers `/api`, `/t3`, `/mcp`, `/oauth`, `/go` and
+// `/welcome` in many modules, as `p === "..."`, `router.get(...)`, a regex or a `new RegExp(`...`)`; route-classes.test.mts
+// reads them all from the code and fails when one is missing here, or when a row here no longer is in the code. A new route
+// is then classified before it ships, and stage 2 opens to people only what is `org` (deny by default: everything else stays
+// the server owner's). `requestClass` answers for a request's path, for stage 2's gatekeeper.
 //
-// A row's key is the literal as the code writes it: the path of a string, or the regex itself. A prefix (`"/api/vault/"`)
-// stands for the routes under it that its module matches by the rest of the path.
+// A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
+// (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
+import { NAME, PROJECT } from "./routes/mcp.mts";
 
 /**
  * `public`: answered before any sign-in (the health check, signing in, a webhook's or a cluster peer's own token).
@@ -15,8 +17,28 @@
  */
 export type RouteClass = "public" | "bot" | "owner" | "org" | "not-a-route";
 
-export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp, RouteClass]> = [
+/** A `new RegExp(`...`)` in the code: its key is the template as written, and it matches what the code builds. */
+export type RouteTemplate = { template: string; pattern: RegExp };
+const template = (text: string, values: Record<string, string>): RouteTemplate => ({
+  template: text,
+  pattern: new RegExp(
+    text.replace(/\$\{(\w+)\}/g, (_, name: string) => {
+      if (!(name in values)) throw new Error(`route template ${text}: no value for ${name}`);
+      return values[name]!;
+    }),
+  ),
+});
+
+export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTemplate, RouteClass]> = [
   // ---------- public ----------
+  ["/", "public"], // the web app's files, which need no sign-in (they hold no data)
+  ["/oauth/callback", "public"], // a sign-in's return page; its one-use state is the credential
+  ["/welcome", "public"],
+  ["/welcome/", "public"],
+  [/^\/go\/([A-Za-z0-9_-]{16,64})$/u, "public"], // a chat app's one-time link; it leads to a page that asks for the sign-in
+  [/^\/welcome(\/|\\|%2f|%5c)/i, "public"],
+  [/^\/welcome\/(img|fonts)\/[A-Za-z0-9][A-Za-z0-9._-]*$/, "public"],
+  [/^\/welcome\/?$/, "public"],
   ["/api/account/code", "public"],
   ["/api/account/link", "public"],
   ["/api/account/password/reset", "public"],
@@ -58,6 +80,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp, RouteClass]
   ["/api/adoptable-projects", "owner"],
   ["/api/bot-homes/remake", "owner"],
   ["/api/bots/adopt", "owner"],
+  ["/api/bots/import", "owner"], // a bot from a file runs what the file says on this machine
+  ["/api/bots/import/preview", "owner"],
   ["/api/channels", "owner"],
   ["/api/channels/", "owner"],
   ["/api/channels/telegram", "owner"],
@@ -128,6 +152,9 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp, RouteClass]
   [/^\/api\/mcp\/gateway\/(start|complete|sign-out)$/, "owner"],
   [/^\/api\/mcp\/machines\/([a-zA-Z0-9_-]{1,128})$/, "owner"],
   [/^\/api\/mcp\/sign-in\/(start|complete|check)$/, "owner"],
+  [template("^/api/mcp/projects/${PROJECT}/effective$", { PROJECT }), "owner"],
+  [template("^/api/mcp/projects/${PROJECT}/servers/${NAME}$", { PROJECT, NAME }), "owner"],
+  [template("^/api/mcp/servers/${NAME}$", { NAME }), "owner"],
   [/^\/api\/plan-usage$/, "owner"],
   [/^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/, "owner"],
   [/^\/api\/providers(?:\/(events)|\/([^/]+)(?:\/(install|sign-in|sign-in\/code|sign-out|turn-on))?)?$/, "owner"],
@@ -149,8 +176,6 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp, RouteClass]
   ["/api/bots", "org"],
   ["/api/bots/changes", "org"],
   ["/api/bots/changes/undo", "org"],
-  ["/api/bots/import", "org"],
-  ["/api/bots/import/preview", "org"],
   ["/api/chat-links", "org"],
   ["/api/chat-titles", "org"],
   ["/api/connectors/bots", "org"],
@@ -268,12 +293,72 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp, RouteClass]
   ["/api/orchestration/", "not-a-route"],
   ["/api/v1/search", "not-a-route"],
   ["/mcp", "not-a-route"],
+  ["/oauth/mcp/approval", "not-a-route"], // T3's own sign-in, asked by t3-mcp.mts
+  ["/oauth/mcp/decision", "not-a-route"],
+  ["/oauth/mcp/register", "not-a-route"],
+  ["/oauth/mcp/token", "not-a-route"],
+  ["/oauth/token", "not-a-route"], // another machine's T3, asked when pairing
+  ["/ws", "not-a-route"], // T3's own socket, behind /t3/
 ];
 
-/** The key a row has: a string's path, or the regex as the code writes it. */
-export const routeKey = (pattern: string | RegExp) => (typeof pattern === "string" ? pattern : String(pattern));
+/**
+ * Requests a code row is too wide for: the skills route matches installing with searching, and installing runs code on the
+ * machine (so does following and cancelling an install's job). Each one is checked to fall under a code row.
+ */
+export const REQUEST_REFINEMENTS: ReadonlyArray<readonly [RegExp, RouteClass]> = [
+  [/^\/api\/skills\/install$/, "owner"],
+  [/^\/api\/skills\/jobs\/[^/]+(?:\/cancel)?$/, "owner"],
+];
+
+const patternOf = (pattern: string | RegExp | RouteTemplate) =>
+  typeof pattern === "string" || pattern instanceof RegExp ? pattern : pattern.pattern;
+/** Where the gateway's own routes are; a path outside them is one of the web app's files. */
+const GATEWAY_PATH = /^\/(api|t3|oauth|go)(\/|$)|^\/mcp(\/|$)|^\/welcome(\/|\\|%2f|%5c|$)/i;
+/** Most open to most closed: when two patterns that disagree match a request, the closed one wins. */
+const STRICTNESS: ReadonlyArray<RouteClass> = ["public", "org", "bot", "owner"];
+
+/** The key a row has: a string's path, the regex as the code writes it, or a template's text between backticks. */
+export const routeKey = (pattern: string | RegExp | RouteTemplate) =>
+  typeof pattern === "string" ? pattern : pattern instanceof RegExp ? String(pattern) : `\`${pattern.template}\``;
 
 /** The class of a literal from the code, or null when nobody classified it. */
 export function routeClass(literal: string): RouteClass | null {
   return ROUTE_CLASSES.find(([pattern]) => routeKey(pattern) === literal)?.[1] ?? null;
 }
+
+/**
+ * Who a request's path is for, for stage 2's gatekeeper (`routeClass` compares the code's literals). The most specific row
+ * answers: the path itself, then a refinement, then the patterns that match it (the most closed when they disagree), then
+ * the longest prefix. Outside the gateway's routes it is one of the web app's files (public); anything else nobody
+ * classified is the server owner's. A `not-a-route` row never answers a request: it names a path the gateway asks for.
+ */
+export function requestClass(pathname: string): Exclude<RouteClass, "not-a-route"> {
+  const rows = ROUTE_CLASSES.filter(
+    (row): row is readonly [string | RegExp | RouteTemplate, Exclude<RouteClass, "not-a-route">] =>
+      row[1] !== "not-a-route",
+  );
+  const exact = rows.find(([pattern]) => pattern === pathname);
+  if (exact) return exact[1];
+  const refined = REQUEST_REFINEMENTS.find(([pattern]) => pattern.test(pathname));
+  if (refined) return refined[1] as Exclude<RouteClass, "not-a-route">;
+  const matched = rows.flatMap(([pattern, kind]) => {
+    const tested = patternOf(pattern);
+    return tested instanceof RegExp && tested.test(pathname) ? [kind] : [];
+  });
+  if (matched.length) return matched.toSorted((a, b) => STRICTNESS.indexOf(b) - STRICTNESS.indexOf(a))[0]!;
+  const prefix = rows
+    .filter(
+      ([pattern]) =>
+        typeof pattern === "string" && pattern.endsWith("/") && pattern !== "/" && pathname.startsWith(pattern),
+    )
+    .toSorted(([a], [b]) => String(b).length - String(a).length)[0];
+  if (prefix) return prefix[1];
+  return GATEWAY_PATH.test(pathname) ? "owner" : "public";
+}
+
+/**
+ * Whether a WebSocket upgrade goes to T3 (its socket, and a bot's browser tab): only under `/t3/`. The gateway opens one
+ * other socket, live dictation at `/api/voice/cloud/live`, and refuses the rest, so every socket is classified by
+ * `requestClass` like any request.
+ */
+export const t3Socket = (pathname: string) => pathname.startsWith("/t3/");

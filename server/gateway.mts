@@ -262,8 +262,9 @@ import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./ex
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
-import { openOrganizationsStore, type OrganizationsStore } from "./organizations-store.mts";
-import { roomMembersProblem } from "./organizations.mts";
+import { OrganizationError, openOrganizationsStore } from "./organizations-store.mts";
+import { linkOrganizations } from "./organizations-live.mts";
+import { t3Socket } from "./route-classes.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
@@ -1243,7 +1244,20 @@ const cloudTranscription = createCloudTranscription({
   file: path.join(keyPlacesNow.legacyDir, "transcription.json"),
   keyFile: cfg.vaultKeyFile,
 });
-const events = createEventStream();
+// (#306) The organizations, in the keys' folder (organizations-live.mts): nothing is checked until the first placing went
+// through, nor while there is one organization.
+const organizationsLink = linkOrganizations({
+  open: () => openOrganizationsStore(keysDir, { beforeWrite: checkKeys }),
+  unplaced: async () => {
+    const [bots, roomList] = await Promise.all([listBots(), rooms.list()]);
+    return { bots, rooms: roomList };
+  },
+});
+const events = createEventStream({
+  onEmit: (event) => {
+    if (event === "bots") organizationsLink.placeSoon(); // (#306) a bot made or seen again gets its organization
+  },
+});
 // (#67) a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
 // from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
 // kept in the keys' folder, so replacing the vault key doesn't change every mark (it is what the vault key gave until now).
@@ -1290,51 +1304,17 @@ const sandbox = sandboxConfig();
 // The Projects board, shared by the user and every Bot. APP_URL makes the links Bots share absolute.
 const projectsFile = path.join(appDir, "projects.json");
 const projects = createProjects({ file: projectsFile, db, onChange: nodeSync.scheduleSync });
-// (#306) The organizations, in the keys' folder. One that can't be opened leaves the gateway as it was: nothing filters yet.
-let organizations: OrganizationsStore | null = null;
-try {
-  organizations = openOrganizationsStore(keysDir, { beforeWrite: checkKeys });
-  organizations.placeUnowned({ bots: [], rooms: [] }); // the first organization exists before anything asks for one
-} catch (error) {
-  console.warn("[organizations] Couldn't open the organizations:", error instanceof Error ? error.message : error);
-}
-/** The organization a room is in: its row, else its channel's, else the one the owner is looking at. */
-const roomHome = (room: { id: string; parentId?: string | null }) => {
-  if (!organizations) return null;
-  if (organizations.roomPlaced(room.id)) return organizations.roomOrganization(room.id);
-  return (room.parentId && organizations.roomOrganization(room.parentId)) || (organizations.current()?.id ?? null);
-};
-/** Why a room's members can't be together (#306): with one organization, never. */
 const roomOutsiders = (room: { id: string; parentId?: string | null }, members: ReadonlyArray<{ slug: string }>) =>
-  organizations ? roomMembersProblem(roomHome(room), members, (slug) => organizations!.botOrganization(slug)) : null;
-/** A new bot is in the organization of the bot that made it, else the one the owner is looking at. */
-const placeNewBot = (slug: unknown, createdBy?: string) => {
-  if (!organizations || typeof slug !== "string") return;
-  try {
-    const home = (createdBy && organizations.botOrganization(createdBy)) || organizations.current()?.id;
-    if (home) organizations.placeBot(slug, home);
-  } catch (error) {
-    console.warn("[organizations] Couldn't place a new bot:", error instanceof Error ? error.message : error);
-  }
-};
-/** Every room without a row gets one (a new room, or a discussion), where `roomHome` says. Rooms change at every turn, so
- * only a room without a row is read. */
-const placeNewRooms = async () => {
-  if (!organizations) return;
-  const unplaced = (room: { id: string }) => !organizations!.roomPlaced(room.id);
-  for (let room = await rooms.find(unplaced); room; room = await rooms.find(unplaced)) {
-    const home = roomHome(room);
-    if (!home) return;
-    organizations.placeRoom(room.id, home);
-  }
-};
+  organizationsLink.roomProblem(room, members);
 // Rooms: a named conversation with several Bots. Each member answers in its own T3 room thread.
 const rooms = createRooms({
   file: path.join(appDir, "rooms.json"),
   onChange: () => {
     events.emit("rooms");
     nodeSync.scheduleSync();
-    void placeNewRooms().catch((error) => console.warn("[organizations]", (error as Error).message));
+    void organizationsLink
+      .placeRooms((match) => rooms.find(match))
+      .catch((error) => console.warn("[organizations]", (error as Error).message));
   },
   db,
   // (#306) every member is in the room's organization (with one organization, always)
@@ -3200,7 +3180,7 @@ async function createBotUnlocked(
       },
       { create: true },
     );
-    placeNewBot(slug, origin?.createdBy); // (#306) in the organization it was made in
+    organizationsLink.placeNewBot(slug, origin?.createdBy); // (#306) in the organization it was made in
     // The Bot's folder and managed block exist now; seed the owner's part before T3 starts a session.
     if (typeof input.instructions === "string" && input.instructions.trim())
       await writeBotInstructions(bot, input.instructions);
@@ -4056,11 +4036,15 @@ const botTools = createBotTools({
 });
 const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson });
 const organizationRoutes = createOrganizationRoutes({
-  store: () => organizations,
+  store: organizationsLink.store,
   send,
   readBody,
   requireJson,
-  beforeCreate: () => placeUnowned(), // what has no organization goes in the first while it is the only one
+  // what has no organization goes in the first while it is the only one; when that fails, no second one is made
+  beforeCreate: async () => {
+    if (!(await organizationsLink.place()))
+      throw new OrganizationError("The bots and rooms couldn't be placed in the first organization. Try again.", 503);
+  },
 });
 const projectRoutes = createProjectRoutes({
   projects,
@@ -5306,6 +5290,7 @@ async function removeBotWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
+  organizationsLink.forgetBot(slug); // (#306) a bot made later with this name starts where it is made
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({
@@ -5323,6 +5308,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
+  organizationsLink.forgetBot(slug);
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;
@@ -5353,7 +5339,7 @@ const botRoutes = () =>
     },
     adoptProject: async (input: AdoptRequest) => {
       const adopted = await adoptProject(input);
-      placeNewBot((adopted as { slug?: unknown } | null)?.slug); // (#306)
+      organizationsLink.placeNewBot((adopted as { slug?: unknown } | null)?.slug); // (#306)
       return adopted;
     },
     releaseAdopted: syncAfter(releaseAdoptedWithLevel),
@@ -6550,6 +6536,11 @@ server.on("upgrade", async (req, socket, head) => {
   account?.hold(req, socket);
   const url = new URL(req.url!, "http://x");
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
+  // (#306) T3's proxy reads the path after its first three characters: only `/t3/` reaches it, as route-classes.mts says.
+  if (!t3Socket(url.pathname)) {
+    socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+    return socket.destroy();
+  }
   return upgradeT3(req, socket, head, url, {
     authed,
     resolveEnvironment,
@@ -7022,12 +7013,6 @@ else {
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));
 // (#306) The first start makes the first organization and puts every bot and room in it (routines follow their bot); every
-// start after it places what has none, while there is only one. Never in the way of the start.
-const placeUnowned = async () => {
-  if (!organizations) return;
-  const [bots, roomList] = await Promise.all([listBots(), rooms.list()]);
-  organizations.placeUnowned({ bots, rooms: roomList });
-};
-void placeUnowned().catch((error) =>
-  console.warn("[organizations] Couldn't place the bots and rooms:", error instanceof Error ? error.message : error),
-);
+// start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
+// of the start.
+void organizationsLink.place();

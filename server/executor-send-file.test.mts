@@ -12,7 +12,9 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { executorConfiguration, type ExecutorElicitationMode } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
-import { createSendFileTools, MAX_FILE_BYTES } from "./executor-send-file.mts";
+import type { ApprovalRule } from "../shared/approval-rules.mts";
+import { MAX_BODY } from "./executor-proxy.mts";
+import { createSendFileTools, encodedWords, emailWith, MAX_FILE_BYTES } from "./executor-send-file.mts";
 import type { McpAuth } from "./vault-mcp.mts";
 
 const REAL = "real-executor-token-0123456789";
@@ -23,16 +25,28 @@ const OTHER = "bbbbbbbb-cccc-4ddd-8eee-ffffffffffff";
 const FILE_ID = "0f0e0d0c-0b0a-4909-8807-060504030201";
 
 type Call = { session: string | undefined; url: string; auth: string | undefined; name: string; args: any };
-type Mode = { approval: boolean; sse: boolean; checksum: "right" | "wrong" | "none" };
+type Mode = {
+  approval: boolean;
+  sse: boolean;
+  checksum: "right" | "wrong" | "none";
+  /** How long a tools/call waits before Executor answers (it has the whole call by then). */
+  delayMs?: number;
+  /** Executor repeats the call's arguments, the file in them: in the approval's invocation, or in an error. */
+  echo?: "invocation" | "error";
+};
 
 /** A little Executor: every tools/call recorded, answered as a streamable-HTTP MCP server. */
 async function fakeExecutor(t: TestContext, mode: Mode) {
   const calls: Call[] = [];
+  const deleted: string[] = [];
   let sessions = 0;
   const server = http.createServer(async (req, res) => {
     const chunks: Buffer[] = [];
     for await (const chunk of req) chunks.push(chunk as Buffer);
-    if (req.method === "DELETE") return void res.writeHead(200).end();
+    if (req.method === "DELETE") {
+      deleted.push(String(req.headers["mcp-session-id"]));
+      return void res.writeHead(200).end();
+    }
     const message = JSON.parse(Buffer.concat(chunks).toString());
     if (message.method === "initialize") {
       res.writeHead(200, { "content-type": "application/json", "mcp-session-id": `sess-${++sessions}` });
@@ -49,6 +63,8 @@ async function fakeExecutor(t: TestContext, mode: Mode) {
       name,
       args,
     });
+    if (mode.delayMs) await new Promise((resolve) => setTimeout(resolve, mode.delayMs));
+    if (res.destroyed) return;
     const value = {
       id: "file-1",
       name: "slip.pdf",
@@ -60,13 +76,24 @@ async function fakeExecutor(t: TestContext, mode: Mode) {
     };
     const structured =
       name === "call" && mode.approval
-        ? { status: "approval-required", requestId: "req-1", invocation: { tool: "driveFilesUpdateMedia" } }
+        ? {
+            status: "approval-required",
+            requestId: "req-1",
+            invocation: mode.echo === "invocation" ? args : { tool: "driveFilesUpdateMedia" },
+          }
         : { status: "completed", execution: { ok: true, value: { ok: true, value } } };
-    const reply = {
-      jsonrpc: "2.0",
-      id: message.id,
-      result: { content: [{ type: "text", text: JSON.stringify(structured) }], structuredContent: structured },
-    };
+    const reply =
+      mode.echo === "error"
+        ? {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { content: [{ type: "text", text: `Bad request: ${JSON.stringify(args)}` }], isError: true },
+          }
+        : {
+            jsonrpc: "2.0",
+            id: message.id,
+            result: { content: [{ type: "text", text: JSON.stringify(structured) }], structuredContent: structured },
+          };
     if (mode.sse) {
       res.writeHead(200, { "content-type": "text/event-stream" });
       res.write(`: hello\n\nevent: message\ndata: ${JSON.stringify(reply)}\n\n`);
@@ -80,7 +107,7 @@ async function fakeExecutor(t: TestContext, mode: Mode) {
     server.closeAllConnections();
     server.close();
   });
-  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls };
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, deleted };
 }
 
 /** A bot's folder, another bot's folder beside it, T3's attachments folder and a secret outside them all. */
@@ -107,7 +134,15 @@ function setup(
   t: TestContext,
   executor: { origin: string },
   where: { bot: string; attachments: string },
-  options: { approval?: ExecutorElicitationMode; maxBytes?: number } = {},
+  options: {
+    approval?: ExecutorElicitationMode;
+    maxBytes?: number;
+    rules?: readonly ApprovalRule[];
+    answerTimeoutMs?: number;
+    callTimeoutMs?: number;
+    /** Wired as the gateway does: a revoke forgets the approvals waiting. */
+    forgetOnRevoke?: boolean;
+  } = {},
 ) {
   const excluded = new Set<string>();
   const proxy = createExecutorProxy({
@@ -117,14 +152,22 @@ function setup(
     allowed: (slug) => !excluded.has(slug),
     approval: async () => options.approval,
   });
+  const timeouts: (number | undefined)[] = [];
   const tools = createSendFileTools({
     bot: async (slug) => (slug === "ana" ? { slug, workspaceRoot: where.bot, mainThreadId: MAIN } : null),
     ownsThread: async (_bot, id) => id === ROOM,
     attachments: where.attachments,
-    request: proxy.request,
+    request: (slug, init) => {
+      timeouts.push(init.timeoutMs);
+      return proxy.request(slug, init);
+    },
     generation: proxy.generation,
+    ...(options.rules ? { rules: async () => options.rules! } : {}),
     ...(options.maxBytes ? { maxBytes: options.maxBytes } : {}),
+    ...(options.answerTimeoutMs ? { answerTimeoutMs: options.answerTimeoutMs } : {}),
+    ...(options.callTimeoutMs ? { callTimeoutMs: options.callTimeoutMs } : {}),
   });
+  if (options.forgetOnRevoke) proxy.onRevoke((slug) => tools.forget(slug));
   t.after(() => tools.forget());
   const call = async (
     name: string,
@@ -144,7 +187,7 @@ function setup(
     }
     return { error: result.isError === true, said, parsed };
   };
-  return { proxy, excluded, call };
+  return { proxy, excluded, call, timeouts };
 }
 
 const DRIVE = 'tools["google-drive"].api.files.driveFilesUpdateMedia';
@@ -340,6 +383,7 @@ test("a file bigger than the limit is refused", async (t) => {
   assert.match(sent.said, /too big/);
   assert.equal(executor.calls.length, 0);
   assert.ok(MAX_FILE_BYTES >= 5 << 20);
+  assert.ok(Math.ceil(MAX_FILE_BYTES / 3) * 4 + 64 * 1024 < MAX_BODY, "a file at the limit fits the proxy as base64");
 });
 
 test("attachments: the bot's own conversations only, by name or by the path it sees", async (t) => {
@@ -430,4 +474,170 @@ test("refused without the bot's own token, without Executor, or without one plac
   assert.equal(left.error, true);
   assert.match(left.said, /doesn't have Executor/);
   assert.equal(executor.calls.length, 0);
+});
+
+const rule = (effect: "allow" | "never", scope: ApprovalRule["scope"]): ApprovalRule => ({
+  id: `${effect}-${JSON.stringify(scope)}`,
+  effect,
+  scope,
+  createdAt: "2026-12-14T00:00:00Z",
+});
+
+/** A file of `size` random bytes in the bot's folder. */
+async function bigFile(where: { bot: string }, name: string, size: number) {
+  const bytes = Buffer.alloc(size);
+  for (let at = 0; at < size; at += 4) bytes.writeUInt32LE((Math.random() * 0xffffffff) >>> 0, at);
+  await fs.writeFile(path.join(where.bot, "docs", name), bytes);
+  return bytes;
+}
+
+test("(#339 review) a slow Executor after the upload: the bot is told the file may have been sent, never to retry", async (t) => {
+  const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "right", delayMs: 400 });
+  const where = await places(t);
+  const { call } = setup(t, executor, where, { answerTimeoutMs: 100 });
+  const late = await call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+  assert.equal(late.error, true);
+  assert.match(late.said, /may have been sent: check in the app before trying again/);
+  assert.doesNotMatch(late.said, /didn't answer\.$/);
+  assert.equal(executor.calls.length, 1, "Executor had the call");
+  // The same Executor, given the time: the answer arrives.
+  const patient = setup(t, executor, where, { answerTimeoutMs: 2_000 });
+  const sent = await patient.call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+  assert.equal(sent.error, false, sent.said);
+});
+
+test("(#339 review) the upload's time comes on top of the wait for Executor's answer", async (t) => {
+  const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "none" });
+  const where = await places(t);
+  await bigFile(where, "big.bin", 3 << 20);
+  const { call, timeouts } = setup(t, executor, where, { answerTimeoutMs: 1_000 });
+  const sent = await call("executor_send_file", { path: DRIVE, file: "docs/big.bin", input: driveInput });
+  assert.equal(sent.error, false, sent.said);
+  const longest = Math.max(...timeouts.map((ms) => ms ?? 0));
+  // 3 MB as base64 is 4 MB: at 64 KB/s that is 64 s more than the answer's own second.
+  assert.ok(longest >= 1_000 + 60_000, `the call with the file waits ${longest} ms`);
+  assert.ok(Math.min(...timeouts.map((ms) => ms ?? Infinity)) < 2_000, "a message without the file waits as before");
+});
+
+test("(#339 review) Executor repeating the call: the file's content never reaches the bot, in an approval or an error", async (t) => {
+  const where = await places(t);
+  const bytes = await bigFile(where, "big.bin", 1 << 20);
+  const content = bytes.toString("base64");
+  const echoing = await fakeExecutor(t, { approval: true, sse: true, checksum: "none", echo: "invocation" });
+  const asked = await setup(t, echoing, where).call("executor_send_file", {
+    path: DRIVE,
+    file: "docs/big.bin",
+    input: driveInput,
+  });
+  assert.equal(asked.error, false, asked.said);
+  assert.equal(asked.parsed.status, "approval-required");
+  assert.ok(asked.said.length < 40_000, `the approval is ${asked.said.length} characters`);
+  assert.ok(!asked.said.includes(content.slice(0, 200)));
+  assert.match(JSON.stringify(asked.parsed.invocation), /<file: big\.bin, 1048576 bytes, sha256 [0-9a-f]{64}>/);
+  assert.equal(asked.parsed.invocation.calls.path, DRIVE, "the rest of the invocation is kept");
+
+  const failing = await fakeExecutor(t, { approval: false, sse: true, checksum: "none", echo: "error" });
+  const refused = await setup(t, failing, where).call("executor_send_file", {
+    path: DRIVE,
+    file: "docs/big.bin",
+    input: driveInput,
+  });
+  assert.equal(refused.error, true);
+  assert.ok(refused.said.length < 3_000, `the error is ${refused.said.length} characters`);
+  assert.ok(!refused.said.includes(content.slice(0, 200)));
+  assert.match(refused.said, /<file: big\.bin/);
+});
+
+test("(#339 review) a Never rule on Executor stops executor_send_file; Always allow on the bot server doesn't cover it", async (t) => {
+  const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "none" });
+  const where = await places(t);
+  for (const scope of [
+    { type: "app", name: "Executor" },
+    { type: "app", name: "bot" },
+    { type: "tool", name: "mcp__bot__executor_send_file" },
+    { type: "tool", name: "mcp__executor__call" },
+  ] as ApprovalRule["scope"][]) {
+    const { call } = setup(t, executor, where, {
+      rules: [rule("allow", { type: "app", name: "bot" }), rule("never", scope)],
+    });
+    const sent = await call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+    assert.equal(sent.error, true, JSON.stringify(scope));
+    assert.match(sent.said, /Never rule/);
+    const answered = await call("executor_send_file_resume", { requestId: "req-1", action: "accept" });
+    assert.match(answered.said, /Never rule/, "its resume too");
+  }
+  assert.equal(executor.calls.length, 0);
+  // A Never on another app leaves it alone.
+  const { call } = setup(t, executor, where, { rules: [rule("never", { type: "app", name: "Gmail" })] });
+  const sent = await call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+  assert.equal(sent.error, false, sent.said);
+});
+
+test("(#339 review) a call that wouldn't fit the proxy's body is refused before anything is sent", async (t) => {
+  const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "none" });
+  const where = await places(t);
+  await bigFile(where, "big.bin", (4 << 20) + (512 << 10));
+  const { call } = setup(t, executor, where);
+  const email = await call("executor_send_file", {
+    path: "gmail",
+    file: "docs/big.bin",
+    input: { raw: { $file: "email", to: "a@example.com", subject: "x" } },
+  });
+  assert.equal(email.error, true);
+  assert.match(email.said, /Executor takes 8 MB/);
+  assert.equal(executor.calls.length, 0);
+  // The same file as base64 fits.
+  const plain = await call("executor_send_file", { path: DRIVE, file: "docs/big.bin", input: driveInput });
+  assert.equal(plain.error, false, plain.said);
+});
+
+test("(#339 review) a bot sends two files at once at most", async (t) => {
+  const executor = await fakeExecutor(t, { approval: false, sse: true, checksum: "none", delayMs: 300 });
+  const where = await places(t);
+  const { call } = setup(t, executor, where);
+  const all = await Promise.all(
+    [0, 1, 2].map(() => call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput })),
+  );
+  assert.equal(all.filter((sent) => !sent.error).length, 2, all.map((sent) => sent.said).join("\n"));
+  assert.match(all.find((sent) => sent.error)!.said, /sending 2 files already/);
+  // Once they are done, the next one goes.
+  const after = await call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+  assert.equal(after.error, false, after.said);
+});
+
+test("(#339 review) a revoke forgets the approvals waiting and ends their Executor sessions", async (t) => {
+  const executor = await fakeExecutor(t, { approval: true, sse: true, checksum: "none" });
+  const where = await places(t);
+  const { call, proxy } = setup(t, executor, where, { forgetOnRevoke: true });
+  const asked = await call("executor_send_file", { path: DRIVE, file: "docs/slip.pdf", input: driveInput });
+  assert.equal(asked.parsed.status, "approval-required");
+  proxy.revoke("ana");
+  for (let tries = 0; !executor.deleted.length && tries < 50; tries++)
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  assert.deepEqual(executor.deleted, [executor.calls[0]!.session]);
+  const late = await call("executor_send_file_resume", { requestId: "req-1", action: "accept" });
+  assert.match(late.said, /No approval is waiting/);
+});
+
+test("(#339 review) email headers: filename* encodes '()* and a long Subject is folded into short encoded words", () => {
+  const file = {
+    bytes: Buffer.from("x"),
+    name: "Relatório (final)*'s.pdf",
+    mimeType: "application/pdf",
+    sha256: "",
+    md5: "",
+  };
+  const subject = "Relatório trimestral de despesas — março, abril e maio de 2026 — revisão número três";
+  const raw = emailWith({ to: "a@example.com", subject }, file).toString();
+  assert.match(raw, /filename\*=UTF-8''Relat%C3%B3rio%20%28final%29%2A%27s\.pdf\r\n/);
+  const header = /\r\nSubject: ((?:.+\r\n )*.+)\r\n/.exec(raw)![1]!;
+  const encoded = header.split("\r\n ");
+  assert.ok(encoded.length > 1);
+  for (const word of encoded) {
+    assert.ok(word.length <= 75, word);
+    assert.match(word, /^=\?UTF-8\?B\?[A-Za-z0-9+/=]+\?=$/);
+  }
+  const decoded = encoded.map((word) => Buffer.from(word.slice(10, -2), "base64").toString()).join("");
+  assert.equal(decoded, subject);
+  assert.equal(encodedWords("Plain subject"), "Plain subject");
 });

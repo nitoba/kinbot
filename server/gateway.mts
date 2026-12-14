@@ -3845,8 +3845,11 @@ const sendFileTools = createSendFileTools({
   attachments: path.join(isolationPaths.t3Userdata!, "attachments"),
   request: executorProxy.request,
   generation: executorProxy.generation,
+  rules: (slug) => approvalRules.get(slug), // (#62) a Never on Executor stops it too
   log: (line) => console.log(line),
 });
+// Every revoke (Disconnect, Replace token, a bot's token rotated, a bot removed or left out) forgets its approvals waiting too.
+executorProxy.onRevoke((slug) => sendFileTools.forget(slug));
 // (#178) What T3 deletes (a secret's file, after a day) goes from the threads' own views too.
 const sweepViews = () => {
   const { botSessions, botKeepDirs } = isolationPlan(isolationPaths);

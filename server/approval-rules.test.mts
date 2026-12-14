@@ -25,6 +25,7 @@ import {
   splitPrompt,
   isSimpleCommand,
   modeUnderRules,
+  neverSendsFile,
   parseRules,
   parseScope,
   suggestScope,
@@ -1683,4 +1684,64 @@ test("the two-step through a file change stops at the file change: .git/config, 
       `${what}: without a Never on commands it is T3's own Full access answer`,
     );
   }
+});
+
+test("(#339 review) executor_send_file counts as Executor: Never on Executor declines it, Always on the bot server doesn't accept it", () => {
+  const claude = factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "mcp__bot__executor_send_file",
+  })!;
+  const resume = factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "mcp__bot__executor_send_file_resume",
+  })!;
+  const codex = factsOf({
+    type: "approval_request",
+    requestKind: "mcp-elicitation",
+    requestId: "r",
+    appName: "bot",
+    prompt: 'Allow the bot MCP server to run tool "executor_send_file"?',
+  })!;
+  const other = factsOf({
+    type: "approval_request",
+    requestKind: "permission",
+    requestId: "r",
+    title: "mcp__bot__dashboard_add",
+  })!;
+  for (const asked of [claude, resume, codex]) {
+    assert.equal(asked.sendsFile, true, JSON.stringify(asked));
+    assert.equal(decide([rule("never", { type: "app", name: "Executor" })], asked)?.decision, "decline");
+    assert.equal(decide([rule("never", { type: "app", name: "bot" })], asked)?.decision, "decline");
+    assert.equal(
+      decide([rule("allow", { type: "app", name: "bot" })], asked),
+      null,
+      "Always on bot is not Always on Executor",
+    );
+    assert.equal(decide([rule("allow", { type: "app", name: "executor" })], asked)?.decision, "accept");
+  }
+  assert.equal(other.sendsFile, undefined);
+  assert.equal(decide([rule("allow", { type: "app", name: "bot" })], codex), null);
+  assert.equal(
+    factsOf({
+      type: "approval_request",
+      requestKind: "permission",
+      requestId: "r",
+      title: "mcp__bot__executor_send_filex",
+    })!.sendsFile,
+    undefined,
+  );
+  assert.notEqual(fingerprint(claude), fingerprint({ ...claude, sendsFile: undefined }));
+
+  // The gateway's own check, for when T3 doesn't ask.
+  assert.ok(neverSendsFile([rule("never", { type: "app", name: "executor" })]));
+  assert.ok(neverSendsFile([rule("never", { type: "tool", name: "mcp__bot__executor_send_file" })]));
+  assert.ok(neverSendsFile([rule("never", { type: "tool", name: "mcp__executor__call" })]));
+  assert.ok(neverSendsFile([rule("never", { type: "kind", kind: "mcp-elicitation" })]));
+  assert.equal(neverSendsFile([rule("never", { type: "app", name: "Gmail" })]), null);
+  assert.equal(neverSendsFile([rule("allow", { type: "app", name: "executor" })]), null);
+  assert.equal(neverSendsFile([rule("never", { type: "command", prefix: "rm" })]), null);
 });

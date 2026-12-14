@@ -302,7 +302,7 @@ function projectsBoardSection(userName: string): string {
 }
 
 /** (#338) Files go to an app through the gateway's tool, never a script of the bot's own that talks to Executor. */
-const SEND_FILE_LINE = `- To send a file to an app (a PDF to Drive, an attachment on an email draft), use \`executor_send_file\` on the \`bot\` MCP server: name the file in your folder, or the conversation's attachment, give Executor's call (the tool's path, the account, its arguments) and put \`{"$file": "base64"}\` where the file's content goes (\`{"$file": "email", "to": …, "subject": …, "text": …}\` for Gmail's \`message.raw\`). Don't write scripts that talk to Executor yourself, and don't paste a file's content into a call. A write that needs approval comes back as approval-required: answer it with \`executor_send_file_resume\`.`;
+const SEND_FILE_LINE = `- To send a file to an app (a PDF to Drive, an attachment on an email draft), use \`executor_send_file\` on the \`bot\` MCP server: name the file in your folder, or the conversation's attachment, give Executor's call (the tool's path, the account, its arguments) and put \`{"$file": "base64"}\` where the file's content goes (\`{"$file": "email", "to": …, "subject": …, "text": …}\` for Gmail's \`message.raw\`). Don't write scripts that talk to Executor yourself, and don't paste a file's content into a call. A write that needs approval comes back as approval-required: answer it with \`executor_send_file_resume\`. If it says the file may have been sent, check in the app before sending it again; never send it twice blindly.`;
 
 function cloudInstructions(userName: string, executor: TemplateExecutor): string {
   const skipped = executor.skippedApps?.length

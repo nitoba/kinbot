@@ -7,27 +7,45 @@
 import { constants, promises as fs } from "node:fs";
 import { createHash, randomBytes } from "node:crypto";
 import path from "node:path";
+import { neverSendsFile, type ApprovalRule } from "../shared/approval-rules.mts";
 import type { ExecutorElicitationMode } from "./executor-config.mts";
+import { MAX_BODY } from "./executor-proxy.mts";
 import { threadAttachment } from "./t3-tools-relay.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
 
-type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
+type ToolResult = {
+  content: { type: "text"; text: string }[];
+  isError?: boolean;
+};
 type Args = Record<string, unknown>;
 type Json = Record<string, unknown>;
 
-/** The largest file a bot sends this way: Drive's simple upload takes 5 MB, an email attachment a little more. */
-export const MAX_FILE_BYTES = 10 << 20;
+/**
+ * The largest file a bot sends this way: Drive's simple upload takes 5 MB. With the file in, a call must fit the proxy's body
+ * (`MAX_BODY`, 8 MB): base64 makes 5 MB about 6.7 MB, and the email mark (base64 lines, then base64url) about 1.83 times the file,
+ * so an email takes about 4 MB; a bigger one is refused before anything is sent (#339 review).
+ */
+export const MAX_FILE_BYTES = 5 << 20;
 /** The arguments a bot writes, before the file goes in. */
 const MAX_INPUT_CHARS = 64 * 1024;
-/** What comes back to the bot of Executor's answer. */
+/** What comes back to the bot of Executor's answer, and of any one text in it. */
 const MAX_RESULT_CHARS = 32 * 1024;
-/** Executor's answer read at most. */
-const MAX_ANSWER_BYTES = 4 << 20;
-/** How long one call to Executor may take, upload included. */
+const MAX_TEXT_CHARS = 2_000;
+/** Executor's answer read at most: room for an answer that repeats the whole call, the file in it (it is cut out before the bot sees it). */
+const MAX_ANSWER_BYTES = 3 * MAX_BODY;
+/** How long Executor has to start answering once the call is up, and then to finish its answer. */
+const ANSWER_TIMEOUT_MS = 30_000;
 const CALL_TIMEOUT_MS = 120_000;
+/** The slowest upload allowed for, on top of the answer's time (#339 review: 30 s in all made a slow upload look unanswered). */
+const UPLOAD_BYTES_PER_SECOND = 64 * 1024;
 /** How long an approval waits for the bot's answer, and how many one bot may have waiting. */
 const APPROVAL_TTL_MS = 10 * 60_000;
 const MAX_WAITING_PER_BOT = 8;
+/** Files one bot may be sending at once: each holds the file and its encoded copies in memory. */
+export const MAX_SENDING_PER_BOT = 2;
+/** What a bot is told when a write may have reached the app without its answer reaching Kinbot. */
+const MAYBE_SENT =
+  "Executor didn't answer in time, after the file was sent to it. It may have been sent: check in the app before trying again.";
 const PROTOCOL_VERSION = "2025-06-18";
 /** Kinbot's and the harnesses' own files in a bot's folder: never a document to send anywhere. */
 const NOT_SENT = new Set([".git", ".bot", ".codex", ".pi", ".claude", ".mcp.json"]);
@@ -73,7 +91,7 @@ export const SEND_FILE_TOOLS = [
     name: "executor_send_file",
     title: "Send a file to a connected app",
     description:
-      'Send a file from your folder, or an attachment of one of your conversations, to a connected app through Executor, without reading it into the chat or writing a script. Give the Executor call as you would to Executor\'s `call` (the tool\'s path, the account, its arguments) and put {"$file": "base64"} where the file\'s content goes (Drive\'s media upload: "body"). Other marks: "base64url"; "email" (an email with the file attached, base64url, for Gmail\'s message.raw: add to, subject, text, and cc or bcc if needed); "name", "mimeType", "size", "sha256" (the file\'s, for metadata fields). Exactly one content mark. Returns Executor\'s answer, the file\'s size and sha256, and whether the app\'s checksum matches when it gives one. A write that needs approval comes back as approval-required: answer it with executor_send_file_resume.',
+      'Send a file from your folder, or an attachment of one of your conversations, to a connected app through Executor, without reading it into the chat or writing a script. Give the Executor call as you would to Executor\'s `call` (the tool\'s path, the account, its arguments) and put {"$file": "base64"} where the file\'s content goes (Drive\'s media upload: "body"). Other marks: "base64url"; "email" (an email with the file attached, base64url, for Gmail\'s message.raw: add to, subject, text, and cc or bcc if needed); "name", "mimeType", "size", "sha256" (the file\'s, for metadata fields). Exactly one content mark. Files up to 5 MB (about 4 MB with the email mark). Returns Executor\'s answer (the file\'s content shown as <file: …>), the file\'s size and sha256, and whether the app\'s checksum matches when it gives one. A write that needs approval comes back as approval-required: answer it with executor_send_file_resume. If it says the file may have been sent, check in the app before sending it again: never send twice blindly.',
     inputSchema: {
       type: "object",
       properties: {
@@ -82,19 +100,31 @@ export const SEND_FILE_TOOLS = [
           description:
             "The app tool's path, as Executor's search or describe gives it, e.g. tools[\"google-drive\"].api.files.driveFilesUpdateMedia",
         },
-        accountId: { type: "string", description: "The account to use, as for Executor's call." },
+        accountId: {
+          type: "string",
+          description: "The account to use, as for Executor's call.",
+        },
         input: {
           type: "object",
           description: 'The tool\'s arguments, with {"$file": "base64"} (or another mark) where the file goes.',
         },
-        file: { type: "string", description: "A file in your folder: its path, relative to your folder or absolute." },
+        file: {
+          type: "string",
+          description: "A file in your folder: its path, relative to your folder or absolute.",
+        },
         attachment: {
           type: "string",
           description: "Or an attachment: its file name, or its path as you see it.",
         },
         threadId,
-        fileName: { type: "string", description: "The name the app gets (the email attachment's, the name mark's)." },
-        mimeType: { type: "string", description: "The file's type, when its extension doesn't say it." },
+        fileName: {
+          type: "string",
+          description: "The name the app gets (the email attachment's, the name mark's).",
+        },
+        mimeType: {
+          type: "string",
+          description: "The file's type, when its extension doesn't say it.",
+        },
       },
       required: ["path", "input"],
     },
@@ -103,11 +133,14 @@ export const SEND_FILE_TOOLS = [
     name: "executor_send_file_resume",
     title: "Answer an approval for a file sent to an app",
     description:
-      "Answer the approval Executor asked for on executor_send_file (status approval-required): accept to send it, decline to stop. Ask the person first when your instructions say to. Approvals wait 10 minutes.",
+      "Answer the approval Executor asked for on executor_send_file (status approval-required): accept to send it, decline to stop. Ask the person first when your instructions say to. Approvals wait 10 minutes. If the answer says the file may have been sent, check in the app before sending it again.",
     inputSchema: {
       type: "object",
       properties: {
-        requestId: { type: "string", description: "The requestId executor_send_file returned." },
+        requestId: {
+          type: "string",
+          description: "The requestId executor_send_file returned.",
+        },
         action: { type: "string", enum: ["accept", "decline"] },
       },
       required: ["requestId", "action"],
@@ -116,10 +149,20 @@ export const SEND_FILE_TOOLS = [
 ] as const;
 
 /** What the gateway knows of a bot: its folder on this computer, and its main conversation. */
-export type SendingBot = { slug: string; workspaceRoot: string; mainThreadId?: string | null };
+export type SendingBot = {
+  slug: string;
+  workspaceRoot: string;
+  mainThreadId?: string | null;
+};
 type Request = (
   slug: string,
-  init: { method?: string; headers?: Record<string, string>; body?: string; fallback?: ExecutorElicitationMode },
+  init: {
+    method?: string;
+    headers?: Record<string, string>;
+    body?: string;
+    fallback?: ExecutorElicitationMode;
+    timeoutMs?: number;
+  },
 ) => Promise<{ response: Response; done: () => void }>;
 
 export type SendFileDeps = {
@@ -132,19 +175,35 @@ export type SendFileDeps = {
   /** The Executor proxy's `request` and `generation`. */
   request: Request;
   generation: (slug: string) => string;
+  /** The bot's Always allow and Never rules (#62): a Never on Executor stops this tool too. */
+  rules?: (slug: string) => Promise<readonly ApprovalRule[]>;
   maxBytes?: number;
   approvalTtlMs?: number;
+  /** For tests: how long Executor has to start answering (the upload's time comes on top), and to finish. */
+  answerTimeoutMs?: number;
+  callTimeoutMs?: number;
   log?: (line: string) => void;
 };
 
-const json = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
-const fail = (text: string): ToolResult => ({ content: [{ type: "text", text }], isError: true });
+const json = (value: unknown): ToolResult => ({
+  content: [{ type: "text", text: JSON.stringify(value) }],
+});
+const fail = (text: string): ToolResult => ({
+  content: [{ type: "text", text }],
+  isError: true,
+});
 const refusal = (message: string) => Object.assign(new Error(message), { refusal: true });
 const object = (value: unknown): value is Json => value !== null && typeof value === "object" && !Array.isArray(value);
 const inside = (root: string, file: string) => file !== root && file.startsWith(root + path.sep);
 const text = (value: unknown) => (typeof value === "string" ? value.trim() : "");
 
-type FileRead = { bytes: Buffer; name: string; mimeType: string; sha256: string; md5: string };
+type FileRead = {
+  bytes: Buffer;
+  name: string;
+  mimeType: string;
+  sha256: string;
+  md5: string;
+};
 
 /**
  * Opens `file` only if it is a regular file whose real place is inside `root`: no link out (the last part is opened with
@@ -226,7 +285,9 @@ async function attachmentFile(deps: SendFileDeps, bot: SendingBot, requested: st
   }
   try {
     // The view of a conversation holds a second name for each of its attachments, so more than one is normal here.
-    return await readWithin(root, path.join(root, name), max, { singleLink: false });
+    return await readWithin(root, path.join(root, name), max, {
+      singleLink: false,
+    });
   } catch (error) {
     if ((error as { refusal?: boolean }).refusal) throw error;
     throw refusal("That attachment doesn't exist.");
@@ -238,9 +299,30 @@ const header = (value: unknown, field: string) => {
   if (/[\r\n\0]/.test(line)) throw refusal(`${field} can't have line breaks.`);
   return line;
 };
+const ASCII = /^[\x20-\x7e]*$/;
 /** A header's words, encoded when they aren't plain ASCII. */
-const words = (value: string) =>
-  /^[\x20-\x7e]*$/.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`;
+const words = (value: string) => (ASCII.test(value) ? value : `=?UTF-8?B?${Buffer.from(value).toString("base64")}?=`);
+/**
+ * A header's text, encoded when it isn't plain ASCII, as encoded words of at most 75 characters (RFC 2047), folded onto lines of
+ * their own: 45 bytes each (60 in base64), never splitting a character.
+ */
+export function encodedWords(value: string): string {
+  if (ASCII.test(value)) return value;
+  const out: string[] = [];
+  let chunk = "";
+  for (const char of value) {
+    if (Buffer.byteLength(chunk + char) > 45) {
+      out.push(chunk);
+      chunk = "";
+    }
+    chunk += char;
+  }
+  if (chunk) out.push(chunk);
+  return out.map((part) => `=?UTF-8?B?${Buffer.from(part).toString("base64")}?=`).join("\r\n ");
+}
+/** A parameter's value as RFC 5987 says (`filename*`): `encodeURIComponent` leaves `'()*` as they are, which the grammar doesn't allow. */
+const extValue = (value: string) =>
+  encodeURIComponent(value).replace(/['()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
 const wrapped = (bytes: Buffer) => (bytes.toString("base64").match(/.{1,76}/g) ?? []).join("\r\n");
 
 /** An email with the file attached, as RFC 822 (what Gmail's `message.raw` holds, base64url). */
@@ -249,12 +331,12 @@ export function emailWith(mark: Json, file: FileRead): Buffer {
   if (!to) throw refusal('The "email" mark needs to.');
   const boundary = `kinbot-${randomBytes(12).toString("hex")}`;
   const name = file.name.replace(/["\\\r\n]/g, "_");
-  const filename = /^[\x20-\x7e]*$/.test(name) ? `filename="${name}"` : `filename*=UTF-8''${encodeURIComponent(name)}`;
+  const filename = ASCII.test(name) ? `filename="${name}"` : `filename*=UTF-8''${extValue(name)}`;
   const lines = [
     `To: ${to}`,
     ...(text(mark.cc) ? [`Cc: ${header(mark.cc, "cc")}`] : []),
     ...(text(mark.bcc) ? [`Bcc: ${header(mark.bcc, "bcc")}`] : []),
-    `Subject: ${words(header(mark.subject, "subject"))}`,
+    `Subject: ${encodedWords(header(mark.subject, "subject"))}`,
     "MIME-Version: 1.0",
     `Content-Type: multipart/mixed; boundary="${boundary}"`,
     "",
@@ -275,9 +357,10 @@ export function emailWith(mark: Json, file: FileRead): Buffer {
   return Buffer.from(lines.join("\r\n"));
 }
 
-/** The arguments with every `{"$file": …}` mark replaced; exactly one mark carries the content. */
-export function fillMarks(input: unknown, file: FileRead): unknown {
+/** The arguments with every `{"$file": …}` mark replaced, and the text the one content mark became. */
+export function fillMarks(input: unknown, file: FileRead): { input: unknown; content: string } {
   let content = 0;
+  let filledContent = "";
   const walk = (value: unknown, depth: number): unknown => {
     if (depth > 32) throw refusal("input is nested too deep.");
     if (Array.isArray(value)) return value.map((item) => walk(item, depth + 1));
@@ -290,11 +373,11 @@ export function fillMarks(input: unknown, file: FileRead): unknown {
     if (CONTENT_FORMS.has(form)) content++;
     switch (form) {
       case "base64":
-        return file.bytes.toString("base64");
+        return (filledContent = file.bytes.toString("base64"));
       case "base64url":
-        return file.bytes.toString("base64url");
+        return (filledContent = file.bytes.toString("base64url"));
       case "email":
-        return emailWith(value, file).toString("base64url");
+        return (filledContent = emailWith(value, file).toString("base64url"));
       case "name":
         return file.name;
       case "mimeType":
@@ -312,11 +395,48 @@ export function fillMarks(input: unknown, file: FileRead): unknown {
         ? 'Put the file in once: only one {"$file": "base64"}, "base64url" or "email" mark.'
         : 'Mark where the file goes in input, e.g. "body": {"$file": "base64"}.',
     );
-  return filled;
+  return { input: filled, content: filledContent };
 }
 
+/**
+ * What of Executor's words may reach the bot (#339 review): the file's content as it was put in (and a long piece of it, when
+ * Executor cut it) becomes `marker`, and a text longer than `MAX_TEXT_CHARS` is cut. An approval that repeats the call must not
+ * put the whole file in the bot's context.
+ */
+export function scrubber(content: string, marker: string, head = content.slice(0, 64)) {
+  const piece = /[A-Za-z0-9+/_-]{200,}={0,2}/g;
+  const scrubText = (value: string): string => {
+    let out = content && value.includes(content) ? value.split(content).join(marker) : value;
+    if (head.length === 64)
+      out = out.replace(piece, (run) =>
+        run.startsWith(head) || (content && content.includes(run.slice(0, 64))) ? marker : run,
+      );
+    return out.length > MAX_TEXT_CHARS ? `${out.slice(0, MAX_TEXT_CHARS)}… (cut)` : out;
+  };
+  const value = (item: unknown, depth = 0): unknown => {
+    if (typeof item === "string") return scrubText(item);
+    if (depth > 32) return "…";
+    if (Array.isArray(item)) return item.map((entry) => value(entry, depth + 1));
+    if (object(item))
+      return Object.fromEntries(Object.entries(item).map(([key, entry]) => [key, value(entry, depth + 1)]));
+    return item;
+  };
+  /** The value scrubbed, as JSON of at most `MAX_RESULT_CHARS`: whole when it fits, else its cut text. */
+  const capped = (item: unknown): unknown => {
+    const scrubbed = value(item);
+    const said = JSON.stringify(scrubbed) ?? "null";
+    return said.length > MAX_RESULT_CHARS ? `${said.slice(0, MAX_RESULT_CHARS)}… (cut)` : scrubbed;
+  };
+  return { text: scrubText, value, capped };
+}
+type Scrub = ReturnType<typeof scrubber>;
+
 /** An MCP session with Executor, made through the proxy for one bot. */
-function executorSession(request: Request, slug: string) {
+function executorSession(
+  request: Request,
+  slug: string,
+  { answerMs = ANSWER_TIMEOUT_MS, callMs = CALL_TIMEOUT_MS }: { answerMs?: number; callMs?: number } = {},
+) {
   let id: string | undefined;
   let version = PROTOCOL_VERSION;
   let next = 0;
@@ -332,73 +452,120 @@ function executorSession(request: Request, slug: string) {
     const reply =
       message.method === "elicitation/create"
         ? { jsonrpc: "2.0", id: message.id, result: { action: "decline" } }
-        : { jsonrpc: "2.0", id: message.id, error: { code: -32601, message: "Not supported" } };
-    const sent = await request(slug, { headers: headers(), body: JSON.stringify(reply), fallback: "model" }).catch(
-      () => null,
-    );
+        : {
+            jsonrpc: "2.0",
+            id: message.id,
+            error: { code: -32601, message: "Not supported" },
+          };
+    const sent = await request(slug, {
+      headers: headers(),
+      body: JSON.stringify(reply),
+      fallback: "model",
+    }).catch(() => null);
     await sent?.response.body?.cancel().catch(() => {});
     sent?.done();
   }
 
-  async function rpc(method: string, params: Json, notify = false): Promise<Json | undefined> {
+  /**
+   * One message to Executor and its answer. `write`: the message makes the app do something (the call with the file, an approval's
+   * answer), so a failure once it may have reached Executor says it may have been done, never "try again" (#339 review: a slow
+   * upload made a sent file look unanswered, and the bot sent it twice).
+   */
+  async function rpc(method: string, params: Json, { notify = false, write = false } = {}): Promise<Json | undefined> {
     const own = notify ? undefined : ++next;
-    const message = { jsonrpc: "2.0", method, params, ...(own === undefined ? {} : { id: own }) };
-    const { response, done } = await request(slug, {
-      headers: headers(),
-      body: JSON.stringify(message),
-      fallback: "model",
+    const body = JSON.stringify({
+      jsonrpc: "2.0",
+      method,
+      params,
+      ...(own === undefined ? {} : { id: own }),
     });
-    const timer = setTimeout(done, CALL_TIMEOUT_MS);
+    const upload = Math.ceil((Buffer.byteLength(body) / UPLOAD_BYTES_PER_SECOND) * 1000);
+    let sent: Awaited<ReturnType<Request>>;
+    try {
+      sent = await request(slug, {
+        headers: headers(),
+        body,
+        fallback: "model",
+        timeoutMs: answerMs + upload,
+      });
+    } catch (error) {
+      if (write && (error as { unanswered?: boolean }).unanswered) throw refusal(MAYBE_SENT);
+      throw error;
+    }
+    const { response, done } = sent;
+    let late = false;
+    const timer = setTimeout(() => {
+      late = true;
+      done();
+    }, callMs + upload);
     try {
       if (response.status === 404 && id) throw refusal("Executor forgot this session. Send the file again.");
+      if (write && response.status >= 500) throw refusal(MAYBE_SENT);
       if (!response.ok) throw refusal(`Executor refused the request (${response.status}).`);
       id = response.headers.get("mcp-session-id") ?? id;
       if (notify || !response.body) return undefined;
       const reader = response.body.getReader();
       const decoder = new TextDecoder();
       const sse = !/application\/json/i.test(response.headers.get("content-type") ?? "");
+      // SSE: the text not yet split into events, line ends made \n as it comes (a \r at a chunk's end waits for the next one).
       let buffered = "";
+      let carry = "";
       let size = 0;
       for (;;) {
         const { value, done: ended } = await reader.read();
         if (value) {
           size += value.length;
           if (size > MAX_ANSWER_BYTES) throw refusal("Executor's answer was too long.");
-          buffered += decoder.decode(value, { stream: true });
         }
-        if (sse) {
-          const events = buffered.replace(/\r\n/g, "\n").split("\n\n");
-          buffered = ended ? "" : events.pop()!;
-          for (const event of events) {
-            const data = event
-              .split("\n")
-              .filter((line) => line.startsWith("data:"))
-              .map((line) => line.slice(5).replace(/^ /, ""))
-              .join("\n");
-            if (!data) continue;
+        let chunk = carry + (value ? decoder.decode(value, { stream: true }) : "") + (ended ? decoder.decode() : "");
+        if (!sse) {
+          buffered += chunk;
+          if (ended) break;
+          continue;
+        }
+        carry = !ended && chunk.endsWith("\r") ? "\r" : "";
+        if (carry) chunk = chunk.slice(0, -1);
+        // Only the new text is searched, from just before it (an event's end may straddle two chunks).
+        const from = Math.max(0, buffered.length - 1);
+        buffered += chunk.replace(/\r\n?/g, "\n");
+        let cut = buffered.indexOf("\n\n", from);
+        let start = 0;
+        while (cut !== -1) {
+          const event = buffered.slice(start, cut);
+          start = cut + 2;
+          const data = event
+            .split("\n")
+            .filter((line) => line.startsWith("data:"))
+            .map((line) => line.slice(5).replace(/^ /, ""))
+            .join("\n");
+          if (data) {
             let parsed: unknown;
             try {
               parsed = JSON.parse(data);
             } catch {
-              continue;
+              parsed = null;
             }
-            if (!object(parsed)) continue;
-            if (parsed.id === own && ("result" in parsed || "error" in parsed)) {
-              await reader.cancel().catch(() => {});
-              return parsed;
+            if (object(parsed)) {
+              if (parsed.id === own && ("result" in parsed || "error" in parsed)) {
+                await reader.cancel().catch(() => {});
+                return parsed;
+              }
+              if (typeof parsed.method === "string" && parsed.id !== undefined) void answer(parsed);
             }
-            if (typeof parsed.method === "string" && parsed.id !== undefined) void answer(parsed);
           }
+          cut = buffered.indexOf("\n\n", start);
         }
+        buffered = buffered.slice(start);
         if (ended) break;
       }
-      if (sse) throw refusal("Executor ended the answer without a result.");
+      if (sse) throw refusal(write ? MAYBE_SENT : "Executor ended the answer without a result.");
       const parsed = JSON.parse(buffered);
       if (!object(parsed)) throw refusal("Executor's answer couldn't be read.");
       return parsed;
     } catch (error) {
       if ((error as { refusal?: boolean }).refusal) throw error;
-      throw refusal("Executor's answer couldn't be read, or took too long.");
+      if (write) throw refusal(MAYBE_SENT);
+      throw refusal(late ? "Executor took too long to answer." : "Executor's answer couldn't be read.");
     } finally {
       clearTimeout(timer);
       done();
@@ -414,19 +581,19 @@ function executorSession(request: Request, slug: string) {
       });
       if (!object(hello?.result)) throw refusal("Executor didn't start a session.");
       if (typeof hello.result.protocolVersion === "string") version = hello.result.protocolVersion;
-      await rpc("notifications/initialized", {}, true);
+      await rpc("notifications/initialized", {}, { notify: true });
     },
-    /** One of Executor's tools; its result, or a refusal with Executor's words. */
-    async tool(name: string, args: Json): Promise<Json> {
-      const reply = await rpc("tools/call", { name, arguments: args });
+    /** One of Executor's tools (a write: `call`, `resume`); its result, or a refusal with Executor's words, scrubbed. */
+    async tool(name: string, args: Json, scrub: Scrub): Promise<Json> {
+      const reply = await rpc("tools/call", { name, arguments: args }, { write: true });
       if (!reply || object(reply.error)) {
-        const reason = object(reply?.error) ? String(reply.error.message ?? "") : "";
-        throw refusal(`Executor refused ${name}${reason ? `: ${reason.slice(0, 500)}` : "."}`);
+        const reason = object(reply?.error) ? scrub.text(String(reply.error.message ?? "")).slice(0, 500) : "";
+        throw refusal(`Executor refused ${name}${reason ? `: ${reason}` : "."}`);
       }
       const result = object(reply.result) ? reply.result : {};
       const content = Array.isArray(result.content) ? result.content : [];
       const said = content.find((part): part is { type: "text"; text: string } => part?.type === "text")?.text ?? "";
-      if (result.isError) throw refusal(`Executor: ${said.slice(0, 2000) || "the call failed."}`);
+      if (result.isError) throw refusal(`Executor: ${scrub.text(said) || "the call failed."}`);
       if (object(result.structuredContent)) return result.structuredContent;
       try {
         const parsed = JSON.parse(said);
@@ -438,20 +605,33 @@ function executorSession(request: Request, slug: string) {
     /** Ends the session at Executor, best effort. */
     async close() {
       if (!id) return;
-      const sent = await request(slug, { method: "DELETE", headers: headers(), fallback: "model" }).catch(() => null);
+      const sent = await request(slug, {
+        method: "DELETE",
+        headers: headers(),
+        fallback: "model",
+      }).catch(() => null);
       await sent?.response.body?.cancel().catch(() => {});
       sent?.done();
     },
   };
 }
 type Session = ReturnType<typeof executorSession>;
+type Sent = {
+  name: string;
+  size: number;
+  sha256: string;
+  md5: string;
+  head: string;
+};
 type Waiting = {
   slug: string;
   session: Session;
   generation: string;
-  file: { name: string; size: number; sha256: string; md5: string };
+  /** The file, and the start of its content as it was put in (an answer that repeats it has it cut out, #339 review). */
+  file: Sent;
   timer: ReturnType<typeof setTimeout>;
 };
+const markerOf = (file: Sent) => `<file: ${file.name}, ${file.size} bytes, sha256 ${file.sha256}>`;
 
 /** The app's answer inside Executor's `call` result, where Drive puts its checksums. */
 function appValue(result: Json): Json | null {
@@ -465,6 +645,8 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
   const ttl = deps.approvalTtlMs ?? APPROVAL_TTL_MS;
   const log = deps.log ?? (() => {});
   const waiting = new Map<string, Waiting>();
+  /** Files being sent now, by bot (`MAX_SENDING_PER_BOT`). */
+  const sending = new Map<string, number>();
 
   const drop = (requestId: string) => {
     const entry = waiting.get(requestId);
@@ -483,14 +665,19 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
   };
 
   /** What the bot gets back: Executor's answer, the file, the checksum check, or the approval to answer. */
-  async function settle(slug: string, session: Session, result: Json, file: Waiting["file"]): Promise<ToolResult> {
+  async function settle(slug: string, session: Session, result: Json, file: Sent, scrub: Scrub): Promise<ToolResult> {
     const sent = { name: file.name, size: file.size, sha256: file.sha256 };
     if (result.status === "approval-required" && typeof result.requestId === "string") {
-      keep(result.requestId, { slug, session, generation: deps.generation(slug), file });
+      keep(result.requestId, {
+        slug,
+        session,
+        generation: deps.generation(slug),
+        file,
+      });
       return json({
         status: "approval-required",
         requestId: result.requestId,
-        invocation: result.invocation,
+        invocation: scrub.capped(result.invocation),
         file: sent,
         note: "Executor asks before this write. Ask the person if your instructions say so, then call executor_send_file_resume with this requestId.",
       });
@@ -512,9 +699,15 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
     const execution = object(result.execution) ? result.execution : null;
     const item = execution && object(execution.value) ? execution.value : null;
     const ok = result.status === "completed" && execution?.ok !== false && item?.ok !== false;
-    let answer = JSON.stringify(result);
-    if (answer.length > MAX_RESULT_CHARS) answer = `${answer.slice(0, MAX_RESULT_CHARS)}… (cut)`;
-    const body = { status: result.status ?? null, ok, checksum, file: sent, executor: answer };
+    const scrubbed = scrub.capped(result);
+    const answer = typeof scrubbed === "string" ? scrubbed : JSON.stringify(scrubbed);
+    const body = {
+      status: result.status ?? null,
+      ok,
+      checksum,
+      file: sent,
+      executor: answer,
+    };
     if (checksum === "differs")
       return fail(
         JSON.stringify({
@@ -553,19 +746,47 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
       sha256: createHash("sha256").update(bytes).digest("hex"),
       md5: createHash("md5").update(bytes).digest("hex"),
     };
-    const input = fillMarks(args.input, file);
+    const { input, content } = fillMarks(args.input, file);
     const accountId = text(args.accountId);
-    const session = executorSession(deps.request, slug);
+    const calls = {
+      path: toolPath,
+      input: { ...(accountId ? { accountId } : {}), input },
+    };
+    // The message Executor gets must fit the proxy's body; what doesn't is refused here, before anything is sent.
+    const size = Buffer.byteLength(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method: "tools/call",
+        params: { name: "call", arguments: { calls } },
+      }),
+    );
+    if (size > MAX_BODY)
+      return fail(
+        `With the file in, the call is ${(size / (1 << 20)).toFixed(1)} MB and Executor takes ${MAX_BODY >> 20} MB: send a smaller file (about 5 MB as base64, 4 MB with the email mark).`,
+      );
+    const sent: Sent = {
+      name,
+      size: bytes.length,
+      sha256: file.sha256,
+      md5: file.md5,
+      head: content.slice(0, 64),
+    };
+    const scrub = scrubber(content, markerOf(sent));
+    const session = executorSession(deps.request, slug, {
+      answerMs: deps.answerTimeoutMs,
+      callMs: deps.callTimeoutMs,
+    });
     try {
       await session.open();
-      const result = await session.tool("call", {
-        calls: { path: toolPath, input: { ...(accountId ? { accountId } : {}), input } },
-      });
+      const result = await session.tool("call", { calls }, scrub);
       log(`${slug}: executor_send_file ${toolPath} ${bytes.length} bytes`);
-      return await settle(slug, session, result, { name, size: bytes.length, sha256: file.sha256, md5: file.md5 });
+      return await settle(slug, session, result, sent, scrub);
     } catch (error) {
       void session.close();
-      throw error;
+      throw Object.assign(new Error(scrub.text(String((error as Error)?.message ?? ""))), {
+        refusal: (error as { refusal?: boolean })?.refusal,
+      });
     }
   }
 
@@ -582,10 +803,11 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
       void entry.session.close();
       return fail("Executor's setup changed since. Send the file again.");
     }
+    const scrub = scrubber("", markerOf(entry.file), entry.file.head);
     try {
-      const result = await entry.session.tool("resume", { requestId, response: { action, content: {} } });
+      const result = await entry.session.tool("resume", { requestId, response: { action, content: {} } }, scrub);
       log(`${slug}: executor_send_file_resume ${action}`);
-      return await settle(slug, entry.session, result, entry.file);
+      return await settle(slug, entry.session, result, entry.file, scrub);
     } catch (error) {
       void entry.session.close();
       throw error;
@@ -600,11 +822,22 @@ export function createSendFileTools(deps: SendFileDeps): ExtraTools & { forget(s
       // The shared bearer names no bot: Executor is a bot's own, as on `/mcp/executor`.
       const slug = context.auth.botSlug;
       if (!slug) return fail("Executor needs a bot's own token.");
+      const now = sending.get(slug) ?? 0;
+      if (now >= MAX_SENDING_PER_BOT)
+        return fail(`You are sending ${now} files already. Wait for one to finish, then send this one.`);
+      sending.set(slug, now + 1);
       try {
+        // (#62) A Never rule on Executor (or on this tool, or the bot server) holds here too, whatever T3 asks about.
+        const never = deps.rules ? neverSendsFile(await deps.rules(slug)) : null;
+        if (never) return fail("A Never rule stops this: Executor isn't allowed for you. Ask the person to change it.");
         return name === "executor_send_file" ? await send(slug, args) : await resume(slug, args);
       } catch (error) {
         const message = (error as { message?: unknown })?.message;
         return fail(typeof message === "string" && message ? message : "The file couldn't be sent.");
+      } finally {
+        const left = (sending.get(slug) ?? 1) - 1;
+        if (left > 0) sending.set(slug, left);
+        else sending.delete(slug);
       }
     },
     /** Forgets the approvals waiting (all, or one bot's), ending their sessions. */

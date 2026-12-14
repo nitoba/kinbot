@@ -25,7 +25,8 @@ const FORWARDED_RESPONSE = [
   "retry-after",
   "allow",
 ];
-const MAX_BODY = 8 << 20;
+/** The largest body a request to Executor carries, the bot's own or the gateway's (`executor_send_file`). */
+export const MAX_BODY = 8 << 20;
 /** How long Executor has to start answering (the answer itself may stream for as long as the chat runs). */
 const HEADERS_TIMEOUT_MS = 30_000;
 /** How long a bot has to send a request's body (#101 review: a body that never ends holds a slot and the old setup). */
@@ -132,14 +133,23 @@ export function createExecutorProxy({
     if (sessions.size > MAX_SESSIONS) sessions.delete(sessions.keys().next().value!);
   };
   const openFor = (slug: string) => [...open.values()].filter((owner) => owner === slug).length;
+  /** Told every revoke (all bots: undefined, or one bot's), after its requests were cut: what is kept for them goes too. */
+  const revoked = new Set<(slug?: string) => void>();
 
   async function handle(req: IncomingMessage, res: ServerResponse) {
     const sendJson = (status: number, body: unknown, headers: Record<string, string> = {}) => {
       if (res.headersSent) return void res.destroy();
-      res.writeHead(status, { "content-type": "application/json", "cache-control": "no-store", ...headers });
+      res.writeHead(status, {
+        "content-type": "application/json",
+        "cache-control": "no-store",
+        ...headers,
+      });
       res.end(JSON.stringify(body));
     };
-    if (!localRequest(req)) return sendJson(403, { error: "The Executor tool server only accepts local requests." });
+    if (!localRequest(req))
+      return sendJson(403, {
+        error: "The Executor tool server only accepts local requests.",
+      });
     const raw = /^Bearer\s+(.+)$/iu.exec(String(req.headers.authorization ?? ""))?.[1]?.trim();
     const auth = raw ? await resolveAuth(raw).catch(() => null) : null;
     if (!auth)
@@ -195,7 +205,9 @@ export function createExecutorProxy({
     }
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
-      target = executorMcpDefinition(profile(), { elicitationMode: await approval(slug) });
+      target = executorMcpDefinition(profile(), {
+        elicitationMode: await approval(slug),
+      });
     } catch {
       target = null;
     }
@@ -235,14 +247,18 @@ export function createExecutorProxy({
     if (upstream.status === 401) {
       controller.abort();
       release();
-      return sendJson(502, { error: "Executor rejected Kinbot's token. Connect Executor again in Settings." });
+      return sendJson(502, {
+        error: "Executor rejected Kinbot's token. Connect Executor again in Settings.",
+      });
     }
     const issued = upstream.headers.get("mcp-session-id");
     if (issued !== null && (sessions.get(issued) ?? slug) !== slug) {
       // Executor gave this bot a session another bot holds: never hand it over.
       controller.abort();
       release();
-      return sendJson(502, { error: "Executor answered with another bot's session." });
+      return sendJson(502, {
+        error: "Executor answered with another bot's session.",
+      });
     }
     if (upstream.ok && issued !== null) bindSession(issued, slug);
     else if (upstream.ok && sessionId !== undefined && req.method !== "DELETE") bindSession(sessionId, slug); // most recent last
@@ -281,20 +297,32 @@ export function createExecutorProxy({
    * body still uploading included, and forgets the sessions they opened.
    */
   function revoke(slug?: string): number {
+    let count: number;
     if (slug === undefined) {
       generation++;
       sessions.clear();
-      return cut(() => true);
+      count = cut(() => true);
+    } else {
+      botGenerations.set(slug, (botGenerations.get(slug) ?? 0) + 1);
+      for (const [id, owner] of sessions) if (owner === slug) sessions.delete(id);
+      count = cut((owner) => owner === slug);
     }
-    botGenerations.set(slug, (botGenerations.get(slug) ?? 0) + 1);
-    for (const [id, owner] of sessions) if (owner === slug) sessions.delete(id);
-    return cut((owner) => owner === slug);
+    for (const listener of revoked) {
+      try {
+        listener(slug);
+      } catch {
+        /* one listener's failure never stops a revoke */
+      }
+    }
+    return count;
   }
 
   /**
    * (#338) A request the gateway itself makes to Executor for a bot (`executor_send_file`), under the same rules as the bot's own:
    * the bot on the list, its open-request limit, Executor's token and the bot's approval mode added here, and cut by the same
-   * revokes. `fallback` is the approval mode when the bot's is unset (the tool asks). The caller reads the answer and calls `done`.
+   * revokes. `fallback` is the approval mode when the bot's is unset (the tool asks). `timeoutMs` is how long Executor has to start
+   * answering, the body's upload included (30 s when left out): a call carrying a file gives it the upload's time on top. The caller
+   * reads the answer and calls `done`.
    */
   async function request(
     slug: string,
@@ -303,9 +331,17 @@ export function createExecutorProxy({
       headers: given = {},
       body,
       fallback,
-    }: { method?: string; headers?: Record<string, string>; body?: string; fallback?: ExecutorElicitationMode },
+      timeoutMs = HEADERS_TIMEOUT_MS,
+    }: {
+      method?: string;
+      headers?: Record<string, string>;
+      body?: string;
+      fallback?: ExecutorElicitationMode;
+      timeoutMs?: number;
+    },
   ): Promise<{ response: Response; done: () => void }> {
     if (!allowed(slug)) throw refuse(403, "This bot doesn't have Executor.");
+    if (body !== undefined && Buffer.byteLength(body) > MAX_BODY) throw refuse(413, "Request body too large.");
     if (openFor(slug) >= maxOpenPerBot) throw refuse(429, "Too many Executor requests open for this bot.");
     const controller = new AbortController();
     open.set(controller, slug);
@@ -316,7 +352,9 @@ export function createExecutorProxy({
     };
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
-      target = executorMcpDefinition(profile(), { elicitationMode: (await approval(slug)) ?? fallback });
+      target = executorMcpDefinition(profile(), {
+        elicitationMode: (await approval(slug)) ?? fallback,
+      });
     } catch {
       target = null;
     }
@@ -324,7 +362,7 @@ export function createExecutorProxy({
       done();
       throw refuse(503, "Executor isn't connected.");
     }
-    const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
+    const headersTimer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
       response = await fetch(target.url, {
@@ -336,7 +374,10 @@ export function createExecutorProxy({
       });
     } catch {
       done();
-      throw refuse(502, "Executor didn't answer.");
+      // The body may have reached Executor before it stopped answering: a caller that wrote says so, never "try again".
+      throw Object.assign(refuse(502, "Executor didn't answer."), {
+        unanswered: true,
+      });
     } finally {
       clearTimeout(headersTimer);
     }
@@ -357,6 +398,11 @@ export function createExecutorProxy({
     /** Changes with every revoke that reaches this bot: what was opened under an older one is not used again. */
     generation: generationOf,
     revoke,
+    /** Calls `listener` after every revoke (`undefined`: all bots); returns the call that stops it. */
+    onRevoke(listener: (slug?: string) => void): () => void {
+      revoked.add(listener);
+      return () => void revoked.delete(listener);
+    },
     /** Cuts only the bots that lost Executor (`allowed` says no now): a change in the list leaves the others' chats alone. */
     revokeDenied(): number {
       let count = 0;

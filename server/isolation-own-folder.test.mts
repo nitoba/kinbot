@@ -259,7 +259,7 @@ test(
 );
 
 test(
-  "a session in a project a bot was made from keeps the other bots' folders, but `.botapp` is read-only and the database and logs read empty",
+  "a session in a project a bot was made from keeps the other bots' folders, but `.botapp` holds only the shared memory, read-only, and the database and logs read empty",
   needsBwrap,
   async (t) => {
     for (const sub of ["", "src"]) {
@@ -284,7 +284,9 @@ test(
         "app-rename",
       ])
         assert.equal(seen[key], "denied", `${key} (${cwd})`);
-      assert.equal(seen["settings-read"], '{"autoReview":true}', cwd);
+      // (#306) Of `.botapp` only the memory every bot shares is there, as in a bot's own session.
+      for (const key of ["adopted-read", "settings-read"]) assert.match(seen[key]!, /No such file/, `${key} (${cwd})`);
+      assert.match(seen["shared-memory"]!, /shared-facts/, cwd);
       for (const key of ["db", "db-wal", "rooms", "logs-list", "trash-list"])
         assert.equal(seen[key], "", `${key} (${cwd})`);
       assert.ok(!seen["logs-read"]!.includes("GATEWAY-LOG"), cwd);

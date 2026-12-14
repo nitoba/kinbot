@@ -6,7 +6,13 @@ import { DatabaseSync } from "node:sqlite";
 import path from "node:path";
 import { safeGit } from "./safe-git.mts";
 import { CLI_NAME } from "../shared/brand.mts";
-import { isInside, lstatOrNull, realOrSelf as realpathOrSelf, type OldPathHit } from "./import-home.mts";
+import {
+  IMPORT_BACKUP_PREFIX,
+  isInside,
+  lstatOrNull,
+  realOrSelf as realpathOrSelf,
+  type OldPathHit,
+} from "./import-home.mts";
 import { backupCopyOf, type Dependent, type DependentRef, type UnitDirs } from "./import-service.mts";
 import { type T3Change, type T3Manual, type T3Port } from "./import-t3.mts";
 import { replaceFileSync } from "./safe-write.mts";
@@ -128,13 +134,11 @@ export type Marker = {
 /** The marker lives in the backup folder (0700, in the home folder), not in the data folder, which bots may write. */
 export const markerIn = (backupDir: string) => path.join(backupDir, MARKER);
 
-const BACKUP_PREFIX = "kinbot-import-backup-";
-
 /** The marker of the import in progress (or done), found among the backup folders of `osHome`. A folder others could write is ignored. */
 export function findMarker(osHome: string): Marker | null {
   let names: string[];
   try {
-    names = readdirSync(osHome).filter((name) => name.startsWith(BACKUP_PREFIX));
+    names = readdirSync(osHome).filter((name) => name.startsWith(IMPORT_BACKUP_PREFIX));
   } catch {
     return null;
   }
@@ -170,7 +174,7 @@ export function markerProblem(
   if (path.resolve(marker.oldHome) !== oldHome || path.resolve(marker.newHome) !== newHome)
     return "it names other folders than ~/.threebot and ~/.kinbot";
   const backup = path.resolve(marker.backupDir);
-  if (path.dirname(backup) !== home || !path.basename(backup).startsWith(BACKUP_PREFIX))
+  if (path.dirname(backup) !== home || !path.basename(backup).startsWith(IMPORT_BACKUP_PREFIX))
     return "its backup folder isn't a kinbot-import-backup-* folder in your home";
   for (const item of marker.dependents ?? [])
     if (!backupCopyOf(unitDirs, "", path.resolve(item.file)))
@@ -202,7 +206,7 @@ export const stamp = (at: Date) => at.toISOString().slice(0, 10);
 
 /** `~/kinbot-import-backup-<date>`, or the first free name after it. */
 export function backupDirFor(osHome: string, at: Date): string {
-  const base = path.join(osHome, `kinbot-import-backup-${stamp(at)}`);
+  const base = path.join(osHome, `${IMPORT_BACKUP_PREFIX}${stamp(at)}`);
   for (let n = 1; ; n++) {
     const candidate = n === 1 ? base : `${base}-${n}`;
     if (!lstatOrNull(candidate)) return candidate;

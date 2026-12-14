@@ -31,7 +31,12 @@ export type RuleScope =
   /** Every request of one kind: all file changes, say. */
   | { type: "kind"; kind: ApprovalKind };
 
-export type ApprovalRule = { id: string; effect: RuleEffect; scope: RuleScope; createdAt: string };
+export type ApprovalRule = {
+  id: string;
+  effect: RuleEffect;
+  scope: RuleScope;
+  createdAt: string;
+};
 
 /** What a request says about itself, read from T3's `approval_request` turn item. */
 export type RequestFacts = {
@@ -48,7 +53,17 @@ export type RequestFacts = {
   own: boolean;
   /** The provider driver the request came from (`nativeItemRef.driver`), when T3 says. */
   driver: string | null;
+  /**
+   * (#338) The bot's `executor_send_file` (or its resume) on the `bot` server: the gateway calls Executor for it, so a rule on
+   * Executor is a rule on it ("Never: executor" stops it) and a rule on the `bot` server never lets it through.
+   */
+  sendsFile?: true;
 };
+
+/** The name the bots' Executor server has (`mcp__executor__*`), the one an app rule on Executor says. */
+export const EXECUTOR_APP = "executor";
+/** `executor_send_file` and `executor_send_file_resume`, as a tool name ends in T3's request (`mcp__bot__executor_send_file`). */
+const SEND_FILE_TOOL = /(?:^|[^A-Za-z0-9])executor_send_file(?:_resume)?(?![A-Za-z0-9_])/u;
 
 export const MAX_RULES = 200;
 export const MAX_TEXT = 200;
@@ -101,22 +116,40 @@ export function factsOf(item: unknown): RequestFacts | null {
   const ref = entry.nativeItemRef;
   const driver = ref && typeof ref === "object" ? text((ref as Record<string, unknown>).driver) : null;
   const split = splitPrompt(prompt, driver);
+  const tool = kind === "permission" ? firstLine(text(entry.title) ?? prompt) : null;
+  const app = text(entry.appName);
+  // A tool permission names the tool; an MCP call Codex asks about names the server and says the tool in its words.
+  const sendsFile =
+    (kind === "permission" && tool !== null && SEND_FILE_TOOL.test(tool)) ||
+    (kind === "mcp-elicitation" &&
+      app?.toLowerCase() === "bot" &&
+      SEND_FILE_TOOL.test(`${text(entry.title) ?? ""}\n${prompt ?? ""}`));
   return {
     kind,
     command: kind === "command" ? split.command : null,
-    tool: kind === "permission" ? firstLine(text(entry.title) ?? prompt) : null,
-    app: text(entry.appName),
+    tool,
+    app,
     network: split.network,
     permissions: split.permissions,
     own: entry.pushHooks !== undefined && entry.pushHooks !== null,
     driver,
+    ...(sendsFile ? { sendsFile: true as const } : {}),
   };
 }
 
 /** One line that changes whenever what the request would do changes: the title is wording, not the action. */
 export function fingerprint(facts: RequestFacts | null): string {
   return facts
-    ? JSON.stringify([facts.kind, facts.command, facts.tool, facts.app, facts.network, facts.permissions, facts.own])
+    ? JSON.stringify([
+        facts.kind,
+        facts.command,
+        facts.tool,
+        facts.app,
+        facts.network,
+        facts.permissions,
+        facts.own,
+        facts.sendsFile ?? false,
+      ])
     : "";
 }
 
@@ -449,8 +482,14 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
         scope.kind !== "command" ||
         (facts.command !== null && isSafeCommand(facts.command))
       );
-    case "app":
-      return facts.app !== null && facts.app.toLowerCase() === scope.name.toLowerCase();
+    case "app": {
+      const name = scope.name.toLowerCase();
+      // A file the gateway sends through Executor is Executor's: never let through by a rule on the server that offers the tool.
+      // A Never on that server still stops it (T3 names no app for a Claude tool permission: the tool is the bot server's).
+      if (facts.sendsFile)
+        return name === EXECUTOR_APP || (effect === "never" && (name === "bot" || facts.app?.toLowerCase() === name));
+      return facts.app !== null && facts.app.toLowerCase() === name;
+    }
     case "tool":
       return facts.tool !== null && facts.tool.toLowerCase() === scope.name.toLowerCase();
     case "command": {
@@ -467,6 +506,37 @@ export function covers(effect: RuleEffect, scope: RuleScope, facts: RequestFacts
       return neverCoversCommand(scope.prefix, facts.command);
     }
   }
+}
+
+/**
+ * (#338) The Never rule that stops `executor_send_file` (or its resume) before the gateway calls Executor, if any: a Never on
+ * Executor (the app, its `call`/`execute` tools), on the tool itself, on the `bot` server, or on every request of the kind a tool
+ * call is asked as. The gateway checks this itself, so the rule holds even where T3 never asks about the bot server's tools.
+ */
+export function neverSendsFile(rules: readonly ApprovalRule[]): ApprovalRule | null {
+  const plain: RequestFacts = {
+    kind: "permission",
+    command: null,
+    tool: null,
+    app: null,
+    network: false,
+    permissions: false,
+    own: false,
+    driver: null,
+    sendsFile: true,
+  };
+  const asked: RequestFacts[] = [
+    // An answer to an approval sends the file as much as the call does: a rule on either tool stops both.
+    { ...plain, tool: "mcp__bot__executor_send_file" },
+    { ...plain, tool: "mcp__bot__executor_send_file_resume" },
+    { ...plain, tool: `mcp__${EXECUTOR_APP}__call` },
+    { ...plain, tool: `mcp__${EXECUTOR_APP}__execute` },
+    { ...plain, kind: "mcp-elicitation", app: "bot" },
+    { ...plain, kind: "mcp-elicitation", app: EXECUTOR_APP },
+  ];
+  return (
+    rules.find((rule) => rule.effect === "never" && asked.some((facts) => covers("never", rule.scope, facts))) ?? null
+  );
 }
 
 export type RuleDecision =
@@ -501,7 +571,9 @@ export function decide(rules: readonly ApprovalRule[], facts: RequestFacts | nul
 export function describeScope(scope: RuleScope, locale: Locale = "en"): string {
   switch (scope.type) {
     case "command":
-      return translate(locale, "approval.scope.prefix", { prefix: scope.prefix });
+      return translate(locale, "approval.scope.prefix", {
+        prefix: scope.prefix,
+      });
     case "tool":
       return translate(locale, "approval.scope.tool", { name: scope.name });
     case "app":
@@ -522,7 +594,10 @@ export function suggestScope(facts: RequestFacts | null): RuleScope | null {
     if (!first) return null;
     // `git status` rather than `git`: a second word that is a plain word (not a flag, a path or a value) names the action.
     const plainSecond = second && /^[a-z][a-z0-9:_-]*$/u.test(second) ? second : null;
-    return { type: "command", prefix: plainSecond ? `${first} ${plainSecond}` : first };
+    return {
+      type: "command",
+      prefix: plainSecond ? `${first} ${plainSecond}` : first,
+    };
   }
   if (facts.kind === "permission") {
     const name = facts.tool?.replace(/\s+/gu, " ").slice(0, MAX_TEXT);

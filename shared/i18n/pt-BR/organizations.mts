@@ -87,6 +87,9 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.ai.shareFirst": "Usar a mesma conta da {first}",
   "org.ai.noAccounts": "Nenhuma conta livre para ela. Adicione uma antes.",
   "org.ai.addAccount": "Adicionar outra conta",
+  "org.ai.none": "A organização deste bot ainda não tem conta de IA. Conecte uma em Configurações › Organização.",
+  "org.adopted.firstOnly":
+    "Um bot criado a partir de um projeto usa os aplicativos e as contas de IA do seu próprio projeto, por isso só pode ficar na {first}. Mude para ela e tente de novo.",
   "org.connections.failed": "Não deu para salvar. {error}",
   "org.vault.body": "{count, plural, =0 {Nada guardado ainda} one {# senha ou cartão} other {# senhas e cartões}}",
   "org.vault.shared": "Ainda é o mesmo cofre da {first}",

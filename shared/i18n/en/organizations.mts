@@ -90,6 +90,9 @@ export const EN_ORGANIZATIONS = {
   "org.ai.shareFirst": "Use the same account as {first}",
   "org.ai.noAccounts": "No account is free for it. Add one first.",
   "org.ai.addAccount": "Add another account",
+  "org.ai.none": "This bot's organization has no AI account yet. Connect one in Settings › Organization.",
+  "org.adopted.firstOnly":
+    "A bot made from a project uses your own project's apps and AI accounts, so it can only be in {first}. Switch to it and try again.",
   "org.connections.failed": "Couldn't save. {error}",
   "org.vault.body": "{count, plural, =0 {Nothing saved yet} one {# password or card} other {# passwords and cards}}",
   "org.vault.shared": "Still the same vault as {first}",

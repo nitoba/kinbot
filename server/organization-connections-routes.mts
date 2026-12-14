@@ -64,13 +64,16 @@ export function createConnectionsRoutes({
     const body = await readBody(req, 8192);
     const id = match![1];
     if (!reach(res, id)) return;
+    // What was saved before a part was refused still counts: the bots' switches follow it either way.
+    let saved = false;
     try {
       const layout = link.layout();
-      if (body.ai !== undefined) await connections.setChoice(layout, id, "ai", choice(body.ai));
-      if (body.mcp !== undefined) await connections.setChoice(layout, id, "mcp", choice(body.mcp));
+      if (body.ai !== undefined) saved = !!(await connections.setChoice(layout, id, "ai", choice(body.ai)));
+      if (body.mcp !== undefined) saved = !!(await connections.setChoice(layout, id, "mcp", choice(body.mcp))) || saved;
       if (typeof body.executorShared === "boolean")
-        await connections.setExecutorShared(layout, id, body.executorShared);
+        saved = !!(await connections.setExecutorShared(layout, id, body.executorShared)) || saved;
     } catch (error) {
+      if (saved) changed();
       if (error instanceof ConnectionsError) return send(res, error.status, { error: error.message });
       throw error;
     }

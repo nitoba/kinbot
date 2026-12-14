@@ -254,8 +254,8 @@ export async function switchOffMcpServers({
 }
 
 /**
- * (#306) A bot's project has no MCP server of another organization on: each one `allowed` leaves out that the project would
- * run (its own switch on, or no switch and the server on for everyone) is switched off there (`{ enabled: false }`). The bot's
+ * (#306) A bot's project has no MCP server of another organization on: each one `allowed` leaves out is switched off in the
+ * project (`{ enabled: false }`), whether it is on for everyone now or not. The bot's
  * own server and Executor's are the gateway's, never touched. Returns how many it switched off; false when that T3 Code has
  * no MCP settings. Rejects when T3 Code didn't answer.
  */
@@ -282,12 +282,11 @@ export async function holdMcpServersToOrg({
     if (!limit) return 0;
     const current = own(settings.projectSettingsOverrides, projectId) ?? {};
     const servers: Record<string, T3Entry> = { ...(isRecord(current.mcpServers) ? current.mcpServers : {}) };
-    const on = (name: string) => {
-      const mine = Object.hasOwn(servers, name) && isRecord(servers[name]) ? servers[name] : null;
-      if (mine && "enabled" in mine) return mine.enabled !== false;
-      return (settings.mcpServers[name] as T3Entry | undefined)?.enabled !== false;
-    };
-    const off = names.filter((name) => !limit.has(name) && on(name));
+    // Off in the project itself, also for a server that is off for everyone now: turning it on for everyone later (or a new
+    // server, saved off first and on only after this) never reaches a project of another organization.
+    const heldOff = (name: string) =>
+      Object.hasOwn(servers, name) && isRecord(servers[name]) && servers[name].enabled === false;
+    const off = names.filter((name) => !limit.has(name) && !heldOff(name));
     if (off.length === 0) return 0;
     for (const name of off) servers[name] = { ...(isRecord(servers[name]) ? servers[name] : {}), enabled: false };
     try {
@@ -301,5 +300,112 @@ export async function holdMcpServersToOrg({
       throw failure("T3 Code didn't switch another organization's MCP servers off.", 502);
     }
     return off.length;
+  });
+}
+
+/** Whether this T3 Code switches AI accounts per project (`projectSettingsOverrides[id].providerInstances`). */
+export function supportsProjectInstances(settings: unknown): boolean {
+  return isRecord(settings) && isRecord(settings.projectSettingsOverrides) && isRecord(settings.providerInstances);
+}
+
+/** What Kinbot holds in a bot's project (organization-connections.mts `Held`). */
+export type HeldSwitches = { instances: string[]; text?: { instanceId: string; model: string } };
+/** T3's text writing for a project (titles, branch names, commit messages, review guides): one model each. */
+const TEXT_KEYS = ["textGenerationModelSelection", "sourceControlWriterModelSelection", "reviewGuideModelSelection"];
+const sameSelection = (a: unknown, b: { instanceId: string; model: string } | undefined) =>
+  isRecord(a) && !!b && a.instanceId === b.instanceId && a.model === b.model;
+
+/**
+ * (#306) A bot's T3 project runs only on its organization's AI accounts. Every provider instance `allowed` leaves out is
+ * switched off in the project (`providerInstances[id].enabled = false`, T3's own per-project switch), so T3 itself refuses
+ * a turn, a new thread, a delegate or a routine there on another organization's account, before it starts. T3 writes a
+ * project's titles (and branch names, commit messages) with its text model, which the switch doesn't stop: when that is
+ * another organization's, the project gets `textModel` (one of its own) for it.
+ * `held` is what Kinbot set there before: of it, what the bot may use again is undone (the switch removed, the text model
+ * given back to T3's own setting); a switch the owner set in T3 is never touched. Returns what is held now, or false when
+ * that T3 Code can't switch accounts per project (the model guard is then the only line). Rejects when T3 Code didn't
+ * answer or didn't keep the switches.
+ */
+export async function holdProviderInstancesToOrg({
+  pool,
+  environmentId,
+  projectId,
+  instances,
+  allowed,
+  held,
+  textModel,
+  timeoutMs = 15_000,
+}: {
+  pool: SettingsPool;
+  environmentId: string | null | undefined;
+  projectId: string;
+  /** The accounts there are (T3's catalog); T3's own list of instances is added. */
+  instances: readonly string[];
+  /** The accounts the bot's organization may use, of the ones there are; null: no limit (everything held goes back). */
+  allowed: (ids: string[]) => ReadonlySet<string> | null;
+  held: HeldSwitches | null | undefined;
+  /** A model of the organization's own accounts for T3's text writing; null: it has none. */
+  textModel?: { instanceId: string; model: string } | null;
+  timeoutMs?: number;
+}): Promise<HeldSwitches | false> {
+  if (!PROJECT_ID.test(projectId)) throw failure("Invalid project.");
+  return withSettingsLock(environmentId, async () => {
+    const settings = await readSettingsOrThrow(pool, environmentId, timeoutMs);
+    if (!supportsProjectInstances(settings)) return false;
+    const ids = [...new Set([...instances, ...Object.keys(settings.providerInstances)])];
+    const limit = allowed(ids);
+    const current = own(settings.projectSettingsOverrides, projectId) ?? {};
+    const next: Record<string, any> = { ...current };
+    const switches: Record<string, Record<string, unknown>> = {
+      ...(isRecord(current.providerInstances) ? current.providerInstances : {}),
+    };
+    const isOff = (id: string) => isRecord(own(switches, id)) && switches[id]!.enabled === false;
+    const before = held?.instances ?? [];
+    const off = limit ? ids.filter((id) => !limit.has(id) && !isOff(id)) : [];
+    const back = before.filter((id) => (!limit || limit.has(id)) && isOff(id));
+    for (const id of off) switches[id] = { ...(isRecord(own(switches, id)) ? switches[id] : {}), enabled: false };
+    for (const id of back) {
+      const { enabled: _off, ...rest } = switches[id]!;
+      if (Object.keys(rest).length) switches[id] = rest;
+      else delete switches[id];
+    }
+    const nowHeld: HeldSwitches = {
+      instances: [...new Set([...before.filter((id) => !back.includes(id) && isOff(id)), ...off])],
+    };
+    let changed = off.length > 0 || back.length > 0;
+    if (changed) next.providerInstances = switches;
+    // T3's text writing: the project's own model, else T3's.
+    const textOn = (key: string) => (isRecord(current[key]) ? current[key] : (settings[key] ?? null));
+    const foreign = TEXT_KEYS.some((key) => {
+      const on = textOn(key);
+      return isRecord(on) && typeof on.instanceId === "string" && !!limit && !limit.has(on.instanceId);
+    });
+    if (limit) {
+      if (foreign && textModel && limit.has(textModel.instanceId)) {
+        for (const key of TEXT_KEYS) next[key] = textModel;
+        nowHeld.text = textModel;
+        changed = true;
+      } else if (held?.text) nowHeld.text = held.text;
+    } else if (held?.text) {
+      for (const key of TEXT_KEYS) if (sameSelection(current[key], held.text)) delete next[key];
+      changed = true;
+    }
+    if (!changed) return nowHeld;
+    let saved: any;
+    try {
+      saved = await pool.call(
+        environmentId,
+        "server.updateSettings",
+        { patch: { projectSettingsOverrides: { [projectId]: next } } },
+        timeoutMs,
+      );
+    } catch {
+      throw failure("T3 Code didn't switch another organization's AI accounts off.", 502);
+    }
+    // A T3 Code that dropped the switches (an older schema) must not be counted on.
+    const kept = own(own(saved?.projectSettingsOverrides, projectId), "providerInstances");
+    if (isRecord(saved) && off.some((id) => own(kept, id)?.enabled !== false))
+      throw failure("T3 Code didn't keep another organization's AI accounts off.", 502);
+    return nowHeld;
   });
 }

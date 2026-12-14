@@ -20,6 +20,7 @@ export const CONNECTIONS_FILE = "organization-connections.json";
 /** A T3 provider instance id (`providers.mts`) or an MCP server name (`mcp-servers.mts`). */
 const ID = /^[A-Za-z0-9_.-]{1,64}$/;
 const MAX_IDS = 64;
+const HELD_KEY = /^[\w-]{1,128}:[\w:.-]{1,256}$/;
 
 export type ListKind = "ai" | "mcp";
 /** An organization's own list, or the first organization's on purpose. */
@@ -29,7 +30,14 @@ export type ConnectionsState = {
   organizations: Record<string, OrgConnections>;
   /** T3's fallback model as it was before a second organization turned it off; there only while it is off. */
   fallbackBefore?: unknown;
+  /**
+   * What Kinbot set in each bot's T3 project (`<environment>:<project>`) to hold it to its organization's accounts: the
+   * accounts it switched off, and the model it gave T3's text writing (titles, commit messages). Only that is undone when
+   * the bot may use the others again; a switch the owner set in T3 is never touched.
+   */
+  held?: Record<string, Held>;
 };
+export type Held = { instances: string[]; text?: { instanceId: string; model: string } };
 /** The organizations there are, oldest first: the first is where everything from before organizations is. */
 export type OrgLayout = { ids: readonly string[] };
 
@@ -73,11 +81,29 @@ export function parseConnections(raw: unknown): ConnectionsState {
       ...(executor ? { executor: { shared: true as const } } : {}),
     };
   }
+  const held: Record<string, Held> = {};
+  for (const [key, entry] of Object.entries(isRecord(raw) && isRecord(raw.held) ? raw.held : {})) {
+    const parsed = HELD_KEY.test(key) && isRecord(entry) ? parseHeld(entry) : null;
+    if (parsed) held[key] = parsed;
+  }
   return {
     organizations,
     ...(isRecord(raw) && "fallbackBefore" in raw ? { fallbackBefore: raw.fallbackBefore } : {}),
+    ...(Object.keys(held).length ? { held } : {}),
   };
 }
+function parseHeld(entry: Record<string, unknown>): Held | null {
+  const instances = parseIds(entry.instances) ?? [];
+  const text = isRecord(entry.text) ? entry.text : null;
+  const model =
+    text && typeof text.instanceId === "string" && ID.test(text.instanceId) && typeof text.model === "string"
+      ? { instanceId: text.instanceId, model: text.model.slice(0, 200) }
+      : undefined;
+  return instances.length || model ? { instances, ...(model ? { text: model } : {}) } : null;
+}
+/** The key of a project in `held`. */
+export const heldKey = (environmentId: string | null | undefined, projectId: string) =>
+  `${environmentId || "local"}:${projectId}`;
 
 const ownIds = (state: ConnectionsState, org: string, kind: ListKind) => {
   const choice = state.organizations[org]?.[kind];
@@ -231,6 +257,16 @@ export function createConnectionsStore(
         else delete entry.executor;
         return { ...now, organizations: { ...now.organizations, [org]: entry } };
       }),
+    /** What Kinbot holds in one bot project now (null: nothing, the entry goes). */
+    setHeld: (key: string, value: Held | null) =>
+      change((now) => {
+        const held = { ...now.held };
+        const parsed = value ? parseHeld(value) : null;
+        if (parsed) held[key] = parsed;
+        else delete held[key];
+        const { held: _old, ...rest } = now;
+        return Object.keys(held).length ? { ...rest, held } : rest;
+      }),
     /** A deleted organization takes its choices with it: its accounts and servers go back to the first. */
     forget: (org: string) =>
       change((now) => {
@@ -241,9 +277,8 @@ export function createConnectionsStore(
     /** Keeps (or, with undefined, drops) T3's fallback model from before it was turned off. */
     setFallbackBefore: (value: unknown) =>
       change((now) => {
-        const next: ConnectionsState = { organizations: now.organizations };
-        if (value !== undefined) next.fallbackBefore = value;
-        return next;
+        const { fallbackBefore: _old, ...next }: ConnectionsState = now;
+        return value === undefined ? next : { ...next, fallbackBefore: value };
       }),
   };
 }

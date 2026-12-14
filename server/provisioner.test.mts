@@ -738,3 +738,36 @@ test("(#306) a new bot's first conversation waits until its project's MCP server
   assert.ok(current.mainThreadId);
   assert.ok(asked.every((entry) => entry === `nova:${current.projectId}`));
 });
+
+test("(#306) a bot's first conversation starts on its organization's account; with none yet, it waits", async (t) => {
+  const { startProvisioner } = await import("./provisioner.mts");
+  const t3 = await stubT3(() => false);
+  let current = bot({ slug: "bia", projectId: null, mainThreadId: null, instructions: undefined });
+  const COMPANY = { instanceId: "claudeAgent_kinbot-company", model: "sonnet" };
+  let connected = false;
+  const provisioner = startProvisioner({
+    t3Url: t3.url,
+    token: "x",
+    intervalMs: 60_000,
+    listBots: async () => [current],
+    saveBot: async (_slug, patch) => {
+      current = { ...current, ...patch } as Bot;
+    },
+    getSettings: async () => ({ defaultModel: { instanceId: "claudeAgent", model: "opus" } }),
+    modelFor: async () => {
+      if (!connected) throw Object.assign(new Error("no account"), { code: "org-no-account" });
+      return COMPANY;
+    },
+  });
+  t.after(async () => {
+    provisioner.stop();
+    await t3.close();
+  });
+  await provisioner.runNow();
+  assert.ok(current.projectId, "its project is made");
+  assert.ok(!t3.requests.some((r) => r.tag === "orchestration.launchThread"), "no conversation on another's account");
+  connected = true;
+  await provisioner.runNow();
+  const launch = t3.requests.find((r) => r.tag === "orchestration.launchThread");
+  assert.deepEqual(launch?.payload.modelSelection, COMPANY);
+});

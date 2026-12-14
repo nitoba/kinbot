@@ -70,6 +70,7 @@ export function createOrganizationRoutes({
   contents,
   logoDir,
   onChange,
+  onDelete,
 }: {
   store: () => OrganizationsStore | null;
   send: SendFn;
@@ -84,6 +85,8 @@ export function createOrganizationRoutes({
   logoDir?: string;
   /** Something about the organizations changed: other tabs and devices read them again. */
   onChange?: () => void;
+  /** An organization was deleted: what is kept about it elsewhere (its connections, its Executor's file) goes too. */
+  onDelete?: (id: string) => Promise<void>;
 }) {
   const router = createRouter();
   const refuse = (res: Parameters<SendFn>[0], error: unknown) => {
@@ -191,6 +194,7 @@ export function createOrganizationRoutes({
       };
       organizations.remove(id, left);
       if (logoDir) await dropLogos(logoDir, id);
+      await onDelete?.(id);
       onChange?.();
       return send(res, 200, { deleted: id, current: organizations.current()?.id ?? null }, NO_STORE);
     } catch (error) {

@@ -143,9 +143,13 @@ export function createExecutorCopies({
   bots: () => Promise<{ slug: string; dir: string }[]>;
   /** Those bots' worktrees. */
   worktrees: () => string[];
-  /** The token Kinbot uses now, or "". */
-  inUse: () => string;
+  /** The token Kinbot uses now, or "". (#306) With organizations, every one in use (each organization's Executor). */
+  inUse: () => string | readonly string[];
 }) {
+  const used = () => {
+    const now = inUse();
+    return new Set((typeof now === "string" ? [now] : now).filter(Boolean));
+  };
   type Scan = { bots: { slug: string; hashes: string[] }[]; worktrees: string[][] };
   let last: { at: number; scan: Promise<Scan> } | null = null;
   const look = async (): Promise<Scan> => {
@@ -183,20 +187,22 @@ export function createExecutorCopies({
     }
   };
   const environment = async () => {
-    const current = inUse();
-    return envTokens(await readText(envFile)).flatMap(({ token }) => (token === current ? [] : [tokenHash(token)]));
+    const current = used();
+    return envTokens(await readText(envFile)).flatMap(({ token }) => (current.has(token) ? [] : [tokenHash(token)]));
   };
   return {
     async view(): Promise<ExecutorCopies> {
       const [found, revoked, env] = await Promise.all([scan(), readRevoked(), environment()]);
-      const current = inUse() && tokenHash(inUse());
-      const matters = (hashes: string[]) => hashes.some((hash) => hash === current || !revoked.has(hash));
+      const current = new Set([...used()].map(tokenHash));
+      const matters = (hashes: string[]) => hashes.some((hash) => current.has(hash) || !revoked.has(hash));
       const listed = found.bots.filter((bot) => matters(bot.hashes));
       const trees = found.worktrees.filter(matters);
       const view = { bots: listed.map((bot) => bot.slug), worktrees: trees.length, env: matters(env) };
       return {
         found: view.bots.length > 0 || view.worktrees > 0 || view.env,
-        inUse: [...listed.map((bot) => bot.hashes), ...trees].some((hashes) => hashes.includes(current)),
+        inUse: [...listed.map((bot) => bot.hashes), ...trees].some((hashes) =>
+          hashes.some((hash) => current.has(hash)),
+        ),
         ...view,
       };
     },
@@ -205,7 +211,7 @@ export function createExecutorCopies({
       const [found, revoked, env] = await Promise.all([scan(), readRevoked(), environment()]);
       for (const hash of [...found.bots.flatMap((bot) => bot.hashes), ...found.worktrees.flat(), ...env])
         revoked.add(hash);
-      revoked.delete(inUse() && tokenHash(inUse()));
+      for (const token of used()) revoked.delete(tokenHash(token));
       beforeWrite();
       await replaceFile(file, JSON.stringify({ revoked: [...revoked] }, null, 2) + "\n", 0o600);
     },

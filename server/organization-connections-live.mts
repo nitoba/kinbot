@@ -21,6 +21,27 @@ import type { OrganizationsStore } from "./organizations-store.mts";
 
 type T3Settings = { fallbackModelSelection?: unknown } | null | undefined;
 
+/**
+ * (#306) Which MCP servers of one machine's list (`listed`: that machine's, null when it couldn't be read) an organization
+ * may touch: those `allowed` gives it, and one only a project has (not in the machine's own list), which is that project's
+ * bot's. Null: nothing is limited. A list that couldn't be read allows none: it fails closed.
+ */
+export function serverScope(
+  listed: { servers?: Record<string, unknown> } | null,
+  allowed: (names: string[]) => ReadonlySet<string> | null,
+): ((name: string) => boolean) | null {
+  const names = Object.keys(listed?.servers ?? {});
+  const limit = allowed(names);
+  if (!limit) return null;
+  if (!listed) return () => false;
+  const global = new Set(names);
+  return (name) => !global.has(name) || limit.has(name);
+}
+
+/** (#306) Whether a bot made from a project may be placed in `org`: with two organizations or more, only in the first. */
+export const adoptedMayJoin = (layout: OrgLayout, org: string | null | undefined) =>
+  layout.ids.length < 2 || !org || org === layout.ids[0];
+
 export function linkConnections({
   organizations,
   connections,
@@ -78,6 +99,7 @@ export function linkConnections({
   };
 
   let syncing: Promise<void> | null = null;
+  let again = false;
   /** T3's fallback model off with two organizations or more; back as it was with one. */
   async function syncFallback() {
     const now = layout();
@@ -90,8 +112,9 @@ export function linkConnections({
     const current = settings.fallbackModelSelection ?? null;
     if (now.ids.length >= 2) {
       if (current === null) return;
-      // Kept before T3 is changed: a crash in between leaves it saved, never lost.
-      if (state.fallbackBefore === undefined) await connections.setFallbackBefore(current);
+      // Kept before T3 is changed: a crash in between leaves it saved, never lost. One the owner set again while it was
+      // off is the one put back later: their last choice.
+      await connections.setFallbackBefore(current);
       await t3Settings.update({ fallbackModelSelection: null });
       log("T3's fallback model is off while there is more than one organization.");
       return;
@@ -115,6 +138,12 @@ export function linkConnections({
     serversOfOrg: (org: OrgId, all: readonly string[]) => allowedIds(connections.read(), layout(), org, "mcp", all),
     /** The bot's Executor: its organization's. */
     executorFor: (slug: string) => executorOfOrg(botOrg(slug)),
+    /** Every organization's Executor (the first's once, then each one an organization keeps of its own). */
+    executors: (): ExecutorConfiguration[] => {
+      const now = layout();
+      const own = now.ids.filter((org) => executorSource(connections.read(), now, org) === "own");
+      return [mainExecutor(), ...own.map((org) => ownExecutor(org))];
+    },
     executorOfOrg,
     /** Whether the organization keeps its own Executor (not the first one's). */
     ownsExecutor: (org: string) => executorSource(connections.read(), layout(), org) === "own",
@@ -146,13 +175,25 @@ export function linkConnections({
         },
       };
     },
-    /** Runs `syncFallback`, one at a time; never throws. */
+    /**
+     * Runs `syncFallback`, one at a time; never throws. A call while one runs makes one more run after it, so a change of
+     * the organizations it didn't read yet is never left for the next interval.
+     */
     syncFallback(): Promise<void> {
-      syncing ??= syncFallback()
-        .catch((error) => log(`Couldn't set T3's fallback model: ${error instanceof Error ? error.message : error}`))
-        .finally(() => {
-          syncing = null;
-        });
+      if (syncing) {
+        again = true;
+        return syncing;
+      }
+      syncing = (async () => {
+        do {
+          again = false;
+          await syncFallback().catch((error) =>
+            log(`Couldn't set T3's fallback model: ${error instanceof Error ? error.message : error}`),
+          );
+        } while (again);
+      })().finally(() => {
+        syncing = null;
+      });
       return syncing;
     },
   };

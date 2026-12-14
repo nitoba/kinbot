@@ -149,6 +149,7 @@ test("a bot of the second organization never runs on the first's account: moved 
     upsert: async () => {},
     projection: async () => null,
     orgInstances: (slug, all) => link.instancesFor(slug, all),
+    orgsLimited: () => link.layout().ids.length >= 2,
   });
   const PERSONAL = { instanceId: "claudeAgent", model: "opus" };
   const shell = (threads: object[]) =>
@@ -168,7 +169,11 @@ test("a bot of the second organization never runs on the first's account: moved 
   await settle();
   assert.deepEqual(dispatched, [{ type: "run.interrupt", threadId: "t-bia", runId: "run-1" }]);
   assert.deepEqual(await guard.verdict(PERSONAL), { ok: true }, "the plain verdict doesn't know bots");
-  assert.equal(await guard.chatModel("p-bia", PERSONAL), null, "no chat of its bot starts on the first's account");
+  await assert.rejects(
+    guard.chatModel("p-bia", PERSONAL),
+    (error: { code?: string; status?: number }) => error.code === "org-no-account" && error.status === 409,
+    "no chat of its bot starts on the first's account: it is refused",
+  );
 
   // Connected: the run goes to its own account, and the first organization's bot keeps its own.
   await connections.setChoice(link.layout(), company, "ai", { ids: ["claudeAgent_kinbot-company"] });
@@ -281,7 +286,11 @@ test("T3's fallback model is off while there are two organizations, and comes ba
   assert.equal(settings.fallbackModelSelection, null, "turned on again: off again");
   store.remove(company.id, { bots: 0, rooms: 0 });
   await link.syncFallback();
-  assert.deepEqual(settings.fallbackModelSelection, { instanceId: "claudeAgent", model: "haiku" });
+  assert.deepEqual(
+    settings.fallbackModelSelection,
+    { instanceId: "claudeAgent", model: "opus" },
+    "the owner's last choice comes back, not the first one kept",
+  );
   assert.equal(connections.read().fallbackBefore, undefined);
 });
 
@@ -370,6 +379,7 @@ test("the MCP page shows an organization only its servers, and none of another's
     company: {
       allows: (name) => name === "slack" || !(name in servers),
       claim: async (name) => void claimed.push(name),
+      holdAll: async () => true,
       changed: () => {},
     },
   };
@@ -394,7 +404,7 @@ test("the MCP page shows an organization only its servers, and none of another's
   assert.equal((await ask("POST", "/api/mcp/sign-in/start", { server: "github" }, "company")).status, 409);
   assert.equal((await ask("PUT", "/api/mcp/servers/notion", { url: "https://notion" }, "company")).status, 200);
   assert.deepEqual(claimed, ["notion"], "a server the organization adds is its own");
-  assert.deepEqual(saved, ["project p-bia github", "save notion"]);
+  assert.deepEqual(saved, ["project p-bia github", "save notion", "save notion"], "saved off, then on");
 
   const oauth = createOAuthRoutes({
     signin: { start: async () => ({ id: "flow" }) } as never,

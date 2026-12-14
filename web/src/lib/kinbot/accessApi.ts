@@ -16,8 +16,9 @@ export const setContainerAccess = (slug: string, allowed: boolean) =>
 export type VaultGrant = "all" | string[];
 export const getVaultAccess = (slug: string) =>
   apiRequest<{ items: VaultGrant }>(`/api/bots/${encodeURIComponent(slug)}/vault`, { cache: "no-store" });
-export const setVaultAccess = (slug: string, items: VaultGrant) =>
+/** `shown`: the items the dialog listed; one the bot may use that it didn't list (saved while it was open) stays. */
+export const setVaultAccess = (slug: string, items: VaultGrant, shown?: readonly string[]) =>
   apiRequest<{ items: VaultGrant }>(`/api/bots/${encodeURIComponent(slug)}/vault`, {
     method: "PUT",
-    body: JSON.stringify({ items }),
+    body: JSON.stringify(shown ? { items, shown } : { items }),
   });

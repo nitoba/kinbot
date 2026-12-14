@@ -708,8 +708,8 @@ test("(#306) a bot sees and uses only the Vault items on its list; what it saves
       password: "owner-only-pass",
       botCanRead: true,
     });
-    const access = createVaultAccess({ file: path.join(t.dir, "vault-access.json") });
-    await access.seed([]); // an install whose bots were all made after the lists
+    const access = createVaultAccess({ file: path.join(t.dir, "vault-access.json"), existingBots: async () => [] });
+    await access.seed(); // an install whose bots were all made after the lists
     await access.set("scout", [mine.id]);
     const { tools, typed } = fakeDeps(t, [{ tabId: "tab-1", url: "https://b.example/login" }], access);
 
@@ -747,8 +747,9 @@ test("(#306) a bot sees and uses only the Vault items on its list; what it saves
       threadId: "thread-1",
     });
     assert.equal(over.isError, true);
-    assert.match(textOf(over), /isn't one you may use/);
+    assert.equal(textOf(over), SAVE_FAILED, "the words of any failure: it doesn't say that login is there");
     assert.equal((await t.vault.get(owners.id, { reveal: true }))!.password, "owner-only-pass", "left as it was");
+    await assert.rejects(stat(path.join(secrets, "aaa111")), { code: "ENOENT" }, "T3's file goes all the same");
 
     const saved = JSON.parse(
       textOf(
@@ -777,6 +778,78 @@ test("(#306) a bot sees and uses only the Vault items on its list; what it saves
     const none = JSON.parse(textOf(await tools.callTool("vault_list", {})));
     assert.deepEqual(none.items, []);
     assert.match(none.note, /Access tab/);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+const SAVE_FAILED =
+  "Couldn't save that login. Ask the user to save it in Settings › Vault and let you use it in your Access tab.";
+
+test("(#306) save_login: T3's file goes on every path, and a login the bot can't be given is taken out again", async () => {
+  const t = await tempVault();
+  try {
+    const secrets = path.join(t.dir, "t3-secrets");
+    await mkdir(secrets, { recursive: true });
+    const secret = async (name: string, value = "pass-1") => {
+      const file = path.join(secrets, name);
+      await writeFile(file, `${value}\n`, { mode: 0o600 });
+      return file;
+    };
+    let failures = 0;
+    const added: string[] = [];
+    const access: BotToolsDeps["access"] = {
+      itemsFor: async () => added,
+      add: async (_slug, id) => {
+        if (failures > 0) {
+          failures--;
+          throw new Error("disk full");
+        }
+        added.push(id);
+      },
+    };
+    const { tools } = fakeDeps(t, [], access);
+    const save = async (name: string, args: Record<string, unknown> = {}) =>
+      tools.callTool("vault_save_login", {
+        website: "https://d.example",
+        username: name,
+        secretFile: await secret(name),
+        threadId: "thread-1",
+        ...args,
+      });
+
+    const badSite = await save("one", { website: "not a site" });
+    assert.match(textOf(badSite), /website must be a site address/);
+    await assert.rejects(stat(path.join(secrets, "one")), { code: "ENOENT" }, "a refused call deletes it too");
+    await writeFile(path.join(secrets, "empty"), "", { mode: 0o600 });
+    const empty = await tools.callTool("vault_save_login", {
+      website: "https://d.example",
+      secretFile: path.join(secrets, "empty"),
+      threadId: "thread-1",
+    });
+    assert.match(textOf(empty), /empty/);
+    await assert.rejects(stat(path.join(secrets, "empty")), { code: "ENOENT" }, "an empty one too");
+
+    failures = 1; // one failed write of its list: tried again, and kept
+    const kept = JSON.parse(textOf(await save("two")));
+    assert.deepEqual(added, [kept.loginId]);
+    assert.ok(await t.vault.get(kept.loginId));
+
+    failures = 2; // its list can't be written: the login is taken out again, and the bot is told it isn't saved
+    const lost = await save("three");
+    assert.equal(lost.isError, true);
+    assert.equal(textOf(lost), SAVE_FAILED);
+    assert.deepEqual(
+      (await t.vault.list()).map((item) => item.username),
+      ["two"],
+      "no login left behind that the bot can't use",
+    );
+    await assert.rejects(stat(path.join(secrets, "three")), { code: "ENOENT" });
+
+    failures = 2; // the same for a contact
+    const contact = await tools.callTool("vault_save_contact", { name: "Sam", threadId: "thread-1" });
+    assert.equal(contact.isError, true);
+    assert.equal((await t.vault.list()).length, 1);
   } finally {
     await t.cleanup();
   }

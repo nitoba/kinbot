@@ -310,6 +310,7 @@ export async function createRemoteBotOnEnvironment({
   workspaceRoot,
   machines,
   ids = {},
+  beforeThread,
 }: {
   pool: RemotePool;
   targetEnvironmentId: string;
@@ -321,6 +322,8 @@ export async function createRemoteBotOnEnvironment({
   /** When given, the target must be an online, directly paired machine. */
   machines?: Machine[];
   ids?: { projectId?: string; threadId?: string; projectCommandId?: string; threadCommandId?: string };
+  /** Runs once the project is there, before the main thread is opened; throwing leaves the bot without one (#306). */
+  beforeThread?: (projectId: string) => Promise<void>;
 }): Promise<{ projectId: string; mainThreadId: string; createdProject: boolean }> {
   if (isLocal(targetEnvironmentId)) throw failure("Bots on this machine are made by the provisioner.", 400);
   if (machines) hostMachine(machines, targetEnvironmentId);
@@ -352,6 +355,7 @@ export async function createRemoteBotOnEnvironment({
       CALL_TIMEOUT_MS,
     );
   }
+  await beforeThread?.(projectId);
   const mainThreadId = await launchMainThread(pool, targetEnvironmentId, {
     projectId,
     title: name,

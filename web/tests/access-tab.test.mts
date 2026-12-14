@@ -229,7 +229,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
 });
 
 test("(#306) the Vault row opens the items the bot may use; turning one off saves the others, and the row counts them", async () => {
-  const items = [
+  const items: Record<string, unknown>[] = [
     { id: "id-a", type: "login", title: "Bank", domain: "bank.example", username: "me", hasPassword: true },
     { id: "id-b", type: "login", title: "API", domain: "api.example", hasPassword: true, botCanRead: true },
     { id: "id-c", type: "contact", title: "Sam" },
@@ -239,8 +239,11 @@ test("(#306) the Vault row opens the items the bot may use; turning one off save
   globalThis.fetch = async (url, init: RequestInit = {}) => {
     if (url === "/api/vault") return Response.json({ items });
     if (url === "/api/bots/atlas/vault" && init.method === "PUT") {
-      puts.push(JSON.parse(String(init.body)));
-      return Response.json(JSON.parse(String(init.body)));
+      const sent = JSON.parse(String(init.body));
+      puts.push(sent);
+      // The bot saved a login while the dialog was open: the gateway keeps it, the dialog never listed it.
+      items.push({ id: "id-d", type: "login", title: "Shop", domain: "shop.example", hasPassword: true });
+      return Response.json({ items: [...sent.items, "id-d"] });
     }
     if (url === "/api/bots/atlas/vault") return Response.json({ items: "all" });
     return fallback(url, init);
@@ -265,9 +268,9 @@ test("(#306) the Vault row opens the items the bot may use; turning one off save
   assert.equal(switches[0]!.getAttribute("aria-checked"), "false", "no longer every item");
   await click([...dialog.querySelectorAll("button")].find((el) => el.textContent === "Save"));
   await settle();
-  assert.deepEqual(puts, [{ items: ["id-b", "id-c"] }]);
+  assert.deepEqual(puts, [{ items: ["id-b", "id-c"], shown: ["id-a", "id-b", "id-c"] }], "with the items it listed");
   assert.equal(document.querySelector("[data-vault-choice]"), null, "closed once saved");
-  assert.match(text(), /Vault · 1 login it can fill · 1 token it can read/);
+  assert.match(text(), /Vault · 2 logins it can fill · 1 token it can read/, "the one it saved meanwhile counts");
 });
 
 test("the hidden line opens in place into the groups the plan makes, and closes again", async () => {

@@ -698,3 +698,43 @@ test("provisioner skips Bots active on another machine so synced Bots are never 
   assert.equal(saves, 0, "must not overwrite projectId or mainThreadId of a Bot active on another machine");
   assert.equal(t3.requests.length, 0, "must not create a local project or launch a local thread for a remote Bot");
 });
+
+test("(#306) a new bot's first conversation waits until its project's MCP servers are off, and is opened once they are", async (t) => {
+  const { startProvisioner } = await import("./provisioner.mts");
+  const t3 = await stubT3(() => false);
+  let current = bot({ slug: "nova", projectId: null, mainThreadId: null, instructions: undefined });
+  let ready = false;
+  const asked: string[] = [];
+  const provisioner = startProvisioner({
+    t3Url: t3.url,
+    token: "x",
+    intervalMs: 60_000,
+    listBots: async () => [current],
+    saveBot: async (_slug, patch) => {
+      current = { ...current, ...patch } as Bot;
+    },
+    getSettings: async () => ({}),
+    beforeLaunch: async (b) => {
+      asked.push(`${b.slug}:${b.projectId}`);
+      if (!ready) throw new Error("T3 Code didn't answer");
+    },
+  });
+  t.after(async () => {
+    provisioner.stop();
+    await t3.close();
+  });
+  await provisioner.runNow();
+  assert.ok(current.projectId, "its project is made");
+  assert.equal(current.mainThreadId, null, "but no conversation yet");
+  assert.ok(!t3.requests.some((r) => r.tag === "orchestration.launchThread"));
+  await provisioner.runNow();
+  assert.ok(!t3.requests.some((r) => r.tag === "orchestration.launchThread"), "still waiting");
+  ready = true;
+  await provisioner.runNow();
+  assert.ok(
+    t3.requests.some((r) => r.tag === "orchestration.launchThread"),
+    "opened once T3 answered",
+  );
+  assert.ok(current.mainThreadId);
+  assert.ok(asked.every((entry) => entry === `nova:${current.projectId}`));
+});

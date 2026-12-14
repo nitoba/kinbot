@@ -2320,9 +2320,10 @@ await prepareBotHomes(botHomesOptions).catch((error) =>
     error instanceof Error ? error.message : error,
   ),
 );
+const mainBotHomes = createBotHomeStore({ file: botHomesFile, beforeWrite: checkKeys });
 const mainBots = createMainBotRegistry({
   botsRoot: cfg.botsRoot,
-  homes: createBotHomeStore({ file: botHomesFile, beforeWrite: checkKeys }),
+  homes: mainBotHomes,
   settings: createBotSettingsStore({ file: botSettingsFile, beforeWrite: checkKeys }),
   archivedProjects: async () => {
     if (archivedProjectsCache && Date.now() < archivedProjectsCache.expiresAt) return archivedProjectsCache.ids;
@@ -2401,28 +2402,61 @@ const containerAccess = createContainerAccess({
   log: (line) => console.warn(line),
 });
 // (#306) The Vault items each bot may use: in the keys' folder too.
+// Every bot there is, by its folder (an unreadable bot.json, an adopted project on a disk that isn't mounted, and the ones in the
+// list of homes included), keeps every item at the first start; a bot first seen later whose folder is older than that does too.
 const vaultAccess = createVaultAccess({
   file: path.join(keysDir, "vault-access.json"),
+  existingBots: async () => {
+    const homes = await mainBotHomes.all().catch(() => new Map<string, unknown>());
+    return [...new Set([...(await botFolders()).map(({ slug }) => slug), ...homes.keys()])];
+  },
+  createdAt: async (slug) => {
+    const folder = (await botFolders()).find((entry) => entry.slug === slug);
+    // The folder's birth time: a bot can't set it back (bot.json's createdAt is the bot's to write).
+    return folder ? (await fs.stat(folder.dir)).birthtimeMs || null : null;
+  },
   beforeWrite: checkKeys,
   log: (line) => console.warn(line),
 });
 /** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
 async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
-  await vaultAccess.forget(slug);
+  // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
+  // an unreadable one gives no bot anything, and with none at all every bot still has every item, as before.
+  await vaultAccess
+    .set(slug, [])
+    .catch((error) =>
+      console.warn(
+        `[vault] Couldn't write ${slug}'s empty Vault list:`,
+        error instanceof Error ? error.message : error,
+      ),
+    );
   await connectorBots.newBot(slug, { mcp: !project });
 }
-/** (#306) Once a new bot has its T3 project, every MCP server there is switched off, before its first session when T3 answers. */
+/**
+ * (#306) Once a new bot has its T3 project, every MCP server there is switched off. Only T3's answer takes the bot off the list
+ * (`startedOff`): while T3 is slow, down or on a machine that's offline it stays on it, and is tried again at the next write of its
+ * tool settings and before its first conversation is opened (`requireStartedOff`). Returns whether it is done.
+ */
 async function switchOffForNewBot(slug: string, environmentId: string | null | undefined, projectId: string) {
-  if (!connectorBots.startsOff(slug)) return;
+  if (!connectorBots.startsOff(slug)) return true;
   try {
     await switchOffMcpServers({ pool: environmentPool, environmentId: environmentId ?? "local", projectId });
     await connectorBots.startedOff(slug);
+    return true;
   } catch (error) {
     console.warn(
-      `[connectors] Couldn't switch ${slug}'s MCP servers off yet; trying again at its next tool settings write:`,
+      `[connectors] Couldn't switch ${slug}'s MCP servers off yet; its first conversation waits, and it is tried again:`,
       error instanceof Error ? error.message : error,
     );
+    return false;
   }
+}
+/** (#306) A new bot's first conversation isn't opened while its project could still give it the owner's MCP servers. */
+async function requireStartedOff(slug: string, environmentId: string | null | undefined, projectId: string) {
+  if (await switchOffForNewBot(slug, environmentId, projectId)) return;
+  throw new Error(
+    `${slug}'s first conversation waits until T3 Code switches the owner's MCP servers off in its project; trying again.`,
+  );
 }
 const getBot = async (slug: string) => withSavedLevel(await mainBots.get(slug), accessLevels, accessPending);
 const listBots = async () => withLevels(await mainBots.list(), accessLevels, accessPending);
@@ -3216,6 +3250,11 @@ async function createBotUnlocked(
         runtimeMode,
         workspaceRoot: dir,
         machines: list,
+        // (#306) Its MCP servers are off on that machine before its main conversation is opened there (a second try for a slow T3).
+        beforeThread: async (projectId) => {
+          if (!(await switchOffForNewBot(slug, targetEnv, projectId)))
+            await requireStartedOff(slug, targetEnv, projectId);
+        },
       });
       const updated = await saveBot(
         slug,
@@ -4700,9 +4739,8 @@ await containerAccess
     console.warn("[containers] Couldn't write the allowed bots:", error instanceof Error ? error.message : error),
   );
 // (#306) The first start with per-bot Vault lists: the bots here keep every item, and a bot made from now on starts with none.
-await mainBots
-  .list()
-  .then((bots) => vaultAccess.seed(bots.map((bot) => bot.slug)))
+await vaultAccess
+  .seed()
   .then((seeded) => seeded && console.log("[vault] The bots here keep every Vault item; new bots start with none."))
   .catch((error) =>
     console.warn(
@@ -5033,6 +5071,7 @@ const vaultAccessRoutes = createVaultAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
+  itemIds: async () => (await vaultStore.list()).map((item) => item.id),
   audit: (botSlug, grant) =>
     recordAudit({
       botSlug,
@@ -6845,6 +6884,8 @@ const provisioner = remoteOnly
       writeInstructions: writeBotInstructions,
       localEnvironmentId,
       withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+      // (#306) A new bot's first conversation waits until its project's MCP servers are off.
+      beforeLaunch: (bot) => requireStartedOff(bot.slug, bot.activeEnvironmentId ?? bot.environmentId, bot.projectId!),
     });
 
 // T3 settles a thread after a week idle; the threads Kinbot owns stay active. A new thread is

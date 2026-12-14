@@ -466,11 +466,8 @@ export function createVault({
             (x.username ?? "") === (item.username ?? ""),
         );
         if (i === -1) return { next: [...all, item], result: { item: redact(item), updated: false } };
-        if (!mayUpdate(all[i].id))
-          throw httpError(
-            403,
-            "A login for that site and username is already saved, and it isn't one you may use. The user picks the Vault items you may use in your Access tab.",
-          );
+        // The caller answers this like any other failure, so it doesn't say such a login is there.
+        if (!mayUpdate(all[i].id)) throw httpError(403, "Not allowed");
         const patch: VaultInput = { ...input, ...("title" in (input ?? {}) ? {} : { title: all[i].title }) };
         // A password refresh through any already-saved site keeps the site's order.
         if (!("websites" in patch) && repeatedValues(all[i], "website").some((site) => siteDomain(site) === domain))

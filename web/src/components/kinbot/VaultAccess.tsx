@@ -1,6 +1,7 @@
 // (#306) Details › Access: the Vault items this bot may see and use. The bots of an install from before have every item; a bot made
 // since starts with none, and keeps what it saves itself. The choice is the connectors' one (a switch for all, one per item), on the
-// gateway's list in the keys' folder (`server/vault-access.mts`), and counts from the bot's next tool call.
+// gateway's list in the keys' folder (`server/vault-access.mts`), and counts from the bot's next tool call. A save names the items
+// it listed, so one the bot saved while it was open isn't taken away.
 import { useEffect, useId, useState } from "react";
 import { CircleUserIcon, KeyRoundIcon } from "../../icons";
 import { t } from "../../lib/i18n";
@@ -83,8 +84,11 @@ function VaultDialog({
     setBusy(true);
     setFailure("");
     try {
-      const saved = await setVaultAccess(slug, grant);
-      onSaved(vaultCounts(items ?? [], saved.items));
+      const shown = (items ?? []).map((item) => item.id);
+      const saved = await setVaultAccess(slug, grant, shown);
+      // An item the bot saved while this was open stays on its list (the gateway keeps it), and counts.
+      const now = await vaultApi.list().catch(() => items ?? []);
+      onSaved(vaultCounts(now, saved.items));
       onClose();
     } catch (error) {
       setFailure(error instanceof Error && error.message ? error.message : t("acc.vault.failed"));

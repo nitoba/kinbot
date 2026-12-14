@@ -302,3 +302,18 @@ test("(#306) a T3 without MCP settings has nothing to switch off; a failed write
     (error: Error) => /switch the new bot's MCP servers off/.test(error.message) && !error.message.includes("Bearer"),
   );
 });
+
+test("(#306) a T3 that doesn't answer leaves the switch undone: it rejects, so the bot stays on the list to try again", async () => {
+  const silent: SettingsPool = {
+    call: async () => {
+      throw new Error("timed out");
+    },
+  };
+  await assert.rejects(
+    switchOffMcpServers({ pool: silent, environmentId: "env-offline", projectId: "p1" }),
+    (error: Error & { status?: number }) => error.status === 502 && /didn't answer/.test(error.message),
+  );
+  // Answering without settings is an answer: that T3 has no servers to give.
+  const bare: SettingsPool = { call: async <T,>() => null as T };
+  assert.equal(await switchOffMcpServers({ pool: bare, environmentId: null, projectId: "p1" }), false);
+});

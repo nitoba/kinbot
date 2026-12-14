@@ -414,6 +414,7 @@ import {
 import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createDashboard, createDashboardRoutes, refreshPrompt } from "./dashboard.mts"; // (#307) the dashboard of cards
 import { createDashboardTools } from "./dashboard-mcp.mts";
+import { createSendFileTools } from "./executor-send-file.mts";
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
 import { createApprovalRuleRoutes, createApprovalRuleStore, createDecisionLog } from "./approval-rules.mts"; // Always allow and Never rules (#62)
@@ -3816,21 +3817,40 @@ const executorProxy = createExecutorProxy({
 // T3's own tools for the bots in the sandbox: only their own conversations (`t3-tools-rules.mts`). The relay outside the sandbox finds
 // this gateway, and the key only it has, in the keys' folder.
 const t3ToolsSecret = randomBytes(32).toString("hex");
+const t3Ownership = createT3Ownership({
+  bots: async () => (await listBots()) as ToolsBot[],
+  shell: () => t3Adapter.getShellSnapshot(),
+  routines: () => usageRoutines(),
+  instances: () => isolatedInstances(dataRoot) ?? [],
+  resolve: canonicalPath,
+});
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
-  ownership: createT3Ownership({
-    bots: async () => (await listBots()) as ToolsBot[],
-    shell: () => t3Adapter.getShellSnapshot(),
-    routines: () => usageRoutines(),
-    instances: () => isolatedInstances(dataRoot) ?? [],
-    resolve: canonicalPath,
-  }),
+  ownership: t3Ownership,
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
     attachments: path.join(isolationPaths.t3Userdata!, "attachments"),
   },
 });
+// (#338) executor_send_file: a file of the bot's folder, or of its own conversation, to a connected app, through the proxy above.
+const sendFileTools = createSendFileTools({
+  bot: async (slug) => {
+    const bot = await getBot(slug).catch(() => null);
+    return bot?.workspaceRoot && (!bot.environmentId || bot.environmentId === "local")
+      ? { slug: bot.slug, workspaceRoot: bot.workspaceRoot, mainThreadId: bot.mainThreadId ?? null }
+      : null;
+  },
+  ownsThread: async (bot, threadId) =>
+    (await t3Ownership.context(bot as ToolsBot, () => ({ refused: "" }))).ownsThread(threadId),
+  attachments: path.join(isolationPaths.t3Userdata!, "attachments"),
+  request: executorProxy.request,
+  generation: executorProxy.generation,
+  rules: (slug) => approvalRules.get(slug), // (#62) a Never on Executor stops it too
+  log: (line) => console.log(line),
+});
+// Every revoke (Disconnect, Replace token, a bot's token rotated, a bot removed or left out) forgets its approvals waiting too.
+executorProxy.onRevoke((slug) => sendFileTools.forget(slug));
 // (#178) What T3 deletes (a secret's file, after a day) goes from the threads' own views too.
 const sweepViews = () => {
   const { botSessions, botKeepDirs } = isolationPlan(isolationPaths);
@@ -3982,6 +4002,7 @@ const botTools = createBotTools({
       locationTools,
       selfChangeTools,
       dashboardTools,
+      executorConfig.profile ? sendFileTools : null,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,

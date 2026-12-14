@@ -165,16 +165,23 @@ export function attachmentSegment(threadId: string): string {
 }
 const FILE_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?![0-9a-z])/i;
 
+/** Whether a file in T3's attachments folder is one of the thread's, by its name (`executor_send_file` asks too, #338). */
+export function threadAttachment(name: string, threadId: string): boolean {
+  const prefix = `${attachmentSegment(threadId)}-`;
+  return (
+    prefix !== "-" && name.startsWith(prefix) && FILE_ID.test(name.slice(prefix.length)) && !name.endsWith(".part")
+  );
+}
+
 /** Links the thread's attachments that aren't in its view yet. */
 export function linkAttachments(attachments: string, view: string, threadId: string) {
-  const prefix = `${attachmentSegment(threadId)}-`;
-  if (!attachments || !view || prefix === "-") return;
+  if (!attachments || !view || attachmentSegment(threadId) === "") return;
   let names: string[] = [];
   try {
     names = readdirSync(attachments);
   } catch {}
   for (const name of names) {
-    if (!name.startsWith(prefix) || !FILE_ID.test(name.slice(prefix.length)) || name.endsWith(".part")) continue;
+    if (!threadAttachment(name, threadId)) continue;
     const from = path.join(attachments, name);
     const to = path.join(view, "attachments", name);
     try {

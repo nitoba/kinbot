@@ -83,7 +83,7 @@ export const GAPS: readonly Gap[] = [
     title: "Shared browser and connected apps; browser profiles not hidden",
     status: "closed",
     issues: [],
-    note: "Profiles done in #164: every one the sandbox can find reads empty in a bot's session, and the Access tab names the one it can't (--user-data-dir). The shared browser, T3's preview tools and Executor's apps are what a bot works with, by design.",
+    note: "Profiles done in #164: every one the sandbox can find reads empty in a bot's session, and the Access tab names the one it can't (--user-data-dir). The shared browser, T3's preview tools and Executor's apps are what a bot works with, by design; since #306 stage 0 a bot opens only T3's default browser profile.",
   },
   {
     id: "cookie-ports",

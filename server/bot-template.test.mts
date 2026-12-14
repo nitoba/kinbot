@@ -217,7 +217,20 @@ test("isolation on: a project's Bot and one on another provider read what is tru
   const project = text("project", true);
   assert.doesNotMatch(project, own);
   assert.match(project, /can't start, message, configure or hand off.*`delegate_task`.*are blocked/);
-  assert.match(project, /still reach every conversation/);
+  assert.match(project, /T3's tools reach only this conversation/);
+  assert.doesNotMatch(
+    project,
+    /reach every conversation|t3_thread_list|t3_thread_search|delete it and create it again/,
+  );
+  assert.match(project, /ask Sam to do it in T3/);
+  const board = (isolation: "own" | "off") =>
+    renderAgentsMd({ bot, settings: { userName: "Sam", beta: { projects: true } }, botsRoot: "/bots", isolation });
+  assert.doesNotMatch(
+    board("own"),
+    /t3_environment_links|allProjects/,
+    "an isolated Bot's T3 tools reach no other machine or project",
+  );
+  assert.match(board("off"), /t3_environment_links/);
   assert.match(project, /you can't message other Bots/);
   assert.match(project, /set `bindToCurrentThread` to true/);
   assert.doesNotMatch(project, /subagents or `delegate_task`|see only your own folder/);

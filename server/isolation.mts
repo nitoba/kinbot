@@ -37,7 +37,7 @@ import {
   type ClaudePaths,
   type ThreadView,
 } from "./own-files.mts";
-import { GUARDED_T3_TOOLS } from "./isolation-guard.mts";
+import { T3_TOOL_MATCHER } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
 
@@ -1827,7 +1827,7 @@ export type HardeningOptions = {
   botDir: string;
   /** Folders a sandboxed command may write besides the bot's own: none, from the gateway (#169). */
   allowWrite?: string[];
-  /** The hook command for the guarded T3 tools (`guardCommand`); without it they are denied outright. */
+  /** The hook command for T3's tools (`guardCommand`), which lets only the ones it lists through; without it they are all denied. */
   guard?: string;
   /**
    * Whether Claude runs a sandboxed Bash command without asking (`sandbox.autoAllowBashIfSandboxed`). A bot with a Never rule on
@@ -1884,8 +1884,8 @@ export type HardeningRecord = {
 /**
  * T3's tools that make another agent act or change what runs outside this sandbox: start, move or reconfigure
  * a thread (which may run Codex, or on another machine), add an MCP server or a project script (T3 runs both itself),
- * link a machine. A bot calls them as `mcp__t3-code__<name>`. Starting a helper and messaging a thread (`RELAYED_T3_TOOLS`) are the
- * guard's to decide: they run when the gateway checks them (`t3-tools-rules.mts`), and only then.
+ * link a machine; and `tool_call`, which runs any of them by name. A bot calls them as `mcp__t3-code__<name>`. Denied by name so
+ * they leave its tool list even should no hook run; the guard (`isolation-guard.mts`) lets through only the ones it lists.
  */
 export const T3_ESCAPE_TOOLS = [
   "create_threads",
@@ -1901,8 +1901,12 @@ export const T3_ESCAPE_TOOLS = [
   "t3_mcp_server_update",
   "t3_environment_link",
   "t3_environment_preferences_update",
+  "tool_call",
+  "tool_search",
 ];
 const t3Tool = (name: string) => `mcp__t3-code__${name}`;
+/** Every tool of T3's server, as Claude's permission rules name a whole server. */
+const T3_SERVER = "mcp__t3-code";
 
 /**
  * (#111) The owner's ai-memory server, denied by name in every bot in the bots' folder, isolated or not. `deniedMcpServers`
@@ -2019,13 +2023,12 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...secrets.map((secret) => `Read(${ruleAbsolute(secret)}${folders.has(secret) ? "/**" : ""})`),
         ...lockedFiles.map((file) => `Edit(${ruleAbsolute(file)})`),
         ...lockedDirs.map((dir) => `Edit(${ruleAbsolute(dir)}/**)`),
-        ...[...T3_ESCAPE_TOOLS, ...(guard ? [] : GUARDED_T3_TOOLS)].map(t3Tool),
+        // The guard lets T3's tools through by a list of its own; these also leave the tool list. Without it, none of them runs.
+        ...(guard ? T3_ESCAPE_TOOLS.map(t3Tool) : [T3_SERVER]),
         ...memory["permissions.deny"],
       ],
       deniedMcpServers: memory.deniedMcpServers,
-      "hooks.PreToolUse": guard
-        ? [{ matcher: `^${t3Tool(`(${GUARDED_T3_TOOLS.join("|")})`)}$`, hooks: [{ type: "command", command: guard }] }]
-        : [],
+      "hooks.PreToolUse": guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : [],
     } as Record<string, unknown[]>,
   };
 }

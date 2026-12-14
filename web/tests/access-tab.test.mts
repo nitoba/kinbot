@@ -259,6 +259,13 @@ test("a bot made from a project: the owner's own sessions there lose the GPG key
   assert.match(text(), /Your own T3 sessions in this project can't use your GPG keys or AWS sign-in either/);
 });
 
+test("#306: a bot made from a project reaches only the conversation it runs in, and the tab says so", async () => {
+  answers = [view({ bot: { ...bot, workspaceRoot: under("site"), adopted: true }, conversations: "thread" })];
+  await render(h(AccessTab, { bot }));
+  await settle();
+  assert.match(text(), /T3 Code's conversations: only the one it runs in\s*this one/);
+});
+
 test("#167, #164: a bot whose settings Kinbot couldn't harden says so, and the profiles kept elsewhere are named", async () => {
   answers = [view()];
   await render(h(AccessTab, { bot }));

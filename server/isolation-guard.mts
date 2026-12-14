@@ -1,28 +1,186 @@
-// The PreToolUse hook Claude runs before a bot calls one of T3's tools that can reach past this thread, while
-// "Isolate bots from Kinbot's secrets" is on (docs/design/ISOLATION.md). The gateway copies this file next to the
-// wrapper (`$KINBOT_HOME/bin`, read-only for bots) and the hook runs it with Kinbot's own runtime. It reads the hook's
-// JSON on stdin and exits 2 with a reason to refuse the call; the command around it turns any other failure into 2 too.
+// The PreToolUse hook Claude runs before a bot calls any of T3's tools, while "Isolate bots from Kinbot's secrets" is on
+// (docs/design/ISOLATION.md). Deny by default: a tool that isn't listed here, a newer T3's included, is refused. The gateway copies
+// this file next to the wrapper (`$KINBOT_HOME/bin`, read-only for bots) and the hook runs it with Kinbot's own runtime. It reads the
+// hook's JSON on stdin and exits 2 with a reason to refuse the call; the command around it turns any other failure into 2 too.
 // No imports beyond Node's: it runs from that copy.
 import { realpathSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-/** T3's tools the guard decides on; the rest of the escape tools are denied outright by the hardening. */
-export const GUARDED_T3_TOOLS = [
+/** The name Claude gives each of T3's tools. */
+const PREFIX = "mcp__t3-code__";
+/** The hook's matcher: every one of T3's tools goes through the guard. */
+export const T3_TOOL_MATCHER = "^mcp__t3-code__";
+
+const PREVIEW_TOOLS = [
+  "t3_preview_list",
+  "t3_preview_close",
+  "preview_act",
+  "preview_dialog",
+  "preview_evaluate",
+  "preview_navigate",
+  "preview_open",
+  "preview_recording_start",
+  "preview_recording_stop",
+  "preview_resize",
+  "preview_set_appearance",
+  "preview_snapshot",
+  "preview_status",
+  "preview_wait_for",
+];
+/** T3 runs these on the calling thread's own repository unless the call names another (`REPOSITORY_ARGS`). */
+const PULL_REQUEST_TOOLS = [
+  "link_pull_request",
+  "link_pull_requests",
+  "unlink_pull_request",
+  "watch_pull_request",
+  "unwatch_pull_request",
+  "pull_request_read",
+  "pull_request_list",
+  "pull_request_update",
+  "pull_request_respond",
+  "pull_request_review",
+  "ci_logs",
+  "ci_rerun",
+  "read_pull_request_guide",
+];
+const REPOSITORY_ARGS = ["repository", "host", "url", "urls"];
+/** The ones that run only in a session whose T3 tools go through the gateway, which checks them itself (`t3-tools-rules.mts`). */
+const RELAYED_ONLY = ["delegate_task", "t3_thread_send"];
+
+/**
+ * In a session whose T3 tools go through the gateway: what it lets through (`T3_TOOL_RULES` in `t3-tools-rules.mts`, which checks
+ * whose each thread, project and routine is). A test keeps the two the same.
+ */
+export const RELAYED_T3_TOOLS: readonly string[] = [
+  ...RELAYED_ONLY,
+  "task_status",
+  "task_cancel",
+  "orchestrator_capabilities",
+  "t3_background_wait",
+  "t3_submit_output",
   "schedule_task",
+  "delete_scheduled_task",
+  "run_scheduled_task_now",
+  "list_scheduled_tasks",
+  "t3_thread_list",
+  "t3_thread_search",
+  "t3_thread_read",
+  "t3_thread_wait",
+  "t3_thread_update",
+  "t3_thread_organize",
+  "t3_thread_interrupt",
+  "t3_workflow_stop",
   "t3_queue",
   "t3_pending_request",
-  "delegate_task",
-  "t3_thread_send",
-] as const;
-/** The ones that run only in a session whose T3 tools go through the gateway, which checks them itself (`t3-tools-rules.mts`). */
-const RELAYED_T3_TOOLS = ["delegate_task", "t3_thread_send"];
+  "t3_project_list",
+  "t3_project_read",
+  "unlink_pull_requests",
+  "list_thread_pull_requests",
+  "list_thread_issues",
+  "t3_worktree_status",
+  "t3_worktree_list",
+  "t3_thread_group",
+  ...PULL_REQUEST_TOOLS,
+  "list_issues",
+  "create_issue",
+  "read_issue",
+  "comment_on_issue",
+  "set_issue_state",
+  "link_issue",
+  "unlink_issue",
+  "html_preview",
+  "html_render",
+  "request_secret",
+  "send_to_user",
+  ...PREVIEW_TOOLS,
+];
+
+/**
+ * In a session whose T3 tools reach T3 itself (a bot made from a project: the wrapper can't tell its session from the owner's there),
+ * only what this hook can check alone. Each acts on this thread: every thread a call names is this one, and none names a project or
+ * machine. Out: what lists or reads other conversations, projects or routines (`t3_thread_list`, `t3_thread_search`,
+ * `t3_project_*`, `t3_worktree_list`, `t3_thread_group`, `delete_scheduled_task`, `run_scheduled_task_now`, `t3_workflow_stop`), and
+ * the issue tools, which find an issue in any tracker of the owner's.
+ */
+export const DIRECT_T3_TOOLS: readonly string[] = [
+  "task_status",
+  "task_cancel",
+  "orchestrator_capabilities",
+  "t3_background_wait",
+  "t3_submit_output",
+  "schedule_task",
+  "list_scheduled_tasks",
+  "t3_queue",
+  "t3_pending_request",
+  "t3_thread_read",
+  "t3_thread_wait",
+  "t3_thread_update",
+  "t3_thread_organize",
+  "t3_thread_interrupt",
+  "t3_worktree_status",
+  "unlink_pull_requests",
+  "list_thread_pull_requests",
+  "list_thread_issues",
+  ...PULL_REQUEST_TOOLS,
+  "html_preview",
+  "html_render",
+  "request_secret",
+  "send_to_user",
+  ...PREVIEW_TOOLS,
+];
+const RELAYED = new Set(RELAYED_T3_TOOLS);
+const DIRECT = new Set(DIRECT_T3_TOOLS);
 
 type Input = Record<string, unknown>;
 
+const NOT_ALLOWED = "This tool is not allowed while Kinbot isolates bots.";
+const OTHER_MACHINES = "Other machines are out of reach while Kinbot isolates bots.";
+const THIS_THREAD_ONLY =
+  "While Kinbot isolates bots, T3's tools reach only this conversation here: leave threadId and projectId out, or name this thread.";
+/** Where T3 takes an image on this machine for a page (`t3-tools-page.mts`): an absolute path right after a quote or `url(`. */
+const NAMES_A_FILE = /["'`](?:\/(?!\/)|[a-z]:[\\/])|url\(\s*(?:\/(?!\/)|[a-z]:[\\/])/i;
+
+/** Why a call naming a machine, a project or a thread other than this one may not run here; checked at every depth. */
+function otherReference(value: unknown, ownThreadId: string | undefined): string | null {
+  if (!value || typeof value !== "object") return null;
+  for (const [key, held] of Object.entries(value)) {
+    // A schema the bot writes for an answer, and a thread of review comments on GitHub, aren't T3's.
+    if (held === undefined || key === "outputSchema" || key === "reviewThreadId") continue;
+    const kind = /(environment|project|thread)_?ids?$/i.exec(key)?.[1]?.toLowerCase();
+    if (kind === "environment") return OTHER_MACHINES;
+    if (kind === "project") return THIS_THREAD_ONLY;
+    if (kind === "thread") {
+      for (const id of Array.isArray(held) ? held : [held])
+        if (typeof id !== "string" || ownThreadId === undefined || id !== ownThreadId) return THIS_THREAD_ONLY;
+    } else {
+      const refused = otherReference(held, ownThreadId);
+      if (refused) return refused;
+    }
+  }
+  return null;
+}
+
+/** What a session that reaches T3 itself may not pass to a tool it may call. */
+function directVerdict(name: string, input: Input, ownThreadId: string | undefined): string | null {
+  const refused = otherReference(input, ownThreadId);
+  if (refused) return refused;
+  if (name === "list_scheduled_tasks" && input.scheduledTaskId !== undefined)
+    return "While Kinbot isolates bots, list this project's routines: leave scheduledTaskId out.";
+  if (name === "html_preview" || name === "html_render") {
+    // T3 opens the file, and every image the page names on this machine, as the owner, outside the sandbox.
+    if (input.path !== undefined || typeof input.html !== "string" || NAMES_A_FILE.test(input.html))
+      return "While Kinbot isolates bots, a page here is inline html that names no file on this machine: put images in as data: URLs.";
+  }
+  if (PULL_REQUEST_TOOLS.includes(name) && REPOSITORY_ARGS.some((key) => input[key] !== undefined))
+    return "While Kinbot isolates bots, T3's pull request tools reach only this project's repository: leave repository, host and url out.";
+  return null;
+}
+
 /**
- * Why a call has to stay out, or null when it may run. Each guarded tool may act only on this thread on this machine:
- * a routine that posts here runs in this sandboxed session, while a routine in another thread or project, a queued
- * message or an answer sent elsewhere would be run by an agent outside the sandbox.
+ * Why a call has to stay out, or null when it may run. `relayed`: the session's T3 tools go through the gateway, which checks whose
+ * each thing is; without it, a call may act only on this thread on this machine. A routine that posts here runs in this sandboxed
+ * session, while a routine in another thread or project, a queued message or an answer sent elsewhere would be run by an agent
+ * outside the sandbox.
  */
 export function t3ToolVerdict(
   tool: string,
@@ -30,13 +188,14 @@ export function t3ToolVerdict(
   ownThreadId: string | undefined,
   relayed = false,
 ): string | null {
+  // Only the exact name passes: a tool reached another way (`tool_call`, which runs any of T3's by name) is one more name to refuse.
+  if (!tool.startsWith(PREFIX)) return NOT_ALLOWED;
+  const name = tool.slice(PREFIX.length);
+  if (RELAYED_ONLY.includes(name) && !relayed)
+    return "While Kinbot isolates bots, T3's tools can't start a helper or message another conversation from this one. Do the work here, with your own subagents.";
+  if (!(relayed ? RELAYED : DIRECT).has(name)) return NOT_ALLOWED;
   // Strict on shape: T3 may read `"false"` or `""` its own way, so only the exact values below pass.
-  const name = tool.replace(/^mcp__t3-code__/, "");
-  if (input.environmentId !== undefined) return "Other machines are out of reach while Kinbot isolates bots.";
-  if (RELAYED_T3_TOOLS.includes(name))
-    return relayed
-      ? null
-      : "While Kinbot isolates bots, T3's tools can't start a helper or message another conversation from this one. Do the work here, with your own subagents.";
+  if (input.environmentId !== undefined) return OTHER_MACHINES;
   if (name === "schedule_task") {
     const bind = input.bindToCurrentThread;
     if ((bind !== undefined && bind !== true) || (input.projectId !== undefined && bind !== true))
@@ -48,16 +207,21 @@ export function t3ToolVerdict(
   if (name === "t3_queue" || name === "t3_pending_request") {
     if (input.threadId !== undefined && input.threadId !== ownThreadId)
       return "While Kinbot isolates bots, this works only on this thread: leave threadId out.";
-    return null;
   }
-  return "This tool is not allowed while Kinbot isolates bots.";
+  // T3's other browser profiles are the owner's, with the owner's sign-ins.
+  if (name === "preview_open" && input.profileId !== undefined)
+    return "While Kinbot isolates bots, the preview browser opens only in its default profile: leave profileId out.";
+  return relayed ? null : directVerdict(name, input, ownThreadId);
 }
 
 async function main() {
   let text = "";
   for await (const chunk of process.stdin) text += chunk;
   const event = JSON.parse(text) as { tool_name?: unknown; tool_input?: unknown };
-  const input = event.tool_input && typeof event.tool_input === "object" ? (event.tool_input as Input) : {};
+  const input =
+    event.tool_input && typeof event.tool_input === "object" && !Array.isArray(event.tool_input)
+      ? (event.tool_input as Input)
+      : {};
   const reason = t3ToolVerdict(
     String(event.tool_name ?? ""),
     input,

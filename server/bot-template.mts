@@ -141,7 +141,7 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 - When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
 ${
   isolation === "own" || isolation === "project"
-    ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. To change a routine's prompt, delete it and create it again.
+    ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. ${isolation === "own" ? "To change a routine's prompt, delete it and create it again." : `To change a routine's prompt, or to delete or run one, ask ${userName} to do it in T3.`}
 `
     : ""
 }- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.
@@ -161,7 +161,7 @@ ${
 - Report results, not activity. Tell ${userName} what finished, what is waiting and what needs a decision, and link the threads.
 
 `
-}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName) : ""}## Other Bots
+}${isolated ? "" : codingWorkSection(bot.codingWork ?? settings.codingWork ?? null, userName)}${settings.beta?.projects ? projectsBoardSection(userName, isolated) : ""}## Other Bots
 ${
   isolation === "own"
     ? `- ${PRODUCT_NAME} isolates Bots, so you see only your own folder and the shared memory, never another Bot's folder or conversations. You can send a message to another Bot's main thread with \`t3_thread_send\` when ${userName} gives you its thread id, starting with "From ${bot.name}:", and you won't read the answer there; otherwise tell ${userName} what to pass on and to whom.
@@ -272,7 +272,7 @@ function isolatedThreadsSection(isolation: BotIsolation, userName: string, timez
     isolation === "project"
       ? `- ${switchedOn}. You were made from a project, so you can't start, message, configure or hand off other threads, Bots or machines: \`delegate_task\`, \`t3_thread_launch\`, \`t3_thread_send\` and the like are blocked. Don't look for another way around it.
 - Do the work in this thread, with your own subagents for parallel parts. ${start}
-- T3's other tools still reach every conversation ${read}: read or change one that isn't yours only when ${userName} asks.`
+- T3's tools reach only this conversation: other threads, projects and routines can't be listed, read or changed, and pull requests only in this project's repository. A page you show with \`html_render\` is inline HTML, with images as data: URLs.`
       : isolation === "uncovered"
         ? `- ${switchedOn}. It covers only Bots on Claude, and this conversation runs on another provider, so T3's tools reach every conversation here ${read}. Read, message or change one that isn't yours only when ${userName} asks.
 - Do the work in this thread, with your own subagents or \`delegate_task\` for parallel parts. ${start}`
@@ -288,12 +288,16 @@ ${lines}
 }
 
 /** Only while Settings → Beta → Projects board is on. */
-function projectsBoardSection(userName: string): string {
+function projectsBoardSection(userName: string, isolated: boolean): string {
+  // While Bots are isolated, T3's tools don't reach other machines or projects.
+  const live = isolated
+    ? "correct the board where you know it's out of date"
+    : `check live state with T3's tools (\`t3_environment_links\`, \`t3_thread_list\` with \`allProjects: true\`, \`t3_project_list\`) and correct the board where it's out of date`;
   return `## Projects board
 - ${userName}'s Projects page is a live board shared by them and every Bot: projects, to-dos, machines, what runs where (services), repos, notes and links, split into areas like work and personal. Use the \`projects_*\` tools on the \`bot\` server; each change shows up on their screen at once, marked as yours.
 - Keep it true without being asked. When ${userName} mentions something to do, a new project, a deadline, a machine or something running, add or update it. Mark to-dos done when the work is finished. Check \`projects_overview\` or \`projects_find\` first so you don't add duplicates.
 - Link what you work on: when you start or continue a thread for an item, add a thread link to it (\`addLinks: [{type: "thread", threadId, environmentId}]\`), and link related items to each other.
-- When asked what's on their plate or what's running where, read the board, then check live state with T3's tools (\`t3_environment_links\`, \`t3_thread_list\` with \`allProjects: true\`, \`t3_project_list\`) and correct the board where it's out of date.
+- When asked what's on their plate or what's running where, read the board, then ${live}.
 - Every item has a link (\`link\` in tool results). Share it in chat as a normal Markdown link so ${userName} can open it in one tap.
 - Notes go in \`body\` as Markdown. Rewrite rather than pile on. Don't put secrets on the board; they belong in the Vault.
 

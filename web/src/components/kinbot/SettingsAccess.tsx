@@ -121,20 +121,20 @@ function DesktopCard({ desktop }: { desktop: Settings["desktop"] }) {
 /** A small screen with the bot's pointer at work on it. Decoration. */
 function ScreenArt({ address }: { address: string }) {
   return (
-    <span aria-hidden="true" className="kin-screen">
-      <span className="kin-screen-bar">
+    <span aria-hidden="true" className="kin-access-screen">
+      <span className="kin-access-screen-bar">
         <i />
         <i />
         <i />
         <span>{address}</span>
       </span>
-      <span className="kin-screen-page">
+      <span className="kin-access-screen-page">
         <i />
         <i />
         <i />
         <b />
       </span>
-      <MousePointerIcon size={18} className="kin-screen-pointer" />
+      <MousePointerIcon size={18} className="kin-access-screen-pointer" />
     </span>
   );
 }

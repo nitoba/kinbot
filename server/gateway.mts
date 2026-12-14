@@ -262,7 +262,7 @@ import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./ex
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
-import { OrganizationError, openOrganizationsStore } from "./organizations-store.mts";
+import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
 import { t3Socket } from "./route-classes.mts";
 import { createRoomEngine } from "./room-turn.mts";
@@ -324,6 +324,11 @@ import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-acce
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { createVaultRoutes } from "./routes/vault.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
+import {
+  createOrganizationsGuard,
+  organizationsMarkerReader,
+  writeOrganizationsMarker,
+} from "./organizations-guard.mts";
 import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
@@ -1265,12 +1270,37 @@ const organizationsLink = linkOrganizations({
     return { bots, rooms: roomList };
   },
 });
+// (#306) Whether the organizations can be told apart now; with two or more that can't (the store not open yet, another
+// machine's), the Vault and the shared memory fail closed (organizations-guard.mts).
+const organizationsView = createOrganizationsGuard({
+  store: organizationsLink.store,
+  peek: () => peekOrganizations(keysDir),
+  marker: organizationsMarkerReader(appDir),
+  log: (line) => console.warn(line),
+});
+/** (#306) The cluster's marker: this machine's organizations, written when they change (or, at the start, when none is there). */
+function markOrganizations(onlyIfMissing: boolean) {
+  const store = organizationsLink.store();
+  if (!store || (onlyIfMissing && store.count() < 2)) return;
+  void writeOrganizationsMarker(
+    appDir,
+    store.list().map((organization) => organization.id),
+    { onlyIfMissing },
+  )
+    .then((wrote) => wrote && nodeSync.scheduleSync())
+    .catch((error) => console.warn("[organizations] Couldn't write the cluster's marker:", (error as Error).message));
+}
 // (#306) Each organization's shared memory (shared-memory-places.mts): the first's is `.botapp/shared-memory.md`, as before.
-const sharedMemoryPlaces = createSharedMemoryPlaces({ appDir, store: organizationsLink.store });
+const sharedMemoryPlaces = createSharedMemoryPlaces({
+  appDir,
+  store: organizationsLink.store,
+  view: organizationsView,
+});
 isolationPaths.sharedMemoryApart = () => sharedMemoryPlaces.separate();
 // (#306) Each Vault item is in one organization; a bot sees only its own's (vault-organizations.mts).
 const vaultOrganizations = createVaultOrganizations({
   store: organizationsLink.store,
+  view: organizationsView,
   itemIds: async () => (await vaultStore.list()).map((item) => item.id),
   log: (line) => console.warn(line),
 });
@@ -4170,6 +4200,7 @@ const organizationRoutes = createOrganizationRoutes({
   onChange: () => {
     events.emit("organizations");
     sharedMemoryMaybeMoved(); // (#306) a second organization keeps its shared memory apart
+    markOrganizations(false); // (#306) the other machines of a cluster learn they can't tell them apart
   },
 });
 const projectRoutes = createProjectRoutes({
@@ -7177,4 +7208,7 @@ void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error)
 // (#306) The first start makes the first organization and puts every bot and room in it (routines follow their bot); every
 // start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
 // of the start.
-void organizationsLink.place().then(sharedMemoryMaybeMoved);
+void organizationsLink.place().then(() => {
+  sharedMemoryMaybeMoved();
+  markOrganizations(true);
+});

@@ -28,14 +28,9 @@ export function createVaultRoutes({
   const router = createRouter();
   const itemPath = /^\/api\/vault\/([\w-]+)$/;
   const scopeOf = (url: URL) => organizations.ownerScope(url.searchParams.get("org"));
-  /** Puts what was just made in the organization, or takes it out again: it is never left where another's bots see it. */
-  const place = async (org: string | null, ids: readonly string[]) => {
-    try {
-      for (const id of ids) organizations.placeOwned(org, id);
-    } catch (error) {
-      for (const id of ids) await vault.remove(id).catch(() => {});
-      throw error;
-    }
+  /** Puts what is being made in the organization before it is saved: it is never seen where another's bots reach it. */
+  const placeIn = (org: string | null) => (ids: readonly string[]) => {
+    for (const id of ids) organizations.placeOwned(org, id);
   };
   router.get("/api/vault", async ({ res, url }) => {
     const inScope = organizations.inScope(scopeOf(url));
@@ -45,16 +40,16 @@ export function createVaultRoutes({
   router.post("/api/vault", async ({ req, res, url }) => {
     requireJson(req);
     const org = scopeOf(url);
-    const item = await vault.create(await readBody(req));
-    await place(org, [item.id]);
-    return send(res, 200, item);
+    return send(res, 200, await vault.create(await readBody(req), { place: placeIn(org) }));
   });
   router.post("/api/vault/import", async ({ req, res, url }) => {
     requireJson(req);
     const org = scopeOf(url);
     const body = await readBody(req, 8 << 20);
-    const { addedIds, ...result } = await vault.importItems(body.items, { mayMatch: organizations.inScope(org) });
-    await place(org, addedIds);
+    const { addedIds: _added, ...result } = await vault.importItems(body.items, {
+      mayMatch: organizations.inScope(org),
+      place: placeIn(org),
+    });
     console.log(`vault: imported ${result.added} added, ${result.updated} updated, ${result.skipped} skipped`);
     return send(res, 200, result);
   });

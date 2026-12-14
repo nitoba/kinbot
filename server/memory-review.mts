@@ -270,7 +270,8 @@ export function createMemoryReview({
         ...input,
         adopt: async (written, before) => {
           try {
-            if (input.scope === "shared") await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
+            if (input.scope === "shared")
+              await ledger.adoptSharedLocked(written, before, input.sharedFile); // (#306) that file's list
             else if (bot && current) await ledger.adoptLocked(bot, current);
           } catch (error) {
             log(`memory: adopting the person's save failed: ${(error as Error).message}`);

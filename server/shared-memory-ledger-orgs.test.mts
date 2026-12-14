@@ -64,8 +64,9 @@ function setup(t: TestContext) {
   /** What the bot's `<memory>` block carries of its organization's shared memory. */
   const sharedSeenBy = async (slug: string) => {
     const judged = await review.judge({ slug, botDir: bots[slug] });
-    return (await readSnapshot({ botDir: bots[slug], sharedFile: places.pathFor(slug), judge: { shared: judged.shared } }))
-      .shared;
+    return (
+      await readSnapshot({ botDir: bots[slug], sharedFile: places.pathFor(slug), judge: { shared: judged.shared } })
+    ).shared;
   };
   return { keys, firstFile, places, review, ownerAdds, sharedSeenBy };
 }

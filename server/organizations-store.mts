@@ -4,7 +4,7 @@
 // belong to their bot's (organizations.mts). A Kinbot from before this file never opens it, so going back to one loses
 // nothing: the file only adds.
 import { randomBytes } from "node:crypto";
-import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
+import { chmodSync, closeSync, existsSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { LOCALES, translate } from "../shared/i18n/index.mts";
@@ -95,6 +95,37 @@ export function organizationName(value: unknown): string {
 }
 
 export type OrganizationsStore = ReturnType<typeof openOrganizationsStore>;
+
+/** (#306) What `organizations.db` says, read only: its organizations, oldest first, and each placed bot's. */
+export type OrganizationsPeek = { ids: readonly string[]; bots: ReadonlyMap<string, string> };
+
+/**
+ * Reads the organizations without opening the store (organizations-guard.mts): for while the store isn't open yet, so two
+ * organizations are kept apart even before the bots are placed. Null: there is no file yet. Throws when it can't be read.
+ */
+export function peekOrganizations(keysDir: string): OrganizationsPeek | null {
+  const file = path.join(keysDir, ORGANIZATIONS_DB);
+  if (!existsSync(file)) return null;
+  const db = new DatabaseSync(file, { readOnly: true });
+  try {
+    db.exec("PRAGMA busy_timeout = 1000");
+    const has = (table: string) =>
+      Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table));
+    if (!has("organization")) return { ids: [], bots: new Map() };
+    const ids = (db.prepare("SELECT id FROM organization ORDER BY created_at, rowid").all() as { id: string }[]).map(
+      (row) => row.id,
+    );
+    const bots = has("bot_organization")
+      ? (db.prepare("SELECT slug, organization_id FROM bot_organization").all() as {
+          slug: string;
+          organization_id: string;
+        }[])
+      : [];
+    return { ids, bots: new Map(bots.map((row) => [row.slug, row.organization_id])) };
+  } finally {
+    db.close();
+  }
+}
 
 /** Opens (and makes) the organizations of an install. Throws when they can't be read: the caller then runs without. */
 export function openOrganizationsStore(

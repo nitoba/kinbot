@@ -167,12 +167,18 @@ test("bot tools: a bot of one organization can't list, fill or overwrite another
   assert.equal(store.vaultItemOrganization(personalLogin.id), personal.id);
 });
 
-test("a bot in no organization can't keep what it saves", async (t) => {
+test("a bot in no organization can't save: the item is never kept", async (t) => {
   const { dir, vault, organizations } = setup(t);
   const access = createVaultAccess({ file: path.join(dir, "vault-access.json"), existingBots: async () => [] });
   const scoped = scopedVaultAccess(access, organizations);
-  const item = await vault.create({ type: "contact", name: "Someone" });
-  await assert.rejects(scoped.add("stray", item.id), /isn't in an organization/);
+  await assert.rejects(
+    vault.create(
+      { type: "contact", name: "Someone" },
+      { place: (ids) => ids.forEach((id) => scoped.place("stray", id)) },
+    ),
+    /isn't in an organization/,
+  );
+  assert.deepEqual(await vault.list(), []);
 });
 
 type Answer = { status: number; body: any };

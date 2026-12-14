@@ -7,8 +7,12 @@
 // organization searches its own memory, and its organization's shared memory reaches it in the `<memory>` block. With two
 // organizations or more, an isolated session no longer finds any shared file in `.botapp` (isolation.mts `botAppFiles`): the
 // sandbox can't tell the bots apart there, and the `<memory>` block already carries each one's.
+//
+// While two organizations or more can't be told apart (organizations-guard.mts: the store isn't open yet, or another
+// machine's organizations), only a bot `organizations.db` says is in the first keeps the first file; every other has none.
 import { promises as fs } from "node:fs";
 import path from "node:path";
+import { storeView, type OrganizationsView } from "./organizations-guard.mts";
 import { createFileOnce } from "./safe-write.mts";
 
 export const SHARED_MEMORY = "shared-memory.md";
@@ -25,35 +29,34 @@ export type SharedMemoryOrgStore = {
 export function createSharedMemoryPlaces({
   appDir,
   store,
+  view = storeView(store),
 }: {
   /** `<botsRoot>/.botapp`. */
   appDir: string;
-  /** The store, or null while it isn't open: then every bot reads the first file, as before organizations. */
+  /** The store, or null while it isn't open. */
   store: () => SharedMemoryOrgStore | null;
+  /** Whether the organizations can be told apart now (organizations-guard.mts); without it, the store's count says. */
+  view?: () => OrganizationsView<SharedMemoryOrgStore>;
 }) {
   const first = path.join(appDir, SHARED_MEMORY);
-  /** The store when there is something to keep apart: two organizations or more. */
-  const many = () => {
-    const opened = store();
-    return opened && opened.count() > 1 ? opened : null;
-  };
   /** An organization's file (the first's is the one from before organizations). */
   const ofOrganization = (org: string, organizations: SharedMemoryOrgStore) =>
     org === organizations.list()[0]?.id || !ORG_ID.test(org) ? first : path.join(appDir, "orgs", org, SHARED_MEMORY);
 
   /** The file of a bot's organization. Null: with two organizations or more, a bot in none has no shared memory. */
   function pathFor(slug: string): string | null {
-    const organizations = many();
-    if (!organizations) return first;
-    const org = organizations.botOrganization(slug);
-    return org ? ofOrganization(org, organizations) : null;
+    const now = view();
+    if (now.kind === "one") return first;
+    if (now.kind === "closed") return now.first && now.botOrganization(slug) === now.first ? first : null;
+    const org = now.store.botOrganization(slug);
+    return org ? ofOrganization(org, now.store) : null;
   }
 
   return {
     /** The first organization's file: `.botapp/shared-memory.md`. */
     first,
     /** Whether shared memory is kept apart now (two organizations or more). */
-    separate: () => many() !== null,
+    separate: () => view().kind !== "one",
     pathFor,
     /** `pathFor`, with the file made (and its folder) when it isn't there yet, so a save has somewhere to go. */
     async fileFor(slug: string): Promise<string | null> {

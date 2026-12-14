@@ -330,6 +330,8 @@ export const CONTACT_CSV_HEADER = [
 // ---------- the store ----------
 /** What a mutation hands back: the next item list and the caller's result. */
 type Mutation<T> = { next: VaultItem[]; result: T };
+/** (#306) Called with the ids of the items a change adds, before they are saved. */
+type Place = (ids: readonly string[]) => void;
 
 export type Vault = ReturnType<typeof createVault>;
 export function createVault({
@@ -383,11 +385,20 @@ export function createVault({
   }
 
   /** Runs fn(items) → next items under a lock and persists the result. */
-  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T>): Promise<T> {
+  /**
+   * `place` gets the new items' ids before they are saved (#306: their organization is written first, so no reader sees one
+   * where it isn't); when it throws, nothing is saved.
+   */
+  function mutate<T>(fn: (items: VaultItem[]) => Mutation<T>, place?: Place): Promise<T> {
     const run = queue.then(async () => {
       const current = await load();
       const { next, result } = await fn(current.slice());
       if (next.length > MAX_ITEMS) throw httpError(400, `The vault holds at most ${MAX_ITEMS} items.`);
+      if (place) {
+        const had = new Set(current.map((item) => item.id));
+        const added = next.filter((item) => !had.has(item.id)).map((item) => item.id);
+        if (added.length) place(added);
+      }
       await save(next);
       return result;
     });
@@ -428,11 +439,11 @@ export function createVault({
       if (!item) return null;
       return reveal ? { ...item } : redact(item);
     },
-    create(input?: VaultInput | null) {
+    create(input?: VaultInput | null, { place }: { place?: Place } = {}) {
       return mutate((all) => {
         const item = normalize(input ?? {});
         return { next: [...all, item], result: redact(item) };
-      });
+      }, place);
     },
     update(id: string, patch?: VaultInput | null) {
       return mutate((all) => {
@@ -454,7 +465,10 @@ export function createVault({
      * Saves a login a Bot collected with T3's secure card. A login with the same domain and username
      * is updated instead of duplicated, when `mayUpdate` allows that item (a bot updates only what it may use, #306).
      */
-    saveLogin(input?: VaultInput | null, { mayUpdate = () => true }: { mayUpdate?: (id: string) => boolean } = {}) {
+    saveLogin(
+      input?: VaultInput | null,
+      { mayUpdate = () => true, place }: { mayUpdate?: (id: string) => boolean; place?: Place } = {},
+    ) {
       return mutate((all) => {
         const item = normalize({ ...(input ?? {}), type: "login" });
         const domain = siteDomain(item.website);
@@ -474,14 +488,17 @@ export function createVault({
           delete patch.website;
         all[i] = normalize(patch, all[i]);
         return { next: all, result: { item: redact(all[i]), updated: true } };
-      });
+      }, place);
     },
     /**
      * Adds imported items. A login with the same domain and username as a saved one updates it
      * (password and hints); an identical one is skipped. Only items `mayMatch` allows are compared (#306: the
      * organization's); `addedIds` names the items it added.
      */
-    importItems(list: unknown, { mayMatch = () => true }: { mayMatch?: (id: string) => boolean } = {}) {
+    importItems(
+      list: unknown,
+      { mayMatch = () => true, place }: { mayMatch?: (id: string) => boolean; place?: Place } = {},
+    ) {
       if (!Array.isArray(list)) throw httpError(400, "items must be a list");
       return mutate((all) => {
         let added = 0,
@@ -554,7 +571,7 @@ export function createVault({
           added++;
         }
         return { next: all, result: { added, updated, skipped, addedIds } };
-      });
+      }, place);
     },
     /** CSV with passwords: logins in Chrome's format, or contact info in the Bot format. */
     async exportCsv(type = "login", { only = () => true }: { only?: (id: string) => boolean } = {}) {

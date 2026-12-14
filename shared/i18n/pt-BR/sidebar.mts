@@ -6,6 +6,7 @@ export const PT_SIDEBAR: Record<keyof typeof EN_SIDEBAR, string> = {
   "sidebar.chats": "Conversas",
   "sidebar.work": "Trabalho",
   "sidebar.map": "Mapa dos bots",
+  "sidebar.dashboard": "Painel",
   "sidebar.newItem": "novo na barra lateral",
   "sidebar.navigation": "Navegação",
   "sidebar.t3.open": "T3 conectado",

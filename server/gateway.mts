@@ -1321,7 +1321,7 @@ function organizationConnectionsChanged() {
 /** (#306) Every bot's project held to its organization again, then every thread and routine checked again. */
 function holdToOrganizations() {
   void holdAllProjects()
-    .then(() => modelGuard.recheckAll())
+    .then(() => (connectionsLink.layout().ids.length >= 2 ? modelGuard.recheckAll() : undefined))
     .catch((error) =>
       console.warn(
         "[organizations] Holding the bots' projects failed:",
@@ -6849,22 +6849,25 @@ const server = http.createServer(async (req, res) => {
       if (preview.routines.length) {
         // Each routine comes in paused, on the new Bot's project, with its model; a failure is said, never fatal
         // (#306) On one of its organization's AI accounts; with none, the routines aren't imported (said below).
-        const model = await modelGuard
+        const picked = await modelGuard
           .launchModelOf(created.slug, created.model ?? (await settingsOrDefaults()).defaultModel)
-          .catch(() => null);
+          .then(
+            (model) => ({ model }),
+            () => null,
+          );
         const outcome =
-          created.projectId && created.mainThreadId && model
+          created.projectId && created.mainThreadId && picked
             ? await importRoutines({
                 client: await t3rpc(),
                 bot: created,
                 routines: preview.routines,
-                modelSelection: model,
+                modelSelection: picked.model,
                 runtimeMode: "approval-required",
               }).catch((error: Error) => ({ imported: 0, failed: [error.message] }))
             : {
                 imported: 0,
                 failed: [
-                  model ? "the Bot's conversation has not started yet" : "its organization has no AI account yet",
+                  picked ? "the Bot's conversation has not started yet" : "its organization has no AI account yet",
                 ],
               };
         if (outcome.imported)

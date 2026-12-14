@@ -460,7 +460,8 @@ export function createModelGuard({
         threads.set(thread.id, thread);
         // A snapshot is every thread there is: only a change, or one never seen, is looked at. (#306) A turn that starts is
         // a change too: a thread kept on another organization's account must not run a turn there.
-        const startedRun = !!thread.activeRunId && thread.activeRunId !== before?.activeRunId;
+        const startedRun =
+          !!orgInstances && orgsLimited() && !!thread.activeRunId && thread.activeRunId !== before?.activeRunId;
         if (before && !startedRun && JSON.stringify(before.modelSelection) === JSON.stringify(thread.modelSelection))
           continue;
         void checkThread(thread).catch(swallow(`thread ${thread.id}`));

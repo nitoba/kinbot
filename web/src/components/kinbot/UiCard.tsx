@@ -74,6 +74,35 @@ function UiFrame({ spec, context }: { spec: UiSpec; context: UiCardContext }) {
   );
 }
 
+const ignore = () => {};
+const never = () => false;
+
+/** (#307) A card only to look at, as the dashboard shows it: the bot's pieces, without its header (the dashboard draws its own)
+ * and without buttons (nothing on the dashboard sends anything). */
+export function UiShow({ spec }: { spec: UiSpec }) {
+  const context = useMemo<UiCardContext>(
+    () => ({
+      spec,
+      values: initialValues(spec),
+      setValue: ignore,
+      problems: {},
+      showProblems: false,
+      locked: true,
+      frozen: true,
+      variants: buttonVariants(spec),
+      sends: {},
+      sending: null,
+      press: ignore,
+      armed: never,
+      footer: "idle",
+      retry: ignore,
+      attempted: false,
+    }),
+    [spec],
+  );
+  return <UiFrame spec={spec} context={context} />;
+}
+
 /** Why an answer didn't go out, as the footer says it. */
 type SendProblem = "offline" | "access" | "unconfirmed";
 /** How long the thread has to show an answer T3 took before the card says it can't be sure. */

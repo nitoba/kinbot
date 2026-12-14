@@ -80,6 +80,18 @@ export function openBotMap() {
   set({ page: "map", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }
 
+/** (#307) The dashboard of cards, on one tab when `tabId` names it. */
+export function openDashboard(tabId: string | null = null) {
+  set({
+    page: "dashboard",
+    dashboardTab: tabId,
+    projectItemId: null,
+    exchangeBotSlug: null,
+    dialog: null,
+    detailsOpen: false,
+  });
+}
+
 export function openWork() {
   set({ page: "work", projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false });
 }

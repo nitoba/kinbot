@@ -9,6 +9,7 @@ export type Navigation =
   | { view: "exchange"; slug: string; threadId: string | null; otherSlug: string }
   | { view: "projects"; itemId: string | null }
   | { view: "map" }
+  | { view: "dashboard" }
   | { view: "work" }
   | { view: "needs" }
   | { view: "health" }
@@ -29,6 +30,7 @@ type RouteState = {
   page?:
     | "projects"
     | "map"
+    | "dashboard"
     | "room"
     | "work"
     | "needs"
@@ -58,6 +60,7 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
     };
   if (state.page === "room" && state.selectedRoom) return { view: "room", roomId: state.selectedRoom };
   if (state.page === "map") return { view: "map" };
+  if (state.page === "dashboard") return { view: "dashboard" };
   if (state.page === "work") return { view: "work" };
   if (state.page === "needs") return { view: "needs" };
   if (state.page === "health") return { view: "health" };
@@ -84,6 +87,7 @@ export function navigationUrl(route: Navigation, pathname: string) {
     query.set("bot", route.slug);
   } else if (
     route.view === "map" ||
+    route.view === "dashboard" ||
     route.view === "work" ||
     route.view === "needs" ||
     route.view === "health" ||
@@ -140,6 +144,7 @@ export function readNavigation(value: unknown): Navigation | null {
   if (typeof value !== "object" || value === null || !("view" in value)) return null;
   if (value.view === "list") return { view: "list" };
   if (value.view === "map") return { view: "map" };
+  if (value.view === "dashboard") return { view: "dashboard" };
   if (value.view === "work") return { view: "work" };
   if (value.view === "needs") return { view: "needs" };
   if (value.view === "health") return { view: "health" };
@@ -195,6 +200,8 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
     };
   if (route.view === "map")
     return { page: "map" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
+  if (route.view === "dashboard")
+    return { page: "dashboard" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
   if (route.view === "work")
     return { page: "work" as const, projectItemId: null, exchangeBotSlug: null, dialog: null, detailsOpen: false };
   if (route.view === "needs")

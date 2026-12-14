@@ -172,6 +172,7 @@ export type State = {
   page:
     | "projects"
     | "map"
+    | "dashboard"
     | "room"
     | "work"
     | "needs"
@@ -188,6 +189,8 @@ export type State = {
   routineFocus: string | null;
   /** The Needs you item the page opens on (Home's rows); consumed once by the page. */
   needsFocus: string | null;
+  /** (#307) The dashboard tab another page sent the person to (Home's strip); consumed once by the page. */
+  dashboardTab: string | null;
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;
@@ -264,6 +267,7 @@ export const useApp = create<State>(() => ({
   page: null,
   routineFocus: null,
   needsFocus: null,
+  dashboardTab: null,
   projectItemId: null,
   rooms: {},
   roomView: null,

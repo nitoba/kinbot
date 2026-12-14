@@ -91,6 +91,10 @@ export const PT_DASHBOARD: Record<keyof typeof EN_DASHBOARD, string> = {
   "dash.suggestNo": "Não",
   "dash.suggestDeclined": "Você disse não. {bot} não vai oferecer isto de novo.",
 
+  "dash.tool.pin": "Fixou um cartão no painel",
+  "dash.tool.suggest": "Ofereceu fixar um cartão",
+  "dash.tool.refresh": "Atualizou um cartão do painel",
+
   "dash.homeTitle": "Painel",
   "dash.homeOpen": "Abrir o painel",
 

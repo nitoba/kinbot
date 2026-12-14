@@ -34,7 +34,7 @@ import {
   type DashboardView,
   type StaleReason,
 } from "../shared/dashboard.mts";
-import { checkUiSpec, type UiSpec } from "../shared/ui-spec.mts";
+import { checkUiSpec } from "../shared/ui-spec.mts";
 import type { RoutineTask } from "./routine-history.mts";
 import { replaceFile } from "./safe-write.mts";
 
@@ -106,7 +106,10 @@ function parseCard(raw: unknown): DashboardCard | null {
     updatedAt: v.updatedAt as string,
     routine:
       routine && typeof routine.taskId === "string" && TASK.test(routine.taskId)
-        ? { taskId: routine.taskId, time: typeof routine.time === "string" && TIME.test(routine.time) ? routine.time : DEFAULT_TIME }
+        ? {
+            taskId: routine.taskId,
+            time: typeof routine.time === "string" && TIME.test(routine.time) ? routine.time : DEFAULT_TIME,
+          }
         : null,
     refreshing: stamp(v.refreshing),
     stale:
@@ -151,6 +154,9 @@ export function parseDashboard(raw: unknown): State {
   });
   return { version: 1, tabs, cards, removed, declined: declined.slice(-200) };
 }
+
+const timeOf = (value: unknown) => (typeof value === "string" && TIME.test(value) ? value : DEFAULT_TIME);
+const size = (value: unknown): CardSize | undefined => (value === "wide" || value === "small" ? value : undefined);
 
 export type PinInput = {
   bot: string;
@@ -215,7 +221,9 @@ export function createDashboard({
     next.removed = next.removed.filter((entry) => !expired.includes(entry));
     for (const entry of expired)
       if (entry.card.routine && routines)
-        void routines.remove(entry.card.routine.taskId).catch((error: Error) => log(`dashboard: routine stays: ${error.message}`));
+        void routines
+          .remove(entry.card.routine.taskId)
+          .catch((error: Error) => log(`dashboard: routine stays: ${error.message}`));
     await fs.mkdir(path.dirname(file), { recursive: true });
     await replaceFile(file, `${JSON.stringify(next, null, 2)}\n`, 0o600);
     state = next;
@@ -238,14 +246,18 @@ export function createDashboard({
   function newTab(s: State, raw: unknown): [State, DashboardTab] {
     const name = tabName(raw);
     if (!name) throw fail(400, "A tab needs a name.", "bad-tab");
-    if (s.tabs.length >= DASHBOARD_LIMITS.tabs) throw fail(400, `At most ${DASHBOARD_LIMITS.tabs} tabs.`, "too-many-tabs");
+    if (s.tabs.length >= DASHBOARD_LIMITS.tabs)
+      throw fail(400, `At most ${DASHBOARD_LIMITS.tabs} tabs.`, "too-many-tabs");
     const same = s.tabs.find((tab) => tab.name.toLocaleLowerCase() === name.toLocaleLowerCase());
     if (same) return [s, same];
     const tab = { id: newId("tab"), name };
     return [{ ...s, tabs: [...s.tabs, tab] }, tab];
   }
 
-  async function withRoutine(card: DashboardCard, time: string): Promise<{ card: DashboardCard; routineError?: string }> {
+  async function withRoutine(
+    card: DashboardCard,
+    time: string,
+  ): Promise<{ card: DashboardCard; routineError?: string }> {
     if (!routines) return { card, routineError: "Routines aren't available here." };
     try {
       const taskId = await routines.save(card, time);
@@ -255,9 +267,6 @@ export function createDashboard({
       return { card, routineError: (error as Error).message };
     }
   }
-
-  const time = (value: unknown) => (typeof value === "string" && TIME.test(value) ? value : DEFAULT_TIME);
-  const size = (value: unknown): CardSize | undefined => (value === "wide" || value === "small" ? value : undefined);
 
   return {
     view: () => queued(async () => viewOf(await read())),
@@ -280,7 +289,9 @@ export function createDashboard({
         if (s.cards.length >= DASHBOARD_LIMITS.cards)
           throw fail(400, `The dashboard holds at most ${DASHBOARD_LIMITS.cards} cards.`, "too-many-cards");
         const itemId = typeof input.itemId === "string" && THREAD.test(input.itemId) ? input.itemId : null;
-        const already = itemId ? s.cards.find((card) => card.threadId === input.threadId && card.itemId === itemId) : undefined;
+        const already = itemId
+          ? s.cards.find((card) => card.threadId === input.threadId && card.itemId === itemId)
+          : undefined;
         if (already) return { view: viewOf(s), card: mask(already) };
         let tab = typeof input.tabId === "string" ? s.tabs.find((entry) => entry.id === input.tabId) : undefined;
         if (!tab) [s, tab] = newTab(s, tabName(input.tabName) || s.tabs[0]?.name || defaultTab());
@@ -303,7 +314,7 @@ export function createDashboard({
           stale: null,
         };
         let routineError: string | undefined;
-        if (input.keep) ({ card, routineError } = await withRoutine(card, time(input.time)));
+        if (input.keep) ({ card, routineError } = await withRoutine(card, timeOf(input.time)));
         await save({ ...s, cards: [...s.cards, card] });
         return { view: viewOf(state!), card: mask(card), ...(routineError ? { routineError } : {}) };
       }),
@@ -324,12 +335,14 @@ export function createDashboard({
           card = { ...card, home: patch.home };
         }
         if (patch.keep === false && card.routine) {
-          await routines?.remove(card.routine.taskId).catch((error: Error) => log(`dashboard: routine stays: ${error.message}`));
+          await routines
+            ?.remove(card.routine.taskId)
+            .catch((error: Error) => log(`dashboard: routine stays: ${error.message}`));
           card = { ...card, routine: null, refreshing: null, stale: null };
         } else if (patch.keep === true || (patch.time !== undefined && card.routine)) {
           if (patch.time !== undefined && !(typeof patch.time === "string" && TIME.test(patch.time)))
             throw fail(400, "A time is HH:MM.", "bad-time");
-          const wanted = time(patch.time ?? card.routine?.time);
+          const wanted = timeOf(patch.time ?? card.routine?.time);
           if (!card.routine || card.routine.time !== wanted) {
             const result = await withRoutine(card, wanted);
             if (result.routineError) throw fail(502, result.routineError, "no-routine");
@@ -351,7 +364,9 @@ export function createDashboard({
         const s = await read();
         const card = cardIn(s, id);
         if (card.routine && routines)
-          await routines.setEnabled(card.routine.taskId, false).catch((error: Error) => log(`dashboard: routine stays on: ${error.message}`));
+          await routines
+            .setEnabled(card.routine.taskId, false)
+            .catch((error: Error) => log(`dashboard: routine stays on: ${error.message}`));
         const index = s.cards.indexOf(card);
         await save({
           ...s,
@@ -378,7 +393,9 @@ export function createDashboard({
           card = { ...card, tabId: tab.id };
         }
         if (card.routine && routines)
-          await routines.setEnabled(card.routine.taskId, true).catch((error: Error) => log(`dashboard: routine stays off: ${error.message}`));
+          await routines
+            .setEnabled(card.routine.taskId, true)
+            .catch((error: Error) => log(`dashboard: routine stays off: ${error.message}`));
         const cards = [...s.cards];
         cards.splice(Math.min(entry.index, cards.length), 0, card);
         await save({ ...s, tabs, cards, removed: s.removed.filter((removed) => removed !== entry) });
@@ -389,7 +406,8 @@ export function createDashboard({
       queued(async () => {
         const s = await read();
         const card = cardIn(s, id);
-        if (!card.routine || !routines) throw fail(409, "This card isn't kept up to date: turn it on first.", "no-routine");
+        if (!card.routine || !routines)
+          throw fail(409, "This card isn't kept up to date: turn it on first.", "no-routine");
         await routines.runNow(card.routine.taskId);
         await save(replaceCard(s, { ...card, refreshing: now() }));
         return { view: viewOf(state!) };
@@ -478,13 +496,28 @@ export function createDashboard({
         if (result.failed) {
           const why = oneLine(mask(result.failed.why), DASHBOARD_LIMITS.why);
           const app = oneLine(result.failed.app, 40);
-          next = { ...card, refreshing: null, stale: { reason: result.failed.reason, at, ...(why ? { why } : {}), ...(app ? { app } : {}) } };
+          next = {
+            ...card,
+            refreshing: null,
+            stale: { reason: result.failed.reason, at, ...(why ? { why } : {}), ...(app ? { app } : {}) },
+          };
         } else if (result.unchanged) {
           next = { ...card, updatedAt: at, refreshing: null, stale: null };
         } else {
           const checked = checkUiSpec(mask(result.spec));
-          if (!checked.ok) throw fail(400, `The card wasn't changed. Fix these and call again:\n${checked.errors.map((line) => `- ${line}`).join("\n")}`);
-          next = { ...card, spec: checked.spec, title: cardTitle(checked.spec, card.title), updatedAt: at, refreshing: null, stale: null };
+          if (!checked.ok)
+            throw fail(
+              400,
+              `The card wasn't changed. Fix these and call again:\n${checked.errors.map((line) => `- ${line}`).join("\n")}`,
+            );
+          next = {
+            ...card,
+            spec: checked.spec,
+            title: cardTitle(checked.spec, card.title),
+            updatedAt: at,
+            refreshing: null,
+            stale: null,
+          };
         }
         await save(replaceCard(s, next));
         return mask(next);
@@ -508,13 +541,24 @@ export function createDashboard({
             if (!card.refreshing) next = { ...card, refreshing: now() };
           } else {
             const ranAt = Date.parse(task.lastRunAt ?? "");
-            if (task.lastRunStatus === "failed" && ranAt > Date.parse(card.updatedAt) && card.stale?.reason !== "failed")
+            if (
+              task.lastRunStatus === "failed" &&
+              ranAt > Date.parse(card.updatedAt) &&
+              card.stale?.reason !== "failed"
+            )
               next = {
                 ...card,
                 refreshing: null,
-                stale: { reason: "failed", at: task.lastRunAt!, ...(task.lastRunError ? { why: oneLine(mask(task.lastRunError), DASHBOARD_LIMITS.why) } : {}) },
+                stale: {
+                  reason: "failed",
+                  at: task.lastRunAt!,
+                  ...(task.lastRunError ? { why: oneLine(mask(task.lastRunError), DASHBOARD_LIMITS.why) } : {}),
+                },
               };
-            else if (card.refreshing && (clock - Date.parse(card.refreshing) > REFRESH_MS || ranAt >= Date.parse(card.refreshing)))
+            else if (
+              card.refreshing &&
+              (clock - Date.parse(card.refreshing) > REFRESH_MS || ranAt >= Date.parse(card.refreshing))
+            )
               next = { ...card, refreshing: null };
           }
           if (next !== card) changed = true;
@@ -531,7 +575,6 @@ export function createDashboard({
         if (!s || !card || Date.parse(at) < Date.parse(card.updatedAt)) return;
         await save(replaceCard(s, { ...card, refreshing: null, stale: { reason: "off", at } }));
       }),
-
   };
 }
 
@@ -627,7 +670,10 @@ export function createDashboardRoutes({
       } catch (error) {
         const e = error as { status?: number; message?: string; code?: string };
         const status = typeof e.status === "number" && e.status >= 400 && e.status < 600 ? e.status : 500;
-        return (send(res, status, { error: e.message ?? "dashboard error", ...(e.code ? { code: e.code } : {}) }, noStore), true);
+        return (
+          send(res, status, { error: e.message ?? "dashboard error", ...(e.code ? { code: e.code } : {}) }, noStore),
+          true
+        );
       }
     },
   };

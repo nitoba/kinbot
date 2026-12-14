@@ -9,7 +9,13 @@ import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync, mkdirSync }
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createDashboard, createDashboardRoutes, refreshPrompt, UNDO_MS, type DashboardRoutines } from "./dashboard.mts";
+import {
+  createDashboard,
+  createDashboardRoutes,
+  refreshPrompt,
+  UNDO_MS,
+  type DashboardRoutines,
+} from "./dashboard.mts";
 import { createDashboardTools } from "./dashboard-mcp.mts";
 import { later } from "./test-cleanup.mts";
 
@@ -89,7 +95,10 @@ test("a pinned card kept up to date gets a routine at its time; one pinned as it
 test("with no tab yet the first one is made in the owner's language; a typed name that exists is that tab", async (t) => {
   const { dashboard } = setup(t);
   const first = await dashboard.pin(pin({ keep: false }));
-  assert.deepEqual(first.view.tabs.map((tab) => tab.name), ["General"]);
+  assert.deepEqual(
+    first.view.tabs.map((tab) => tab.name),
+    ["General"],
+  );
   const second = await dashboard.pin(pin({ itemId: "x", keep: false, tabName: "general" }));
   assert.equal(second.card.tabId, first.card.tabId);
 });
@@ -104,7 +113,9 @@ test("a card is pinned even when T3 won't make its routine, and says why", async
 });
 
 test("a spec that isn't a card, or a secret in it, never gets in", async (t) => {
-  const { dashboard } = setup(t, { mask: (value) => JSON.parse(JSON.stringify(value).replaceAll("sk-live-123", "[secret]")) });
+  const { dashboard } = setup(t, {
+    mask: (value) => JSON.parse(JSON.stringify(value).replaceAll("sk-live-123", "[secret]")),
+  });
   await assert.rejects(dashboard.pin(pin({ spec: { root: "x", elements: {} } })), /can't be pinned/);
   const masked = await dashboard.pin(pin({ spec: spec("Keys", "sk-live-123") }));
   assert.equal(masked.card.spec.elements.v!.props.text, "[secret]");
@@ -119,7 +130,9 @@ test("the bot redraws only its own card; nothing new and a failure say so; a bad
   const fresh = await dashboard.botUpdate(card.id, "financas", { spec: spec("Spending this month", "R$ 3.402") });
   assert.equal(fresh.spec.elements.v!.props.text, "R$ 3.402");
   assert.equal(fresh.updatedAt, "2026-12-14T08:00:30.000Z");
-  const app = await dashboard.botUpdate(card.id, "financas", { failed: { reason: "app", app: "Nubank", why: "signed out" } });
+  const app = await dashboard.botUpdate(card.id, "financas", {
+    failed: { reason: "app", app: "Nubank", why: "signed out" },
+  });
   assert.deepEqual(app.stale, { reason: "app", at: "2026-12-14T08:00:30.000Z", why: "signed out", app: "Nubank" });
   assert.equal(app.spec.elements.v!.props.text, "R$ 3.402", "a failure keeps the last card");
   tick("2026-12-15T08:01:00.000Z");
@@ -168,10 +181,16 @@ test("unpin pauses the routine and Undo puts the card back where it was; after t
   const a = await dashboard.pin(pin({ itemId: "a" }));
   const b = await dashboard.pin(pin({ itemId: "b", keep: false }));
   await dashboard.unpin(a.card.id);
-  assert.deepEqual((await dashboard.view()).cards.map((card) => card.id), [b.card.id]);
+  assert.deepEqual(
+    (await dashboard.view()).cards.map((card) => card.id),
+    [b.card.id],
+  );
   assert.ok(calls.includes("enabled task-1 false"));
   const { view } = await dashboard.restore(a.card.id);
-  assert.deepEqual(view.cards.map((card) => card.id), [a.card.id, b.card.id]);
+  assert.deepEqual(
+    view.cards.map((card) => card.id),
+    [a.card.id, b.card.id],
+  );
   assert.ok(calls.includes("enabled task-1 true"));
   await dashboard.unpin(a.card.id);
   tick(new Date(Date.parse("2026-12-13T08:00:00.000Z") + UNDO_MS + 1).toISOString());
@@ -187,7 +206,10 @@ test("order, move to a tab, size, Home's three, time and keep", async (t) => {
   for (const item of ["a", "b", "c", "d"]) ids.push((await dashboard.pin(pin({ itemId: item, keep: false }))).card.id);
   const tabId = (await dashboard.view()).tabs[0]!.id;
   let { view } = await dashboard.order(tabId, [ids[2], ids[0]]);
-  assert.deepEqual(view.cards.map((card) => card.id), [ids[2], ids[0], ids[1], ids[3]]);
+  assert.deepEqual(
+    view.cards.map((card) => card.id),
+    [ids[2], ids[0], ids[1], ids[3]],
+  );
   const { tab } = await dashboard.addTab("Health");
   ({ view } = await dashboard.change(ids[0]!, { tabId: tab.id, size: "wide" }));
   const moved = view.cards.find((card) => card.id === ids[0])!;
@@ -212,10 +234,16 @@ test("tabs: rename, reorder, a tab with cards can't go, an empty one can", async
   await assert.rejects(dashboard.addTab("   "), /needs a name/);
   let { view } = await dashboard.renameTab(tab.id, "Money & bills");
   ({ view } = await dashboard.orderTabs([tab.id]));
-  assert.deepEqual(view.tabs.map((entry) => entry.name), ["Money & bills", "Home"]);
+  assert.deepEqual(
+    view.tabs.map((entry) => entry.name),
+    ["Money & bills", "Home"],
+  );
   await assert.rejects(dashboard.removeTab(card.tabId), /Move or unpin/);
   ({ view } = await dashboard.removeTab(tab.id));
-  assert.deepEqual(view.tabs.map((entry) => entry.name), ["Home"]);
+  assert.deepEqual(
+    view.tabs.map((entry) => entry.name),
+    ["Home"],
+  );
 });
 
 test("a No to a suggestion is remembered for that card, by its title, whatever its accents and case", async (t) => {
@@ -241,14 +269,41 @@ test("a file that can't be read is never replaced; damaged cards are dropped, no
       version: 1,
       tabs: [{ id: "tab_00000001", name: "Home" }],
       cards: [
-        { id: "card_00000001", tabId: "tab_00000001", bot: "financas", threadId: "t", spec: spec(), pinnedAt: "2026-12-13T08:00:00.000Z", updatedAt: "2026-12-13T08:00:00.000Z" },
-        { id: "card_00000002", tabId: "tab_00000001", bot: "financas", threadId: "t", spec: { root: "x" }, pinnedAt: "2026-12-13T08:00:00.000Z", updatedAt: "2026-12-13T08:00:00.000Z" },
-        { id: "card_00000003", tabId: "tab_missing", bot: "financas", threadId: "t", spec: spec(), pinnedAt: "2026-12-13T08:00:00.000Z", updatedAt: "2026-12-13T08:00:00.000Z" },
+        {
+          id: "card_00000001",
+          tabId: "tab_00000001",
+          bot: "financas",
+          threadId: "t",
+          spec: spec(),
+          pinnedAt: "2026-12-13T08:00:00.000Z",
+          updatedAt: "2026-12-13T08:00:00.000Z",
+        },
+        {
+          id: "card_00000002",
+          tabId: "tab_00000001",
+          bot: "financas",
+          threadId: "t",
+          spec: { root: "x" },
+          pinnedAt: "2026-12-13T08:00:00.000Z",
+          updatedAt: "2026-12-13T08:00:00.000Z",
+        },
+        {
+          id: "card_00000003",
+          tabId: "tab_missing",
+          bot: "financas",
+          threadId: "t",
+          spec: spec(),
+          pinnedAt: "2026-12-13T08:00:00.000Z",
+          updatedAt: "2026-12-13T08:00:00.000Z",
+        },
       ],
     }),
   );
   const view = await createDashboard({ file }).view();
-  assert.deepEqual(view.cards.map((card) => card.id), ["card_00000001"]);
+  assert.deepEqual(
+    view.cards.map((card) => card.id),
+    ["card_00000001"],
+  );
   assert.equal(view.cards[0]!.size, "small");
 });
 
@@ -273,27 +328,50 @@ const isError = (result: unknown) => (result as { isError?: boolean }).isError =
 test("tools: the bot pins when asked, a suggestion after a No is refused, the routine reads and updates only its own card", async (t) => {
   const { dashboard } = setup(t);
   const tools = createDashboardTools({ dashboard });
-  const pinned = await tools.call("dashboard_pin", { threadId: "main-fin", spec: JSON.stringify(spec()), ask: "Spending?" }, context("financas"));
+  const pinned = await tools.call(
+    "dashboard_pin",
+    { threadId: "main-fin", spec: JSON.stringify(spec()), ask: "Spending?" },
+    context("financas"),
+  );
   assert.equal(isError(pinned), false, text(pinned));
   const { cardId, keptUpToDate } = JSON.parse(text(pinned));
   assert.equal(keptUpToDate, true);
-  const already = await tools.call("dashboard_suggest", { threadId: "main-fin", spec: spec(), ask: "x" }, context("financas"));
+  const already = await tools.call(
+    "dashboard_suggest",
+    { threadId: "main-fin", spec: spec(), ask: "x" },
+    context("financas"),
+  );
   assert.match(text(already), /already on the dashboard/);
   await dashboard.decline("financas", "Bills due");
-  const declined = await tools.call("dashboard_suggest", { threadId: "main-fin", spec: spec("Bills due"), ask: "x" }, context("financas"));
+  const declined = await tools.call(
+    "dashboard_suggest",
+    { threadId: "main-fin", spec: spec("Bills due"), ask: "x" },
+    context("financas"),
+  );
   assert.match(text(declined), /said no/);
-  const offered = await tools.call("dashboard_suggest", { threadId: "main-fin", spec: spec("Packages"), ask: "x" }, context("financas"));
+  const offered = await tools.call(
+    "dashboard_suggest",
+    { threadId: "main-fin", spec: spec("Packages"), ask: "x" },
+    context("financas"),
+  );
   assert.match(text(offered), /"shown":true/);
   // The routine's run: the bot's own key says who it is.
   const read = await tools.call("dashboard_card_read", { cardId }, context("financas"));
   assert.equal(JSON.parse(text(read)).title, "Spending this month");
   assert.equal(isError(await tools.call("dashboard_card_read", { cardId }, context("atlas"))), true);
-  const updated = await tools.call("dashboard_card_update", { cardId, spec: spec("Spending this month", "R$ 1") }, context("financas"));
+  const updated = await tools.call(
+    "dashboard_card_update",
+    { cardId, spec: spec("Spending this month", "R$ 1") },
+    context("financas"),
+  );
   assert.match(text(updated), /"updated":true/);
   assert.equal(isError(await tools.call("dashboard_card_update", { cardId }, context("financas"))), true);
   // The shared key needs the main thread id.
   assert.equal(isError(await tools.call("dashboard_card_read", { cardId }, context(null))), true);
-  assert.equal(isError(await tools.call("dashboard_card_read", { cardId, threadId: "main-fin" }, context(null))), false);
+  assert.equal(
+    isError(await tools.call("dashboard_card_read", { cardId, threadId: "main-fin" }, context(null))),
+    false,
+  );
 });
 
 test("routes: the view, a pin, a change, unpin and Undo, a foreign origin refused, an unknown bot refused", async (t) => {

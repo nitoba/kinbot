@@ -18,6 +18,7 @@
 @import "./home.css"; /* Home and Needs you, boards 28 and 29: the panels, the timeline, the bars, the rows */
 @import "./to-read.css"; /* Home's "To read" (#292): the results of routines as cards */
 @import "./chat-rename.css"; /* Renaming a chat in place, and whose name it is (#293) */
+@import "./dashboard.css"; /* The dashboard of cards, pinning from a chat, Home's strip (#307) */
 @import "./hold-links-location.css"; /* Hold to approve, a reply's link cards, the location card (#301-#303) */
 @import "./controls.css"; /* the form controls: checkbox, radio, select, slider, number, date and time */
 @import "./screens.css"; /* round 6: Bot map, Room, Search ⌘K and Settings polish */

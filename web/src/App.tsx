@@ -91,6 +91,9 @@ const ComputerOverlay = lazy(() =>
   import("./components/ComputerOverlay").then((module) => ({ default: module.ComputerOverlay })),
 );
 const ShareDialog = lazy(() => import("./components/ShareDialog").then((module) => ({ default: module.ShareDialog })));
+const DashboardPage = lazy(() =>
+  import("./components/kinbot/DashboardPage").then((module) => ({ default: module.DashboardPage })),
+); // (#307)
 const ProjectsPage = lazy(() => import("./components/Projects").then((module) => ({ default: module.ProjectsPage })));
 const RoomDialog = lazy(() => import("./components/RoomDialog").then((module) => ({ default: module.RoomDialog })));
 
@@ -350,6 +353,13 @@ function Shell() {
             </ErrorBoundary>
           ) : page === "map" ? (
             <BotMap narrow={narrow} onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })} />
+          ) : page === "dashboard" ? ( // (#307) The dashboard of cards
+            <ErrorBoundary key="dashboard">
+              <DashboardPage
+                narrow={narrow}
+                onBack={narrow ? () => history.back() : () => useApp.setState({ page: null })}
+              />
+            </ErrorBoundary>
           ) : page === "work" ? (
             <WorkPage onBack={narrow ? () => history.back() : undefined} />
           ) : page === "needs" ? ( // The Needs you page

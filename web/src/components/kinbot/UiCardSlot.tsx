@@ -11,6 +11,7 @@ import { ShimmerText, Skeleton } from "./Shimmer";
 import type { UiCard as Card } from "./UiCard";
 
 const LazyCard = lazy(() => import("./UiCard").then((module) => ({ default: module.UiCard })));
+const LazyShow = lazy(() => import("./UiCard").then((module) => ({ default: module.UiShow })));
 
 class UiBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -27,6 +28,17 @@ export function UiCardSlot(props: ComponentProps<typeof Card>) {
     <UiBoundary>
       <Suspense fallback={<UiDrawing />}>
         <LazyCard {...props} />
+      </Suspense>
+    </UiBoundary>
+  );
+}
+
+/** (#307) A card on the dashboard: only to look at. Until json-render is here, `fallback` holds its place. */
+export function UiShowSlot({ spec, fallback }: { spec: ComponentProps<typeof LazyShow>["spec"]; fallback: ReactNode }) {
+  return (
+    <UiBoundary>
+      <Suspense fallback={fallback}>
+        <LazyShow spec={spec} />
       </Suspense>
     </UiBoundary>
   );

@@ -4,7 +4,7 @@ import { useLayoutEffect, useRef, useState, type CSSProperties, type ReactNode }
 import { clsx } from "clsx";
 import { useApp } from "../../store";
 import { AllChatsRow } from "./AllChatsRow";
-import { BotMapRow } from "./BotMapRow";
+import { BotMapRow, DashboardRow } from "./BotMapRow";
 import { HomeRow } from "./HomeRow";
 import { NeedsYouRow } from "./NeedsYouRow";
 import { RoutinesRow } from "./RoutinesRow";
@@ -45,6 +45,7 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
       <RoutinesRow compact={compact} current={page === "routines"} />
       <WorkRow compact={compact} current={page === "work"} />
       <BotMapRow compact={compact} current={page === "map"} />
+      <DashboardRow compact={compact} current={page === "dashboard"} />
     </nav>
   );
 }

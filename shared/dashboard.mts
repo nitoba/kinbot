@@ -58,7 +58,7 @@ export const DEFAULT_TIME = "08:00";
 export const oneLine = (value: unknown, max: number): string =>
   typeof value === "string"
     ? value
-        .replace(/[\u0000-\u001f\u007f]+/gu, " ")
+        .replace(/\p{Cc}+/gu, " ")
         .replace(/\s+/gu, " ")
         .trim()
         .slice(0, max)
@@ -79,7 +79,9 @@ export const suggestionKey = (title: string) =>
 
 /** The card's title: the spec's root Card title, or what was given. */
 export function cardTitle(spec: UiSpec, given?: unknown): string {
-  return oneLine(given, DASHBOARD_LIMITS.title) || oneLine(spec.elements[spec.root]?.props.title, DASHBOARD_LIMITS.title);
+  return (
+    oneLine(given, DASHBOARD_LIMITS.title) || oneLine(spec.elements[spec.root]?.props.title, DASHBOARD_LIMITS.title)
+  );
 }
 
 const STALE: readonly StaleReason[] = ["off", "failed", "app", "other"];

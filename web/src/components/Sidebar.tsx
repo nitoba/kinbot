@@ -96,7 +96,7 @@ import type { Bot, ThreadShell } from "../lib/types";
 import { BotsSection, NewBotRail, RailBots, roleName } from "./kinbot/SidebarBots";
 import { RailBrand } from "./kinbot/SidebarBrand";
 import { RailScroll } from "./kinbot/RailScroll";
-import { BotMapRow } from "./kinbot/BotMapRow";
+import { BotMapRow, DashboardRow } from "./kinbot/BotMapRow";
 import { WorkRow } from "./kinbot/WorkRow";
 import { SidebarNav } from "./kinbot/SidebarNav";
 import { useGrowthDriver, useSidebarGrowth } from "../lib/kinbot/sidebarGrowth";
@@ -643,6 +643,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
             <RoutinesRow large={wide} current={page === "routines"} />
             <WorkRow large={wide} current={page === "work"} />
             <BotMapRow large={wide} current={page === "map"} />
+            <DashboardRow large={wide} current={page === "dashboard"} />
           </nav>
         ) : (
           <SidebarNav extra={projectsOn && <ProjectsRow large={false} current={page === "projects"} short />} />

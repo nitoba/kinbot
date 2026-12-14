@@ -245,7 +245,7 @@ export const samplesFor = (scenario: string): FixtureSample[] =>
     ? LANDING_SAMPLES
     : scenario === "showcase"
       ? SHOWCASE_SAMPLES
-      : scenario === "generative-ui"
+      : scenario === "generative-ui" || scenario === "dashboard" // (#307) the dashboard pins the generative-ui scenario's cards
         ? UI_SAMPLES
         : scenario === "hold-links-location"
           ? HLL_SAMPLES
@@ -793,7 +793,8 @@ export async function startFakeT3(
   if (scenario === "access") seedAccessSecrets({ items }); // (#67) a password and a token printed in Alpha's chat
   const helpersFx = scenario === "helpers" ? seedHelpers({ threads, items, runs, model: MODEL }) : null; // (#220) one chat per team state
   const did = scenario === "what-i-did" ? seedDid({ threads, items, runs, model: MODEL }) : null; // (#64) "What I did"
-  const ui = scenario === "generative-ui" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
+  const ui =
+    scenario === "generative-ui" || scenario === "dashboard" ? seedUi({ threads, items, runs, model: MODEL }) : null; // (#204) cards a bot draws
   const hll = scenario === "hold-links-location" ? seedHoldLinksLocation({ threads, items, runs, model: MODEL }) : null; // (#301-#303)
   const contextFx = scenario === "context" ? seedContext({ threads, items, runs, model: MODEL, projects }) : null; // (#65) The context meter's chats
   const neverSilent = scenario === "never-silent" ? seedNeverSilent({ threads, items, runs, model: MODEL }) : null; // a stuck run, a turn with no reply (#57)
@@ -814,6 +815,7 @@ export async function startFakeT3(
       "what-i-did",
       "memory-review",
       "generative-ui",
+      "dashboard",
       "hold-links-location",
       "showcase",
     ].includes(scenario)

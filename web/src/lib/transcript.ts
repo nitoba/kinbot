@@ -145,6 +145,10 @@ export type Entry =
       moved: boolean;
     }
   | { kind: "ui-failed"; id: string; at: string; runId: string | null; errors: string[] }
+  /** (#307) The bot pinned a card to the dashboard because the person asked: one line with Undo. */
+  | { kind: "dash-pinned"; id: string; at: string; runId: string | null; cardId: string; title: string }
+  /** (#307) The bot offered to pin a card it keeps drawing: Pin and No. */
+  | { kind: "dash-suggest"; id: string; at: string; runId: string | null; spec: UiSpec; ask: string; title: string }
   | { kind: "error"; id: string; message: string }
   | { kind: "model-switch"; id: string; at: string; text: string }
   | { kind: "continuation"; id: string; at: string; threadId: string; title: string } // "Continued from Production server" (#65)
@@ -634,6 +638,11 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
           out.push(uiEntry(i, input, uiAnswers.get(i.id) ?? null));
           break;
         }
+        if (fromBotServer(i) && (name === "dashboard_pin" || name === "dashboard_suggest")) {
+          const entry = dashEntry(i, name, input);
+          if (entry) out.push(entry);
+          break;
+        }
         if (fromBotServer(i) && (name === "app_connect" || name.startsWith("self_change_"))) {
           const entry = selfEntry(i, name, input, appConnected.get(i.id) ?? null);
           if (entry) out.push(entry);
@@ -723,7 +732,12 @@ export function buildEntries(items: TurnItem[], ctx: Ctx): Entry[] {
   // turn's head: above them it would sit outside the bot's turn.
   for (let at = out.length - 1; at >= 0; at--) {
     const entry = out[at]!;
-    if ((entry.kind !== "self-change" && entry.kind !== "app-connect") || !entry.runId) continue;
+    if (
+      !["self-change", "app-connect", "dash-pinned", "dash-suggest"].includes(entry.kind) ||
+      !("runId" in entry) ||
+      !entry.runId
+    )
+      continue;
     const run = entry.runId;
     if (out.slice(0, at).some((other) => other.kind === "bot" && other.runId === run)) continue;
     const words = out.findIndex((other, index) => index > at && other.kind === "bot" && other.runId === run);
@@ -853,6 +867,25 @@ function selfEntry(
   return summary
     ? { kind: "self-change", id: i.id, at, runId, subject, changeId, summary, detail: line(input?.detail, 200) }
     : null;
+}
+
+/** (#307) A pin the gateway made, or an offer it let through. Nothing while it runs, or when it was refused. */
+function dashEntry(i: TurnItem, name: string, input: any): Entry | null {
+  if (i.status !== "completed") return null;
+  // The same check, kept per recorded call, as a drawn card's: a streamed word must not make a new spec.
+  const checked = checkedSpec(i, input);
+  if (!checked.ok) return null;
+  const title = String(checked.spec.elements[checked.spec.root]?.props.title ?? "");
+  const at = i.startedAt ?? i.updatedAt;
+  const runId = i.runId ?? null;
+  const output = outputText(i);
+  if (name === "dashboard_pin") {
+    const cardId = /"cardId"\s*:\s*"(card_[a-z0-9]{8,16})"/.exec(output)?.[1];
+    return cardId ? { kind: "dash-pinned", id: i.id, at, runId, cardId, title } : null;
+  }
+  if (!/"shown"\s*:\s*true/.test(output)) return null;
+  const ask = typeof input?.ask === "string" ? input.ask.replace(/\s+/g, " ").trim().slice(0, 600) : "";
+  return { kind: "dash-suggest", id: i.id, at, runId, spec: checked.spec, ask, title };
 }
 
 /** A tool's output as text, whatever shape the runtime stored it in (escaped JSON included). */

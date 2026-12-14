@@ -32,16 +32,22 @@ export const DASHBOARD_TOOLS = [
     name: "dashboard_pin",
     title: "Pin a card to the person's dashboard",
     description:
-      "Only when the person asks you to (\"pin this to my dashboard\"): pins a card to their dashboard and, unless they said otherwise, keeps it up to date with a daily routine of yours that asks the same question again. Never on your own initiative: to offer it, use dashboard_suggest. The chat shows it as one line with Undo; don't describe it again.",
+      'Only when the person asks you to ("pin this to my dashboard"): pins a card to their dashboard and, unless they said otherwise, keeps it up to date with a daily routine of yours that asks the same question again. Never on your own initiative: to offer it, use dashboard_suggest. The chat shows it as one line with Undo; don\'t describe it again.',
     inputSchema: {
       type: "object",
       properties: {
         threadId,
         spec,
         ask,
-        tab: { type: "string", description: `The tab's name ("Money"), at most ${DASHBOARD_LIMITS.tabName} characters; the first tab when left out.` },
+        tab: {
+          type: "string",
+          description: `The tab's name ("Money"), at most ${DASHBOARD_LIMITS.tabName} characters; the first tab when left out.`,
+        },
         keepUpToDate: { type: "boolean", description: "Refresh it every day (default true)." },
-        time: { type: "string", description: `When to refresh it, HH:MM in the person's time (default ${DEFAULT_TIME}).` },
+        time: {
+          type: "string",
+          description: `When to refresh it, HH:MM in the person's time (default ${DEFAULT_TIME}).`,
+        },
       },
       required: ["threadId", "spec", "ask"],
     },
@@ -77,8 +83,11 @@ export const DASHBOARD_TOOLS = [
         spec,
         unchanged: { type: "boolean" },
         failed: { type: "string", enum: ["app", "other"] },
-        app: { type: "string", description: "The app that is disconnected, by its name (\"Gmail\")." },
-        why: { type: "string", description: `One short line in the person's language, at most ${DASHBOARD_LIMITS.why} characters.` },
+        app: { type: "string", description: 'The app that is disconnected, by its name ("Gmail").' },
+        why: {
+          type: "string",
+          description: `One short line in the person's language, at most ${DASHBOARD_LIMITS.why} characters.`,
+        },
       },
       required: ["cardId"],
     },
@@ -98,6 +107,12 @@ const specOf = (value: unknown) => {
   }
 };
 
+/** The calling bot: its own key says who it is; the shared key needs its main thread id. */
+async function whoCalls(args: Args, context: { botFor: (id: unknown) => Promise<{ slug: string }>; auth: McpAuth }) {
+  if (context.auth.botSlug && args.threadId === undefined) return context.auth.botSlug;
+  return (await context.botFor(args.threadId)).slug;
+}
+
 export function createDashboardTools({
   dashboard,
   log = () => {},
@@ -105,11 +120,6 @@ export function createDashboardTools({
   dashboard: Dashboard;
   log?: (line: string) => void;
 }): ExtraTools {
-  /** The calling bot: its own key says who it is; the shared key needs its main thread id. */
-  async function whoCalls(args: Args, context: { botFor: (id: unknown) => Promise<{ slug: string }>; auth: McpAuth }) {
-    if (context.auth.botSlug && args.threadId === undefined) return context.auth.botSlug;
-    return (await context.botFor(args.threadId)).slug;
-  }
   return {
     tools: DASHBOARD_TOOLS,
     instructions:
@@ -122,7 +132,9 @@ export function createDashboardTools({
           case "dashboard_suggest": {
             const checked = checkUiSpec(specOf(args.spec));
             if (!checked.ok)
-              return fail(`The card wasn't pinned. Fix these and call again:\n${checked.errors.map((line) => `- ${line}`).join("\n")}`);
+              return fail(
+                `The card wasn't pinned. Fix these and call again:\n${checked.errors.map((line) => `- ${line}`).join("\n")}`,
+              );
             const title = String(checked.spec.elements[checked.spec.root]?.props.title ?? "");
             const view = await dashboard.view();
             const pinned = view.cards.find((card) => card.bot === bot && card.title === title);
@@ -160,7 +172,13 @@ export function createDashboardTools({
           case "dashboard_card_read": {
             const card = await dashboard.card(String(args.cardId ?? ""));
             if (!card || card.bot !== bot) return fail("No card of yours with that id is on the dashboard.");
-            return json({ cardId: card.id, title: card.title, ask: card.ask, spec: card.spec, updatedAt: card.updatedAt });
+            return json({
+              cardId: card.id,
+              title: card.title,
+              ask: card.ask,
+              spec: card.spec,
+              updatedAt: card.updatedAt,
+            });
           }
           case "dashboard_card_update": {
             const failed = args.failed === "app" || args.failed === "other" ? args.failed : null;

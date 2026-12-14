@@ -90,6 +90,10 @@ export const EN_DASHBOARD = {
   "dash.suggestNo": "No",
   "dash.suggestDeclined": "You said no. {bot} won't offer this again.",
 
+  "dash.tool.pin": "Pinned a card to the dashboard",
+  "dash.tool.suggest": "Offered to pin a card",
+  "dash.tool.refresh": "Updated a dashboard card",
+
   "dash.homeTitle": "Dashboard",
   "dash.homeOpen": "Open the dashboard",
 

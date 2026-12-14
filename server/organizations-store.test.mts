@@ -94,6 +94,66 @@ test("with two organizations, a bot or room without a row belongs to none: only 
   assert.throws(() => store.placeBot("x", "org_missing"), OrganizationError);
 });
 
+test("a removed bot leaves its organization, and a new bot in a free folder replaces a removed one's row", (t) => {
+  const { store } = open(t);
+  const { organization: personal } = store.placeUnowned(today);
+  const work = store.create("Empresa");
+  store.placeBot("nova", work.id);
+  // Removed: a bot made later with its name isn't in Empresa.
+  store.forgetBot("nova");
+  assert.equal(store.botOrganization("nova"), null);
+  // A row left behind (a removal whose forgetting failed) is replaced only for a bot made in a folder no bot had.
+  store.placeBot("velha", work.id);
+  store.placeBot("velha", personal.id);
+  assert.equal(store.botOrganization("velha"), work.id, "without `fresh`, a bot keeps its row");
+  store.placeBot("velha", personal.id, { fresh: true });
+  assert.equal(store.botOrganization("velha"), personal.id);
+});
+
+test("with two organizations, a bot seen later is placed only when it was made after the first start", (t) => {
+  const { store } = open(t);
+  const { organization: personal } = store.placeUnowned(today); // the first start: 10:00:01
+  const work = store.create("Empresa");
+  store.switchTo(work.id);
+  const after = "2026-12-14T11:00:00.000Z";
+  store.placeUnowned({
+    bots: [
+      { slug: "antiga", createdAt: "2026-01-01T00:00:00Z" }, // missed by the first start: nobody chose for it
+      { slug: "sem-data" },
+      { slug: "nova", createdAt: after }, // made since, its placing failed: where a new bot goes
+      { slug: "ajudante", createdAt: after, createdBy: "ana" }, // a helper goes with its maker
+      { slug: "ajudante-de-antiga", createdAt: after, createdBy: "antiga" }, // its maker has none: neither has it
+    ],
+    rooms: [],
+  });
+  assert.equal(store.botOrganization("antiga"), null);
+  assert.equal(store.botOrganization("sem-data"), null);
+  assert.equal(store.botOrganization("nova"), work.id);
+  assert.equal(store.botOrganization("ajudante"), personal.id);
+  assert.equal(store.botOrganization("ajudante-de-antiga"), null);
+  assert.equal(store.placedBotOrganization("ana"), personal.id);
+  assert.equal(store.placedBotOrganization("antiga"), null);
+});
+
+test("while the first organization has no name, no other can take the name it is shown with", (t) => {
+  const { store } = open(t);
+  const { organization: personal } = store.placeUnowned({ bots: [], rooms: [] });
+  for (const name of ["Personal", "pessoal", "PESSOAL"])
+    assert.throws(
+      () => store.create(name),
+      (error: OrganizationError) => error.status === 409,
+      name,
+    );
+  const work = store.create("Empresa");
+  assert.throws(
+    () => store.rename(work.id, "Pessoal"),
+    (error: OrganizationError) => error.status === 409,
+  );
+  assert.equal(store.rename(personal.id, "Pessoal").name, "Pessoal", "the first one may take it");
+  store.rename(personal.id, "Casa");
+  assert.equal(store.create("Personal").name, "Personal", "once renamed, the name is free");
+});
+
 test("create, rename and switch, with names checked", (t) => {
   const { store } = open(t);
   assert.throws(

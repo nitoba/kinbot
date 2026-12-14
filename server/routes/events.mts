@@ -21,7 +21,14 @@ export type GatewayEventName =
 /** Whether an event is for a stream that may not see everything (an access key's). */
 export type EventFilter = (event: GatewayEventName) => Promise<boolean>;
 
-export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: number } = {}) {
+export function createEventStream({
+  heartbeatMs = 25_000,
+  onEmit,
+}: {
+  heartbeatMs?: number;
+  /** Told of every event, with or without a page listening (#306: a change of bots places them in an organization). */
+  onEmit?: (event: GatewayEventName) => void;
+} = {}) {
   /** Each open stream, and (for one an access key opened) whether an event is for it. */
   const streams = new Map<ServerResponse, EventFilter | null>();
   const closers = new Map<ServerResponse, () => void>();
@@ -63,6 +70,7 @@ export function createEventStream({ heartbeatMs = 25_000 }: { heartbeatMs?: numb
   }
 
   function emit(event: GatewayEventName, data: unknown = {}) {
+    onEmit?.(event);
     if (!streams.size) return;
     const payload = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const [res, filter] of streams) {

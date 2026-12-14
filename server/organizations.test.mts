@@ -48,6 +48,7 @@ test("an adopted bot and a bot on another machine are flagged for organizations 
 const bots: OrgBot[] = [
   { slug: "ana", projectId: "p-ana", mainThreadId: "t-ana" },
   { slug: "fin", projectId: "p-fin", mainThreadId: "t-fin" },
+  { slug: "casa", projectId: "p-casa", mainThreadId: "t-casa" },
   { slug: "adotado", projectId: "p-owner", mainThreadId: "t-adotado", adopted: true },
 ];
 const threads: OrgThread[] = [
@@ -66,6 +67,9 @@ const threads: OrgThread[] = [
   { id: "crossed2", projectId: "p-fin", lineage: { rootThreadId: "t-ana" } },
   // a child whose parent T3 doesn't have
   { id: "orphan", projectId: "p-ana", lineage: { parentThreadId: "gone" } },
+  // a child Casa's main thread started in Ana's project (both in HOME)
+  { id: "t-casa", projectId: "p-casa" },
+  { id: "lent", projectId: "p-ana", lineage: { rootThreadId: "t-casa" } },
   // a child in a project no bot has
   { id: "elsewhere", projectId: "p-none", lineage: { rootThreadId: "t-ana" } },
   // what `t3_thread_launch` opened: no parent
@@ -90,9 +94,11 @@ test("a bot's main thread, room thread and tagged chat are its organization's", 
 });
 
 test("a child counts only when its lineage's root and its project lead to the same organization", () => {
-  assert.deepEqual(place("helper"), { org: HOME, slug: "ana", via: "lineage" });
-  assert.deepEqual(place("helper2"), { org: HOME, slug: "ana", via: "lineage" });
-  assert.deepEqual(place("side"), { org: HOME, slug: "ana", via: "lineage" });
+  assert.deepEqual(place("helper"), { org: HOME, slug: "ana", via: "lineage", startedBy: "ana" });
+  assert.deepEqual(place("helper2"), { org: HOME, slug: "ana", via: "lineage", startedBy: "ana" });
+  assert.deepEqual(place("side"), { org: HOME, slug: "ana", via: "lineage", startedBy: "ana" });
+  // the bot it runs in is the project's; the one that started it is said apart
+  assert.deepEqual(place("lent"), { org: HOME, slug: "ana", via: "lineage", startedBy: "casa" });
   assert.equal(place("crossed"), null);
   assert.equal(place("crossed2"), null);
   assert.equal(place("orphan"), null);
@@ -105,7 +111,7 @@ test("a thread with no parent in a bot's own project is the project's; in an ado
   assert.equal(place("owner-own"), null, "the owner's own conversation is never the adopted bot's");
   assert.deepEqual(place("t-adotado"), { org: HOME, slug: "adotado", via: "bot" });
   assert.deepEqual(place("adopted-chat"), { org: HOME, slug: "adotado", via: "bot" });
-  assert.deepEqual(place("adopted-helper"), { org: HOME, slug: "adotado", via: "lineage" });
+  assert.deepEqual(place("adopted-helper"), { org: HOME, slug: "adotado", via: "lineage", startedBy: "adotado" });
 });
 
 test("a project two bots share says nothing about a thread in it", () => {

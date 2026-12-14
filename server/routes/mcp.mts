@@ -4,8 +4,9 @@ import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import type { McpServers } from "../mcp-servers.mts";
 
-const NAME = "([a-z][a-z0-9_-]{0,47})";
-const PROJECT = "([\\w:.-]{1,256})";
+/** Read by route-classes.mts too, which builds the same patterns. */
+export const NAME = "([a-z][a-z0-9_-]{0,47})";
+export const PROJECT = "([\\w:.-]{1,256})";
 
 export function createMcpRoutes({
   mcp,

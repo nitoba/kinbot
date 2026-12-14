@@ -6596,6 +6596,9 @@ const server = http.createServer(async (req, res) => {
       send(res, (err as HttpError).status ?? 500, {
         error: masker.mask(String((err as HttpError).message ?? err)), // (#180) an error can quote a file or a command
         ...((err as HttpError).status && (err as HttpError).code ? { code: (err as HttpError).code } : {}),
+        ...((err as HttpError).code === "needs-operator"
+          ? { command: (err as HttpError & { command: string }).command }
+          : {}),
       });
     else res.end();
   }

@@ -530,6 +530,55 @@ test("Remote access: the Cloudflare link needs a password first, then turns on, 
   assert.doesNotMatch(text(), /Anyone with the Cloudflare link and password/);
 });
 
+test("Remote access: a Tailscale that won't let Kinbot share shows the command on its card, and tries again", async () => {
+  const command = "sudo tailscale set --operator=ana";
+  let allowed = false;
+  let state: any = access();
+  routes["GET /api/access"] = () => state;
+  routes["POST /api/access/tailscale"] = () =>
+    allowed
+      ? (state = access({
+          tailscale: { ...state.tailscale, enabled: true, url: "https://pc.tail1.ts.net", users: ["me"] },
+        }))
+      : Response.json({ error: "Access denied", code: "needs-operator", command }, { status: 409 });
+  const copied: string[] = [];
+  Object.defineProperty(globalThis.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (value: string) => void copied.push(value) },
+  });
+  await section("RemoteAccessSection");
+  await click($("[role=switch][aria-label=Tailscale]"));
+  await settle();
+  const card = $("section[aria-label=Tailscale]")!;
+  assert.match(card.textContent!, /Run this command once in a terminal/);
+  assert.equal($("code", card)?.textContent, command);
+  assert.equal($$("[role=alert]").length, 1, "one notice, and it's on the card");
+  assert.ok(!text().includes("Access denied"), "not Tailscale's words");
+  await click(labeled("Copy command", card));
+  assert.deepEqual(copied, [command]);
+  allowed = true;
+  await click(buttonNamed("Try again", card));
+  await settle();
+  assert.equal(sent("POST", "/api/access/tailscale").length, 2);
+  assert.ok(!$("code", card), "the step is gone");
+  assert.match(card.textContent!, /pc\.tail1\.ts\.net/);
+});
+
+test("Remote access: any other failure stays in its own words, on the card it happened on", async () => {
+  routes["GET /api/access"] = () => access({ password: { set: true, fromEnv: false } });
+  routes["POST /api/access/tailscale"] = () => Response.json({ error: "Port 443 is busy" }, { status: 502 });
+  routes["POST /api/access/tunnel"] = () => Response.json({ error: "cloudflared exited" }, { status: 502 });
+  await section("RemoteAccessSection");
+  const card = (name: string) => $(`section[aria-label="${name}"]`)!;
+  await click($("[role=switch][aria-label=Tailscale]"));
+  await settle();
+  assert.equal($("[role=alert]", card("Tailscale"))?.textContent, "Port 443 is busy");
+  await click(cloud());
+  await settle();
+  assert.equal($("[role=alert]", card("Cloudflare link"))?.textContent, "cloudflared exited");
+  assert.equal($$("[role=alert]").length, 1);
+});
+
 test("Remote access: what stops Tailscale is said, with the link to fix it; your own domain points at the guide", async () => {
   routes["GET /api/access"] = () =>
     access({ tailscale: { installed: false, authUrl: null, enabled: false, fromEnv: false, users: [] } });

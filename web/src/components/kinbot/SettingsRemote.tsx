@@ -29,10 +29,10 @@ import { t } from "../../lib/i18n";
 const ACCESS_GUIDE = "https://github.com/nitoba/kinbot/blob/main/docs/cloudflare-access.md";
 const message = (error: unknown) => (error instanceof Error ? error.message : t("remote.wentWrong"));
 
-async function copy(text: string) {
+async function copy(text: string, done = t("remote.copied")) {
   try {
     await navigator.clipboard.writeText(text);
-    toast(t("remote.copied"));
+    toast(done);
   } catch {
     toast(text);
   }
@@ -137,6 +137,34 @@ function WayCard({
   );
 }
 
+/** What failed on a card. `command` is set when the owner has a step to run before trying again. */
+type Failure = { name: string; message: string; command?: string; retry: () => void };
+
+/** Why the last change failed, on the card it was made on. */
+function CardFailure({ failure, busy }: { failure: Failure; busy: boolean }) {
+  const { command } = failure;
+  if (!command) return <ErrorNote>{failure.message}</ErrorNote>;
+  return (
+    <Note tone="warn" role="alert">
+      <p>{t("remote.needsOperator", { product: PRODUCT_NAME })}</p>
+      <div className="mt-2 flex flex-wrap items-center gap-2 text-fg">
+        <code className="kf-inset flex-[1_1_320px] font-mono text-[13px] break-words select-all">{command}</code>
+        <Pill
+          variant="tonal"
+          className="h-10 max-md:h-11"
+          aria-label={t("remote.copyCommand")}
+          onClick={() => void copy(command, t("remote.commandCopied"))}
+        >
+          <CopyIcon size={15} aria-hidden="true" /> {t("remote.copy")}
+        </Pill>
+      </div>
+      <Pill variant="soft" className="mt-2 text-fg max-md:h-11" loading={busy} onClick={failure.retry}>
+        {t("remote.tryAgain")}
+      </Pill>
+    </Note>
+  );
+}
+
 /** The password for signing in on a public link: set, changed here, or set by BOT_PASSWORD in .env. */
 function PasswordLine({ state, busy, onSave }: { state: AccessState; busy: boolean; onSave: (value: string) => void }) {
   const [password, setPassword] = useState("");
@@ -221,7 +249,8 @@ const ways = (body: ReactNode) => <Target id="remote.ways">{body}</Target>;
 
 export function RemoteAccessSection() {
   const [state, setState] = useState<AccessState | null>(null);
-  const [error, setError] = useState("");
+  const [error, setError] = useState(""); // Why the page itself didn't load
+  const [failure, setFailure] = useState<Failure | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   // (#240) Opening Kinbot to the internet needs the account first: the way to make one comes before the switch does anything.
   const noAccount = useAccount((store) => store.state?.status === "none");
@@ -251,10 +280,11 @@ export function RemoteAccessSection() {
     setBusy(name);
     try {
       setState(await run());
-      setError("");
+      setFailure(null);
     } catch (cause) {
-      if ((cause as { code?: string }).code === "needs-account") setAsking(true);
-      else setError(message(cause));
+      const { code, command } = cause as { code?: string; command?: string };
+      if (code === "needs-account") setAsking(true);
+      else setFailure({ name, command, message: message(cause), retry: () => void act(name, run) });
       void reread();
     } finally {
       setBusy(null);
@@ -276,19 +306,19 @@ export function RemoteAccessSection() {
       ),
     );
 
-  const errorNotice = error && (
-    <div className="mb-4">
-      <ErrorNote>{error}</ErrorNote>
-    </div>
-  );
+  const notice = failure && <CardFailure failure={failure} busy={busy === failure.name} />;
+  // The password and the public link share a card; everything else that can fail is Tailscale's.
+  const onTunnel = failure?.name === "tunnel" || failure?.name === "password";
+  const tsFailure = onTunnel ? null : notice;
+  const tunnelFailure = onTunnel ? notice : null;
   const savePassword = (value: string) => void act("password", () => api.setPassword(value));
 
   if (state.localOnly)
     return ways(
       <>
-        {errorNotice}
         <Group title={t("remote.local")} hint={t("remote.localText")}>
-          <div className="kf-card p-4 text-[13px]">
+          <div className="kf-card flex flex-col gap-3 p-4 text-[13px]">
+            {notice}
             <PasswordLine state={state} busy={busy === "password"} onSave={savePassword} />
           </div>
         </Group>
@@ -415,7 +445,6 @@ export function RemoteAccessSection() {
   return ways(
     <>
       {asking && <CreateAccessDialog reason="remote" onClose={() => setAsking(false)} />}
-      {errorNotice}
       <WayCard
         icon={<ShieldIcon size={21} />}
         // i18n-ok: a brand
@@ -436,8 +465,9 @@ export function RemoteAccessSection() {
           </>
         }
       >
-        {(showTsAddress || service) && (
+        {(tsFailure || showTsAddress || service) && (
           <div className="flex flex-col gap-3">
+            {tsFailure}
             {showTsAddress && <AddressLine url={ts.url!} />}
             {service && (
               <div className="flex items-start gap-3">
@@ -484,6 +514,7 @@ export function RemoteAccessSection() {
         }
       >
         <div className="flex flex-col gap-3">
+          {tunnelFailure}
           {tunnel.url && (
             <>
               <AddressLine url={tunnel.url} scan={!state.landingOnly && tunnel.enabled} />

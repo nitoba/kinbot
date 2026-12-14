@@ -25,6 +25,9 @@ import {
   findVoice,
   installed,
   keyOf,
+  preferredLanguages,
+  speaks,
+  voiceList,
   voicesFor,
   type ReplyVoice,
   type SynthesisModel,
@@ -76,11 +79,11 @@ const BROWSER_SAMPLES: Record<string, string> = {
 const baseOf = (tag: string) => tag.split(/[-_]/)[0]!.toLowerCase();
 const sample = (language: string, name: string) => (SAMPLES[baseOf(language)] ?? SAMPLES.en!)(name);
 
-/** "Português (Brasil)", in the app's language. */
-function languageLabel(tag: string) {
+/** "Português (Brasil)", in the app's language; `inSentence` keeps the language's own case ("português (Brasil)"). */
+function languageLabel(tag: string, inSentence = false) {
   try {
     const name = new Intl.DisplayNames([getLocale()], { type: "language" }).of(tag) ?? tag;
-    return name.charAt(0).toLocaleUpperCase(getLocale()) + name.slice(1);
+    return inSentence ? name : name.charAt(0).toLocaleUpperCase(getLocale()) + name.slice(1);
   } catch {
     return tag;
   }
@@ -90,6 +93,13 @@ function languageLabel(tag: string) {
 function useReplyLanguage() {
   const { lang } = useVoiceSettings();
   return lang || getLocale();
+}
+
+/** The languages listed first, the owner's own: the reply language, then the browser's (Portuguese, then English, after). */
+function usePreferredLanguages() {
+  const language = useReplyLanguage();
+  const browser = typeof navigator !== "undefined" ? (navigator.languages ?? [navigator.language]) : [];
+  return preferredLanguages([language, ...browser]);
 }
 
 /** Saves a change to the choice, worked out from the settings as they are once earlier saves have landed. */
@@ -358,15 +368,20 @@ export function ReplyVoicesSection() {
   const now = useReplyVoices();
   const choice = useChoice();
   const language = useReplyLanguage();
+  const preferred = usePreferredLanguages();
   const [all, setAll] = useState(false);
   const hit = useRowMatch("voice.reply-voices");
   const models = now.models ?? [];
-  const voices = voicesFor(models, language);
+  // Every language T3 reads, the owner's first: a Portuguese voice is never hidden behind an English app or browser
+  const voices = voiceList(models, preferred);
   const { inUse, lost } = defaultVoice(models, choice, language);
   const anyDownload = Object.keys(now.downloads).length > 0;
   const empty = !now.problem && !voices.some(installed) && !anyDownload && !lost;
   const offer = voices.find((voice) => voice.small) ?? voices[0];
-  const shown = all ? voices : voices.slice(0, FIRST_ROWS);
+  // T3 has no voice in the owner's language: the browser's reads it, and the section says so
+  const noLocal = !now.problem && !!now.models && !voices.some((voice) => speaks(voice, language));
+  const inUseKey = inUse === "browser" ? null : inUse.key;
+  const shown = all ? voices : voices.filter((voice, index) => index < FIRST_ROWS || voice.key === inUseKey);
   const hidden = voices.length - shown.length;
   const starterOf = (model: string) => now.downloads[model]?.voice ?? null;
 
@@ -396,6 +411,11 @@ export function ReplyVoicesSection() {
               }
             >
               {t("rv.down.text")}
+            </Note>
+          )}
+          {noLocal && (
+            <Note tone="info" data-rv-no-language={language} icon={<Volume2Icon size={16} />}>
+              {t("rv.noLanguage", { language: languageLabel(language, true) })}
             </Note>
           )}
           {lost && (
@@ -469,6 +489,7 @@ export function BotVoicesSection() {
   const now = useReplyVoices();
   const choice = useChoice();
   const language = useReplyLanguage();
+  const preferred = usePreferredLanguages();
   const bots = useApp((state) => state.bots);
   const hit = useRowMatch("voice.bot-voices");
   const [picked, setPicked] = useState<Record<string, string>>({});
@@ -481,7 +502,7 @@ export function BotVoicesSection() {
   );
   if (!shown.length) return null;
   const models = now.models ?? [];
-  const ready = now.problem ? [] : voicesFor(models, language).filter(installed);
+  const ready = now.problem ? [] : voiceList(models, preferred).filter(installed);
   const refOf = (value: string): VoiceRef | null => {
     if (value === DEFAULT) return null;
     if (value === "browser") return "browser";
@@ -521,7 +542,7 @@ export function BotVoicesSection() {
           const lost = !!ownVoice && !now.loading && !installed(lostVoice);
           const options: (readonly [string, string])[] = [
             [DEFAULT, t("rv.bots.same")],
-            ...ready.map((voice) => [voice.key, voice.name] as const),
+            ...ready.map((voice) => [voice.key, `${voice.name} · ${languageLabel(voice.language)}`] as const),
             ...(lost && ownVoice ? [[keyOf(ownVoice), lostVoice?.name ?? ownVoice.voice] as const] : []),
             ["browser", t("rv.browser")],
           ];

@@ -126,7 +126,7 @@ export function describeVoice(model: SynthesisModel, voice: string, language: st
 export function voicesFor(models: readonly SynthesisModel[], language: string): ReplyVoice[] {
   const out: ReplyVoice[] = [];
   for (const model of models) {
-    if (!isSmall(model.id) && model.install?.state !== "installed") continue;
+    if (!listable(model)) continue;
     for (const voice of model.voices) {
       const found = describeVoice(model, voice, language);
       if (found) out.push(found);
@@ -142,6 +142,53 @@ export function voicesFor(models: readonly SynthesisModel[], language: string): 
       Number(b.language === language) - Number(a.language === language),
   );
 }
+
+const listable = (model: SynthesisModel) => isSmall(model.id) || model.install?.state === "installed";
+
+/** The languages a model's voices read in, as codes ("pt"). */
+function languagesOf(model: SynthesisModel): string[] {
+  if (model.id !== "kokoro-82m") return (model.languages ?? []).map(base);
+  return model.voices.flatMap((voice) => {
+    const tag = KOKORO_LANGUAGE[voice[0] ?? ""];
+    return tag ? [base(tag)] : [];
+  });
+}
+
+/**
+ * The languages the owner reads in, most wanted first and each once: the ones given (the voice language, the app's, the
+ * browser's), then Brazilian Portuguese, then English, as the browser's own voices are sorted.
+ */
+export function preferredLanguages(tags: readonly (string | null | undefined)[]): string[] {
+  const out: string[] = [];
+  for (const tag of [...tags, "pt-BR", "en-US"]) {
+    const clean = tag?.trim().replace("_", "-");
+    if (clean && !out.some((seen) => base(seen) === base(clean))) out.push(clean);
+  }
+  return out;
+}
+
+/**
+ * Every voice Settings lists, in every language T3's models read: the `preferred` languages first, in their order, then
+ * the others by code; inside a language as voicesFor sorts it. A voice of a model of many languages is listed once, under
+ * the first of them.
+ */
+export function voiceList(models: readonly SynthesisModel[], preferred: readonly string[]): ReplyVoice[] {
+  const spoken = new Set(models.filter(listable).flatMap(languagesOf));
+  const wanted = preferred.filter((tag) => spoken.has(base(tag)));
+  const others = [...spoken].filter((code) => !preferred.some((tag) => base(tag) === code)).toSorted();
+  const seen = new Set<string>();
+  const out: ReplyVoice[] = [];
+  for (const language of [...wanted, ...others])
+    for (const voice of voicesFor(models, language)) {
+      if (seen.has(voice.key)) continue;
+      seen.add(voice.key);
+      out.push(voice);
+    }
+  return out;
+}
+
+/** True when a voice reads in the language of `tag` ("pt-BR" and "pt" are the same). */
+export const speaks = (voice: ReplyVoice, tag: string) => base(voice.language) === base(tag);
 
 export type ReadyVoice = ReplyVoice & { install: SynthesisInstall & { state: "installed" } };
 /** On the computer, ready to read. (A narrow type, so a voice that isn't stays a voice.) */

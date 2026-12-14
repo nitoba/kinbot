@@ -117,7 +117,7 @@ import {
   remotePlacementPatch,
   takenProjects,
 } from "./remote-bots.mts";
-import { clearBotMcpViaT3, switchOffMcpServers, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
+import { clearBotMcpViaT3, holdMcpServersToOrg, switchOffMcpServers, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
 import { createOutageAlerts } from "./machine-alerts.mts";
 import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
@@ -264,6 +264,10 @@ import { createRooms } from "./rooms.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
 import { OrganizationError, openOrganizationsStore } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
+import { CONNECTIONS_FILE, createConnectionsStore } from "./organization-connections.mts"; // (#306) each organization's AI account, Executor and MCP servers
+import { linkConnections } from "./organization-connections-live.mts";
+import { createConnectionsRoutes } from "./organization-connections-routes.mts";
+import type { McpOrgScope } from "./routes/mcp.mts";
 import { t3Socket } from "./route-classes.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
@@ -1268,6 +1272,61 @@ const events = createEventStream({
     if (event === "bots") organizationsLink.placeSoon(); // (#306) a bot made or seen again gets its organization
   },
 });
+// (#306) What each organization connects (organization-connections.mts): its AI accounts, Executor and MCP servers. With one
+// organization nothing is limited.
+const orgConnections = createConnectionsStore(path.join(keysDir, CONNECTIONS_FILE), { beforeWrite: checkKeys });
+const connectionsLink = linkConnections({
+  organizations: organizationsLink.store,
+  connections: orgConnections,
+  keysDir,
+  beforeWrite: checkKeys,
+  mainExecutor: () => executorConfig,
+  t3Settings: {
+    read: async () => (await t3rpc()).call("server.getSettings", {}, { timeoutMs: 15_000 }),
+    update: async (patch) => (await t3rpc()).call("server.updateSettings", { patch }, { timeoutMs: 15_000 }),
+  },
+});
+/** (#306) The organization a request is for: the tab's (`x-kinbot-organization`), else the one the owner last opened. */
+function requestOrganization(req: IncomingMessage): string | null {
+  const store = organizationsLink.store();
+  if (!store) return null;
+  try {
+    const asked = req.headers["x-kinbot-organization"];
+    return (typeof asked === "string" && store.find(asked)?.id) || store.current()?.id || null;
+  } catch {
+    return null;
+  }
+}
+/** (#306) What an organization may use changed: Executor's open connections are cut, every bot's tools written again. */
+function organizationConnectionsChanged() {
+  events.emit("organizations");
+  executorProxy.revoke();
+  void connectionsLink.syncFallback();
+  void refreshAllAgentsMd().catch((error) =>
+    console.warn("[organizations] Rewriting the bots' tools failed:", error instanceof Error ? error.message : error),
+  );
+}
+/** (#306) The MCP servers of the request's organization; null when nothing is limited. */
+async function mcpScopeFor(req: IncomingMessage): Promise<McpOrgScope | null> {
+  const org = requestOrganization(req);
+  if (connectionsLink.layout().ids.length < 2) return null;
+  const names = Object.keys((await mcpServers().list().catch(() => null))?.servers ?? {});
+  const allowed = connectionsLink.serversOfOrg(org, names);
+  if (!allowed) return null;
+  const global = new Set(names);
+  return {
+    // A server only a project has (not in T3's own list) is that project's bot's.
+    allows: (name) => !global.has(name) || allowed.has(name),
+    claim: async (name) => {
+      const layout = connectionsLink.layout();
+      if (!org || org === layout.ids[0]) return;
+      const choice = orgConnections.read().organizations[org]?.mcp;
+      if (choice && "shared" in choice) return;
+      await orgConnections.setChoice(layout, org, "mcp", { ids: [...(choice?.ids ?? []), name] });
+    },
+    changed: organizationConnectionsChanged,
+  };
+}
 // (#67) a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
 // from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
 // kept in the keys' folder, so replacing the vault key doesn't change every mark (it is what the vault key gave until now).
@@ -1461,6 +1520,7 @@ const modelGuard = createModelGuard({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   log: (line) => console.log(line),
+  orgInstances: (slug, instances) => connectionsLink.instancesFor(slug, instances), // (#306) only its organization's accounts
 });
 // (#292) The results of routine runs nobody has opened, for Home's "To read". The chat keeps the history.
 const toRead = createToRead({
@@ -2476,6 +2536,22 @@ async function switchOffForNewBot(slug: string, environmentId: string | null | u
     return false;
   }
 }
+/** (#306) No MCP server of another organization is on in the bot's project. Tried again at every write of its tools. */
+async function holdToOrganization(slug: string, environmentId: string | null | undefined, projectId: string) {
+  try {
+    await holdMcpServersToOrg({
+      pool: environmentPool,
+      environmentId: environmentId ?? "local",
+      projectId,
+      allowed: (names) => connectionsLink.serversFor(slug, names),
+    });
+  } catch (error) {
+    console.warn(
+      `[organizations] Couldn't switch other organizations' MCP servers off for ${slug}:`,
+      error instanceof Error ? error.message : error,
+    );
+  }
+}
 /** (#306) A new bot's first conversation isn't opened while its project could still give it the owner's MCP servers. */
 async function requireStartedOff(slug: string, environmentId: string | null | undefined, projectId: string) {
   if (await switchOffForNewBot(slug, environmentId, projectId)) return;
@@ -2820,13 +2896,14 @@ async function writeMcpConfig(
   try {
     // (#101) The bot gets the gateway's address and its own token; the gateway adds Executor's, and the bot's approval mode (`executorProxy`).
     // The credential is still read here, so a profile whose token file can't be read leaves Executor out of the bot's tools, as before.
-    const definition = executorMcpDefinition(executorConfig.profile);
+    const definition = executorMcpDefinition(connectionsLink.executorFor(slug).profile); // (#306) its organization's
     if (definition && connectorBots.executorFor(slug))
       servers.executor = { type: "http", url: cfg.executorMcpUrl!, headers: { Authorization: `Bearer ${botToken}` } }; // Only the bots that get Executor
   } catch {
     console.error("Executor credential unavailable; managed Executor MCP is disabled.");
   }
   if (t3Target?.projectId) await switchOffForNewBot(slug, t3Target.environmentId, t3Target.projectId);
+  if (t3Target?.projectId && !adoption) await holdToOrganization(slug, t3Target.environmentId, t3Target.projectId);
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
   if (t3Target?.projectId && cfg.botMcpUrl) {
     const key = `${t3Target.environmentId ?? "local"}:${t3Target.projectId}`;
@@ -3016,15 +3093,17 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     environmentId: bot.activeEnvironmentId ?? bot.environmentId,
     projectId: bot.projectId,
   });
-  // Executor is only ready with a profile; skippedApps is only set on a Cloud profile.
-  const executor = executorReady
-    ? {
-        kind: executorConfig.profile!.kind,
-        publicUrl: executorConfig.profile!.publicUrl,
-        organization: executorConfig.profile!.organization,
-        skippedApps: (executorConfig.profile as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
-      }
-    : null;
+  // Executor is only ready with a profile; skippedApps is only set on a Cloud profile. (#306) The bot's organization's.
+  const botExecutor = connectionsLink.executorFor(bot.slug).profile;
+  const executor =
+    executorReady && botExecutor
+      ? {
+          kind: botExecutor.kind,
+          publicUrl: botExecutor.publicUrl,
+          organization: botExecutor.organization,
+          skippedApps: (botExecutor as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
+        }
+      : null;
   const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
   const block = renderAgentsMd({
@@ -3601,24 +3680,24 @@ function adoptedProjectsChanged() {
 }
 
 // ---------- Executor ----------
-async function executorStatus() {
+async function executorStatus(config = executorConfig) {
   const out: ReturnType<typeof publicExecutorConfiguration> & { connections: unknown[]; error?: string } = {
-    ...publicExecutorConfiguration(executorConfig),
+    ...publicExecutorConfiguration(config),
     connections: [],
   };
   if (!out.configured) return out;
   if (!out.hasToken) return { ...out, error: "Executor needs a server access token." };
   try {
-    out.connections = await executorClient().apps();
+    out.connections = await executorClient(config.active, config).apps();
   } catch (error) {
     out.error = (error as Error).message;
   }
   return out;
 }
-function executorClient(backend: string = executorConfig.active) {
-  if (backend !== executorConfig.active)
+function executorClient(backend: string = executorConfig.active, config = executorConfig) {
+  if (backend !== config.active)
     throw Object.assign(new Error("This connection belongs to another Executor backend"), { status: 409 });
-  return createExecutorClient(executorConfig.profile);
+  return createExecutorClient(config.profile);
 }
 
 // ---------- Vault ----------
@@ -3911,7 +3990,7 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
-  profile: () => executorConfig.profile,
+  profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
   allowed: (slug) => connectorBots.executorFor(slug),
   // A bot that can't be read asks: never the URL's default, which may be automatic.
   approval: async (slug) => {
@@ -4127,7 +4206,27 @@ const organizationRoutes = createOrganizationRoutes({
   },
   contents: async () => ({ bots: await listBots(), rooms: await rooms.list() }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
-  onChange: () => events.emit("organizations"),
+  onChange: () => {
+    events.emit("organizations");
+    void connectionsLink.syncFallback(); // (#306) T3's fallback model is off while there are two or more
+  },
+});
+const connectionsRoutes = createConnectionsRoutes({
+  organizations: organizationsLink.store,
+  connections: orgConnections,
+  link: connectionsLink,
+  known: async () => {
+    const [config, list] = await Promise.all([t3Config().catch(() => null), mcpServers().list().catch(() => null)]);
+    const instances: unknown[] = (config?.providers ?? []).map((provider: { instanceId?: unknown }) => provider.instanceId);
+    return {
+      instances: instances.filter((id): id is string => typeof id === "string"),
+      servers: Object.keys(list?.servers ?? {}),
+    };
+  },
+  changed: organizationConnectionsChanged,
+  send,
+  readBody,
+  requireJson,
 });
 const projectRoutes = createProjectRoutes({
   projects,
@@ -4353,6 +4452,28 @@ const executorSetupRoutes = createExecutorSetupRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
+// (#306) An organization with an Executor of its own sets it up in its own file (`executor-<id>.json`); the first, or one that
+// shares the first's, uses the routes above.
+const orgExecutorSetups = new Map<string, ReturnType<typeof createExecutorSetupRoutes>>();
+function executorSetupFor(req: IncomingMessage) {
+  const org = requestOrganization(req);
+  if (!org || !connectionsLink.ownsExecutor(org)) return executorSetupRoutes;
+  let routes = orgExecutorSetups.get(org);
+  if (!routes) {
+    routes = createExecutorSetupRoutes({
+      store: connectionsLink.savedExecutor(org),
+      configuration: () => connectionsLink.executorOfOrg(org),
+      changed: organizationConnectionsChanged,
+      send,
+      readBody,
+      requireJson,
+      checkOrigin: (request) => sameOriginRequest(request, originPolicy),
+      options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL },
+    });
+    orgExecutorSetups.set(org, routes);
+  }
+  return routes;
+}
 const routerRoutes = createRouterRoutes({
   store: routerStore,
   router: roomRouter,
@@ -5561,6 +5682,7 @@ const mcpRoutes = () =>
     send,
     readBody,
     requireJson,
+    scope: mcpScopeFor, // (#306) only the organization's servers
   }));
 // (#72) Signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
 // (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See oauth-signin.mts.
@@ -5603,6 +5725,8 @@ const oauthRoutes = () =>
     send,
     readBody,
     requireJson,
+    // (#306) A sign-in is its server's, so its organization's.
+    allowsServer: async (req, server) => (await mcpScopeFor(req))?.allows(server) ?? true,
   }));
 // Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
@@ -6023,13 +6147,23 @@ const server = http.createServer(async (req, res) => {
       db.recordAudit({ botSlug: bot.slug, action: "mcp.token.rotate", status: "ok" });
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });
     }
-    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus());
+    // (#306) The Executor of the organization the page is in.
+    const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
+    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
     if (p === "/api/executor/catalog" && req.method === "GET")
-      return send(res, 200, await executorClient().catalog(url.searchParams.get("search") ?? ""));
+      return send(
+        res,
+        200,
+        await executorClient(orgExecutor!.active, orgExecutor!).catalog(url.searchParams.get("search") ?? ""),
+      );
     if (p === "/api/executor/install" && req.method === "POST")
-      return send(res, 200, await executorClient().install(await readBody(req)));
+      return send(res, 200, await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req)));
     if (p === "/api/executor/resolve-link" && req.method === "POST")
-      return send(res, 200, await executorClient().resolveLink((await readBody(req)).url));
+      return send(
+        res,
+        200,
+        await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url),
+      );
     const executorAppRoute = p.match(/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/);
     if (executorAppRoute) {
       let id;
@@ -6038,7 +6172,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { error: "Invalid app identifier" });
       }
-      const client = executorClient();
+      const client = executorClient(orgExecutor!.active, orgExecutor!);
       if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
       if (executorAppRoute[2] === "accounts" && req.method === "POST")
         return send(res, 200, await client.link(id, await readBody(req)));
@@ -6056,7 +6190,7 @@ const server = http.createServer(async (req, res) => {
       return send(
         res,
         200,
-        await executorClient(url.searchParams.get("backend") ?? executorConfig.active).connection(id),
+        await executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!).connection(id),
       );
     }
     if (p === "/api/system" && req.method === "GET") {
@@ -6324,6 +6458,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
     }
@@ -6435,7 +6570,7 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
-    if (await executorSetupRoutes.handle(req, res, url)) return;
+    if (await executorSetupFor(req).handle(req, res, url)) return;
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;
     if (await voiceRoutes.handle(req, res, url)) return;
@@ -7129,4 +7264,6 @@ void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error)
 // (#306) The first start makes the first organization and puts every bot and room in it (routines follow their bot); every
 // start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
 // of the start.
-void organizationsLink.place();
+void organizationsLink.place().then(() => connectionsLink.syncFallback());
+// (#306) T3's fallback model stays off with two organizations or more, also when something turns it back on.
+setInterval(() => void connectionsLink.syncFallback(), 10 * 60_000).unref();

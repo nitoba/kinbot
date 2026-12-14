@@ -18,7 +18,12 @@ export type ProviderLike = { instanceId: string; enabled?: boolean; models?: Pro
 export type ModelPreferences = Record<string, { hiddenModels?: string[] } | undefined>;
 
 export type ModelVerdict =
-  { ok: true } | { ok: false; reason: "provider-unknown" | "provider-off" | "model-unknown" | "model-hidden" };
+  | { ok: true }
+  | {
+      ok: false;
+      /** `provider-other-org` (#306): an account of another organization than the bot's. */
+      reason: "provider-unknown" | "provider-off" | "model-unknown" | "model-hidden" | "provider-other-org";
+    };
 
 /** `value` as a model selection, or null when it isn't one (an id and a model, options as T3 writes them). */
 export function parseModelSelection(value: unknown): ModelSelection | null {

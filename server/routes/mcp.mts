@@ -4,6 +4,18 @@ import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import type { McpServers } from "../mcp-servers.mts";
 
+/**
+ * (#306) The organization a request is for, as MCP servers go: with two organizations or more, the page shows only its
+ * servers, and none of another's is turned on, changed or signed in to from it. Null: nothing is limited.
+ */
+export type McpOrgScope = {
+  allows: (name: string) => boolean;
+  /** A server this organization is adding becomes its own (before it is saved: no other organization's bot gets it). */
+  claim: (name: string) => Promise<void>;
+  /** A server was saved: another organization's bots have it switched off in their projects. */
+  changed: () => void;
+};
+
 /** Read by route-classes.mts too, which builds the same patterns. */
 export const NAME = "([a-z][a-z0-9_-]{0,47})";
 export const PROJECT = "([\\w:.-]{1,256})";
@@ -15,8 +27,10 @@ export function createMcpRoutes({
   readBody,
   requireJson,
   onRemoved,
+  scope = async () => null,
 }: {
   mcp: McpServers;
+  scope?: (req: IncomingMessage, environmentId: string | undefined) => Promise<McpOrgScope | null>;
   /** (#72) a server was removed from T3's settings (the sign-in Kinbot did for it must go too). */
   onRemoved?: (name: string, environmentId: string | undefined) => void;
   events: EventStream;
@@ -46,10 +60,33 @@ export function createMcpRoutes({
   const changed = (scope: string) => events.emit("mcp", { action: "changed", scope });
 
   const envOf = (url: URL) => url.searchParams.get("environmentId") || undefined;
+  const otherOrg = () =>
+    Object.assign(new Error("That MCP server is another organization's."), { status: 409, code: "other-organization" });
+  /** Refuses a server the request's organization can't use. */
+  const mustAllow = async (req: IncomingMessage, url: URL, name: unknown) => {
+    const limit = await scope(req, envOf(url));
+    if (limit && typeof name === "string" && !limit.allows(name)) throw otherOrg();
+  };
 
   router.get(
     "/api/mcp",
-    safe(({ url }) => mcp.list(envOf(url))),
+    safe(async ({ req, url }) => {
+      const list = await mcp.list(envOf(url));
+      const limit = await scope(req, envOf(url));
+      if (!limit) return list;
+      const mine = <T,>(record: Record<string, T>) =>
+        Object.fromEntries(Object.entries(record).filter(([name]) => limit.allows(name)));
+      return {
+        ...list,
+        servers: mine(list.servers as Record<string, unknown>),
+        projects: Object.fromEntries(
+          Object.entries(list.projects as Record<string, Record<string, unknown>>).map(([id, servers]) => [
+            id,
+            mine(servers),
+          ]),
+        ),
+      };
+    }),
   );
   // Stage a proposed server without saving it: initialize + tools/list against the edited copy.
   router.post(
@@ -66,14 +103,22 @@ export function createMcpRoutes({
   router.put(
     new RegExp(`^/api/mcp/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
-      const result = await mcp.save(match![1], await body(req), envOf(url));
+      const limit = await scope(req, envOf(url));
+      const input = await body(req);
+      // A new name is this organization's; one that is there already and not its own is another's.
+      const fresh = !!limit && !(match![1] in (await mcp.list(envOf(url))).servers);
+      if (limit && !fresh && !limit.allows(match![1])) throw otherOrg();
+      if (fresh) await limit!.claim(match![1]);
+      const result = await mcp.save(match![1], input, envOf(url));
+      limit?.changed();
       changed("environment");
       return result;
     }),
   );
   router.delete(
     new RegExp(`^/api/mcp/servers/${NAME}$`),
-    safe(async ({ url, match }) => {
+    safe(async ({ req, url, match }) => {
+      await mustAllow(req, url, match![1]);
       const result = await mcp.save(match![1], null, envOf(url));
       onRemoved?.(match![1], envOf(url));
       changed("environment");
@@ -83,14 +128,18 @@ export function createMcpRoutes({
   router.put(
     new RegExp(`^/api/mcp/projects/${PROJECT}/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
-      const result = await mcp.saveProject(match![1], match![2], await body(req), envOf(url));
+      const input = await body(req);
+      // Switching another organization's server off in a project is always fine; anything else is refused.
+      if (input.enabled !== false) await mustAllow(req, url, match![2]);
+      const result = await mcp.saveProject(match![1], match![2], input, envOf(url));
       changed(match![1]);
       return result;
     }),
   );
   router.delete(
     new RegExp(`^/api/mcp/projects/${PROJECT}/servers/${NAME}$`),
-    safe(async ({ url, match }) => {
+    safe(async ({ req, url, match }) => {
+      await mustAllow(req, url, match![2]);
       const result = await mcp.saveProject(match![1], match![2], null, envOf(url));
       changed(match![1]);
       return result;
@@ -121,16 +170,20 @@ export function createMcpRoutes({
     /^\/api\/mcp\/gateway\/(start|complete|sign-out)$/,
     safe(async ({ req, url, match }) => {
       const step = match![1] === "sign-out" ? "signOut" : (match![1] as "start" | "complete");
-      const result = await mcp.gatewaySignIn(step, { ...(await body(req)), environmentId: envOf(url) });
+      const input = await body(req);
+      await mustAllow(req, url, input.name);
+      const result = await mcp.gatewaySignIn(step, { ...input, environmentId: envOf(url) });
       changed("gateway");
       return result;
     }),
   );
   router.post(
     /^\/api\/mcp\/sign-in\/(start|complete|check)$/,
-    safe(async ({ req, url, match }) =>
-      mcp.signIn(match![1] as "start" | "complete" | "check", { ...(await body(req)), environmentId: envOf(url) }),
-    ),
+    safe(async ({ req, url, match }) => {
+      const input = await body(req);
+      await mustAllow(req, url, input.server);
+      return mcp.signIn(match![1] as "start" | "complete" | "check", { ...input, environmentId: envOf(url) });
+    }),
   );
 
   return { handle: router.handle };

@@ -41,8 +41,10 @@ export type ExecutorProxyDeps = {
   retired?: (token: string) => string | null;
   /** The bot a bearer belongs to (`resolveMcpAuth`). */
   resolveAuth: (token: string) => Promise<McpAuth | null>;
-  /** The profile in use now, read again on every request: Disconnect and Replace token change it. */
-  profile: () => ExecutorProfile | null | undefined;
+  /**
+   * The bot's profile now (its organization's, #306), read again on every request: Disconnect and Replace token change it.
+   */
+  profile: (slug: string) => ExecutorProfile | null | undefined;
   /** Whether this bot gets Executor (Settings › Connectors lets a bot be left out). */
   allowed: (slug: string) => boolean;
   /** The bot's approval mode for Executor's own prompts. */
@@ -203,7 +205,7 @@ export function createExecutorProxy({
     }
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
-      target = executorMcpDefinition(profile(), {
+      target = executorMcpDefinition(profile(slug), {
         elicitationMode: await approval(slug),
       });
     } catch {
@@ -350,7 +352,7 @@ export function createExecutorProxy({
     };
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
-      target = executorMcpDefinition(profile(), {
+      target = executorMcpDefinition(profile(slug), {
         elicitationMode: (await approval(slug)) ?? fallback,
       });
     } catch {

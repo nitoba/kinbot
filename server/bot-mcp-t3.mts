@@ -252,3 +252,54 @@ export async function switchOffMcpServers({
     return true;
   });
 }
+
+/**
+ * (#306) A bot's project has no MCP server of another organization on: each one `allowed` leaves out that the project would
+ * run (its own switch on, or no switch and the server on for everyone) is switched off there (`{ enabled: false }`). The bot's
+ * own server and Executor's are the gateway's, never touched. Returns how many it switched off; false when that T3 Code has
+ * no MCP settings. Rejects when T3 Code didn't answer.
+ */
+export async function holdMcpServersToOrg({
+  pool,
+  environmentId,
+  projectId,
+  allowed,
+  timeoutMs = 15_000,
+}: {
+  pool: SettingsPool;
+  environmentId: string | null | undefined;
+  projectId: string;
+  /** The servers the bot's organization may use, of the ones there are; null: no limit. */
+  allowed: (names: string[]) => ReadonlySet<string> | null;
+  timeoutMs?: number;
+}): Promise<number | false> {
+  if (!PROJECT_ID.test(projectId)) throw failure("Invalid project.");
+  return withSettingsLock(environmentId, async () => {
+    const settings = await readSettingsOrThrow(pool, environmentId, timeoutMs);
+    if (!supportsMcpSettings(settings)) return false;
+    const names = Object.keys(settings.mcpServers).filter((name) => name !== BOT_SERVER && name !== EXECUTOR_SERVER);
+    const limit = allowed(names);
+    if (!limit) return 0;
+    const current = own(settings.projectSettingsOverrides, projectId) ?? {};
+    const servers: Record<string, T3Entry> = { ...(isRecord(current.mcpServers) ? current.mcpServers : {}) };
+    const on = (name: string) => {
+      const mine = Object.hasOwn(servers, name) && isRecord(servers[name]) ? servers[name] : null;
+      if (mine && "enabled" in mine) return mine.enabled !== false;
+      return (settings.mcpServers[name] as T3Entry | undefined)?.enabled !== false;
+    };
+    const off = names.filter((name) => !limit.has(name) && on(name));
+    if (off.length === 0) return 0;
+    for (const name of off) servers[name] = { ...(isRecord(servers[name]) ? servers[name] : {}), enabled: false };
+    try {
+      await pool.call(
+        environmentId,
+        "server.updateSettings",
+        { patch: { projectSettingsOverrides: { [projectId]: { ...current, mcpServers: servers } } } },
+        timeoutMs,
+      );
+    } catch {
+      throw failure("T3 Code didn't switch another organization's MCP servers off.", 502);
+    }
+    return off.length;
+  });
+}

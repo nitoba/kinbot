@@ -124,9 +124,9 @@ export function buildAccessView({
     hidden,
     hardening: own ? (hardened ? "on" : "missing") : null,
     containers: own ? (containers ? "allowed" : "hidden") : null,
-    // What the relay and the gateway enforce: not in a project's sessions, which are the owner's too, nor while T3 isn't known to
-    // launch the sandbox (`t3-tools-rules.mts`).
-    conversations: own && isolation.active === true && !bot.adopted ? "own" : "all",
+    // What the relay and the gateway enforce (`t3-tools-rules.mts`), or in a project's sessions, which are the owner's too, the guard
+    // alone (`isolation-guard.mts`, in the hardening): only while T3 is known to launch the sandbox.
+    conversations: !own || isolation.active !== true ? "all" : !bot.adopted ? "own" : hardened ? "thread" : "all",
     network: { mode: "open" },
     vault,
     executor,

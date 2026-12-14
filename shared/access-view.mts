@@ -68,8 +68,11 @@ export type AccessView = {
   hardening: "on" | "missing" | null;
   /** (#168) Podman's and Docker's sockets: hidden, or allowed for this bot by the owner. Null while it isn't isolated. */
   containers: "hidden" | "allowed" | null;
-  /** The T3 conversations it reads, writes in, renames and the rest with T3's tools (`own`: it can also message another bot). */
-  conversations: "own" | "all";
+  /**
+   * The T3 conversations it reads, writes in, renames and the rest with T3's tools (`own`: it can also message another bot; `thread`:
+   * only the one it runs in, a bot made from a project, whose T3 tools only the guard checks).
+   */
+  conversations: "own" | "thread" | "all";
   network: { mode: "open" };
   vault: { logins: number; tokens: number };
   /** Whether the bot has Executor's connected apps. */

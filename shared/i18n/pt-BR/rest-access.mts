@@ -83,6 +83,7 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.tag.level": "nível",
   "acc.tag.own": "próprias",
   "acc.tag.all": "todas",
+  "acc.tag.thread": "só esta",
   "acc.everything": "Tudo o que você pode abrir",
   "acc.anyWebsite": "Qualquer site",
   "acc.executor": "Aplicativos conectados · pelo Kinbot",

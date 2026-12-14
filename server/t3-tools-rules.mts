@@ -225,7 +225,13 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
   html_render: showsPage,
   request_secret: any,
   send_to_user: any,
-  // The preview browser: T3 looks a tab up among the calling thread's.
+  // The preview browser: T3 looks a tab up among the calling thread's. Its other profiles are the owner's, with the owner's sign-ins.
+  preview_open: {
+    args: (args) =>
+      args.profileId === undefined
+        ? undefined
+        : "While Kinbot isolates bots, the preview browser opens only in its default profile: leave profileId out.",
+  },
   ...named(any, [
     "t3_preview_list",
     "t3_preview_close",
@@ -233,7 +239,6 @@ export const T3_TOOL_RULES: Record<string, Rule> = {
     "preview_dialog",
     "preview_evaluate",
     "preview_navigate",
-    "preview_open",
     "preview_recording_start",
     "preview_recording_stop",
     "preview_resize",

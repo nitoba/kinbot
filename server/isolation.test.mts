@@ -1157,13 +1157,14 @@ test("hardening keeps the user's MCP servers and the other bots' .claude out of 
   assert.ok(settings.permissions.deny.includes("Read(//h/.config/kinbot/keys/**)"));
 });
 
-test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools that reach past this thread", () => {
+test("hardening keeps the bot from asking an agent outside the sandbox to act: T3's tools by the guard's list", () => {
   const blocked = [
     "create_threads",
     "t3_thread_launch",
     "t3_mcp_server_update",
     "t3_thread_configure",
     "t3_project_update",
+    "tool_call",
   ].map((name) => `mcp__t3-code__${name}`);
   // A helper and a message run only where the gateway checks them (the guard asks).
   const guarded = ["schedule_task", "t3_queue", "t3_pending_request", "delegate_task", "t3_thread_send"].map(
@@ -1173,16 +1174,17 @@ test("hardening keeps the bot from asking an agent outside the sandbox to act: T
   const { settings } = applyClaudeHardening({}, { ...OPTIONS, guard }) as { settings: any };
   for (const rule of blocked) assert.ok(settings.permissions.deny.includes(rule), rule);
   for (const rule of guarded) assert.ok(!settings.permissions.deny.includes(rule), `${rule} goes through the guard`);
+  assert.ok(!settings.permissions.deny.includes("mcp__t3-code"));
+  // Every one of T3's tools goes through the guard, which lets only its list through.
   assert.deepEqual(settings.hooks.PreToolUse, [
-    {
-      matcher: "^mcp__t3-code__(schedule_task|t3_queue|t3_pending_request|delegate_task|t3_thread_send)$",
-      hooks: [{ type: "command", command: guard }],
-    },
+    { matcher: "^mcp__t3-code__", hooks: [{ type: "command", command: guard }] },
   ]);
-  for (const name of guarded) assert.match(name, new RegExp(settings.hooks.PreToolUse[0].matcher));
-  assert.doesNotMatch("mcp__t3-code__schedule_task_x", new RegExp(settings.hooks.PreToolUse[0].matcher));
+  for (const name of [...guarded, ...blocked, "mcp__t3-code__t3_thread_read", "mcp__t3-code__t3_new_tool"])
+    assert.match(name, new RegExp(settings.hooks.PreToolUse[0].matcher));
+  assert.doesNotMatch("mcp__bot__vault_list", new RegExp(settings.hooks.PreToolUse[0].matcher));
+  // Without a guard there is no list, so none of T3's tools runs.
   const unguarded = applyClaudeHardening({}, OPTIONS).settings as any;
-  for (const rule of guarded) assert.ok(unguarded.permissions.deny.includes(rule), `${rule} is denied without a guard`);
+  assert.ok(unguarded.permissions.deny.includes("mcp__t3-code"));
   assert.equal(unguarded.hooks, undefined);
   assert.ok(T3_ESCAPE_TOOLS.length >= blocked.length);
 });

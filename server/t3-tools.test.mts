@@ -151,6 +151,12 @@ test("another bot's and the owner's threads, projects and routines are refused",
   assert.match((await alpha("html_render", { path: "/bots/beta/library/x.html" })) ?? "ran", /your own folder/);
 });
 
+test("the preview browser keeps its default profile, and no tool runs another by name", async () => {
+  assert.match((await alpha("preview_open", { url: "https://x.test", profileId: "Personal" })) ?? "ran", /profile/);
+  for (const name of ["tool_call", "tool_search"])
+    assert.match((await alpha(name, { name: "t3_thread_read", arguments: { threadId: "b-main" } })) ?? "ran", /isn't/);
+});
+
 test("links, worktree and group work on the bot's own threads; pull requests and CI on its own repository", async () => {
   const OWN_THREAD = [
     "link_pull_request",

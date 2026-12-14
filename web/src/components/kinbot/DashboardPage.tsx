@@ -125,7 +125,10 @@ export function DashboardPage({ narrow, onBack }: { narrow: boolean; onBack: () 
                   editing={editing}
                 />
               ) : (
-                current && <TabGrid tab={current} tabs={tabs} cards={cards} editing={editing} onUnpin={unpin} />
+                // Its own grid per tab: another tab's cards are not "leaving" this one (useListMotion would fade them out).
+                current && (
+                  <TabGrid key={current.id} tab={current} tabs={tabs} cards={cards} editing={editing} onUnpin={unpin} />
+                )
               )}
             </>
           )}

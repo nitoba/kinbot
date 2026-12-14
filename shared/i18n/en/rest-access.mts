@@ -80,6 +80,7 @@ export const EN_REST_ACCESS = {
   "acc.tag.level": "level",
   "acc.tag.own": "own",
   "acc.tag.all": "all",
+  "acc.tag.thread": "this one",
   "acc.everything": "Everything you can open",
   "acc.anyWebsite": "Any website",
   "acc.executor": "Connected apps · through Kinbot",

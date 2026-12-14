@@ -230,11 +230,8 @@ function AccessBody({ bot }: { bot: Bot }) {
         </AccessRow>
       </AccessSection>
       <AccessSection title={t("acc.sec.apps")} index={3}>
-        <AccessRow
-          icon={<MessagesSquareIcon size={15} />}
-          tag={t(view.conversations === "own" ? "acc.tag.own" : "acc.tag.all")}
-        >
-          {t(view.conversations === "own" ? "access.conversations.own" : "access.conversations.all")}
+        <AccessRow icon={<MessagesSquareIcon size={15} />} tag={t(`acc.tag.${view.conversations}`)}>
+          {t(`access.conversations.${view.conversations}`)}
         </AccessRow>
         {view.executor && executorUrl && (
           <AccessRow icon={<BlocksIcon size={15} />} tag={t("acc.tag.app")}>

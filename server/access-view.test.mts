@@ -129,9 +129,15 @@ test("a bot reaches only its own conversations where the sandbox is around it, a
     [bot, { ...ON, active: false }],
     [bot, { ...ON, active: null }],
     [{ ...bot, uncovered: "codex" }, ON],
-    [{ ...bot, adopted: true }, ON],
   ] as const)
     assert.equal(buildAccessView({ plan: plan(), bot: who, isolation, ...base }).conversations, "all");
+  // A bot made from a project: the guard keeps its T3 tools on the conversation it runs in, where its hardening is.
+  const adopted = { ...bot, adopted: true };
+  assert.equal(buildAccessView({ plan: plan(), bot: adopted, isolation: ON, ...base }).conversations, "thread");
+  assert.equal(
+    buildAccessView({ plan: plan(), bot: adopted, isolation: ON, ...base, hardened: false }).conversations,
+    "all",
+  );
 });
 
 test("a bot on a provider the wrapper isn't around is answered as not isolated, and only while isolation is on", () => {

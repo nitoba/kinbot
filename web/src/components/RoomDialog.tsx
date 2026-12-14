@@ -15,6 +15,7 @@ import { RoomGoodAt } from "./kinbot/RoomGoodAt";
 import { startLines } from "../lib/kinbot/router";
 import { useRouterView } from "../lib/kinbot/routerStore";
 import { t } from "../lib/i18n";
+import { OrgWhere, OtherOrgBots } from "./kinbot/Organizations";
 
 /** Create or edit a room. Errors from the API stay in the dialog until the next attempt. */
 export function RoomDialog({ roomId }: { roomId?: string }) {
@@ -263,6 +264,8 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
                 </label>
               );
             })}
+            <OtherOrgBots />
+            {/* (#306) the other organizations' bots, greyed, with why */}
             {candidates.length === 0 && (
               <p className="px-2 py-2 text-[13px] text-muted">{t("roomDialog.createFirst")}</p>
             )}
@@ -568,6 +571,8 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
             )}
           </div>
         )}
+        {!editing && <OrgWhere />}
+        {/* (#306) a new room is made in the organization in view, for good */}
       </div>
 
       <ModalFooter>

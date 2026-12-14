@@ -165,6 +165,25 @@ const defaultHandler = async (req: Req): Promise<Response> => {
   if (req.url === "/t3/.well-known/t3/environment")
     return Response.json({ label: "Test computer", serverVersion: "1.2.3", orchestrationProtocolVersion: 2 });
   if (req.url === "/api/vault") return Response.json({ items: [] });
+  if (req.url === "/api/organizations")
+    // (#306) Settings › Organization: the install's one organization
+    return Response.json({
+      organizations: [
+        {
+          id: "org_000000000001",
+          name: "Personal",
+          personal: true,
+          renamed: false,
+          createdAt: "2026-12-14T00:00:00.000Z",
+          color: "teal",
+          logo: null,
+          bots: 0,
+          rooms: 0,
+        },
+      ],
+      current: "org_000000000001",
+      placement: { bots: {}, rooms: {} },
+    });
   if (req.url.startsWith("/api/plan-usage")) return Response.json(PLAN_USAGE); // (#290) Settings › Usage and limits
   if (req.url === "/api/channels")
     return Response.json({
@@ -448,7 +467,7 @@ test("the side navigation: four groups and Advanced, eighteen sections, the open
       $$("button", group).map((b) => b.textContent!.replace("New", "").trim()),
     ]),
     [
-      ["You", ["Your account", "General", "Appearance", "Notifications", "Voice"]],
+      ["You", ["Your account", "Organization", "General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models", "Usage and limits"]],
       ["Access", ["Connectors", "Vault", "Remote access", "Channels"]],
       ["System", ["Updates"]],
@@ -588,11 +607,11 @@ test("a search keeps its words while another section is picked, and Escape or ×
   assert.equal(row("models.default").dataset.match, "true");
   await press(labeled("Search settings")!, "Escape");
   assert.equal(labeled<HTMLInputElement>("Search settings")!.value, "");
-  assert.equal($$("[data-section]", nav).length, 19);
+  assert.equal($$("[data-section]", nav).length, 20);
   assert.ok(!row("models.default").dataset.match);
   await type(labeled<HTMLInputElement>("Search settings")!, "xyz");
   await click(labeled("Clear search"));
-  assert.equal($$("[data-section]", nav).length, 19);
+  assert.equal($$("[data-section]", nav).length, 20);
 });
 
 test("search finds the cloud transcription key and model once the gateway has answered", async () => {
@@ -1065,7 +1084,7 @@ test("on a phone Settings is a list of sections first, then the one you pick, wi
     $$("section[aria-label] > h3").map((heading) => heading.textContent),
     ["You", "Bots", "Access", "System"],
   );
-  assert.equal($$("[data-section]").length, 19);
+  assert.equal($$("[data-section]").length, 20);
   assert.doesNotMatch($("[data-section=appearance]")!.textContent!, /AMOLED/, "the board shows no value on Appearance");
   assert.match($("[data-section=permissions]")!.textContent!, /1 full access/);
   assert.ok(!row("account.name"), "the list shows no settings");

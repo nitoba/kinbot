@@ -45,6 +45,7 @@ import {
   WandSparklesIcon,
 } from "../icons";
 import { ProfileSwitcher } from "./ProfileSwitcher";
+import { OrgSwitcher } from "./kinbot/Organizations";
 import { ActivityAvatar } from "./ActivityAvatar";
 import { Menu, Modal, Pill, RoundButton, type MenuItem } from "./ui";
 import { useUsagePeak } from "./UsagePanel";
@@ -531,6 +532,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         {/* The ball is the Expand button */}
         <RailScroll>
           {/* 72 px rail, 36-40 px tiles, scrolls with edge fades */}
+          <OrgSwitcher compact />
           <div className="flex justify-center">
             <ProfileSwitcher />
           </div>
@@ -613,6 +615,8 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
           </RoundButton>
         </SidebarBrand>
       )}
+      {!wide && <OrgSwitcher />}
+      {/* (#306) the organization in view, and the others */}
 
       {wide && attention && (
         <button
@@ -634,6 +638,7 @@ export function Sidebar({ wide = false }: { wide?: boolean }) {
         onScroll={wide ? measureAttention : undefined}
         className="bot-list scroll-thin min-h-0 flex-1 overflow-y-auto px-2 pb-3"
       >
+        {wide && <OrgSwitcher inline />}
         {wide ? (
           <nav aria-label={t("sidebar.navigation")} className="kin-nav-tiles">
             <HomeRow large={wide} current={page === "home"} />

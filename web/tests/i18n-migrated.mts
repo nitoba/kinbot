@@ -3,6 +3,9 @@
 // only grows); a part of a listed file that isn't translated yet sits between `i18n-todo:start` and `i18n-todo:end`.
 // Paths are from the repository's root.
 export const MIGRATED: readonly string[] = [
+  // Organizations, stage 1 (#306)
+  "web/src/components/kinbot/Organizations.tsx",
+  "web/src/components/kinbot/OrganizationSettings.tsx",
   // What's new after an update (#200)
   "web/src/components/kinbot/WhatsNew.tsx",
   "web/src/components/kinbot/WhatsNewParts.tsx",

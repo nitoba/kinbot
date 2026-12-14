@@ -4045,6 +4045,9 @@ const organizationRoutes = createOrganizationRoutes({
     if (!(await organizationsLink.place()))
       throw new OrganizationError("The bots and rooms couldn't be placed in the first organization. Try again.", 503);
   },
+  contents: async () => ({ bots: await listBots(), rooms: await rooms.list() }),
+  logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
+  onChange: () => events.emit("organizations"),
 });
 const projectRoutes = createProjectRoutes({
   projects,

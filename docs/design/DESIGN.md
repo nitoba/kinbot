@@ -188,3 +188,9 @@ Nunca deve parecer: um painel SaaS genérico, um clone do ChatGPT, um app infant
   - **Localização:** só é pedida quando o pedido precisa (decisão do dono), com as opções Precisa, Aproximada e Não; vale só para aquela mensagem e não fica guardada.
   - **Voz das respostas:** são vozes locais, com prévia, uma por bot, e a voz do navegador como reserva.
   - **Pequenos ajustes:** tamanho do texto P/M/G/GG em Aparência; aviso quando uma foto é reduzida; e um aviso antes de trocar o modelo de um bot, dizendo que o jeito dele pode mudar.
+- 2026-12-13 — Painel de cartões (Pencil seção 43; issue #307): uma página "Painel" com os cartões que os bots fixam e mantêm em dia, separados em abas (Casa, Dinheiro, Saúde, "+ Aba"). Na barra lateral, o Painel aparece quando o primeiro cartão é fixado.
+  - **Cada cartão** mostra o bot, um "atualizado há…" e um link para a conversa de origem. O menu tem: atualizar agora, mudar o horário, mover de aba, abrir a conversa e desafixar (com Desfazer).
+  - **Fixar:** é a partir de um cartão que o bot desenhou na conversa ("Fixar no painel"). Na hora, você escolhe a aba e se quer "Manter em dia", o que cria a rotina que atualiza o cartão.
+  - **Estados:** carregando, atualizando, desatualizado (com o motivo, como computador desligado), fixo sem atualizar, arrastando, modo editar (tamanho pequeno ou largo) e aba nova.
+  - **No celular:** uma coluna, com as abas deslizando.
+  - **No Início:** a faixa é opcional; mostra até 3 cartões marcados "Mostrar no Início" e não aparece se nenhum estiver marcado.

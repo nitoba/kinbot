@@ -5510,7 +5510,7 @@ const botRoutes = () =>
         ...files,
         shared: {
           ...files.shared,
-          unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text).catch(() => []),
+          unjudged: await memoryReview.ledger.sharedUnjudged(files.shared.text, opts.sharedFile).catch(() => []),
         },
       };
     },

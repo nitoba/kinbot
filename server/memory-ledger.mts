@@ -266,6 +266,18 @@ export function createMemoryLedger({
     return next;
   };
   const sharedOf = async (slug: string) => (sharedFileFor ? sharedFileFor(slug) : sharedFile);
+  /**
+   * (#306) Each shared file has its own list of what was judged: `_shared.json` is the first one's (`sharedFile`, the one from
+   * before organizations, so that list is where it always was); another organization's is named after its path from there.
+   */
+  const sharedNameOf = (file: string) => {
+    if (file === sharedFile) return SHARED_NAME;
+    const from = sharedFile ? path.relative(path.dirname(sharedFile), file) : file;
+    return `${SHARED_NAME}.${from.replace(/[^A-Za-z0-9_-]+/gu, "-")}`;
+  };
+  /** Only the first file holds what was there before reviews; an organization's own file starts with nothing judged. */
+  const startShared = (file: string, text: string): SharedFile =>
+    file === sharedFile ? firstShared(text) : { version: 1, known: [], blocks: [] };
   const fileOf = (slug: string) => {
     if (!SLUG.test(slug)) throw new Error("That isn't a bot's name.");
     return path.join(dir, `${slug}.json`);
@@ -547,10 +559,10 @@ export function createMemoryLedger({
     };
   }
 
-  async function readShared(): Promise<SharedFile | null> {
+  async function readShared(file: string): Promise<SharedFile | null> {
     try {
       const parsed = JSON.parse(
-        await fs.readFile(path.join(dir, `${SHARED_NAME}.json`), "utf8"),
+        await fs.readFile(path.join(dir, `${sharedNameOf(file)}.json`), "utf8"),
       ) as Partial<SharedFile>;
       return {
         version: 1,
@@ -563,18 +575,19 @@ export function createMemoryLedger({
       return { version: 1, known: [], blocks: [] };
     }
   }
-  async function writeShared(shared: SharedFile) {
+  async function writeShared(file: string, shared: SharedFile) {
     beforeWrite();
     await fs.mkdir(dir, { recursive: true, mode: 0o700 });
-    await replaceFile(path.join(dir, `${SHARED_NAME}.json`), `${JSON.stringify(shared, null, 2)}\n`, 0o600);
+    await replaceFile(path.join(dir, `${sharedNameOf(file)}.json`), `${JSON.stringify(shared, null, 2)}\n`, 0o600);
   }
-  /** Every bot's facts for every bot that are saved. */
-  async function sharedFromBots(): Promise<Set<string>> {
+  /** Every bot's facts for every bot that are saved in that file (a bot's goes in its organization's). */
+  async function sharedFromBots(file: string): Promise<Set<string>> {
     const names = await fs.readdir(dir).catch(() => [] as string[]);
     const keys = new Set<string>();
     for (const name of names) {
       const slug = name.replace(/\.json$/u, "");
       if (!name.endsWith(".json") || !SLUG.test(slug)) continue;
+      if ((await sharedOf(slug).catch(() => null)) !== file) continue;
       const ledger = await readLedger(slug).catch(() => null);
       for (const entry of ledger?.entries ?? [])
         if (entry.scope === "shared" && entry.status === "active") keys.add(lineKey(entry.text));
@@ -582,16 +595,17 @@ export function createMemoryLedger({
     return keys;
   }
 
-  async function judgeSharedText(): Promise<Judge> {
-    if (!sharedFile) return (text) => text;
-    const registry = await exclusive(SHARED_NAME, async () => {
-      const found = await readShared();
+  async function judgeSharedText(file: string | null = sharedFile): Promise<Judge> {
+    if (!file) return file === sharedFile ? (text) => text : () => "";
+    const name = sharedNameOf(file);
+    const registry = await exclusive(name, async () => {
+      const found = await readShared(file);
       if (found) return found;
-      const first = firstShared(await readIfExists(sharedFile));
-      await writeShared(first);
+      const first = startShared(file, await readIfExists(file));
+      await writeShared(file, first);
       return first;
     });
-    const known = new Set([...registry.known, ...(await sharedFromBots())]);
+    const known = new Set([...registry.known, ...(await sharedFromBots(file))]);
     const blocks = new Set(registry.blocks);
     return (text) =>
       judgedText(text, (segment) => (segment.kind === "line" ? known.has(segment.key) : blocks.has(segment.key)));
@@ -638,16 +652,17 @@ export function createMemoryLedger({
      * the text the editor loaded (`before`) becomes theirs; a line a bot wrote straight into the file and that the person left as it
      * was stays unjudged, so saving another line can't carry it into every bot's memory.
      */
-    adoptSharedLocked: (text: string, before: string) =>
-      exclusive(SHARED_NAME, async () => {
-        const registry = (await readShared()) ?? firstShared(before);
+    adoptSharedLocked: (text: string, before: string, file: string | null = sharedFile) =>
+      exclusive(file ? sharedNameOf(file) : SHARED_NAME, async () => {
+        if (!file) return;
+        const registry = (await readShared(file)) ?? startShared(file, before);
         const had = {
           lines: new Set(memoryLines(before).map((line) => line.key)),
           blocks: new Set(memoryBlocks(before)),
         };
         const known = new Set(registry.known);
         const blocks = new Set(registry.blocks);
-        await writeShared({
+        await writeShared(file, {
           version: 1,
           known: unique(memoryLines(text).map((line) => line.key)).filter(
             (key) => known.has(key) || !had.lines.has(key),
@@ -657,8 +672,8 @@ export function createMemoryLedger({
       }),
 
     /** The lines of the shared file no one judged yet, for the editor's "not checked yet" marker. */
-    sharedUnjudged: async (text: string): Promise<string[]> => {
-      const judge = await judgeSharedText();
+    sharedUnjudged: async (text: string, file: string | null = sharedFile): Promise<string[]> => {
+      const judge = await judgeSharedText(file);
       const kept = new Set(memoryLines(judge(text)).map((line) => line.key));
       return unique(memoryLines(text).map((line) => line.key)).filter((key) => !kept.has(key));
     },
@@ -934,7 +949,9 @@ export function createMemoryLedger({
      * and the facts for every bot that a bot saved through `memory_remember` and its ledger holds. A line a bot wrote straight into
      * the file is not read until the person saves the file (or the bot saves it with the tool).
      */
-    judgeShared: () => judgeSharedText(),
+    judgeShared: (file: string | null = sharedFile) => judgeSharedText(file),
+    /** `judgeShared` for the file of a bot's organization (none: nothing of it is read). */
+    judgeSharedFor: async (slug: string) => judgeSharedText(await sharedOf(slug).catch(() => null)),
 
     /** Everything the ledger holds for a bot, for tests and the doctor. */
     snapshot: async (bot: LedgerBot) =>

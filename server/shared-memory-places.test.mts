@@ -97,12 +97,20 @@ test("memory_remember everyBot from a bot of another organization goes in its ow
   assert.match(readFileSync(workFile, "utf8"), /The main client is ACME/u);
 
   // Each bot's `<memory>` block carries its own organization's shared memory only.
-  const judge = await ledger.judgeShared();
-  const devSnapshot = await readSnapshot({ botDir, sharedFile: workFile, judge: { shared: judge } });
+  const devSnapshot = await readSnapshot({
+    botDir,
+    sharedFile: workFile,
+    judge: { shared: await ledger.judgeSharedFor("dev") },
+  });
   assert.match(devSnapshot.shared, /ACME/u);
   assert.doesNotMatch(devSnapshot.shared, /Nitoba/u);
-  const atlasSnapshot = await readSnapshot({ botDir, sharedFile: places.pathFor("atlas"), judge: { shared: judge } });
+  const atlasSnapshot = await readSnapshot({
+    botDir,
+    sharedFile: places.pathFor("atlas"),
+    judge: { shared: await ledger.judgeSharedFor("atlas") },
+  });
   assert.doesNotMatch(atlasSnapshot.shared, /ACME/u);
+  assert.match(atlasSnapshot.shared, /Nitoba/u);
 
   // A bot in no organization has none to write to.
   const stray = await ledger.remember(

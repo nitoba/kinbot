@@ -131,7 +131,7 @@ test("the tools check the bot's words and settings before anything is written", 
     bot: async ({ slug }) => ({ slug, workspaceRoot: root }),
     subjectOf: (bot, change) => settingSubject(bot.workspaceRoot, change.target),
   });
-  const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas", legacy: false } };
+  const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas" } };
   const call = async (name: string, args: Record<string, unknown>) =>
     (await tools.call(name, { threadId: "thr_1", ...args }, context)) as {
       content: { text: string }[];
@@ -159,7 +159,7 @@ test("a bot whose folder is on another machine is told to change the file there"
     bot: async () => null,
     subjectOf: (bot, change) => settingSubject(bot.workspaceRoot, change.target),
   });
-  const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas", legacy: false } };
+  const context = { botFor: async () => ({ slug: "atlas" }), auth: { botSlug: "atlas" } };
   const result = (await tools.call(
     "self_change_setting",
     { threadId: "thr_1", setting: "name", value: "Ava", summary: "Renamed myself" },

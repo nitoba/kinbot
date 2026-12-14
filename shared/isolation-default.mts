@@ -259,6 +259,21 @@ export const GAPS: readonly Gap[] = [
     note: "Done in #101 (round 3): the folder reads empty in a bot session, with only attachments and secrets/files back.",
   },
   {
+    id: "bot-grants",
+    sources: ["Cada bot usava todo o Cofre, o Executor e os servidores MCP"],
+    title: "Every bot used every Vault item, Executor and MCP server",
+    status: "closed",
+    issues: [],
+    note: "Done in #306 stage 0.3: the shared key opens no bot tools, the Vault has a list per bot, and a new bot starts without Executor and with every MCP server off.",
+  },
+  {
+    id: "shared-memory",
+    sources: ["A memória comum dos bots"],
+    title: "memory_remember everyBot writes what every bot reads",
+    status: "tracked",
+    issues: [306],
+  },
+  {
     id: "link-previews",
     sources: ["Prévias de links (#302) são buscadas sem clique"],
     title: "Link previews are fetched without a click",

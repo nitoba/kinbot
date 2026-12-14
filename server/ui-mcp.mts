@@ -56,12 +56,12 @@ export function createUiTools({ log = (_line: string) => {} }: { log?: (line: st
       if (name !== "ui_show") return toolError(`Unknown tool ${name}`);
       const checked = checkUiSpec((args as { spec?: unknown } | undefined)?.spec);
       if (!checked.ok) {
-        log(`${context.auth.botSlug ?? "bot"}: ui_show refused (${checked.errors.length} problems)`);
+        log(`${context.auth.botSlug}: ui_show refused (${checked.errors.length} problems)`);
         return toolError(
           `The card wasn't drawn. Fix these and call ui_show again:\n${checked.errors.map((line) => `- ${line}`).join("\n")}`,
         );
       }
-      log(`${context.auth.botSlug ?? "bot"}: ui_show ${Object.keys(checked.spec.elements).length} elements`);
+      log(`${context.auth.botSlug}: ui_show ${Object.keys(checked.spec.elements).length} elements`);
       return {
         content: [
           {

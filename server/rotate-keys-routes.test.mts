@@ -149,12 +149,7 @@ async function gateway({
             result: { ok: true },
           }),
         } as never,
-        resolveAuth: async (raw) =>
-          tokenMatches(raw, tokenOf())
-            ? { botSlug: slug, legacy: false }
-            : tokenMatches(raw, botMcpToken)
-              ? { botSlug: null, legacy: true }
-              : null,
+        resolveAuth: async (raw) => (tokenMatches(raw, tokenOf()) ? { botSlug: slug } : null),
         readBody: async () => ({ jsonrpc: "2.0", id: 1, method: "ping" }),
         retired: (raw) => retired.explain(raw),
       });
@@ -189,7 +184,7 @@ test("over HTTP: the key a running bot holds is refused with a sentence that say
   t.after(g.stop);
   const before = await g.call(g.held);
   assert.equal(before.status, 200);
-  assert.equal((await g.call(g.botMcpToken)).status, 200, "the shared key worked");
+  assert.equal((await g.call(g.botMcpToken)).status, 401, "the shared key is no bot's (#306)");
 
   const run = await fetch(`${g.base}/api/isolation/rotation`, {
     method: "POST",
@@ -227,7 +222,7 @@ test("over HTTP: the key a running bot holds is refused with a sentence that say
   );
   assert.equal((await (await g.call(randomBytes(32).toString("hex"))).json()).error, "unauthorized");
   assert.equal((await g.call(g.tokenOf())).status, 200, "the new key works");
-  assert.equal((await g.call(g.botMcpToken)).status, 200, "and the new shared one");
+  assert.equal((await g.call(g.botMcpToken)).status, 401, "and the new shared one is no bot's either");
   assert.equal(bearerToken(`Bearer ${g.held}`), g.held);
   // The bot that presented the old key is named until it sends the new one.
   const state = await (await fetch(`${g.base}/api/isolation/rotation`)).json();

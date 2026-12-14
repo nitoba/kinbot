@@ -423,7 +423,10 @@ test(
     // What isn't a person keeps its own way in.
     const tools = (token: string) =>
       bystander.post("/mcp/bot", { jsonrpc: "2.0", id: 1, method: "ping" }, { authorization: `Bearer ${token}` });
-    assert.equal((await tools("fixture-bots")).status, 200);
+    // The tool server answers itself, past the sign-in: the shared key is no bot's there (#306), and says so.
+    const shared = await tools("fixture-bots");
+    assert.equal(shared.status, 401);
+    assert.match(String(shared.body.error), /shared bot key no longer opens the bot tools/);
     assert.equal((await tools("wrong")).status, 401);
     assert.equal((await bystander.get("/api/health")).status, 200);
     // And the signed-in page its T3, its stream and its socket.

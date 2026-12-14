@@ -172,10 +172,8 @@ export function createMemoryReview({
     async call(name, args = {}, context: { auth: McpAuth }) {
       if (name !== MEMORY_REMEMBER_TOOL.name) return toolError(`Unknown tool ${name}`);
       const auth = context?.auth;
-      if (!auth?.botSlug || auth.legacy)
-        return toolError(
-          "memory_remember needs your own workspace credentials; the shared one can't say which bot you are.",
-        );
+      if (!auth?.botSlug)
+        return toolError("memory_remember needs your own workspace credentials: they say which bot you are.");
       const extra = Object.keys(args).filter((key) => !ALLOWED.includes(key));
       if (extra.length)
         return toolError(

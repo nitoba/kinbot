@@ -101,7 +101,7 @@ test("the review, a turn, an answer and the live event carry marks; an edit keep
   try {
     await t.review.reconcile(t.bot);
     const tool = (await t.review.tools.call("memory_remember", { text: `Use ${PASSWORD} on Fridays` }, {
-      auth: { botSlug: "atlas", legacy: false },
+      auth: { botSlug: "atlas" },
     } as never)) as { content: { text: string }[] };
     assert.match(tool.content[0]!.text, /saved/u);
     const shown = await t.call("GET", entries("review"));

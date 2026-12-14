@@ -3,6 +3,7 @@ import { test } from "node:test";
 import {
   clearBotMcpViaT3,
   supportsMcpSettings,
+  switchOffMcpServers,
   syncBotMcpViaT3,
   t3HttpEntry,
   type SettingsPool,
@@ -259,4 +260,45 @@ test("a Bot's tools sync and a save to the same project's servers never undo eac
   release();
   await Promise.all([sync, save]);
   assert.deepEqual(Object.keys(t3.settings().projectSettingsOverrides.p1.mcpServers).sort(), ["bot", "own"]);
+});
+
+test("(#306) a new bot's project gets every MCP server of the machine switched off, the bot's own and its own settings left", async () => {
+  const t3 = fakeT3({
+    mcpServers: {
+      github: { enabled: true, transport: { type: "http", url: "https://gh", headers: [] } },
+      gmail: { enabled: false, transport: { type: "http", url: "https://gm", headers: [] } },
+      bot: { enabled: true, transport: { type: "http", url: "http://x", headers: [] } },
+    },
+    projectSettingsOverrides: { p1: { someSetting: 1, mcpServers: { github: { enabled: true } } } },
+  });
+  assert.equal(await switchOffMcpServers({ pool: t3.pool, environmentId: "local", projectId: "p1" }), true);
+  assert.deepEqual(t3.settings().projectSettingsOverrides.p1, {
+    someSetting: 1,
+    // github: the project's own setting stays; gmail: off too, so turning it on for every bot later doesn't reach this one.
+    mcpServers: { github: { enabled: true }, gmail: { enabled: false } },
+  });
+  const writes = t3.calls.filter((call) => call.tag === "server.updateSettings").length;
+  assert.equal(await switchOffMcpServers({ pool: t3.pool, environmentId: "local", projectId: "p1" }), true);
+  assert.equal(t3.calls.filter((call) => call.tag === "server.updateSettings").length, writes, "nothing more to write");
+  // The bot's own server registered later keeps the switches.
+  await syncBotMcpViaT3({
+    pool: t3.pool,
+    environmentId: "local",
+    projectId: "p1",
+    botMcpUrl: "http://x/mcp/bot",
+    botToken: "t",
+  });
+  assert.equal(t3.settings().projectSettingsOverrides.p1.mcpServers.gmail.enabled, false);
+});
+
+test("(#306) a T3 without MCP settings has nothing to switch off; a failed write says so without T3's words", async () => {
+  assert.equal(
+    await switchOffMcpServers({ pool: fakeT3({ defaultModel: null }).pool, environmentId: null, projectId: "p1" }),
+    false,
+  );
+  const failing = fakeT3({ mcpServers: { github: { enabled: true } } }, { failUpdate: true });
+  await assert.rejects(
+    switchOffMcpServers({ pool: failing.pool, environmentId: null, projectId: "p1" }),
+    (error: Error) => /switch the new bot's MCP servers off/.test(error.message) && !error.message.includes("Bearer"),
+  );
 });

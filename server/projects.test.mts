@@ -234,6 +234,7 @@ test("Bots reach the board through the bot MCP server, and their saves carry the
     threadId === "main-ops" ? { slug: "ops", name: "Ops", mainThreadId: "main-ops" } : null;
   const tools = createBotTools({
     vault: {} as Parameters<typeof createBotTools>[0]["vault"],
+    access: { itemsFor: async () => "all" as const, add: async () => {} },
     findBotByThread,
     listTabs: async () => [],
     typeIntoTab: async () => {},
@@ -243,7 +244,7 @@ test("Bots reach the board through the bot MCP server, and their saves carry the
       instructions: "Projects too.",
     },
   });
-  const list = await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const list = await tools.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { botSlug: "ops" });
   for (const name of [
     "projects_overview",
     "projects_find",
@@ -256,11 +257,11 @@ test("Bots reach the board through the bot MCP server, and their saves carry the
       (list!.result as { tools: { name: string }[] }).tools.some((tool) => tool.name === name),
       name,
     );
-  const init = await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} });
+  const init = await tools.handleRpc({ jsonrpc: "2.0", id: 0, method: "initialize", params: {} }, { botSlug: "ops" });
   assert.match((init!.result as { instructions: string }).instructions, /Projects too\./);
   const call = (name: string, args: Record<string, unknown>) =>
     tools
-      .handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } })
+      .handleRpc({ jsonrpc: "2.0", id: 2, method: "tools/call", params: { name, arguments: args } }, { botSlug: "ops" })
       .then((r) => r!.result as ToolResult);
   const refused = await call("projects_save", { items: [{ kind: "task", title: "x" }], threadId: "someone-else" });
   assert.equal(refused.isError, true);
@@ -476,7 +477,7 @@ test("the Bot tool server still only answers local callers", async () => {
     res as unknown as ServerResponse,
     {
       tools: {} as Parameters<typeof handleMcpHttp>[2]["tools"],
-      resolveAuth: async () => ({ botSlug: null, legacy: true }),
+      resolveAuth: async () => ({ botSlug: "ops" }),
       readBody: async () => ({}),
     },
   );

@@ -718,7 +718,7 @@ test("Only some bots is chosen in the add dialog, and each chosen bot gets its o
   await openAdd("Popular");
   await click($("[data-preset=playwright]"));
   const choice = $("[data-bot-choice]", dialog())!;
-  assert.equal(text($(".kin-cx-botall", choice)), "All bots, including new ones");
+  assert.equal(text($(".kin-cx-botall", choice)), "All bots you have now");
   assert.equal(allSwitch(choice).getAttribute("aria-checked"), "true", "every bot, new ones too, until it is narrowed");
   assert.deepEqual(
     $$("[data-bot]", choice).map((el) => el.dataset.bot),

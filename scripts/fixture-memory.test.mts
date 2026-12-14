@@ -94,8 +94,13 @@ test(
         assert.equal(refused.error, true, JSON.stringify(extra));
         assert.ok(!refused.text.includes("pelican"), JSON.stringify(extra));
       }
-      // The shared bearer can't say who is asking.
-      assert.equal((await call(url, "fixture-only", "memory_search", { query: "invoices" })).error, true);
+      // The shared bearer can't say who is asking: the tool server refuses it (#306).
+      const shared = await fetch(`${url}/mcp/bot`, {
+        method: "POST",
+        headers: { authorization: "Bearer fixture-only", "content-type": "application/json" },
+        body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/list" }),
+      });
+      assert.equal(shared.status, 401);
       // Nothing in what a bot sees names the store or a key.
       const everything = JSON.stringify([invoices, rent, page]);
       assert.ok(!/aim_|127\.0\.0\.1|kinbot-memory|ai-memory/i.test(everything), "no address, key or path of the store");

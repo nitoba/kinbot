@@ -32,7 +32,8 @@ export function createAccessViewRoutes({
   isRemote: (bot: { slug: string }) => Promise<boolean>;
   /** The provider instance the bot runs on, when the wrapper isn't around it; null when it is (or it isn't known). */
   uncovered?: (bot: { slug: string }) => Promise<string | null>;
-  vault: () => Promise<{ logins: number; tokens: number }>;
+  /** What the bot may use of the Vault (#306). */
+  vault: (slug: string) => Promise<{ logins: number; tokens: number }>;
   executorFor: (slug: string) => boolean;
   /** (#168) Whether the owner lets this bot use Podman and Docker. */
   containersFor?: (slug: string) => Promise<boolean>;
@@ -57,7 +58,7 @@ export function createAccessViewRoutes({
               bot: { ...bot, uncovered: (await uncovered?.(bot)) ?? null },
               isolation: await isolation(),
               platform,
-              vault: await vault(),
+              vault: await vault(bot.slug),
               executor: executorFor(bot.slug),
               containers: (await containersFor?.(bot.slug)) ?? false,
               hardened: (await hardenedFor?.(bot)) ?? true,

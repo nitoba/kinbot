@@ -228,6 +228,48 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.ok(!t.includes(HOME), "no absolute home path reaches the page");
 });
 
+test("(#306) the Vault row opens the items the bot may use; turning one off saves the others, and the row counts them", async () => {
+  const items = [
+    { id: "id-a", type: "login", title: "Bank", domain: "bank.example", username: "me", hasPassword: true },
+    { id: "id-b", type: "login", title: "API", domain: "api.example", hasPassword: true, botCanRead: true },
+    { id: "id-c", type: "contact", title: "Sam" },
+  ];
+  const fallback = globalThis.fetch;
+  const puts: unknown[] = [];
+  globalThis.fetch = async (url, init: RequestInit = {}) => {
+    if (url === "/api/vault") return Response.json({ items });
+    if (url === "/api/bots/atlas/vault" && init.method === "PUT") {
+      puts.push(JSON.parse(String(init.body)));
+      return Response.json(JSON.parse(String(init.body)));
+    }
+    if (url === "/api/bots/atlas/vault") return Response.json({ items: "all" });
+    return fallback(url, init);
+  };
+  await render(h(AccessTab, { bot }));
+  await settle();
+  await click(button("Vault · 3 logins it can fill"));
+  await settle();
+  const dialog = document.querySelector("[data-vault-choice]")!;
+  assert.ok(dialog, "the choice opens");
+  assert.match(dialog.textContent!, /Every item, new ones too/);
+  assert.match(dialog.textContent!, /Bank.*bank\.example · me/);
+  assert.match(dialog.textContent!, /API.*token/);
+  assert.match(dialog.textContent!, /Sam\s*Contact/);
+  const switches = [...dialog.querySelectorAll('[role="switch"]')];
+  assert.deepEqual(
+    switches.map((el) => el.getAttribute("aria-checked")),
+    ["true", "true", "true", "true"],
+    "every item, from the gateway's 'all'",
+  );
+  await click(dialog.querySelector('[data-item="id-a"] [role="switch"]'));
+  assert.equal(switches[0]!.getAttribute("aria-checked"), "false", "no longer every item");
+  await click([...dialog.querySelectorAll("button")].find((el) => el.textContent === "Save"));
+  await settle();
+  assert.deepEqual(puts, [{ items: ["id-b", "id-c"] }]);
+  assert.equal(document.querySelector("[data-vault-choice]"), null, "closed once saved");
+  assert.match(text(), /Vault · 1 login it can fill · 1 token it can read/);
+});
+
 test("the hidden line opens in place into the groups the plan makes, and closes again", async () => {
   await render(h(AccessTab, { bot }));
   await settle();

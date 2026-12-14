@@ -5,7 +5,7 @@ import { test } from "node:test";
 import { createMemoryMcpTools, MEMORY_TOOLS } from "./memory-mcp.mts";
 import { MemoryQueryError, ftsTerms, snippetParts, type MemorySearch } from "./memory-search.mts";
 
-const asBot = { botSlug: "alice", legacy: false };
+const asBot = { botSlug: "alice" };
 const context = (auth = asBot) => ({ botFor: async () => ({ slug: auth.botSlug ?? "" }), auth });
 
 function fakeSearch(overrides: Partial<MemorySearch> = {}) {
@@ -59,10 +59,10 @@ test("two tools, read-only, with no way to name a project", () => {
   }
 });
 
-test("the bot is the one its bearer names: the shared bearer is refused", async () => {
+test("the bot is the one its bearer names: a call that names none is refused", async () => {
   const { search, calls } = fakeSearch();
   const tools = createMemoryMcpTools({ search });
-  for (const auth of [{ botSlug: null, legacy: true }, { botSlug: "alice", legacy: true }, undefined as any]) {
+  for (const auth of [{ botSlug: "" }, undefined as any]) {
     const result: any = await tools.call("memory_search", { query: "pix" }, { ...context(), auth });
     assert.equal(result.isError, true);
   }

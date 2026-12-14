@@ -13,6 +13,7 @@ const textOf = (result: ToolResult) => result.content.map((part) => part.text).j
 function tools(log: string[] = []) {
   return createBotTools({
     vault: {} as Parameters<typeof createBotTools>[0]["vault"],
+    access: { itemsFor: async () => "all" as const, add: async () => {} },
     findBotByThread: async () => ({ slug: "alpha" }),
     listTabs: async () => [],
     typeIntoTab: async () => {},
@@ -20,12 +21,14 @@ function tools(log: string[] = []) {
   });
 }
 const call = async (bot: ReturnType<typeof tools>, args: Record<string, unknown>) =>
-  (await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ui_show", arguments: args } }))!
-    .result as ToolResult;
+  (await bot.handleRpc(
+    { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "ui_show", arguments: args } },
+    { botSlug: "alpha" },
+  ))!.result as ToolResult;
 
 test("the tool is listed beside the Vault's: its description fits where an agent cuts it, its parameter's holds the catalog", async () => {
   const bot = tools();
-  const list = await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const list = await bot.handleRpc({ jsonrpc: "2.0", id: 1, method: "tools/list" }, { botSlug: "alpha" });
   const listed = (list!.result as { tools: { name: string; description: string; inputSchema: any }[] }).tools;
   const tool = listed.find((entry) => entry.name === "ui_show");
   assert.ok(tool);

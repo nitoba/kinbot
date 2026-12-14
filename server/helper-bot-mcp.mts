@@ -161,8 +161,6 @@ export function createHelperBotTools({
     ): Promise<ToolResult> {
       try {
         if (name !== "bot_create") return toolError(`Unknown tool ${name}`);
-        if (!context.auth.botSlug)
-          return toolError("Only a Bot's own tools can create a Bot: this connection doesn't name one.");
         // Who is asking is the bearer's Bot, never a name or a thread id the caller says.
         const creator = await getBot(context.auth.botSlug);
         if (!creator) return toolError("Your own Bot wasn't found.");

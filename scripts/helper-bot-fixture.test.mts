@@ -52,10 +52,18 @@ test(
       const tools = (await rpc(url, alpha, "tools/list")).result.tools.map((tool: Json) => tool.name);
       assert.ok(tools.includes("bot_create") && tools.includes("vault_list"), "served beside the Vault's tools");
 
-      // Refused: the shared bearer (it names no bot), and what the owner's New bot would refuse too. None leaves a folder.
-      const shared = await call(url, "fixture-only", "bot_create", { name: "Anonymous" });
-      assert.ok(shared.error);
-      assert.match(shared.text, /doesn't name one/);
+      // Refused: the shared bearer (it names no bot, #306), and what the owner's New bot would refuse too. None leaves a folder.
+      const shared = await fetch(`${url}/mcp/bot`, {
+        method: "POST",
+        headers: { authorization: "Bearer fixture-only", "content-type": "application/json" },
+        body: JSON.stringify({
+          jsonrpc: "2.0",
+          id: 1,
+          method: "tools/call",
+          params: { name: "bot_create", arguments: { name: "Anonymous" } },
+        }),
+      });
+      assert.equal(shared.status, 401);
       for (const [args, why] of [
         [{ name: "" }, /Enter a name/],
         [{ name: "x".repeat(101) }, /limited to 100/],

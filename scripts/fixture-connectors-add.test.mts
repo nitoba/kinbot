@@ -239,7 +239,7 @@ test(
   },
 );
 
-test("Executor goes only to the bots chosen, and a bot made later gets it", { timeout: 120000 }, async () => {
+test("Executor goes only to the bots chosen, and the choice is kept", { timeout: 120000 }, async () => {
   const fixture = await createFixture({ scenario: "connectors" });
   try {
     assert.equal(
@@ -289,7 +289,10 @@ test("Executor goes only to the bots chosen, and a bot made later gets it", { ti
       .map((install) => path.join(keys, install, "connectors.json"))
       .find((candidate) => statSync(candidate, { throwIfNoEntry: false }));
     assert.ok(file, "kept in the keys' folder");
-    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), { executor: { except: ["beta"] } });
+    assert.deepEqual(JSON.parse(readFileSync(file, "utf8")), {
+      executor: { except: ["beta"] },
+      mcp: { startOff: [] },
+    });
     if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o077, 0);
     await fixture.restart();
     assert.deepEqual(
@@ -339,8 +342,13 @@ test(
       ];
       const t3 = (state: Json) =>
         JSON.stringify(state.settings.projectSettingsOverrides?.["project-app"]?.mcpServers ?? {});
+      // (#306) Made now, it starts without Executor; the owner turns it on.
+      assert.ok((await fixture.request("/api/connectors/bots")).body.executor.except.includes("app-keeper"));
+      for (const file of files())
+        assert.doesNotMatch(file, /\/mcp\/executor/, "the adopted bot starts without Executor");
+      assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: [] })).status, 200);
       await until(files, (value) => value.every((file) => /\/mcp\/executor/.test(file)));
-      for (const file of files()) assert.match(file, /\/mcp\/executor/, "the adopted bot has Executor to begin with");
+      for (const file of files()) assert.match(file, /\/mcp\/executor/, "the adopted bot has Executor once allowed");
       await until(
         () => inspect(fixture),
         (state) => /executor/.test(t3(state)),

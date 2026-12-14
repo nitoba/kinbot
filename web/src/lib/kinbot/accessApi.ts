@@ -11,3 +11,13 @@ export const setContainerAccess = (slug: string, allowed: boolean) =>
     method: "PUT",
     body: JSON.stringify(allowed ? { allowed, confirmed: true } : { allowed }),
   });
+
+/** (#306) The Vault items the bot may see and use: every item, or a list of ids. */
+export type VaultGrant = "all" | string[];
+export const getVaultAccess = (slug: string) =>
+  apiRequest<{ items: VaultGrant }>(`/api/bots/${encodeURIComponent(slug)}/vault`, { cache: "no-store" });
+export const setVaultAccess = (slug: string, items: VaultGrant) =>
+  apiRequest<{ items: VaultGrant }>(`/api/bots/${encodeURIComponent(slug)}/vault`, {
+    method: "PUT",
+    body: JSON.stringify({ items }),
+  });

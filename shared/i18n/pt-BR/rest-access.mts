@@ -91,7 +91,17 @@ export const PT_REST_ACCESS: Record<keyof typeof EN_REST_ACCESS, string> = {
   "acc.mcpRow": "{name} · servidor MCP",
   "acc.vaultLogins":
     "{count, plural, one {Cofre · # login que ele pode preencher} other {Cofre · # logins que ele pode preencher}}",
-  "acc.vaultNone": "Cofre · nada guardado ainda",
+  "acc.vaultNone": "Cofre · nenhum item que ele pode usar",
+  "acc.vaultChoose": "Escolher os itens do Cofre que {bot} pode usar",
+  "acc.vault.title": "Itens do Cofre que {bot} pode usar",
+  "acc.vault.all": "Todos os itens, inclusive os novos",
+  "acc.vault.items": "Itens do Cofre",
+  "acc.vault.contact": "Contato",
+  "acc.vault.token": "token",
+  "acc.vault.empty": "Nada guardado no Cofre ainda.",
+  "acc.vault.note":
+    "{bot} lista e preenche só estes. O que {bot} guarda por conta própria entra aqui. Um bot criado depois começa sem nenhum.",
+  "acc.vault.failed": "Não deu para salvar os itens do Cofre. Tente de novo.",
   "acc.vaultTokens": " · {count, plural, one {# token que ele pode ler} other {# tokens que ele pode ler}}",
   "acc.levelHint": "Mude o nível em Detalhes",
   "acc.levelShort.ask-first": "pede antes de comandos e mudanças",

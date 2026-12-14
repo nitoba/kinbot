@@ -1,6 +1,6 @@
 // "which bots get it" (issue #82, part 2; "Which bots get it" in the state sheet of `11 · Connectors`): All bots, or only the faces
-// that are picked. New bots get a tool set to All bots, which is why "All bots" is the default and a person has to choose to
-// narrow it. Used in the add dialog, on a connector's row and on the Executor card.
+// that are picked. "All bots" is the default and a person has to choose to narrow it; since #306 a bot made later starts with every
+// tool off, until the owner turns it on. Used in the add dialog, on a connector's row and on the Executor card.
 import { t } from "../../lib/i18n";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { sameChoice, type BotsChoice, type Target } from "../../lib/kinbot/connectorsAdd";
@@ -48,8 +48,9 @@ function BotRow({ bot, on, onToggle }: { bot: Target["bot"]; on: boolean; onTogg
 
 /**
  * A switch for all bots and the list of bots, each with a switch. Nothing to choose with one bot or none. `newBots` says what
- * "all" can promise: for a tool (the default) it means new ones too, and every bot on one by one is not that. Executor keeps
- * only the list of the bots that don't get it, so there "all" is simply every bot on.
+ * "all" is: for a tool (the default) the tool's own switch on, which every bot has now (a bot made later starts with it off,
+ * #306), and every bot on one by one is not that. Executor keeps only the list of the bots that don't get it, so there "all"
+ * is simply every bot on.
  */
 export function BotChoice({
   targets,

@@ -349,6 +349,9 @@ test(
       assert.equal(saved.status, 200, JSON.stringify(saved.body));
       const created = await fixture.request("/api/bots", "POST", { name: "Leaky", shape: "sphere", color: "teal" });
       assert.equal(created.status, 200, JSON.stringify(created.body));
+      // (#306) A new bot starts without Executor: the owner turns it on.
+      assert.ok((await fixture.request("/api/connectors/bots")).body.executor.except.includes(created.body.slug));
+      assert.equal((await fixture.request("/api/connectors/executor-bots", "PUT", { except: [] })).status, 200);
       const dir = created.body.workspaceRoot as string;
       const git = (...args: string[]) =>
         execFileSync("git", ["-C", dir, "-c", "user.name=t", "-c", "user.email=t@t", ...args], {

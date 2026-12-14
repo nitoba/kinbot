@@ -12,4 +12,9 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "srv.err.theFirstOrganizationIsnTMade": "A primeira organização ainda não foi criada.",
   "srv.err.thisRoomIsnTInAn": "Esta sala não está em nenhuma organização.",
   "srv.err.everyBotInARoomMust": "Todos os bots de uma sala precisam estar na organização da sala.",
+  "srv.err.thatColourIsnTOneOf": "Essa cor não é uma das cores de organização.",
+  "srv.err.yourFirstOrganizationCanTBe": "A sua organização principal não pode ser apagada.",
+  "srv.err.deleteThisOrganizationSBotsAnd": "Apague os bots e as salas desta organização primeiro.",
+  "srv.err.theLogoMustBeAPng": "O logo precisa ser uma imagem PNG, JPG ou SVG.",
+  "srv.err.theLogoCanBeAtMost": "O logo pode ter no máximo 2 MB.",
 };

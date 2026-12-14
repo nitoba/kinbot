@@ -10,4 +10,9 @@ export const EN_ORGANIZATIONS = {
   "srv.err.theFirstOrganizationIsnTMade": "The first organization isn't made yet.",
   "srv.err.thisRoomIsnTInAn": "This room isn't in an organization.",
   "srv.err.everyBotInARoomMust": "Every bot in a room must be in the room's organization.",
+  "srv.err.thatColourIsnTOneOf": "That colour isn't one of the organization colours.",
+  "srv.err.yourFirstOrganizationCanTBe": "Your first organization can't be deleted.",
+  "srv.err.deleteThisOrganizationSBotsAnd": "Delete this organization's bots and rooms first.",
+  "srv.err.theLogoMustBeAPng": "The logo must be a PNG, JPG or SVG image.",
+  "srv.err.theLogoCanBeAtMost": "The logo can be at most 2 MB.",
 } as const;

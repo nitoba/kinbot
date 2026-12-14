@@ -12,6 +12,12 @@ export const ORGANIZATIONS_DB = "organizations.db";
 /** Raise it with a step in `migrate`. A version of Kinbot that knows fewer steps refuses the file. */
 export const ORGANIZATIONS_SCHEMA = 1;
 export const MAX_ORGANIZATION_NAME = 60;
+/** The colours an organization's initial can have (the web draws them; `slate` is the quiet one). */
+export const ORGANIZATION_COLORS = ["teal", "amber", "violet", "pink", "sky", "red", "green", "slate"] as const;
+export type OrganizationColor = (typeof ORGANIZATION_COLORS)[number];
+/** The logo kinds the gateway keeps, by the file extension it saves them under. */
+export const ORGANIZATION_LOGO_KINDS = ["png", "jpg", "svg"] as const;
+export type OrganizationLogoKind = (typeof ORGANIZATION_LOGO_KINDS)[number];
 
 export class OrganizationsTooNew extends Error {
   constructor() {
@@ -48,6 +54,10 @@ const V1 = `
 const CURRENT = "current:owner";
 /** Set when the first start put every bot and room in the first organization. */
 const PLACED = "placed:first";
+/** (#306) An organization's look, kept as meta rows so a Kinbot that knows only schema 1 still opens the file. */
+const COLOR = (id: string) => `color:${id}`;
+/** `<kind>:<version>`: the kind names the file, the version makes the URL change when the logo does. */
+const LOGO = (id: string) => `logo:${id}`;
 
 export type OrganizationRow = { id: string; name: string | null; personal: boolean; createdAt: string };
 /** What `placeUnowned` and the first start are given: today's bots and rooms. */
@@ -284,6 +294,63 @@ export function openOrganizationsStore(
       ))
         counts.get(row.organization_id)!.rooms = Number(row.n);
       return counts;
+    },
+    /** Where each bot and room is, by its row (a bot or room without one is in none: with one organization, in it). */
+    placements(): { bots: Record<string, string>; rooms: Record<string, string> } {
+      const rows = (sql: string) =>
+        Object.fromEntries(all<{ key: string; org: string }>(sql).map((row) => [row.key, row.org]));
+      return {
+        bots: rows("SELECT slug AS key, organization_id AS org FROM bot_organization"),
+        rooms: rows("SELECT room_id AS key, organization_id AS org FROM room_organization"),
+      };
+    },
+    /** An organization's colour and logo. The colour of one never chosen is the first (`teal`). */
+    look(id: string): { color: OrganizationColor; logo: { kind: OrganizationLogoKind; version: string } | null } {
+      const color = meta(COLOR(id));
+      const logo = meta(LOGO(id))?.split(":") ?? [];
+      return {
+        color: (ORGANIZATION_COLORS as readonly string[]).includes(color ?? "") ? (color as OrganizationColor) : "teal",
+        logo:
+          logo.length === 2 && (ORGANIZATION_LOGO_KINDS as readonly string[]).includes(logo[0])
+            ? { kind: logo[0] as OrganizationLogoKind, version: logo[1] }
+            : null,
+      };
+    },
+    setColor(id: string, color: unknown) {
+      if (!(ORGANIZATION_COLORS as readonly unknown[]).includes(color))
+        throw new OrganizationError("That colour isn't one of the organization colours.");
+      change(() => {
+        if (!find(id)) throw new OrganizationError("Organization not found.", 404);
+        putMeta(COLOR(id), color as string);
+      });
+    },
+    /** Records the logo the gateway saved (or, with null, that there is none). */
+    setLogo(id: string, logo: { kind: OrganizationLogoKind; version: string } | null) {
+      change(() => {
+        if (!find(id)) throw new OrganizationError("Organization not found.", 404);
+        if (logo) putMeta(LOGO(id), `${logo.kind}:${logo.version}`);
+        else run("DELETE FROM organization_meta WHERE key = ?", LOGO(id));
+      });
+    },
+    /**
+     * Takes an organization off the list. The caller says what is still in it (`left`): only an empty one goes, and the
+     * first never does. Rows of bots and rooms that no longer exist go with it; the owner looking at it moves to the first.
+     */
+    remove(id: string, left: { bots: number; rooms: number }) {
+      return change(() => {
+        const organization = find(id);
+        if (!organization) throw new OrganizationError("Organization not found.", 404);
+        if (organization.personal || first()?.id === id)
+          throw new OrganizationError("Your first organization can't be deleted.", 409);
+        if (left.bots > 0 || left.rooms > 0)
+          throw new OrganizationError("Delete this organization's bots and rooms first.", 409);
+        run("DELETE FROM bot_organization WHERE organization_id = ?", id);
+        run("DELETE FROM room_organization WHERE organization_id = ?", id);
+        run("DELETE FROM organization_meta WHERE key IN (?, ?)", COLOR(id), LOGO(id));
+        run("DELETE FROM organization WHERE id = ?", id);
+        if (meta(CURRENT) === id) putMeta(CURRENT, first()!.id);
+        return organization;
+      });
     },
     close: () => {
       if (closed) return;

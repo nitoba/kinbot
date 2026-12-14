@@ -4061,6 +4061,9 @@ const organizationRoutes = createOrganizationRoutes({
   readBody,
   requireJson,
   beforeCreate: () => placeUnowned(), // what has no organization goes in the first while it is the only one
+  contents: async () => ({ bots: await listBots(), rooms: await rooms.list() }),
+  logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
+  onChange: () => events.emit("organizations"),
 });
 const projectRoutes = createProjectRoutes({
   projects,

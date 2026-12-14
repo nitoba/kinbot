@@ -80,8 +80,11 @@
   }
 
   /* ---- A card ---- */
-  .dash-card {
+  /* Two classes: the finish's own `.kf-card` sets a grey tint and comes later in the same layer. */
+  .dash-card.kf-card {
     --tint: var(--bot, var(--action));
+  }
+  .dash-card {
     position: relative;
     display: flex;
     min-width: 0;
@@ -133,9 +136,39 @@
     color: var(--fg-muted);
   }
   .dash-card-body {
+    container: dash-card / inline-size;
     min-width: 0;
     flex: 1 1 auto;
     padding: 6px 16px 8px;
+  }
+  /* A row of figures (the hours of a forecast): glanced at here, so smaller than in a chat; on a narrow card, two by two
+   * instead of one under the other (the chat's phone layout) or squeezed digit by digit. */
+  .dash-card-body .uic-grid-cols:has(> .uic-stat) > .uic-stat .uic-stat-value {
+    font-size: 22px;
+    line-height: 28px;
+  }
+  /* A chart is a glance at the trend (the board's sparkline), not the chat's reading size. */
+  .dash-card-body .uic-chart-svg {
+    height: 96px;
+  }
+  @container dash-card (max-width: 420px) {
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px 0;
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat {
+      padding: 0 0 0 14px;
+      border: 0;
+      border-left: 1px solid var(--border);
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat:nth-child(odd) {
+      padding-left: 0;
+      border-left: 0;
+    }
+    .dash-card-body .uic-grid-cols:not([style*="--uic-cols: 1"]):has(> .uic-stat) > .uic-stat:nth-child(n + 3) {
+      padding-top: 10px;
+      border-top: 1px solid var(--border);
+    }
   }
   /* The bot's pieces, without the request card around them: the dashboard's card is their frame. */
   .dash-card-body .rich-body {

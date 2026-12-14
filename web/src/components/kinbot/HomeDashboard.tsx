@@ -1,5 +1,6 @@
 // (#307; board "43 · Painel de cartões", "No Início") Home's dashboard strip: the cards marked "Show on Home", three at most, as
 // the dashboard draws them. With none marked the strip is not there.
+import { useMemo } from "react";
 import { ChevronRightIcon, LayoutGridIcon } from "../../icons";
 import { t } from "../../lib/i18n";
 import { homeCards, unpinCard, useDashboard } from "../../lib/kinbot/dashboard";
@@ -8,7 +9,10 @@ import { DashboardCardView } from "./DashboardCard";
 import { Slot } from "./finish";
 
 export function HomeDashboard() {
-  const cards = useDashboard((state) => homeCards(state.cards));
+  // The whole list from the store, filtered here: a selector that filters returns a new array on every read, and React
+  // would render again forever (#185).
+  const all = useDashboard((state) => state.cards);
+  const cards = useMemo(() => homeCards(all), [all]);
   const tabs = useDashboard((state) => state.tabs);
   return (
     <Slot open={cards.length > 0}>

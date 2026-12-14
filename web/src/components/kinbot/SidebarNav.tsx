@@ -19,16 +19,24 @@ export function SidebarNav({ compact = false, extra }: { compact?: boolean; extr
   const where = `${page}:${compact}`;
   useLayoutEffect(() => {
     if (!where) return; // what moved the open page's row: measuring again is the point
-    const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
-    setPill((before) =>
-      row
-        ? ({
-            "--pill-w": `${row.offsetWidth}px`,
-            "--pill-h": `${row.offsetHeight}px`,
-            "--pill-at": `translate(${row.offsetLeft}px, ${row.offsetTop}px)`,
-          } as CSSProperties)
-        : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
-    );
+    const measure = () => {
+      const row = nav.current?.querySelector<HTMLElement>('[aria-current="page"]');
+      setPill((before) =>
+        row
+          ? ({
+              "--pill-w": `${row.offsetWidth}px`,
+              "--pill-h": `${row.offsetHeight}px`,
+              "--pill-at": `translate(${row.offsetLeft}px, ${row.offsetTop}px)`,
+            } as CSSProperties)
+          : before && ({ ...before, "--pill-on": 0 } as CSSProperties),
+      );
+    };
+    measure();
+    // A row that joins later (the sidebar grows, #294) moves the ones under it: the pill follows.
+    if (!nav.current || typeof ResizeObserver === "undefined") return;
+    const watch = new ResizeObserver(measure);
+    watch.observe(nav.current);
+    return () => watch.disconnect();
   }, [where]);
   return (
     <nav

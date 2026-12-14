@@ -12,6 +12,7 @@ import {
   overview,
   type ProjectStore,
 } from "./projects.mts";
+import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 /** An MCP tool definition as listed by tools/list. */
 export type ProjectTool = {
@@ -22,15 +23,14 @@ export type ProjectTool = {
   annotations?: { readOnlyHint?: boolean; destructiveHint?: boolean };
 };
 export type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
-/** The Bot whose main thread is `threadId`; throws when it isn't one. */
+/** The Bot any of whose conversations `threadId` is; throws when it isn't one. */
 export type BotFor = (threadId: unknown) => Promise<{ name?: string; slug?: string }>;
 /** A tool call's arguments: the Bot's MCP JSON. Each tool checks what it uses. */
 type ToolArgs = Record<string, unknown>;
 
 const threadIdProp = {
   type: "string",
-  description:
-    "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json). Changes are shown as made by you.",
+  description: `${THREAD_ID_HELP} Changes are shown as made by you.`,
 };
 const statusHelp = Object.entries(STATUSES)
   .filter(([, list]) => list.length)

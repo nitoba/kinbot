@@ -7,13 +7,14 @@ import { DASHBOARD_LIMITS, DEFAULT_TIME, TIME } from "../shared/dashboard.mts";
 import { checkUiSpec, describeCatalog } from "../shared/ui-spec.mts";
 import type { Dashboard } from "./dashboard.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
+import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Args = Record<string, unknown>;
 
 const threadId = {
   type: "string",
-  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+  description: THREAD_ID_HELP,
 };
 const spec = {
   type: ["object", "string"],
@@ -107,7 +108,7 @@ const specOf = (value: unknown) => {
   }
 };
 
-/** The calling bot: its own key says who it is; the shared key needs its main thread id. */
+/** The calling bot: its own key says who it is; the shared key needs the id of one of its conversations. */
 async function whoCalls(args: Args, context: { botFor: (id: unknown) => Promise<{ slug: string }>; auth: McpAuth }) {
   if (context.auth.botSlug && args.threadId === undefined) return context.auth.botSlug;
   return (await context.botFor(args.threadId)).slug;

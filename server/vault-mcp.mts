@@ -33,6 +33,8 @@ export interface BrowserTab {
 export interface BotRef {
   slug: string;
   workspaceRoot?: string;
+  /** The machine the conversation it was found by is on: another machine's environment id, or null for this one. */
+  threadEnvironmentId?: string | null;
 }
 /** The authenticated caller of the tool server: a Bot's own bearer, or the legacy shared bearer. */
 export interface McpAuth {
@@ -51,9 +53,15 @@ export interface ExtraTools {
 }
 export interface BotToolsDeps {
   vault: Vault;
+  /** The bot any of whose conversations `threadId` is (its main one, a chat, a room thread…), else null. */
   findBotByThread: (threadId: string) => Promise<BotRef | null>;
-  listTabs: (threadId: string) => Promise<BrowserTab[]>;
-  typeIntoTab: (input: { threadId: string; tabId: string; text: string }) => Promise<unknown>;
+  listTabs: (threadId: string, environmentId?: string | null) => Promise<BrowserTab[]>;
+  typeIntoTab: (input: {
+    threadId: string;
+    tabId: string;
+    text: string;
+    environmentId?: string | null;
+  }) => Promise<unknown>;
   secretsDir?: string | null;
   tokenDir?: string | null;
   log?: (line: string) => void;
@@ -65,10 +73,10 @@ const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05
 const SECRET_FILE_TTL_MS = 60 * 60 * 1000;
 const MAX_SECRET_BYTES = 16 * 1024;
 
-const threadIdProp = {
-  type: "string",
-  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
-};
+/** What every bot tool's threadId says: the conversation the bot is answering in, whichever of its own that is. */
+export const THREAD_ID_HELP =
+  "The T3 thread id of the conversation you are answering in (any of your own conversations; `echo $T3CODE_THREAD_ID` prints it). Your main conversation's id is in AGENTS.md.";
+const threadIdProp = { type: "string", description: THREAD_ID_HELP };
 
 export const TOOLS = [
   {
@@ -89,7 +97,7 @@ export const TOOLS = [
     name: "vault_fill_password",
     title: "Fill a Vault password",
     description:
-      "Type a saved login's password into the focused field of your browser tab. First open the site's sign-in page and click into the password field with your browser tools. Only works when the tab is on the login's website or one of its subdomains. Returns only whether it was filled; you never see the password. Take a fresh snapshot afterwards.",
+      "Type a saved login's password into the focused field of this conversation's browser tab (pass this conversation's threadId). First open the site's sign-in page and click into the password field with your browser tools. Only works when the tab is on the login's website or one of its subdomains. Returns only whether it was filled; you never see the password. Take a fresh snapshot afterwards.",
     inputSchema: {
       type: "object",
       properties: {
@@ -250,14 +258,16 @@ export function createBotTools({
 
   async function botFor(threadId: unknown, auth: McpAuth = { botSlug: null, legacy: true }): Promise<BotRef> {
     if (typeof threadId !== "string" || !threadId)
-      throw new Error("threadId is required: pass your main thread id from AGENTS.md.");
+      throw new Error(
+        "threadId is required: pass the id of the conversation you are answering in ($T3CODE_THREAD_ID).",
+      );
     const bot = await findBotByThread(threadId);
     if (!bot)
       throw new Error(
-        "That threadId isn't a Bot's main conversation. Pass your main thread id from AGENTS.md (or mainThreadId in .bot/bot.json).",
+        "That threadId isn't one of your conversations. Pass the id of the conversation you are answering in ($T3CODE_THREAD_ID).",
       );
     if (auth.botSlug && bot.slug !== auth.botSlug)
-      throw new Error("That threadId belongs to another Bot. Use your own main thread id from AGENTS.md.");
+      throw new Error("That threadId belongs to another Bot. Pass your own conversation's id ($T3CODE_THREAD_ID).");
     return bot;
   }
 
@@ -274,7 +284,8 @@ export function createBotTools({
         "That login has no website saved, so it can't be filled anywhere. Ask the user to add the website in Settings › Vault.",
       );
 
-    const tabs = await listTabs(args.threadId);
+    const environmentId = bot.threadEnvironmentId;
+    const tabs = await listTabs(args.threadId, environmentId);
     let tab;
     if (args.tabId) {
       tab = tabs.find((t) => t.tabId === args.tabId);
@@ -283,7 +294,9 @@ export function createBotTools({
     } else if (tabs.length === 1) {
       tab = tabs[0];
     } else if (tabs.length === 0) {
-      return toolError("You have no browser tab open. Open the site's sign-in page with your browser tools first.");
+      return toolError(
+        "You have no browser tab open in this conversation. Open the site's sign-in page with your browser tools first, and pass the threadId of the conversation that has the tab ($T3CODE_THREAD_ID).",
+      );
     } else {
       const onSite = tabs.filter((t) => websites.some((site) => matchesSite(t.url, site)));
       if (onSite.length !== 1)
@@ -301,7 +314,7 @@ export function createBotTools({
           `A lookalike site could take the password. If this really is the same service, ask the user (question tool) to confirm and add this site to the login in Settings › Vault, or to sign in themselves with Take over.`,
       );
     }
-    await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value });
+    await typeIntoTab({ threadId: args.threadId, tabId: tab.tabId, text: value, environmentId });
     log(`vault: filled ${field} for login ${login.id} on ${hostOf(tab.url)}, bot ${bot.slug}`);
     return toolJson({
       filled: true,

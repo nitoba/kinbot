@@ -272,7 +272,7 @@ test("vault_fill_password fills only on the saved site and never returns the pas
     assert.equal(ok.isError, undefined);
     assert.ok(!textOf(ok).includes(PASSWORD));
     assert.deepEqual(JSON.parse(textOf(ok)), { filled: true, field: "password", site: "google.com", tabId: "tab-1" });
-    assert.deepEqual(good.typed, [{ threadId: "thread-1", tabId: "tab-1", text: PASSWORD }]);
+    assert.deepEqual(good.typed, [{ threadId: "thread-1", tabId: "tab-1", text: PASSWORD, environmentId: undefined }]);
 
     const user = await good.tools.callTool("vault_fill_username", { loginId: login.id, threadId: "thread-1" });
     assert.equal(JSON.parse(textOf(user)).filled, true);
@@ -294,6 +294,64 @@ test("vault_fill_password fills only on the saved site and never returns the pas
       tabId: "a",
     });
     assert.equal(forced.isError, true);
+  } finally {
+    await t.cleanup();
+  }
+});
+
+test("every conversation of the calling bot fills on its own tab; another bot's, the person's and unknown threads are refused", async () => {
+  const t = await tempVault();
+  try {
+    const login = await t.vault.create({
+      type: "login",
+      website: "https://nfse.gov.br",
+      username: "me",
+      password: PASSWORD,
+    });
+    // scout's main conversation has no tab; its second chat (on another machine here) has the sign-in page open.
+    const owners: Record<string, { slug: string; threadEnvironmentId?: string | null }> = {
+      "main-1": { slug: "scout", threadEnvironmentId: null },
+      "chat-2": { slug: "scout", threadEnvironmentId: "env-2" },
+      "ledger-main": { slug: "ledger", threadEnvironmentId: null },
+    };
+    const tabsOf: Record<string, BrowserTab[]> = {
+      "chat-2": [{ tabId: "t2", url: "https://www.nfse.gov.br/EmissorNacional/Login" }],
+      "ledger-main": [{ tabId: "t9", url: "https://www.nfse.gov.br/" }],
+    };
+    const listed: [string, string | null | undefined][] = [];
+    const typed: Parameters<BotToolsDeps["typeIntoTab"]>[0][] = [];
+    const tools = createBotTools({
+      vault: t.vault,
+      findBotByThread: async (id) => owners[id] ?? null,
+      listTabs: async (threadId, environmentId) => (listed.push([threadId, environmentId]), tabsOf[threadId] ?? []),
+      typeIntoTab: async (x) => typed.push(x),
+      tokenDir: path.join(t.dir, "bot-secrets"),
+    });
+    t.pending.push(tools.ready);
+    const scout = { botSlug: "scout", legacy: false };
+    const fill = (threadId: string) => tools.callTool("vault_fill_password", { loginId: login.id, threadId }, scout);
+
+    const ok = await fill("chat-2");
+    assert.equal(ok.isError, undefined, textOf(ok));
+    assert.deepEqual(typed, [{ threadId: "chat-2", tabId: "t2", text: PASSWORD, environmentId: "env-2" }]);
+    assert.deepEqual(listed, [["chat-2", "env-2"]], "the tabs are read on the machine the chat is on");
+
+    const main = await fill("main-1");
+    assert.equal(main.isError, true);
+    assert.match(textOf(main), /no browser tab open in this conversation/);
+
+    for (const [threadId, why] of [
+      ["ledger-main", /belongs to another Bot/],
+      ["owners-own", /isn't one of your conversations/],
+      ["no-such-thread", /isn't one of your conversations/],
+    ] as const) {
+      const refused = await fill(threadId);
+      assert.equal(refused.isError, true, threadId);
+      assert.match(textOf(refused), why);
+      assert.ok(!textOf(refused).includes(PASSWORD));
+    }
+    assert.equal(typed.length, 1, "nothing typed anywhere else");
+    assert.ok(!listed.some(([threadId]) => threadId === "ledger-main"), "another bot's tabs are never listed");
   } finally {
     await t.cleanup();
   }

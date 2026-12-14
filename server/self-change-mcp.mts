@@ -19,6 +19,7 @@ import {
 } from "./self-changes.mts";
 import { SKILL_FOLDERS } from "./skills-source.mts";
 import type { ExtraTools } from "./vault-mcp.mts";
+import { THREAD_ID_HELP } from "./vault-mcp.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 type Args = Record<string, unknown>;
@@ -28,7 +29,7 @@ export type ChangingBot = { slug: string; workspaceRoot: string };
 
 const threadId = {
   type: "string",
-  description: "Your main conversation's T3 thread id (in AGENTS.md, or mainThreadId in .bot/bot.json).",
+  description: THREAD_ID_HELP,
 };
 const summary = {
   type: "string",

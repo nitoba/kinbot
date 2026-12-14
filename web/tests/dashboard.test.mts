@@ -54,6 +54,7 @@ const card = (title: string, extra: Record<string, unknown> = {}) => ({
   ...extra,
 });
 const titles = () => [...document.querySelectorAll(".dash-card-title")].map((el) => el.textContent);
+const status = () => [...document.querySelectorAll(".dash-status")].map((el) => el.textContent);
 const show = (cards: unknown[]) => mod.useDashboard.setState({ tabs: TABS, cards, declined: [], loaded: true });
 
 test("Home's strip shows the cards marked for Home, three at most, and is not there with none", async () => {
@@ -83,7 +84,6 @@ test("the page shows the open tab's cards, and each says how fresh it is", async
   ]);
   await env.mount(h(mod.DashboardPage, { narrow: false, onBack: () => {} }));
   assert.deepEqual(titles(), ["Spending", "Packages", "Monitor price"]);
-  const status = () => [...document.querySelectorAll(".dash-status")].map((el) => el.textContent);
   assert.match(status()[1] ?? "", /computer was off/);
   assert.match(status()[2] ?? "", /doesn't update by itself/);
 

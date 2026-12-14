@@ -301,10 +301,10 @@ const nav = (rows: unknown[] = [], props: Record<string, unknown> = {}) =>
 const navButton = (label: string) => document.querySelector<HTMLButtonElement>(`.kin-nav-row[aria-label="${label}"]`)!;
 const countOf = (label: string) => navButton(label)?.querySelector<HTMLElement>(".kin-bubble") ?? null;
 
-test("the navigation runs Home, Needs you, All chats, Routines, Work, Bot map", async () => {
+test("the navigation runs Home, Needs you, All chats, Routines, Work, Bot map, Dashboard", async () => {
   await env.mount(nav());
   const labels = [...document.querySelectorAll(".kin-nav-row")].map((row) => row.getAttribute("aria-label"));
-  assert.deepEqual(labels, ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map"]);
+  assert.deepEqual(labels, ["Home", "Needs you", "All chats", "Routines", "Work", "Bot map", "Dashboard"]);
 });
 
 test("the desktop rows are the design board's size: 38 px rows, a 24 px icon box, a 264 px sidebar to start with", async () => {
@@ -392,7 +392,11 @@ test("a count of zero says nothing, and a change is a new element that pops", as
 test("the rail shows the same items as icons, with a badge only for what waits on you", async () => {
   const rows = [workRow("w1", "working"), { ...workRow("n1", "needs"), request: { kind: "inline", id: "r" } }];
   await env.mount(nav(rows, { compact: true }));
-  assert.equal(document.querySelectorAll(".kin-nav-row").length, 6, "Bot map is on the rail too");
+  assert.equal(
+    document.querySelectorAll(".kin-nav-row").length,
+    7,
+    "Bot map and the dashboard (#307) are on the rail too",
+  );
   assert.ok(!navButton("Work").textContent!.includes("Work"), "no label");
   assert.ok(countOf("Needs you"), "the amber badge stays");
   assert.ok(!countOf("Work"), "a neutral total would be noise");

@@ -233,6 +233,8 @@ test("isolation on: a project's Bot and one on another provider read what is tru
   assert.match(board("off"), /t3_environment_links/);
   assert.match(project, /you can't message other Bots/);
   assert.match(project, /set `bindToCurrentThread` to true/);
+  // Without the gateway the guard refuses a project and an existing routine (isolation-guard.mts).
+  assert.match(project, /Leave projectId and scheduledTaskId out/);
   assert.doesNotMatch(project, /subagents or `delegate_task`|see only your own folder/);
   const codex = text("uncovered");
   assert.doesNotMatch(codex, own);

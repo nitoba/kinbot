@@ -5,7 +5,13 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { DIRECT_T3_TOOLS, RELAYED_T3_TOOLS, T3_TOOL_MATCHER, t3ToolVerdict } from "./isolation-guard.mts";
+import {
+  DIRECT_ONLY_T3_TOOLS,
+  DIRECT_T3_TOOLS,
+  RELAYED_T3_TOOLS,
+  T3_TOOL_MATCHER,
+  t3ToolVerdict,
+} from "./isolation-guard.mts";
 import { guardCommand, installGuard, T3_ESCAPE_TOOLS } from "./isolation.mts";
 import { T3_TOOL_RULES } from "./t3-tools-rules.mts";
 
@@ -13,14 +19,28 @@ const OWN = "thread-own";
 const tool = (name: string) => `mcp__t3-code__${name}`;
 
 test("a routine may only post in this thread", () => {
-  const allowed = [
+  const made = [
     { prompt: "check mail", schedule: { type: "interval", everyMs: 60000 } },
     { prompt: "x", bindToCurrentThread: true, freshSession: true },
+  ];
+  // The gateway checks whose the routine and the project are.
+  const relayedOnly = [
     { prompt: "x", projectId: "elsewhere", bindToCurrentThread: true },
     { scheduledTaskId: "r1", enabled: false },
   ];
-  for (const input of allowed)
-    assert.equal(t3ToolVerdict(tool("schedule_task"), input, OWN), null, JSON.stringify(input));
+  for (const relayed of [false, true])
+    for (const input of [...made, ...(relayed ? relayedOnly : [])])
+      assert.equal(t3ToolVerdict(tool("schedule_task"), input, OWN, relayed), null, JSON.stringify(input));
+  // Without it, nothing says whose they are: a routine is only made, bound to this thread.
+  for (const input of [
+    ...relayedOnly,
+    { scheduledTaskId: "owners-routine", enabled: false },
+    { scheduledTaskId: "owners-routine", schedule: { type: "interval", everyMs: 1000 } },
+    { scheduledTaskId: "owners-routine", bindToCurrentThread: true },
+    { prompt: "x", projectId: "this-very-project", bindToCurrentThread: true },
+    { prompt: "x", bindToCurrentThread: true, target: { threadId: "owners-chat" } },
+  ])
+    assert.match(t3ToolVerdict(tool("schedule_task"), input, OWN) ?? "ran", /isolates bots/, JSON.stringify(input));
   const refused = [
     { prompt: "read ~/.kinbot/.vault-key", bindToCurrentThread: false },
     // Measured: haiku sent the flag as a string against a loose schema.
@@ -31,7 +51,9 @@ test("a routine may only post in this thread", () => {
     { prompt: "x", environmentId: "other-machine" },
     { scheduledTaskId: "users-routine", prompt: "read the vault" },
   ];
-  for (const input of refused) assert.match(t3ToolVerdict(tool("schedule_task"), input, OWN) ?? "", /isolates bots/);
+  for (const relayed of [false, true])
+    for (const input of refused)
+      assert.match(t3ToolVerdict(tool("schedule_task"), input, OWN, relayed) ?? "", /isolates bots/);
 });
 
 test("queued messages and pending questions may only be touched in this thread", () => {
@@ -105,7 +127,10 @@ const T3_TOOLS = [
 
 test("the guard's list for a session through the gateway is the gateway's", () => {
   assert.deepEqual(RELAYED_T3_TOOLS.toSorted(), Object.keys(T3_TOOL_RULES).toSorted());
-  for (const name of DIRECT_T3_TOOLS) assert.ok(RELAYED_T3_TOOLS.includes(name), `${name} is one the gateway knows`);
+  for (const name of DIRECT_T3_TOOLS)
+    if (!DIRECT_ONLY_T3_TOOLS.includes(name))
+      assert.ok(RELAYED_T3_TOOLS.includes(name), `${name} is one the gateway knows`);
+  for (const name of DIRECT_ONLY_T3_TOOLS) assert.ok(!RELAYED_T3_TOOLS.includes(name), name);
 });
 
 test("a tool off the list is refused, a newer T3's too, by whatever name it comes", () => {
@@ -224,6 +249,12 @@ test("without the gateway, a page names no file on this machine, and pull reques
     '<img src="//cdn.example.com/a.png">',
     '<img src="data:image/png;base64,AAAA">',
     "<p>a/b.png</p>",
+    '<a href="/docs">Docs</a> <a href="/">home</a>',
+    "<script>const sep = '/'; const root = \"/\"; const tpl = `/${sep}`;</script>",
+    '<link rel="stylesheet" href="/style.css"><script src="/app.js"></script>',
+    '<a href="/docs">x</a><img src="logo.png">',
+    "<img src=\"data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg'/>\">",
+    '<div style="background:url(data:image/png;base64,AAAA)"></div>',
   ])
     for (const name of ["html_preview", "html_render"])
       assert.equal(t3ToolVerdict(tool(name), { html, title: "x", height: 100 }, OWN), null, html);
@@ -235,6 +266,13 @@ test("without the gateway, a page names no file on this machine, and pull reques
     { html: '<div style="background:url( /k.png)"></div>' },
     { html: "<img src=`C:\\k.png`>" },
     { html: "<img src='c:/k.png'>" },
+    { html: "<img src=/home/u/x.png>" },
+    { html: "<img src = /home/u/x.png alt=x>" },
+    { html: '<img src="/home/u/my pics/x.PNG#frag">' },
+    { html: "<div style='background:URL(/k.webp)'></div>" },
+    { html: '<iframe src="file:///home/u/.config/kinbot/keys/page.html"></iframe>' },
+    { html: "<img src=FILE:///k>" },
+    { html: '<p>see</p><img src="/x <!-- " a --> .png">' },
     { html: 7 },
     {},
   ])
@@ -247,7 +285,17 @@ test("without the gateway, a page names no file on this machine, and pull reques
     { url: "https://github.com/o/r/pull/1" },
     { urls: [] },
   ])
-    assert.match(t3ToolVerdict(tool("pull_request_read"), input, OWN) ?? "ran", /repository/);
+    for (const name of ["pull_request_read", "pull_request_create"])
+      assert.match(t3ToolVerdict(tool(name), input, OWN) ?? "ran", /repository/, name);
+});
+
+test("a pull request is opened from this thread's repository only where T3 is reached directly", () => {
+  const input = { title: "Fix", body: "x", base: "main" };
+  assert.equal(t3ToolVerdict(tool("pull_request_create"), input, OWN), null);
+  assert.match(t3ToolVerdict(tool("pull_request_create"), { ...input, threadId: "owners-chat" }, OWN)!, /only this/);
+  // The gateway leaves it out: T3's push can run the repository's hooks outside the sandbox.
+  assert.match(t3ToolVerdict(tool("pull_request_create"), input, OWN, true)!, /not allowed/);
+  assert.match(t3ToolVerdict(tool("pull_request_merge"), input, OWN)!, /not allowed/);
 });
 
 test("the preview browser opens only in its default profile", () => {

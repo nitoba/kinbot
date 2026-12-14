@@ -43,6 +43,11 @@ const PULL_REQUEST_TOOLS = [
   "ci_rerun",
   "read_pull_request_guide",
 ];
+/**
+ * Only where T3 is reached directly, as before the allowlist (a bot made from a project had it): the gateway leaves it out, since T3's
+ * push can run the repository's hooks outside the sandbox (docs/design/ISOLATION.md, "As ferramentas do T3 pelo Kinbot").
+ */
+const DIRECT_ONLY = ["pull_request_create"];
 const REPOSITORY_ARGS = ["repository", "host", "url", "urls"];
 /** The ones that run only in a session whose T3 tools go through the gateway, which checks them itself (`t3-tools-rules.mts`). */
 const RELAYED_ONLY = ["delegate_task", "t3_thread_send"];
@@ -122,12 +127,15 @@ export const DIRECT_T3_TOOLS: readonly string[] = [
   "list_thread_pull_requests",
   "list_thread_issues",
   ...PULL_REQUEST_TOOLS,
+  ...DIRECT_ONLY,
   "html_preview",
   "html_render",
   "request_secret",
   "send_to_user",
   ...PREVIEW_TOOLS,
 ];
+/** The direct list's tools the gateway doesn't serve. */
+export const DIRECT_ONLY_T3_TOOLS: readonly string[] = DIRECT_ONLY;
 const RELAYED = new Set(RELAYED_T3_TOOLS);
 const DIRECT = new Set(DIRECT_T3_TOOLS);
 
@@ -137,8 +145,37 @@ const NOT_ALLOWED = "This tool is not allowed while Kinbot isolates bots.";
 const OTHER_MACHINES = "Other machines are out of reach while Kinbot isolates bots.";
 const THIS_THREAD_ONLY =
   "While Kinbot isolates bots, T3's tools reach only this conversation here: leave threadId and projectId out, or name this thread.";
-/** Where T3 takes an image on this machine for a page (`t3-tools-page.mts`): an absolute path right after a quote or `url(`. */
-const NAMES_A_FILE = /["'`](?:\/(?!\/)|[a-z]:[\\/])|url\(\s*(?:\/(?!\/)|[a-z]:[\\/])/i;
+const ABSOLUTE = String.raw`(?:/(?!/)|[a-z]:[\\/]|file:)`;
+/** Where a value starts that T3 could take for a file on this machine: a quote, `url(` or an unquoted attribute, then an absolute path. */
+const OPENS = new RegExp(String.raw`(["'\x60])(?=${ABSOLUTE})|(?:url\(|=)\s*(?=${ABSOLUTE})`, "gi");
+/** A value T3 reads as a file (`t3-tools-page.mts`): an image's absolute path, maybe with a `#…`. Any `file:` URL too. */
+const A_FILE = /^(?:file:|(?:\/(?!\/)|[a-z]:[\\/])[\s\S]*?\.(?:png|jpe?g|gif|webp|avif|svg|bmp|ico)(?:#[\s\S]*)?$)/i;
+const UNQUOTED = /[^\s"'`()<>]{1,8400}/y;
+/** How far T3 looks for the end of a quoted path (`t3-tools-page.mts`). */
+const REACH = 4200;
+
+/**
+ * Whether a page names a file on this machine where T3 would read it (`localImages` in `t3-tools-page.mts`, which the gateway uses):
+ * an image's absolute path or a `file:` URL in quotes, in `url(…)` or as an unquoted attribute. A link (`href="/docs"`) or a
+ * string (`'/'`) is no image. Past a closing quote it looks further only when a comment came first, as T3 does.
+ */
+function namesAFile(html: string): boolean {
+  for (const { 0: opening, 1: quote, index } of html.matchAll(OPENS)) {
+    const from = index + opening.length;
+    if (!quote) {
+      UNQUOTED.lastIndex = from;
+      if (A_FILE.test(UNQUOTED.exec(html)?.[0] ?? "")) return true;
+      continue;
+    }
+    for (let end = html.indexOf(quote, from); end !== -1 && end - from < REACH; end = html.indexOf(quote, end + 1)) {
+      const inside = html.slice(from, end);
+      if (/[\r\n]/.test(inside)) break;
+      if (A_FILE.test(inside)) return true;
+      if (!inside.includes("<!--")) break;
+    }
+  }
+  return false;
+}
 
 /** Why a call naming a machine, a project or a thread other than this one may not run here; checked at every depth. */
 function otherReference(value: unknown, ownThreadId: string | undefined): string | null {
@@ -164,14 +201,16 @@ function otherReference(value: unknown, ownThreadId: string | undefined): string
 function directVerdict(name: string, input: Input, ownThreadId: string | undefined): string | null {
   const refused = otherReference(input, ownThreadId);
   if (refused) return refused;
-  if (name === "list_scheduled_tasks" && input.scheduledTaskId !== undefined)
-    return "While Kinbot isolates bots, list this project's routines: leave scheduledTaskId out.";
+  if ((name === "list_scheduled_tasks" || name === "schedule_task") && input.scheduledTaskId !== undefined)
+    return name === "schedule_task"
+      ? "While Kinbot isolates bots, a routine here can only be made, in this thread: leave scheduledTaskId out."
+      : "While Kinbot isolates bots, list this project's routines: leave scheduledTaskId out.";
   if (name === "html_preview" || name === "html_render") {
     // T3 opens the file, and every image the page names on this machine, as the owner, outside the sandbox.
-    if (input.path !== undefined || typeof input.html !== "string" || NAMES_A_FILE.test(input.html))
+    if (input.path !== undefined || typeof input.html !== "string" || namesAFile(input.html))
       return "While Kinbot isolates bots, a page here is inline html that names no file on this machine: put images in as data: URLs.";
   }
-  if (PULL_REQUEST_TOOLS.includes(name) && REPOSITORY_ARGS.some((key) => input[key] !== undefined))
+  if ([...PULL_REQUEST_TOOLS, ...DIRECT_ONLY].includes(name) && REPOSITORY_ARGS.some((key) => input[key] !== undefined))
     return "While Kinbot isolates bots, T3's pull request tools reach only this project's repository: leave repository, host and url out.";
   return null;
 }
@@ -202,7 +241,8 @@ export function t3ToolVerdict(
       return "While Kinbot isolates bots, a routine can only post in this thread: set bindToCurrentThread to true.";
     if (input.scheduledTaskId !== undefined && input.prompt !== undefined)
       return "While Kinbot isolates bots, a routine's prompt can't be changed: delete it and create it again in this thread.";
-    return null;
+    // Without the gateway nothing says whose a routine or a project is: the direct checks refuse both.
+    if (relayed) return null;
   }
   if (name === "t3_queue" || name === "t3_pending_request") {
     if (input.threadId !== undefined && input.threadId !== ownThreadId)

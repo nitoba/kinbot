@@ -1803,9 +1803,18 @@ export function installRelay(binDir: string): string {
   return target;
 }
 
-/** The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any other way. */
-export const guardCommand = (runtime: string, kinbotHome: string) =>
-  `${quote(runtime)} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} || exit 2`;
+/**
+ * The hook command that runs the guard. Anything but a clean exit refuses the call: Claude lets a call through when a hook fails any
+ * other way, so the guard runs in a subshell (an `exec` that fails ends it, not the hook, with 127) and `|| exit 2` catches the rest.
+ * Like the relay, it runs with nothing of the session's: Claude runs a hook in the session's folder, where Bun reads a `bunfig.toml`
+ * whose `preload` would run first and could exit 0 for it, and with the session's variables (`NODE_OPTIONS`, `BUN_OPTIONS`) and `HOME`
+ * (`.bunfig.toml`). Only the two the guard reads are passed on. Bun also gets `--config=/dev/null` and no `.env` (`BUN_FLAGS`).
+ */
+export const guardCommand = (runtime: string, kinbotHome: string) => {
+  const bun = /^bun(?:\.exe)?$/i.test(path.basename(runtime));
+  const flags = bun ? " --no-env-file --config=/dev/null" : "";
+  return `( cd / && exec env -i HOME=/nonexistent PATH=/usr/bin:/bin T3CODE_THREAD_ID="\${T3CODE_THREAD_ID:-}" KINBOT_T3_TOOLS="\${KINBOT_T3_TOOLS:-}" ${quote(runtime)}${flags} ${quote(path.join(kinbotHome, "bin", GUARD_NAME))} ) || exit 2`;
+};
 
 // ---- Claude's own sandbox -------------------------------------------------------------------------------------
 

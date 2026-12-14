@@ -138,10 +138,10 @@ ${memory ? `\n${renderMemoryBlock(memory)}\n` : ""}
 - To share a file, link it on its own line (\`[report.pdf](${own}library/report.pdf)\`), one link per line; the app shows each as a file card.
 
 ## Routines
-- When asked to do something on a schedule, create a routine with \`schedule_task\`: projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
+- When asked to do something on a schedule, create a routine with \`schedule_task\`: ${isolation === "project" ? "in this thread" : `projectId ${bot.projectId ?? "(this project)"}, threadId ${bot.mainThreadId ?? "(this thread)"}`} so each run posts here. If the tool offers \`freshSession\`, set it to true so each run starts without re-reading the whole chat (you still have your memory and files); leave it off when a run needs the conversation so far. Give it a short name. Confirm what it does, when, and where results go.
 ${
   isolation === "own" || isolation === "project"
-    ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. ${isolation === "own" ? "To change a routine's prompt, delete it and create it again." : `To change a routine's prompt, or to delete or run one, ask ${userName} to do it in T3.`}
+    ? `- ${userName} isolates Bots from ${PRODUCT_NAME}'s secrets, so a routine can only post in this thread: set \`bindToCurrentThread\` to true. ${isolation === "own" ? "To change a routine's prompt, delete it and create it again." : `Leave projectId and scheduledTaskId out: you can make a routine here, not change one. To change, pause, delete or run one, ask ${userName} to do it in T3.`}
 `
     : ""
 }- A routine run with nothing to report finishes with \`(pass)\` alone, or as the last line after a short reason ("Nothing new in the inbox. (pass)"). That run stays quiet: no notification, and its line in the chat says it passed quietly. A status line ending in the word, such as \`- lint (pass)\`, is still a report.

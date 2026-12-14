@@ -74,6 +74,7 @@ export function BrowserOverlays({
   firstTime,
   onGotIt,
   small,
+  inT3Window = false,
 }: {
   overlay: Overlay;
   stream: StreamState;
@@ -90,8 +91,12 @@ export function BrowserOverlays({
   onGotIt: () => void;
   /** A card too small for the long text (the floating player). */
   small?: boolean;
+  /** T3 Code's desktop app draws the tab in its own window, so a picture only comes while that window draws it. */
+  inT3Window?: boolean;
 }) {
   const late = usePatience(overlay === "reconnecting");
+  // T3 attaches the stream at once; a first picture that never comes is said, with a way to try again, instead of waiting on.
+  const stuck = usePatience(overlay === "connecting");
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -139,10 +144,32 @@ export function BrowserOverlays({
 
   return (
     <div ref={box} className="kin-bv-over">
-      {overlay === "connecting" && (
-        <div className="kin-bv-shimmer" data-delay="">
-          <Card icon={<MonitorIcon size={18} />} title={t("bstage.connecting", { name })} />
+      {overlay === "connecting" && stuck && inT3Window ? (
+        <div className="kin-bv-dim" data-stuck="no-picture">
+          <Card
+            icon={<MonitorOffIcon size={18} />}
+            title={t("bstage.noPicture", { name })}
+            detail={small ? undefined : t("bstage.noPictureText", { name })}
+          >
+            <div className="kin-bv-actions">
+              <button type="button" onClick={onTryAgain}>
+                {t("words.tryAgain")}
+              </button>
+            </div>
+          </Card>
         </div>
+      ) : (
+        overlay === "connecting" && (
+          <div className="kin-bv-shimmer" data-delay="">
+            <Card icon={<MonitorIcon size={18} />} title={t("bstage.connecting", { name })}>
+              {stuck && (
+                <button type="button" className="kin-bv-light" onClick={onTryAgain}>
+                  {t("words.tryAgain")}
+                </button>
+              )}
+            </Card>
+          </div>
+        )
       )}
       {overlay === "reconnecting" && (
         <div className="kin-bv-dim">

@@ -91,6 +91,8 @@ export type EngineDeps = {
   userName?: () => string | undefined | Promise<string | undefined>;
   /** (#125) Picks who answers a message that names nobody, when the room is set to "The router picks". */
   router?: Pick<RoomRouter, "route">;
+  /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
+  mayRun?: (room: Room) => string | null;
 };
 
 type Projection = {
@@ -292,6 +294,7 @@ export function createRoomEngine({
   withAccess,
   userName,
   router,
+  mayRun,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
@@ -812,6 +815,8 @@ export function createRoomEngine({
     async send(roomId: string, message: RoomMessage): Promise<{ turn: RoomTurn; queued: boolean }> {
       const room = await rooms.get(roomId);
       if (!room) throw new Error("no such room");
+      const refused = mayRun?.(room);
+      if (refused) throw new RoomsError(refused, 409);
       const clean = { ...message, text: String(message.text ?? "").trim() };
       const files = message.attachments ?? [];
       if (!clean.text && !message.mentions?.length && files.length === 0)

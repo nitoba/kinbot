@@ -104,6 +104,8 @@ import { EN_VIEWERS } from "./en/viewers.mts";
 import { PT_VIEWERS } from "./pt-BR/viewers.mts";
 import { EN_SERVER_ERRORS } from "./en/server-errors.mts";
 import { PT_SERVER_ERRORS } from "./pt-BR/server-errors.mts";
+import { EN_ORGANIZATIONS } from "./en/organizations.mts";
+import { PT_ORGANIZATIONS } from "./pt-BR/organizations.mts";
 import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
 import { PT_REST_ROUTINES } from "./pt-BR/rest-routines.mts";
 import { EN_REST_TOOLS } from "./en/rest-tools.mts";
@@ -218,6 +220,7 @@ export const EN = {
   ...EN_REST_TOOLS,
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
+  ...EN_ORGANIZATIONS,
   ...EN_DICTATION,
   ...EN_REPLY_VOICES,
   ...EN_ALERTS,
@@ -294,6 +297,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_TOOLS,
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
+  ...PT_ORGANIZATIONS,
   ...PT_DICTATION,
   ...PT_REPLY_VOICES,
   ...PT_ALERTS,

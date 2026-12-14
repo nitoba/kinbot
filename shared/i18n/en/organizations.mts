@@ -29,6 +29,7 @@ export const EN_ORGANIZATIONS = {
   "org.deleted.body": "It was deleted in another window. You're back in {first}.",
   "org.ok": "OK",
   "org.opening": "Opening {name}",
+  "org.switchFailed": "Couldn't open that organization. Check the connection and try again.",
   // Making one
   "org.create.lead": "A separate space, with its own bots, rooms, vault and AI account.",
   "org.name": "Name",

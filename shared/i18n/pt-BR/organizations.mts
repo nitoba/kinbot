@@ -30,6 +30,7 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.deleted.body": "Ela foi apagada em outra janela. Você voltou para {first}.",
   "org.ok": "Ok",
   "org.opening": "Abrindo {name}",
+  "org.switchFailed": "Não deu para abrir essa organização. Confira a conexão e tente de novo.",
   "org.create.lead": "Um espaço separado, com bots, salas, cofre e conta de IA próprios.",
   "org.name": "Nome",
   "org.name.placeholder": "Ex.: Empresa, Casa, Associação",

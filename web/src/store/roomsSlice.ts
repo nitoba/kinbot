@@ -17,11 +17,24 @@ import {
   type UpdateRoomInput,
 } from "../lib/rooms";
 import { deletedRecords, forgetRoom, readRoom, readRooms, writeRoom, writeRooms } from "../lib/threadCache";
-import { deadline, GATEWAY_PATIENCE_MS, get, roomsState, set, storeShared, useApp, type Attachment } from "./context";
+import {
+  deadline,
+  dropRoom,
+  GATEWAY_PATIENCE_MS,
+  get,
+  patchRoom,
+  roomsState,
+  set,
+  storeShared,
+  useApp,
+  roomsRecord,
+  type Attachment,
+} from "./context";
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/kinbot/roomUnread";
 import { lastAttentionAt } from "../../../shared/room-attention.mts";
 import { t } from "../lib/i18n.ts";
+import { claimTabOrganization } from "../lib/kinbot/organizations"; // (#306)
 
 export function noteRoomMembers(room: RoomView) {
   for (const member of [...(room.members ?? []), ...(room.formerMembers ?? [])]) {
@@ -51,13 +64,13 @@ export async function loadRooms() {
 
 /** Paints the kept list once, before any request: a cold start with no network still names the rooms. */
 export async function hydrateRooms() {
-  if (Object.keys(get().rooms).length) return;
+  if (Object.keys(get().allRooms).length) return;
   const saved = await readRooms().catch(() => null);
-  if (!saved || Object.keys(get().rooms).length) return;
+  if (!saved || Object.keys(get().allRooms).length) return;
   // Another tab may have deleted a room after this list was saved.
   const gone = await deletedRecords(saved.map((room) => `room:${room.id}`));
   const kept = saved.filter((room) => !gone.has(`room:${room.id}`) && !storeShared.deletedRooms.has(room.id));
-  if (Object.keys(get().rooms).length) return;
+  if (Object.keys(get().allRooms).length) return;
   set(roomsState(kept));
 }
 
@@ -155,7 +168,7 @@ export async function loadRoom(id: string, quiet = false) {
       roomGone: false,
       roomError: null,
       // Keep the sidebar row in step without another list request.
-      rooms: s.rooms[room.id] ? { ...s.rooms, [room.id]: summaryPatch(room, s.rooms[room.id]) } : s.rooms,
+      ...patchRoom(s, room.id, (summary) => summaryPatch(room, summary)),
     }));
     // A reply that arrives while the room is open has been seen; leaving the room must not mark
     // the row unread for something the user just read.
@@ -167,12 +180,15 @@ export async function loadRoom(id: string, quiet = false) {
     if ((error as { status?: number })?.status === 404 && !get().roomGone) {
       stopRoomPoll();
       void forgetRoomCopy(id);
-      set((s) => {
-        const rooms = { ...s.rooms };
-        delete rooms[id];
-        return { rooms, roomView: null, roomStale: false, roomMissing: false, roomGone: true, roomError: null };
-      });
-      void writeRooms(Object.values(get().rooms));
+      set((s) => ({
+        ...dropRoom(s, id),
+        roomView: null,
+        roomStale: false,
+        roomMissing: false,
+        roomGone: true,
+        roomError: null,
+      }));
+      void writeRooms(Object.values(get().allRooms));
       return;
     }
     // A background refresh failure is transient; only the first load replaces the view with an error.
@@ -186,7 +202,7 @@ export async function loadRoom(id: string, quiet = false) {
         roomStale: true,
         roomMissing: false,
         roomError: null,
-        rooms: get().rooms[id] ? { ...get().rooms, [id]: summaryPatch(kept, get().rooms[id]) } : get().rooms,
+        ...patchRoom(get(), id, (summary) => summaryPatch(kept, summary)),
       });
     set({ roomMissing: true, roomError: error instanceof Error ? error.message : t("roomDialog.loadFailed") });
   }
@@ -222,7 +238,7 @@ async function hydrateRoom(id: string) {
     roomStale: true,
     roomMissing: false,
     roomError: null,
-    rooms: s.rooms[id] ? { ...s.rooms, [id]: summaryPatch(kept, s.rooms[id]) } : s.rooms,
+    ...patchRoom(s, id, (summary) => summaryPatch(kept, summary)),
   }));
 }
 
@@ -276,6 +292,7 @@ export function ensureRoom(id: string) {
 
 /** Creates the room. It does not open it: the caller decides with `showRoom` how the page moves. */
 export async function createRoom(input: CreateRoomInput) {
+  await claimTabOrganization(); // (#306) made in this tab's organization, whatever another tab chose
   const room = await createRoomApi(input);
   await loadRooms().catch(() => {});
   return room;
@@ -320,8 +337,7 @@ export async function saveRoom(id: string, input: UpdateRoomInput) {
     running: false,
   };
   set((s) => ({
-    rooms: { ...s.rooms, [room.id]: summaryPatch(room, s.rooms[room.id] ?? fallback) },
-    allRooms: { ...s.allRooms, [room.id]: summaryPatch(room, s.allRooms[room.id] ?? s.rooms[room.id] ?? fallback) },
+    ...roomsRecord({ ...s.allRooms, [room.id]: summaryPatch(room, s.allRooms[room.id] ?? fallback) }),
     roomView: s.selectedRoom === room.id ? room : s.roomView,
     ...(s.selectedRoom === room.id ? { roomStale: false } : {}),
   }));
@@ -345,10 +361,8 @@ export async function removeRoom(id: string) {
   const leaving = get().selectedRoom === id;
   stopRoomPoll();
   set((s) => {
-    const rooms = { ...s.rooms };
-    delete rooms[id];
     return {
-      rooms,
+      ...dropRoom(s, id),
       ...(leaving
         ? {
             selectedRoom: null,
@@ -363,7 +377,7 @@ export async function removeRoom(id: string) {
     };
   });
   // The saved sidebar list must not name a deleted room on the next launch.
-  void writeRooms(Object.values(get().rooms));
+  void writeRooms(Object.values(get().allRooms));
   return result;
 }
 

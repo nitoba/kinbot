@@ -319,8 +319,22 @@ export function botsState(list: Bot[]) {
 }
 /** (#306) Every room, and the current organization's. */
 export function roomsState(list: RoomSummary[]) {
-  const allRooms = Object.fromEntries(list.map((room) => [room.id, room]));
+  return roomsRecord(Object.fromEntries(list.map((room) => [room.id, room])));
+}
+/** (#306) `allRooms` is the record; `rooms` is always its current organization's part. */
+export function roomsRecord(allRooms: Record<string, RoomSummary>) {
   return { allRooms, rooms: scopedRooms(allRooms) };
+}
+/** (#306) One room's summary changed (only one this tab already lists). */
+export function patchRoom(s: State, id: string, patch: (summary: RoomSummary) => RoomSummary) {
+  const summary = s.rooms[id] ?? s.allRooms[id]; // the same object when both have it
+  return summary ? roomsRecord({ ...s.allRooms, [id]: patch(summary) }) : {};
+}
+/** (#306) A room is gone, from every organization's record. */
+export function dropRoom(s: State, id: string) {
+  const allRooms = { ...s.allRooms };
+  delete allRooms[id];
+  return roomsRecord(allRooms);
 }
 /** (#306) The organization changed: show its bots and rooms from what is already here. */
 export function rescope() {

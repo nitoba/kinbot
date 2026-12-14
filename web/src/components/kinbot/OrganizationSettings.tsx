@@ -60,7 +60,10 @@ function OrganizationPage() {
   const [progress, setProgress] = useState<number | null>(null);
   const [confirming, setConfirming] = useState(false);
   const saveTimer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+  /** The name typed and not sent yet, and the number of the last one sent: only its answer is shown. */
+  const pending = useRef<string | null>(null);
+  const sent = useRef(0);
+  const mounted = useRef(true);
 
   const counts = useMemo(() => {
     const projects = new Set(Object.values(bots).map((bot) => bot.projectId));
@@ -71,24 +74,49 @@ function OrganizationPage() {
     };
   }, [bots, rooms, tasks]);
 
-  // The name saves a moment after typing stops; "Saved" shows, then leaves.
+  /** Sends the name waiting to be sent, now. An answer to an earlier one that arrives late changes nothing. */
+  const flushName = () => {
+    window.clearTimeout(saveTimer.current);
+    const clean = pending.current;
+    pending.current = null;
+    if (clean === null) return;
+    const request = ++sent.current;
+    organizationsApi
+      .update(org.id, { name: clean })
+      .then(({ organization }) => {
+        if (request !== sent.current) return;
+        keepOrganization(organization);
+        if (!mounted.current) return;
+        setSaved(true);
+        window.setTimeout(() => mounted.current && setSaved(false), 2_000);
+      })
+      .catch((error: Error & { status?: number }) => {
+        if (request !== sent.current || !mounted.current) return;
+        setNameError(error.status === 409 ? t("org.name.taken") : error.message);
+      });
+  };
+  // Leaving the page (or another organization opening) sends what was typed, never drops it.
+  const flushOnLeave = useRef(flushName);
+  useEffect(() => {
+    flushOnLeave.current = flushName;
+  });
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      flushOnLeave.current();
+    };
+  }, []);
+
+  // The name saves a moment after typing stops, or when the field is left; "Saved" shows, then leaves.
   const saveName = (value: string) => {
     window.clearTimeout(saveTimer.current);
+    pending.current = null;
     const clean = value.replace(/\s+/g, " ").trim();
     if (!clean) return setNameError(t("org.name.empty"));
     if (clean === org.name) return;
-    saveTimer.current = window.setTimeout(() => {
-      organizationsApi
-        .update(org.id, { name: clean })
-        .then(({ organization }) => {
-          keepOrganization(organization);
-          setSaved(true);
-          window.setTimeout(() => setSaved(false), 2_000);
-        })
-        .catch((error: Error & { status?: number }) =>
-          setNameError(error.status === 409 ? t("org.name.taken") : error.message),
-        );
-    }, 600);
+    pending.current = clean;
+    saveTimer.current = window.setTimeout(flushName, 600);
   };
   const recolour = (color: OrgColor) =>
     void organizationsApi
@@ -131,6 +159,7 @@ function OrganizationPage() {
                   setNameError(null);
                   saveName(event.currentTarget.value);
                 }}
+                onBlur={flushName}
               />
               <span className="org-saved-slot" aria-live="polite">
                 {saved && <Saved />}

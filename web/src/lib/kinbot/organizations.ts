@@ -145,23 +145,60 @@ export function uploadLogo(id: string, file: File, onProgress: (percent: number)
   });
 }
 
+/** (#306) This tab's organization, kept across a reload of the tab and never shared with another tab. */
+const TAB_KEY = "kinbot.organization";
+function tabOrganization(): string | null {
+  try {
+    return sessionStorage.getItem(TAB_KEY);
+  } catch {
+    return null;
+  }
+}
+export function keepTabOrganization(id: string | null) {
+  try {
+    if (id) sessionStorage.setItem(TAB_KEY, id);
+    else sessionStorage.removeItem(TAB_KEY);
+  } catch {
+    /* private mode: the tab keeps it in memory */
+  }
+}
+
 /**
- * Reads the organizations again. When the one this tab was in is gone (deleted in another tab or device), the gateway has
- * moved the owner to the first: say so once. Returns whether the current one changed.
+ * Reads the organizations again. The current one is this tab's: the one it is in, else the one it was in before a reload;
+ * a new tab starts in the gateway's (the last one chosen anywhere). Choosing one in another tab or device changes nothing
+ * here. When the one this tab was in is gone (deleted elsewhere), the tab is back in the first: said once. Returns whether
+ * that happened, the only time the tab moves.
  */
 export async function readOrganizations(): Promise<boolean> {
   const listed = await organizationsApi.list().catch(() => null);
   if (!listed || !Array.isArray(listed.organizations)) return false;
   const before = get();
+  const exists = (id: string | null): id is string => !!id && listed.organizations.some((org) => org.id === id);
   const was = before.list?.find((org) => org.id === before.current);
-  const gone = was && !listed.organizations.some((org) => org.id === was.id);
+  const gone = !!was && !exists(was.id);
+  const mine = before.current ?? tabOrganization();
+  const current = exists(mine)
+    ? mine
+    : !gone && exists(listed.current)
+      ? listed.current
+      : (firstOrganization(listed.organizations)?.id ?? null);
   set({
     list: listed.organizations,
-    current: listed.current,
+    current,
     placement: listed.placement ?? { bots: {}, rooms: {} },
     ...(gone ? { deletedNotice: was.name } : {}),
   });
-  return before.current !== listed.current;
+  keepTabOrganization(current);
+  return gone;
+}
+
+/**
+ * Before this tab makes a bot or a room: the gateway makes it in its current organization, which another tab may have
+ * changed. With one organization there is nothing to say.
+ */
+export async function claimTabOrganization() {
+  const { list, current } = get();
+  if (manyOrganizations(list) && current) await organizationsApi.switchTo(current);
 }
 
 /** Puts an organization in the list as the gateway answered it (made, renamed, recoloured, a new logo). */
@@ -174,9 +211,13 @@ export function keepOrganization(organization: Organization) {
   });
 }
 
-/** Takes one out of the list here first, so this tab doesn't tell itself it was deleted elsewhere. */
-export function forgetOrganization(id: string, current: string | null) {
-  set((s) => ({ list: s.list?.filter((org) => org.id !== id) ?? null, current: current ?? s.current }));
+/** Takes one out of the list here first, so this tab doesn't tell itself it was deleted elsewhere; it is back in the first. */
+export function forgetOrganization(id: string) {
+  set((s) => {
+    const list = s.list?.filter((org) => org.id !== id) ?? null;
+    return { list, current: s.current === id ? (firstOrganization(list)?.id ?? null) : s.current };
+  });
+  keepTabOrganization(get().current);
 }
 
 export const setOrganizationState = set;

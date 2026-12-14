@@ -28,7 +28,8 @@ const LOGO_TYPES: Record<OrganizationLogoKind, string> = { png: "image/png", jpg
  * SVG is rewritten from an allowlist (svg-logo.mts): what it keeps draws and nothing else.
  */
 export function readLogo(bytes: Buffer): { kind: OrganizationLogoKind; bytes: Buffer } | null {
-  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]))) return { kind: "png", bytes };
+  if (bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])))
+    return { kind: "png", bytes };
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { kind: "jpg", bytes };
   const svg = sanitizeSvg(bytes.toString("utf8"));
   return svg === null ? null : { kind: "svg", bytes: Buffer.from(svg) };

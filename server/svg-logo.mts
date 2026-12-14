@@ -159,10 +159,14 @@ const escapeAttribute = (text: string) => escapeText(text).replace(/"/g, "&quot;
 
 /** CSS a logo may carry: no escapes, no imports, no `url()` but to an id in the drawing, nothing a script can hide in. */
 function safeCss(css: string): boolean {
-  const squeezed = css.toLowerCase().replace(/[\s\u0000-\u001f]+/g, "");
+  const squeezed = [...css.toLowerCase().replace(/\s+/g, "")].filter((char) => char.charCodeAt(0) > 0x1f).join("");
   // No escapes (they spell anything), no at-rules (imports, fonts), nothing that loads or runs.
   if (squeezed.includes("\\") || squeezed.includes("@")) return false;
-  if (/javascript:|vbscript:|data:|expression\(|image-set\(|image\(|cross-fade\(|element\(|-moz-binding|behavior:/.test(squeezed))
+  if (
+    /javascript:|vbscript:|data:|expression\(|image-set\(|image\(|cross-fade\(|element\(|-moz-binding|behavior:/.test(
+      squeezed,
+    )
+  )
     return false;
   for (let at = squeezed.indexOf("url("); at >= 0; at = squeezed.indexOf("url(", at + 4)) {
     const target = squeezed.slice(at + 4).replace(/^["']/, "");
@@ -234,7 +238,8 @@ function readTag(text: string, at: number) {
     while (i < text.length && /\s/.test(text[i])) i++;
     if (i >= text.length) refuse();
     if (text[i] === ">") return { name, closing, empty: false, attributes, end: i + 1 };
-    if (text[i] === "/" && text[i + 1] === ">" && !closing) return { name, closing, empty: true, attributes, end: i + 2 };
+    if (text[i] === "/" && text[i + 1] === ">" && !closing)
+      return { name, closing, empty: true, attributes, end: i + 2 };
     if (closing) refuse();
     const attributeStart = i;
     while (i < text.length && !/[\s=/>]/.test(text[i])) i++;
@@ -276,7 +281,7 @@ function rewrite(text: string): string {
   const open: { name: string; kept: boolean }[] = [];
   let elements = 0;
   const kept = () => open.length > 0 && open[open.length - 1].kept;
-  const text_ = (raw: string) => {
+  const addText = (raw: string) => {
     const top = open[open.length - 1];
     if (!top?.kept) return;
     const value = decode(raw);
@@ -294,7 +299,7 @@ function rewrite(text: string): string {
     if (lt > at) {
       if (!open.length) {
         if (text.slice(at, lt).trim()) refuse();
-      } else text_(text.slice(at, lt));
+      } else addText(text.slice(at, lt));
     }
     if (text.startsWith("<!--", lt)) {
       const end = text.indexOf("-->", lt + 4);

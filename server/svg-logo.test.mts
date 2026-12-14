@@ -34,7 +34,7 @@ test("what scripts, loads or links is dropped", () => {
     "a style url()": "<style>rect { fill: url(https://example.com/x) }</style>",
     "a style import": "<style>@import 'https://example.com/x.css';</style>",
     "an escaped style url": "<style>rect { background: u\\72l(https://example.com/x) }</style>",
-    "a style attribute url": '<rect style="fill:url( \'https://example.com/x\' )"/>',
+    "a style attribute url": "<rect style=\"fill:url( 'https://example.com/x' )\"/>",
     "an attribute url": '<rect fill="url(https://example.com/x#a)"/>',
     "a handler": '<rect onload="alert(1)" onclick="alert(1)"/>',
     foreignObject: "<foreignObject><div xmlns='http://www.w3.org/1999/xhtml'>x</div></foreignObject>",
@@ -46,7 +46,11 @@ test("what scripts, loads or links is dropped", () => {
     const svg = sanitizeSvg(wrap(inner));
     assert.ok(svg !== null, `${name}: still an SVG`);
     const body = svg!.replace(' xmlns="http://www.w3.org/2000/svg"', "");
-    assert.doesNotMatch(body, /script|javascript|https?:|data:|onload|onclick|@import|foreignObject|<image|<set|<a\b|\\/i, name);
+    assert.doesNotMatch(
+      body,
+      /script|javascript|https?:|data:|onload|onclick|@import|foreignObject|<image|<set|<a\b|\\/i,
+      name,
+    );
   }
 });
 
@@ -61,7 +65,10 @@ test("what an SVG can't be is refused", () => {
     "just text",
   ])
     assert.equal(sanitizeSvg(bad), null, bad);
-  assert.equal(readLogo(Buffer.from("<svg><foreignObject/></svg>"))?.bytes.toString(), '<svg xmlns="http://www.w3.org/2000/svg"></svg>');
+  assert.equal(
+    readLogo(Buffer.from("<svg><foreignObject/></svg>"))?.bytes.toString(),
+    '<svg xmlns="http://www.w3.org/2000/svg"></svg>',
+  );
 });
 
 test("a hostile file costs one linear scan", () => {

@@ -3147,6 +3147,11 @@ async function judgedSnapshot(bot: Bot): Promise<MemorySnapshot> {
     judge: { bot: judge.main, shared: judge.shared },
   });
 }
+/**
+ * Runs the memory watcher's next round soon. A save from the Memory tab calls it: an adopted Bot's memory is in its project,
+ * outside the watched `botsRoot`, so no notification would bring the save to its instructions before the minute's fallback.
+ */
+let memorySnapshotsSoon = () => {};
 /** Rewrites a Bot's instructions when its memory changed, so a fresh session sees the new snapshot. */
 function startMemoryWatcher() {
   const seen = new Map<string, string>();
@@ -3203,6 +3208,7 @@ function startMemoryWatcher() {
     }, 250);
     debounceTimer.unref?.();
   };
+  memorySnapshotsSoon = schedule;
 
   // On Windows a recursive watch holds directory handles, so moving a Bot to trash can fail.
   if (process.platform !== "win32") {
@@ -5558,7 +5564,9 @@ const botRoutes = () =>
         input.scope === "bot"
           ? (await mainBots.roster()).find((candidate) => candidate.dataDir === input.botDir)
           : null;
-      return memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
+      const result = await memoryReview.ownerSave(input, bot ? { slug: bot.slug, botDir: bot.dataDir } : null);
+      if (result.ok) memorySnapshotsSoon();
+      return result;
     }),
     memoryTidyPrompt,
     setMemoryTidy,

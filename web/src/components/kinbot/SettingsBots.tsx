@@ -8,6 +8,7 @@ import { needsConfirmation, setDefaultAccess } from "../../lib/kinbot/accessActi
 import { accessLabel } from "../../lib/kinbot/accessWords";
 import { fastDrawingModel } from "../../lib/avatarDrawing";
 import { useProviders } from "../../lib/kinbot/providers";
+import { manyOrganizations, useOrganizations } from "../../lib/kinbot/organizations";
 import { pickable } from "../../lib/kinbot/providersModel";
 import type { ModelSelection, Settings } from "../../lib/types";
 import { changeSettings, defaultModel, saveFallbackModel, saveSettings, useApp } from "../../store";
@@ -261,6 +262,8 @@ export function ModelsSection({ settings }: { settings: Settings }) {
   const states = useProviders((state) => state.list);
   const automatic = fastDrawingModel(pickable(providers, states));
   const chosen = settings.avatarDrawingModel ?? null;
+  // (#306) T3's fallback model would send one organization's conversation to another's account: off with two or more.
+  const many = useOrganizations((s) => manyOrganizations(s.list));
   return (
     <>
       <SettingBlock id="models.providers" bare>
@@ -272,7 +275,11 @@ export function ModelsSection({ settings }: { settings: Settings }) {
           value={settings.defaultModel ?? defaultModel()}
           save={(selection) => saveSettings({ defaultModel: selection })}
         />
-        <ModelSetting id="models.backup" value={fallback} save={saveFallbackModel} clear={t("models.turnOff")} />
+        {many ? (
+          <p className="kin-set-note">{t("models.backup.organizations")}</p>
+        ) : (
+          <ModelSetting id="models.backup" value={fallback} save={saveFallbackModel} clear={t("models.turnOff")} />
+        )}
         <ModelSetting
           id="models.avatar"
           value={chosen ?? automatic}

@@ -2,6 +2,7 @@
 // how Executor is set up from the app (the gateway checks the token and keeps it; the app only ever sees "••••last4"),
 // what each connected app and each MCP server says about itself, and which bots use it. Nothing here knows React.
 import { t } from "../i18n.ts";
+import { withOrganization } from "./orgRequest.ts";
 import type { Bot } from "../types";
 import type { ExecutorApp } from "../executor";
 import type { McpList, McpServer } from "../mcp";
@@ -68,7 +69,7 @@ async function request<T>(path: string, parse: (value: unknown) => T, init?: Req
   try {
     response = await fetch(path, {
       ...init,
-      headers: init?.body ? { "content-type": "application/json" } : undefined,
+      headers: withOrganization(init?.body ? { "content-type": "application/json" } : undefined),
     });
   } catch (error) {
     if (init?.signal?.aborted) throw error;

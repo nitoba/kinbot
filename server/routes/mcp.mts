@@ -4,6 +4,23 @@ import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import type { McpServers } from "../mcp-servers.mts";
 
+/**
+ * (#306) The organization a request is for, as MCP servers go: with two organizations or more, the page shows only its
+ * servers, and none of another's is turned on, changed or signed in to from it. Null: nothing is limited.
+ */
+export type McpOrgScope = {
+  allows: (name: string) => boolean;
+  /** A server this organization is adding becomes its own (before it is saved: no other organization's bot gets it). */
+  claim: (name: string) => Promise<void>;
+  /**
+   * Every bot project on the machine held to its organization's servers now (a new server, saved off, is switched off in
+   * the projects of the organizations that don't have it). False when one of them couldn't be: the server stays off.
+   */
+  holdAll: () => Promise<boolean>;
+  /** A server was saved (or, with a project, a project's switch): another organization's bots have it off again. */
+  changed: (projectId?: string) => void;
+};
+
 /** Read by route-classes.mts too, which builds the same patterns. */
 export const NAME = "([a-z][a-z0-9_-]{0,47})";
 export const PROJECT = "([\\w:.-]{1,256})";
@@ -15,8 +32,11 @@ export function createMcpRoutes({
   readBody,
   requireJson,
   onRemoved,
+  scope = async () => null,
 }: {
   mcp: McpServers;
+  /** The request's limit: by the bot of `projectId` when there is one, else by the tab's organization. */
+  scope?: (req: IncomingMessage, environmentId: string | undefined, projectId?: string) => Promise<McpOrgScope | null>;
   /** (#72) a server was removed from T3's settings (the sign-in Kinbot did for it must go too). */
   onRemoved?: (name: string, environmentId: string | undefined) => void;
   events: EventStream;
@@ -46,10 +66,34 @@ export function createMcpRoutes({
   const changed = (scope: string) => events.emit("mcp", { action: "changed", scope });
 
   const envOf = (url: URL) => url.searchParams.get("environmentId") || undefined;
+  const otherOrg = () =>
+    Object.assign(new Error("That MCP server is another organization's."), { status: 409, code: "other-organization" });
+  /** Refuses a server the request's organization can't use. */
+  const mustAllow = async (req: IncomingMessage, url: URL, name: unknown, projectId?: string) => {
+    const limit = await scope(req, envOf(url), projectId);
+    if (limit && typeof name === "string" && !limit.allows(name)) throw otherOrg();
+    return limit;
+  };
 
   router.get(
     "/api/mcp",
-    safe(({ url }) => mcp.list(envOf(url))),
+    safe(async ({ req, url }) => {
+      const list = await mcp.list(envOf(url));
+      const limit = await scope(req, envOf(url));
+      if (!limit) return list;
+      const mine = <T,>(record: Record<string, T>) =>
+        Object.fromEntries(Object.entries(record).filter(([name]) => limit.allows(name)));
+      return {
+        ...list,
+        servers: mine(list.servers as Record<string, unknown>),
+        projects: Object.fromEntries(
+          Object.entries(list.projects as Record<string, Record<string, unknown>>).map(([id, servers]) => [
+            id,
+            mine(servers),
+          ]),
+        ),
+      };
+    }),
   );
   // Stage a proposed server without saving it: initialize + tools/list against the edited copy.
   router.post(
@@ -60,20 +104,39 @@ export function createMcpRoutes({
       const projectId = value.projectId === undefined ? undefined : String(value.projectId);
       if (!value.input || typeof value.input !== "object" || Array.isArray(value.input))
         throw Object.assign(new Error("Send the proposed server as input."), { status: 400 });
+      // (#306) Checking another organization's server would reuse the secrets saved for it.
+      await mustAllow(req, url, name, projectId);
       return mcp.verify(name, value.input, projectId, envOf(url));
     }),
   );
   router.put(
     new RegExp(`^/api/mcp/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
-      const result = await mcp.save(match![1], await body(req), envOf(url));
+      const limit = await scope(req, envOf(url));
+      const input = await body(req);
+      // A new name is this organization's; one that is there already and not its own is another's.
+      const fresh = !!limit && !(match![1] in (await mcp.list(envOf(url))).servers);
+      if (limit && !fresh && !limit.allows(match![1])) throw otherOrg();
+      let result;
+      if (fresh) {
+        await limit!.claim(match![1]);
+        // A new server is saved off first, switched off in every other organization's bot projects, and only then on:
+        // no session of theirs starts with it in between. One that couldn't be switched off there stays off.
+        result = await mcp.save(match![1], { ...input, enabled: false }, envOf(url));
+        if (input.enabled !== false) {
+          if (await limit!.holdAll()) result = await mcp.save(match![1], input, envOf(url));
+          else result = { ...result, keptOff: true };
+        }
+      } else result = await mcp.save(match![1], input, envOf(url));
+      limit?.changed();
       changed("environment");
       return result;
     }),
   );
   router.delete(
     new RegExp(`^/api/mcp/servers/${NAME}$`),
-    safe(async ({ url, match }) => {
+    safe(async ({ req, url, match }) => {
+      await mustAllow(req, url, match![1]);
       const result = await mcp.save(match![1], null, envOf(url));
       onRemoved?.(match![1], envOf(url));
       changed("environment");
@@ -83,15 +146,25 @@ export function createMcpRoutes({
   router.put(
     new RegExp(`^/api/mcp/projects/${PROJECT}/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
-      const result = await mcp.saveProject(match![1], match![2], await body(req), envOf(url));
+      const input = await body(req);
+      // Switching another organization's server off in a project is always fine; anything else is refused. The
+      // organization is the one of the bot whose project it is, whatever tab asks.
+      const limit =
+        input.enabled !== false
+          ? await mustAllow(req, url, match![2], match![1])
+          : await scope(req, envOf(url), match![1]);
+      const result = await mcp.saveProject(match![1], match![2], input, envOf(url));
+      limit?.changed(match![1]);
       changed(match![1]);
       return result;
     }),
   );
   router.delete(
     new RegExp(`^/api/mcp/projects/${PROJECT}/servers/${NAME}$`),
-    safe(async ({ url, match }) => {
+    safe(async ({ req, url, match }) => {
+      const limit = await mustAllow(req, url, match![2], match![1]);
       const result = await mcp.saveProject(match![1], match![2], null, envOf(url));
+      limit?.changed(match![1]); // back to the server's own switch: held off again where it is another organization's
       changed(match![1]);
       return result;
     }),
@@ -121,16 +194,20 @@ export function createMcpRoutes({
     /^\/api\/mcp\/gateway\/(start|complete|sign-out)$/,
     safe(async ({ req, url, match }) => {
       const step = match![1] === "sign-out" ? "signOut" : (match![1] as "start" | "complete");
-      const result = await mcp.gatewaySignIn(step, { ...(await body(req)), environmentId: envOf(url) });
+      const input = await body(req);
+      await mustAllow(req, url, input.name);
+      const result = await mcp.gatewaySignIn(step, { ...input, environmentId: envOf(url) });
       changed("gateway");
       return result;
     }),
   );
   router.post(
     /^\/api\/mcp\/sign-in\/(start|complete|check)$/,
-    safe(async ({ req, url, match }) =>
-      mcp.signIn(match![1] as "start" | "complete" | "check", { ...(await body(req)), environmentId: envOf(url) }),
-    ),
+    safe(async ({ req, url, match }) => {
+      const input = await body(req);
+      await mustAllow(req, url, input.server);
+      return mcp.signIn(match![1] as "start" | "complete" | "check", { ...input, environmentId: envOf(url) });
+    }),
   );
 
   return { handle: router.handle };

@@ -249,6 +249,8 @@ export const EN_SETTINGS_BOTS = {
   "models.use": "What to use",
   "models.use.hint": "Each bot and routine can pick its own.",
   "models.turnOff": "Turn off",
+  "models.backup.organizations":
+    "The backup model is off while you have more than one organization: it would answer one organization's chats with another's account.",
   "models.automatic": "Automatic",
   "models.avatar.chosen": "Automatic picks a fast model for avatars instead.",
   "models.avatar.fast": "Avatars use a fast model that T3 offers: GPT-6 Luna (Fast), else Claude Haiku.",

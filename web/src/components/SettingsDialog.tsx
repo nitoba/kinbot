@@ -62,6 +62,7 @@ import {
 } from "../lib/cloudSpeech";
 import { useVoiceSettings, voiceLanguageOptions } from "./VoiceDock";
 import { t } from "../lib/i18n";
+import { manyOrganizations, useOrganizations } from "../lib/kinbot/organizations";
 
 const PANES = [
   {
@@ -713,10 +714,12 @@ function T3DictationRow() {
 
 function BackupModelRow() {
   const fallback = useApp((state) => state.fallbackModel);
+  const many = useOrganizations((s) => manyOrganizations(s.list)); // (#306) off with two organizations or more
   const change = (selection: ModelSelection | null) =>
     saveFallbackModel(selection).catch((error) =>
       toast(error instanceof Error ? error.message : t("oldSettings.backupFailed")),
     );
+  if (many) return null;
   return (
     <Row title={t("oldSettings.backupModel")} desc={t("oldSettings.backupText")}>
       <div className="backup-model-actions flex items-center gap-2">

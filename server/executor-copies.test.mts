@@ -192,7 +192,7 @@ const GATEWAY_URL = "http://127.0.0.1:3780/mcp/executor";
 
 function copies(
   l: ReturnType<typeof folder>,
-  options: { slugs: string[]; worktrees?: string[]; inUse?: () => string },
+  options: { slugs: string[]; worktrees?: string[]; inUse?: () => string | string[] },
 ) {
   return createExecutorCopies({
     file: path.join(l.keysDir, "executor-copies.json"),
@@ -263,4 +263,13 @@ test("with bots isolated the history is read in the bot's sandbox", { skip: !bwr
   useBotGitSandbox({ isolated: () => true, bwrap: () => findBwrap() });
   t.after(() => useBotGitSandbox(null));
   assert.deepEqual((await copies(l, { slugs: ["atlas"] }).view()).bots, ["atlas"]);
+});
+
+test("(#306) each organization's Executor token in use counts as in use", async (t) => {
+  const l = folder(t);
+  bot(l, "atlas", [{ ".mcp.json": jsonFile(EXECUTOR_URL, NOW) }]);
+  const found = copies(l, { slugs: ["atlas"], inUse: () => ["company-fake-token-00000000000001", NOW] });
+  assert.equal((await found.view()).inUse, true);
+  await found.revoked();
+  assert.equal((await found.view()).inUse, true, "a token an organization uses isn't marked revoked");
 });

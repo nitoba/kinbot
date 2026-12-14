@@ -117,7 +117,13 @@ import {
   remotePlacementPatch,
   takenProjects,
 } from "./remote-bots.mts";
-import { clearBotMcpViaT3, switchOffMcpServers, syncBotMcpViaT3 } from "./bot-mcp-t3.mts";
+import {
+  clearBotMcpViaT3,
+  holdMcpServersToOrg,
+  holdProviderInstancesToOrg,
+  switchOffMcpServers,
+  syncBotMcpViaT3,
+} from "./bot-mcp-t3.mts";
 import { createOutageAlerts } from "./machine-alerts.mts";
 import { createAlertConnect, createAlertPost } from "./alert-post.mts";
 import { createT3Mcp, T3ToolError } from "./t3-mcp.mts";
@@ -264,6 +270,11 @@ import { createRooms } from "./rooms.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
 import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
+import { CONNECTIONS_FILE, createConnectionsStore, executorFileOf, heldKey } from "./organization-connections.mts"; // (#306) each organization's AI account, Executor and MCP servers
+import { adoptedMayJoin, linkConnections, serverScope } from "./organization-connections-live.mts";
+import { parseModelSelection } from "../shared/model.mts";
+import { createConnectionsRoutes } from "./organization-connections-routes.mts";
+import type { McpOrgScope } from "./routes/mcp.mts";
 import { t3Socket } from "./route-classes.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
@@ -1309,6 +1320,110 @@ const events = createEventStream({
     if (event === "bots") organizationsLink.placeSoon(); // (#306) a bot made or seen again gets its organization
   },
 });
+// (#306) What each organization connects (organization-connections.mts): its AI accounts, Executor and MCP servers. With one
+// organization nothing is limited.
+const orgConnections = createConnectionsStore(path.join(keysDir, CONNECTIONS_FILE), { beforeWrite: checkKeys });
+const connectionsLink = linkConnections({
+  organizations: organizationsLink.store,
+  connections: orgConnections,
+  keysDir,
+  beforeWrite: checkKeys,
+  mainExecutor: () => executorConfig,
+  t3Settings: {
+    read: async () => (await t3rpc()).call("server.getSettings", {}, { timeoutMs: 15_000 }),
+    update: async (patch) => (await t3rpc()).call("server.updateSettings", { patch }, { timeoutMs: 15_000 }),
+  },
+});
+/** (#306) The organization a request is for: the tab's (`x-kinbot-organization`), else the one the owner last opened. */
+function requestOrganization(req: IncomingMessage): string | null {
+  const store = organizationsLink.store();
+  if (!store) return null;
+  try {
+    const asked = req.headers["x-kinbot-organization"];
+    return (typeof asked === "string" && store.find(asked)?.id) || store.current()?.id || null;
+  } catch {
+    return null;
+  }
+}
+/**
+ * (#306) What an organization may use, or which organization a bot is in, changed: every bot's project is held to its
+ * organization's accounts and servers again, the threads already there are checked again (a turn on another's account
+ * stops), Executor's open connections are cut and every bot's tools are written again.
+ */
+function organizationConnectionsChanged() {
+  events.emit("organizations");
+  executorProxy.revoke();
+  void connectionsLink.syncFallback();
+  holdToOrganizations();
+  void refreshAllAgentsMd().catch((error) =>
+    console.warn("[organizations] Rewriting the bots' tools failed:", error instanceof Error ? error.message : error),
+  );
+}
+/** (#306) Every bot's project held to its organization again, then every thread and routine checked again. */
+function holdToOrganizations() {
+  void holdAllProjects()
+    .then(() => (connectionsLink.layout().ids.length >= 2 ? modelGuard.recheckAll() : undefined))
+    .catch((error) =>
+      console.warn(
+        "[organizations] Holding the bots' projects failed:",
+        error instanceof Error ? error.message : error,
+      ),
+    );
+}
+/** (#306) The bot whose T3 project this is (on that machine), or null for a project that is no bot's. */
+async function botOfProject(projectId: string, environmentId: string | undefined) {
+  const localId = await localEnvironmentId().catch(() => null);
+  const here = (env: string | null | undefined) => !env || env === "local" || env === localId;
+  return (
+    (await listBots()).find(
+      (bot) =>
+        bot.projectId === projectId &&
+        (environmentId && !here(environmentId)
+          ? (bot.activeEnvironmentId ?? bot.environmentId) === environmentId
+          : here(bot.activeEnvironmentId ?? bot.environmentId)),
+    ) ?? null
+  );
+}
+/**
+ * (#306) The MCP servers a request may touch; null when nothing is limited. The organization is the one of the bot whose
+ * project it is (a project route), else the tab's. The servers are those of the machine the request is about
+ * (`environmentId`), so a server only another machine's T3 has is limited the same way.
+ */
+async function mcpScopeFor(
+  req: IncomingMessage,
+  environmentId?: string,
+  projectId?: string,
+): Promise<McpOrgScope | null> {
+  if (connectionsLink.layout().ids.length < 2) return null;
+  const bot = projectId ? await botOfProject(projectId, environmentId) : null;
+  const org = bot ? connectionsLink.botOrg(bot.slug) : requestOrganization(req);
+  // Fails closed: a machine whose servers can't be read limits the request to none of them.
+  const list = await mcpServers()
+    .list(environmentId)
+    .catch(() => null);
+  const allows = serverScope(list, (names) => connectionsLink.serversOfOrg(org, names));
+  if (!allows) return null;
+  return {
+    allows,
+    claim: async (name) => {
+      const layout = connectionsLink.layout();
+      if (!org || org === layout.ids[0]) return;
+      const choice = orgConnections.read().organizations[org]?.mcp;
+      if (choice && "shared" in choice) return;
+      await orgConnections.setChoice(layout, org, "mcp", { ids: [...(choice?.ids ?? []), name] });
+    },
+    holdAll: () => holdAllProjects({ environmentId: environmentId ?? "local", strict: true }),
+    changed: (changedProject) => {
+      if (!changedProject) return organizationConnectionsChanged();
+      // One project's switch changed: that project is held to its bot's organization again, now.
+      void botOfProject(changedProject, environmentId).then((owner) =>
+        owner && !owner.adopted && owner.projectId
+          ? holdToOrganization(owner.slug, owner.activeEnvironmentId ?? owner.environmentId, owner.projectId)
+          : undefined,
+      );
+    },
+  };
+}
 // (#67) a secret a bot prints never reaches the chat, the audit or the log as text. The ids of the marks come from a key derived
 // from the vault key, so a mark kept in the audit still means the same Vault value after a restart.
 // kept in the keys' folder, so replacing the vault key doesn't change every mark (it is what the vault key gave until now).
@@ -1502,6 +1617,8 @@ const modelGuard = createModelGuard({
   projection: async (threadId) =>
     (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 }),
   log: (line) => console.log(line),
+  orgInstances: (slug, instances) => connectionsLink.instancesFor(slug, instances), // (#306) only its organization's accounts
+  orgsLimited: () => connectionsLink.layout().ids.length >= 2,
 });
 // (#292) The results of routine runs nobody has opened, for Home's "To read". The chat keeps the history.
 const toRead = createToRead({
@@ -1544,7 +1661,7 @@ const dashboard = createDashboard({
           threadId: existing?.threadId ?? null,
           threadMode: "fresh_session",
           workspaceStrategy: { type: "root" },
-          modelSelection: bot.model ?? settings.defaultModel,
+          modelSelection: await modelGuard.launchModelOf(bot.slug, bot.model ?? settings.defaultModel), // (#306)
           runtimeMode: runtimeModeFor(bot, settings),
           interactionMode: "default",
           createdBy: "user",
@@ -2517,9 +2634,89 @@ async function switchOffForNewBot(slug: string, environmentId: string | null | u
     return false;
   }
 }
+/**
+ * (#306) The bot's project runs only on its organization's AI accounts (T3's per-project switch: T3 refuses a turn on any
+ * other before it starts) and has no MCP server of another organization on. Tried again at every write of its tools and
+ * whenever the organizations or what they connect change. With one organization, only what Kinbot switched off before is
+ * switched back; T3 isn't asked otherwise. `strict`: a failure rejects (a launch waits for it) instead of being logged.
+ */
+async function holdToOrganization(
+  slug: string,
+  environmentId: string | null | undefined,
+  projectId: string,
+  { strict = false }: { strict?: boolean } = {},
+) {
+  const limited = connectionsLink.layout().ids.length >= 2;
+  const key = heldKey(environmentId, projectId);
+  const held = orgConnections.read().held?.[key] ?? null;
+  if (!limited && !held) return; // one organization: T3 isn't even asked
+  const env = environmentId ?? "local";
+  const failed = (what: string) => (error: unknown) => {
+    const message = `[organizations] Couldn't ${what} for ${slug}: ${error instanceof Error ? error.message : error}`;
+    if (strict) throw Object.assign(new Error(message), { status: 503 });
+    console.warn(message);
+  };
+  const instances = ((await t3Config().catch(() => null))?.providers ?? [])
+    .map((provider: { instanceId?: unknown }) => provider.instanceId)
+    .filter((id: unknown): id is string => typeof id === "string");
+  // T3's text writing (titles) in the project goes on one of its organization's accounts too.
+  const textModel = limited ? parseModelSelection(await modelGuard.launchModelOf(slug, null).catch(() => null)) : null;
+  await holdProviderInstancesToOrg({
+    pool: environmentPool,
+    environmentId: env,
+    projectId,
+    instances,
+    allowed: (ids) => (limited ? connectionsLink.instancesFor(slug, ids) : null),
+    held,
+    textModel: textModel && { instanceId: textModel.instanceId, model: textModel.model },
+  })
+    .then(async (now) => {
+      if (now === false) return; // an older T3 Code: the model guard is the only line there
+      const empty = now.instances.length === 0 && !now.text;
+      if (JSON.stringify(empty ? null : now) !== JSON.stringify(held))
+        await orgConnections.setHeld(key, empty ? null : now);
+    })
+    .catch(failed("switch other organizations' AI accounts off"));
+  if (!limited) return;
+  await holdMcpServersToOrg({
+    pool: environmentPool,
+    environmentId: env,
+    projectId,
+    allowed: (names) => connectionsLink.serversFor(slug, names),
+  }).catch(failed("switch other organizations' MCP servers off"));
+}
+/**
+ * (#306) Every bot's project held to its organization (`holdToOrganization`), one after the other; bots made from a
+ * project are left alone (ISOLATION.md). `environmentId`: only the bots on that machine. True when every one was held.
+ */
+async function holdAllProjects({ environmentId, strict = false }: { environmentId?: string; strict?: boolean } = {}) {
+  // One organization and nothing switched off before: nothing to hold, and the roster (which reads T3's projects) isn't read.
+  if (connectionsLink.layout().ids.length < 2 && !Object.keys(orgConnections.read().held ?? {}).length) return true;
+  const localId = await localEnvironmentId().catch(() => null);
+  const here = (env: string | null | undefined) => !env || env === "local" || env === localId;
+  let all = true;
+  for (const bot of await listBots()) {
+    const env = bot.activeEnvironmentId ?? bot.environmentId;
+    if (bot.adopted || !bot.projectId) continue;
+    if (environmentId !== undefined && (here(environmentId) ? !here(env) : env !== environmentId)) continue;
+    await holdToOrganization(bot.slug, env, bot.projectId, { strict }).catch((error) => {
+      all = false;
+      console.warn(error instanceof Error ? error.message : error);
+    });
+  }
+  return all;
+}
 /** (#306) A new bot's first conversation isn't opened while its project could still give it the owner's MCP servers. */
-async function requireStartedOff(slug: string, environmentId: string | null | undefined, projectId: string) {
-  if (await switchOffForNewBot(slug, environmentId, projectId)) return;
+async function requireStartedOff(
+  slug: string,
+  environmentId: string | null | undefined,
+  projectId: string,
+  { hold = true }: { hold?: boolean } = {},
+) {
+  // (#306) Nor while it could still run on another organization's AI account or MCP servers (a project a bot was made
+  // from is the owner's own: left alone, ISOLATION.md).
+  if (await switchOffForNewBot(slug, environmentId, projectId))
+    return hold ? holdToOrganization(slug, environmentId, projectId, { strict: true }) : undefined;
   throw new Error(
     `${slug}'s first conversation waits until T3 Code switches the owner's MCP servers off in its project; trying again.`,
   );
@@ -2861,13 +3058,14 @@ async function writeMcpConfig(
   try {
     // (#101) The bot gets the gateway's address and its own token; the gateway adds Executor's, and the bot's approval mode (`executorProxy`).
     // The credential is still read here, so a profile whose token file can't be read leaves Executor out of the bot's tools, as before.
-    const definition = executorMcpDefinition(executorConfig.profile);
+    const definition = executorMcpDefinition(connectionsLink.executorFor(slug).profile); // (#306) its organization's
     if (definition && connectorBots.executorFor(slug))
       servers.executor = { type: "http", url: cfg.executorMcpUrl!, headers: { Authorization: `Bearer ${botToken}` } }; // Only the bots that get Executor
   } catch {
     console.error("Executor credential unavailable; managed Executor MCP is disabled.");
   }
   if (t3Target?.projectId) await switchOffForNewBot(slug, t3Target.environmentId, t3Target.projectId);
+  if (t3Target?.projectId && !adoption) await holdToOrganization(slug, t3Target.environmentId, t3Target.projectId);
   // Sync into T3 Code's own projectSettingsOverrides when a projectId is known (works locally & remotely).
   if (t3Target?.projectId && cfg.botMcpUrl) {
     const key = `${t3Target.environmentId ?? "local"}:${t3Target.projectId}`;
@@ -3057,15 +3255,17 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     environmentId: bot.activeEnvironmentId ?? bot.environmentId,
     projectId: bot.projectId,
   });
-  // Executor is only ready with a profile; skippedApps is only set on a Cloud profile.
-  const executor = executorReady
-    ? {
-        kind: executorConfig.profile!.kind,
-        publicUrl: executorConfig.profile!.publicUrl,
-        organization: executorConfig.profile!.organization,
-        skippedApps: (executorConfig.profile as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
-      }
-    : null;
+  // Executor is only ready with a profile; skippedApps is only set on a Cloud profile. (#306) The bot's organization's.
+  const botExecutor = connectionsLink.executorFor(bot.slug).profile;
+  const executor =
+    executorReady && botExecutor
+      ? {
+          kind: botExecutor.kind,
+          publicUrl: botExecutor.publicUrl,
+          organization: botExecutor.organization,
+          skippedApps: (botExecutor as ExecutorProfile & { skippedApps?: string[] }).skippedApps ?? [],
+        }
+      : null;
   const memory = snapshot ?? (await judgedSnapshot(bot)); // (#66) Only what the review ledger judged
   const instructions = adoption ? await readAdoptedInstructions(bot.dataDir) : null;
   const block = renderAgentsMd({
@@ -3321,7 +3521,8 @@ async function createBotUnlocked(
         pool: environmentPool,
         targetEnvironmentId: targetEnv,
         bot: { name: bot.name },
-        modelSelection: bot.model ?? settings.defaultModel,
+        // (#306) One of its organization's AI accounts (refused when it has none yet).
+        modelSelection: await modelGuard.launchModelOf(slug, bot.model ?? settings.defaultModel),
         runtimeMode,
         workspaceRoot: dir,
         machines: list,
@@ -3329,6 +3530,7 @@ async function createBotUnlocked(
         beforeThread: async (projectId) => {
           if (!(await switchOffForNewBot(slug, targetEnv, projectId)))
             await requireStartedOff(slug, targetEnv, projectId);
+          else await holdToOrganization(slug, targetEnv, projectId, { strict: true }); // (#306) its organization's only
         },
       });
       const updated = await saveBot(
@@ -3670,24 +3872,24 @@ function sharedMemoryMaybeMoved() {
 setInterval(sharedMemoryMaybeMoved, 60_000).unref();
 
 // ---------- Executor ----------
-async function executorStatus() {
+async function executorStatus(config = executorConfig) {
   const out: ReturnType<typeof publicExecutorConfiguration> & { connections: unknown[]; error?: string } = {
-    ...publicExecutorConfiguration(executorConfig),
+    ...publicExecutorConfiguration(config),
     connections: [],
   };
   if (!out.configured) return out;
   if (!out.hasToken) return { ...out, error: "Executor needs a server access token." };
   try {
-    out.connections = await executorClient().apps();
+    out.connections = await executorClient(config.active, config).apps();
   } catch (error) {
     out.error = (error as Error).message;
   }
   return out;
 }
-function executorClient(backend: string = executorConfig.active) {
-  if (backend !== executorConfig.active)
+function executorClient(backend: string = executorConfig.active, config = executorConfig) {
+  if (backend !== config.active)
     throw Object.assign(new Error("This connection belongs to another Executor backend"), { status: 409 });
-  return createExecutorClient(executorConfig.profile);
+  return createExecutorClient(config.profile);
 }
 
 // ---------- Vault ----------
@@ -3980,7 +4182,7 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
-  profile: () => executorConfig.profile,
+  profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
   allowed: (slug) => connectorBots.executorFor(slug),
   // A bot that can't be read asks: never the URL's default, which may be automatic.
   approval: async (slug) => {
@@ -4179,7 +4381,8 @@ const botTools = createBotTools({
       locationTools,
       selfChangeTools,
       dashboardTools,
-      executorConfig.profile ? sendFileTools : null,
+      // (#306) Any organization's Executor: the proxy sends a bot's file to its own organization's.
+      connectionsLink.executors().some((config) => config.profile) ? sendFileTools : null,
       helperBotTools,
       memoryWire.enabled() ? memoryWire.tools : null,
       memoryReview.tools,
@@ -4203,11 +4406,42 @@ const organizationRoutes = createOrganizationRoutes({
     vaultItems: existsSync(cfg.vaultFile) ? await vaultStore.list().catch(() => undefined) : [],
   }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
+  // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
+  onDelete: async (id) => {
+    await orgConnections.forget(id);
+    await fs.rm(path.join(keysDir, executorFileOf(id)), { force: true });
+  },
   onChange: () => {
     events.emit("organizations");
+    void connectionsLink.syncFallback(); // (#306) T3's fallback model is off while there are two or more
+    holdToOrganizations(); // (#306) a new or deleted organization changes what each bot may use
     sharedMemoryMaybeMoved(); // (#306) a second organization keeps its shared memory apart
     markOrganizations(false); // (#306) the other machines of a cluster learn they can't tell them apart
   },
+});
+const connectionsRoutes = createConnectionsRoutes({
+  organizations: organizationsLink.store,
+  connections: orgConnections,
+  link: connectionsLink,
+  known: async () => {
+    const [config, list] = await Promise.all([
+      t3Config().catch(() => null),
+      mcpServers()
+        .list()
+        .catch(() => null),
+    ]);
+    const instances: unknown[] = (config?.providers ?? []).map(
+      (provider: { instanceId?: unknown }) => provider.instanceId,
+    );
+    return {
+      instances: instances.filter((id): id is string => typeof id === "string"),
+      servers: Object.keys(list?.servers ?? {}),
+    };
+  },
+  changed: organizationConnectionsChanged,
+  send,
+  readBody,
+  requireJson,
 });
 const projectRoutes = createProjectRoutes({
   projects,
@@ -4401,13 +4635,15 @@ const executorCopiesRoutes = createExecutorCopiesRoutes({
     },
     worktrees: () =>
       [...botWorktrees].flatMap(([dir, bot]) => (path.dirname(bot) === path.resolve(cfg.botsRoot) ? [dir] : [])),
-    inUse: () => {
-      try {
-        return executorCredential(executorConfig.profile);
-      } catch {
-        return "";
-      }
-    },
+    // (#306) Each organization's Executor token in use: a copy of any of them is not "revoked".
+    inUse: () =>
+      connectionsLink.executors().map((config) => {
+        try {
+          return executorCredential(config.profile);
+        } catch {
+          return "";
+        }
+      }),
   }),
   send,
   requireJson,
@@ -4433,6 +4669,28 @@ const executorSetupRoutes = createExecutorSetupRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL }, // the same Cloud address the environment setup would use
 });
+// (#306) An organization with an Executor of its own sets it up in its own file (`executor-<id>.json`); the first, or one that
+// shares the first's, uses the routes above.
+const orgExecutorSetups = new Map<string, ReturnType<typeof createExecutorSetupRoutes>>();
+function executorSetupFor(req: IncomingMessage) {
+  const org = requestOrganization(req);
+  if (!org || !connectionsLink.ownsExecutor(org)) return executorSetupRoutes;
+  let routes = orgExecutorSetups.get(org);
+  if (!routes) {
+    routes = createExecutorSetupRoutes({
+      store: connectionsLink.savedExecutor(org),
+      configuration: () => connectionsLink.executorOfOrg(org),
+      changed: organizationConnectionsChanged,
+      send,
+      readBody,
+      requireJson,
+      checkOrigin: (request) => sameOriginRequest(request, originPolicy),
+      options: { cloudApi: process.env.EXECUTOR_CLOUD_API_URL },
+    });
+    orgExecutorSetups.set(org, routes);
+  }
+  return routes;
+}
 const routerRoutes = createRouterRoutes({
   store: routerStore,
   router: roomRouter,
@@ -5529,6 +5787,18 @@ const botRoutes = () =>
       });
     },
     adoptProject: async (input: AdoptRequest) => {
+      // (#306) A bot made from a project runs in the owner's own project, with the owner's MCP servers and accounts, so it
+      // can only be in the first organization (ISOLATION.md).
+      const layout = connectionsLink.layout();
+      if (!adoptedMayJoin(layout, organizationsLink.store()?.current()?.id))
+        throw Object.assign(
+          new Error(
+            tr("org.adopted.firstOnly", {
+              first: (layout.ids[0] && organizationsLink.store()?.find(layout.ids[0])?.name) || "Personal",
+            }),
+          ),
+          { status: 409, code: "adopted-first-organization" },
+        );
       const adopted = await adoptProject(input);
       organizationsLink.placeNewBot((adopted as { slug?: unknown } | null)?.slug); // (#306)
       return adopted;
@@ -5648,6 +5918,7 @@ const mcpRoutes = () =>
     send,
     readBody,
     requireJson,
+    scope: mcpScopeFor, // (#306) only the organization's servers
   }));
 // (#72) Signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
 // (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See oauth-signin.mts.
@@ -5690,6 +5961,8 @@ const oauthRoutes = () =>
     send,
     readBody,
     requireJson,
+    // (#306) A sign-in is its server's, so its organization's.
+    allowsServer: async (req, server) => (await mcpScopeFor(req))?.allows(server) ?? true,
   }));
 // Settings › Connectors: import from the user's other AI apps (read-only), saved through the same save as the editor
 let cachedMcpImportRoutes: ReturnType<typeof createMcpImportRoutes> | null = null;
@@ -6082,7 +6355,9 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, {
         botsRoot: cfg.botsRoot,
         accessLogout: Boolean(process.env.CF_ACCESS_TEAM_DOMAIN) && !onTailnet(req, exposure),
-        executorUrl: executorConfig.profile?.credential ? executorConfig.profile.publicUrl : null,
+        executorUrl: ((profile) => (profile?.credential ? profile.publicUrl : null))(
+          connectionsLink.executorOfOrg(requestOrganization(req)).profile, // (#306) the tab's organization's
+        ),
         sandbox: sandbox.mode,
       });
     if (p === "/api/watchdog" && req.method === "GET")
@@ -6110,13 +6385,23 @@ const server = http.createServer(async (req, res) => {
       db.recordAudit({ botSlug: bot.slug, action: "mcp.token.rotate", status: "ok" });
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });
     }
-    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus());
+    // (#306) The Executor of the organization the page is in.
+    const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
+    if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
     if (p === "/api/executor/catalog" && req.method === "GET")
-      return send(res, 200, await executorClient().catalog(url.searchParams.get("search") ?? ""));
+      return send(
+        res,
+        200,
+        await executorClient(orgExecutor!.active, orgExecutor!).catalog(url.searchParams.get("search") ?? ""),
+      );
     if (p === "/api/executor/install" && req.method === "POST")
-      return send(res, 200, await executorClient().install(await readBody(req)));
+      return send(res, 200, await executorClient(orgExecutor!.active, orgExecutor!).install(await readBody(req)));
     if (p === "/api/executor/resolve-link" && req.method === "POST")
-      return send(res, 200, await executorClient().resolveLink((await readBody(req)).url));
+      return send(
+        res,
+        200,
+        await executorClient(orgExecutor!.active, orgExecutor!).resolveLink((await readBody(req)).url),
+      );
     const executorAppRoute = p.match(/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/);
     if (executorAppRoute) {
       let id;
@@ -6125,7 +6410,7 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { error: "Invalid app identifier" });
       }
-      const client = executorClient();
+      const client = executorClient(orgExecutor!.active, orgExecutor!);
       if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
       if (executorAppRoute[2] === "accounts" && req.method === "POST")
         return send(res, 200, await client.link(id, await readBody(req)));
@@ -6143,7 +6428,7 @@ const server = http.createServer(async (req, res) => {
       return send(
         res,
         200,
-        await executorClient(url.searchParams.get("backend") ?? executorConfig.active).connection(id),
+        await executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!).connection(id),
       );
     }
     if (p === "/api/system" && req.method === "GET") {
@@ -6411,6 +6696,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
     }
@@ -6522,7 +6808,7 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
-    if (await executorSetupRoutes.handle(req, res, url)) return;
+    if (await executorSetupFor(req).handle(req, res, url)) return;
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;
     if (await voiceRoutes.handle(req, res, url)) return;
@@ -6649,17 +6935,28 @@ const server = http.createServer(async (req, res) => {
       events.emit("bots", { action: "created", slug: created.slug });
       if (preview.routines.length) {
         // Each routine comes in paused, on the new Bot's project, with its model; a failure is said, never fatal
-        const model = created.model ?? (await settingsOrDefaults()).defaultModel;
+        // (#306) On one of its organization's AI accounts; with none, the routines aren't imported (said below).
+        const picked = await modelGuard
+          .launchModelOf(created.slug, created.model ?? (await settingsOrDefaults()).defaultModel)
+          .then(
+            (model) => ({ model }),
+            () => null,
+          );
         const outcome =
-          created.projectId && created.mainThreadId
+          created.projectId && created.mainThreadId && picked
             ? await importRoutines({
                 client: await t3rpc(),
                 bot: created,
                 routines: preview.routines,
-                modelSelection: model,
+                modelSelection: picked.model,
                 runtimeMode: "approval-required",
               }).catch((error: Error) => ({ imported: 0, failed: [error.message] }))
-            : { imported: 0, failed: ["the Bot's conversation has not started yet"] };
+            : {
+                imported: 0,
+                failed: [
+                  picked ? "the Bot's conversation has not started yet" : "its organization has no AI account yet",
+                ],
+              };
         if (outcome.imported)
           preview.report.warnings.push(
             `${outcome.imported} of ${preview.routines.length} routines imported, paused. Turn them on in Routines once you have read them.`,
@@ -6836,12 +7133,16 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
   const prevEnvId = activeEnvironmentOf(bot, localId);
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
-  const modelSelection = bot.model ??
-    settings.defaultModel ?? {
-      instanceId: "claudeAgent",
-      model: "claude-opus-5-5",
-      options: [{ id: "effort", value: "medium" }],
-    };
+  // (#306) On one of its organization's AI accounts (refused when it has none).
+  const modelSelection = await modelGuard.launchModelOf(
+    slug,
+    bot.model ??
+      settings.defaultModel ?? {
+        instanceId: "claudeAgent",
+        model: "claude-opus-5-5",
+        options: [{ id: "effort", value: "medium" }],
+      },
+  );
   const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});
@@ -7030,7 +7331,12 @@ const provisioner = remoteOnly
       localEnvironmentId,
       withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
       // (#306) A new bot's first conversation waits until its project's MCP servers are off.
-      beforeLaunch: (bot) => requireStartedOff(bot.slug, bot.activeEnvironmentId ?? bot.environmentId, bot.projectId!),
+      beforeLaunch: (bot) =>
+        requireStartedOff(bot.slug, bot.activeEnvironmentId ?? bot.environmentId, bot.projectId!, {
+          hold: !bot.adopted,
+        }),
+      // (#306) and on one of its organization's AI accounts, never another's: with none yet, it waits.
+      modelFor: (bot, proposed) => modelGuard.launchModelOf(bot.slug, proposed),
     });
 
 // T3 settles a thread after a week idle; the threads Kinbot owns stay active. A new thread is
@@ -7220,6 +7526,10 @@ void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error)
 // start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
 // of the start.
 void organizationsLink.place().then(() => {
+  void connectionsLink.syncFallback();
+  holdToOrganizations();
   sharedMemoryMaybeMoved();
   markOrganizations(true);
 });
+// (#306) T3's fallback model stays off with two organizations or more, also when something turns it back on.
+setInterval(() => void connectionsLink.syncFallback(), 10 * 60_000).unref();

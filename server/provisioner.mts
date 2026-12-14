@@ -270,6 +270,7 @@ export function startProvisioner({
   callTimeoutMs = T3_CALL_TIMEOUT_MS,
   withAccess,
   beforeLaunch,
+  modelFor,
 }: {
   t3Url: string;
   token: string;
@@ -287,6 +288,11 @@ export function startProvisioner({
   withAccess?: WithThreadAccess;
   /** Throws while the bot's first conversation must wait (its project's MCP servers not off yet, #306); the next tick tries again. */
   beforeLaunch?: (bot: Bot & { projectId: string }) => Promise<void>;
+  /**
+   * (#306) The model the bot may launch on, given the one it would: one of its organization's AI accounts. Rejects when
+   * it has none: its first conversation waits (the next tick asks again).
+   */
+  modelFor?: (bot: Bot, proposed: unknown) => Promise<unknown>;
 }) {
   let client: T3Client | null = null;
   let inFlight: Promise<void> | null = null;
@@ -340,7 +346,10 @@ export function startProvisioner({
             if (!bot.adopted) await syncBotProject(c, bot, p);
             if (!bot.mainThreadId) {
               await beforeLaunch?.({ ...bot, projectId: bot.projectId });
-              await launchMain(c, bot, settings, p.defaultModelSelection, saveBot, Date.now, withAccess);
+              const model = modelFor
+                ? await modelFor(bot, p.defaultModelSelection ?? settings.defaultModel ?? DEFAULT_MODEL)
+                : p.defaultModelSelection;
+              await launchMain(c, bot, settings, model, saveBot, Date.now, withAccess);
             } else if (owesBrief(bot)) await deliverBrief(c, bot, saveBot, withAccess);
           }
         } catch (error) {
@@ -360,11 +369,13 @@ export function startProvisioner({
 
   async function provision(c: T3Client, bot: Bot, settings: ProvisionerSettings, byId: Map<string, T3Project>) {
     const existing = [...byId.values()].find((p) => p.workspaceRoot === bot.workspaceRoot);
-    const model = isolatedModel(
+    const proposed = isolatedModel(
       bot.model ?? settings.defaultModel ?? DEFAULT_MODEL,
       settings.isolatedInstances,
       DEFAULT_MODEL,
     );
+    // (#306) The project's default is one of its organization's accounts when there is one; the launch below waits for one.
+    const model = modelFor ? ((await modelFor(bot, proposed).catch(() => null)) ?? proposed) : proposed;
     let projectId = existing?.id;
     if (!projectId) {
       projectId = randomUUID();
@@ -382,7 +393,8 @@ export function startProvisioner({
     await saveBot(bot.slug, { projectId });
     if (!bot.adopted) await syncBotProject(c, bot, { ...existing, id: projectId });
     await beforeLaunch?.({ ...bot, projectId });
-    await launchMain(c, { ...bot, projectId }, settings, model, saveBot, Date.now, withAccess);
+    const launch = modelFor ? await modelFor(bot, model) : model;
+    await launchMain(c, { ...bot, projectId }, settings, launch, saveBot, Date.now, withAccess);
   }
 
   function runTick() {

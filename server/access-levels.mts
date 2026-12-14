@@ -850,7 +850,12 @@ export function createAccessReconciler({
         const runtimeMode = await modeFor(slug);
         const environmentId = await envOf(slug);
         // (#71) The chat starts on the bot's default model and effort, not on whatever the main chat is using now.
-        const chosenModel = (await chatModel?.(bot.projectId, modelSelection).catch(() => null)) ?? modelSelection;
+        // (#306) A bot whose organization has no AI account of its own gets no chat, never one on another's account.
+        const chosenModel =
+          (await chatModel?.(bot.projectId, modelSelection).catch((error) => {
+            if ((error as { code?: unknown })?.code === "org-no-account") throw error;
+            return null;
+          })) ?? modelSelection;
         const lookup = () => lookupThread(threadId, environmentId);
         let existing: ThreadRef | null = null;
         if (isReserved(threadId, slug, bot.projectId)) {

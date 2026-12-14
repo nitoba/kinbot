@@ -67,8 +67,11 @@ export function createOAuthRoutes({
   send,
   readBody,
   requireJson,
+  allowsServer = async () => true,
 }: {
   signin: OAuthSignIn;
+  /** (#306) Whether the request's organization may use this server: a sign-in is the server's, so it is that organization's. */
+  allowsServer?: (req: IncomingMessage, server: string) => Promise<boolean>;
   /** Where a sign-in started on this request comes back to (the gateway knows its configured origins and whether the request is remote). */
   returnAddress: (req: IncomingMessage) => Promise<ReturnAddress>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -130,6 +133,8 @@ export function createOAuthRoutes({
         const body = await readBody(req, 4096);
         const server = typeof body?.server === "string" ? body.server : "";
         if (!validServerName(server)) throw failure("Pick one of your servers to sign in to.", 400);
+        if (!(await allowsServer(req, server)))
+          throw failure("That MCP server is another organization's.", 409, "other-organization");
         const environmentId =
           typeof body?.environmentId === "string" &&
           /^[a-zA-Z0-9_-]{1,128}$/.test(body.environmentId) &&

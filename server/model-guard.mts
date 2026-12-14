@@ -27,8 +27,10 @@ import {
   sameModel,
   type ModelPreferences,
   type ModelSelection,
+  type ModelVerdict,
   type ProviderLike,
 } from "../shared/model.mts";
+import { tr } from "./owner-language.mts";
 import { replaceFile } from "./safe-write.mts";
 
 /** The id prefix of a conversation made for one routine (web `lib/routines.ts`). */
@@ -134,6 +136,7 @@ type ThreadRef = {
   archivedAt?: string | null;
   updatedAt?: string | null;
   tags?: readonly string[] | null;
+  activeRunId?: string | null;
 };
 /** A bot a project belongs to. An adopted bot's project also holds the person's own T3 conversations, which are never touched. */
 export type ProjectOwner = { slug: string; adopted?: boolean; mainThreadId?: string | null };
@@ -150,6 +153,13 @@ export type Catalog = { providers: readonly ProviderLike[]; preferences: ModelPr
 /** What the last run of a pinned routine ran on, read back from T3's own record of the run. */
 export type RunCheck = { at: string; ranOn: ModelSelection | null; pinned: ModelSelection; matches: boolean };
 
+/** (#306) The refusal for a bot whose organization has no AI account it may run on. */
+const noAccount = () =>
+  Object.assign(new Error(tr("org.ai.none")), {
+    status: 409,
+    code: "org-no-account",
+  });
+
 export function createModelGuard({
   pins,
   ownsProject: ownerOf,
@@ -162,6 +172,8 @@ export function createModelGuard({
   now = Date.now,
   cooldownMs = 60_000,
   catalogMs = 30_000,
+  orgInstances,
+  orgsLimited = () => false,
 }: {
   pins: ReturnType<typeof createPinStore>;
   /** The bot a T3 project belongs to, or null for a project that is not a bot's. */
@@ -176,6 +188,13 @@ export function createModelGuard({
   now?: () => number;
   cooldownMs?: number;
   catalogMs?: number;
+  /**
+   * (#306) The provider instances a bot's organization may run on, of the ones T3 has; null when nothing is limited (one
+   * organization). A bot of one organization never runs on another's account.
+   */
+  orgInstances?: (slug: string, instances: readonly string[]) => ReadonlySet<string> | null;
+  /** (#306) Whether there are two organizations or more, so a bot's accounts are limited (no catalog needed to say so). */
+  orgsLimited?: () => boolean;
 }) {
   const threads = new Map<string, ThreadRef>();
   const projects = new Map<string, ProjectRef>();
@@ -205,6 +224,40 @@ export function createModelGuard({
     const { providers, preferences } = await catalogNow();
     return modelVerdict(selection, providers, preferences);
   };
+  /** Whether the bot's accounts are limited to its organization's: with one organization, never. */
+  const limited = (owner: ProjectOwner | null) => !!owner && !!orgInstances && orgsLimited();
+  /** The instances the bot's organization may use; null: no limit. Rejects when limited and T3's catalog can't be read. */
+  const limitOf = async (owner: ProjectOwner | null) => {
+    if (!owner || !orgInstances) return null;
+    if (!orgsLimited()) return null;
+    const { providers } = await catalogNow();
+    return orgInstances(
+      owner.slug,
+      providers.map((provider) => provider.instanceId),
+    );
+  };
+  /** `allowed`, and on one of the instances of the bot's organization. */
+  const allowedFor = async (owner: ProjectOwner | null, selection: ModelSelection): Promise<ModelVerdict> => {
+    const verdict = await allowed(selection);
+    if (!verdict.ok) return verdict;
+    const limit = await limitOf(owner);
+    return limit && !limit.has(selection.instanceId) ? { ok: false, reason: "provider-other-org" } : verdict;
+  };
+  /** A model of the organization's own accounts, for a thread whose model and default are both someone else's. */
+  const orgModel = async (owner: ProjectOwner): Promise<ModelSelection | null> => {
+    const limit = await limitOf(owner);
+    if (!limit) return null;
+    const { providers, preferences } = await catalogNow();
+    for (const provider of providers) {
+      if (!limit.has(provider.instanceId) || provider.enabled === false) continue;
+      const models = (provider.models ?? []).toSorted((a, b) => Number(!!b.isDefault) - Number(!!a.isDefault));
+      const pick = models.find(
+        (model) => modelVerdict({ instanceId: provider.instanceId, model: model.slug }, providers, preferences).ok,
+      );
+      if (pick) return { instanceId: provider.instanceId, model: pick.slug };
+    }
+    return null;
+  };
   const defaultOf = (projectId: string | null | undefined) =>
     parseModelSelection(projects.get(projectId ?? "")?.defaultModelSelection);
   const changed = () => listeners.forEach((listener) => listener());
@@ -215,7 +268,9 @@ export function createModelGuard({
    */
   async function correct(thread: ThreadRef, to: ModelSelection, why: string) {
     const recent = (corrections.get(thread.id) ?? []).filter((at) => now() - at < cooldownMs);
-    if (recent.length >= MAX_CORRECTIONS) return void corrections.set(thread.id, recent);
+    // (#306) Another organization's account is corrected every time: the cap only keeps two settings from fighting.
+    if (recent.length >= MAX_CORRECTIONS && why !== "provider-other-org")
+      return void corrections.set(thread.id, recent);
     corrections.set(thread.id, [...recent, now()]);
     log(`model: ${thread.id} put on ${to.instanceId}/${to.model} (${why})`);
     await dispatch({ type: "thread.model-selection.set", threadId: thread.id, modelSelection: to });
@@ -236,14 +291,26 @@ export function createModelGuard({
         ? undefined
         : [...tasks.values()].find((candidate) => candidate.threadId === thread.id);
     const pin = task ? (await pins.get())[task.id] : undefined;
-    if (pin?.by === "app" && (await allowed(pin.modelSelection)).ok) {
+    if (pin?.by === "app" && (await allowedFor(owner, pin.modelSelection)).ok) {
       if (!sameModel(current, pin.modelSelection)) await correct(thread, pin.modelSelection, "its routine's pin");
       return;
     }
-    const verdict = await allowed(current);
+    const verdict = await allowedFor(owner, current);
     if (verdict.ok) return;
-    const fallback = defaultOf(thread.projectId);
-    if (!fallback || !(await allowed(fallback)).ok) {
+    const projectDefault = defaultOf(thread.projectId);
+    const fallback =
+      projectDefault && (await allowedFor(owner, projectDefault)).ok
+        ? projectDefault
+        : verdict.reason === "provider-other-org"
+          ? await orgModel(owner)
+          : null;
+    // (#306) Another organization's account is never used: a turn already running on it stops, whether or not there is
+    // an account of the bot's own to move the thread to (T3's per-project switch refuses the next one before it starts).
+    if (verdict.reason === "provider-other-org" && thread.activeRunId) {
+      log(`model: ${thread.id} ran on ${current.instanceId}, another organization's account: its turn is stopped`);
+      await dispatch({ type: "run.interrupt", threadId: thread.id, runId: thread.activeRunId });
+    }
+    if (!fallback) {
       log(
         `model: ${thread.id} runs on ${current.model}, which the bot may not use (${verdict.reason}), and has no default to move to`,
       );
@@ -299,14 +366,19 @@ export function createModelGuard({
     let pin = (await pins.get())[task.id];
     if (stored && (!pin || pin.by === "adopted")) pin = (await pins.adopt(task.id, stored))[task.id];
     if (!pin) return;
+    // (#306) A task stored on another organization's account is put on one of the bot's own (its pin when that is one),
+    // so a routine that starts a new thread each run never launches there; with none, T3's per-project switch refuses it.
+    let target: ModelSelection | null =
+      pin.by === "app" && !task.threadId && !sameModel(stored, pin.modelSelection) ? pin.modelSelection : null;
+    const storedVerdict = stored && limited(owner) ? await allowedFor(owner, stored) : null;
+    if (stored && storedVerdict && !storedVerdict.ok && storedVerdict.reason === "provider-other-org") {
+      target = (await allowedFor(owner, pin.modelSelection)).ok ? pin.modelSelection : await orgModel(owner);
+      if (!target)
+        log(`model: routine ${task.id} is on another organization's account and its bot has none of its own`);
+    }
     // A new-thread routine launches on its task's model: keep that on the pin. A bound one ignores it, so only its thread matters.
-    if (
-      pin.by === "app" &&
-      !task.threadId &&
-      !sameModel(stored, pin.modelSelection) &&
-      (await allowed(pin.modelSelection)).ok
-    ) {
-      log(`model: routine ${task.id} put on ${pin.modelSelection.instanceId}/${pin.modelSelection.model}`);
+    if (target && !sameModel(stored, target) && (await allowedFor(owner, target)).ok) {
+      log(`model: routine ${task.id} put on ${target.instanceId}/${target.model}`);
       // The fields the app's own save sends, nothing T3 only reads (its run times, counts and webhook URL).
       await upsert({
         id: task.id,
@@ -320,7 +392,7 @@ export function createModelGuard({
         threadId: task.threadId,
         ...(task.threadMode ? { threadMode: task.threadMode } : {}),
         workspaceStrategy: task.workspaceStrategy,
-        modelSelection: pin.modelSelection,
+        modelSelection: target,
         runtimeMode: task.runtimeMode,
         interactionMode: task.interactionMode,
         createdBy: task.createdBy,
@@ -334,9 +406,35 @@ export function createModelGuard({
     if (before !== undefined && task.lastRunAt && task.lastRunAt !== before) await verifyRun(task, pin);
   }
 
+  const ownerOfProject = async (projectId: string | null | undefined) =>
+    projectId ? await ownsProject(projectId).catch(() => null) : null;
   const defaultModel = async (projectId: string | null | undefined): Promise<ModelSelection | null> => {
     const model = defaultOf(projectId);
-    return model && (await allowed(model).catch(() => ({ ok: true as const }))).ok ? model : null;
+    if (!model) return null;
+    const owner = await ownerOfProject(projectId);
+    // (#306) A catalog that can't be read lets the default through only where nothing is limited.
+    const unread = { ok: !limited(owner) };
+    return (await allowedFor(owner, model).catch(() => unread)).ok ? model : null;
+  };
+  /**
+   * (#306) The model a launch for the bot (its first conversation, a routine, a failover) uses: `proposed` when the bot
+   * may run on it, else a model of its organization's accounts. Throws `org-no-account` when it has none, or when T3's
+   * catalog can't be read while accounts are limited. With one organization, always `proposed`.
+   */
+  const launchFor = async (owner: ProjectOwner, proposed: unknown): Promise<unknown> => {
+    if (!limited(owner)) return proposed;
+    const asked = parseModelSelection(proposed);
+    let limit: ReadonlySet<string> | null;
+    try {
+      limit = await limitOf(owner);
+    } catch {
+      throw noAccount();
+    }
+    if (!limit) return proposed;
+    if (asked && (await allowedFor(owner, asked)).ok) return proposed;
+    const pick = await orgModel(owner).catch(() => null);
+    if (!pick) throw noAccount();
+    return pick;
   };
   const swallow = (what: string) => (error: unknown) =>
     log(`model: ${what} failed: ${(error as Error)?.message ?? error}`);
@@ -360,8 +458,12 @@ export function createModelGuard({
       for (const thread of updated) {
         const before = threads.get(thread.id);
         threads.set(thread.id, thread);
-        // A snapshot is every thread there is: only a change, or one never seen, is looked at.
-        if (before && JSON.stringify(before.modelSelection) === JSON.stringify(thread.modelSelection)) continue;
+        // A snapshot is every thread there is: only a change, or one never seen, is looked at. (#306) A turn that starts is
+        // a change too: a thread kept on another organization's account must not run a turn there.
+        const startedRun =
+          !!orgInstances && orgsLimited() && !!thread.activeRunId && thread.activeRunId !== before?.activeRunId;
+        if (before && !startedRun && JSON.stringify(before.modelSelection) === JSON.stringify(thread.modelSelection))
+          continue;
         void checkThread(thread).catch(swallow(`thread ${thread.id}`));
       }
     },
@@ -375,9 +477,41 @@ export function createModelGuard({
       const fallback = await defaultModel(projectId);
       if (fallback) return fallback;
       const asked = parseModelSelection(requested);
-      return asked && (await allowed(asked).catch(() => ({ ok: true as const }))).ok ? asked : null;
+      const owner = await ownerOfProject(projectId);
+      if (!limited(owner)) {
+        if (asked && (await allowedFor(owner, asked).catch(() => ({ ok: true as const }))).ok) return asked;
+        return null;
+      }
+      // (#306) With accounts limited, a new chat starts on one of its organization's, or not at all: never on the model
+      // the page asked for, or T3's project default, when either is another organization's (or can't be checked).
+      return (await launchFor(owner!, asked)) as ModelSelection;
+    },
+    /** (#306) `launchFor` the bot that owns `projectId`; `proposed` as is for a project that is no bot's. */
+    async launchModel(projectId: string | null | undefined, proposed: unknown): Promise<unknown> {
+      const owner = await ownerOfProject(projectId);
+      return owner ? launchFor(owner, proposed) : proposed;
+    },
+    /** (#306) `launchFor` a bot by its slug, for a launch before its project exists or is known here. */
+    launchModelOf: (slug: string, proposed: unknown) => launchFor({ slug }, proposed),
+    /**
+     * (#306) Every thread and routine seen is checked again: what an organization may use, or which organization a bot is
+     * in, changed. A thread is moved off (and its running turn stopped) as when it changes.
+     */
+    async recheckAll() {
+      owners.clear();
+      for (const task of tasks.values()) await checkTask(task).catch(swallow(`routine ${task.id}`));
+      for (const thread of threads.values()) await checkThread(thread).catch(swallow(`thread ${thread.id}`));
     },
     verdict: allowed,
+    /** (#306) `verdict`, for a routine: also on its bot's organization's accounts. A routine not seen yet is checked as `verdict`. */
+    async routineVerdict(taskId: string, selection: ModelSelection): Promise<ModelVerdict> {
+      const projectId = tasks.get(taskId)?.projectId;
+      // (#306) A routine not seen yet has no known bot: with accounts limited it is refused, never let through.
+      if (!projectId && orgInstances && orgsLimited()) return { ok: false, reason: "provider-other-org" };
+      const owner = await ownerOfProject(projectId);
+      if (!limited(owner)) return allowedFor(owner, selection);
+      return allowedFor(owner, selection).catch((): ModelVerdict => ({ ok: false, reason: "provider-other-org" }));
+    },
     /** What each pinned routine's last run ran on. */
     status: (): Readonly<Record<string, RunCheck>> => Object.fromEntries(checks),
     /** Checks one routine again (its pin just changed). */
@@ -438,7 +572,7 @@ export function createRoutineModelRoutes({
           send(res, 400, { error: "modelSelection needs a provider and a model", code: "bad-routine-model" }, noStore),
           true
         );
-      const verdict = await guard.verdict(selection).catch(() => ({ ok: true as const }));
+      const verdict = await guard.routineVerdict(taskId, selection).catch(() => ({ ok: true as const }));
       if (!verdict.ok) {
         return (
           send(

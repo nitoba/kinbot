@@ -11,7 +11,8 @@ import { createOrganizationRoutes, logoKind, MAX_LOGO_BYTES, type Contents } fro
 import { openOrganizationsStore } from "./organizations-store.mts";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(32)]);
-const SVG = '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
+const SVG =
+  '<?xml version="1.0"?>\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1 1"><rect width="1" height="1"/></svg>';
 
 async function serve(t: TestContext, contents: Contents = { bots: [], rooms: [] }) {
   const dir = mkdtempSync(path.join(tmpdir(), "kinbot-org-look-"));
@@ -49,7 +50,11 @@ async function serve(t: TestContext, contents: Contents = { bots: [], rooms: [] 
     const response = await fetch(base + pathname, {
       method,
       headers: { "content-type": type },
-      ...(body === undefined ? {} : { body: Buffer.isBuffer(body) || typeof body === "string" ? body : JSON.stringify(body) }),
+      ...(body === undefined
+        ? {}
+        : {
+            body: Buffer.isBuffer(body) ? new Uint8Array(body) : typeof body === "string" ? body : JSON.stringify(body),
+          }),
     });
     const isJson = response.headers.get("content-type")?.startsWith("application/json");
     return {
@@ -71,7 +76,10 @@ test("an organization is made with a colour, recoloured, and listed with where e
   const recoloured = await call("PATCH", `/api/organizations/${made.body.organization.id}`, { color: "violet" });
   assert.equal(recoloured.body.organization.color, "violet");
   assert.equal(recoloured.body.organization.name, "Empresa");
-  assert.equal((await call("PATCH", `/api/organizations/${made.body.organization.id}`, { color: "beige" })).status, 400);
+  assert.equal(
+    (await call("PATCH", `/api/organizations/${made.body.organization.id}`, { color: "beige" })).status,
+    400,
+  );
   const listed = await call("GET", "/api/organizations");
   assert.deepEqual(
     listed.body.organizations.map((one: { name: string; color: string; bots: number }) => [one.color, one.bots]),
@@ -123,7 +131,7 @@ test("the logo kind is read from the bytes", () => {
   assert.equal(logoKind(PNG), "png");
   assert.equal(logoKind(Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0])), "jpg");
   assert.equal(logoKind(Buffer.from(SVG)), "svg");
-  assert.equal(logoKind(Buffer.from('<svg><foreignObject><div/></foreignObject></svg>')), null);
+  assert.equal(logoKind(Buffer.from("<svg><foreignObject><div/></foreignObject></svg>")), null);
   assert.equal(logoKind(Buffer.from('<svg><a href="javascript:alert(1)"/></svg>')), null);
   assert.equal(logoKind(Buffer.from("<html><svg></svg></html>")), null);
 });

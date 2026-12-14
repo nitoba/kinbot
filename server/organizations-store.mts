@@ -297,11 +297,20 @@ export function openOrganizationsStore(
     },
     /** Where each bot and room is, by its row (a bot or room without one is in none: with one organization, in it). */
     placements(): { bots: Record<string, string>; rooms: Record<string, string> } {
-      const rows = (sql: string) =>
-        Object.fromEntries(all<{ key: string; org: string }>(sql).map((row) => [row.key, row.org]));
+      type Placed = { key: string; org: string };
       return {
-        bots: rows("SELECT slug AS key, organization_id AS org FROM bot_organization"),
-        rooms: rows("SELECT room_id AS key, organization_id AS org FROM room_organization"),
+        bots: Object.fromEntries(
+          all<Placed>("SELECT slug AS key, organization_id AS org FROM bot_organization").map((row) => [
+            row.key,
+            row.org,
+          ]),
+        ),
+        rooms: Object.fromEntries(
+          all<Placed>("SELECT room_id AS key, organization_id AS org FROM room_organization").map((row) => [
+            row.key,
+            row.org,
+          ]),
+        ),
       };
     },
     /** An organization's colour and logo. The colour of one never chosen is the first (`teal`). */

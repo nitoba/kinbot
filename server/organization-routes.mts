@@ -278,8 +278,7 @@ const logoFile = (dir: string, id: string, kind: OrganizationLogoKind) => path.j
 
 /** Removes an organization's logo files, except the one of `keep`. */
 async function dropLogos(dir: string, id: string, keep?: OrganizationLogoKind) {
-  for (const kind of ORGANIZATION_LOGO_KINDS)
-    if (kind !== keep) await rm(logoFile(dir, id, kind), { force: true });
+  for (const kind of ORGANIZATION_LOGO_KINDS) if (kind !== keep) await rm(logoFile(dir, id, kind), { force: true });
 }
 
 /** A request's bytes, or null past `limit` (the rest is not read). */

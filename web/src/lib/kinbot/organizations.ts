@@ -82,7 +82,9 @@ export function roomOrganization(room: { id: string; parentId?: string | null },
 export function scopedBots<T extends { slug: string }>(all: Record<string, T>): Record<string, T> {
   const state = get();
   if (!manyOrganizations(state.list) || !state.current) return all;
-  return Object.fromEntries(Object.entries(all).filter(([, bot]) => botOrganization(bot.slug, state) === state.current));
+  return Object.fromEntries(
+    Object.entries(all).filter(([, bot]) => botOrganization(bot.slug, state) === state.current),
+  );
 }
 export function scopedRooms<T extends { id: string; parentId?: string | null }>(
   all: Record<string, T>,
@@ -113,8 +115,10 @@ export const organizationsApi = {
     call<{ organization: Organization }>(`/api/organizations/${id}`, { method: "PATCH", body: JSON.stringify(patch) }),
   switchTo: (id: string) =>
     call<{ current: string }>("/api/organizations/current", { method: "PUT", body: JSON.stringify({ id }) }),
-  remove: (id: string) => call<{ deleted: string; current: string | null }>(`/api/organizations/${id}`, { method: "DELETE" }),
-  removeLogo: (id: string) => call<{ organization: Organization }>(`/api/organizations/${id}/logo`, { method: "DELETE" }),
+  remove: (id: string) =>
+    call<{ deleted: string; current: string | null }>(`/api/organizations/${id}`, { method: "DELETE" }),
+  removeLogo: (id: string) =>
+    call<{ organization: Organization }>(`/api/organizations/${id}/logo`, { method: "DELETE" }),
 };
 
 /** Sends a logo with its progress (fetch can't report an upload's). */
@@ -123,8 +127,10 @@ export function uploadLogo(id: string, file: File, onProgress: (percent: number)
     const request = new XMLHttpRequest();
     request.open("PUT", `/api/organizations/${id}/logo`);
     request.setRequestHeader("content-type", file.type);
-    request.upload.onprogress = (event) => event.lengthComputable && onProgress(Math.round((event.loaded / event.total) * 100));
-    request.onload = () => {
+    request.upload.addEventListener("progress", (event) => {
+      if (event.lengthComputable) onProgress(Math.round((event.loaded / event.total) * 100));
+    });
+    request.addEventListener("load", () => {
       let body: { organization?: Organization; error?: string } = {};
       try {
         body = JSON.parse(request.responseText);
@@ -133,8 +139,8 @@ export function uploadLogo(id: string, file: File, onProgress: (percent: number)
       }
       if (request.status >= 200 && request.status < 300 && body.organization) resolve(body.organization);
       else reject(Object.assign(new Error(body.error ?? `HTTP ${request.status}`), { status: request.status }));
-    };
-    request.onerror = () => reject(new Error("network"));
+    });
+    request.addEventListener("error", () => reject(new Error("network")));
     request.send(file);
   });
 }

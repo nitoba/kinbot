@@ -277,7 +277,13 @@ function ConfirmDelete({ id, name, onClose }: { id: string; name: string; onClos
   const field = useRef<HTMLInputElement>(null);
   const matches = typed.trim() === name;
   return (
-    <Modal onClose={onClose} bare label={t("org.delete.confirmTitle", { name })} className="w-[min(94vw,470px)]" initialFocus={field}>
+    <Modal
+      onClose={onClose}
+      bare
+      label={t("org.delete.confirmTitle", { name })}
+      className="w-[min(94vw,470px)]"
+      initialFocus={field}
+    >
       <form
         className="org-form"
         onSubmit={(event) => {

@@ -155,7 +155,9 @@ export function OrgSwitcher({ inline, compact }: { inline?: boolean; compact?: b
             <span className="org-kind">{t("org.kind")}</span>
           </span>
         )}
-        {waitingElsewhere && <i className="org-dot" role="img" aria-label={t("org.elsewhere")} title={t("org.elsewhere")} />}
+        {waitingElsewhere && (
+          <i className="org-dot" role="img" aria-label={t("org.elsewhere")} title={t("org.elsewhere")} />
+        )}
         {!compact && <ChevronsUpDownIcon size={15} className="org-chevrons" aria-hidden="true" />}
       </button>
       {open && (
@@ -268,7 +270,11 @@ export function OrgSwitching({ children }: { children: ReactNode }) {
   const current = useCurrentOrganization();
   if (!switching) return <>{children}</>;
   return (
-    <div className="org-skeleton shimmer-container" aria-busy="true" aria-label={t("org.opening", { name: current?.name ?? "" })}>
+    <div
+      className="org-skeleton shimmer-container"
+      aria-busy="true"
+      aria-label={t("org.opening", { name: current?.name ?? "" })}
+    >
       <span className="kin-skeleton shimmer org-skeleton-title" />
       <span className="kin-skeleton shimmer org-skeleton-bar" />
       <span className="org-skeleton-pair">
@@ -374,7 +380,7 @@ export function OtherOrgBots() {
   if (!current || !manyOrganizations(state.list)) return null;
   const others = Object.values(allBots)
     .filter((bot) => !bots[bot.slug] && !bot.adopted)
-    .sort((a, b) => a.name.localeCompare(b.name));
+    .toSorted((a, b) => a.name.localeCompare(b.name));
   return others.map((bot) => {
     const home = state.list?.find((org) => org.id === botOrganization(bot.slug, state));
     const why = t("org.otherBot", { name: home?.name ?? "", current: current.name });
@@ -392,7 +398,13 @@ export function OtherOrgBots() {
 }
 
 /** Search's "<organization> | All", beside the field. Only with more than one organization. */
-export function OrgSearchScope({ everywhere, onChange }: { everywhere: boolean; onChange: (everywhere: boolean) => void }) {
+export function OrgSearchScope({
+  everywhere,
+  onChange,
+}: {
+  everywhere: boolean;
+  onChange: (everywhere: boolean) => void;
+}) {
   const list = useOrganizations((s) => s.list);
   const current = useCurrentOrganization();
   if (!current || !manyOrganizations(list)) return null;
@@ -430,7 +442,7 @@ export function OrgSearchMore({ needle, onAll }: { needle: string; onAll: () => 
       const slug = byProject.get(task.projectId);
       if (slug && (match(task.title) || match(task.prompt))) add(botOrganization(slug, state));
     }
-    const [id, count] = [...counts].sort((a, b) => b[1] - a[1])[0] ?? [];
+    const [id, count] = [...counts].toSorted((a, b) => b[1] - a[1])[0] ?? [];
     const org = state.list?.find((one) => one.id === id);
     return org && count ? { name: org.name, count } : null;
   }, [needle, allBots, bots, allRooms, rooms, tasks, state]);
@@ -452,7 +464,15 @@ export function logoProblem(file: File): string | null {
 }
 
 /** The colour swatches: eight, as radio buttons. */
-export function OrgColors({ value, onChange, disabled }: { value: OrgColor; onChange: (color: OrgColor) => void; disabled?: boolean }) {
+export function OrgColors({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: OrgColor;
+  onChange: (color: OrgColor) => void;
+  disabled?: boolean;
+}) {
   return (
     <div role="radiogroup" aria-label={t("org.color")} className="org-colors">
       {ORG_COLORS.map((color) => (
@@ -559,7 +579,8 @@ function NewOrganization({ onClose }: { onClose: () => void }) {
     [logo],
   );
   const clean = name.replace(/\s+/g, " ").trim();
-  const taken = (value: string) => list.some((org) => org.name.localeCompare(value, undefined, { sensitivity: "accent" }) === 0);
+  const taken = (value: string) =>
+    list.some((org) => org.name.localeCompare(value, undefined, { sensitivity: "accent" }) === 0);
   const submit = async () => {
     if (!clean) return setNameError(t("org.name.empty"));
     if (taken(clean)) return setNameError(t("org.name.taken"));
@@ -715,4 +736,3 @@ export function WhenProfileMoves() {
     </div>
   );
 }
-

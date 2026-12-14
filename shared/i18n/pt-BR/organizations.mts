@@ -62,12 +62,14 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.ready.title": "{name} está pronta",
   "org.ready.lead": "Dois passos e os bots dela começam a trabalhar.",
   "org.ready.account": "Conectar a conta de IA desta organização",
-  "org.ready.accountBody": "Chave de API, indicada para equipes, ou outra assinatura. Só os bots desta organização usam essa conta.",
+  "org.ready.accountBody":
+    "Chave de API, indicada para equipes, ou outra assinatura. Só os bots desta organização usam essa conta.",
   "org.ready.accountAction": "Conectar conta",
   "org.ready.bot": "Criar o primeiro bot",
   "org.ready.botBody": "Libera depois do passo 1. Pode começar de um modelo, como Contas a pagar ou Notas fiscais.",
   "org.ready.botAction": "Criar bot",
-  "org.ready.separate": "Nada da {first} aparece aqui: bots, salas, cofre, memória e apps conectados são de cada organização.",
+  "org.ready.separate":
+    "Nada da {first} aparece aqui: bots, salas, cofre, memória e apps conectados são de cada organização.",
   "org.settings.lead": "O que é só desta organização: conta de IA, cofre e apps conectados.",
   "org.data.title": "Conta e dados",
   "org.data.lead": "Cada organização tem os seus. Nada daqui aparece nas outras.",
@@ -91,11 +93,13 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.has.routines": "{count, plural, one {rotina} other {rotinas}}",
   "org.delete.title": "Apagar",
   "org.delete.row": "Apagar organização",
-  "org.delete.blocked": "Ainda tem {bots, plural, =0 {nenhum bot} one {# bot} other {# bots}} e {rooms, plural, =0 {nenhuma sala} one {# sala} other {# salas}}. Apague primeiro.",
+  "org.delete.blocked":
+    "Ainda tem {bots, plural, =0 {nenhum bot} one {# bot} other {# bots}} e {rooms, plural, =0 {nenhuma sala} one {# sala} other {# salas}}. Apague primeiro.",
   "org.delete.empty": "Ela está vazia. Apagar tira a organização da lista para sempre.",
   "org.delete.first": "A {first} é a sua organização principal e não pode ser apagada.",
   "org.delete.confirmTitle": "Apagar a organização {name}?",
-  "org.delete.confirmBody": "Ela está vazia. O cofre e os apps conectados dela também são apagados. Não dá para desfazer.",
+  "org.delete.confirmBody":
+    "Ela está vazia. O cofre e os apps conectados dela também são apagados. Não dá para desfazer.",
   "org.delete.confirmPlaceholder": "Digite {name} para confirmar",
   "org.delete.failed": "Não deu para apagar. {error}",
   "org.where": "Vai ficar em: {name}",
@@ -103,9 +107,11 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.otherBot": "É da {name}. Esta sala só aceita bots da {current}.",
   "org.search.scope": "Onde buscar",
   "org.search.all": "Todas",
-  "org.search.more": "{count, plural, one {Mais # resultado} other {Mais # resultados}} na {name}. Toque em Todas para ver.",
+  "org.search.more":
+    "{count, plural, one {Mais # resultado} other {Mais # resultados}} na {name}. Toque em Todas para ver.",
   "org.profiles.title": "Os perfis viraram organizações",
-  "org.profiles.body": "Uma organização faz o mesmo sem outro ambiente: bots, salas, cofre e conta de IA separados, e você troca pelo topo da barra lateral. Seus perfis continuam funcionando até você levar cada um.",
+  "org.profiles.body":
+    "Uma organização faz o mesmo sem outro ambiente: bots, salas, cofre e conta de IA separados, e você troca pelo topo da barra lateral. Seus perfis continuam funcionando até você levar cada um.",
   "org.profiles.move": "Levar para uma organização",
   "org.profiles.soon": "Em breve",
   "org.profiles.whenMoving": "Ao levar um perfil",

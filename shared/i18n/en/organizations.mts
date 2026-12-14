@@ -45,7 +45,8 @@ export const EN_ORGANIZATIONS = {
   "org.logo.tooBig": "The image is {size} MB. The maximum is 2 MB.",
   "org.logo.wrongType": "Use a PNG, JPG or SVG image.",
   "org.logo.failed": "The logo wasn't saved. Try again.",
-  "org.logo.hint": "PNG, JPG or SVG, up to 2 MB. Without a logo, the organization uses the initial and the colour below.",
+  "org.logo.hint":
+    "PNG, JPG or SVG, up to 2 MB. Without a logo, the organization uses the initial and the colour below.",
   "org.color": "Colour",
   "org.color.hint": "Used with the initial when there's no logo.",
   "org.color.teal": "Teal",
@@ -63,12 +64,14 @@ export const EN_ORGANIZATIONS = {
   "org.ready.title": "{name} is ready",
   "org.ready.lead": "Two steps and its bots start working.",
   "org.ready.account": "Connect this organization's AI account",
-  "org.ready.accountBody": "An API key, recommended for teams, or another subscription. Only this organization's bots use it.",
+  "org.ready.accountBody":
+    "An API key, recommended for teams, or another subscription. Only this organization's bots use it.",
   "org.ready.accountAction": "Connect account",
   "org.ready.bot": "Create the first bot",
   "org.ready.botBody": "Unlocks after step 1. It can start from a template, like Bills to pay or Invoices.",
   "org.ready.botAction": "Create bot",
-  "org.ready.separate": "Nothing from {first} shows here: bots, rooms, vault, memory and connected apps belong to each organization.",
+  "org.ready.separate":
+    "Nothing from {first} shows here: bots, rooms, vault, memory and connected apps belong to each organization.",
   // Settings › Organization
   "org.settings.lead": "What belongs only to this organization: AI account, vault and connected apps.",
   "org.data.title": "Account and data",
@@ -93,7 +96,8 @@ export const EN_ORGANIZATIONS = {
   "org.has.routines": "{count, plural, one {routine} other {routines}}",
   "org.delete.title": "Delete",
   "org.delete.row": "Delete organization",
-  "org.delete.blocked": "It still has {bots, plural, =0 {no bots} one {# bot} other {# bots}} and {rooms, plural, =0 {no rooms} one {# room} other {# rooms}}. Delete them first.",
+  "org.delete.blocked":
+    "It still has {bots, plural, =0 {no bots} one {# bot} other {# bots}} and {rooms, plural, =0 {no rooms} one {# room} other {# rooms}}. Delete them first.",
   "org.delete.empty": "It's empty. Deleting takes the organization off the list for good.",
   "org.delete.first": "{first} is your main organization and can't be deleted.",
   "org.delete.confirmTitle": "Delete the organization {name}?",
@@ -110,7 +114,8 @@ export const EN_ORGANIZATIONS = {
   "org.search.more": "{count, plural, one {# more result} other {# more results}} in {name}. Choose All to see.",
   // Profiles (beta) became organizations
   "org.profiles.title": "Profiles became organizations",
-  "org.profiles.body": "An organization does the same without another environment: separate bots, rooms, vault and AI account, and you switch at the top of the sidebar. Your profiles keep working until you move each one.",
+  "org.profiles.body":
+    "An organization does the same without another environment: separate bots, rooms, vault and AI account, and you switch at the top of the sidebar. Your profiles keep working until you move each one.",
   "org.profiles.move": "Move to an organization",
   "org.profiles.soon": "Soon",
   "org.profiles.whenMoving": "When a profile moves",

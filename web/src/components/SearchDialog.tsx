@@ -519,9 +519,7 @@ export function SearchDialog() {
           </Fragment>
         ))}
       </div>
-      {!everywhere && needle && (
-        <OrgSearchMore needle={needle} onAll={() => setEverywhere(true)} />
-      )}
+      {!everywhere && needle && <OrgSearchMore needle={needle} onAll={() => setEverywhere(true)} />}
       {/* What was asked, what was searched, and the way out. Outside the listbox (it holds buttons, not options); ↓ from the field reaches them, ↑ goes back */}
       {!loading && results.length === 0 && (
         <div

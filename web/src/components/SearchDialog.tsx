@@ -47,6 +47,7 @@ import type { Bot } from "../lib/types";
 import type { RoomSummary } from "../lib/rooms";
 import { t } from "../lib/i18n";
 import { foldIncludes } from "../../../shared/fold.mts";
+import { OrgSearchMore, OrgSearchScope } from "./kinbot/Organizations";
 
 type Filter = SearchFilter;
 const FILTERS: Filter[] = ["All", "Messages", "Bots", "Rooms", "Routines", "Files", "Apps"];
@@ -84,8 +85,14 @@ const GROUPS = {
 const groupOf = (result: Result) => (result.kind === "message" && !result.chat.chat ? "Messages" : GROUPS[result.kind]);
 
 export function SearchDialog() {
-  const bots = useApp((s) => s.bots);
-  const rooms = useApp((s) => s.rooms);
+  // (#306) The organization in view, or with "All" every one of them.
+  const [everywhere, setEverywhere] = useState(false);
+  const orgBots = useApp((s) => s.bots);
+  const allBots = useApp((s) => s.allBots);
+  const orgRooms = useApp((s) => s.rooms);
+  const allRooms = useApp((s) => s.allRooms);
+  const bots = everywhere ? allBots : orgBots;
+  const rooms = everywhere ? allRooms : orgRooms;
   const historicalBots = useApp((s) => s.historicalBots);
   const previews = useApp((s) => s.previews);
   const tasks = useApp((s) => s.tasks);
@@ -373,6 +380,7 @@ export function SearchDialog() {
             className="h-[58px] min-w-0 flex-1 bg-transparent text-[16px] outline-none placeholder:text-text-placeholder"
           />
         </span>
+        <OrgSearchScope everywhere={everywhere} onChange={setEverywhere} />
         <kbd aria-hidden="true" className="kin-esc-chip kin-kbd shrink-0">
           Esc
         </kbd>
@@ -511,6 +519,9 @@ export function SearchDialog() {
           </Fragment>
         ))}
       </div>
+      {!everywhere && needle && (
+        <OrgSearchMore needle={needle} onAll={() => setEverywhere(true)} />
+      )}
       {/* What was asked, what was searched, and the way out. Outside the listbox (it holds buttons, not options); ↓ from the field reaches them, ↑ goes back */}
       {!loading && results.length === 0 && (
         <div

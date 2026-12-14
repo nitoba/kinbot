@@ -32,6 +32,8 @@ export type GatewayEventHandlers = {
   onDashboard?: () => void;
   /** (#293) A chat's name was given by its bot or by hand: whose it is changed. */
   onChatTitles?: () => void;
+  /** (#306) An organization was made, renamed, deleted or chosen (here or on another device). */
+  onOrganizations?: () => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -78,6 +80,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
     es.addEventListener("helper-requests", () => handlers.onHelperRequests?.());
     es.addEventListener("routine-health", () => handlers.onRoutineHealth?.());
     es.addEventListener("to-read", () => handlers.onToRead?.());
+    es.addEventListener("organizations", () => handlers.onOrganizations?.());
     es.addEventListener("dashboard", () => handlers.onDashboard?.());
     es.addEventListener("chat-titles", () => handlers.onChatTitles?.());
     es.onerror = () => {

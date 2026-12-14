@@ -5,6 +5,7 @@ import {
   ActivityIcon,
   BellIcon,
   BotIcon,
+  BriefcaseBusinessIcon,
   ChevronRightIcon,
   CircleUserIcon,
   CpuIcon,
@@ -39,6 +40,7 @@ import { ROW_ICON } from "./settingIcons";
 
 export const SECTION_ICON: Record<SectionId, IconComponent> = {
   account: CircleUserIcon,
+  organization: BriefcaseBusinessIcon,
   general: UserRoundIcon,
   appearance: PaletteIcon,
   notifications: BellIcon,

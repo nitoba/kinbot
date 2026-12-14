@@ -17,7 +17,7 @@ import {
   type UpdateRoomInput,
 } from "../lib/rooms";
 import { deletedRecords, forgetRoom, readRoom, readRooms, writeRoom, writeRooms } from "../lib/threadCache";
-import { deadline, GATEWAY_PATIENCE_MS, get, set, storeShared, useApp, type Attachment } from "./context";
+import { deadline, GATEWAY_PATIENCE_MS, get, roomsState, set, storeShared, useApp, type Attachment } from "./context";
 import { forgetThreadCopy } from "./threadsSlice";
 import { noteSeen } from "../lib/kinbot/roomUnread";
 import { lastAttentionAt } from "../../../shared/room-attention.mts";
@@ -44,7 +44,7 @@ export async function loadRooms() {
   // A list fetched before a room was deleted (in this tab or another) must not bring it back.
   const tombstoned = await deletedRecords(fetched.map((room) => `room:${room.id}`));
   const list = fetched.filter((room) => !storeShared.deletedRooms.has(room.id) && !tombstoned.has(`room:${room.id}`));
-  set({ rooms: Object.fromEntries(list.map((room) => [room.id, room])) });
+  set(roomsState(list));
   void writeRooms(list);
   return list;
 }
@@ -58,7 +58,7 @@ export async function hydrateRooms() {
   const gone = await deletedRecords(saved.map((room) => `room:${room.id}`));
   const kept = saved.filter((room) => !gone.has(`room:${room.id}`) && !storeShared.deletedRooms.has(room.id));
   if (Object.keys(get().rooms).length) return;
-  set({ rooms: Object.fromEntries(kept.map((room) => [room.id, room])) });
+  set(roomsState(kept));
 }
 
 /** Everything the room view renders; an identical room must not replace the object. */
@@ -321,6 +321,7 @@ export async function saveRoom(id: string, input: UpdateRoomInput) {
   };
   set((s) => ({
     rooms: { ...s.rooms, [room.id]: summaryPatch(room, s.rooms[room.id] ?? fallback) },
+    allRooms: { ...s.allRooms, [room.id]: summaryPatch(room, s.allRooms[room.id] ?? s.rooms[room.id] ?? fallback) },
     roomView: s.selectedRoom === room.id ? room : s.roomView,
     ...(s.selectedRoom === room.id ? { roomStale: false } : {}),
   }));

@@ -1,0 +1,320 @@
+// Settings › Organization (#306, Pencil section 44, boards 06 and 07): the current organization's name (saved as it is
+// typed, with "Saved"), logo and colour; its AI account, vault and connected apps; what is in it; and deleting it, which
+// only an empty one allows (never the first), after typing its name.
+import { useEffect, useMemo, useRef, useState } from "react";
+import {
+  BotIcon,
+  CalendarClockIcon,
+  CircleAlertIcon,
+  HashIcon,
+  KeyRoundIcon,
+  LockIcon,
+  PlugIcon,
+  TrashIcon,
+} from "../../icons";
+import { t } from "../../lib/i18n";
+import {
+  firstOrganization,
+  keepOrganization,
+  organizationsApi,
+  uploadLogo,
+  useCurrentOrganization,
+  useOrganizations,
+  type OrgColor,
+} from "../../lib/kinbot/organizations";
+import { deleteOrganization, loadOrganizations, openSettings, useApp } from "../../store";
+import { Modal, Pill } from "../ui";
+import { ModalFooter } from "./ModalFooter";
+import { Chip, Loading, Saved, Section, Tile } from "./finish";
+import { SettingBlock } from "./SettingRows";
+import { LogoPicker, OrgColors, OrgMark, logoProblem, useOrgAccount } from "./Organizations";
+
+export function OrganizationSection() {
+  const org = useCurrentOrganization();
+  const known = useOrganizations((s) => s.list !== null);
+  // Opened before the app read them (a deep link): read them now.
+  useEffect(() => {
+    if (!known) void loadOrganizations();
+  }, [known]);
+  // Keyed on the organization: switching starts from what the new one has, never a half-typed name of the last.
+  return (
+    <Loading loading={!org} skeleton={<span className="kin-skeleton shimmer org-skeleton-bar" />}>
+      {() => org && <OrganizationPage key={org.id} />}
+    </Loading>
+  );
+}
+
+function OrganizationPage() {
+  const org = useCurrentOrganization()!;
+  const list = useOrganizations((s) => s.list) ?? [];
+  const first = firstOrganization(list);
+  const bots = useApp((s) => s.bots);
+  const rooms = useApp((s) => s.rooms);
+  const tasks = useApp((s) => s.tasks);
+  const vault = useApp((s) => s.vault);
+  const account = useOrgAccount();
+  const [name, setName] = useState(org.name);
+  const [nameError, setNameError] = useState<string | null>(null);
+  const [saved, setSaved] = useState(false);
+  const [logoError, setLogoError] = useState<string | null>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [confirming, setConfirming] = useState(false);
+  const saveTimer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(saveTimer.current), []);
+
+  const counts = useMemo(() => {
+    const projects = new Set(Object.values(bots).map((bot) => bot.projectId));
+    return {
+      bots: Object.keys(bots).length,
+      rooms: Object.keys(rooms).length,
+      routines: tasks.filter((task) => !task.environmentId && projects.has(task.projectId)).length,
+    };
+  }, [bots, rooms, tasks]);
+
+  // The name saves a moment after typing stops; "Saved" shows, then leaves.
+  const saveName = (value: string) => {
+    window.clearTimeout(saveTimer.current);
+    const clean = value.replace(/\s+/g, " ").trim();
+    if (!clean) return setNameError(t("org.name.empty"));
+    if (clean === org.name) return;
+    saveTimer.current = window.setTimeout(() => {
+      organizationsApi
+        .update(org.id, { name: clean })
+        .then(({ organization }) => {
+          keepOrganization(organization);
+          setSaved(true);
+          window.setTimeout(() => setSaved(false), 2_000);
+        })
+        .catch((error: Error & { status?: number }) =>
+          setNameError(error.status === 409 ? t("org.name.taken") : error.message),
+        );
+    }, 600);
+  };
+  const recolour = (color: OrgColor) =>
+    void organizationsApi
+      .update(org.id, { color })
+      .then(({ organization }) => keepOrganization(organization))
+      .catch(() => {});
+  const pickLogo = (file: File) => {
+    const problem = logoProblem(file);
+    setLogoError(problem);
+    if (problem) return;
+    setProgress(0);
+    uploadLogo(org.id, file, setProgress)
+      .then(keepOrganization)
+      .catch(() => setLogoError(t("org.logo.failed")))
+      .finally(() => setProgress(null));
+  };
+  const removeLogo = () =>
+    void organizationsApi
+      .removeLogo(org.id)
+      .then(({ organization }) => keepOrganization(organization))
+      .catch(() => setLogoError(t("org.logo.failed")));
+
+  const empty = counts.bots === 0 && counts.rooms === 0;
+  const deletable = !org.personal && empty;
+  return (
+    <>
+      <SettingBlock id="organization.name" bare>
+        <div className="org-identity" data-org-color={org.color}>
+          <OrgMark org={org} size={72} className="org-identity-mark kin-swap" key={`${org.color}${org.logo}`} />
+          <div className="org-identity-fields">
+            <div className="org-identity-name">
+              <input
+                className="kf-input org-input"
+                aria-label={t("org.name")}
+                value={name}
+                maxLength={60}
+                aria-invalid={nameError ? true : undefined}
+                onChange={(event) => {
+                  setName(event.currentTarget.value);
+                  setNameError(null);
+                  saveName(event.currentTarget.value);
+                }}
+              />
+              <span className="org-saved-slot" aria-live="polite">
+                {saved && <Saved />}
+              </span>
+            </div>
+            {nameError && (
+              <p className="org-field-error" role="alert">
+                <CircleAlertIcon size={13} aria-hidden="true" />
+                {nameError}
+              </p>
+            )}
+            <LogoPicker
+              org={org}
+              logo={org.logo}
+              progress={progress}
+              error={logoError}
+              onPick={pickLogo}
+              onRemove={removeLogo}
+            />
+            <p className="org-hint">{t("org.logo.hint")}</p>
+            <OrgColors value={org.color} onChange={recolour} />
+          </div>
+        </div>
+      </SettingBlock>
+
+      <SettingBlock id="organization.account" bare>
+        <Section title={t("org.data.title")} hint={t("org.data.lead")}>
+          <div className="org-rows">
+            <div className="org-row">
+              <Tile size={36}>
+                <KeyRoundIcon size={17} />
+              </Tile>
+              <span className="org-row-copy">
+                <strong>{t("org.ai.title")}</strong>
+                <span>
+                  {account.state === "none"
+                    ? t("org.ai.noneBody")
+                    : account.state === "same"
+                      ? t("org.ai.sameBody")
+                      : account.names.join(" · ")}
+                </span>
+              </span>
+              <Chip tone={account.state === "connected" ? "ok" : "warn"} dot>
+                {account.state === "connected"
+                  ? t("org.ai.connected")
+                  : account.state === "same"
+                    ? t("org.ai.same", { first: first?.name ?? "" })
+                    : t("org.ai.notConnected")}
+              </Chip>
+              <Pill variant="soft" onClick={() => openSettings("models")}>
+                {account.state === "connected" ? t("org.ai.change") : t("org.ai.connect")}
+              </Pill>
+            </div>
+            <div className="org-row">
+              <Tile size={36}>
+                <LockIcon size={17} />
+              </Tile>
+              <span className="org-row-copy">
+                <strong>{t("words.vault")}</strong>
+                <span>
+                  {org.personal
+                    ? t("org.vault.body", { count: vault?.length ?? 0 })
+                    : t("org.vault.shared", { first: first?.name ?? "" })}
+                </span>
+              </span>
+              <Pill variant="soft" onClick={() => openSettings("vault")}>
+                {t("org.vault.open")}
+              </Pill>
+            </div>
+            <div className="org-row">
+              <Tile size={36}>
+                <PlugIcon size={17} />
+              </Tile>
+              <span className="org-row-copy">
+                <strong>{t("org.apps.title")}</strong>
+                {!org.personal && <span>{t("org.apps.shared", { first: first?.name ?? "" })}</span>}
+              </span>
+              <Pill variant="soft" onClick={() => openSettings("connectors")}>
+                {t("org.apps.manage")}
+              </Pill>
+            </div>
+          </div>
+        </Section>
+      </SettingBlock>
+
+      <Section title={t("org.has.title")}>
+        <div className="org-counts">
+          {(
+            [
+              [BotIcon, counts.bots, t("org.has.bots", { count: counts.bots })],
+              [HashIcon, counts.rooms, t("org.has.rooms", { count: counts.rooms })],
+              [CalendarClockIcon, counts.routines, t("org.has.routines", { count: counts.routines })],
+            ] as const
+          ).map(([Icon, count, label]) => (
+            <div key={label} className="org-count">
+              <Tile size={36}>
+                <Icon size={17} />
+              </Tile>
+              <span>
+                <strong key={count} className="kin-count">
+                  {count}
+                </strong>
+                <span>{label}</span>
+              </span>
+            </div>
+          ))}
+        </div>
+      </Section>
+
+      <SettingBlock id="organization.delete" bare>
+        <Section title={t("org.delete.title")}>
+          <div className="org-rows">
+            <div className="org-row">
+              <Tile size={36}>
+                <TrashIcon size={17} />
+              </Tile>
+              <span className="org-row-copy">
+                <strong>{t("org.delete.row")}</strong>
+                <span>
+                  {org.personal
+                    ? t("org.delete.first", { first: org.name })
+                    : empty
+                      ? t("org.delete.empty")
+                      : t("org.delete.blocked", { bots: counts.bots, rooms: counts.rooms })}
+                </span>
+              </span>
+              <Pill variant="danger" disabled={!deletable} onClick={() => setConfirming(true)}>
+                {t("org.delete.title")}
+              </Pill>
+            </div>
+          </div>
+        </Section>
+      </SettingBlock>
+      {confirming && <ConfirmDelete id={org.id} name={org.name} onClose={() => setConfirming(false)} />}
+    </>
+  );
+}
+
+/** "Delete the organization X?": the button answers only once the name is typed as it is. */
+function ConfirmDelete({ id, name, onClose }: { id: string; name: string; onClose: () => void }) {
+  const [typed, setTyped] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const field = useRef<HTMLInputElement>(null);
+  const matches = typed.trim() === name;
+  return (
+    <Modal onClose={onClose} bare label={t("org.delete.confirmTitle", { name })} className="w-[min(94vw,470px)]" initialFocus={field}>
+      <form
+        className="org-form"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!matches) return;
+          setBusy(true);
+          deleteOrganization(id)
+            .then(onClose)
+            .catch((failure: Error) => setError(t("org.delete.failed", { error: failure.message })))
+            .finally(() => setBusy(false));
+        }}
+      >
+        <h2 className="org-confirm-title">{t("org.delete.confirmTitle", { name })}</h2>
+        <p className="org-hint">{t("org.delete.confirmBody")}</p>
+        <input
+          ref={field}
+          className="kf-input org-input"
+          value={typed}
+          placeholder={t("org.delete.confirmPlaceholder", { name })}
+          aria-label={t("org.delete.confirmPlaceholder", { name })}
+          onChange={(event) => setTyped(event.currentTarget.value)}
+        />
+        {error && (
+          <p className="org-field-error" role="alert">
+            <CircleAlertIcon size={13} aria-hidden="true" />
+            {error}
+          </p>
+        )}
+        <ModalFooter>
+          <Pill variant="ghost" onClick={onClose} disabled={busy}>
+            {t("words.cancel")}
+          </Pill>
+          <Pill type="submit" variant="danger" disabled={!matches} loading={busy}>
+            {t("org.delete.title")}
+          </Pill>
+        </ModalFooter>
+      </form>
+    </Modal>
+  );
+}

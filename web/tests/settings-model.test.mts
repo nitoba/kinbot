@@ -25,19 +25,19 @@ const EVERYTHING: Env = {
   account: true,
 };
 
-test("nineteen sections in the design's four groups and the closed Advanced one, in its order", () => {
+test("twenty sections in the design's four groups and the closed Advanced one, in its order", () => {
   assert.deepEqual(
     GROUPS.map((group) => [group.label, SECTIONS.filter((section) => section.group === group.id).map((s) => s.label)]),
     [
-      ["You", ["Your account", "General", "Appearance", "Notifications", "Voice"]],
+      ["You", ["Your account", "Organization", "General", "Appearance", "Notifications", "Voice"]],
       ["Bots", ["Bots", "Permissions", "Models", "Usage and limits"]],
       ["Access", ["Connectors", "Vault", "Remote access", "Channels"]],
       ["System", ["Updates"]],
       ["Advanced", ["Room router", "Machines", "Computer", "Usage stats", "Beta"]],
     ],
   );
-  assert.equal(SECTION_IDS.length, 19);
-  assert.equal(new Set(SECTION_IDS).size, 19);
+  assert.equal(SECTION_IDS.length, 20);
+  assert.equal(new Set(SECTION_IDS).size, 20);
 });
 
 test("every section says what it is, and every row has a label and a helper and an id of its own", () => {
@@ -123,7 +123,7 @@ test("rows that need something are there only when the device or server has it",
 
 test("search keeps the sections with a matching row or name, and says which rows match", () => {
   const none = searchSettings("", EVERYTHING);
-  assert.equal(none.sections.length, 19);
+  assert.equal(none.sections.length, 20);
   assert.equal(none.rows.size, 0);
 
   const theme = searchSettings("theme", EVERYTHING);

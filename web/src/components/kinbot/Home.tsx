@@ -20,11 +20,13 @@ import { HomeDashboard } from "./HomeDashboard"; // (#307) The dashboard cards m
 import { TodayPanel } from "./HomeToday";
 import { AccountUsage } from "./HomeUsage";
 import { HomeAlerts } from "./PlainAlerts";
+import { OrgFirstSteps, useOrgIsNew } from "./Organizations";
 
 export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const { model, bots } = useHomeModel();
   const firstTime = model.mode === "first-time";
   const paused = useGuidePaused(); // The setup guide waits, so its card stands in for the notifications nudge
+  const orgIsNew = useOrgIsNew(); // (#306) a new organization's Home is its two first steps
   return (
     <section aria-label={t("home.title")} className="home-page flex min-w-0 flex-1 flex-col bg-chat">
       {narrow && (
@@ -51,8 +53,10 @@ export function HomePage({ narrow, onBack }: { narrow: boolean; onBack?: () => v
           )}
         >
           <AccountInvitation quiet={firstTime} />
-          {firstTime && paused && <FinishSetup />}
-          {firstTime ? (
+          {firstTime && paused && !orgIsNew && <FinishSetup />}
+          {orgIsNew ? (
+            <OrgFirstSteps />
+          ) : firstTime ? (
             <FirstTime onCreate={() => openDialog("new-bot")} />
           ) : (
             <>

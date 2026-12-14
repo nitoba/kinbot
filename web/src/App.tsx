@@ -39,6 +39,7 @@ import { MemoryPage } from "./components/kinbot/MemoryPage"; // (#66) What a bot
 import { MemoryToaster } from "./components/kinbot/MemoryToast"; // (#66) The Undo toast
 import { BootFailed, BootScreen } from "./components/kinbot/BootScreen";
 import { HomePage } from "./components/kinbot/Home";
+import { NewOrganizationDialog, OrgDeletedNotice, OrgSwitching } from "./components/kinbot/Organizations";
 import { WorkRows, useWorkOverview } from "./components/useWorkOverview";
 import { ColumnDivider } from "./components/ColumnDivider";
 import { Modal, Pill, Spinner } from "./components/ui";
@@ -376,7 +377,9 @@ function Shell() {
             </ErrorBoundary>
           ) : page === "home" ? ( // The Home page
             <ErrorBoundary key="home">
-              <HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} />
+              <OrgSwitching>
+                <HomePage narrow={narrow} onBack={narrow ? () => history.back() : undefined} />
+              </OrgSwitching>
             </ErrorBoundary>
           ) : page === "chats" ? ( // The All chats page
             <ErrorBoundary key="chats">
@@ -452,6 +455,9 @@ function Shell() {
         </Suspense>
       </main>
       <Dialogs />
+      <NewOrganizationDialog />
+      <OrgDeletedNotice />
+      {/* (#306) making an organization, and the one in view deleted elsewhere */}
       <MemoryToaster />
       {/* (#66) "Remembered … Undo ⌘Z" for what the bot you are looking at saves */}
     </div>

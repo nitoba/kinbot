@@ -5,6 +5,7 @@ import type { RoomSummary, RoomView } from "../lib/rooms";
 import type { RoutineRecord, RoutineRunRef } from "../lib/routineAlerts";
 import type { VaultItem } from "../lib/vault";
 import type { UsageFacts } from "../lib/kinbot/contextUsage"; // The context meter's facts
+import { scopedBots, scopedRooms } from "../lib/kinbot/organizations"; // (#306) the current organization's part
 import type {
   Bot,
   DetailsTab,
@@ -127,7 +128,10 @@ export type State = {
   botsRoot: string;
   executorUrl: string | null;
   settings: Settings | null;
+  /** The current organization's bots (#306): every bot when there is one organization. */
   bots: Record<string, Bot>;
+  /** Every bot, of every organization: the room picker and search's "All" read it. */
+  allBots: Record<string, Bot>;
   historicalBots: Record<string, Bot>;
   projects: Record<string, ProjectShell>;
   threads: Record<string, ThreadShell>;
@@ -194,6 +198,8 @@ export type State = {
   projectItemId: string | null;
   /** Rooms: summaries for the sidebar, and the open room view. */
   rooms: Record<string, RoomSummary>;
+  /** Every room, of every organization (#306). */
+  allRooms: Record<string, RoomSummary>;
   roomView: RoomView | null;
   selectedRoom: string | null;
   roomError: string | null;
@@ -233,6 +239,7 @@ export const useApp = create<State>(() => ({
   executorUrl: null,
   settings: null,
   bots: {},
+  allBots: {},
   historicalBots: {},
   projects: {},
   threads: {},
@@ -270,6 +277,7 @@ export const useApp = create<State>(() => ({
   dashboardTab: null,
   projectItemId: null,
   rooms: {},
+  allRooms: {},
   roomView: null,
   selectedRoom: null,
   roomError: null,
@@ -304,6 +312,21 @@ export const storeShared = {
 };
 
 /** What the next launch needs when the gateway cannot be reached. Best effort: a full quota changes nothing here. */
+/** (#306) Every bot, and the current organization's: write the bots through this, never `bots` alone. */
+export function botsState(list: Bot[]) {
+  const allBots = Object.fromEntries(list.map((bot) => [bot.slug, bot]));
+  return { allBots, bots: scopedBots(allBots) };
+}
+/** (#306) Every room, and the current organization's. */
+export function roomsState(list: RoomSummary[]) {
+  const allRooms = Object.fromEntries(list.map((room) => [room.id, room]));
+  return { allRooms, rooms: scopedRooms(allRooms) };
+}
+/** (#306) The organization changed: show its bots and rooms from what is already here. */
+export function rescope() {
+  set((s) => ({ bots: scopedBots(s.allBots), rooms: scopedRooms(s.allRooms) }));
+}
+
 export function keepBoot(boot: Omit<CachedBoot, "v" | "savedAt">) {
   void writeBoot(boot);
 }

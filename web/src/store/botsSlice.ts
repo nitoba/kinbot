@@ -40,6 +40,7 @@ import type {
 import {
   deadline,
   GATEWAY_PATIENCE_MS,
+  botsState,
   get,
   keepBoot,
   PREVIEWS_KEY,
@@ -133,7 +134,7 @@ export async function refreshBots() {
     return;
   }
   if (revision !== storeShared.botsRevision || storeShared.pendingBotMutations) return;
-  set({ bots: Object.fromEntries(bots.map((b) => [b.slug, b])) });
+  set(botsState(bots));
   if (historical) set({ historicalBots: Object.fromEntries(historical.map((b) => [`archived:${b.mainThreadId}`, b])) });
   keepBoot({
     botsRoot: get().botsRoot,
@@ -400,7 +401,7 @@ export async function unarchiveBotProject(bot: Bot) {
 // ---------- bot mutations ----------
 let botMutations: Promise<unknown> = Promise.resolve();
 function publishBots(bots: Bot[]) {
-  set({ bots: Object.fromEntries(bots.map((bot) => [bot.slug, bot])) });
+  set(botsState(bots));
 }
 function mutateBots<T>(operation: () => Promise<T>): Promise<T> {
   storeShared.botsRevision++;

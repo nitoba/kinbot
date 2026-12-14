@@ -1001,7 +1001,7 @@ button.kin-profile-card:active {
 }
 
 /* Computer: a small screen, with the bot's pointer at work on it. */
-.kin-screen {
+.kin-access-screen {
   position: relative;
   display: flex;
   width: 172px;
@@ -1013,7 +1013,7 @@ button.kin-profile-card:active {
   background: var(--surface-inset);
   box-shadow: var(--lift);
 }
-.kin-screen-bar {
+.kin-access-screen-bar {
   display: flex;
   height: 24px;
   flex: none;
@@ -1022,13 +1022,13 @@ button.kin-profile-card:active {
   padding-inline: 9px;
   background: var(--surface-tile);
 }
-.kin-screen-bar > i {
+.kin-access-screen-bar > i {
   width: 6px;
   height: 6px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--fg) 26%, transparent);
 }
-.kin-screen-bar > span {
+.kin-access-screen-bar > span {
   overflow: hidden;
   min-width: 0;
   height: 14px;
@@ -1043,35 +1043,35 @@ button.kin-profile-card:active {
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.kin-screen-page {
+.kin-access-screen-page {
   display: flex;
   flex: 1;
   flex-direction: column;
   gap: 7px;
   padding: 13px 14px;
 }
-.kin-screen-page > i {
+.kin-access-screen-page > i {
   width: 74%;
   height: 6px;
   border-radius: 3px;
   background: color-mix(in srgb, var(--fg) 16%, transparent);
 }
-.kin-screen-page > i:nth-child(2) {
+.kin-access-screen-page > i:nth-child(2) {
   width: 92%;
   opacity: 0.6;
 }
-.kin-screen-page > i:nth-child(3) {
+.kin-access-screen-page > i:nth-child(3) {
   width: 52%;
   opacity: 0.6;
 }
-.kin-screen-page > b {
+.kin-access-screen-page > b {
   width: 46px;
   height: 13px;
   margin-top: auto;
   border-radius: 5px;
   background: var(--bot);
 }
-.kin-screen-pointer {
+.kin-access-screen-pointer {
   position: absolute;
   top: 78px;
   left: 44px;
@@ -1079,14 +1079,14 @@ button.kin-profile-card:active {
   filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5));
 }
 @media (prefers-reduced-motion: no-preference) {
-  .kin-screen-pointer {
-    animation: kin-screen-pointer 6s var(--ease-kin) infinite;
+  .kin-access-screen-pointer {
+    animation: kin-access-screen-pointer 6s var(--ease-kin) infinite;
   }
-  .kin-screen-page > b {
-    animation: kin-screen-press 6s ease-out infinite;
+  .kin-access-screen-page > b {
+    animation: kin-access-screen-press 6s ease-out infinite;
   }
 }
-@keyframes kin-screen-pointer {
+@keyframes kin-access-screen-pointer {
   0%,
   12%,
   88%,
@@ -1105,7 +1105,7 @@ button.kin-profile-card:active {
     transform: scale(0.86);
   }
 }
-@keyframes kin-screen-press {
+@keyframes kin-access-screen-press {
   0%,
   57%,
   68%,

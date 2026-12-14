@@ -1,0 +1,43 @@
+{
+  "important": true,
+  "date": "2026-12-14",
+  "items": [
+    {
+      "icon": "sparkles",
+      "title": { "en": "Organizations", "pt-BR": "Organizações" },
+      "text": {
+        "en": "Keep separate spaces, like Personal and Company, each with its own bots, rooms, vault, memory, AI account and apps. Switch at the top of the sidebar.",
+        "pt-BR": "Tenha espaços separados, como Pessoal e Empresa, cada um com seus bots, salas, cofre, memória, conta de IA e apps. Troque no topo da barra lateral."
+      },
+      "try": { "go": "settings/organization", "label": { "en": "See organization", "pt-BR": "Ver organização" } }
+    },
+    {
+      "icon": "palette",
+      "title": { "en": "Your logo or colour", "pt-BR": "Seu logo ou cor" },
+      "text": {
+        "en": "Give each organization a name, a logo and a colour. Without a logo, it shows its initial.",
+        "pt-BR": "Dê a cada organização um nome, um logo e uma cor. Sem logo, ela mostra a inicial."
+      }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Bots closed in", "pt-BR": "Bots mais fechados" },
+      "text": {
+        "en": "Each bot has its own key and its own list of vault items and apps. New bots start with none until you allow them. A bot never uses another organization's account or passwords.",
+        "pt-BR": "Cada bot tem a própria chave e a própria lista de senhas e apps. Bots novos começam sem nada até você liberar. Um bot nunca usa a conta ou as senhas de outra organização."
+      }
+    },
+    {
+      "icon": "globe",
+      "title": { "en": "Tailscale in plain words", "pt-BR": "Tailscale em palavras simples" },
+      "text": {
+        "en": "When Tailscale needs permission, its card shows the one command to run, with Copy and Try again.",
+        "pt-BR": "Quando o Tailscale precisa de permissão, o cartão dele mostra o comando para rodar, com Copiar e Tentar de novo."
+      },
+      "try": { "go": "settings/remote-access", "label": { "en": "Remote access", "pt-BR": "Acesso remoto" } }
+    }
+  ],
+  "fixes": [
+    { "en": "A bot's browser with no picture says why and offers Try again, instead of Connecting forever.", "pt-BR": "O navegador do bot sem imagem diz o motivo e oferece Tentar de novo, em vez de Conectando para sempre." }
+  ]
+}

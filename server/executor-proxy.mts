@@ -99,6 +99,8 @@ function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number):
   });
 }
 
+const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
+
 export function createExecutorProxy({
   resolveAuth,
   retired,
@@ -289,8 +291,71 @@ export function createExecutorProxy({
     return cut((owner) => owner === slug);
   }
 
+  /**
+   * (#338) A request the gateway itself makes to Executor for a bot (`executor_send_file`), under the same rules as the bot's own:
+   * the bot on the list, its open-request limit, Executor's token and the bot's approval mode added here, and cut by the same
+   * revokes. `fallback` is the approval mode when the bot's is unset (the tool asks). The caller reads the answer and calls `done`.
+   */
+  async function request(
+    slug: string,
+    {
+      method = "POST",
+      headers: given = {},
+      body,
+      fallback,
+    }: { method?: string; headers?: Record<string, string>; body?: string; fallback?: ExecutorElicitationMode },
+  ): Promise<{ response: Response; done: () => void }> {
+    if (!allowed(slug)) throw refuse(403, "This bot doesn't have Executor.");
+    if (openFor(slug) >= maxOpenPerBot) throw refuse(429, "Too many Executor requests open for this bot.");
+    const controller = new AbortController();
+    open.set(controller, slug);
+    const admitted = generationOf(slug);
+    const done = () => {
+      controller.abort();
+      open.delete(controller);
+    };
+    let target: ReturnType<typeof executorMcpDefinition>;
+    try {
+      target = executorMcpDefinition(profile(), { elicitationMode: (await approval(slug)) ?? fallback });
+    } catch {
+      target = null;
+    }
+    if (!target || controller.signal.aborted || generationOf(slug) !== admitted) {
+      done();
+      throw refuse(503, "Executor isn't connected.");
+    }
+    const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
+    let response: Response;
+    try {
+      response = await fetch(target.url, {
+        method,
+        headers: { ...given, ...target.headers },
+        body,
+        signal: controller.signal,
+        redirect: "manual",
+      });
+    } catch {
+      done();
+      throw refuse(502, "Executor didn't answer.");
+    } finally {
+      clearTimeout(headersTimer);
+    }
+    if (response.status >= 300 && response.status < 400) {
+      done();
+      throw refuse(502, "Executor answered with a redirect.");
+    }
+    if (response.status === 401) {
+      done();
+      throw refuse(502, "Executor rejected Kinbot's token. Connect Executor again in Settings.");
+    }
+    return { response, done };
+  }
+
   return {
     handle,
+    request,
+    /** Changes with every revoke that reaches this bot: what was opened under an older one is not used again. */
+    generation: generationOf,
     revoke,
     /** Cuts only the bots that lost Executor (`allowed` says no now): a change in the list leaves the others' chats alone. */
     revokeDenied(): number {

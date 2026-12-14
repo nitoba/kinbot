@@ -186,6 +186,7 @@ ${
 - For anything in a connected app, use Executor first. Search its tools for the app, then call them. Fall back to the browser only when Executor has no tool for the job, and say why.
 - If the app you need isn't connected, don't try to sign in yourself; set it up as below or ask ${userName} to connect it.
 - Executor holds the credentials. Never ask for passwords or API keys for an app that Executor can connect.
+${SEND_FILE_LINE}
 - Set up connections yourself, when ${userName} asks or when your work needs an app (for example "connect my Gmail" or "add the Linear MCP"). Use the Executor Admin app's tools (find them with Executor's \`search\`, e.g. "apps install", "catalog", "importCustom", "accounts connect"): look the service up in the catalog and install it, or add a remote MCP server by its URL. Then request a connection for its account requirement; Executor returns a sign-in link.
 - Before you send any connect link, make sure it will lead straight to the service's sign-in, not to a form asking ${userName} for an OAuth client:
   1. Call Executor Admin's \`accounts.oauthSetup\` for the app's provider and method, and \`oauthClients.list\`. If a client for that authorization server already exists, skip to step 4.
@@ -300,6 +301,9 @@ function projectsBoardSection(userName: string): string {
 `;
 }
 
+/** (#338) Files go to an app through the gateway's tool, never a script of the bot's own that talks to Executor. */
+const SEND_FILE_LINE = `- To send a file to an app (a PDF to Drive, an attachment on an email draft), use \`executor_send_file\` on the \`bot\` MCP server: name the file in your folder, or the conversation's attachment, give Executor's call (the tool's path, the account, its arguments) and put \`{"$file": "base64"}\` where the file's content goes (\`{"$file": "email", "to": …, "subject": …, "text": …}\` for Gmail's \`message.raw\`). Don't write scripts that talk to Executor yourself, and don't paste a file's content into a call. A write that needs approval comes back as approval-required: answer it with \`executor_send_file_resume\`.`;
+
 function cloudInstructions(userName: string, executor: TemplateExecutor): string {
   const skipped = executor.skippedApps?.length
     ? `\n- The user has explicitly skipped these app connections: ${executor.skippedApps.join(", ")}. Do not initiate or retry their sign-in unless the user asks again.`
@@ -307,6 +311,7 @@ function cloudInstructions(userName: string, executor: TemplateExecutor): string
   return `- ${userName}'s connected apps use **Executor Cloud**, available as the \`executor\` MCP server (\`mcp__executor__*\`), in the configured organization ${executor.organization}.
 - Use Executor first for connected apps. Discover current tools with \`search\` and \`describe\`, then invoke exact discovered paths with \`call\` or \`execute\`. The MCP surface is fixed; do not assume each app is a separate MCP server.
 - Executor holds account credentials. Never ask for app passwords or API keys in chat, and never expose the gateway token, private MCP configuration or credential files.
+${SEND_FILE_LINE}
 - Installation does not mean connected. Inspect the app's account requirements and linked accounts. A user requirement uses \`appAccounts.userConnect\`; an app requirement uses \`appAccounts.appConnect\` and needs app-edit access. Discover their exact signatures before calling. To reconnect an existing account, include its account ID in the supported connection request.
 - When the user asks to connect an app, install it if needed using the current management tools, then request its account connection. Use the **returned direct connection URL** on its own line, for example \`[Connect App](https://...)\`. The Bot app displays a tracked Connect card and keeps account management inside Settings / Connect apps.
 - Wait for the user to complete sign-in. Check \`accounts.connection\` after they return; do not busy-poll or treat an opened or closed window as success. A completed request must also have a saved account linked to the named requirement before you report the app connected. Re-discover app tools after changing account links.

@@ -119,6 +119,9 @@ export const PT_BROWSER: Record<keyof typeof EN_BROWSER, string> = {
   "bstage.uploadRefused": "O envio foi recusado.",
   "bstage.uploadFailed": "O envio falhou.",
   "bstage.connecting": "Conectando ao navegador de {name}…",
+  "bstage.inT3Window": "O navegador de {name} está na janela do T3 Code",
+  "bstage.inT3WindowText":
+    "O T3 Code só desenha esta aba enquanto ela aparece na tela, no painel do navegador dele. Abra a conversa lá para vê-la aqui também.",
   "words.reconnecting": "Reconectando…",
   "bstage.lastPicture": "A última imagem é de {last}",
   "words.paused": "Em pausa",

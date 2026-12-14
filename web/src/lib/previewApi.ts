@@ -9,6 +9,9 @@ export type BrowserTab = {
   tabId: string;
   runtime: "server" | "desktop" | "unknown";
   profileId: string | null;
+  /** T3 Code's desktop app draws this server tab in its own window (T3 says `headless` when it runs the tab itself). Such a
+   * tab only makes pictures while it is on screen there. */
+  inT3Window: boolean;
   url: string;
   title: string;
   status: "Idle" | "Loading" | "Success" | "LoadFailed";
@@ -46,6 +49,7 @@ export function parseBrowserTab(value: unknown): BrowserTab {
     tabId: string(tab.tabId),
     runtime: tab.runtime === "server" || tab.runtime === "desktop" ? tab.runtime : "unknown",
     profileId: typeof tab.profileId === "string" ? tab.profileId : null,
+    inT3Window: tab.runtime === "server" && tab.headless !== true,
     status,
     url: status === "Idle" ? "" : string(nav.url),
     title: status === "Idle" ? "" : string(nav.title),

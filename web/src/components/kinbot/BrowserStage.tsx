@@ -74,6 +74,8 @@ export function BrowserOverlays({
   firstTime,
   onGotIt,
   small,
+  inT3Window = false,
+  t3Link = null,
 }: {
   overlay: Overlay;
   stream: StreamState;
@@ -90,8 +92,14 @@ export function BrowserOverlays({
   onGotIt: () => void;
   /** A card too small for the long text (the floating player). */
   small?: boolean;
+  /** T3 Code's desktop app draws the tab in its own window, so a picture only comes while the tab is on screen there. */
+  inT3Window?: boolean;
+  /** The conversation in T3 Code, where its browser panel shows the tab. */
+  t3Link?: string | null;
 }) {
   const late = usePatience(overlay === "reconnecting");
+  // T3 attaches the stream at once; a first picture that never comes is said, with what to do, instead of waiting on.
+  const stuck = usePatience(overlay === "connecting");
   const box = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 0, height: 0 });
   useEffect(() => {
@@ -139,10 +147,37 @@ export function BrowserOverlays({
 
   return (
     <div ref={box} className="kin-bv-over">
-      {overlay === "connecting" && (
-        <div className="kin-bv-shimmer" data-delay="">
-          <Card icon={<MonitorIcon size={18} />} title={t("bstage.connecting", { name })} />
+      {overlay === "connecting" && stuck && inT3Window ? (
+        <div className="kin-bv-dim" data-stuck="t3-window">
+          <Card
+            icon={<MonitorOffIcon size={18} />}
+            title={t("bstage.inT3Window", { name })}
+            detail={small ? undefined : t("bstage.inT3WindowText")}
+          >
+            <div className="kin-bv-actions">
+              {t3Link && (
+                <a className="kin-bv-light" href={t3Link} target="_blank" rel="noreferrer">
+                  {t("convStates.openT3")}
+                </a>
+              )}
+              <button type="button" onClick={onTryAgain}>
+                {t("words.tryAgain")}
+              </button>
+            </div>
+          </Card>
         </div>
+      ) : (
+        overlay === "connecting" && (
+          <div className="kin-bv-shimmer" data-delay="">
+            <Card icon={<MonitorIcon size={18} />} title={t("bstage.connecting", { name })}>
+              {stuck && (
+                <button type="button" className="kin-bv-light" onClick={onTryAgain}>
+                  {t("words.tryAgain")}
+                </button>
+              )}
+            </Card>
+          </div>
+        )
       )}
       {overlay === "reconnecting" && (
         <div className="kin-bv-dim">

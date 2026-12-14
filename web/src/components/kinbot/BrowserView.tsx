@@ -16,7 +16,9 @@ import {
   prepareClearProfile,
   type ClearOffer,
 } from "../../lib/previewApi";
-import { threadClient } from "../../lib/t3";
+import { threadClient, threadTarget } from "../../lib/t3";
+import { t3AppLink } from "../../lib/botThreads";
+import { useApp } from "../../store";
 import { stopThreadCommand } from "../RunControls";
 import { useWorkCommand } from "../../lib/runtimeApi";
 import { ComputerScreen, useBrowser, type ComputerControl, type ScreenApi } from "../Computer";
@@ -131,6 +133,12 @@ export function BrowserView({
   const interactive = streamKey !== null && controlKey === streamKey && state.kind === "ready";
   const name = bot.name;
   const accent = botColor(bot.color);
+  // T3 Code's desktop app may draw the tab in its own window: then the way to a picture goes through T3 Code.
+  const local = useApp((app) => app.machines?.find((machine) => machine.local)?.environmentId);
+  const target = threadTarget(threadId);
+  const t3Environment = target.environmentId ?? local;
+  const coarse = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches === true;
+  const t3Link = t3Environment ? t3AppLink(t3Environment, target.threadId, coarse) : null;
   const off = useWatching(root, mode === "full" || mode === "window");
   const stop = useWorkCommand(`${threadId}:${work.run?.runId ?? ""}`);
   const stopState: StopPhase =
@@ -400,6 +408,8 @@ export function BrowserView({
                   setSeen(true);
                 }}
                 small={mode === "floating"}
+                inT3Window={tab.inT3Window}
+                t3Link={t3Link}
               />
             </ComputerScreen>
           ) : (

@@ -150,6 +150,8 @@ export function createBrowserFixture({
   let holder: number | null = null; // the connection that has control
   let agentHolds = true;
   let mute = false; // no picture is sent (a slow first frame)
+  // T3 Code's desktop app draws the tabs in its window, which is off screen: T3 doesn't say `headless`, and no picture comes.
+  let inT3Window = false;
   let reject = false; // every new stream is closed at once (a browser that can't be reached)
   let nextConn = 1;
   const sessions: Session[] = [
@@ -181,6 +183,7 @@ export function createBrowserFixture({
     tabId: session.tabId,
     runtime: session.runtime,
     profileId: session.profileId,
+    ...(inT3Window ? {} : { headless: true }),
     navStatus: { _tag: "Success", url: session.url, title: session.title },
   });
   const emit = (type: string, session: Session) => {
@@ -409,6 +412,11 @@ export function createBrowserFixture({
         break;
       case "reject":
         reject = op.on !== false;
+        break;
+      case "t3Window":
+        inT3Window = mute = op.on !== false;
+        for (const session of sessions) emit("resized", session);
+        if (!mute) for (const conn of conns) sendFrame(conn);
         break;
       case "scope":
         operate = op.operate !== false;

@@ -358,6 +358,8 @@ test("tools: the bot pins when asked, a suggestion after a No is refused, the ro
   // The routine's run: the bot's own key says who it is.
   const read = await tools.call("dashboard_card_read", { cardId }, context("financas"));
   assert.equal(JSON.parse(text(read)).title, "Spending this month");
+  // Its routine's id, for routine_check_set (#296).
+  assert.match(JSON.parse(text(read)).routineId, /\S/);
   assert.equal(isError(await tools.call("dashboard_card_read", { cardId }, context("atlas"))), true);
   const updated = await tools.call(
     "dashboard_card_update",

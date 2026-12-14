@@ -591,7 +591,7 @@ The person asked: "${card.ask || card.title}"
 3. Draw the same card again with the new numbers: call dashboard_card_update with cardId "${card.id}" and spec, keeping its pieces, layout and title. Change only what changed.
 4. If nothing changed, call dashboard_card_update with unchanged: true. If you couldn't (an app is disconnected, a site is down), call it with failed: "app" (and app: its name) or failed: "other", and why: one short line in the person's language.
 
-Don't ask anything and don't write more than one short line here: nobody reads this conversation. If there is a cheap way to tell whether anything is new (a file's date, an inbox count), give this routine a check with routine_check_set so a run with nothing new costs nothing.`;
+Don't ask anything and don't write more than one short line here: nobody reads this conversation. If there is a cheap way to tell whether anything is new (a file's date, an inbox count), give this routine (routineId in dashboard_card_read) a check with routine_check_set so a run with nothing new costs nothing.`;
 }
 
 const ROUTE = "/api/dashboard";

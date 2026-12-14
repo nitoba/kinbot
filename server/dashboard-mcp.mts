@@ -178,6 +178,8 @@ export function createDashboardTools({
               ask: card.ask,
               spec: card.spec,
               updatedAt: card.updatedAt,
+              // For routine_check_set: a run with nothing new then costs nothing (#296).
+              routineId: card.routine?.taskId ?? null,
             });
           }
           case "dashboard_card_update": {

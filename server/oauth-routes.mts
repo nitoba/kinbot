@@ -13,7 +13,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { validServerName } from "./mcp-servers.mts";
 import { VIA_LABEL, type ReturnAddress } from "./oauth-return.mts";
-import type { FlowView, OAuthSignIn } from "./oauth-signin.mts";
+import type { FlowFailure, FlowView, OAuthSignIn } from "./oauth-signin.mts";
 
 const FLOW = /^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/;
 
@@ -26,6 +26,19 @@ const WORDS: Record<"no-remote-access" | "unlisted-address" | "local", string> =
   local: "On this computer, sign in the usual way.",
 };
 
+/** Why a sign-in failed, in the return page's words (the sheet in Kinbot says the same, in the person's language). */
+const FAILED: Record<FlowFailure["reason"], string> = {
+  "wrong-address":
+    "The sign-in came back to another address than the one Kinbot asked for, so nothing was connected. Try again in Kinbot.",
+  "redirect-rejected": "The app wouldn't take Kinbot's return address, so nothing was connected.",
+  refused:
+    "The app turned the sign-in down, or its code didn't trade for access. Nothing was connected: try again in Kinbot.",
+  delivery: "Kinbot got access, but T3 Code didn't save it. Nothing was connected: try again in Kinbot.",
+  changed: "The server's address changed while you were signing in, so nothing was connected. Try again in Kinbot.",
+  unsupported: "Kinbot can't sign in to this app by itself. Sign in from a chat that uses it.",
+  unreachable: "Kinbot couldn't reach the app's sign-in server. Check the connection and try again in Kinbot.",
+};
+
 /** What the return page says. Static text: the page shows nothing the address carried. */
 function returnPage(flow: FlowView | null): { status: number; title: string; body: string } {
   if (!flow)
@@ -36,7 +49,7 @@ function returnPage(flow: FlowView | null): { status: number; title: string; bod
     };
   switch (flow.state) {
     case "connected":
-      return { status: 200, title: "You're signed in", body: "You can close this page and go back to Kinbot." };
+      return { status: 200, title: "You're signed in", body: "You can close this tab and go back to Kinbot." };
     case "cancelled":
       return {
         status: 200,
@@ -53,7 +66,9 @@ function returnPage(flow: FlowView | null): { status: number; title: string; bod
       return {
         status: 400,
         title: "Couldn't finish signing in",
-        body: "Go back to Kinbot: it says what happened and how to try again.",
+        body: flow.failure
+          ? FAILED[flow.failure.reason]
+          : "Go back to Kinbot: it says what happened and how to try again.",
       };
     default:
       return { status: 200, title: "Almost there", body: "Go back to Kinbot to finish." };
@@ -72,6 +87,7 @@ export function createOAuthRoutes({
   allowsServer = async () => true,
   loopbackOrigin = () => null,
   gatewaySignsIn = async () => false,
+  log = () => {},
 }: {
   signin: OAuthSignIn;
   /** (#306) Whether the request's organization may use this server: a sign-in is the server's, so it is that organization's. */
@@ -85,6 +101,8 @@ export function createOAuthRoutes({
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
+  /** The gateway's log: one line for a sign-in route that broke. Never the request's query or body. */
+  log?: (line: string) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
   const safe = async (res: ServerResponse, work: () => Promise<unknown>) => {
@@ -93,6 +111,9 @@ export function createOAuthRoutes({
     } catch (error) {
       const status = Number((error as { status?: number }).status) || 500;
       const code = (error as { code?: unknown }).code;
+      // These routes carry no code or token (the return page is apart), so the message may go to the log.
+      if (status === 500)
+        log(`oauth: a sign-in route broke: ${String((error as Error)?.message ?? error).slice(0, 200)}`);
       return send(
         res,
         status,
@@ -107,8 +128,23 @@ export function createOAuthRoutes({
 
   /** The return page: public, GET only, and static text. The code in its address was already used (or refused) by the time it shows. */
   async function callback(req: IncomingMessage, res: ServerResponse, url: URL) {
-    const { flow } = await signin.callback(url.searchParams, req.headers.host);
-    const { status, ...content } = returnPage(flow);
+    let flow: FlowView | null;
+    let broke = false;
+    try {
+      ({ flow } = await signin.callback(url.searchParams, req.headers.host));
+    } catch (error) {
+      // Never the error's message: it may quote what the address carried.
+      log(`oauth: finishing a sign-in broke: ${error instanceof Error ? error.name : "error"}`);
+      flow = null;
+      broke = true;
+    }
+    const { status, ...content } = broke
+      ? {
+          status: 500,
+          title: "Couldn't finish signing in",
+          body: "Something went wrong in Kinbot. Nothing was connected: try again in Kinbot.",
+        }
+      : returnPage(flow);
     res.writeHead(status, {
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",

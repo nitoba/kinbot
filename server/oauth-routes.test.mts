@@ -21,19 +21,25 @@ async function setup(
     remote = true,
     access = true,
     gatewaySignsIn = false,
-  }: { remote?: boolean; access?: boolean; gatewaySignsIn?: boolean } = {},
+    refuseDelivery = false,
+  }: { remote?: boolean; access?: boolean; gatewaySignsIn?: boolean; refuseDelivery?: boolean } = {},
 ) {
   const fake = await startFakeOAuthMcp();
   t.after(() => fake.close());
   const dir = await mkdtemp(path.join(tmpdir(), "kinbot-oauth-routes-"));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const delivered: string[] = [];
+  const logged: string[] = [];
   const signin = createOAuthSignIn({
     file: path.join(dir, "oauth-signins.json"),
     serverUrl: async (server) => (server === "gmail" ? fake.url : null),
     discover: (address) => discoverOAuth(address),
     clientFor: (loopbackOnly) => createDiscoveredClient({ loopbackOnly }),
-    deliver: async (_server, _env, token) => void delivered.push(token),
+    deliver: async (_server, _env, token) => {
+      if (refuseDelivery) throw new Error("T3 didn't answer");
+      delivered.push(token);
+    },
+    log: (line) => logged.push(line),
   });
   const configured = configuredReturnOrigins({
     access: access ? { tailscale: { url: `https://${HOST}`, serving: true } } : null,
@@ -57,6 +63,7 @@ async function setup(
         req.on("end", () => resolve(JSON.parse(text || "{}")));
       }),
     requireJson: () => {},
+    log: (line) => logged.push(line),
   });
   const server = http.createServer(async (req, res) => {
     if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) {
@@ -93,7 +100,7 @@ async function setup(
       request.on("error", reject);
       request.end(body ? JSON.stringify(body) : undefined);
     });
-  return { fake, call, delivered, port: () => port, gatewayAsked };
+  return { fake, call, delivered, logged, port: () => port, gatewayAsked };
 }
 
 const start = (call: Awaited<ReturnType<typeof setup>>["call"], host = HOST, server = "gmail") =>
@@ -218,4 +225,21 @@ test("on this computer, a server T3's gateway can sign in stays T3's, and a remo
   assert.equal(flow.returnAddress.via, "tailscale");
   assert.deepEqual(remote.fake.registrations[0]!.redirect_uris, [`https://${HOST}/oauth/callback`]);
   assert.deepEqual(remote.gatewayAsked, []);
+});
+
+test("a sign-in that fails on this computer says why on the return page and in the log, never with the code", async (t) => {
+  const { call, port, logged } = await setup(t, { remote: false, refuseDelivery: true });
+  const here = `127.0.0.1:${port()}`;
+  const flow = JSON.parse(
+    (await call("POST", "/api/oauth/start", { host: here, body: { server: "gmail", onThisComputer: true } })).text,
+  );
+  const back = new URL((await fetch(flow.authorizationUrl, { redirect: "manual" })).headers.get("location")!);
+  const page = await call("GET", back.pathname + back.search, { host: here });
+  assert.equal(page.status, 400);
+  assert.match(page.text, /Couldn't finish signing in/);
+  assert.match(page.text, /T3 Code didn't save it/);
+  assert.ok(!page.text.includes(back.searchParams.get("code")!));
+  const failed = JSON.parse((await call("GET", `/api/oauth/flows/${flow.id}`, { host: here })).text);
+  assert.deepEqual([failed.state, failed.failure], ["failed", { reason: "delivery" }]);
+  assert.deepEqual(logged, ["oauth: sign-in to gmail failed: T3 Code didn't save the token"]);
 });

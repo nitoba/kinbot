@@ -148,10 +148,16 @@ export type OAuthSignInDeps = {
   deliver: (server: string, environmentId: string | null, token: string, expectedUrl: string) => Promise<void>;
   /** Told when a server's state changes, so every open page re-reads. */
   changed?: (server: string) => void;
+  /**
+   * One line for each way a sign-in fails, with the reason (the gateway's log). Never a code, state, verifier, token or the address the
+   * browser came back on: only Kinbot's own words, a server's name, an HTTP status and an OAuth error code.
+   */
+  log?: (line: string) => void;
 };
 
 export function createOAuthSignIn(deps: OAuthSignInDeps) {
   const now = deps.now ?? Date.now;
+  const say = (server: string, what: string) => deps.log?.(`oauth: sign-in to ${server} ${what}`);
   const flows = new Map<string, Flow>();
   const byState = new Map<string, string>();
   let records: Record<string, SignInRecord> | null = null;
@@ -224,7 +230,11 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
   }
 
   /** A failed start still tells the page why, in the same shape as a flow that failed later. */
-  const refusedStart = (server: string, origin: string, via: ReturnVia, why: FlowFailure): FlowView => ({
+  const refusedStart = (server: string, origin: string, via: ReturnVia, why: FlowFailure, detail: string): FlowView => {
+    say(server, `didn't start: ${detail}`);
+    return refused(server, origin, via, why);
+  };
+  const refused = (server: string, origin: string, via: ReturnVia, why: FlowFailure): FlowView => ({
     id: "",
     server,
     state: "failed",
@@ -249,22 +259,34 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     via: ReturnVia;
   }): Promise<FlowView> {
     const address = await deps.serverUrl(server, environmentId);
-    if (!address) throw failure("That server has no web address to sign in to.");
+    if (!address) {
+      say(server, "didn't start: the server has no web address in T3 Code");
+      throw failure("That server has no web address to sign in to.");
+    }
     let found: Awaited<ReturnType<OAuthSignInDeps["discover"]>>;
     try {
       found = await deps.discover(address);
     } catch {
-      return refusedStart(server, origin, via, { reason: "unreachable" });
+      return refusedStart(server, origin, via, { reason: "unreachable" }, "the server couldn't be reached");
     }
     const { probe, details } = found;
-    if (probe.status === "unreachable") return refusedStart(server, origin, via, { reason: "unreachable" });
+    if (probe.status === "unreachable")
+      return refusedStart(server, origin, via, { reason: "unreachable" }, "the server couldn't be reached");
     if (
       probe.status !== "oauth" ||
       !details?.authorizationEndpoint ||
       !details.tokenEndpoint ||
       !details.registrationEndpoint
     )
-      return refusedStart(server, origin, via, { reason: "unsupported" });
+      return refusedStart(
+        server,
+        origin,
+        via,
+        { reason: "unsupported" },
+        probe.status === "oauth"
+          ? "its authorization server takes no Dynamic Client Registration (T3 Code's own sign-in is used)"
+          : "the server doesn't ask for an OAuth sign-in",
+      );
     const authorize = URL.parse(details.authorizationEndpoint);
     if (
       !authorize ||
@@ -272,7 +294,7 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
       authorize.password ||
       (authorize.protocol !== "https:" && !(details.loopbackOnly && authorize.protocol === "http:"))
     )
-      return refusedStart(server, origin, via, { reason: "unsupported" });
+      return refusedStart(server, origin, via, { reason: "unsupported" }, "its sign-in page isn't an https address");
 
     const redirectUri = callbackUrl(origin);
     const client = deps.clientFor(details.loopbackOnly);
@@ -302,12 +324,31 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
           }),
         );
       } catch {
-        return refusedStart(server, origin, via, { reason: "unreachable" });
+        return refusedStart(
+          server,
+          origin,
+          via,
+          { reason: "unreachable" },
+          "its registration endpoint couldn't be reached",
+        );
       }
-      if (reply.status === 400) return refusedStart(server, origin, via, { reason: "redirect-rejected" });
+      if (reply.status === 400)
+        return refusedStart(
+          server,
+          origin,
+          via,
+          { reason: "redirect-rejected" },
+          `its registration endpoint refused Kinbot (HTTP 400${oauthError(reply.body)}) for the return address ${redirectUri}`,
+        );
       const registered = reply.status >= 200 && reply.status < 300 ? json(reply.body) : null;
       if (typeof registered?.client_id !== "string" || !registered.client_id)
-        return refusedStart(server, origin, via, { reason: "unreachable" });
+        return refusedStart(
+          server,
+          origin,
+          via,
+          { reason: "unreachable" },
+          `its registration endpoint answered HTTP ${reply.status}${oauthError(reply.body)} with no client id`,
+        );
       clientId = registered.client_id;
     }
 
@@ -376,12 +417,27 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     const stateToken = query.get("state") ?? "";
     const id = stateToken ? byState.get(stateToken) : undefined;
     const flow = id ? flows.get(id) : undefined;
-    // A state Kinbot didn't make, or already used: nothing to finish, and nothing about it is said.
-    if (!flow || flow.state !== "waiting") return { flow: null };
-    if (now() > flow.expiresAt) return { flow: view(flow) };
-    const end = (state: "connected" | "failed" | "cancelled", why: FlowFailure | null = null) => {
+    // A state Kinbot didn't make, or already used: nothing to finish, and nothing about it is said (but to the log, without the state).
+    if (!flow || flow.state !== "waiting") {
+      deps.log?.(
+        stateToken
+          ? "oauth: a sign-in came back that Kinbot isn't waiting for (already used, cancelled in Kinbot, expired, or started before a restart)"
+          : "oauth: a sign-in came back with no state, so Kinbot can't tell which sign-in it finishes",
+      );
+      return { flow: null };
+    }
+    if (now() > flow.expiresAt) {
+      say(flow.server, "came back after its link expired (10 minutes)");
+      return { flow: view(flow) };
+    }
+    const end = (state: "connected" | "failed" | "cancelled", why: FlowFailure | null = null, detail = "") => {
       // A flow that was cancelled meanwhile stays cancelled.
-      if (flow.state !== "waiting") return { flow: view(flow) };
+      if (flow.state !== "waiting") {
+        if (state !== "connected") say(flow.server, "was cancelled in Kinbot before it came back");
+        return { flow: view(flow) };
+      }
+      if (state === "failed") say(flow.server, `failed: ${detail}`);
+      if (state === "cancelled") say(flow.server, "was declined on the sign-in page");
       flow.state = state;
       flow.failure = why;
       if (state === "connected") flow.connectedAt = now();
@@ -392,19 +448,37 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
     // RFC 9207: an answer that names another authorization server than the one asked is one this flow didn't start (a mix-up), and an
     // authorization server that says it always names itself has no answer without it. Either way the code is never traded.
     const iss = query.get("iss");
-    if (iss === null ? flow.issRequired : issuerKey(iss) === null || issuerKey(iss) !== issuerKey(flow.issuerId))
-      return end("failed", { reason: "refused" });
+    if (iss === null && flow.issRequired)
+      return end(
+        "failed",
+        { reason: "refused" },
+        "the answer carries no `iss`, though the authorization server says it always names itself (RFC 9207)",
+      );
+    if (iss !== null && (issuerKey(iss) === null || issuerKey(iss) !== issuerKey(flow.issuerId)))
+      return end(
+        "failed",
+        { reason: "refused" },
+        `the answer names another authorization server than ${flow.issuerId} (RFC 9207 \`iss\`)`,
+      );
     const error = query.get("error");
-    if (error) return error === "access_denied" ? end("cancelled") : end("failed", { reason: "refused" });
+    if (error)
+      return error === "access_denied"
+        ? end("cancelled")
+        : end("failed", { reason: "refused" }, `the authorization server answered error=${word(error)}`);
     const code = query.get("code");
-    if (!code) return end("failed", { reason: "refused" });
+    if (!code) return end("failed", { reason: "refused" }, "the answer carries no code");
     // The return page must have been reached by the name Kinbot asked for. Another name means the sign-in didn't go where it was told to.
     if (normalHost(requestHost) !== flow.host)
-      return end("failed", { reason: "wrong-address", sentTo: safeHost(requestHost) });
+      return end(
+        "failed",
+        { reason: "wrong-address", sentTo: safeHost(requestHost) },
+        `the browser came back on ${safeHost(requestHost) ?? "another address"} instead of ${flow.host}`,
+      );
 
     // The state is used from here on: a second answer with it, arriving while this one trades the code, finds nothing.
     byState.delete(flow.stateToken);
     let got: Tokens | null;
+    let traded: { status: number; body: Buffer };
     try {
       const reply = await deps.clientFor(flow.loopbackOnly)(
         flow.tokenEndpoint,
@@ -419,16 +493,32 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
           resource: flow.resource,
         }),
       );
+      traded = reply;
       got = tokens(reply);
     } catch {
-      return end("failed", { reason: "unreachable" });
+      return end("failed", { reason: "unreachable" }, "its token endpoint couldn't be reached");
     }
     // Cancelled while the code was being traded: nothing is given to T3 and nothing is kept.
-    if (flow.state !== "waiting") return { flow: view(flow) };
-    if (!got) return end("failed", { reason: "refused" });
+    if (flow.state !== "waiting") return end("cancelled");
+    if (!got)
+      return end(
+        "failed",
+        { reason: "refused" },
+        traded.status >= 200 && traded.status < 300
+          ? `its token endpoint answered HTTP ${traded.status} without a bearer access token`
+          : `its token endpoint answered HTTP ${traded.status}${oauthError(traded.body)}`,
+      );
     const given = await deliverBound(flow, got.accessToken);
-    if (given !== "delivered") return end("failed", { reason: given === "changed" ? "changed" : "delivery" });
+    if (given !== "delivered")
+      return end(
+        "failed",
+        { reason: given === "changed" ? "changed" : "delivery" },
+        given === "changed"
+          ? "the server's address in T3 Code changed (or it was removed) while the person signed in"
+          : "T3 Code didn't save the token",
+      );
     const at = now();
+    // T3 holds the token from here on: the sign-in is done even when keeping its record (for the refresh) fails.
     await mutate((all) => {
       all[keyOf(flow.server, flow.environmentId)] = {
         server: flow.server,
@@ -443,7 +533,12 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
         expiresAt: got.expiresAt,
         signedInAt: at,
       };
-    });
+    }).catch((problem: unknown) =>
+      say(
+        flow.server,
+        `connected, but keeping its record failed (${(problem as { code?: unknown })?.code ?? "write error"}): it can't be renewed`,
+      ),
+    );
     return end("connected");
   }
 
@@ -555,6 +650,10 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
         }
       });
       if (!marked) return null;
+      say(
+        record.server,
+        `needs the person again: its refresh token was refused (HTTP ${reply.status}${oauthError(reply.body)})`,
+      );
       deps.changed?.(record.server);
       return record.server;
     }
@@ -604,6 +703,15 @@ export function createOAuthSignIn(deps: OAuthSignInDeps) {
   return { start, callback, status, cancel, refreshDue, needSignIn, signedIn, forget };
 }
 export type OAuthSignIn = ReturnType<typeof createOAuthSignIn>;
+
+/** An OAuth error code as it may go to the log: a short word, never a description the server wrote. */
+const word = (text: unknown) =>
+  typeof text === "string" && /^[A-Za-z0-9_.:-]{1,64}$/.test(text) ? text : "(unreadable)";
+/** `, error=invalid_grant` from an OAuth error answer, or nothing. */
+function oauthError(body: Buffer): string {
+  const error = json(body)?.error;
+  return error === undefined ? "" : `, error=${word(error)}`;
+}
 
 /** A `Host` the way a URL spells it (a default port dropped), so `x.ts.net:443` and `x.ts.net` are one name. */
 const normalHost = (host: string | undefined) => (host ? (URL.parse(`https://${host}`)?.host ?? null) : null);

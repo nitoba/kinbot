@@ -10,6 +10,8 @@ export type FlowFailure =
   | { reason: "redirect-rejected" }
   | { reason: "refused" }
   | { reason: "delivery" }
+  /** The server's address changed while the person signed in: the token was for the old one. */
+  | { reason: "changed" }
   | { reason: "unsupported" }
   | { reason: "unreachable" };
 
@@ -167,6 +169,8 @@ export function failureWords(
       };
     case "delivery":
       return { title, body: t("sheet.fail.delivery", { provider: who }), again: true };
+    case "changed":
+      return { title, body: t("sheet.fail.changed"), again: true };
     case "unreachable":
     case "network":
       return { title, body: t("sheet.fail.unreachable", { provider }), again: true };

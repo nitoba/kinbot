@@ -20,6 +20,7 @@ async function setup(t: TestContext, options: FakeOAuthOptions = {}, extra: { de
   const clock = { at: 1_000_000 };
   const delivered: { server: string; token: string }[] = [];
   const changed: string[] = [];
+  const logged: string[] = [];
   // What a test changes while the sign-in runs: where T3 says the server is (null: removed), and whether T3 takes the token.
   const control: {
     url: string | null | undefined;
@@ -43,8 +44,9 @@ async function setup(t: TestContext, options: FakeOAuthOptions = {}, extra: { de
       control.delivered.push({ token, expectedUrl });
     },
     changed: (server) => changed.push(server),
+    log: (line) => logged.push(line),
   });
-  return { fake, signin, clock, delivered, changed, control, file: path.join(dir, "oauth-signins.json") };
+  return { fake, signin, clock, delivered, changed, control, logged, file: path.join(dir, "oauth-signins.json") };
 }
 
 /** The person approves on the sign-in page: the consent screen sends the browser back to the redirect address it was given. */
@@ -423,4 +425,84 @@ test("L2: a refusal of the old refresh token doesn't mark a sign-in that finishe
   await refreshing;
   assert.deepEqual(await signin.needSignIn(), [], "the new sign-in wasn't the one refused");
   assert.equal((await signin.signedIn())[0]!.needsSignIn, false);
+});
+
+test("the sign-in on this computer, as Nubank's authorization server answers: `iss` required, no refresh token, nothing logged", async (t) => {
+  const { fake, signin, delivered, logged, file } = await setup(t, { issParameter: true, noRefreshToken: true });
+  const loopback = "http://127.0.0.1:3780";
+  const started = await signin.start({ server: "gmail", origin: loopback, via: "this-computer" });
+  assert.deepEqual(fake.registrations[0]!.redirect_uris, [`${loopback}/oauth/callback`]);
+  const back = await approve(started);
+  assert.equal(back.origin, loopback);
+  assert.ok(back.searchParams.get("iss"));
+  assert.equal((await signin.callback(back.searchParams, "127.0.0.1:3780")).flow?.state, "connected");
+  assert.deepEqual(delivered, [{ server: "gmail", token: "fake-access-1" }]);
+  // The record is kept with no refresh token, and the server reads as signed in (not as needing the person) until the token runs out.
+  assert.equal(JSON.parse(await readFile(file, "utf8"))["local\ngmail"].refreshToken, null);
+  assert.deepEqual(
+    (await signin.signedIn()).map(({ server, needsSignIn }) => ({ server, needsSignIn })),
+    [{ server: "gmail", needsSignIn: false }],
+  );
+  assert.deepEqual(logged, []);
+});
+
+/** Exactly one log line, and what it says. */
+function oneLine(lines: string[], pattern: RegExp) {
+  assert.equal(lines.length, 1, lines.join("\n"));
+  assert.match(lines[0]!, pattern);
+}
+
+test("every way a sign-in fails logs one line with the reason, and never a code, state, verifier or token", async (t) => {
+  const { fake, signin, logged, control } = await setup(t, { issParameter: true });
+  const secrets: string[] = [];
+  const all: string[] = [];
+  const run = async (extra = "", tamper: (query: URLSearchParams) => void = () => {}, host = HOST) => {
+    const started = await signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+    const back = await approve(started, extra);
+    secrets.push(back.searchParams.get("code") ?? "", back.searchParams.get("state")!);
+    tamper(back.searchParams);
+    logged.length = 0;
+    const { flow } = await signin.callback(back.searchParams, host);
+    all.push(...logged);
+    return { flow, lines: [...logged] };
+  };
+
+  let got = await run("", (query) => query.delete("iss"));
+  assert.equal(got.flow?.failure?.reason, "refused");
+  oneLine(got.lines, /^oauth: sign-in to gmail failed: the answer carries no `iss`/);
+  got = await run("", (query) => query.set("iss", "https://other.example"));
+  oneLine(got.lines, /failed: the answer names another authorization server/);
+  got = await run("", () => {}, "kinbot.evil.example");
+  assert.equal(got.flow?.failure?.reason, "wrong-address");
+  oneLine(got.lines, /failed: the browser came back on kinbot\.evil\.example instead of kinbot\.tail8c2e\.ts\.net/);
+  got = await run("", (query) => query.set("code", "not-a-code"));
+  oneLine(got.lines, /failed: its token endpoint answered HTTP 400, error=invalid_grant$/);
+  control.failDeliver = true;
+  got = await run();
+  assert.equal(got.flow?.failure?.reason, "delivery");
+  oneLine(got.lines, /failed: T3 Code didn't save the token$/);
+  control.failDeliver = false;
+  got = await run("&deny=1");
+  assert.equal(got.flow?.state, "cancelled");
+  oneLine(got.lines, /was declined on the sign-in page/);
+  // A return Kinbot isn't waiting for: an unknown state, and none at all.
+  logged.length = 0;
+  assert.equal((await signin.callback(new URLSearchParams({ state: "made-up", code: "x" }), HOST)).flow, null);
+  assert.equal((await signin.callback(new URLSearchParams({ code: "x" }), HOST)).flow, null);
+  assert.equal(logged.length, 2);
+  assert.match(logged[0]!, /isn't waiting for/);
+  assert.match(logged[1]!, /with no state/);
+
+  // A start that fails says why too.
+  const rejecting = await setup(t, { rejectRegistration: true });
+  await rejecting.signin.start({ server: "gmail", origin: ORIGIN, via: "tailscale" });
+  oneLine(
+    rejecting.logged,
+    /^oauth: sign-in to gmail didn't start: its registration endpoint refused Kinbot \(HTTP 400, error=invalid_redirect_uri\)/,
+  );
+
+  const everything = [...all, ...logged, ...rejecting.logged].join("\n");
+  for (const secret of [...secrets.filter(Boolean), "fake-access", "fake-refresh", "code_verifier"])
+    assert.ok(!everything.includes(secret), `the log leaked ${secret}`);
+  assert.ok(fake.grants.length >= 2);
 });

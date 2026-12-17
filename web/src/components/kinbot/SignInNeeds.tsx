@@ -44,7 +44,11 @@ export function SignInNeeds() {
   const needs = useSignInNeeds();
   const rows = useFolding(needs);
   const [signing, setSigning] = useState<SignInNeed | null>(null);
-  if (!rows.length) return null;
+  // The sheet outlives the card: signing in the last app empties the card, and the sheet still shows it connected.
+  const sheet = signing && (
+    <McpSignInHost server={signing.server} environmentId={signing.environmentId} onClose={() => setSigning(null)} />
+  );
+  if (!rows.length) return sheet || null;
   const last = needs.length === 0;
   return (
     <section aria-label={t("needs.signins")} className="px-1 pt-2 pb-1">
@@ -82,9 +86,7 @@ export function SignInNeeds() {
         </ul>
       </div>
       <p className="px-1 pt-2 text-[12.5px] text-muted">{t("needs.signInReplaces")}</p>
-      {signing && (
-        <McpSignInHost server={signing.server} environmentId={signing.environmentId} onClose={() => setSigning(null)} />
-      )}
+      {sheet}
     </section>
   );
 }

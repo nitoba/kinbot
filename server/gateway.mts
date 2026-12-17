@@ -5947,6 +5947,7 @@ const oauthSignIn = createOAuthSignIn({
     events.emit("mcp", { action: "changed", scope: "gateway" });
     scheduleCodexRefresh();
   },
+  log: (line) => console.warn(line), // every way a sign-in fails, in the gateway's log (never a code, state or token)
 });
 setInterval(() => void oauthSignIn.refreshDue().catch(() => {}), 60_000).unref();
 let cachedOAuthRoutes: ReturnType<typeof createOAuthRoutes> | null = null;
@@ -5965,6 +5966,7 @@ const oauthRoutes = () =>
       const entry = gateway.servers.find((candidate) => candidate.name === server);
       return Boolean(gateway.enabled && entry && !entry.unavailable);
     },
+    log: (line) => console.warn(line),
     send,
     readBody,
     requireJson,

@@ -2646,14 +2646,15 @@ export function seedMcp({
       "project-gamma": { mcpServers: { playwright: { enabled: false } } },
     };
   }
-  // T3's Labs MCP Gateway (`mcpGateway.*`), off until a test turns it on (`fixture.gateway`), as in the T3 installed here, which has none.
+  // T3's Labs MCP Gateway (`mcpGateway.*`), off until a test turns it on (`fixture.gateway`). Its shape is the T3 nightly's of 2026-12:
+  // `mcpGateway.servers` answers `{ enabled, servers: [{ name, signIn }] }`, and the sign-in RPCs take `{ server }` (else T3's schema refuses).
   // The sign-in page is never visited: a test finishes it by completing with an address that carries a `code`.
   let gatewayOn = false;
   const gatewaySignedIn = new Set<string>();
   const gatewayServers = () =>
     Object.entries(settings.mcpServers)
       .filter(([, entry]) => entry.transport?.type === "http")
-      .map(([name]) => ({ name, signedIn: gatewaySignedIn.has(name), signInRequired: true }));
+      .map(([name]) => ({ name, signIn: gatewaySignedIn.has(name) ? "signed-in" : "signed-out" }));
   const wire = () => JSON.parse(JSON.stringify({ providerModelPreferences: {}, ...settings }));
   const effective = (projectId?: string) => {
     const own = (projectId && settings.projectSettingsOverrides[projectId]?.mcpServers) || {};
@@ -2688,8 +2689,9 @@ export function seedMcp({
       }
       if (tag.startsWith("mcpGateway.")) {
         if (!gatewayOn) return { error: `Unknown request ${tag}` };
-        if (tag === "mcpGateway.servers") return { value: { servers: gatewayServers() } };
-        const name = String(payload?.name ?? "");
+        if (tag === "mcpGateway.servers") return { value: { enabled: true, servers: gatewayServers() } };
+        if (typeof payload?.server !== "string") return { error: `Missing key "server"` };
+        const name = payload.server;
         if (!settings.mcpServers[name]) return { error: `No server named ${name}` };
         if (tag === "mcpGateway.signIn.start")
           return {

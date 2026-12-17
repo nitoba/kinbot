@@ -1572,10 +1572,12 @@ export function GatewaySignInDialog({
     <SignInDialog server={server} flow={flow} elsewhere={Boolean(environmentId)} onClose={onClose} />
   );
   if (environmentId) return legacy();
+  // (#72) No chat here whose agent could sign in: on the computer, a server T3's gateway can't sign in (Labs off) is signed in by Kinbot.
   return (
     <SignInSheet
       server={server}
       bots={botsWaitingOn(server)}
+      onThisComputer
       legacy={legacy}
       onSignedIn={() => {
         markServerSignedIn(server);

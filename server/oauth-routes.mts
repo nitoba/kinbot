@@ -2,8 +2,10 @@
 // page, which the authorization server sends the browser to: it carries no login, and a sign-in finishes there only with the one-use `state`
 // Kinbot made for it (`oauth-signin.mts`).
 //   GET    /api/oauth/return-address   where a sign-in started on this request comes back to: { kind: "local" | "remote" | "none", host?, via?, label?, reason? }
-//   POST   /api/oauth/start            { server, environmentId? } -> the flow. 409 `local` (this computer: T3's own sign-in does it), `no-remote-access`
-//                                      or `unlisted-address` (the page was opened by an address Kinbot isn't set up on).
+//   POST   /api/oauth/start            { server, environmentId?, onThisComputer? } -> the flow. 409 `local` (this computer: T3's own sign-in does it), `no-remote-access`
+//                                      or `unlisted-address` (the page was opened by an address Kinbot isn't set up on). On this computer, with
+//                                      `onThisComputer` (the Needs you card's sign-in, which has no chat whose agent could sign in), a server
+//                                      T3's Labs MCP Gateway can't sign in is signed in by Kinbot, back to this gateway's loopback address.
 //   GET    /api/oauth/flows/:id        how that flow stands (waiting, connected, elsewhere, failed, cancelled, expired); 404 once it is forgotten
 //   DELETE /api/oauth/flows/:id        the person cancelled: the link stops working
 //   GET    /api/oauth/needs            { servers, signedIn }: servers Kinbot signed in once whose refresh token was refused (they need the person again), and when each one now signed in was
@@ -68,12 +70,18 @@ export function createOAuthRoutes({
   readBody,
   requireJson,
   allowsServer = async () => true,
+  loopbackOrigin = () => null,
+  gatewaySignsIn = async () => false,
 }: {
   signin: OAuthSignIn;
   /** (#306) Whether the request's organization may use this server: a sign-in is the server's, so it is that organization's. */
   allowsServer?: (req: IncomingMessage, server: string) => Promise<boolean>;
   /** Where a sign-in started on this request comes back to (the gateway knows its configured origins and whether the request is remote). */
   returnAddress: (req: IncomingMessage) => Promise<ReturnAddress>;
+  /** This gateway's own loopback origin (`loopbackReturnOrigin`), or null when it has none. */
+  loopbackOrigin?: () => string | null;
+  /** Whether T3's Labs MCP Gateway can sign this server in on this computer (on, and the server not `unavailable`). */
+  gatewaySignsIn?: (server: string) => Promise<boolean>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -145,7 +153,11 @@ export function createOAuthRoutes({
         if (environmentId)
           throw failure("Sign in to a server on another machine from that machine.", 409, "other-machine");
         const found = await returnAddress(req);
-        if (found.kind === "local") throw failure(WORDS.local, 409, "local");
+        if (found.kind === "local") {
+          const origin = body?.onThisComputer === true ? loopbackOrigin() : null;
+          if (!origin || (await gatewaySignsIn(server))) throw failure(WORDS.local, 409, "local");
+          return signin.start({ server, environmentId, origin, via: "this-computer" });
+        }
         if (found.kind === "none") throw failure(WORDS[found.reason], 409, found.reason);
         return signin.start({ server, environmentId, origin: found.origin, via: found.via });
       });

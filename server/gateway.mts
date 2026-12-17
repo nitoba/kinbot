@@ -361,7 +361,7 @@ import { createMcpRoutes } from "./routes/mcp.mts";
 import { createMcpServers } from "./mcp-servers.mts";
 import { createMcpImportRoutes } from "./mcp-import-routes.mts";
 import { createDiscoveredClient, discoverOAuth } from "./mcp-oauth-probe.mts";
-import { configuredReturnOrigins, returnAddressFor } from "./oauth-return.mts";
+import { configuredReturnOrigins, loopbackReturnOrigin, returnAddressFor } from "./oauth-return.mts";
 import { createOAuthRoutes } from "./oauth-routes.mts";
 import { createOAuthSignIn } from "./oauth-signin.mts";
 import { createTokenDelivery } from "./oauth-deliver.mts";
@@ -5958,6 +5958,13 @@ const oauthRoutes = () =>
         configured: await returnOrigins(),
         isRemote: requestIsRemote(req) || onTailnet(req, exposure),
       }),
+    // On this computer, a server T3's Labs MCP Gateway can't sign in (Labs off, say) comes back to this gateway's own port.
+    loopbackOrigin: () => loopbackReturnOrigin(cfg.port),
+    gatewaySignsIn: async (server) => {
+      const gateway = await mcpServers().gatewayServers();
+      const entry = gateway.servers.find((candidate) => candidate.name === server);
+      return Boolean(gateway.enabled && entry && !entry.unavailable);
+    },
     send,
     readBody,
     requireJson,

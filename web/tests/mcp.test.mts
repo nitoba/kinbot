@@ -103,26 +103,26 @@ test("a server copied from another machine keeps its definition and asks for eve
 });
 
 test("the MCP Gateway's word on a server: signed in, wanting a sign-in, or not its business", () => {
+  // T3's `mcpGateway.servers` as the 2026-12 nightly answers it (docs/mcp.md).
   const list = {
     gateway: {
       supported: true,
+      enabled: false,
       servers: [
-        { name: "docs", signedIn: true },
-        { name: "mail", signedIn: false, signInRequired: true },
-        { name: "wiki" },
-        { name: "open", signInRequired: false },
-        { name: "dated", signedInAt: "2026-01-01T00:00:00Z" },
+        { name: "docs", signIn: "signed-in" as const },
+        { name: "mail", signIn: "signed-out" as const, unavailable: "labs-off" },
+        { name: "wiki", signIn: "unreachable" as const },
+        { name: "open", signIn: "no-sign-in" as const, unavailable: "runs-locally" },
       ],
     },
   };
   assert.equal(gatewaySignIn(list, "docs"), "signed-in");
-  assert.equal(gatewaySignIn(list, "dated"), "signed-in");
-  assert.equal(gatewaySignIn(list, "mail"), "signed-out");
-  assert.equal(gatewaySignIn(list, "wiki"), "signed-out");
+  assert.equal(gatewaySignIn(list, "mail"), "signed-out", "T3 can't sign it in, but it still needs one");
+  assert.equal(gatewaySignIn(list, "wiki"), null, "a server that didn't answer is no sign-in to ask for");
   assert.equal(gatewaySignIn(list, "open"), null, "a server that needs no sign-in offers none");
   assert.equal(gatewaySignIn(list, "files"), null, "a server the gateway doesn't handle");
   assert.equal(
-    gatewaySignIn({ gateway: { supported: false, servers: [{ name: "docs", signedIn: true }] } }, "docs"),
+    gatewaySignIn({ gateway: { supported: false, servers: [{ name: "docs", signIn: "signed-in" }] } }, "docs"),
     null,
   );
   assert.equal(gatewaySignIn({}, "docs"), null);

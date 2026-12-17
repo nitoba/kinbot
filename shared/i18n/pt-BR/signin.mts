@@ -42,6 +42,7 @@ export const PT_SIGNIN: Record<keyof typeof EN_SIGNIN, string> = {
   "sheet.sendsBack": "{provider} traz você de volta ao Kinbot",
   "sheet.steps": "Passos do login",
   "sheet.comesBack": "Volta para este celular",
+  "sheet.comesBackComputer": "Volta para este computador",
   "sheet.openAgain": "Abrir {provider} de novo",
   "sheet.openProvider": "Abrir {provider}",
   "sheet.someBots": "seus bots",

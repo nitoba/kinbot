@@ -618,3 +618,139 @@ test("the verify route stages the proposed input and answers without an MCP chan
   await failing.handle({ method: "POST", headers: {} } as any, {} as any, new URL("http://x/api/mcp/verify"));
   assert.deepEqual(sent.at(-1), { status: 422, body: { error: "Couldn't reach the server. Check the URL." } });
 });
+
+/**
+ * T3's Labs MCP Gateway as the installed nightly answers it (read from its bundle, docs/mcp.md): every sign-in call takes `{ server }`,
+ * and a payload without it never reaches the handler. `enabled` is the Labs switch; with it off, T3 refuses with a ProviderMcpSignInError.
+ */
+function gatewayT3({ enabled = true }: { enabled?: boolean } = {}) {
+  const calls: { tag: string; payload: any }[] = [];
+  const signInError = (detail: string) =>
+    new Error(JSON.stringify({ _tag: "ProviderMcpSignInError", server: "nubank", detail }));
+  const rpc = async (tag: string, payload: any) => {
+    calls.push({ tag, payload });
+    if (tag === "server.getSettings")
+      return {
+        mcpServers: { nubank: { enabled: true, transport: { type: "http", url: "https://mcp.nubank.com.br/mcp" } } },
+      };
+    if (tag === "mcpGateway.servers")
+      return {
+        enabled,
+        servers: [
+          {
+            name: "nubank",
+            summary: "https://mcp.nubank.com.br/mcp",
+            signIn: "signed-out",
+            ...(enabled ? {} : { unavailable: "labs-off" }),
+          },
+          { name: "files", summary: "npx files", signIn: "no-sign-in", unavailable: "runs-locally" },
+          { name: "docs", summary: "https://docs.test/mcp", signIn: "signed-in" },
+        ],
+      };
+    if (tag.startsWith("mcpGateway.sign")) {
+      // Effect's schema decode: a payload without `server` is a defect before the handler (no trace span, no tagged error).
+      if (typeof payload?.server !== "string") throw new Error('defect: "Missing key at [\\"server\\"]"');
+      if (!enabled) throw signInError("Turn on Labs → MCP gateway to sign servers in here.");
+      if (tag === "mcpGateway.signIn.start") return { authorizationUrl: "https://mcp.nubank.com.br/authorize?x=1" };
+      if (tag === "mcpGateway.signIn.complete") return { signedInAt: "2026-12-17T12:00:00.000Z" };
+      if (tag === "mcpGateway.signOut") return undefined;
+    }
+    return {};
+  };
+  return { rpc, calls };
+}
+
+test("the gateway sign-in sends T3 the server by the key its RPC takes", async () => {
+  const t3 = gatewayT3();
+  const mcp = createMcpServers({ rpc: t3.rpc, mcpTool: async () => ({}) });
+  assert.deepEqual(await mcp.gatewaySignIn("start", { name: "nubank" }), {
+    authorizationUrl: "https://mcp.nubank.com.br/authorize?x=1",
+    signedInAt: null,
+  });
+  assert.deepEqual(
+    t3.calls.filter((call) => call.tag === "mcpGateway.signIn.start").map((call) => call.payload),
+    [{ server: "nubank" }],
+  );
+  assert.deepEqual(
+    await mcp.gatewaySignIn("complete", { name: "nubank", callbackUrl: "http://localhost:1/cb?code=c&state=s" }),
+    { signedInAt: "2026-12-17T12:00:00.000Z" },
+  );
+  assert.deepEqual(t3.calls.at(-1)!.payload, { server: "nubank", callbackUrl: "http://localhost:1/cb?code=c&state=s" });
+  assert.deepEqual(await mcp.gatewaySignIn("signOut", { name: "nubank" }), { signedOut: true });
+  assert.deepEqual(t3.calls.at(-1)!.payload, { server: "nubank" });
+});
+
+test("the gateway's servers keep T3's sign-in state, the Labs switch and why T3 can't sign one in", async () => {
+  const mcp = createMcpServers({ rpc: gatewayT3({ enabled: false }).rpc, mcpTool: async () => ({}) });
+  assert.deepEqual(await mcp.gatewayServers(), {
+    supported: true,
+    enabled: false,
+    servers: [
+      { name: "nubank", signIn: "signed-out", unavailable: "labs-off" },
+      { name: "files", signIn: "no-sign-in", unavailable: "runs-locally" },
+      { name: "docs", signIn: "signed-in" },
+    ],
+  });
+});
+
+test("a gateway sign-in that fails says so as a sign-in, with T3's own words when they are safe", async () => {
+  const sent: { status: number; body: any }[] = [];
+  const logged: string[] = [];
+  const original = console.error;
+  console.error = (...args: unknown[]) => void logged.push(args.map(String).join(" "));
+  try {
+    const routes = (rpc: (tag: string, payload: any) => Promise<any>) =>
+      createMcpRoutes({
+        mcp: createMcpServers({ rpc, mcpTool: async () => ({}) }),
+        events: { emit: () => {} } as any,
+        send: (_res, status, body: any) => {
+          sent.push({ status, body });
+        },
+        readBody: async () => ({ name: "nubank", callbackUrl: "http://localhost:1/cb?code=SECRET-CODE&state=s" }),
+        requireJson: () => {},
+      });
+    const post = (r: ReturnType<typeof routes>, step: string) =>
+      r.handle({ method: "POST", headers: {} } as any, {} as any, new URL(`http://x/api/mcp/gateway/${step}`));
+    // T3's ProviderMcpSignInError is safe to show (T3 never puts a callback, code or token in it).
+    await post(routes(gatewayT3({ enabled: false }).rpc), "start");
+    assert.deepEqual(sent.at(-1), {
+      status: 502,
+      body: { error: "Turn on Labs → MCP gateway to sign servers in here." },
+    });
+    // Anything else gets a plain sign-in message, never the save message, and the real error goes to the log without the code.
+    const broken = async (tag: string) => {
+      if (tag.startsWith("mcpGateway.sign")) throw new Error("socket closed 1006");
+      return {};
+    };
+    await post(routes(broken), "complete");
+    assert.equal(sent.at(-1)!.status, 502);
+    assert.equal(sent.at(-1)!.body.error, "Couldn't finish the sign-in to nubank.");
+    await post(routes(broken), "start");
+    assert.equal(sent.at(-1)!.body.error, "Couldn't start the sign-in to nubank.");
+    // An error nobody expected (no status) still answers as a sign-in.
+    const unexpected = createMcpRoutes({
+      mcp: {
+        gatewaySignIn: async () => {
+          throw new TypeError("boom");
+        },
+      } as any,
+      events: { emit: () => {} } as any,
+      send: (_res, status, body: any) => {
+        sent.push({ status, body });
+      },
+      readBody: async () => ({ name: "nubank" }),
+      requireJson: () => {},
+    });
+    await post(unexpected, "start");
+    assert.deepEqual(sent.at(-1), {
+      status: 500,
+      body: { error: "Something went wrong with the sign-in. Try again in a moment." },
+    });
+    assert.ok(logged.some((line) => line.includes("TypeError") && line.includes("boom")));
+    for (const answer of sent) assert.doesNotMatch(answer.body.error, /saving the MCP server/);
+    assert.ok(logged.some((line) => line.includes("socket closed 1006")));
+    assert.equal(logged.join("\n").includes("SECRET-CODE"), false);
+  } finally {
+    console.error = original;
+  }
+});

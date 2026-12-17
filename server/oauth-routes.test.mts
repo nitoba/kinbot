@@ -15,7 +15,14 @@ import { createOAuthSignIn } from "./oauth-signin.mts";
 
 const HOST = "kinbot.tail8c2e.ts.net";
 
-async function setup(t: TestContext, { remote = true, access = true } = {}) {
+async function setup(
+  t: TestContext,
+  {
+    remote = true,
+    access = true,
+    gatewaySignsIn = false,
+  }: { remote?: boolean; access?: boolean; gatewaySignsIn?: boolean } = {},
+) {
   const fake = await startFakeOAuthMcp();
   t.after(() => fake.close());
   const dir = await mkdtemp(path.join(tmpdir(), "kinbot-oauth-routes-"));
@@ -31,9 +38,14 @@ async function setup(t: TestContext, { remote = true, access = true } = {}) {
   const configured = configuredReturnOrigins({
     access: access ? { tailscale: { url: `https://${HOST}`, serving: true } } : null,
   });
+  let port = 0;
+  const gatewayAsked: string[] = [];
   const routes = createOAuthRoutes({
     signin,
     returnAddress: async (req) => returnAddressFor(req, { configured, isRemote: remote }),
+    // This gateway's own loopback address, the way gateway.mts gives it (its port, never the page's Host).
+    loopbackOrigin: () => `http://127.0.0.1:${port}`,
+    gatewaySignsIn: async (server) => (gatewayAsked.push(server), gatewaySignsIn),
     send: (res, status, body, headers = {}) => {
       res.writeHead(status, { "content-type": "application/json", ...headers });
       res.end(JSON.stringify(body));
@@ -54,7 +66,7 @@ async function setup(t: TestContext, { remote = true, access = true } = {}) {
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => new Promise<void>((resolve) => (server.closeAllConnections(), server.close(() => resolve()))));
-  const port = (server.address() as AddressInfo).port;
+  port = (server.address() as AddressInfo).port;
   // `fetch` doesn't let a script write Host; a real client (or an attacker) can, so this goes through node:http.
   const call = (method: string, target: string, { host = HOST, body }: { host?: string; body?: unknown } = {}) =>
     new Promise<{ status: number; headers: Headers; text: string }>((resolve, reject) => {
@@ -81,7 +93,7 @@ async function setup(t: TestContext, { remote = true, access = true } = {}) {
       request.on("error", reject);
       request.end(body ? JSON.stringify(body) : undefined);
     });
-  return { fake, call, delivered };
+  return { fake, call, delivered, port: () => port, gatewayAsked };
 }
 
 const start = (call: Awaited<ReturnType<typeof setup>>["call"], host = HOST, server = "gmail") =>
@@ -165,4 +177,45 @@ test("cancelling a flow, a flow that is gone, and a return page that was never a
   assert.match(stray.text, /isn't valid/);
   const needs = JSON.parse((await call("GET", "/api/oauth/needs")).text);
   assert.deepEqual(needs, { servers: [], signedIn: [] });
+});
+
+test("on this computer, a server T3's gateway can't sign in is signed in by Kinbot and comes back to this gateway's loopback address", async (t) => {
+  const { fake, call, delivered, port, gatewayAsked } = await setup(t, { remote: false });
+  const here = `127.0.0.1:${port()}`;
+  // Without asking for it (a chat's notice: the agent's own sign-in works here), this computer still gets T3's.
+  assert.equal(JSON.parse((await start(call, here)).text).code, "local");
+  const started = await call("POST", "/api/oauth/start", {
+    host: "localhost:5173",
+    body: { server: "gmail", onThisComputer: true },
+  });
+  assert.equal(started.status, 200);
+  const flow = JSON.parse(started.text);
+  assert.deepEqual(gatewayAsked, ["gmail"]);
+  assert.deepEqual(flow.returnAddress, { host: here, via: "this-computer", label: "this computer" });
+  // The return address is this gateway's own loopback origin, whatever Host the page was opened by.
+  assert.deepEqual(fake.registrations[0]!.redirect_uris, [`http://${here}/oauth/callback`]);
+  const consent = await fetch(flow.authorizationUrl, { redirect: "manual" });
+  const back = new URL(consent.headers.get("location")!);
+  assert.equal(back.origin, `http://${here}`);
+  const page = await call("GET", back.pathname + back.search, { host: here });
+  assert.match(page.text, /You're signed in/);
+  assert.equal(JSON.parse((await call("GET", `/api/oauth/flows/${flow.id}`, { host: here })).text).state, "connected");
+  assert.deepEqual(delivered, ["fake-access-1"]);
+});
+
+test("on this computer, a server T3's gateway can sign in stays T3's, and a remote request never gets the loopback address", async (t) => {
+  const gateway = await setup(t, { remote: false, gatewaySignsIn: true });
+  const refused = await gateway.call("POST", "/api/oauth/start", {
+    host: `127.0.0.1:${gateway.port()}`,
+    body: { server: "gmail", onThisComputer: true },
+  });
+  assert.equal(JSON.parse(refused.text).code, "local");
+  assert.equal(gateway.fake.registrations.length, 0);
+  const remote = await setup(t);
+  const flow = JSON.parse(
+    (await remote.call("POST", "/api/oauth/start", { body: { server: "gmail", onThisComputer: true } })).text,
+  );
+  assert.equal(flow.returnAddress.via, "tailscale");
+  assert.deepEqual(remote.fake.registrations[0]!.redirect_uris, [`https://${HOST}/oauth/callback`]);
+  assert.deepEqual(remote.gatewayAsked, []);
 });

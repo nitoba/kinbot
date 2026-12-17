@@ -277,10 +277,9 @@ test("one machine shows its servers with no machine switcher", async () => {
   await render(h(McpServersPane));
   assert.equal(document.querySelector('[role="radiogroup"][aria-label="Machine"]'), null);
   assert.deepEqual(rows(), ["docs"]);
-  assert.deepEqual(
-    sent.map((request) => request.url),
-    ["/api/mcp"],
-  );
+  // Its own list, and (#72) the servers Kinbot signed in itself, read by the store Needs you and Connectors share (which reads the list too).
+  assert.equal(sent[0]?.url, "/api/mcp");
+  assert.deepEqual([...new Set(sent.map((request) => request.url))].toSorted(), ["/api/mcp", "/api/oauth/needs"]);
 });
 
 test("a second machine adds the switcher, and every change goes to the machine that is showing", async () => {

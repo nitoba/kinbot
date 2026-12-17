@@ -27,10 +27,17 @@ export type McpList = {
   supported: boolean;
   servers: Record<string, McpServer>;
   projects: Record<string, Record<string, McpServer>>;
-  gateway?: {
-    supported: boolean;
-    servers: Array<{ name: string; signedIn?: boolean; signInRequired?: boolean; [key: string]: unknown }>;
-  } | null;
+  gateway?: McpGateway | null;
+};
+/** T3's Labs MCP Gateway (`GET /api/mcp/gateway`): `enabled` is its Labs switch; `unavailable` says why T3 can't sign a server in. */
+export type McpGateway = {
+  supported: boolean;
+  enabled?: boolean;
+  servers: Array<{
+    name: string;
+    signIn: "signed-in" | "signed-out" | "unreachable" | "no-sign-in";
+    unavailable?: string;
+  }>;
 };
 export type McpEffective = { name: string; enabled: boolean };
 export type McpSyncResult = {
@@ -111,10 +118,7 @@ export const mcpApi = {
   /** Sync global MCP definitions across all online directly paired machines. */
   sync: (input: { names?: string[]; sourceEnvironmentId?: string; targetEnvironmentIds?: string[] } = {}) =>
     req<McpSyncResult>("/api/mcp/sync", { method: "POST", body: JSON.stringify(input) }),
-  gateway: (environmentId?: string) =>
-    req<{ supported: boolean; servers: Array<{ name: string; signedIn?: boolean; signInRequired?: boolean }> }>(
-      `/api/mcp/gateway${envQuery(environmentId)}`,
-    ),
+  gateway: (environmentId?: string) => req<McpGateway>(`/api/mcp/gateway${envQuery(environmentId)}`),
   gatewaySignInStart: (server: string, environmentId?: string) =>
     req<{ authorizationUrl: string | null; signedInAt: string | null }>(
       `/api/mcp/gateway/start${envQuery(environmentId)}`,
@@ -159,8 +163,7 @@ export function gatewaySignIn(
   if (!list?.gateway?.supported) return null;
   const entry = list.gateway.servers.find((candidate) => candidate.name === server);
   if (!entry) return null;
-  if (entry.signedIn === true || (typeof entry.signedInAt === "string" && entry.signedInAt !== "")) return "signed-in";
-  return entry.signInRequired === false ? null : "signed-out";
+  return entry.signIn === "signed-in" || entry.signIn === "signed-out" ? entry.signIn : null;
 }
 
 /**

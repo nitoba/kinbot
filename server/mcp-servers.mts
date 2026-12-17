@@ -281,6 +281,59 @@ function verifyTransport(transport: T3Transport): VerifyServer {
   return { url: transport.url, headers: values(transport.headers) };
 }
 
+/** T3's sign-in states for a server on its Labs MCP Gateway. */
+const GATEWAY_SIGN_IN = new Set(["signed-in", "signed-out", "unreachable", "no-sign-in"]);
+export type GatewayServer = {
+  name: string;
+  signIn: "signed-in" | "signed-out" | "unreachable" | "no-sign-in";
+  /** Why T3 can't sign it in for the gateway; absent when it can. */
+  unavailable?: string;
+};
+
+/** The `detail` of a ProviderMcpSignInError T3 failed with, or "". T3 never puts a callback URL, code or token in it. */
+export function t3SignInDetail(error: unknown): string {
+  for (const part of String((error as Error)?.message ?? "").split("; ")) {
+    try {
+      const parsed = JSON.parse(part);
+      if (parsed?._tag === "ProviderMcpSignInError" && typeof parsed.detail === "string")
+        return parsed.detail.slice(0, 300);
+    } catch {
+      /* not T3's sign-in error */
+    }
+  }
+  return "";
+}
+
+/**
+ * A sign-in error as it may be logged: its name and message with the pasted callback address and every query value (a code, state or
+ * token a decode error could echo back) taken out.
+ */
+export function signInErrorForLog(error: unknown, callbackUrl = ""): string {
+  let text = `${(error as Error)?.name ?? "Error"}: ${String((error as Error)?.message ?? error)}`;
+  if (callbackUrl) text = text.split(callbackUrl).join("[callback]");
+  return text.replace(/([?&#][\w.-]+=)[^&#\s"']*/g, "$1…").slice(0, 300);
+}
+
+/**
+ * A sign-in T3 refused or couldn't do: T3's own words when it gave a ProviderMcpSignInError, a plain sign-in message otherwise. The
+ * real error is logged without the request (which may carry the callback address and its code).
+ */
+function signInFailure(error: unknown, server: string, step: string, callbackUrl = "") {
+  const detail = t3SignInDetail(error);
+  if (!detail) {
+    console.error(`[mcp] sign-in ${step} for ${server} failed:`, signInErrorForLog(error, callbackUrl));
+  }
+  return failure(
+    detail ||
+      (step === "complete"
+        ? `Couldn't finish the sign-in to ${server}.`
+        : step === "signOut"
+          ? `Couldn't sign out of ${server}.`
+          : `Couldn't start the sign-in to ${server}.`),
+    502,
+  );
+}
+
 export function createMcpServers({
   rpc,
   envRpc,
@@ -457,40 +510,73 @@ export function createMcpServers({
     }
   }
 
-  /** Read T3 Code's Labs MCP Gateway server sign-in states (`mcpGateway.servers`). */
-  async function gatewayServers(environmentId?: string | null): Promise<{ supported: boolean; servers: unknown[] }> {
+  /**
+   * T3 Code's Labs MCP Gateway (`mcpGateway.servers`), as the T3 nightly of 2026-12 answers it: `enabled` is the Labs switch, and each
+   * server says where T3's own sign-in stands (`signIn`) and, when T3 can't sign it in for the gateway, why (`unavailable`: `labs-off`,
+   * `turned-off`, `runs-locally`, `insecure-address`). Only those fields are passed on (not the summary or icon).
+   */
+  async function gatewayServers(environmentId?: string | null): Promise<{
+    supported: boolean;
+    enabled?: boolean;
+    servers: GatewayServer[];
+  }> {
     try {
       const value = await callRpc(environmentId, "mcpGateway.servers", {});
-      const list = Array.isArray(value?.servers) ? value.servers : Array.isArray(value) ? value : null;
-      return list ? { supported: true, servers: list } : { supported: false, servers: [] };
+      const list = Array.isArray(value?.servers) ? value.servers : null;
+      if (!list) return { supported: false, servers: [] };
+      return {
+        supported: true,
+        enabled: value.enabled === true,
+        servers: list.flatMap((entry: any) =>
+          typeof entry?.name === "string" && validServerName(entry.name)
+            ? [
+                {
+                  name: entry.name,
+                  signIn: GATEWAY_SIGN_IN.has(entry.signIn) ? entry.signIn : "no-sign-in",
+                  ...(typeof entry.unavailable === "string" ? { unavailable: entry.unavailable } : {}),
+                },
+              ]
+            : [],
+        ),
+      };
     } catch {
       return { supported: false, servers: [] };
     }
   }
 
-  /** Sign in or out of an HTTP MCP server centrally through T3 Code's Labs MCP Gateway. */
+  /**
+   * Sign in or out of an HTTP MCP server centrally through T3 Code's Labs MCP Gateway. T3's RPCs take the server as `server`
+   * (`{ server }`, `{ server, callbackUrl }`); a payload without it never reaches T3's handler.
+   */
   async function gatewaySignIn(
     step: "start" | "complete" | "signOut",
     input: { name?: unknown; callbackUrl?: unknown; environmentId?: string | null },
   ) {
-    const serverName = String(input?.name ?? "");
-    checkName(serverName);
+    const server = String(input?.name ?? "");
+    checkName(server);
     const envId = input?.environmentId;
-    if (step === "start") {
-      const res = await callRpc(envId, "mcpGateway.signIn.start", { name: serverName });
-      return {
-        authorizationUrl: typeof res?.authorizationUrl === "string" ? res.authorizationUrl : null,
-        signedInAt: res?.signedInAt ?? null,
-      };
-    }
+    let callbackUrl = "";
     if (step === "complete") {
-      const callbackUrl = String(input?.callbackUrl ?? "").trim();
+      callbackUrl = String(input?.callbackUrl ?? "").trim();
       if (!callbackUrl || callbackUrl.length > 16_384) throw failure("Paste the address the sign-in page ended on.");
-      const res = await callRpc(envId, "mcpGateway.signIn.complete", { name: serverName, callbackUrl });
-      return { signedInAt: res?.signedInAt ?? null };
     }
-    await callRpc(envId, "mcpGateway.signOut", { name: serverName });
-    return { signedOut: true };
+    try {
+      if (step === "start") {
+        const res = await callRpc(envId, "mcpGateway.signIn.start", { server });
+        return {
+          authorizationUrl: typeof res?.authorizationUrl === "string" ? res.authorizationUrl : null,
+          signedInAt: typeof res?.signedInAt === "string" ? res.signedInAt : null,
+        };
+      }
+      if (step === "complete") {
+        const res = await callRpc(envId, "mcpGateway.signIn.complete", { server, callbackUrl });
+        return { signedInAt: typeof res?.signedInAt === "string" ? res.signedInAt : null };
+      }
+      await callRpc(envId, "mcpGateway.signOut", { server });
+      return { signedOut: true };
+    } catch (error) {
+      throw signInFailure(error, server, step, callbackUrl);
+    }
   }
 
   /**
@@ -697,19 +783,7 @@ export function createMcpServers({
           }
         : { signedInAt: result?.signedInAt ?? null };
     } catch (error) {
-      // T3's own message never carries the callback URL, codes or tokens; anything else stays generic.
-      let detail = "";
-      try {
-        const parsed = JSON.parse(String((error as Error)?.message ?? ""));
-        if (parsed?._tag === "ProviderMcpSignInError") detail = String(parsed.detail ?? "");
-      } catch {
-        /* not T3's sign-in error */
-      }
-      throw failure(
-        detail ||
-          (step === "start" ? `Couldn't start the sign-in to ${server}.` : `Couldn't finish the sign-in to ${server}.`),
-        502,
-      );
+      throw signInFailure(error, server, step, payload.callbackUrl);
     }
   }
 

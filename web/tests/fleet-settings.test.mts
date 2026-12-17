@@ -224,8 +224,8 @@ const lists = (): Record<string, any> => ({
     gateway: {
       supported: true,
       servers: [
-        { name: "mail", signedIn: false, signInRequired: true },
-        { name: "wiki", signedIn: true },
+        { name: "mail", signIn: "signed-out" },
+        { name: "wiki", signIn: "signed-in" },
       ],
     },
   },
@@ -256,11 +256,11 @@ function mcpGateway(store = lists()) {
     if (target.pathname === "/api/mcp/gateway/start")
       return { authorizationUrl: "https://idp.invalid/authorize?state=1", signedInAt: null };
     if (target.pathname === "/api/mcp/gateway/complete") {
-      entry.signedIn = true;
+      entry.signIn = "signed-in";
       return { signedInAt: "2026-01-01T00:00:00Z" };
     }
     if (target.pathname === "/api/mcp/gateway/sign-out") {
-      entry.signedIn = false;
+      entry.signIn = "signed-out";
       return { signedOut: true };
     }
     return {};
@@ -412,25 +412,25 @@ test("the MCP Gateway signs a server in and out from its row, on the machine tha
 
   await click(labelled("Sign out of wiki"));
   assert.deepEqual(writes().at(-1), ["POST", "/api/mcp/gateway/sign-out?environmentId=env-nas", { name: "wiki" }]);
-  assert.equal(store["env-nas"].gateway.servers[1].signedIn, false);
+  assert.equal(store["env-nas"].gateway.servers[1].signIn, "signed-out");
   assert.ok(labelled("Sign in to wiki"));
 });
 
 test("a gateway sign-in that is already good finishes without a page", async () => {
   const store = lists();
-  store.local.gateway = { supported: true, servers: [{ name: "docs", signedIn: false }] };
+  store.local.gateway = { supported: true, enabled: true, servers: [{ name: "docs", signIn: "signed-out" }] };
   mcpGateway(store);
   const answer = gateway;
   gateway = (request) => {
     if (request.url !== "/api/mcp/gateway/start") return answer(request);
-    store.local.gateway.servers[0].signedIn = true;
+    store.local.gateway.servers[0].signIn = "signed-in";
     return { authorizationUrl: null, signedInAt: "2026-01-01T00:00:00Z" };
   };
   await render(h(McpServersPane));
   await click(labelled("Sign in to docs"));
-  // The sheet asks Kinbot's own sign-in first; this computer is told to use T3's.
+  // The sheet asks Kinbot's own sign-in first; this computer, whose T3 gateway can sign docs in, is told to use T3's.
   assert.deepEqual(writes(), [
-    ["POST", "/api/oauth/start", { server: "docs" }],
+    ["POST", "/api/oauth/start", { server: "docs", onThisComputer: true }],
     ["POST", "/api/mcp/gateway/start", { name: "docs" }],
   ]);
   assert.equal(byText("a", "Open sign-in page"), undefined);

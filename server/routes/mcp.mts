@@ -2,7 +2,7 @@
 import type { IncomingMessage } from "node:http";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
-import type { McpServers } from "../mcp-servers.mts";
+import { signInErrorForLog, type McpServers } from "../mcp-servers.mts";
 
 /**
  * (#306) The organization a request is for, as MCP servers go: with two organizations or more, the page shows only its
@@ -45,16 +45,28 @@ export function createMcpRoutes({
   requireJson: (req: IncomingMessage) => void;
 }) {
   const router = createRouter();
-  const safe = (handler: (ctx: RouteContext) => Promise<unknown>) => async (ctx: RouteContext) => {
-    try {
-      return send(ctx.res, 200, await handler(ctx), { "cache-control": "no-store" });
-    } catch (error) {
-      const status = Number((error as { status?: number }).status) || 500;
-      return send(ctx.res, status, {
-        error: status === 500 ? "Something went wrong saving the MCP server." : String((error as Error).message),
-      });
-    }
-  };
+  /**
+   * An error with no status answers a fixed message, never its own (a failed save may repeat a secret). A sign-in route says so as a
+   * sign-in, and logs the real error without the callback address or any query value (`signInErrorForLog`).
+   */
+  const safe =
+    (handler: (ctx: RouteContext) => Promise<unknown>, { signIn = false } = {}) =>
+    async (ctx: RouteContext) => {
+      try {
+        return send(ctx.res, 200, await handler(ctx), { "cache-control": "no-store" });
+      } catch (error) {
+        const status = Number((error as { status?: number }).status) || 500;
+        if (status === 500 && signIn) console.error(`[mcp] ${ctx.url.pathname} failed:`, signInErrorForLog(error));
+        return send(ctx.res, status, {
+          error:
+            status !== 500
+              ? String((error as Error).message)
+              : signIn
+                ? "Something went wrong with the sign-in. Try again in a moment."
+                : "Something went wrong saving the MCP server.",
+        });
+      }
+    };
   // A PUT always carries an object: `null` never deletes (that's DELETE).
   const body = async (req: IncomingMessage) => {
     requireJson(req);
@@ -192,22 +204,28 @@ export function createMcpRoutes({
   );
   router.post(
     /^\/api\/mcp\/gateway\/(start|complete|sign-out)$/,
-    safe(async ({ req, url, match }) => {
-      const step = match![1] === "sign-out" ? "signOut" : (match![1] as "start" | "complete");
-      const input = await body(req);
-      await mustAllow(req, url, input.name);
-      const result = await mcp.gatewaySignIn(step, { ...input, environmentId: envOf(url) });
-      changed("gateway");
-      return result;
-    }),
+    safe(
+      async ({ req, url, match }) => {
+        const step = match![1] === "sign-out" ? "signOut" : (match![1] as "start" | "complete");
+        const input = await body(req);
+        await mustAllow(req, url, input.name);
+        const result = await mcp.gatewaySignIn(step, { ...input, environmentId: envOf(url) });
+        changed("gateway");
+        return result;
+      },
+      { signIn: true },
+    ),
   );
   router.post(
     /^\/api\/mcp\/sign-in\/(start|complete|check)$/,
-    safe(async ({ req, url, match }) => {
-      const input = await body(req);
-      await mustAllow(req, url, input.server);
-      return mcp.signIn(match![1] as "start" | "complete" | "check", { ...input, environmentId: envOf(url) });
-    }),
+    safe(
+      async ({ req, url, match }) => {
+        const input = await body(req);
+        await mustAllow(req, url, input.server);
+        return mcp.signIn(match![1] as "start" | "complete" | "check", { ...input, environmentId: envOf(url) });
+      },
+      { signIn: true },
+    ),
   );
 
   return { handle: router.handle };

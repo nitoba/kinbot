@@ -560,7 +560,7 @@ test(
       assert.equal(listed.gateway.supported, true);
       assert.deepEqual(
         listed.gateway.servers.find((entry: Json) => entry.name === "eleven"),
-        { name: "eleven", signedIn: false, signInRequired: true },
+        { name: "eleven", signIn: "signed-out" },
       );
       const started = await fixture.request("/api/mcp/gateway/start", "POST", { name: "eleven" });
       assert.equal(started.status, 200);
@@ -573,7 +573,7 @@ test(
       const still = (await fixture.request("/api/mcp/gateway")).body.servers.find(
         (entry: Json) => entry.name === "eleven",
       );
-      assert.equal(still.signedIn, false);
+      assert.equal(still.signIn, "signed-out");
       const done = await fixture.request("/api/mcp/gateway/complete", "POST", {
         name: "eleven",
         callbackUrl: "http://localhost:1/callback?code=abc&state=xyz",
@@ -582,7 +582,7 @@ test(
       const after = (await fixture.request("/api/mcp/gateway")).body.servers.find(
         (entry: Json) => entry.name === "eleven",
       );
-      assert.equal(after.signedIn, true);
+      assert.equal(after.signIn, "signed-in");
       // A client registered by hand is stored with the server, its secret in T3's secret store.
       assert.equal(
         (

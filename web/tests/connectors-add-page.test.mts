@@ -201,7 +201,11 @@ let gw: {
 
 const gatewayView = () => ({
   supported: true,
-  servers: Object.keys(gw.servers).map((name) => ({ name, signedIn: gw.signedIn.has(name), signInRequired: true })),
+  enabled: true,
+  servers: Object.keys(gw.servers).map((name) => ({
+    name,
+    signIn: gw.signedIn.has(name) ? "signed-in" : "signed-out",
+  })),
 });
 
 const viewOf = (input: any) => ({

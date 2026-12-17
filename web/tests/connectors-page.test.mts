@@ -161,7 +161,7 @@ const MCP = {
     parked: { enabled: false, command: "echo" },
   },
   projects: { "p-atlas": { context7: { enabled: false } } },
-  gateway: { supported: true, servers: [{ name: "context7", signedIn: false, signInRequired: true }] },
+  gateway: { supported: true, servers: [{ name: "context7", signIn: "signed-out" }] },
 };
 const bot = (slug: string) => ({
   slug,
@@ -209,6 +209,20 @@ beforeEach(() => {
     if (url === "/api/connectors/bots")
       return reply(200, { executor: { except: [] }, denied: false, codex: { unresolved: [] } });
     if (url === "/api/mcp/gateway/sign-out") return reply(200, { signedOut: true });
+    if (url === "/api/oauth/start" && req.body?.onThisComputer === true)
+      return reply(200, {
+        id: "f1",
+        server: req.body.server,
+        state: "waiting",
+        expiresAt: "2026-12-17T12:10:00.000Z",
+        authorizationUrl: "https://auth.context7.test/authorize?client_id=k",
+        returnAddress: { host: "127.0.0.1:3780", via: "this-computer", label: "this computer" },
+        providerHost: "auth.context7.test",
+        connectedAt: null,
+        failure: null,
+      });
+    if (url === "/api/oauth/start")
+      return reply(409, { error: "On this computer, sign in the usual way.", code: "local" });
     if (url === "/api/mcp") return "error" in gateway.mcp ? reply(500, gateway.mcp) : reply(200, gateway.mcp);
     return reply(503, { error: "Not part of this test" });
   }) as typeof fetch;
@@ -725,7 +739,7 @@ test("each server row has its switch, saved through T3's route with the server a
 });
 
 test("a server the MCP Gateway holds a sign-in for offers Sign out, and signing out asks the gateway", async () => {
-  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signedIn: true }] } };
+  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signIn: "signed-in" }] } };
   await mount();
   assert.match(text($("[data-mcp=context7]")), /Signed in/);
   await click($("[data-mcp=filesystem] button[aria-expanded]"));
@@ -741,7 +755,7 @@ test("a server the MCP Gateway holds a sign-in for offers Sign out, and signing 
 
 test("a server that differs for some bots says so beside its name, as the old pane did", async () => {
   // MCP has context7 on, and Atlas's own switch off; it is signed in here, so it is in the list.
-  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signedIn: true }] } };
+  gateway.mcp = { ...MCP, gateway: { supported: true, servers: [{ name: "context7", signIn: "signed-in" }] } };
   await mount();
   assert.equal(text($("[data-mcp=context7] [data-exception]")), "Off for Atlas");
   assert.ok(!$("[data-mcp=filesystem] [data-exception]"), "a server that is the same for every bot has no label");
@@ -891,4 +905,15 @@ test("with no copies nothing is said", async () => {
   await mount();
   assert.equal(calls("GET", "/api/executor/copies").length, 1);
   assert.equal(text($("[data-executor-copies]")), "");
+});
+
+test("on the computer, Sign in for an app T3's gateway can't sign in opens Kinbot's own sign-in, back to this computer", async () => {
+  await mount();
+  await click(button("Sign in", $("[data-need='mcp:context7']")!));
+  assert.deepEqual(calls("POST", "/api/oauth/start")[0]?.body, { server: "context7", onThisComputer: true });
+  assert.equal(calls("POST", "/api/mcp/gateway/start").length, 0, "T3's gateway sign-in isn't asked first");
+  const sheet = $("[data-return]");
+  assert.ok(sheet, "the sheet shows where the sign-in comes back to");
+  assert.match(text(sheet), /Comes back to this computer 127\.0\.0\.1:3780 · this computer/);
+  assert.ok(!/saving the MCP server/.test(document.body.textContent ?? ""));
 });

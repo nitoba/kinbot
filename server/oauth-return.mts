@@ -7,7 +7,8 @@
 // was not set up to answer on. `X-Forwarded-Host` and `Forwarded` are never read: a proxy on this computer or a client can write them.
 import type { IncomingHttpHeaders } from "node:http";
 
-export type ReturnVia = "tailscale" | "tailscale-service" | "cloudflare" | "app-url" | "allowed-origin";
+export type ReturnVia =
+  "tailscale" | "tailscale-service" | "cloudflare" | "app-url" | "allowed-origin" | "this-computer";
 export type ReturnCandidate = { origin: string; via: ReturnVia };
 
 /** What the remote-access status says about the ways in, reduced to the parts this reads. */
@@ -99,4 +100,12 @@ export const VIA_LABEL: Record<ReturnVia, string> = {
   cloudflare: "Cloudflare",
   "app-url": "your address",
   "allowed-origin": "your address",
+  "this-computer": "this computer",
 };
+
+/**
+ * The return origin for a sign-in started on this computer: the gateway's own port on the IPv4 loopback (RFC 8252 §7.3), built from what
+ * the gateway listens on, never from a header. Only the browser on this computer can open it, which is the only one that asked.
+ */
+export const loopbackReturnOrigin = (port: number) =>
+  Number.isInteger(port) && port > 0 && port < 65_536 ? `http://127.0.0.1:${port}` : null;

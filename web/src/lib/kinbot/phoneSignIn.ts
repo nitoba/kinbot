@@ -49,7 +49,12 @@ async function call<T>(path: string, init: RequestInit = {}): Promise<T> {
 }
 
 export const oauthApi = {
-  start: (server: string) => call<Flow>("/api/oauth/start", { method: "POST", body: JSON.stringify({ server }) }),
+  /** `onThisComputer`: on the computer Kinbot runs on, sign in a server T3's gateway can't (the server answers 409 `local` when T3 can). */
+  start: (server: string, { onThisComputer = false }: { onThisComputer?: boolean } = {}) =>
+    call<Flow>("/api/oauth/start", {
+      method: "POST",
+      body: JSON.stringify(onThisComputer ? { server, onThisComputer: true } : { server }),
+    }),
   status: (id: string) => call<Flow>(`/api/oauth/flows/${encodeURIComponent(id)}`),
   cancel: (id: string) => call<Flow>(`/api/oauth/flows/${encodeURIComponent(id)}`, { method: "DELETE" }),
   /** The servers Kinbot signed in once whose refresh token was refused: they need the person again. */

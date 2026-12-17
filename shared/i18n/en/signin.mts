@@ -40,6 +40,7 @@ export const EN_SIGNIN = {
   "sheet.sendsBack": "{provider} sends you back to Kinbot",
   "sheet.steps": "Sign-in steps",
   "sheet.comesBack": "Comes back to this phone",
+  "sheet.comesBackComputer": "Comes back to this computer",
   "sheet.openAgain": "Open {provider} again",
   "sheet.openProvider": "Open {provider}",
   "sheet.someBots": "your bots",

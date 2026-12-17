@@ -5,7 +5,8 @@
 //
 // On the computer Kinbot runs on, and for a server Kinbot can't sign in by itself (it wants a Client ID made on its platform), the sheet gives
 // way to T3's own sign-in (`legacy`), the one that finishes by itself when the browser is on the T3 machine and takes a pasted address
-// otherwise. Nothing there changed.
+// otherwise. With `onThisComputer` (the Needs you card, which has no chat whose agent could sign in), a server T3's Labs MCP Gateway can't
+// sign in is signed in by Kinbot on the computer too, back to the gateway's own loopback address ("Comes back to this computer").
 import { clsx } from "clsx";
 import {
   ArrowRightIcon,
@@ -110,9 +111,11 @@ export function SignInSheet({
   legacy,
   onSignedIn,
   onClose,
+  onThisComputer = false,
 }: {
   server: string;
   bots?: readonly SheetBot[];
+  onThisComputer?: boolean;
   legacy: (why: "local" | "unsupported" | "other-machine") => ReactNode;
   onSignedIn: () => void;
   onClose: () => void;
@@ -145,18 +148,18 @@ export function SignInSheet({
   const begin = () => {
     setState({ kind: "starting" });
     flowId.current = null;
-    oauthApi.start(server).then(started, failedToStart);
+    oauthApi.start(server, { onThisComputer }).then(started, failedToStart);
   };
   useEffect(() => {
     let live = true;
-    oauthApi.start(server).then(
+    oauthApi.start(server, { onThisComputer }).then(
       (flow) => live && started(flow),
       (error) => live && failedToStart(error),
     );
     return () => {
       live = false;
     };
-  }, [server, started, failedToStart]);
+  }, [server, onThisComputer, started, failedToStart]);
 
   // While the sign-in page is open the sheet asks how it stands: every two seconds, and at once when the person comes back to this tab.
   const waitingFor = state.kind === "waiting" ? state.flow.id : "";
@@ -209,7 +212,14 @@ export function SignInSheet({
     setState({ kind: "cancelled" });
     if (id) await oauthApi.cancel(id).catch(() => {});
   };
+  const here = "flow" in state && state.flow?.returnAddress.via === "this-computer";
+  // Already on the computer: "Do it on my computer" is T3's own sign-in, right here.
   const onComputer = () => {
+    if (here) {
+      if (state.kind === "waiting" && flowId.current) void oauthApi.cancel(flowId.current).catch(() => {});
+      setState({ kind: "legacy", why: "local" });
+      return;
+    }
     toast(t("sheet.onComputerToast", { app }));
     leave();
   };
@@ -459,7 +469,9 @@ function Body({
         <div className="kin-si-return" data-return={flow.returnAddress.host}>
           <ShieldCheckIcon size={19} className="shrink-0 text-success-text" aria-hidden="true" />
           <div className="min-w-0">
-            <p className="text-[14.5px] font-semibold leading-5">{t("sheet.comesBack")}</p>
+            <p className="text-[14.5px] font-semibold leading-5">
+              {t(flow.returnAddress.via === "this-computer" ? "sheet.comesBackComputer" : "sheet.comesBack")}
+            </p>
             <code>
               {flow.returnAddress.host} · {flow.returnAddress.label}
             </code>

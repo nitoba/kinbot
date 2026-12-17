@@ -1,0 +1,14 @@
+{
+  "important": false,
+  "date": "2026-12-17",
+  "fixes": [
+    {
+      "en": "After you approve an app's sign-in, like Nubank, the page that opens says you're signed in and the app shows Connected, instead of a blank page.",
+      "pt-BR": "Depois de aprovar o login de um app, como o Nubank, a página que abre diz que você entrou e o app aparece como Conectado, em vez de uma página em branco."
+    },
+    {
+      "en": "Links to Kinbot sent from chat apps open the right place again.",
+      "pt-BR": "Links do Kinbot enviados por apps de chat voltam a abrir no lugar certo."
+    }
+  ]
+}

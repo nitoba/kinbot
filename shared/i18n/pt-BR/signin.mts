@@ -61,6 +61,7 @@ export const PT_SIGNIN: Record<keyof typeof EN_SIGNIN, string> = {
     "{provider} aceitou o login, mas o T3 Code não o recebeu. Veja se o T3 Code está rodando e tente de novo.",
   "sheet.fail.unreachable": "O Kinbot não conseguiu falar com {provider}. Veja a conexão e tente de novo.",
   "sheet.fail.refused": "{provider} recusou o login. Nada foi conectado: tente de novo.",
+  "sheet.fail.changed": "O endereço deste app mudou enquanto você entrava, então nada foi conectado. Tente de novo.",
   "sheet.noRemote.title": "Para entrar pelo celular é preciso o acesso remoto",
   "sheet.noRemote.text":
     "O aplicativo precisa trazer você de volta ao Kinbot, e fora de casa só o Tailscale ou o Cloudflare chegam nele.",

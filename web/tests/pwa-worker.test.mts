@@ -442,6 +442,10 @@ test("API, T3, auth, cross-origin, unknown static and mutations never enter shel
     "/login",
     "/logout",
     "/auth/callback",
+    // The gateway's own pages a browser is sent to from elsewhere: the sign-in's return page (the shell there is a blank tab and the code
+    // is never traded) and a chat app's one-time link.
+    "/oauth/callback?code=c&state=s&iss=https%3A%2F%2Fmcp.example",
+    "/go/abcdefghijklmnop",
     "/private.png",
     "https://external.invalid/assets/app.js",
   ]) {

@@ -40,6 +40,7 @@ import { exceptionNote, mcpShown } from "../lib/kinbot/connectors";
 import { BoneRow, Chip, Row, Rows, Tile } from "./kinbot/finish";
 import { toolGlyph } from "./kinbot/ConnectorParts";
 import { botsWaitingOn, markServerSignedIn } from "../lib/kinbot/signInNeedsStore";
+import { useKinbotSignIns } from "./kinbot/useSignInNeeds";
 
 const errorText = (error: unknown, fallback: string) =>
   error instanceof Error && error.message ? error.message : fallback;
@@ -120,6 +121,8 @@ export function McpServersPane() {
   // Sign-in notices come from this machine's conversations.
   const { notices: ownNotices } = useSignInNotices(Object.values(bots).map((bot) => bot.mainThreadId));
   const notices = remote ? [] : ownNotices;
+  // (#72) A server Kinbot signed in itself holds its token as a header: T3's gateway, which never saw that sign-in, still calls it signed out.
+  const kinbotSignIns = useKinbotSignIns();
   const [editing, setEditing] = useState<{ name: string | null; copy?: { name: string; server: McpServer } } | null>(
     null,
   );
@@ -213,7 +216,8 @@ export function McpServersPane() {
           </p>
         )}
         {names.map((name) => {
-          const gateway = gatewaySignIn(list, name);
+          const byKinbot = !remote && kinbotSignIns.some((entry) => entry.server === name);
+          const gateway = byKinbot ? "signed-in" : gatewaySignIn(list, name);
           return (
             <ServerRow
               key={name}
@@ -230,7 +234,7 @@ export function McpServersPane() {
               enabled={list.servers[name].enabled}
               command={list.servers[name].command !== undefined}
               busy={busy === name}
-              needsSignIn={notices.some((notice) => notice.server === name)}
+              needsSignIn={!byKinbot && notices.some((notice) => notice.server === name)}
               onOpen={() => setEditing({ name })}
               onToggle={(on) => void toggle(name, on)}
             >
@@ -244,7 +248,7 @@ export function McpServersPane() {
                   {t("mcp.signIn")}
                 </Pill>
               )}
-              {gateway === "signed-in" && (
+              {gateway === "signed-in" && !byKinbot && (
                 <button
                   type="button"
                   disabled={busy === name}

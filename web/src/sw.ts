@@ -329,7 +329,9 @@ self.addEventListener("fetch", (event) => {
     return;
   }
   if (request.method !== "GET") return;
-  if (/^(api|t3|cdn-cgi|login|logout|auth|welcome)(\/|$)/i.test(route)) return;
+  // The gateway's own pages go to the gateway: a sign-in's return page (`oauth/callback`, where the code is traded; the shell there was a
+  // blank tab and the sign-in never finished) and a chat app's one-time link (`go/…`).
+  if (/^(api|t3|cdn-cgi|login|logout|auth|oauth|go|welcome)(\/|$)/i.test(route)) return;
   if (request.mode === "navigate") {
     // An evicted page falls back to the original navigation, including any login redirect.
     event.respondWith(caches.open(SHELL).then(async (cache) => (await cache.match(INDEX, MATCH)) || fetch(request)));

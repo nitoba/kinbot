@@ -109,6 +109,11 @@ test("the failure card says where Google sent the person and where Kinbot asked 
     failureWords({ reason: "refused" }, { app: "Gmail", provider: "Google", expected: null }).body,
     /turned the sign-in down/,
   );
+  // The server's address changed while the person signed in: said as such, not as a refusal.
+  assert.match(
+    failureWords({ reason: "changed" }, { app: "Gmail", provider: "Google", expected: null }).body,
+    /address changed while you were signing in/,
+  );
 });
 
 test("no remote access leads to Remote access; an unknown address does not", () => {

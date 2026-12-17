@@ -1,0 +1,14 @@
+{
+  "important": false,
+  "date": "2026-12-17",
+  "fixes": [
+    {
+      "en": "Signing in to an app like Nubank from its sign-in notice now opens its sign-in page on this computer, instead of an error about saving the server.",
+      "pt-BR": "Entrar num app como o Nubank pelo aviso de login agora abre a página de login dele neste computador, em vez de um erro sobre salvar o servidor."
+    },
+    {
+      "en": "When a sign-in can't start, it says why in plain words.",
+      "pt-BR": "Quando um login não consegue começar, ele diz o motivo em palavras simples."
+    }
+  ]
+}

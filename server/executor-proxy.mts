@@ -49,6 +49,11 @@ export type ExecutorProxyDeps = {
   allowed: (slug: string) => boolean;
   /** The bot's approval mode for Executor's own prompts. */
   approval: (slug: string) => Promise<ExecutorElicitationMode | undefined>;
+  /**
+   * (stage 2.11) Why this bot may not call Executor's tools now (it is answering a person whose role doesn't allow it), or null.
+   * Asked for every request that calls a tool; listing them and the session's own messages go through.
+   */
+  guard?: (slug: string) => Promise<string | null>;
   fetch?: typeof globalThis.fetch;
   /** Limits, for tests. */
   bodyTimeoutMs?: number;
@@ -102,6 +107,23 @@ function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number):
   });
 }
 
+/**
+ * Whether a request's body calls a tool: null when it doesn't; the call's id when it is one message, none for a batch. A body
+ * that isn't JSON calls nothing here (Executor refuses it).
+ */
+function toolCallsIn(body: Buffer): { id?: unknown } | null {
+  let message: unknown;
+  try {
+    message = JSON.parse(body.toString("utf8"));
+  } catch {
+    return null;
+  }
+  const isCall = (one: unknown) =>
+    Boolean(one && typeof one === "object" && (one as { method?: unknown }).method === "tools/call");
+  if (Array.isArray(message)) return message.some(isCall) ? {} : null;
+  return isCall(message) ? { id: (message as { id?: unknown }).id ?? null } : null;
+}
+
 const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
 
 export function createExecutorProxy({
@@ -110,6 +132,7 @@ export function createExecutorProxy({
   profile,
   allowed,
   approval,
+  guard,
   fetch = globalThis.fetch,
   bodyTimeoutMs = BODY_TIMEOUT_MS,
   maxOpenPerBot = MAX_OPEN_PER_BOT,
@@ -192,6 +215,18 @@ export function createExecutorProxy({
                 ? "Executor's setup changed."
                 : "Bad request body.";
         return sendJson(status, { error: message }, { connection: "close" });
+      }
+    }
+    // (stage 2.11) A tool call in a person's turn needs their role to allow a connector's account.
+    const calls = guard && body ? toolCallsIn(body) : null;
+    if (calls) {
+      const refused = await guard!(slug).catch(() => "Kinbot couldn't check whose message you are answering.");
+      if (refused) {
+        release();
+        // One call answers as MCP does (a tool result that is an error), so the bot reads why; a batch is refused whole.
+        return calls.id !== undefined
+          ? sendJson(200, { jsonrpc: "2.0", id: calls.id, result: { content: [{ type: "text", text: refused }], isError: true } })
+          : sendJson(403, { error: refused });
       }
     }
     // The setup as it is now that the body is in: a revoke since the request was let in, or a bot taken off the list, refuses it.

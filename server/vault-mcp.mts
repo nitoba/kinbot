@@ -76,6 +76,11 @@ export interface BotToolsDeps {
   log?: (line: string) => void;
   secretFileTtlMs?: number;
   extra?: ExtraTools | null | (() => ExtraTools | null | Promise<ExtraTools | null>);
+  /**
+   * (stage 2.11) Why this bot may not run this tool now (it is answering a person whose role doesn't allow it), or null. Asked
+   * before every call, the Vault's and the extra tools' alike (guest-turn-tools.mts).
+   */
+  guard?: (name: string, auth: McpAuth) => Promise<string | null>;
 }
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -244,6 +249,7 @@ export function createBotTools({
   log = () => {},
   secretFileTtlMs = SECRET_FILE_TTL_MS,
   extra: extraTools = null,
+  guard,
 }: BotToolsDeps) {
   // Files from an earlier run have no timer left to delete them.
   const ready = tokenDir
@@ -551,6 +557,12 @@ export function createBotTools({
         return reply({ tools: [...TOOLS, ...(extra?.tools ?? [])] });
       case "tools/call": {
         const name = msg.params?.name;
+        const known = extra?.tools.some((t) => t.name === name) || TOOLS.some((t) => t.name === name);
+        const refused = known && guard ? await guard(String(name), auth) : null;
+        if (refused) {
+          log(`${auth.botSlug}: ${String(name)} refused in a person's turn`);
+          return reply(toolError(refused));
+        }
         if (extra?.tools.some((t) => t.name === name)) {
           return reply(
             await extra.call(name, msg.params?.arguments ?? {}, { botFor: (threadId) => botFor(threadId, auth), auth }),

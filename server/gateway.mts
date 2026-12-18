@@ -296,6 +296,7 @@ import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The 
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
+import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -4229,6 +4230,8 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
 // (#101) Executor's MCP for the bots, with Executor's token added here and the bot's approval mode applied on every request.
 const executorElicitation = (approval: Bot["executorApproval"]) =>
   approval === "automatic" ? ("automatic" as const) : approval === "ask" ? ("model" as const) : undefined;
+// (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
+const guestToolGuard = createGuestToolGuard(() => rooms.list());
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
@@ -4239,6 +4242,7 @@ const executorProxy = createExecutorProxy({
     const bot = await getBot(slug).catch(() => null);
     return executorElicitation(bot ? bot.executorApproval : "ask");
   },
+  guard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
 });
 // T3's own tools for the bots in the sandbox: only their own conversations (`t3-tools-rules.mts`). The relay outside the sandbox finds
 // this gateway, and the key only it has, in the keys' folder.
@@ -4253,6 +4257,7 @@ const t3Ownership = createT3Ownership({
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
+  guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name)),
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
@@ -4394,6 +4399,7 @@ const findThreadOwner = createThreadOwnerFinder({
   rooms: () => rooms.list(),
 });
 const botTools = createBotTools({
+  guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name)),
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.

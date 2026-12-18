@@ -434,7 +434,7 @@ export function openAccountStore(
     userAgent: string | null;
     address: string | null;
     trustId?: string | null;
-  }): { deviceId: string; deviceToken: string | null; sessionId: string } | null {
+  }): { deviceId: string; deviceToken: string | null; sessionId: string; ended: Ended } | null {
     return change(() => {
       const made = get<{ id: string; userId: string }>(`SELECT id, userId FROM "session" WHERE token = ?`, input.token);
       if (!made) return null;
@@ -444,7 +444,17 @@ export function openAccountStore(
       // A device is one person's: another person signing in from this browser ("not you?") leaves theirs and gets a device of
       // their own, or they would be taken for whoever the device was made for.
       const known = before && String(before.user_id) === made.userId ? before : null;
-      if (before && !known && before.session_id) run(`DELETE FROM "session" WHERE id = ?`, String(before.session_id));
+      // The other person's device is signed out, as if they had pressed "Sign out": its pages' keys go with its session, and its
+      // push subscription is dropped, or this browser would keep getting their notifications.
+      const ended: Ended = [];
+      if (before && !known && (before.session_id || before.push_endpoint)) {
+        if (before.session_id) endSession(String(before.session_id));
+        run("UPDATE kinbot_device SET session_id = NULL, push_endpoint = NULL WHERE id = ?", String(before.id));
+        ended.push({
+          id: String(before.id),
+          pushEndpoint: before.push_endpoint === null ? null : String(before.push_endpoint),
+        });
+      }
       if (known?.session_id && known.session_id !== made.id) {
         run(`DELETE FROM "session" WHERE id = ?`, String(known.session_id));
         // The same browser signed in again (at another of its addresses, or after a key was lost): its other pages keep theirs.
@@ -458,7 +468,7 @@ export function openAccountStore(
           input.trustId ?? null,
           String(known.id),
         );
-        return { deviceId: String(known.id), deviceToken: null, sessionId: made.id };
+        return { deviceId: String(known.id), deviceToken: null, sessionId: made.id, ended };
       }
       const token = newToken();
       const id = randomUUID();
@@ -471,7 +481,7 @@ export function openAccountStore(
         made.userId,
         now(),
       );
-      return { deviceId: id, deviceToken: token, sessionId: made.id };
+      return { deviceId: id, deviceToken: token, sessionId: made.id, ended };
     });
   }
 

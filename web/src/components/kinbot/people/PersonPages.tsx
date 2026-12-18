@@ -102,6 +102,8 @@ export function PersonHome({ narrow, onBack }: { narrow: boolean; onBack?: () =>
   };
   if (!person || !membership) return null;
   const owner = membership.owner?.name ?? null;
+  // Who gave the rooms is whoever's invite it was; with nobody known it is said without a name.
+  const inviter = membership.invitedBy?.name ?? null;
   const names = fmt.list(rooms.slice(0, 3).map((room) => room.name));
   return (
     <section aria-label={t("home.title")} className="home-page flex min-w-0 flex-1 flex-col bg-chat">
@@ -123,9 +125,9 @@ export function PersonHome({ narrow, onBack }: { narrow: boolean; onBack?: () =>
               <div className="people-welcome-copy">
                 <h2>{t("people.welcome.title", { org: membership.name, name: person.name })}</h2>
                 <p>
-                  {owner
+                  {inviter
                     ? t(mayWrite(membership.role) ? "people.welcome.text" : "people.welcome.textRead", {
-                        owner,
+                        owner: inviter,
                         count: rooms.length,
                         rooms: names,
                       })

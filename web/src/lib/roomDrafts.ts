@@ -1,6 +1,12 @@
 // A room draft belongs to the room, not to the mounted component: leaving the view or reloading
-// the PWA must not throw away what the user was writing or the files they had chosen.
-const key = (id: string) => `kinbot.room.draft.${id}`;
+// the PWA must not throw away what the user was writing or the files they had chosen. It is also one person's: two people
+// on one browser each have their own (and signing out forgets them all, lib/personalStorage.ts).
+let scope = "";
+/** Whose drafts these are: the account signed in on this page (the app sets it once the session says who). */
+export function setRoomDraftScope(personId: string) {
+  scope = personId;
+}
+const key = (id: string) => `kinbot.room.draft.${scope ? `${scope}.` : ""}${id}`;
 
 type DraftAttachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number };
 export type RoomDraft = { text: string; attachments: DraftAttachment[]; uploading: DraftAttachment[] };

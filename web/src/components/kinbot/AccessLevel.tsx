@@ -54,11 +54,12 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const settings = useApp((state) => state.settings);
   // Full access is the server owner's to give (organizations stage 2): off for anyone invited, said so.
   const ownerOnly = useServerOwnerOnly();
-  const locked = (level: AccessLevel | null) => ownerOnly && level === "full-access";
   const globalMode = globalRuntimeMode(settings);
   const own = parseAccessLevel(bot.accessLevel) ?? null;
   const effective = effectiveAccessLevel(own, globalMode);
   const globalLevel = effectiveAccessLevel(null, globalMode);
+  // "Use the default" is Full access too when that is the default.
+  const locked = (level: AccessLevel | null) => ownerOnly && (level ?? globalLevel) === "full-access";
   const [busy, setBusy] = useState(false);
   // The choice waiting for confirmation: a level, or null for "Use default" when that is Full access.
   const [confirming, setConfirming] = useState<{ level: AccessLevel | null } | null>(null);
@@ -149,7 +150,8 @@ export function AccessSection({ bot }: { bot: Bot }) {
         {access.own ? (
           <button
             type="button"
-            disabled={access.busy}
+            disabled={access.busy || access.locked(null)}
+            title={access.locked(null) ? serverOwnerOnlyWords() : undefined}
             onClick={() => access.choose(null)}
             className="underline underline-offset-2 hover:text-fg disabled:opacity-60"
           >

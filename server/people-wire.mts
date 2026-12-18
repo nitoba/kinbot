@@ -106,6 +106,11 @@ export function createPeopleWire(deps: PeopleWireDeps) {
    * Where a signed-in person stands now, for the app's `/api/session`: each organization they are in (their name, colour and
    * logo), their role there and the rooms they may open. Read fresh each time: a role or a removal counts from the next one.
    */
+  const inviterName = (id: string | null) => {
+    const user = id ? account.store.user(id) : null;
+    return user ? { name: user.name } : null;
+  };
+
   async function sessionMemberships(personId: string): Promise<SessionMembership[]> {
     await people.refreshRooms();
     const owner = account.store.owner();
@@ -123,7 +128,9 @@ export function createPeopleWire(deps: PeopleWireDeps) {
         ...card,
         role: membership.role,
         roomIds,
-        owner: owner ? { name: owner.name, email: owner.email } : null,
+        // Only the owner's name: their e-mail is theirs, and every member reads this.
+        owner: owner ? { name: owner.name } : null,
+        invitedBy: inviterName(people.store.inviterOf(personId, membership.orgId)),
       });
     }
     return out;

@@ -57,7 +57,8 @@ const bundle = await buildOnce({
           ? `export { createElement, act } from "react";
              export { createRoot } from "react-dom/client";
              export { AccessSection } from ${JSON.stringify(`${src}components/kinbot/AccessLevel.tsx`)};
-             export { useApp } from ${JSON.stringify(`${src}store.ts`)};`
+             export { useApp } from ${JSON.stringify(`${src}store.ts`)};
+             export { usePerson } from ${JSON.stringify(`${src}lib/kinbot/people/personStore.ts`)};`
           : undefined,
     },
   ],
@@ -68,7 +69,14 @@ const entry = entryChunk(bundle);
 const testDir = await mkdtemp(join(tmpdir(), "access-ui-"));
 const testEntry = join(testDir, "components.mjs");
 await writeFile(testEntry, entry.code);
-const { createElement: h, act, createRoot, AccessSection, useApp } = await import(pathToFileURL(testEntry).href);
+const {
+  createElement: h,
+  act,
+  createRoot,
+  AccessSection,
+  useApp,
+  usePerson,
+} = await import(pathToFileURL(testEntry).href);
 after(async () => {
   for (const channel of channels) {
     channel.port1.close();
@@ -99,6 +107,7 @@ beforeEach(() => {
   root = createRoot(host);
 });
 afterEach(async () => {
+  usePerson.setState({ person: null });
   await act(async () => root.unmount());
   document.body.replaceChildren();
 });
@@ -188,4 +197,22 @@ test("the full-access confirmation wears the bot's face and its confirm button i
   assert.ok(sheet.textContent.includes("Purchases over $50"), "the rules it will still ask about");
   await click(button("Cancel"));
   assert.equal(dialog(), false);
+});
+
+test("for a person, Use default is off when the default is Full access: only the server's owner gives it", async () => {
+  usePerson.setState({ person: { id: "p-ana", name: "Ana", memberships: [] } });
+  useApp.setState({ settings: { autoReview: false, rules: { alwaysAsk: [] } } });
+  await render(atlas({ accessLevel: "ask-first" }));
+  const useDefault = button("Use default")!;
+  assert.equal(useDefault.disabled, true);
+  assert.match(useDefault.title, /Only the server owner/);
+  await click(useDefault);
+  assert.equal(dialog(), false);
+  assert.deepEqual(puts, [], "nothing asked of the gateway");
+  // With a default that isn't Full access, it is theirs to use.
+  await act(async () => root.unmount());
+  root = createRoot(host);
+  useApp.setState({ settings: { autoReview: true, rules: { alwaysAsk: [] } } });
+  await render(atlas({ accessLevel: "ask-first" }));
+  assert.equal(button("Use default")!.disabled, false);
 });

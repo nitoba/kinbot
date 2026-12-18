@@ -174,6 +174,11 @@ export function createPeopleStore(
     all<Row>("SELECT * FROM kinbot_membership WHERE person_id = ? ORDER BY created_at, org_id", personId).map(
       toMembership,
     );
+  /** Whose invite let a person into an organization, by account id: null for one who came in some other way. */
+  const inviterOf = (personId: string, orgId: string): string | null => {
+    const by = memberRow(personId, orgId)?.invited_by;
+    return typeof by === "string" && by ? by : null;
+  };
   const serverOwnerId = () => account.owner()?.id ?? null;
   const ownerRows = (orgId: string, except?: string) =>
     Number(
@@ -597,6 +602,7 @@ export function createPeopleStore(
   return {
     membership,
     membershipsOf,
+    inviterOf,
     roleOf,
     /** The role the actor has, when it lets them manage people; a refusal otherwise (404 for no role at all). */
     managing,

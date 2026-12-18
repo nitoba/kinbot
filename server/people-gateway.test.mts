@@ -311,6 +311,10 @@ test(
       session.body.person.memberships.map((m: any) => [m.orgId, m.role, m.roomIds, m.owner?.name]),
       [[orgA, "member", [A1], "Ana"]],
     );
+    // Of the server's owner, a member learns the name only, never the e-mail; and who invited them, by name.
+    assert.deepEqual(session.body.person.memberships[0].owner, { name: "Ana" });
+    assert.deepEqual(session.body.person.memberships[0].invitedBy, { name: "Ana" });
+    assert.ok(!JSON.stringify(session.body).includes(ANA.email), "the owner's e-mail is not in a member's session");
     const visitor = (await dani.get("/api/session")).body.person.memberships[0];
     assert.deepEqual([visitor.role, visitor.roomIds], ["visitor", [A1]]);
     // An admin opens every room of the organization.

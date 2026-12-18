@@ -25,20 +25,7 @@ import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `
 import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
 import { installPageKey } from "./lib/pageKey"; // (#245) The cookie and this page's own key, together
 import { installReplyVoices } from "./lib/kinbot/replyVoicePlayer"; // (#304) Listen reads with the bot's local voice
-import { inPersonMode } from "./lib/kinbot/people/mode"; // organizations stage 2: someone invited has no push and no presence to report
-
-/** Runs `job` once the page is signed in. A person's app never does: push and presence are routes of the owner's. */
-function whenSignedInAsOwner(job: () => void) {
-  const run = () => {
-    if (!inPersonMode()) job();
-  };
-  if (useApp.getState().auth === "ready") return run();
-  const stop = useApp.subscribe((state) => {
-    if (state.auth !== "ready") return;
-    stop();
-    run();
-  });
-}
+import { whenSignedInAsOwner } from "./lib/kinbot/people/whenOwner"; // push and presence wait for the gateway to say this is the owner
 
 installPageKey(); // before anything asks the gateway
 captureLink();

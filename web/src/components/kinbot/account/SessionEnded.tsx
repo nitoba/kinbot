@@ -91,7 +91,7 @@ function Overlay() {
         remember: rememberedChoice(),
         ...(typedEmail.trim() ? { email: typedEmail.trim() } : {}),
       });
-      if (reply.signedIn) return resumeSession();
+      if (reply.signedIn) return void (await resumeSession());
       go("code");
     } catch (cause) {
       fail(cause);
@@ -107,7 +107,7 @@ function Overlay() {
     setWrongCode(false);
     try {
       await accountApi.code(asBackup ? { code: backupOf(typed), backup: true } : { code: typed });
-      resumeSession();
+      await resumeSession();
     } catch (cause) {
       fail(cause);
       if (cause instanceof AccountError && cause.code === "wrong" && !asBackup) {

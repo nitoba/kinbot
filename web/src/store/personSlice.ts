@@ -3,6 +3,7 @@
 // start reads the session (which already says which organizations they are in), then the rooms of the one in view. When
 // the session says something took their access away (a role, a room, the organization), the app says so in words (see
 // `AccessNotice`), instead of showing an empty page or an error.
+import { setRoomDraftScope } from "../lib/roomDrafts";
 import { api } from "../lib/api";
 import { stopCacheWrites } from "../lib/threadCache";
 import {
@@ -60,6 +61,7 @@ export function applyMemberships(memberships: readonly SessionMembership[]) {
  */
 export function startPerson(person: Member) {
   setPersonMode(true);
+  setRoomDraftScope(person.id); // what they write is theirs, not the next person's at this browser
   stopCacheWrites(); // a person's rooms are never kept on the device
   storeShared.forgetting = true;
   usePerson.setState({ person, access: person.memberships.length ? null : { kind: "none" } });
@@ -105,7 +107,7 @@ export function refreshPerson(): Promise<void> {
     const view = currentMembership();
     if (!session.authenticated) {
       usePerson.setState({
-        access: { kind: "ended", orgName: view?.name ?? "", ownerName: view?.owner?.name ?? null },
+        access: { kind: "ended", orgName: view?.name ?? "" },
       });
       return;
     }
@@ -125,7 +127,6 @@ export function refreshPerson(): Promise<void> {
         access: {
           kind: "org",
           orgName: gone.name,
-          ownerName: gone.owner?.name ?? null,
           stays: stays ? { orgId: stays.orgId, name: stays.name } : null,
         },
       });
@@ -141,7 +142,6 @@ export function refreshPerson(): Promise<void> {
         access: {
           kind: "room",
           roomName: name,
-          ownerName: here?.owner?.name ?? null,
           next: nextId ? { id: nextId, name: get().allRooms[nextId]?.name ?? "" } : null,
         },
       });

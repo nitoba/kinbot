@@ -124,8 +124,10 @@ export type SessionMembership = {
   role: Role;
   /** The rooms of this organization the person may open, by id: an admin's or owner's are all of them. */
   roomIds: string[];
-  /** The install's owner, the one who is told of what only the admins can answer. */
-  owner: { name: string; email: string } | null;
+  /** The install's owner, the one who is told of what only the admins can answer: their name only. */
+  owner: { name: string } | null;
+  /** Whose invite let this person in, when that account is still here: the welcome names them. */
+  invitedBy: { name: string } | null;
 };
 
 export const MIN_PASSWORD = 8;

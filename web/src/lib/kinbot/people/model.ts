@@ -28,6 +28,12 @@ export type PersonSession = {
 const ROLES: readonly Role[] = ["visitor", "member", "admin", "owner"];
 const isRole = (value: unknown): value is Role => ROLES.includes(value as Role);
 
+/** `{ name }` of a session's named account (the owner, the inviter), or null for anything else. */
+function nameOnly(value: unknown): { name: string } | null {
+  const entry = value as Record<string, unknown> | null | undefined;
+  return entry && typeof entry.name === "string" ? { name: entry.name } : null;
+}
+
 /** The session's person, or undefined when the gateway said none (an older one, or nobody). Never throws on a strange answer. */
 export function personOfSession(value: unknown): PersonSession | undefined {
   if (!value || typeof value !== "object") return undefined;
@@ -38,7 +44,6 @@ export function personOfSession(value: unknown): PersonSession | undefined {
         if (!entry || typeof entry !== "object") return [];
         const each = entry as Record<string, unknown>;
         if (typeof each.orgId !== "string" || typeof each.name !== "string" || !isRole(each.role)) return [];
-        const owner = each.owner as Record<string, unknown> | null | undefined;
         return [
           {
             orgId: each.orgId,
@@ -49,10 +54,8 @@ export function personOfSession(value: unknown): PersonSession | undefined {
             roomIds: Array.isArray(each.roomIds)
               ? each.roomIds.filter((id): id is string => typeof id === "string")
               : [],
-            owner:
-              owner && typeof owner.name === "string"
-                ? { name: owner.name, email: typeof owner.email === "string" ? owner.email : "" }
-                : null,
+            owner: nameOnly(each.owner),
+            invitedBy: nameOnly(each.invitedBy),
           },
         ];
       })

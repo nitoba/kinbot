@@ -25,7 +25,7 @@ export async function checkSession(force = false): Promise<void> {
   if (!state || !running()) return;
   if (state.status === "ready" && !state.signedIn) markEnded();
   // Signed back in from another tab: the sign-in over this one has nothing left to ask.
-  else if (state.signedIn && useAccount.getState().ended) resumeSession();
+  else if (state.signedIn && useAccount.getState().ended) void resumeSession();
 }
 
 /** A 401 that says `signed-out` from the app's own routes, as a response the caller still gets to read. */

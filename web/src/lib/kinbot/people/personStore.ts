@@ -9,13 +9,13 @@ import { type PersonSession, type Role, type SessionMembership, roleIn } from ".
 /** Why the app shows a screen of "your access ended" in place of what the person was doing. */
 export type AccessNotice =
   /** Taken out of an organization while the session goes on (`stays`: another one they still have). */
-  | { kind: "org"; orgName: string; ownerName: string | null; stays: { orgId: string; name: string } | null }
+  | { kind: "org"; orgName: string; stays: { orgId: string; name: string } | null }
   /** The session itself ended: it was their last organization. */
-  | { kind: "ended"; orgName: string; ownerName: string | null }
+  | { kind: "ended"; orgName: string }
   /** An account with no organization (their access was taken away, then they signed in again): nothing is theirs to open. */
   | { kind: "none" }
   /** One room taken away while they looked at it (`next`: another room they still have, in the same organization). */
-  | { kind: "room"; roomName: string; ownerName: string | null; next: { id: string; name: string } | null };
+  | { kind: "room"; roomName: string; next: { id: string; name: string } | null };
 
 type PersonState = {
   /** Null for the server's owner (and before the session answered). */

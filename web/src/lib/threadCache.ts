@@ -35,6 +35,8 @@ export type CachedBoot = {
   settings: Settings | null;
   bots: Bot[];
   historical: Bot[];
+  /** Whose copy this is (the server owner's account id; null on an install with no account): another account never opens it. */
+  personId?: string | null;
 };
 
 export type CachedRooms = { v: 1; savedAt: number; rooms: RoomSummary[] };

@@ -444,3 +444,29 @@ test("signing in as someone else on a browser that knew another person: the new 
   assert.equal((await shared.get("/who")).body.kind, "person");
   assert.equal((await shared.get("/api/account/me")).body.person.name, BRUNO.name);
 });
+
+test("signing in as someone else on the owner's browser signs the owner's device out: push dropped, ended", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  await kit.person(owner, kit.first.id, BRUNO, "member", [FIN]);
+  const ownerId = kit.account.store.owner()!.id;
+  const device = kit.account.store.devices(ownerId).find((each) => each.live)!;
+  kit.account.store.notePush(device.id, "https://push.example/owner-endpoint");
+  const shared = kit.visit();
+  for (const [name, value] of owner.jar) shared.jar.set(name, value);
+  shared.setKey(owner.key());
+  const before = kit.ended.length;
+  assert.equal(
+    (await shared.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password })).status,
+    200,
+  );
+  assert.deepEqual(kit.ended.slice(before), [device.id], "the owner's device was ended, so its push is unsubscribed");
+  assert.equal(kit.account.store.devices(ownerId).find((each) => each.id === device.id)!.live, false);
+  const row = kit.account.store.internals.get<{ push_endpoint: string | null }>(
+    "SELECT push_endpoint FROM kinbot_device WHERE id = ?",
+    device.id,
+  );
+  assert.equal(row?.push_endpoint, null, "the owner's subscription is gone from this browser");
+  // The owner's other pages on this browser can't use their keys any more.
+  assert.equal((await owner.get("/api/account/me")).status, 401);
+});

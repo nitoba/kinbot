@@ -27,7 +27,6 @@ function Over() {
   const access = usePerson((state) => state.access)!;
   const [leaving, setLeaving] = useState(false);
   if (access.kind === "room") return null;
-  const who = access.kind === "org" ? access.ownerName : null;
   const stays = access.kind === "org" ? access.stays : null;
   return createPortal(
     <div
@@ -58,11 +57,7 @@ function Over() {
               </>
             ) : (
               <>
-                <h1 className="acc-card-title">
-                  {who
-                    ? t("people.access.org.title", { owner: who, org: access.orgName })
-                    : t("people.access.org.titleNoOwner", { org: access.orgName })}
-                </h1>
+                <h1 className="acc-card-title">{t("people.access.org.title", { org: access.orgName })}</h1>
                 <p className="acc-card-sub">
                   {access.stays
                     ? t("people.access.org.stays", { org: access.stays.name })
@@ -118,11 +113,7 @@ export function RoomRemoved() {
     <section className="grid min-w-0 flex-1 place-items-center bg-chat px-6" role="alert" data-testid="room-removed">
       <Empty
         mood="surprised"
-        title={
-          access.ownerName
-            ? t("people.access.room.title", { owner: access.ownerName, room: access.roomName })
-            : t("people.access.room.titleNoOwner", { room: access.roomName })
-        }
+        title={t("people.access.room.title", { room: access.roomName })}
         action={
           <Pill onClick={() => acceptAccessNotice()}>
             {access.next ? t("people.access.room.next", { room: access.next.name }) : t("people.notFound.home")}

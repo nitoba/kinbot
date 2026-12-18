@@ -184,6 +184,26 @@ test("someone signed in as another person is told to sign out first, and the sam
   assert.doesNotMatch(text(), /Create account/);
 });
 
+test("Sign out and accept is the app's own sign-out: what the last person kept here goes before the next signs in", async () => {
+  window.localStorage.setItem("bot.previews", '{"t":{"text":"the owner\'s secret"}}');
+  window.localStorage.setItem("kinbot.room.draft.p-bruno.r-fin", "the owner's half-written message");
+  let signedOut = false;
+  answer = (method, url) =>
+    url === "/api/invites/info"
+      ? Response.json(info(signedOut ? {} : { signedInAs: { name: "Bruno" } }))
+      : method === "POST" && url === "/api/account/sign-out"
+        ? ((signedOut = true), Response.json({ ok: true }))
+        : undefined;
+  await env.mount(h(mod.InvitePage, { secret: "S".repeat(43) }));
+  await env.flush();
+  await env.click(env.buttonNamed("Sign out and accept"));
+  await env.flush();
+  await env.flush();
+  assert.ok(calls.some((call) => call.method === "POST" && call.url === "/api/account/sign-out"));
+  assert.equal(window.localStorage.getItem("bot.previews"), null, "the owner's copy is forgotten");
+  assert.equal(window.localStorage.getItem("kinbot.room.draft.p-bruno.r-fin"), null);
+});
+
 test("an e-mail that already has an account is pointed to Sign in, with the e-mail kept", async () => {
   answer = (method, url) =>
     url === "/api/invites/info"

@@ -37,7 +37,8 @@ const membership = (orgId: string, role: SessionMembership["role"], roomIds: str
   logo: null,
   role,
   roomIds,
-  owner: { name: "Bruno", email: "bruno@empresa.test" },
+  owner: { name: "Bruno" },
+  invitedBy: { name: "Bruno" },
 });
 const view = (over: Partial<PersonView> & { id: string; name: string }): PersonView => ({
   email: `${over.id}@empresa.test`,
@@ -277,4 +278,27 @@ test("an invite's link keeps its secret in the hash only", () => {
   );
   assert.equal(inviteSecretOfHash("#invite=short"), null);
   assert.equal(inviteSecretOfHash("#password=RrsXfZ9Q4UBbmRT9GrCAc4wl7dVd9-Xh6Grgad4Cvz8"), null);
+});
+
+test("of the owner and the inviter, the session keeps names only: an e-mail sent anyway is not kept", () => {
+  const person = personOfSession({
+    id: "p1",
+    name: "Ana",
+    role: "person",
+    memberships: [
+      {
+        orgId: "org_1",
+        name: "Empresa",
+        role: "member",
+        roomIds: [],
+        owner: { name: "Bruno", email: "bruno@empresa.test" },
+        invitedBy: { name: "Carla", email: "carla@empresa.test" },
+      },
+      { orgId: "org_2", name: "Outra", role: "visitor", roomIds: [] },
+    ],
+  });
+  assert.ok(isPerson(person));
+  assert.deepEqual(person.memberships[0]!.owner, { name: "Bruno" });
+  assert.deepEqual(person.memberships[0]!.invitedBy, { name: "Carla" });
+  assert.equal(person.memberships[1]!.invitedBy, null);
 });

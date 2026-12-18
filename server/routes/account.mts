@@ -250,6 +250,8 @@ export function createAccountRoutes({
       trustId: reply.trustId,
     });
     if (!bound) throw new Refusal("code-expired");
+    // "Not you?": whoever this browser was signed in as before is signed out of it now, push and open pages included.
+    account.ended(bound.ended);
     return send(
       res,
       status,

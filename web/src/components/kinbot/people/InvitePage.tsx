@@ -8,6 +8,7 @@ import { dropLink, spendLink } from "../../../lib/kinbot/account/accountLink";
 import { accountApi } from "../../../lib/kinbot/account/accountApi";
 import { emailCheck, nameOk, NEW_PASSWORD_LENGTH, passwordOk } from "../../../lib/kinbot/account/accountModel";
 import { reloadSignedIn } from "../../../lib/pageKey";
+import { reloadAsSomeoneElse, signOutHere } from "../../../lib/kinbot/account/sessionActions";
 import { PeopleApiError, peopleApi, peopleErrorText } from "../../../lib/kinbot/people/peopleApi";
 import { splitReach } from "../../../lib/kinbot/people/model";
 import type { InviteInfo } from "../../../../../shared/people.mts";
@@ -350,7 +351,8 @@ function CreateAccount({
       });
       spendLink();
       void accepted;
-      reloadSignedIn();
+      // A new account is signed in here: nothing of whoever this browser was before stays.
+      await reloadAsSomeoneElse();
     } catch (cause) {
       const code = (cause as PeopleApiError).code;
       if (code === "email-taken") {
@@ -482,7 +484,7 @@ function SignInToAccept({
     try {
       await peopleApi.acceptSignIn({ secret, email: email.trim(), password });
       spendLink();
-      reloadSignedIn();
+      await reloadAsSomeoneElse();
     } catch (cause) {
       if ((cause as PeopleApiError).code === "already-member") return onAlready("");
       setError(peopleErrorText(cause));
@@ -566,7 +568,8 @@ function SignedInAsOther({
         onClick={async () => {
           setBusy("out");
           try {
-            await accountApi.signOut();
+            // The app's own sign-out, staying here: the copy and what was theirs go before the next person signs in.
+            await signOutHere(() => accountApi.signOut());
             onSignedOut();
           } catch (cause) {
             setError(peopleErrorText(cause));

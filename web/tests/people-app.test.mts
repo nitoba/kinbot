@@ -67,7 +67,9 @@ const bundle = await buildOnce({
              export { usePerson } from ${JSON.stringify(`${src}lib/kinbot/people/personStore.ts`)};
              export { useOrganizations } from ${JSON.stringify(`${src}lib/kinbot/organizations.ts`)};
              export { setPersonMode } from ${JSON.stringify(`${src}lib/kinbot/people/mode.ts`)};
-             export { refreshPerson } from ${JSON.stringify(`${src}store/personSlice.ts`)};`
+             export { refreshPerson } from ${JSON.stringify(`${src}store/personSlice.ts`)};
+             export { readBoot, writeBoot } from ${JSON.stringify(`${src}lib/threadCache.ts`)};
+             export { whenSignedInAsOwner } from ${JSON.stringify(`${src}lib/kinbot/people/whenOwner.ts`)};`
           : undefined,
     },
   ],
@@ -154,7 +156,8 @@ const member = (orgId: string, name: string, role: Role, roomIds: string[]) => (
   logo: null,
   role,
   roomIds,
-  owner: { name: "Bruno", email: "bruno@empresa.test" },
+  owner: { name: "Bruno" },
+  invitedBy: { name: "Carla" },
 });
 const person = (memberships: object[]) => ({
   id: "p-ana",
@@ -283,11 +286,12 @@ test("a member's app asks only for the session, the rooms and the event stream, 
   assert.ok(!document.querySelector("[aria-label='Search']"), "no search of the owner's chats");
 });
 
-test("the first access says who gave which rooms; opening a room ends the welcome, and a person with none is told whom to ask", async () => {
+test("the first access says who invited them and which rooms; opening a room ends the welcome, and a person with none is told whom to ask", async () => {
   asMember("member");
   await render();
   assert.match(text(), /Welcome to Empresa, Ana Beatriz/);
-  assert.match(text(), /Bruno gave you 2 rooms: Fechamento mensal and Financeiro/);
+  // Whoever invited them gave the rooms, not the server owner.
+  assert.match(text(), /Carla gave you 2 rooms: Fechamento mensal and Financeiro/);
   await click(named("Open Fechamento mensal"));
   await click(named("Home"));
   assert.doesNotMatch(text(), /Welcome to Empresa/, "only the first time");
@@ -345,7 +349,7 @@ test("a visitor reads: no composer, the sentence instead, an open approval is hi
   asMember("visitor", [REL]);
   roomBodies[REL] = roomView(REL, { attention: [open(), { ...open("approved"), id: "ap2" }] });
   await render();
-  assert.match(text(), /Bruno gave you 1 room to read: Relatórios/);
+  assert.match(text(), /Carla gave you 1 room to read: Relatórios/);
   await click(named(/Open room Relatórios/));
   assert.ok(!document.querySelector(".people-composer"), "no composer");
   assert.match(document.querySelector("[data-testid=read-only]")!.textContent!, /You can only read this room/);
@@ -437,7 +441,7 @@ test("the switcher lists only the organizations they are in and has no way to ma
   assert.ok(!calls.some((call) => call.startsWith("PUT")), "switching changes nothing on the gateway");
 });
 
-test("when an organization is taken away the screen says who and offers the other; when the session ends it says that", async () => {
+test("when an organization is taken away the screen says so and offers the other; when the session ends it says that", async () => {
   sessionBody = () => ({
     authenticated: true,
     passwordRequired: true,
@@ -462,7 +466,9 @@ test("when an organization is taken away the screen says who and offers the othe
     await flush();
     await flush();
   });
-  assert.match(over(), /Bruno took your access to Empresa/);
+  // The server doesn't say who removed them, so no name is guessed.
+  assert.match(over(), /Your access to Empresa was taken away/);
+  assert.doesNotMatch(over(), /Bruno/);
   assert.match(over(), /You are still in Pessoal de Ana/);
   assert.ok(named("Open Pessoal de Ana") && named(/sign out/i));
   await click(named("Open Pessoal de Ana"));
@@ -494,7 +500,7 @@ test("a room taken away while they look at it says so and leads to another", asy
     await flush();
   });
   const notice = document.querySelector("[data-testid=room-removed]")!;
-  assert.match(notice.textContent!, /Bruno took your access to Financeiro/);
+  assert.match(notice.textContent!, /Your access to Financeiro was taken away/);
   assert.match(notice.textContent!, /The other rooms are still open/);
   await click(notice.querySelector("button"));
   assert.ok(document.querySelector(".people-room"), "on the room they still have");
@@ -505,4 +511,133 @@ test("the person's mark is kept, so a device that was theirs never opens the own
   asMember("member");
   await render();
   assert.equal(localStorage.getItem("kinbot.person"), "1");
+});
+
+test("the first access with nobody known to have invited them says it without a name", async () => {
+  asMember("member");
+  const body = sessionBody() as { person: { memberships: { invitedBy: unknown }[] } };
+  body.person.memberships[0]!.invitedBy = null;
+  sessionBody = () => body;
+  await render();
+  assert.match(text(), /You were given access to 2 rooms: Fechamento mensal and Financeiro/);
+});
+
+// ---------- a browser that was the server owner's ----------
+
+const ownerCopy = () =>
+  app.writeBoot({
+    botsRoot: "/bots",
+    executorUrl: null,
+    settings: {
+      userName: "Bruno's copy",
+      timezone: "UTC",
+      autoReview: true,
+      theme: "dark",
+      sections: [],
+      rules: { alwaysAsk: [], allowWithoutAsking: [] },
+    },
+    bots: [
+      {
+        slug: "contas",
+        name: "Contas a pagar",
+        label: "",
+        primary: true,
+        hidden: false,
+        pinned: false,
+        mainThreadId: "m-contas",
+        projectId: "p-contas",
+        workspaceRoot: "/bots/contas",
+        createdAt: "2026-01-01T00:00:00Z",
+      },
+    ],
+    historical: [],
+    personId: "p-bruno",
+  });
+
+class SpySocket {
+  static CONNECTING = 0;
+  static OPEN = 1;
+  static CLOSING = 2;
+  static CLOSED = 3;
+  static opened: string[] = [];
+  readyState = 0;
+  constructor(url: string) {
+    SpySocket.opened.push(url);
+  }
+  addEventListener() {}
+  close() {}
+}
+
+test("a person signing in on the owner's browser never sees the owner's copy: it goes, and nothing of the owner's starts", async () => {
+  asMember("member");
+  await ownerCopy();
+  const ownerJobs: string[] = [];
+  app.whenSignedInAsOwner(() => ownerJobs.push("push"));
+  SpySocket.opened = [];
+  const real = globalThis.WebSocket;
+  (globalThis as { WebSocket?: unknown }).WebSocket = SpySocket;
+  try {
+    await render();
+    await app.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await flush();
+    });
+  } finally {
+    (globalThis as { WebSocket?: unknown }).WebSocket = real;
+  }
+  // The real boot asked only what a person may, and drew the person's app, not the copy.
+  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/rooms", "GET /api/session"]);
+  assert.ok(sidebar().includes("Ana Beatriz"));
+  assert.ok(!text().includes("Contas a pagar"), "no bot of the owner's copy is drawn");
+  assert.equal(await app.readBoot(), null, "the owner's copy is gone from the device");
+  assert.deepEqual(SpySocket.opened, [], "T3 is never opened");
+  assert.deepEqual(ownerJobs, [], "push and presence never start");
+  assert.equal(app.useApp.getState().ownerConfirmed, false);
+});
+
+test("an owner's copy waiting for a slow gateway opens neither T3 nor push until the gateway says it is the owner", async () => {
+  await ownerCopy();
+  const ownerJobs: string[] = [];
+  app.whenSignedInAsOwner(() => ownerJobs.push("push"));
+  SpySocket.opened = [];
+  const real = globalThis.fetch;
+  const realSocket = globalThis.WebSocket;
+  (globalThis as { WebSocket?: unknown }).WebSocket = SpySocket;
+  // The session never answers; anything else answers empty.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+    if (url.startsWith("/api/session")) return new Promise(() => {});
+    return Response.json({});
+  }) as typeof fetch;
+  try {
+    await render();
+    await app.act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      await flush();
+    });
+    assert.equal(app.useApp.getState().auth, "ready", "the copy paints");
+    assert.deepEqual(SpySocket.opened, [], "but T3 waits for the gateway");
+    assert.deepEqual(ownerJobs, [], "and so do push and presence");
+  } finally {
+    globalThis.fetch = real;
+    (globalThis as { WebSocket?: unknown }).WebSocket = realSocket;
+  }
+});
+
+test("a room's draft is the person's own: kept under their id, never read by the next person at this browser", async () => {
+  // What someone else left in this room on this browser is not shown to Ana.
+  localStorage.setItem("kinbot.room.draft.p-bruno.r-fin", JSON.stringify({ text: "Bruno's draft", attachments: [] }));
+  localStorage.setItem("kinbot.room.draft.r-fin", JSON.stringify({ text: "an old shared draft", attachments: [] }));
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  const field = document.querySelector<HTMLTextAreaElement>(".people-composer textarea")!;
+  assert.equal(field.value, "", "nobody else's draft");
+  await app.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(field, "meu rascunho");
+    field.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await flush();
+  });
+  assert.match(localStorage.getItem("kinbot.room.draft.p-ana.r-fin") ?? "", /meu rascunho/);
+  assert.match(localStorage.getItem("kinbot.room.draft.p-bruno.r-fin") ?? "", /Bruno's draft/, "Bruno's stays his");
 });

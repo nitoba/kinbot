@@ -7,6 +7,11 @@ import { BRUNO, CARLA, DANI, DAY, HOUR, peopleSetup } from "./people-testkit.mts
 
 const FIN = "r-fin";
 
+const bots = (body: any) =>
+  Object.fromEntries(
+    body.rooms.flatMap((room: any) => room.bots.map((bot: any) => [bot.slug, [bot.shareable, bot.blockers]])),
+  );
+
 test("a new person comes by a link: an account, a role in the organization, and a session", async (t) => {
   const kit = await peopleSetup(t);
   const owner = await kit.owner();
@@ -27,7 +32,10 @@ test("a new person comes by a link: an account, a role in the organization, and 
   });
   // And they sign in again by e-mail and password, like the owner.
   const again = kit.visit();
-  assert.equal((await again.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password })).status, 200);
+  assert.equal(
+    (await again.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password })).status,
+    200,
+  );
   const list = (await owner.get(`/api/organizations/${kit.first.id}/people`)).body.people;
   assert.deepEqual(
     list.map((one: any) => [one.name, one.role, one.serverOwner, one.rooms]),
@@ -36,7 +44,10 @@ test("a new person comes by a link: an account, a role in the organization, and 
       ["Bruno", "member", false, [FIN, "r-ops"]],
     ],
   );
-  assert.equal(list.every((one: any) => one.email && !("passwordHash" in one)), true);
+  assert.equal(
+    list.every((one: any) => one.email && !("passwordHash" in one)),
+    true,
+  );
 });
 
 test("sign-up stays closed: no account without a link, and the owner's is the first one", async (t) => {
@@ -161,16 +172,36 @@ test("an invite's page learns what it needs to decide, and nothing else", async 
   assert.equal(seen.usesLeft, 3);
   assert.equal(seen.signedInAs, null);
   assert.deepEqual(
-    seen.reach.rooms.map((room: any) => [room.id, room.name, room.bots.map((bot: any) => [bot.slug, bot.shareable, bot.apps, bot.vaultItems])]),
+    seen.reach.rooms.map((room: any) => [
+      room.id,
+      room.name,
+      room.bots.map((bot: any) => [bot.slug, bot.shareable, bot.apps, bot.vaultItems]),
+    ]),
     [
-      ["r-emp1", "Geral", [["emp", true, 4, 7], ["adopted", false, 2, 1]]],
+      [
+        "r-emp1",
+        "Geral",
+        [
+          ["emp", true, 4, 7],
+          ["adopted", false, 2, 1],
+        ],
+      ],
       ["r-emp2", "Projetos", [["emp", true, 4, 7]]],
     ],
   );
   // Only that: no ids of people, e-mails, other organizations or the secret's hash.
-  assert.deepEqual(Object.keys(seen).toSorted(), ["expiresAt", "invitedBy", "organization", "reach", "role", "signedInAs", "usesLeft"]);
+  assert.deepEqual(Object.keys(seen).toSorted(), [
+    "expiresAt",
+    "invitedBy",
+    "organization",
+    "reach",
+    "role",
+    "signedInAs",
+    "usesLeft",
+  ]);
   const text = JSON.stringify(seen);
-  for (const hidden of [ANA.email, kit.first.id, "Financeiro", "token_hash"]) assert.equal(text.includes(hidden), false, hidden);
+  for (const hidden of [ANA.email, kit.first.id, "Financeiro", "token_hash"])
+    assert.equal(text.includes(hidden), false, hidden);
   // The secret never travels in a path or a query.
   assert.equal((await kit.visit().get(`/api/invites/info?secret=${link.secret}`)).status, 404);
   // Signed in as someone, it says as whom.
@@ -184,15 +215,13 @@ test("two accepts at once can't use a link more often than it allows", async (t)
   const names = ["Bruno", "Carla", "Dani", "Eva", "Fábio", "Gil"];
   const answers = await Promise.all(
     names.map((name, index) =>
-      kit
-        .visit()
-        .post("/api/invites/accept", {
-          secret: link.secret,
-          name,
-          email: `${name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")}${index}@example.com`,
-          password: "a long enough one",
-          password2: "a long enough one",
-        }),
+      kit.visit().post("/api/invites/accept", {
+        secret: link.secret,
+        name,
+        email: `${name.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "")}${index}@example.com`,
+        password: "a long enough one",
+        password2: "a long enough one",
+      }),
     ),
   );
   assert.equal(answers.filter((answer) => answer.status === 201).length, 2, JSON.stringify(answers.map((a) => a.body)));
@@ -207,7 +236,9 @@ test("the same e-mail twice at once makes one account, and the second use is not
   const owner = await kit.owner();
   const link = await kit.invite(owner, kit.first.id, { uses: 3 });
   const answers = await Promise.all(
-    [0, 1, 2].map(() => kit.visit().post("/api/invites/accept", { secret: link.secret, ...BRUNO, password2: BRUNO.password })),
+    [0, 1, 2].map(() =>
+      kit.visit().post("/api/invites/accept", { secret: link.secret, ...BRUNO, password2: BRUNO.password }),
+    ),
   );
   assert.deepEqual(answers.map((a) => a.status).toSorted(), [201, 409, 409]);
   assert.equal(kit.store.invites({ kind: "server-owner" }, kit.first.id, { all: true })[0]!.used, 1);
@@ -225,7 +256,7 @@ test("a new account asks for the name, an e-mail, and the password twice", async
   assert.equal((await accept({ ...ok, password2: "another one entirely" })).body.code, "password-mismatch");
   assert.equal((await accept({ ...ok, password: "x".repeat(129), password2: "x".repeat(129) })).body.code, "password");
   assert.equal(kit.account.store.users().length, 1); // nothing was made, and no use was spent
-  assert.equal(kit.store.invites({ kind: "server-owner" }, kit.first.id)[0]!.usesLeft ?? 5, 5);
+  assert.equal(kit.store.invites({ kind: "server-owner" }, kit.first.id, { all: true })[0]!.used, 0);
   assert.equal((await accept(ok)).status, 201);
   // The e-mail is only a name to sign in with: nothing is sent, nothing verified.
   assert.equal(kit.account.store.userByEmail(BRUNO.email)!.name, "Bruno");
@@ -239,31 +270,55 @@ test("someone with an account accepts with it: signed in, or with their password
   const second = await kit.invite(owner, kit.company.id, { rooms: ["r-emp1"], uses: 5 });
   // With the password, in a browser that isn't signed in.
   const fresh = kit.visit();
-  const wrong = await fresh.post("/api/invites/accept", { secret: second.secret, email: BRUNO.email, password: "not it" });
+  const wrong = await fresh.post("/api/invites/accept", {
+    secret: second.secret,
+    email: BRUNO.email,
+    password: "not it",
+  });
   assert.deepEqual([wrong.status, wrong.body.code], [401, "wrong"]);
-  const noOne = await kit.visit().post("/api/invites/accept", { secret: second.secret, email: "nobody@example.com", password: "not it" });
+  const noOne = await kit
+    .visit()
+    .post("/api/invites/accept", { secret: second.secret, email: "nobody@example.com", password: "not it" });
   assert.deepEqual([noOne.status, noOne.body.code, noOne.body.error], [401, "wrong", wrong.body.error]); // never which half
-  const done = await fresh.post("/api/invites/accept", { secret: second.secret, email: BRUNO.email, password: BRUNO.password });
+  const done = await fresh.post("/api/invites/accept", {
+    secret: second.secret,
+    email: BRUNO.email,
+    password: BRUNO.password,
+  });
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.deepEqual([done.body.organization, done.body.role, done.body.created], [kit.company.id, "member", false]);
   assert.equal(kit.account.store.users().length, 2); // no second account
   assert.equal(((await fresh.get("/who")).body.memberships as any[]).length, 2);
   // Already in: told once they proved who they are.
-  const again = await kit.visit().post("/api/invites/accept", { secret: second.secret, email: BRUNO.email, password: BRUNO.password });
+  const again = await kit
+    .visit()
+    .post("/api/invites/accept", { secret: second.secret, email: BRUNO.email, password: BRUNO.password });
   assert.deepEqual([again.status, again.body.code], [409, "already-member"]);
   // Signed in: no password again.
   const third = await kit.invite(owner, kit.company.id, { rooms: ["r-emp2"], uses: 2 });
   const dani = await kit.person(owner, kit.first.id, DANI, "visitor", [FIN]);
   const here = await dani.page.post("/api/invites/accept", { secret: third.secret, current: true });
   assert.equal(here.status, 200, JSON.stringify(here.body));
-  assert.deepEqual((await dani.page.get("/who")).body.memberships.map((m: any) => m.orgId), [kit.first.id, kit.company.id]);
+  assert.deepEqual(
+    (await dani.page.get("/who")).body.memberships.map((m: any) => m.orgId),
+    [kit.first.id, kit.company.id],
+  );
   // Already in is told to the one who is signed in, too.
-  assert.equal((await bruno.page.post("/api/invites/accept", { secret: third.secret, current: true })).body.code, "already-member");
+  assert.equal(
+    (await bruno.page.post("/api/invites/accept", { secret: third.secret, current: true })).body.code,
+    "already-member",
+  );
   // The server's owner already owns it.
   const mine = await kit.invite(owner, kit.company.id);
-  assert.equal((await owner.post("/api/invites/accept", { secret: mine.secret, current: true })).body.code, "already-member");
+  assert.equal(
+    (await owner.post("/api/invites/accept", { secret: mine.secret, current: true })).body.code,
+    "already-member",
+  );
   // Signed out and "current": nothing to go on.
-  assert.equal((await kit.visit().post("/api/invites/accept", { secret: mine.secret, current: true })).body.code, "signed-out");
+  assert.equal(
+    (await kit.visit().post("/api/invites/accept", { secret: mine.secret, current: true })).body.code,
+    "signed-out",
+  );
 });
 
 test("a browser signed in as someone else is told so, never switched", async (t) => {
@@ -273,7 +328,10 @@ test("a browser signed in as someone else is told so, never switched", async (t)
   const carla = await kit.invite(owner, kit.company.id);
   const asBruno = (body: object) => bruno.page.post("/api/invites/accept", { secret: carla.secret, ...body });
   assert.equal((await asBruno({ ...CARLA, password2: CARLA.password })).body.code, "signed-in-as-someone-else");
-  assert.equal((await asBruno({ email: CARLA.email, password: CARLA.password })).body.code, "signed-in-as-someone-else");
+  assert.equal(
+    (await asBruno({ email: CARLA.email, password: CARLA.password })).body.code,
+    "signed-in-as-someone-else",
+  );
   assert.equal(kit.account.store.userByEmail(CARLA.email), null);
   assert.equal((await bruno.page.get("/api/account/me")).body.person.name, "Bruno"); // still Bruno
 });
@@ -285,17 +343,27 @@ test("an account with two steps on is sent to sign in the usual way first", asyn
   const { totp } = await import("./account-testkit.mts");
   const begun = await bruno.page.post("/api/account/two-steps", { password: BRUNO.password });
   assert.equal(begun.status, 200, JSON.stringify(begun.body));
-  assert.equal((await bruno.page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status, 200);
+  assert.equal(
+    (await bruno.page.post("/api/account/two-steps/confirm", { code: totp(begun.body.secret) })).status,
+    200,
+  );
   const link = await kit.invite(owner, kit.company.id);
   const fresh = kit.visit();
-  const answer = await fresh.post("/api/invites/accept", { secret: link.secret, email: BRUNO.email, password: BRUNO.password });
+  const answer = await fresh.post("/api/invites/accept", {
+    secret: link.secret,
+    email: BRUNO.email,
+    password: BRUNO.password,
+  });
   assert.deepEqual([answer.status, answer.body.code], [409, "sign-in-first"]);
   assert.equal(fresh.cookie().includes("session"), false);
   // Signed in with the code, "current" accepts.
   const device = kit.visit();
   const step = await device.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password });
   assert.equal(step.body.needs, "code");
-  assert.equal((await device.post("/api/account/code", { code: totp(begun.body.secret, Date.now() + 30_000) })).status, 200);
+  assert.equal(
+    (await device.post("/api/account/code", { code: totp(begun.body.secret, Date.now() + 30_000) })).status,
+    200,
+  );
   assert.equal((await device.post("/api/invites/accept", { secret: link.secret, current: true })).status, 200);
 });
 
@@ -319,14 +387,19 @@ test("too many wrong tries wait, and never say whether the e-mail or the passwor
     answers.map((a) => a.status),
     [401, 401, 401, 401, 401, 429, 429],
   );
-  assert.deepEqual([...new Set(answers.slice(0, 5).map((a) => a.body.error))].length, 1);
+  assert.equal(new Set(answers.slice(0, 5).map((a) => a.body.error)).size, 1);
   assert.ok(Number(answers[5]!.headers.get("retry-after")) > 0);
   // Even the right password waits.
-  assert.equal((await guesser.post("/api/invites/accept", { secret: link.secret, email: BRUNO.email, password: BRUNO.password })).status, 429);
+  assert.equal(
+    (await guesser.post("/api/invites/accept", { secret: link.secret, email: BRUNO.email, password: BRUNO.password }))
+      .status,
+    429,
+  );
   // Guessing secrets counts too.
   const sniffer = kit.visit({ "x-forwarded-for": "10.9.9.9" });
   const guesses = [];
-  for (let n = 0; n < 7; n++) guesses.push((await sniffer.get("/api/invites/info", { "x-kinbot-invite": `nope-${n}` })).status);
+  for (let n = 0; n < 7; n++)
+    guesses.push((await sniffer.get("/api/invites/info", { "x-kinbot-invite": `nope-${n}` })).status);
   assert.deepEqual(guesses, [404, 404, 404, 404, 404, 429, 429]);
   assert.equal((await sniffer.get("/api/invites/info", { "x-kinbot-invite": link.secret })).status, 429);
 });
@@ -338,17 +411,29 @@ test("a link renewed has a new secret, the same settings, and the old one is dea
   const link = await kit.invite(owner, org, { role: "visitor", rooms: [FIN], uses: 2, validityMs: 2 * HOUR });
   await kit.join(link.secret, BRUNO);
   kit.later(3 * HOUR);
-  assert.equal((await kit.visit().get("/api/invites/info", { "x-kinbot-invite": link.secret })).body.code, "invite-expired");
+  assert.equal(
+    (await kit.visit().get("/api/invites/info", { "x-kinbot-invite": link.secret })).body.code,
+    "invite-expired",
+  );
   assert.equal((await owner.get(`/api/organizations/${org}/invites`)).body.invites.length, 0); // only those that work are listed
   const renewed = await owner.post(`/api/organizations/${org}/invites/${link.id}/renew`);
   assert.equal(renewed.status, 200, JSON.stringify(renewed.body));
   const secret = renewed.body.link.split("#invite=")[1];
   assert.notEqual(secret, link.secret);
   assert.deepEqual(
-    [renewed.body.invite.role, renewed.body.invite.rooms, renewed.body.invite.uses, renewed.body.invite.usesLeft, renewed.body.invite.validityMs],
+    [
+      renewed.body.invite.role,
+      renewed.body.invite.rooms,
+      renewed.body.invite.uses,
+      renewed.body.invite.usesLeft,
+      renewed.body.invite.validityMs,
+    ],
     ["visitor", [FIN], 2, 2, 2 * HOUR],
   );
-  assert.equal((await kit.visit().get("/api/invites/info", { "x-kinbot-invite": link.secret })).body.code, "invite-not-found");
+  assert.equal(
+    (await kit.visit().get("/api/invites/info", { "x-kinbot-invite": link.secret })).body.code,
+    "invite-not-found",
+  );
   assert.equal((await kit.visit().get("/api/invites/info", { "x-kinbot-invite": secret })).status, 200);
   // A cancelled one comes back too, and the list says what is left.
   await owner.delete(`/api/organizations/${org}/invites/${link.id}`);
@@ -364,16 +449,21 @@ test("the invite sheet's reach: what each bot of the rooms uses, and the bots le
   const owner = await kit.owner();
   const org = kit.first.id;
   const reach = async () => (await owner.get(`/api/organizations/${org}/invite-reach?rooms=${FIN},r-ops`)).body;
-  const bots = (body: any) => Object.fromEntries(body.rooms.flatMap((room: any) => room.bots.map((bot: any) => [bot.slug, [bot.shareable, bot.blockers]])));
   assert.deepEqual(bots(await reach()), { fin: [true, []], cdx: [false, ["codex"]], ops: [true, []] });
   kit.facts.isolated = false;
-  assert.deepEqual(bots(await reach()), { fin: [false, ["not-isolated"]], cdx: [false, ["codex", "not-isolated"]], ops: [false, ["not-isolated"]] });
+  assert.deepEqual(bots(await reach()), {
+    fin: [false, ["not-isolated"]],
+    cdx: [false, ["codex", "not-isolated"]],
+    ops: [false, ["not-isolated"]],
+  });
   // No other organization's rooms, and none that isn't a room.
   assert.equal((await owner.get(`/api/organizations/${org}/invite-reach?rooms=r-emp1`)).body.code, "bad-rooms");
   assert.equal((await owner.get(`/api/organizations/${org}/invite-reach?rooms=nowhere`)).body.code, "bad-rooms");
   // The AI account: a subscription of someone's own warns; an API key doesn't.
   assert.equal((await reach()).subscriptionWarning, false);
-  kit.facts.aiAccounts = [{ signedIn: true, account: { email: "me@example.com", label: "Claude Max", type: "claudeai" } }];
+  kit.facts.aiAccounts = [
+    { signedIn: true, account: { email: "me@example.com", label: "Claude Max", type: "claudeai" } },
+  ];
   assert.equal((await reach()).subscriptionWarning, true);
   kit.facts.aiAccounts = [{ signedIn: true, account: { email: null, label: "API key", type: "apiKey" } }];
   assert.equal((await reach()).subscriptionWarning, false);
@@ -382,11 +472,20 @@ test("the invite sheet's reach: what each bot of the rooms uses, and the bots le
 });
 
 test("Windows and macOS share no bot", async (t) => {
-  for (const [platform, blocker] of [["win32", "windows"], ["darwin", "macos"]] as const) {
+  for (const [platform, blocker] of [
+    ["win32", "windows"],
+    ["darwin", "macos"],
+  ] as const) {
     const kit = await peopleSetup(t, { platform });
     const owner = await kit.owner();
     const body = (await owner.get(`/api/organizations/${kit.first.id}/invite-reach?rooms=${FIN}`)).body;
-    assert.deepEqual(body.rooms[0].bots.map((bot: any) => [bot.slug, bot.shareable, bot.blockers.includes(blocker)]), [["fin", false, true], ["cdx", false, true]]);
+    assert.deepEqual(
+      body.rooms[0].bots.map((bot: any) => [bot.slug, bot.shareable, bot.blockers.includes(blocker)]),
+      [
+        ["fin", false, true],
+        ["cdx", false, true],
+      ],
+    );
   }
 });
 
@@ -406,8 +505,13 @@ test("an admin invites and moves visitors and members; only an owner touches an 
   assert.deepEqual([refused.status, refused.body.code], [403, "forbidden"]);
   // A member moves between visitor and member, and between rooms.
   assert.equal((await admin.page.patch(`${people}/${member.id}`, { role: "visitor" })).body.person.role, "visitor");
-  assert.deepEqual((await admin.page.patch(`${people}/${member.id}`, { role: "member", rooms: [FIN, "r-ops"] })).body.person.rooms, [FIN, "r-ops"]);
-  assert.deepEqual((await admin.page.patch(`${people}/${member.id}`, { rooms: ["r-ops"] })).body.person.rooms, ["r-ops"]);
+  assert.deepEqual(
+    (await admin.page.patch(`${people}/${member.id}`, { role: "member", rooms: [FIN, "r-ops"] })).body.person.rooms,
+    [FIN, "r-ops"],
+  );
+  assert.deepEqual((await admin.page.patch(`${people}/${member.id}`, { rooms: ["r-ops"] })).body.person.rooms, [
+    "r-ops",
+  ]);
   // Not to admin, and not another admin at all.
   assert.equal((await admin.page.patch(`${people}/${member.id}`, { role: "admin" })).status, 403);
   assert.equal((await admin.page.patch(`${people}/${member.id}`, { role: "owner" })).status, 403);
@@ -419,7 +523,10 @@ test("an admin invites and moves visitors and members; only an owner touches an 
   assert.equal((await admin.page.patch(`${people}/${admin.id}`, { role: "owner" })).body.code, "self");
   assert.equal((await admin.page.patch(`${people}/${admin.id}`, { role: "member", rooms: [FIN] })).body.code, "self");
   // The owner does what the admin can't.
-  assert.equal((await owner.patch(`${people}/${other.id}`, { role: "member", rooms: [FIN] })).body.person.role, "member");
+  assert.equal(
+    (await owner.patch(`${people}/${other.id}`, { role: "member", rooms: [FIN] })).body.person.role,
+    "member",
+  );
   assert.equal((await owner.patch(`${people}/${other.id}`, { role: "admin" })).body.person.role, "admin");
   assert.equal((await kit.invite(owner, org, { role: "admin", rooms: [] })).status, 201);
   assert.equal((await owner.patch(`${people}/${other.id}`, { role: "owner" })).body.person.role, "owner");
@@ -440,7 +547,10 @@ test("a visitor or a member manages nothing, and sees nothing of other people", 
     assert.equal((await page.get(`/api/organizations/${org}/invites`)).status, 403);
     assert.equal((await kit.invite(page, org)).status, 403);
     assert.equal((await page.patch(`/api/organizations/${org}/people/${member.id}`, { rooms: [FIN] })).status, 403);
-    assert.equal((await page.delete(`/api/organizations/${org}/people/${page === member.page ? visitor.id : member.id}`)).status, 403);
+    assert.equal(
+      (await page.delete(`/api/organizations/${org}/people/${page === member.page ? visitor.id : member.id}`)).status,
+      403,
+    );
     assert.equal((await page.delete(`/api/organizations/${org}/invites/${link.id}`)).status, 403);
     assert.equal((await page.post(`/api/organizations/${org}/invites/${link.id}/renew`)).status, 403);
     assert.equal((await page.post(`/api/organizations/${org}/people/${member.id}/password-link`)).status, 403);
@@ -448,7 +558,10 @@ test("a visitor or a member manages nothing, and sees nothing of other people", 
   }
   // An organization they aren't in is as good as none: 404, never "not yours".
   for (const page of [member.page, visitor.page])
-    for (const [method, path] of [["get", "people"], ["get", "invites"]] as const)
+    for (const [method, path] of [
+      ["get", "people"],
+      ["get", "invites"],
+    ] as const)
       assert.equal((await page[method](`/api/organizations/${kit.company.id}/${path}`)).status, 404);
   assert.equal((await member.page.get(`/api/organizations/org_000000000000/people`)).status, 404);
   // And nobody who isn't signed in.
@@ -467,7 +580,10 @@ test("an organization keeps an owner: the last one can't be removed, demoted or 
   );
   assert.equal((await one.page.post(`/api/organizations/${org}/leave`)).body.code, "last-owner");
   // Nobody else can demote them but themselves: "self" first.
-  assert.equal((await one.page.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member" })).body.code, "self");
+  assert.equal(
+    (await one.page.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member" })).body.code,
+    "self",
+  );
   assert.equal((await one.page.delete(`/api/organizations/${org}/people/${one.id}`)).body.code, "last-owner");
   const link = await kit.invite(one.page, org, { role: "admin", rooms: [] });
   assert.equal(link.status, 201, JSON.stringify(link.body));
@@ -475,7 +591,11 @@ test("an organization keeps an owner: the last one can't be removed, demoted or 
   const adminId = (await admin.get("/api/account/me")).body.person.id;
   // Two owners: one may leave, and then the other is the last.
   assert.equal((await one.page.patch(`/api/organizations/${org}/people/${adminId}`, { role: "owner" })).status, 200);
-  assert.equal((await admin.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member", rooms: ["r-emp1"] })).body.person.role, "member");
+  assert.equal(
+    (await admin.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member", rooms: ["r-emp1"] })).body.person
+      .role,
+    "member",
+  );
   assert.equal(kit.store.membership(adminId, org)!.role, "owner");
   assert.equal((await admin.patch(`/api/organizations/${org}/people/${one.id}`, { role: "owner" })).status, 200);
   assert.equal((await one.page.post(`/api/organizations/${org}/leave`)).status, 200); // the other is an owner still
@@ -490,7 +610,10 @@ test("with the server's owner behind every organization, an owner may go: it is 
   const org = kit.company.id;
   const one = await kit.person(owner, org, BRUNO, "owner".replace("owner", "admin"), []);
   assert.equal((await owner.patch(`/api/organizations/${org}/people/${one.id}`, { role: "owner" })).status, 200);
-  assert.equal((await one.page.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member" })).body.code, "self");
+  assert.equal(
+    (await one.page.patch(`/api/organizations/${org}/people/${one.id}`, { role: "member" })).body.code,
+    "self",
+  );
   assert.equal((await one.page.post(`/api/organizations/${org}/leave`)).status, 200);
   // The server's owner is not a row, and nobody removes or changes them, or leaves for them.
   const ana = (await owner.get(`/api/organizations/${org}/people`)).body.people.find((p: any) => p.serverOwner);
@@ -503,4 +626,89 @@ test("with the server's owner behind every organization, an owner may go: it is 
   ])
     assert.equal((await act()).body.code, "protected");
   assert.equal((await owner.post(`/api/organizations/${org}/leave`)).body.code, "protected");
+});
+
+test("what the body says of who, where and which role is ignored: the server decides", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.first.id;
+  const made = await owner.post(`/api/organizations/${org}/invites`, {
+    role: "member",
+    rooms: [FIN],
+    validityMs: DAY,
+    uses: 1,
+    orgId: kit.company.id,
+    createdBy: "someone else",
+    used: -5,
+    token_hash: "x".repeat(64),
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(made.body.invite.createdBy, "Ana");
+  const secret = made.body.link.split("#invite=")[1];
+  const accepted = await kit.visit().post("/api/invites/accept", {
+    secret,
+    ...BRUNO,
+    password2: BRUNO.password,
+    role: "owner",
+    orgId: kit.company.id,
+    rooms: ["r-emp1"],
+    serverOwner: true,
+    personId: kit.account.store.owner()!.id,
+  });
+  assert.equal(accepted.status, 201, JSON.stringify(accepted.body));
+  const bruno = kit.account.store.userByEmail(BRUNO.email)!;
+  assert.deepEqual(kit.store.membershipsOf(bruno.id), [{ orgId: org, role: "member", rooms: [FIN] }]);
+  assert.equal(kit.account.store.owner()!.email, ANA.email);
+  // A person's own routes ignore a body that names someone else.
+  const page = kit.visit();
+  await page.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password });
+  const patched = await page.patch("/api/account/me", {
+    name: "Bruno B",
+    userId: kit.account.store.owner()!.id,
+    id: kit.account.store.owner()!.id,
+  });
+  assert.equal(patched.status, 200);
+  assert.deepEqual([kit.account.store.owner()!.name, kit.account.store.user(bruno.id)!.name], ["Ana", "Bruno B"]);
+});
+
+test("an organization that is gone or was never has no people and no links", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const ghost = "org_ffffffffffff";
+  for (const path of [
+    `/api/organizations/${ghost}/people`,
+    `/api/organizations/${ghost}/invites`,
+    `/api/organizations/${ghost}/invite-reach?rooms=${FIN}`,
+  ])
+    assert.equal((await owner.get(path)).status, 404, path);
+  const made = await kit.invite(owner, ghost, { rooms: [FIN] });
+  assert.equal(made.status, 404);
+  assert.equal(kit.account.store.db.prepare("SELECT COUNT(*) AS n FROM kinbot_invite").get()!.n, 0);
+});
+
+test("no link is made before the owner has an account, nor from a plain-http network address", async (t) => {
+  const kit = await peopleSetup(t);
+  const body = { role: "member", rooms: [FIN], validityMs: DAY, uses: 1 };
+  const path = `/api/organizations/${kit.first.id}/invites`;
+  // Nobody signed in: nothing to act as.
+  assert.equal((await kit.visit().post(path, body)).status, 401);
+  // An install with no account lets its owner in, as before accounts, but a link needs an account to land on.
+  kit.facts.open = true;
+  const early = await kit.visit().post(path, body);
+  assert.deepEqual([early.status, early.body.code], [409, "needs-account"]);
+  kit.facts.open = false;
+  const owner = await kit.owner();
+  assert.equal((await kit.invite(owner, kit.first.id)).status, 201);
+  // Over the network with no HTTPS the link would travel in the open: refused for each kind of link, on this machine fine.
+  const link = await kit.invite(owner, kit.first.id);
+  const person = await kit.person(owner, kit.first.id, BRUNO, "member", [FIN]);
+  const plain = { "x-test-insecure": "1" };
+  const post = (where: string, headers: Record<string, string>) => owner.post(where, undefined, headers);
+  for (const answer of [
+    await owner.post(path, body, plain),
+    await post(`${path}/${link.id}/renew`, plain),
+    await post(`/api/organizations/${kit.first.id}/people/${person.id}/password-link`, plain),
+  ])
+    assert.deepEqual([answer.status, answer.body.code], [409, "insecure"]);
+  assert.equal((await post(`${path}/${link.id}/renew`, {})).status, 200);
 });

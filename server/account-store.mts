@@ -326,7 +326,10 @@ export function openAccountStore(
   function clearTwoSteps(userId: string) {
     run(`DELETE FROM "twoFactor" WHERE userId = ?`, userId);
     run(`UPDATE "user" SET twoFactorEnabled = 0 WHERE id = ?`, userId);
-    run(`DELETE FROM "verification" WHERE value = ? AND (identifier LIKE '2fa-%' OR identifier LIKE 'trust-device-%')`, userId);
+    run(
+      `DELETE FROM "verification" WHERE value = ? AND (identifier LIKE '2fa-%' OR identifier LIKE 'trust-device-%')`,
+      userId,
+    );
   }
   /** Turning two steps off (or on anew) forgets the devices that skip the code. */
   const forgetTrust = (userId: string) =>
@@ -551,8 +554,10 @@ export function openAccountStore(
 
   /** Until when better-auth refuses one account's codes after too many wrong ones, or 0. */
   const codesLockedUntil = (userId: string) => {
-    const at = get<{ lockedUntil: string | null }>(`SELECT lockedUntil FROM "twoFactor" WHERE userId = ?`, userId)
-      ?.lockedUntil;
+    const at = get<{ lockedUntil: string | null }>(
+      `SELECT lockedUntil FROM "twoFactor" WHERE userId = ?`,
+      userId,
+    )?.lockedUntil;
     return at ? Date.parse(at) : 0;
   };
 

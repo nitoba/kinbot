@@ -88,7 +88,10 @@ export async function reachOfRooms({
 }
 
 /** What an AI account says of itself (providers.mts `ProviderAccount`): its sign-in method, and who it is. */
-export type AiAccount = { signedIn: boolean; account: { email: string | null; label: string | null; type: string | null } | null };
+export type AiAccount = {
+  signedIn: boolean;
+  account: { email: string | null; label: string | null; type: string | null } | null;
+};
 
 /**
  * Whether an organization's AI account is somebody's own subscription: a signed-in account with a person behind it that isn't

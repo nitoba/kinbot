@@ -5839,10 +5839,22 @@ const peopleWire =
     isolated: async (slug) => {
       const bot = await getBot(slug).catch(() => null);
       const status = await isolation.status();
-      return Boolean(bot) && status.enabled && status.active === true && !status.error && (await uncoveredInstance(bot!)) === null;
+      return (
+        Boolean(bot) &&
+        status.enabled &&
+        status.active === true &&
+        !status.error &&
+        (await uncoveredInstance(bot!)) === null
+      );
     },
     apps: async (slug) => {
-      const names = Object.keys((await mcpServers().list().catch(() => null))?.servers ?? {});
+      const names = Object.keys(
+        (
+          await mcpServers()
+            .list()
+            .catch(() => null)
+        )?.servers ?? {},
+      );
       const allowed = connectionsLink.serversFor(slug, names);
       const executor = connectorBots.executorFor(slug) && Boolean(connectionsLink.executorFor(slug).profile);
       return (allowed ? allowed.size : names.length) + (executor ? 1 : 0);

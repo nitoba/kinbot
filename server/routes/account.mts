@@ -333,7 +333,8 @@ export function createAccountRoutes({
     "/api/account/link",
     route(async ({ res, body }) => {
       const kind = body.kind === "password" ? "password" : "setup";
-      const valid = store.linkValid(kind, body.token) || (kind === "password" && people?.resetValid(body.token) === true);
+      const valid =
+        store.linkValid(kind, body.token) || (kind === "password" && people?.resetValid(body.token) === true);
       return send(res, 200, { valid }, NO_STORE);
     }),
   );

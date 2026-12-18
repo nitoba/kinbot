@@ -23,7 +23,11 @@ export const PEOPLE_ROUTES: readonly PeopleRoute[] = [
     class: "org",
     actions: { POST: "people.reset" },
   },
-  { pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/leave$/, class: "org", actions: { POST: "organization.leave" } },
+  {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/leave$/,
+    class: "org",
+    actions: { POST: "organization.leave" },
+  },
   {
     pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
     class: "org",
@@ -39,7 +43,11 @@ export const PEOPLE_ROUTES: readonly PeopleRoute[] = [
     class: "org",
     actions: { POST: "invite.renew" },
   },
-  { pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/invite-reach$/, class: "org", actions: { GET: "invite.reach" } },
+  {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/invite-reach$/,
+    class: "org",
+    actions: { GET: "invite.reach" },
+  },
   // Guarded by the invite's secret, which the request carries (a header for the info, the body for the accept).
   { pattern: "/api/invites/info", class: "public" },
   { pattern: "/api/invites/accept", class: "public" },

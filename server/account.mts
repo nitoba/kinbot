@@ -200,8 +200,8 @@ export function createAccount({
   /** Closes what its session no longer covers: one that ran out, or that the CLI ended. */
   function sweepOpen() {
     if (!store.owner()) return;
-    const signedIn = new Set(store.devices().flatMap((each) => (each.live ? [each.id] : [])));
-    for (const id of open.keys()) if (!signedIn.has(id)) close(id);
+    const liveIds = new Set(store.devices().flatMap((each) => (each.live ? [each.id] : [])));
+    for (const id of open.keys()) if (!liveIds.has(id)) close(id);
   }
   const timers = [setInterval(() => quietly(sweepOpen), 15_000), setInterval(() => quietly(store.sweep), 6 * 3600_000)];
   for (const timer of timers) timer.unref();

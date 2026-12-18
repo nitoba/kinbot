@@ -18,7 +18,16 @@ import {
   type Role,
 } from "../shared/people.mts";
 import type { AccountStore, Ended } from "./account-store.mts";
-import { atLeast, isInviteRole, isRole, mayAct, mayChangeRole, mayInviteAs, mayManage, seesEveryRoom } from "./people-rules.mts";
+import {
+  atLeast,
+  isInviteRole,
+  isRole,
+  mayAct,
+  mayChangeRole,
+  mayInviteAs,
+  mayManage,
+  seesEveryRoom,
+} from "./people-rules.mts";
 import type { Membership } from "./principal.mts";
 
 const STATUS: Record<PeopleErrorCode, number> = {
@@ -104,6 +113,37 @@ export type Accepted = {
 export type NewAccount = { name: string; email: string; color: string | null; passwordHash: string };
 
 type Row = Record<string, string | number | null>;
+const parseRooms = (json: unknown): string[] => {
+  try {
+    const rooms: unknown = JSON.parse(String(json));
+    return Array.isArray(rooms) ? rooms.filter((room): room is string => typeof room === "string") : [];
+  } catch {
+    return [];
+  }
+};
+const iso = (at: number) => new Date(at).toISOString();
+/** The role may hand out this invite, or 403 (an admin's own kind can't be made or cancelled by an admin). */
+function mayHandle(mine: Role, invite: InviteRow) {
+  if (!mayInviteAs(mine, invite.role)) throw new PeopleError("forbidden");
+}
+const toMembership = (row: Row): Membership => ({
+  orgId: String(row.org_id),
+  role: String(row.role) as Role,
+  rooms: parseRooms(row.rooms),
+});
+const toInvite = (row: Row): InviteRow => ({
+  id: String(row.id),
+  orgId: String(row.org_id),
+  role: String(row.role) as InviteRole,
+  rooms: parseRooms(row.rooms),
+  createdBy: String(row.created_by),
+  createdAt: Number(row.created_at),
+  expiresAt: Number(row.expires_at),
+  validityMs: Number(row.validity_ms),
+  uses: Number(row.uses),
+  used: Number(row.used),
+  cancelledAt: row.cancelled_at === null ? null : Number(row.cancelled_at),
+});
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 const newSecret = () => randomBytes(32).toString("base64url");
 
@@ -119,19 +159,6 @@ export function createPeopleStore(
 
   // ---------- reading ----------
 
-  const parseRooms = (json: unknown): string[] => {
-    try {
-      const rooms: unknown = JSON.parse(String(json));
-      return Array.isArray(rooms) ? rooms.filter((room): room is string => typeof room === "string") : [];
-    } catch {
-      return [];
-    }
-  };
-  const toMembership = (row: Row): Membership => ({
-    orgId: String(row.org_id),
-    role: String(row.role) as Role,
-    rooms: parseRooms(row.rooms),
-  });
   const memberRow = (personId: string, orgId: string) =>
     get<Row>("SELECT * FROM kinbot_membership WHERE person_id = ? AND org_id = ?", personId, orgId);
   const membership = (personId: string, orgId: string): Membership | null => {
@@ -188,8 +215,13 @@ export function createPeopleStore(
   function people(actor: Actor, orgId: string): PersonView[] {
     managing(actor, orgId);
     const me = personId(actor);
-    const iso = (at: number) => new Date(at).toISOString();
-    const view = (id: string, role: Role, rooms: string[], serverOwner: boolean, joined: number | null): PersonView | null => {
+    const view = (
+      id: string,
+      role: Role,
+      rooms: string[],
+      serverOwner: boolean,
+      joined: number | null,
+    ): PersonView | null => {
       const user = account.user(id);
       return user
         ? {
@@ -217,14 +249,20 @@ export function createPeopleStore(
       orgId,
       first,
     )) {
-      const one = view(String(row.person_id), String(row.role) as Role, parseRooms(row.rooms), false, Number(row.created_at));
+      const one = view(
+        String(row.person_id),
+        String(row.role) as Role,
+        parseRooms(row.rooms),
+        false,
+        Number(row.created_at),
+      );
       if (one) out.push(one);
     }
     return out;
   }
 
   /** A role and rooms for someone else. Nobody changes their own. */
-  function change_(
+  function changeRole(
     actor: Actor,
     orgId: string,
     target: string,
@@ -247,7 +285,13 @@ export function createPeopleStore(
       // Rooms of the new role: those asked for, else the ones it already had when it still needs them.
       const kept = seesEveryRoom(current.role) ? [] : current.rooms;
       const rooms = roomsFor(orgId, next, patch.rooms ?? kept);
-      run("UPDATE kinbot_membership SET role = ?, rooms = ? WHERE person_id = ? AND org_id = ?", next, JSON.stringify(rooms), target, orgId);
+      run(
+        "UPDATE kinbot_membership SET role = ?, rooms = ? WHERE person_id = ? AND org_id = ?",
+        next,
+        JSON.stringify(rooms),
+        target,
+        orgId,
+      );
       return { orgId, role: next, rooms };
     });
   }
@@ -269,7 +313,8 @@ export function createPeopleStore(
       if (!leaving && !mayAct(mine, role)) throw new PeopleError("forbidden");
       if (role === "owner" && !keepsAnOwner(orgId, target)) throw new PeopleError("last-owner");
       run("DELETE FROM kinbot_membership WHERE person_id = ? AND org_id = ?", target, orgId);
-      const left = Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM kinbot_membership WHERE person_id = ?", target)?.n) === 0;
+      const left =
+        Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM kinbot_membership WHERE person_id = ?", target)?.n) === 0;
       return { ended: left ? dropDevices("user_id = ?", target) : [], left };
     });
   }
@@ -277,32 +322,22 @@ export function createPeopleStore(
   /** An organization was deleted: nobody is in it, and no link leads to it. Those with no organization left are signed out. */
   function forgetOrganization(orgId: string): Ended {
     return change(() => {
-      const members = all<Row>("SELECT person_id FROM kinbot_membership WHERE org_id = ?", orgId).map((row) => String(row.person_id));
+      const members = all<Row>("SELECT person_id FROM kinbot_membership WHERE org_id = ?", orgId).map((row) =>
+        String(row.person_id),
+      );
       run("DELETE FROM kinbot_membership WHERE org_id = ?", orgId);
       run("DELETE FROM kinbot_invite WHERE org_id = ?", orgId);
       run("DELETE FROM kinbot_reset WHERE org_id = ?", orgId);
       const ended: Ended = [];
       for (const id of members)
-        if (!get("SELECT 1 FROM kinbot_membership WHERE person_id = ?", id)) ended.push(...dropDevices("user_id = ?", id));
+        if (!get("SELECT 1 FROM kinbot_membership WHERE person_id = ?", id))
+          ended.push(...dropDevices("user_id = ?", id));
       return ended;
     });
   }
 
   // ---------- invites ----------
 
-  const toInvite = (row: Row): InviteRow => ({
-    id: String(row.id),
-    orgId: String(row.org_id),
-    role: String(row.role) as InviteRole,
-    rooms: parseRooms(row.rooms),
-    createdBy: String(row.created_by),
-    createdAt: Number(row.created_at),
-    expiresAt: Number(row.expires_at),
-    validityMs: Number(row.validity_ms),
-    uses: Number(row.uses),
-    used: Number(row.used),
-    cancelledAt: row.cancelled_at === null ? null : Number(row.cancelled_at),
-  });
   /** Cancelled before expired before used up: the reason a person would most want to be told. */
   const stateOf = (invite: InviteRow): InviteState =>
     invite.cancelledAt !== null
@@ -317,11 +352,6 @@ export function createPeopleStore(
     return row ? toInvite(row) : null;
   };
 
-  /** The role may hand out this invite, or 403 (an admin's own kind can't be made or cancelled by an admin). */
-  function mayHandle(mine: Role, invite: InviteRow) {
-    if (!mayInviteAs(mine, invite.role)) throw new PeopleError("forbidden");
-  }
-
   function createInvite(
     actor: Actor,
     orgId: string,
@@ -332,7 +362,12 @@ export function createPeopleStore(
       if (!isInviteRole(input.role)) throw new PeopleError("bad-role");
       if (!mayInviteAs(mine, input.role)) throw new PeopleError("forbidden");
       const { validityMs, uses } = input;
-      if (typeof validityMs !== "number" || !Number.isInteger(validityMs) || validityMs < INVITE_MIN_MS || validityMs > INVITE_MAX_MS)
+      if (
+        typeof validityMs !== "number" ||
+        !Number.isInteger(validityMs) ||
+        validityMs < INVITE_MIN_MS ||
+        validityMs > INVITE_MAX_MS
+      )
         throw new PeopleError("bad-validity");
       if (typeof uses !== "number" || !Number.isInteger(uses) || uses < 1 || uses > INVITE_MAX_USES)
         throw new PeopleError("bad-uses");
@@ -400,7 +435,9 @@ export function createPeopleStore(
     const row = get<Row>("SELECT * FROM kinbot_invite WHERE token_hash = ?", hashOf(secret));
     if (!row) return null;
     const invite = toInvite(row);
-    const inviter = account.user(invite.createdBy)?.name ?? (invite.createdBy === "server-owner" ? (account.owner()?.name ?? null) : null);
+    const inviter =
+      account.user(invite.createdBy)?.name ??
+      (invite.createdBy === "server-owner" ? (account.owner()?.name ?? null) : null);
     return { invite, state: stateOf(invite), inviter };
   }
 
@@ -416,9 +453,10 @@ export function createPeopleStore(
    */
   function accept(secret: unknown, who: { account: NewAccount } | { personId: string }): Accepted {
     return change(() => {
-      const found = typeof secret === "string" && secret && secret.length <= 200
-        ? get<Row>("SELECT * FROM kinbot_invite WHERE token_hash = ?", hashOf(secret))
-        : undefined;
+      const found =
+        typeof secret === "string" && secret && secret.length <= 200
+          ? get<Row>("SELECT * FROM kinbot_invite WHERE token_hash = ?", hashOf(secret))
+          : undefined;
       if (!found) throw new PeopleError("invite-not-found");
       const invite = toInvite(found);
       const state = stateOf(invite);
@@ -453,7 +491,13 @@ export function createPeopleStore(
         now(),
       );
       run("INSERT INTO kinbot_invite_use (invite_id, person_id, used_at) VALUES (?, ?, ?)", invite.id, person, now());
-      return { personId: person, orgId: invite.orgId, role: invite.role, rooms: seesEveryRoom(invite.role) ? [] : rooms, created };
+      return {
+        personId: person,
+        orgId: invite.orgId,
+        role: invite.role,
+        rooms: seesEveryRoom(invite.role) ? [] : rooms,
+        created,
+      };
     });
   }
 
@@ -524,7 +568,7 @@ export function createPeopleStore(
     /** The role the actor has, when it lets them manage people; a refusal otherwise (404 for no role at all). */
     managing,
     people,
-    changeMember: change_,
+    changeMember: changeRole,
     remove,
     forgetOrganization,
     createInvite,

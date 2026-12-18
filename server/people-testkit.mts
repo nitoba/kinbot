@@ -13,7 +13,8 @@ import { createPeopleWire } from "./people-wire.mts";
 import { createAccountRoutes } from "./routes/account.mts";
 import { testDir } from "./testdirs.mts";
 
-export const CHROME = "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36";
+export const CHROME =
+  "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0 Safari/537.36";
 export const BRUNO = { name: "Bruno", email: "bruno@example.com", password: "bruno has a password" };
 export const CARLA = { name: "Carla", email: "carla@example.com", password: "carla has a password" };
 export const DANI = { name: "Dani", email: "dani@example.com", password: "dani has a password" };
@@ -31,6 +32,8 @@ export async function peopleSetup(
   const now = () => Date.now() + at.offset;
   const ended: string[] = [];
   const facts = {
+    /** Whoever asks is the server's owner of an install with no account (the open install). */
+    open: false,
     isolated: true,
     aiAccounts: [] as AiAccount[],
     bots: {
@@ -44,8 +47,10 @@ export async function peopleSetup(
 
   const orgs = openOrganizationsStore(keysDir);
   t.after(() => orgs.close());
-  const first = orgs.placeUnowned({ bots: [{ slug: "fin" }, { slug: "ops" }], rooms: [{ id: "r-fin" }, { id: "r-ops" }] })
-    .organization;
+  const first = orgs.placeUnowned({
+    bots: [{ slug: "fin" }, { slug: "ops" }],
+    rooms: [{ id: "r-fin" }, { id: "r-ops" }],
+  }).organization;
   const company = orgs.create("Empresa");
   orgs.placeRoom("r-emp1", company.id);
   orgs.placeRoom("r-emp2", company.id);
@@ -74,7 +79,8 @@ export async function peopleSetup(
     apps: async (slug) => (slug === "emp" ? 4 : 2),
     vaultItems: async (slug) => (slug === "emp" ? 7 : 1),
     aiAccounts: async () => facts.aiAccounts,
-    owner: async (req) => account.who(req),
+    owner: async (req) => (facts.open ? { id: "owner" } : account.who(req)),
+    insecure: (req) => req.headers["x-test-insecure"] === "1",
     botSlug: async (req) => (req.headers.authorization === "Bearer fin-key" ? "fin" : null),
     now,
     implicitOwner,
@@ -190,11 +196,7 @@ export async function peopleSetup(
       };
     },
     /** A person who came in by a link: their own browser, signed in. */
-    async join(
-      secret: string,
-      who: { name: string; email: string; password: string },
-      page = visit(),
-    ) {
+    async join(secret: string, who: { name: string; email: string; password: string }, page = visit()) {
       const made = await page.post("/api/invites/accept", { secret, ...who, password2: who.password });
       assert.equal(made.status, 201, JSON.stringify(made.body));
       return page;

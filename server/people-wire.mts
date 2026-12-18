@@ -119,6 +119,15 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     peopleRoutes,
     /** The invite's routes, once the account's routes exist: they share its sign-in. */
     inviteRoutes: (shared: NonNullable<ReturnType<typeof createAccountRoutes>>["shared"]) =>
-      createInviteRoutes({ account, people, shared, organization: organizationCard, reach, readBody, requireJson, send }),
+      createInviteRoutes({
+        account,
+        people,
+        shared,
+        organization: organizationCard,
+        reach,
+        readBody,
+        requireJson,
+        send,
+      }),
   };
 }

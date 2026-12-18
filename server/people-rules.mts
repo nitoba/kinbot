@@ -3,7 +3,8 @@
 import { INVITE_ROLES, ROLES, type InviteRole, type Role } from "../shared/people.mts";
 
 export const isRole = (value: unknown): value is Role => (ROLES as readonly unknown[]).includes(value);
-export const isInviteRole = (value: unknown): value is InviteRole => (INVITE_ROLES as readonly unknown[]).includes(value);
+export const isInviteRole = (value: unknown): value is InviteRole =>
+  (INVITE_ROLES as readonly unknown[]).includes(value);
 
 const RANK: Record<Role, number> = { visitor: 0, member: 1, admin: 2, owner: 3 };
 export const atLeast = (role: Role | null, least: Role) => role !== null && RANK[role] >= RANK[least];
@@ -23,7 +24,9 @@ export const mayInviteAs = (actor: Role | null, role: InviteRole) =>
  */
 export function mayChangeRole(actor: Role | null, target: Role, next: Role): boolean {
   if (actor === "owner") return true;
-  return actor === "admin" && (target === "visitor" || target === "member") && (next === "visitor" || next === "member");
+  return (
+    actor === "admin" && (target === "visitor" || target === "member") && (next === "visitor" || next === "member")
+  );
 }
 
 /** Changing someone else's rooms, or removing them: an owner anyone; an admin only visitors and members. */

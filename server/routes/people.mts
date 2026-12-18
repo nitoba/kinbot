@@ -50,7 +50,8 @@ export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
   "signed-out": "Sign in first.",
   unavailable: "The organizations can't be read right now.",
   "needs-account": "Create your account before inviting people.",
-  insecure: "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
+  insecure:
+    "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
 };
 export const peopleRefusal = (code: PeopleErrorCode) => ({ error: PEOPLE_MESSAGES[code], code });
 

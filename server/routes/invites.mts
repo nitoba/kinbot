@@ -9,7 +9,13 @@
 // An invite that ran out says so (`invite-expired`, `invite-used-up`, `invite-cancelled`), apart from one that never was
 // (`invite-not-found`); `already-member` and `signed-in-as-someone-else` are told only to someone who proved who they are.
 import type { IncomingMessage } from "node:http";
-import { INVITE_HEADER, MIN_PASSWORD, type InviteInfo, type InviteReach, type PeopleErrorCode } from "../../shared/people.mts";
+import {
+  INVITE_HEADER,
+  MIN_PASSWORD,
+  type InviteInfo,
+  type InviteReach,
+  type PeopleErrorCode,
+} from "../../shared/people.mts";
 import type { Account } from "../account.mts";
 import type { People } from "../people.mts";
 import { PeopleError } from "../people-store.mts";
@@ -119,14 +125,6 @@ export function createInviteRoutes({
       open(req, secret);
       await people.refreshRooms();
       const here = account.signedIn(req);
-      const answer = (accepted: { orgId: string; role: string; rooms: string[]; created: boolean }, signedIn: boolean) => ({
-        signedIn,
-        needs: null,
-        organization: accepted.orgId,
-        role: accepted.role,
-        rooms: accepted.rooms,
-        created: accepted.created,
-      });
 
       // The account this browser is in.
       if (body.current === true) {
@@ -145,7 +143,8 @@ export function createInviteRoutes({
         const password = asPeople(() => cleanPassword(body.password), "password");
         if (typed(body.password2) !== typed(body.password)) throw new PeopleError("password-mismatch");
         if (password.length < MIN_PASSWORD) throw new PeopleError("password");
-        const color = body.color === undefined || body.color === null ? null : asPeople(() => cleanColor(body.color), "name");
+        const color =
+          body.color === undefined || body.color === null ? null : asPeople(() => cleanColor(body.color), "name");
         const passwordHash = await auth.hash(password);
         const accepted = people.store.accept(secret, { account: { name, email, color, passwordHash } });
         const reply = await auth.signIn({ email, password, remember, jar: {} });
@@ -174,6 +173,16 @@ export function createInviteRoutes({
 
   return { handle: router.handle };
 }
+
+/** What the browser is told once it is in: where, as what. */
+const answer = (accepted: { orgId: string; role: string; rooms: string[]; created: boolean }, signedIn: boolean) => ({
+  signedIn,
+  needs: null,
+  organization: accepted.orgId,
+  role: accepted.role,
+  rooms: accepted.rooms,
+  created: accepted.created,
+});
 
 /** A check of the account's (a name, an e-mail, a password) that refuses with the people's code instead. */
 function asPeople<T>(check: () => T, code: PeopleErrorCode): T {

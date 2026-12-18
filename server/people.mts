@@ -96,7 +96,13 @@ export type ResolverOptions = {
  * request, never kept: a role or a removal counts from the next one. Deny by default: a request that proves nothing is
  * anonymous, and a person with no organization is a person with no memberships.
  */
-export function createPrincipalResolver({ account, people, owner, bot, door = () => true }: ResolverOptions): PrincipalResolver {
+export function createPrincipalResolver({
+  account,
+  people,
+  owner,
+  bot,
+  door = () => true,
+}: ResolverOptions): PrincipalResolver {
   return async (req): Promise<Principal> => {
     const slug = await bot?.(req);
     if (slug) return { kind: "bot", slug };

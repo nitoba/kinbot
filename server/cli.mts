@@ -230,7 +230,9 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url", "room"].includes(k))
+      else if (
+        ["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url", "room", "person"].includes(k)
+      )
         flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
@@ -1480,12 +1482,17 @@ async function setupLinkCommand(flags: Flags) {
 
 /** `kinbot password --person <email>`: a link for someone who came by an invite, who has lost their password. */
 async function personPasswordCommand(email: string, flags: Flags) {
-  if (flags["reset-2fa"]) fail("Turning off a person's two steps isn't done from here yet. Ask them to use their backup codes.");
+  if (flags["reset-2fa"])
+    fail("Turning off a person's two steps isn't done from here yet. Ask them to use their backup codes.");
   const store = await accounts();
   try {
     const person = store.userByEmail(email);
     if (!person || person.id === store.owner()?.id)
-      fail(person ? `That is this ${PRODUCT_NAME}'s owner. Use \`${CLI_NAME} password\` for them.` : "No person has that e-mail.");
+      fail(
+        person
+          ? `That is this ${PRODUCT_NAME}'s owner. Use \`${CLI_NAME} password\` for them.`
+          : "No person has that e-mail.",
+      );
     const made = createPeopleStore(store, { exists: () => false, roomOrg: () => null }).createResetFor(person.id);
     if (!made) fail("No link could be made for that person.");
     explain(`Send this link to ${person.name}. It works once, for a day, and signs out every device of theirs.`);
@@ -1496,7 +1503,11 @@ async function personPasswordCommand(email: string, flags: Flags) {
 }
 
 async function passwordCommand(flags: Flags) {
-  if (typeof flags.person === "string") return personPasswordCommand(flags.person.trim(), flags);
+  if (Object.hasOwn(flags, "person")) {
+    // Never fall back to the owner's link when the e-mail is missing: that would be someone else's password.
+    if (typeof flags.person !== "string" || !flags.person.trim()) fail("Give the person's e-mail: --person <email>");
+    return personPasswordCommand(flags.person.trim(), flags);
+  }
   const store = await accounts();
   try {
     const owner = store.owner();

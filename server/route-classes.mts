@@ -150,6 +150,19 @@ const inTab = (action: OrgAction): OrgRule => ({
 const inQuery = (action: OrgAction): OrgRule => ({ action, about: { of: "org", from: "query", name: "org" } });
 /** Reading as `read` says; anything that changes is unscoped until its handler keeps to an organization. */
 const reads = (read: OrgRule): OrgRoute => ({ read, write: unscoped(read.action) });
+/**
+ * (stage 2.8) The person's own: their Home, their push devices, what they dismissed. The handler answers for the person who asks
+ * (a device or a mark is theirs alone), so any role in any organization may; the server's owner has their own, as before.
+ */
+const mine: OrgRule = { action: "personal.use", about: { of: "list" } };
+/**
+ * (stage 2.9) What a room's bots wait on: reading it is the room's (any role that opened it); answering asks a member's role at least.
+ * An approval asks an admin's, which the handler says in words (403) to the member who sees it, so the gate only keeps visitors out.
+ */
+const roomRequests: OrgRoute = ({ write }) => ({
+  action: write ? "room.post" : "room.read",
+  about: { of: "room", from: "path" },
+});
 /** A room by its id: reading it, talking in it (`/messages`), or changing it. */
 const roomById: OrgRoute = ({ write, pathname }) => {
   const about: Subject = { of: "room", from: "path" };
@@ -191,6 +204,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/executor/settings", unscoped("executor.manage")],
   ["/api/executor/settings/detect", unscoped("executor.manage")],
   ["/api/helper-requests", unscoped("bot.manage")],
+  ["/api/home", mine],
+  ["/api/home/seen", mine],
   ["/api/instructions", unscoped("app.manage")],
   ["/api/link-preview", unscoped("personal.use")],
   ["/api/link-preview/image", unscoped("personal.use")],
@@ -198,7 +213,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/memory", unscoped("memory.manage")],
   ["/api/memory/status", unscoped("memory.manage")],
   ["/api/memory/tidy", unscoped("memory.manage")],
-  ["/api/needs/dismissed", unscoped("personal.use")],
+  ["/api/needs/dismissed", mine],
   ["/api/oauth/", unscoped("oauth.manage")],
   ["/api/oauth/needs", unscoped("oauth.manage")],
   ["/api/oauth/return-address", unscoped("oauth.manage")],
@@ -211,14 +226,14 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/projects/delete", unscoped("app.manage")],
   ["/api/projects/events", unscoped("app.manage")],
   ["/api/projects/items", unscoped("app.manage")],
-  ["/api/push", unscoped("personal.use")],
-  ["/api/push/badge.png", unscoped("personal.use")],
-  ["/api/push/key", unscoped("personal.use")],
-  ["/api/push/presence", unscoped("personal.use")],
+  ["/api/push", mine],
+  ["/api/push/badge.png", mine],
+  ["/api/push/key", mine],
+  ["/api/push/presence", mine],
   ["/api/push/received", unscoped("personal.use")],
-  ["/api/push/subscribe", unscoped("personal.use")],
-  ["/api/push/test", unscoped("personal.use")],
-  ["/api/push/unsubscribe", unscoped("personal.use")],
+  ["/api/push/subscribe", mine],
+  ["/api/push/test", mine],
+  ["/api/push/unsubscribe", mine],
   ["/api/rooms", { read: { action: "room.list", about: { of: "list" } }, write: unscoped("room.manage") }],
   ["/api/router", unscoped("app.manage")],
   ["/api/router/", unscoped("app.manage")],
@@ -280,6 +295,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
+  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/requests(?:\/([\w.:-]{1,200})\/(approve|deny|answer))?$/, roomRequests],
   [/^\/api\/routine-models(?:\/([^/]+))?$/, unscoped("routines.manage")],
   [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, unscoped("skills.manage")],
   [/^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/, unscoped("app.manage")],

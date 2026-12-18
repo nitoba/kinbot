@@ -162,7 +162,7 @@ test("routes whose handler doesn't keep to an organization yet are refused to ev
     ["GET", "/api/memory"],
     ["POST", "/api/approval-decisions"],
     ["GET", "/api/skills/search"],
-    ["GET", "/api/push/key"],
+    ["POST", "/api/push/received"], // the owner's phone step; a person's push routes are their own (people-rooms.test.mts)
     ["POST", "/api/bot-talk"],
   ] as const)
     assert.equal(await outcome(owner, method, address), 404, `${method} ${address}`);

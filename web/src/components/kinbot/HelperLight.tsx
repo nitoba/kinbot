@@ -72,6 +72,7 @@ export function HelperLight({
           card.getBoundingClientRect(),
           line?.getBoundingClientRect() ?? null,
           area?.getBoundingClientRect() ?? null,
+          parseFloat(getComputedStyle(card).borderTopLeftRadius), // the card's own corner, whatever the CSS says
         ),
       );
     };

@@ -185,7 +185,14 @@ import { createRoutineGate } from "./routine-gate.mts"; // (#296) a routine's ch
 import { ROUTINE_CHECK_TOOLS, createRoutineCheckTools } from "./routine-gate-mcp.mts";
 import { runCheck } from "./routine-check-run.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
-import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
+import {
+  createPushNotifier,
+  createPushStore,
+  testResultFor,
+  topicOf,
+  type PushPayload,
+  type PushThread,
+} from "./push.mts";
 import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
 import { replyVoicesPatch } from "../shared/reply-voices.mts"; // (#304) the voice that reads the replies, one per bot
 import { presenceAllowed } from "./push-quiet.mts";
@@ -1209,6 +1216,7 @@ const phoneRoute = phoneRoutes(
       requireJson(request);
       return readBody(request, 4096);
     },
+    isOwner: (request) => pushOwner(request) === null,
   },
   () => ({ title: PRODUCT_NAME, body: tr("push.testPhone") }),
 );
@@ -7185,7 +7193,7 @@ const server = http.createServer(async (req, res) => {
       const registered = await pushStore.has(endpoint, pushAs);
       if (!registered)
         return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
-      const result = await pushStore.send(
+      const tested = await pushStore.send(
         {
           title: PRODUCT_NAME,
           body: tr("push.test"),
@@ -7196,6 +7204,8 @@ const server = http.createServer(async (req, res) => {
         },
         { endpoint },
       );
+      // (stage 2.8) A person is told why in words, never the push service's status code: their device's host is no probe.
+      const result = testResultFor(tested, pushAs);
       return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {

@@ -7,11 +7,11 @@ import path from "node:path";
 import { test } from "node:test";
 import { generateVAPIDKeys } from "web-push";
 import { ORG_A, ORG_B, gateFor, membership, person } from "./fake-gate.mts";
-import { createPushStore, hears } from "./push.mts";
+import { createPushStore, hears, knownPushService, testResultFor } from "./push.mts";
 
 const keys = generateVAPIDKeys();
 const device = (n: number) => ({
-  endpoint: `https://push.example/sub/${n}`,
+  endpoint: `https://fcm.googleapis.com/fcm/send/sub-${n}`,
   keys: { p256dh: `p256dh-value-12345678${n}`, auth: `auth-value-12345${n}` },
 });
 const note = (tag = "t") => ({
@@ -125,11 +125,11 @@ test("the gate lets a person reach their own push, Home and requests, and no mor
       ["POST", "/api/push/subscribe"],
       ["POST", "/api/push/unsubscribe"],
       ["POST", "/api/push/test"],
+      ["POST", "/api/push/received"], // their own worker's word; the handler keeps the owner's phone step the owner's
       ["GET", "/api/needs/dismissed"],
       ["POST", "/api/needs/dismissed"],
     ] as const)
       assert.equal(await outcome(who, method, address), "allow", `${method} ${address}`);
-  assert.equal(await outcome(member, "POST", "/api/push/received"), 404); // the owner's phone step
   // Requests: a room they were given, and answering asks a member at least; the handler says why not in words.
   assert.equal(await outcome(visitor, "GET", "/api/rooms/roomA1/requests"), "allow");
   assert.equal(await outcome(visitor, "POST", "/api/rooms/roomA1/requests/q1/approve"), 404);
@@ -140,4 +140,77 @@ test("the gate lets a person reach their own push, Home and requests, and no mor
   assert.equal(await outcome(admin, "POST", "/api/rooms/roomB1/requests/q1/approve"), 404);
   assert.equal(await outcome(admin, "POST", "/api/rooms/roomA2/requests/q1/approve"), "allow");
   void ORG_B;
+});
+
+test("another person at their desk quiets nobody's phone but their own", async () => {
+  const { store, heard } = await kit();
+  await store.subscribe(device(4), undefined, undefined, "phone", null); // the owner's phone
+  // Ana has Kinbot open and active on her desktop; she has no push device on it.
+  await store.presence(undefined, null, null, null, { id: "ana-desktop-1", device: "desktop", active: true }, "ana");
+  const sent = await store.send(note("r"), { audience: audience([]) });
+  assert.equal(sent.quiet ?? 0, 0, "the owner's devices are not held for Ana's desktop");
+  assert.deepEqual(heard.toSorted(), ["1", "4"]);
+  // Ana's own phone is held for her own desktop.
+  heard.length = 0;
+  await store.subscribe(device(6), undefined, undefined, "phone", "ana");
+  const hers = await store.send(note("s"), { audience: audience(["ana"], false) });
+  assert.equal(hers.quiet, 2, "her devices wait for her desktop");
+  assert.deepEqual(heard, []);
+  // A page id another person reported can't replace (or end) the owner's own heartbeat.
+  await store.presence(undefined, null, null, null, { id: "owner-desk-1", device: "desktop", active: true }, null);
+  await store.presence(undefined, null, null, null, { id: "owner-desk-1", device: "desktop", active: false }, "carla");
+  const owner = await store.send(note("u"), { audience: audience([]) });
+  assert.equal(owner.quiet, 2, "the owner's devices are held for the owner's own desktop");
+});
+
+test("a person has a few devices, all people a bounded number, and the owner always has room", async () => {
+  const { store } = await kit();
+  for (let n = 10; n < 14; n++) assert.equal((await store.subscribe(device(n), undefined, undefined, undefined, "ana")).ok, true);
+  const sixth = await store.subscribe(device(14), undefined, undefined, undefined, "ana");
+  assert.equal(sixth.ok, false, "five devices a person");
+  for (let n = 20; n < 40; n++) await store.subscribe(device(n), undefined, undefined, undefined, `p${n}`);
+  assert.equal((await store.subscribe(device(90), undefined, undefined, undefined, null)).ok, true, "the owner still subscribes");
+  assert.equal(await store.devices(null), 2);
+});
+
+test("a person's device must be a known push service: the gateway never posts anywhere else for them", async () => {
+  const { store } = await kit();
+  const keysOf = device(1).keys;
+  for (const endpoint of [
+    "http://127.0.0.1:9/internal/admin",
+    "https://127.0.0.1/x",
+    "https://evil.example/fcm.googleapis.com",
+    "https://fcm.googleapis.com.evil.example/x",
+    "https://fcm.googleapis.com:8443/x",
+    "https://user@fcm.googleapis.com/x",
+  ]) {
+    assert.equal(knownPushService(endpoint), false, endpoint);
+    assert.equal((await store.subscribe({ endpoint, keys: keysOf }, undefined, undefined, undefined, "ana")).ok, false);
+  }
+  for (const endpoint of [
+    "https://fcm.googleapis.com/fcm/send/x",
+    "https://updates.push.services.mozilla.com/wpush/v2/x",
+    "https://web.push.apple.com/x",
+    "https://wns2-par02p.notify.windows.com/w/?token=x",
+  ])
+    assert.equal(knownPushService(endpoint), true, endpoint);
+  // The owner's devices are as before (a browser test server on this machine).
+  assert.equal((await store.subscribe({ endpoint: "https://push.example/own", keys: keysOf }, undefined, undefined, undefined, null)).ok, true);
+  // A person's test result says why in words, never the service's status.
+  const failed = { sent: 0, failures: [{ reason: "rejected" as const, status: 418 }] };
+  assert.deepEqual(testResultFor(failed, "ana").failures, [{ reason: "rejected" }]);
+  assert.deepEqual(testResultFor(failed, null).failures, [{ reason: "rejected", status: 418 }]);
+});
+
+test("subscribing with another person's endpoint never moves that device to you", async () => {
+  const { store, heard } = await kit();
+  const taken = await store.subscribe(device(2), undefined, undefined, undefined, "carla");
+  assert.equal(taken.ok, false);
+  const owners = await store.subscribe(device(1), undefined, undefined, undefined, "carla");
+  assert.equal(owners.ok, false, "nor the owner's");
+  assert.equal(await store.has(device(2).endpoint, "ana"), true);
+  assert.equal(await store.has(device(1).endpoint, null), true);
+  await store.send(note("t"), { audience: audience(["ana"], false) });
+  assert.deepEqual(heard, ["2"]);
+  assert.equal((await store.subscribe(device(2), undefined, undefined, "phone", "ana")).ok, true, "renewing your own is fine");
 });

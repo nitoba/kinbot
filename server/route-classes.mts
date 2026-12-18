@@ -230,7 +230,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/push/badge.png", mine],
   ["/api/push/key", mine],
   ["/api/push/presence", mine],
-  ["/api/push/received", unscoped("personal.use")],
+  ["/api/push/received", mine], // a person's worker says it showed a push; only the owner's counts for the phone step
   ["/api/push/subscribe", mine],
   ["/api/push/test", mine],
   ["/api/push/unsubscribe", mine],

@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { later } from "./test-cleanup.mts";
 
 const freePort = async () => {
   const socket = net.createServer();
@@ -58,7 +59,7 @@ async function start(root: string) {
 }
 
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   await once(child, "exit");
 }
@@ -74,7 +75,8 @@ const ask = async (base: string, method: string, pathname: string, body?: unknow
 
 test("the real gateway keeps each organization's Vault items apart, and won't delete one that still has some", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "organizations-vault-gateway-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Last added, first run: the gateway has exited before its folder is removed (#352); the retries only cover a slow disk.
+  later(t, () => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   const dir = path.join(root, "bots", "alpha");
   await mkdir(path.join(dir, ".bot"), { recursive: true });
   await writeFile(
@@ -82,7 +84,7 @@ test("the real gateway keeps each organization's Vault items apart, and won't de
     JSON.stringify({ name: "alpha", primary: true, createdAt: "2026-01-01T00:00:00Z" }),
   );
   const { base, child } = await start(root);
-  t.after(() => stop(child));
+  later(t, () => stop(child));
   let listed = await ask(base, "GET", "/api/organizations");
   for (let waited = 0; listed.body.organizations[0]?.bots !== 1; waited += 100) {
     assert.ok(waited < 10_000, `the bot was placed: ${JSON.stringify(listed.body)}`);

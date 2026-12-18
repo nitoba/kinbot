@@ -11,6 +11,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { later } from "./test-cleanup.mts";
 import { ORGANIZATIONS_DB } from "./organizations-store.mts";
 
 const freePort = async () => {
@@ -60,7 +61,7 @@ async function start(root: string) {
 }
 
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   await once(child, "exit");
 }
@@ -76,7 +77,8 @@ const ask = async (base: string, method: string, pathname: string, body?: unknow
 
 test("an install in use gets its first organization, and the owner's choices survive a restart", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "organizations-gateway-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Last added, first run: the gateway has exited before its folder is removed (#352); the retries only cover a slow disk.
+  later(t, () => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   for (const slug of ["alpha", "beta"]) {
     const dir = path.join(root, "bots", slug);
     await mkdir(path.join(dir, ".bot"), { recursive: true });
@@ -87,7 +89,7 @@ test("an install in use gets its first organization, and the owner's choices sur
   }
 
   let { base, child } = await start(root);
-  t.after(() => stop(child));
+  later(t, () => stop(child));
   // The bots are placed just after the start, without holding it up.
   let listed = await ask(base, "GET", "/api/organizations");
   for (let waited = 0; listed.body.organizations[0]?.bots !== 2; waited += 100) {

@@ -509,3 +509,35 @@ test("the light is soft: stacked strokes of one centre, no dot, and one lap take
   assert.equal(frames[0]!.opacity, 0, "it fades in");
   assert.equal(frames.at(-1)!.opacity, 0, "and out");
 });
+
+/** The corners of a light path: radius x, radius y, sweep, end x, end y. */
+const corner = (d: string) =>
+  [...d.matchAll(/A(-?[\d.]+) (-?[\d.]+) 0 0 ([01]) (-?[\d.]+) (-?[\d.]+)/g)].map((m) => m.slice(1).map(Number));
+
+test("the light's corners are circular arcs on the border's centre line, of the card's own radius", () => {
+  const card = lightPaths(box(0, 0, 310, 138), null, null);
+  assert.ok(!/Q/.test(card.lap), "no quadratic corner: it was pointier than the border");
+  const arcs = corner(card.lap);
+  assert.equal(arcs.length, 4);
+  for (const [rx, ry] of arcs) assert.deepEqual([rx, ry], [15.5, 15.5], "16px border radius, half a pixel in");
+  // Each arc ends where the straight edge it leads into starts, a radius from the corner.
+  assert.deepEqual(arcs[0]!.slice(3), [16, 0.5], "top-left: from the left edge onto the top");
+  assert.deepEqual(arcs[1]!.slice(3), [309.5, 16], "top-right: from the top down the right edge");
+  const rounder = corner(lightPaths(box(0, 0, 310, 138), null, null, 22).lap);
+  assert.deepEqual(rounder[0]!.slice(0, 2), [21.5, 21.5], "it follows the radius the card really has");
+  const tiny = corner(lightPaths(box(0, 0, 20, 12), null, null).lap);
+  assert.ok(
+    tiny.every(([rx]) => rx! <= 5.5),
+    "never more than half the card",
+  );
+  assert.deepEqual(corner(lightPaths(box(0, 0, 310, 138), null, null, Number.NaN).lap)[0]!.slice(0, 2), [15.5, 15.5]);
+  const rightColumn = lightPaths(
+    box(390, 280, 310, 138),
+    { left: 360, right: 362, top: 0, bottom: 600 },
+    box(0, 0, 700, 600),
+  );
+  assert.ok(
+    corner(rightColumn.lap).every(([, , sweep]) => sweep === 1),
+    "leaving by the left edge, it goes round clockwise",
+  );
+});

@@ -24,12 +24,15 @@ const n = (value: number) => Math.round(value * 100) / 100;
  * The paths of one card's light, in the card's own coordinates. `trunk` is the vertical line the cards hang from (its centre
  * is where the branch starts) and `tree` the area under it, whose bottom is where the line ends. The branch leaves the card
  * on the side that faces the trunk, whichever side that is (two columns, or one column with the trunk on the left).
- * A card with no trunk (the single helper's line) gets the lap alone.
+ * A card with no trunk (the single helper's line) gets the lap alone. `corner` is the card's own border radius: the light runs
+ * on the border's centre line, half a pixel in, so its corners are circular arcs of that radius less half a pixel, the same
+ * curve the browser draws for the border (a quadratic curve there was pointier than the border and left it at the corners).
  */
-export function lightPaths(card: Box, trunk: Box | null, tree: Box | null): LightPaths {
+export function lightPaths(card: Box, trunk: Box | null, tree: Box | null, corner = CORNER): LightPaths {
   const w = card.right - card.left;
   const h = card.bottom - card.top;
-  const q = Math.min(CORNER, w / 2, h / 2);
+  const q = Math.max(0.5, Math.min(Number.isFinite(corner) ? corner : CORNER, w / 2, h / 2));
+  const r = q - 0.5;
   const j = Math.min(BRANCH_AT, h - q);
   const trunkCentre = trunk ? trunk.left + (trunk.right - trunk.left) / 2 : card.left - 1;
   const trunkLeftOfCard = trunkCentre < card.left + w / 2;
@@ -38,8 +41,10 @@ export function lightPaths(card: Box, trunk: Box | null, tree: Box | null): Ligh
   const dx = trunkLeftOfCard ? 1 : -1;
   const tx = trunkCentre - card.left;
   const ty = (trunk?.top ?? card.top) - card.top;
+  const s = dx === 1 ? 1 : 0; // clockwise when the light leaves by the left edge, the other way from the right
+  const arc = (toX: number, toY: number) => `A${n(r)} ${n(r)} 0 0 ${s} ${n(toX)} ${n(toY)}`; // i18n-ok: SVG path data
   // i18n-ok: SVG path data
-  const lap = `M${n(x)} ${j}V${q}Q${n(x)} 0.5 ${n(x + dx * q)} 0.5H${n(far - dx * q)}Q${n(far)} 0.5 ${n(far)} ${q}V${n(h - q)}Q${n(far)} ${n(h - 0.5)} ${n(far - dx * q)} ${n(h - 0.5)}H${n(x + dx * q)}Q${n(x)} ${n(h - 0.5)} ${n(x)} ${n(h - q)}V${j}`;
+  const lap = `M${n(x)} ${j}V${n(q)}${arc(x + dx * r, 0.5)}H${n(far - dx * r)}${arc(far, q)}V${n(h - q)}${arc(far - dx * r, h - 0.5)}H${n(x + dx * r)}${arc(x, h - q)}V${j}`;
   if (!trunk || !tree) return { lap, full: lap, out: `M${n(x)} ${j}h0` }; // i18n-ok: SVG path data
   return {
     lap,

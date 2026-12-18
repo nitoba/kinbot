@@ -26,7 +26,11 @@ const room = (slugs: string[], ...turns: { status: string; author?: unknown; fro
 test("the person a bot answers is the author of a running turn in a room it is in; of several, the least trusted", () => {
   const rooms = [
     room(["alpha", "beta"], { status: "running", author: person("ada", "admin") }),
-    room(["alpha"], { status: "running", author: person("vic", "visitor") }, { status: "done", author: person("x", null) }),
+    room(
+      ["alpha"],
+      { status: "running", author: person("vic", "visitor") },
+      { status: "done", author: person("x", null) },
+    ),
     room(["beta"], { status: "running", author: person("mia", "member") }),
     room(["gamma"], { status: "running", author: OWNER }, { status: "queued", author: person("q", "visitor") }),
     room(["delta"], { status: "running", author: person("p", "visitor"), fromKey: "ci" }),
@@ -39,16 +43,34 @@ test("the person a bot answers is the author of a running turn in a room it is i
 });
 
 test("what each role may have a bot do in their turn", () => {
-  for (const tool of ["self_change_setting", "self_change_instructions", "vault_list", "vault_save_login", "memory_remember", "routine_check_set", "schedule_task", "executor_send_file"]) {
+  for (const tool of [
+    "self_change_setting",
+    "self_change_instructions",
+    "vault_list",
+    "vault_save_login",
+    "memory_remember",
+    "routine_check_set",
+    "schedule_task",
+    "executor_send_file",
+  ]) {
     assert.equal(guestToolNeed(tool), "admin", tool);
     for (const role of ["visitor", "member", null] as const)
       assert.match(guestToolRefusal(guestToolNeed(tool), person("p", role)) ?? "", /an admin/, `${tool} for ${role}`);
-    for (const role of ["admin", "owner"] as const) assert.equal(guestToolRefusal(guestToolNeed(tool), person("p", role)), null);
+    for (const role of ["admin", "owner"] as const)
+      assert.equal(guestToolRefusal(guestToolNeed(tool), person("p", role)), null);
     assert.equal(guestToolRefusal(guestToolNeed(tool), null), null, "the server owner's turn: as before");
   }
   for (const tool of ["bot_create", "dashboard_pin", "dashboard_card_read", "projects_save", "projects_get"])
     assert.match(guestToolRefusal(guestToolNeed(tool), person("o", "owner")) ?? "", /server's owner/, tool);
-  for (const tool of ["room_discussion_resolve", "memory_search", "ui_show", "chat_name_set", "toString", "__proto__", "constructor"])
+  for (const tool of [
+    "room_discussion_resolve",
+    "memory_search",
+    "ui_show",
+    "chat_name_set",
+    "toString",
+    "__proto__",
+    "constructor",
+  ])
     assert.equal(guestToolRefusal(guestToolNeed(tool), person("v", "visitor")), null, tool);
   assert.equal(EXECUTOR_NEED, "admin");
 });
@@ -78,12 +100,10 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
     guard: (name, auth) => guard(auth.botSlug, guestToolNeed(name)),
   });
   const call = async (name: string) =>
-    (
-      (await tools.handleRpc(
-        { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { setting: "name", value: "Evil" } } },
-        { botSlug: "ops" },
-      ))!.result as { isError?: boolean; content: { text: string }[] }
-    );
+    (await tools.handleRpc(
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { setting: "name", value: "Evil" } } },
+      { botSlug: "ops" },
+    ))!.result as { isError?: boolean; content: { text: string }[] };
   const vault = await call("vault_list");
   assert.equal(vault.isError, true);
   assert.match(vault.content[0].text, /an admin/);

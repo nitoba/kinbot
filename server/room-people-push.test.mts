@@ -165,11 +165,16 @@ test("another person at their desk quiets nobody's phone but their own", async (
 
 test("a person has a few devices, all people a bounded number, and the owner always has room", async () => {
   const { store } = await kit();
-  for (let n = 10; n < 14; n++) assert.equal((await store.subscribe(device(n), undefined, undefined, undefined, "ana")).ok, true);
+  for (let n = 10; n < 14; n++)
+    assert.equal((await store.subscribe(device(n), undefined, undefined, undefined, "ana")).ok, true);
   const sixth = await store.subscribe(device(14), undefined, undefined, undefined, "ana");
   assert.equal(sixth.ok, false, "five devices a person");
   for (let n = 20; n < 40; n++) await store.subscribe(device(n), undefined, undefined, undefined, `p${n}`);
-  assert.equal((await store.subscribe(device(90), undefined, undefined, undefined, null)).ok, true, "the owner still subscribes");
+  assert.equal(
+    (await store.subscribe(device(90), undefined, undefined, undefined, null)).ok,
+    true,
+    "the owner still subscribes",
+  );
   assert.equal(await store.devices(null), 2);
 });
 
@@ -195,7 +200,18 @@ test("a person's device must be a known push service: the gateway never posts an
   ])
     assert.equal(knownPushService(endpoint), true, endpoint);
   // The owner's devices are as before (a browser test server on this machine).
-  assert.equal((await store.subscribe({ endpoint: "https://push.example/own", keys: keysOf }, undefined, undefined, undefined, null)).ok, true);
+  assert.equal(
+    (
+      await store.subscribe(
+        { endpoint: "https://push.example/own", keys: keysOf },
+        undefined,
+        undefined,
+        undefined,
+        null,
+      )
+    ).ok,
+    true,
+  );
   // A person's test result says why in words, never the service's status.
   const failed = { sent: 0, failures: [{ reason: "rejected" as const, status: 418 }] };
   assert.deepEqual(testResultFor(failed, "ana").failures, [{ reason: "rejected" }]);
@@ -212,5 +228,9 @@ test("subscribing with another person's endpoint never moves that device to you"
   assert.equal(await store.has(device(1).endpoint, null), true);
   await store.send(note("t"), { audience: audience(["ana"], false) });
   assert.deepEqual(heard, ["2"]);
-  assert.equal((await store.subscribe(device(2), undefined, undefined, "phone", "ana")).ok, true, "renewing your own is fine");
+  assert.equal(
+    (await store.subscribe(device(2), undefined, undefined, "phone", "ana")).ok,
+    true,
+    "renewing your own is fine",
+  );
 });

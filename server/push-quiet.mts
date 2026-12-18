@@ -91,7 +91,9 @@ export function createActivity({ now }: { now: () => number }) {
       prune(time);
       return (
         !!target &&
-        [...clients.values()].some((client) => client.who === who && client.device === "desktop" && client.view === target)
+        [...clients.values()].some(
+          (client) => client.who === who && client.device === "desktop" && client.view === target,
+        )
       );
     },
     /** Whether a desktop of `who`'s (null: the server owner's) is active now. */

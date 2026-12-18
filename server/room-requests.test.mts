@@ -93,20 +93,36 @@ test("a member or a visitor never approves, whoever asked; an admin, an owner an
   assert.equal((await refused(viewer("vic"))).status, 403);
   assert.equal(((await refused(viewer("vic"))).body as { code: string }).code, "visitors-read");
   assert.equal(sent.length, 0);
-  assert.equal((await requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 200);
+  assert.equal(
+    (await requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    200,
+  );
   assert.deepEqual(sent, [{ threadId: "t-r1", requestId: "q1", input: approve }]);
   const again = kit({ turns: [turnBy("t1", author("ana", "member"))] });
-  assert.equal((await again.requests.answer(viewer("olga"), "r1", { threadId: "t-r1", requestId: "q1" }, { decision: "decline" })).status, 200);
+  assert.equal(
+    (await again.requests.answer(viewer("olga"), "r1", { threadId: "t-r1", requestId: "q1" }, { decision: "decline" }))
+      .status,
+    200,
+  );
   const third = kit({ turns: [turnBy("t1", author("ana", "member"))] });
-  assert.equal((await third.requests.answer(SERVER_OWNER, "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 200);
+  assert.equal(
+    (await third.requests.answer(SERVER_OWNER, "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    200,
+  );
 });
 
 test("a person who can't see the room, or a request of another organization's bot, finds nothing", async () => {
   const closed = kit({ turns: [turnBy("t1", author("ana", "member"))] });
-  assert.equal((await closed.requests.answer(viewer("stranger"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 404);
+  assert.equal(
+    (await closed.requests.answer(viewer("stranger"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    404,
+  );
   assert.equal(await closed.requests.list(viewer("stranger"), "r1"), null);
   const crossed = kit({ turns: [turnBy("t1", author("ana", "member"))], botOrg: () => "orgB" });
-  assert.equal((await crossed.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 409); // not waiting for anyone here
+  assert.equal(
+    (await crossed.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    409,
+  ); // not waiting for anyone here
   assert.equal(crossed.sent.length, 0);
   assert.deepEqual(await crossed.requests.list(viewer("carla"), "r1"), []);
 });
@@ -143,9 +159,15 @@ test("a request T3 refused is given back: somebody may try again", async () => {
       if (fail) throw new Error("T3 away");
     },
   });
-  assert.equal((await requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 502);
+  assert.equal(
+    (await requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    502,
+  );
   fail = false;
-  assert.equal((await requests.answer(viewer("dan"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status, 200);
+  assert.equal(
+    (await requests.answer(viewer("dan"), "r1", { threadId: "t-r1", requestId: "q1" }, approve)).status,
+    200,
+  );
   assert.equal(sent.length, 1);
 });
 
@@ -153,8 +175,14 @@ test("a question: members and above answer, a visitor never, and the first answe
   const waiting = [{ threadId: "t-r1", requestId: "ask1", what: "user_input", at: null }];
   const { requests, sent } = kit({ turns: [turnBy("t1", author("ana", "member"))], waiting });
   const answer: AnswerInput = { answers: { colour: "blue" } };
-  assert.equal((await requests.answer(viewer("vic"), "r1", { threadId: "t-r1", requestId: "ask1" }, answer)).status, 403);
-  assert.equal((await requests.answer(viewer("ana"), "r1", { threadId: "t-r1", requestId: "ask1" }, answer)).status, 200);
+  assert.equal(
+    (await requests.answer(viewer("vic"), "r1", { threadId: "t-r1", requestId: "ask1" }, answer)).status,
+    403,
+  );
+  assert.equal(
+    (await requests.answer(viewer("ana"), "r1", { threadId: "t-r1", requestId: "ask1" }, answer)).status,
+    200,
+  );
   const late = await requests.answer(viewer("dan"), "r1", { threadId: "t-r1", requestId: "ask1" }, answer);
   assert.equal(late.status, 409);
   assert.equal((late.body as { answered: { by: { personId: string } } }).answered.by.personId, "ana");
@@ -164,9 +192,15 @@ test("a question: members and above answer, a visitor never, and the first answe
   );
   // The wrong kind of answer for the request is refused, never sent.
   const approval = kit({ turns: [turnBy("t1", author("ana", "member"))] });
-  assert.equal((await approval.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, answer)).status, 400);
+  assert.equal(
+    (await approval.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "q1" }, answer)).status,
+    400,
+  );
   const question = kit({ turns: [turnBy("t1", author("ana", "member"))], waiting });
-  assert.equal((await question.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "ask1" }, approve)).status, 400);
+  assert.equal(
+    (await question.requests.answer(viewer("carla"), "r1", { threadId: "t-r1", requestId: "ask1" }, approve)).status,
+    400,
+  );
   assert.equal(approval.sent.length + question.sent.length, 0);
 });
 
@@ -270,7 +304,11 @@ function routesFor(who: Viewer | null, setup: ReturnType<typeof kit>) {
 test("approve and deny take no decision from the body: nothing but accept or decline ever reaches T3", async () => {
   const setup = kit({ turns: [turnBy("t1", author("ana", "member"))] });
   const { call } = routesFor(viewer("carla"), setup);
-  const denied = await call("POST", "/api/rooms/r1/requests/q1/deny", { threadId: "t-r1", decision: "acceptAlways", scope: "always" });
+  const denied = await call("POST", "/api/rooms/r1/requests/q1/deny", {
+    threadId: "t-r1",
+    decision: "acceptAlways",
+    scope: "always",
+  });
   assert.equal(denied.status, 200);
   assert.deepEqual(setup.sent[0]!.input, { decision: "decline" });
   const second = kit({ turns: [turnBy("t1", author("ana", "member"))] });
@@ -292,7 +330,9 @@ test("every approve and deny route refuses a member and a visitor, whatever they
     }
     // an approval takes no question's answer, and these two may not answer it anyway
     assert.ok(
-      [400, 403].includes((await call("POST", "/api/rooms/r1/requests/q1/answer", { threadId: "t-r1", answers: { a: "b" } })).status),
+      [400, 403].includes(
+        (await call("POST", "/api/rooms/r1/requests/q1/answer", { threadId: "t-r1", answers: { a: "b" } })).status,
+      ),
     );
     assert.equal(setup.sent.length, 0);
   }
@@ -312,11 +352,15 @@ test("the list says what you may do and why not; a question's answers are checke
   const ask = kit({ turns: [turnBy("t1", author("ana", "member"))], waiting });
   const { call } = routesFor(viewer("ana"), ask);
   assert.equal(
-    (await call("POST", "/api/rooms/r1/requests/ask1/answer", { threadId: "t-r1", answers: { a: { nested: 1 } } })).status,
+    (await call("POST", "/api/rooms/r1/requests/ask1/answer", { threadId: "t-r1", answers: { a: { nested: 1 } } }))
+      .status,
     400,
   );
   assert.equal((await call("POST", "/api/rooms/r1/requests/ask1/answer", { threadId: "t-r1" })).status, 400);
-  assert.equal((await call("POST", "/api/rooms/r1/requests/ask1/answer", { threadId: "t-r1", answers: { a: "yes" } })).status, 200);
+  assert.equal(
+    (await call("POST", "/api/rooms/r1/requests/ask1/answer", { threadId: "t-r1", answers: { a: "yes" } })).status,
+    200,
+  );
   assert.deepEqual(ask.sent[0]!.input, { answers: { a: "yes" } });
 });
 

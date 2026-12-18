@@ -570,7 +570,11 @@ test("(stage 2.11) in a person's turn a member can't have a bot call Executor's 
   });
   await gateway.ready;
   const session = await initialize(gateway.url(), BOT_A, 1);
-  const list = await fetch(gateway.url(), { method: "POST", headers: sessionHeaders(BOT_A, session), body: rpc(2, "tools/list") });
+  const list = await fetch(gateway.url(), {
+    method: "POST",
+    headers: sessionHeaders(BOT_A, session),
+    body: rpc(2, "tools/list"),
+  });
   assert.equal(list.status, 202, "not a call: it reaches Executor");
   const before = executor.seen.length;
   const call = await fetch(gateway.url(), {

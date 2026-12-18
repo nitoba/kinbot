@@ -330,7 +330,9 @@ export function createT3ToolsProxy({
       refused = "Kinbot couldn't check with T3 Code whose this is. Try again in a few seconds.";
     }
     if (refused === null && guard)
-      refused = await guard(session.bot.slug, name).catch(() => "Kinbot couldn't check whose message you are answering.");
+      refused = await guard(session.bot.slug, name).catch(
+        () => "Kinbot couldn't check whose message you are answering.",
+      );
     if (refused !== null) {
       log(`[t3-tools] ${session.bot.slug}: ${/^\w{1,64}$/.test(name) ? name : "a tool"} refused`);
       return json(res, 200, { jsonrpc: "2.0", id: message.id ?? null, result: t3Refusal(refused) });

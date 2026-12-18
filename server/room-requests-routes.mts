@@ -69,8 +69,10 @@ export function createRequestRoutes({
       let input: AnswerInput | null = null;
       const body = await readBody(req, 256 << 10);
       // The thread the request is waiting in: an id alone is a thread's own, and two threads may share it.
-      const threadId = typeof body?.threadId === "string" && /^[\w.:-]{1,200}$/.test(body.threadId) ? body.threadId : null;
-      if (!threadId) return (send(res, 400, { error: "Say which thread: threadId.", code: "bad-answer" }, NO_STORE), true);
+      const threadId =
+        typeof body?.threadId === "string" && /^[\w.:-]{1,200}$/.test(body.threadId) ? body.threadId : null;
+      if (!threadId)
+        return (send(res, 400, { error: "Say which thread: threadId.", code: "bad-answer" }, NO_STORE), true);
       if (action === "approve") input = { decision: "accept" };
       else if (action === "deny") input = { decision: "decline" };
       else {

@@ -60,7 +60,12 @@ export function knownPushService(endpoint: string): boolean {
   } catch {
     return false;
   }
-  return url.protocol === "https:" && url.port === "" && !url.username && PUSH_SERVICES.some((host) => host.test(url.hostname));
+  return (
+    url.protocol === "https:" &&
+    url.port === "" &&
+    !url.username &&
+    PUSH_SERVICES.some((host) => host.test(url.hostname))
+  );
 }
 /** What a device's test tells whoever asked: a person gets the reason in words, never the push service's status code. */
 export function testResultFor<T extends { failures?: PushFailure[] }>(
@@ -493,8 +498,14 @@ export function createPushStore({
       );
       const mine = others.filter((subscription) => ownerOf(subscription) === as).length;
       if (as === null ? mine >= MAX_SUBSCRIPTIONS : mine >= PERSON_SUBSCRIPTIONS)
-        return { ok: false, message: tr(as === null ? "push.err.max" : "push.err.maxMine", { max: PERSON_SUBSCRIPTIONS }) };
-      if (as !== null && others.filter((subscription) => subscription.personId !== undefined).length >= PEOPLE_SUBSCRIPTIONS)
+        return {
+          ok: false,
+          message: tr(as === null ? "push.err.max" : "push.err.maxMine", { max: PERSON_SUBSCRIPTIONS }),
+        };
+      if (
+        as !== null &&
+        others.filter((subscription) => subscription.personId !== undefined).length >= PEOPLE_SUBSCRIPTIONS
+      )
         return { ok: false, message: tr("push.err.max") };
       if (replaces !== undefined && replaces !== item.endpoint) {
         watching.delete(replaces);
@@ -730,7 +741,8 @@ export function createPushStore({
         const keep: string[] = [];
         for (const subscription of heldBack) {
           const who = ownerOf(subscription);
-          const seenOnDesktop = payload.kind === "finished" && (desktopGot.has(who) || activity.desktopViewing(target, who));
+          const seenOnDesktop =
+            payload.kind === "finished" && (desktopGot.has(who) || activity.desktopViewing(target, who));
           if (!seenOnDesktop) keep.push(subscription.endpoint);
         }
         if (keep.length > 0) await store.hold(payload, keep);

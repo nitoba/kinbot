@@ -107,6 +107,8 @@ function readBody(req: IncomingMessage, signal: AbortSignal, timeoutMs: number):
   });
 }
 
+const isToolCall = (one: unknown) =>
+  Boolean(one && typeof one === "object" && (one as { method?: unknown }).method === "tools/call");
 /**
  * Whether a request's body calls a tool: null when it doesn't; the call's id when it is one message, none for a batch. A body
  * that isn't JSON calls nothing here (Executor refuses it).
@@ -118,10 +120,8 @@ function toolCallsIn(body: Buffer): { id?: unknown } | null {
   } catch {
     return null;
   }
-  const isCall = (one: unknown) =>
-    Boolean(one && typeof one === "object" && (one as { method?: unknown }).method === "tools/call");
-  if (Array.isArray(message)) return message.some(isCall) ? {} : null;
-  return isCall(message) ? { id: (message as { id?: unknown }).id ?? null } : null;
+  if (Array.isArray(message)) return message.some(isToolCall) ? {} : null;
+  return isToolCall(message) ? { id: (message as { id?: unknown }).id ?? null } : null;
 }
 
 const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
@@ -225,7 +225,11 @@ export function createExecutorProxy({
         release();
         // One call answers as MCP does (a tool result that is an error), so the bot reads why; a batch is refused whole.
         return calls.id !== undefined
-          ? sendJson(200, { jsonrpc: "2.0", id: calls.id, result: { content: [{ type: "text", text: refused }], isError: true } })
+          ? sendJson(200, {
+              jsonrpc: "2.0",
+              id: calls.id,
+              result: { content: [{ type: "text", text: refused }], isError: true },
+            })
           : sendJson(403, { error: refused });
       }
     }

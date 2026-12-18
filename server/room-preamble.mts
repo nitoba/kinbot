@@ -246,7 +246,8 @@ export function roomSnippetWords(snippet: string): string {
   if (at >= 0) return until(text.slice(at + USER_MESSAGE.length).trim());
   // (stage 2.4) A person's, under their own label: their words without the marks.
   const person = text.indexOf(PERSON_MESSAGE);
-  if (person >= 0) return until(personWords(text.slice(person + PERSON_MESSAGE.length).trim()).replace(/ person[>+] /g, " "));
+  if (person >= 0)
+    return until(personWords(text.slice(person + PERSON_MESSAGE.length).trim()).replace(/ person[>+] /g, " "));
   // A program's keep their marks: they aren't the person's.
   const mark = /(?:^|\+" )below\. (?=program> )/.exec(text);
   if (mark) return until(text.slice(mark.index + mark[0].length).trim());

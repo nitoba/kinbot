@@ -209,7 +209,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         const rule = answerRule(one.kind, role);
         const asker = askerOf(room, one.slug);
         const audience = audienceOf(one.kind, asker, org, roomId);
-        const done = await answers.get(key);
+        const done = answerOf(await answers.get(key), one.request, now());
         list.push({
           state: done ? "answered" : "waiting",
           kind: one.kind,
@@ -257,14 +257,21 @@ export function createRoomRequests(deps: RequestsDeps) {
      * Answers a request. The role is checked here, whatever the gate let in: the bot's organization is the room's, and the viewer's
      * role in it decides. The first to claim wins and is recorded; T3 refusing gives the claim back.
      */
-    async answer(viewer: Viewer, roomId: string, requestId: string, input: AnswerInput): Promise<Outcome> {
+    async answer(
+      viewer: Viewer,
+      roomId: string,
+      { threadId, requestId }: { threadId: string; requestId: string },
+      input: AnswerInput,
+    ): Promise<Outcome> {
       const room = (await deps.rooms()).find((each) => each.id === roomId);
       if (!room || !mayOpen(viewer, room)) return { status: 404, body: { error: "not found" } };
-      const found = (await open([room])).find((one) => one.request.requestId === requestId);
+      // A request id is a thread's own (two bots' threads may both have a "1"): the thread and the id name one request.
+      const wanted = `${threadId}:${requestId}`;
+      const found = (await open([room])).find((one) => keyOf(one.request) === wanted);
       const org = deps.roomOrg(roomId);
       if (!found) {
         // Not waiting any more: say who answered it when we know.
-        const recent = (await answers.recent(roomId, ANSWERED_KEPT_MS)).find(([key]) => key.endsWith(`:${requestId}`));
+        const recent = (await answers.recent(roomId, ANSWERED_KEPT_MS)).find(([key]) => key === wanted);
         if (recent)
           return {
             status: 409,
@@ -292,7 +299,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         by: { personId: viewer.personId, name: viewer.name, serverOwner: viewer.serverOwner },
         ...("decision" in input ? { decision: input.decision } : {}),
       };
-      const claim = await answers.claim(key, record);
+      const claim = await answers.claim(key, record, (existing) => !answerOf(existing, found.request, now()));
       if (!claim.won)
         return {
           status: 409,
@@ -369,6 +376,18 @@ function askerOf(room: Room, slug: string): MessageAuthor | null {
 }
 
 const keyOf = (request: Waiting) => `${request.threadId}:${request.requestId}`;
+
+/**
+ * The record that answers this request, or null when the record answers an earlier one with the same id (T3 reuses ids): it was
+ * written before the request was made or, when T3 gives no time, longer ago than an answer takes to close a request.
+ */
+function answerOf(done: AnswerRecord | null, request: Waiting, nowMs: number): AnswerRecord | null {
+  if (!done) return null;
+  const asked = request.at ? Date.parse(request.at) : Number.NaN;
+  const answered = Date.parse(done.at);
+  if (Number.isFinite(asked)) return answered >= asked ? done : null;
+  return answered >= nowMs - ANSWERED_KEPT_MS ? done : null;
+}
 const stripRoom = ({ roomId: _room, ...answer }: AnswerRecord) => answer;
 
 /**

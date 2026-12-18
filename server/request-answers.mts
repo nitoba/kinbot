@@ -63,12 +63,15 @@ export function createAnswerStore({ file, now = Date.now }: { file?: string; now
   };
 
   return {
-    /** Takes the request for `by`, unless somebody did already: then who. */
-    claim: (key: string, record: AnswerRecord) =>
+    /**
+     * Takes the request for `by`, unless somebody did already: then who. `outdated` says a record answers an earlier request
+     * that had the same id (T3 reuses them): that one is no answer to this, and is replaced.
+     */
+    claim: (key: string, record: AnswerRecord, outdated: (existing: AnswerRecord) => boolean = () => false) =>
       queued(async (): Promise<{ won: true } | { won: false; existing: AnswerRecord }> => {
         const before = await read();
         const existing = before[key];
-        if (existing) return { won: false, existing };
+        if (existing && !outdated(existing)) return { won: false, existing };
         await write({ ...before, [key]: record });
         return { won: true };
       }),

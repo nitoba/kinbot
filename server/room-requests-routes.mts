@@ -2,9 +2,9 @@
 // gateway (`viewerOf`, from the session the gate resolved); the rules are room-requests.mts's. A person reaches these only through
 // the gate: the room must be one they may open, and answering asks a member's role at least (the rule per kind is checked again here).
 //   GET  /api/rooms/:id/requests                          -> { requests: RoomRequestView[] }
-//   POST /api/rooms/:id/requests/:requestId/approve       -> accept an approval (admins and owners)
-//   POST /api/rooms/:id/requests/:requestId/deny          -> decline an approval (admins and owners)
-//   POST /api/rooms/:id/requests/:requestId/answer        { answers } or { dismiss: true } -> answer a question (members and above)
+//   POST /api/rooms/:id/requests/:requestId/approve       { threadId } -> accept an approval (admins and owners)
+//   POST /api/rooms/:id/requests/:requestId/deny          { threadId } -> decline an approval (admins and owners)
+//   POST /api/rooms/:id/requests/:requestId/answer        { threadId, answers } or { threadId, dismiss: true } -> answer a question (members and above)
 //   GET  /api/home                                        -> { needs, rooms }: this person's Needs you and unread
 //   POST /api/home/seen                                   { roomId } -> the person looked at the room just now
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -67,17 +67,20 @@ export function createRequestRoutes({
       }
       if (method !== "POST") return (send(res, 405, { error: "method not allowed" }), true);
       let input: AnswerInput | null = null;
+      const body = await readBody(req, 256 << 10);
+      // The thread the request is waiting in: an id alone is a thread's own, and two threads may share it.
+      const threadId = typeof body?.threadId === "string" && /^[\w.:-]{1,200}$/.test(body.threadId) ? body.threadId : null;
+      if (!threadId) return (send(res, 400, { error: "Say which thread: threadId.", code: "bad-answer" }, NO_STORE), true);
       if (action === "approve") input = { decision: "accept" };
       else if (action === "deny") input = { decision: "decline" };
       else {
-        const body = await readBody(req, 256 << 10);
         const answers = cleanAnswers(body?.answers);
         if (body?.dismiss === true) input = { dismiss: true };
         else if (answers) input = { answers };
       }
       // Only what a bot's request can take: a decision of "always allow" or "for the session" is never read from the body.
       if (!input) return (send(res, 400, { error: "Send answers, or dismiss.", code: "bad-answer" }, NO_STORE), true);
-      const outcome = await requests.answer(viewer, roomId, requestId, input);
+      const outcome = await requests.answer(viewer, roomId, { threadId, requestId }, input);
       return (send(res, outcome.status, outcome.body, NO_STORE), true);
     },
   };

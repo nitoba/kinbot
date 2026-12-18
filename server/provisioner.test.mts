@@ -541,11 +541,13 @@ test("the grace minute starts when T3 says the thread is gone, and a name in a m
 });
 
 // A stub T3: answers the HTTP routes and pings, and answers each RPC unless `hang` says to leave it unanswered.
-async function stubT3(hang: (tag: string, payload: any) => boolean) {
+async function stubT3(
+  hang: (tag: string, payload: any) => boolean,
+  projects: { id: string; workspaceRoot: string; title: string }[] = [],
+) {
   const { createServer } = await import("node:http");
   const { WebSocketServer } = await import("ws");
   const requests: { tag: string; payload: any }[] = [];
-  const projects: { id: string; workspaceRoot: string; title: string }[] = [];
   let connections = 0;
   const http = createServer((req, res) => {
     res.setHeader("content-type", "application/json");
@@ -770,4 +772,62 @@ test("(#306) a bot's first conversation starts on its organization's account; wi
   await provisioner.runNow();
   const launch = t3.requests.find((r) => r.tag === "orchestration.launchThread");
   assert.deepEqual(launch?.payload.modelSelection, COMPANY);
+});
+
+test("(#306) a bot deleted while a tick is on its way is never made again by it: no ghost folder, no project", async (t) => {
+  const { existsSync } = await import("node:fs");
+  const { mkdir, mkdtemp, rm, writeFile } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const path = await import("node:path");
+  const { startProvisioner } = await import("./provisioner.mts");
+  const root = await mkdtemp(`${tmpdir()}/kinbot-provisioner-`);
+  const make = async (slug: string) => {
+    const dir = path.join(root, slug);
+    await mkdir(path.join(dir, ".bot"), { recursive: true });
+    await writeFile(path.join(dir, ".bot", "bot.json"), "{}");
+    return dir;
+  };
+  // One moved in by a profile move and waiting for its organization's AI account (a project, no conversation yet), one
+  // with no project yet: both are on the list the tick read, and both are deleted (Undo) before it reaches them.
+  const waiting = bot({
+    slug: "alpha",
+    workspaceRoot: await make("alpha"),
+    projectId: "p-alpha",
+    mainThreadId: null,
+    instructions: undefined,
+  });
+  const fresh = bot({
+    slug: "dev",
+    workspaceRoot: await make("dev"),
+    projectId: null,
+    mainThreadId: null,
+    instructions: undefined,
+  });
+  const t3 = await stubT3(() => false, [{ id: "p-alpha", workspaceRoot: waiting.workspaceRoot, title: "Old title" }]);
+  const provisioner = startProvisioner({
+    t3Url: t3.url,
+    token: "x",
+    intervalMs: 60_000,
+    listBots: async () => [waiting, fresh].filter((entry) => existsSync(entry.workspaceRoot)),
+    saveBot: async () => {},
+    // Held here, after the list was read: the bots go to the trash meanwhile.
+    getSettings: async () => {
+      await rm(waiting.workspaceRoot, { recursive: true });
+      await rm(fresh.workspaceRoot, { recursive: true });
+      return {};
+    },
+    modelFor: async () => {
+      throw new Error("its organization has no AI account yet");
+    },
+  });
+  t.after(async () => {
+    provisioner.stop();
+    await t3.close();
+    await rm(root, { recursive: true, force: true });
+  });
+  await provisioner.runNow();
+  assert.equal(existsSync(waiting.workspaceRoot), false, "its favicon didn't make its folder again");
+  assert.equal(existsSync(fresh.workspaceRoot), false);
+  for (const request of t3.requests.filter((r) => r.payload?.type === "project.create"))
+    assert.equal(request.payload.createWorkspaceRootIfMissing, false, "nor does T3 make it for a project");
 });

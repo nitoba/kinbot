@@ -347,7 +347,8 @@ export function createMainBotRegistry({
     return bots.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.slug.localeCompare(b.slug));
   }
 
-  async function persistMetadata(bot: { slug: string; [key: string]: unknown }) {
+  /** `create`: the bot is being made, so its folder may be made too; any other write needs the folder there (#306). */
+  async function persistMetadata(bot: { slug: string; [key: string]: unknown }, { create = false } = {}) {
     // The Bot owns its folder; a link it planted there must not steer this write out of it.
     const own = {
       ...withoutTrusted(withoutDerived(bot)),
@@ -359,7 +360,9 @@ export function createMainBotRegistry({
       // A version from before #197, put back, reads it, and so does another machine: a bot that asked still asks there.
       ...(kept.get(bot.slug) ?? (bot.executorApproval === "ask" ? { executorApproval: "ask" } : {})),
     };
-    await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(own, null, 2) + "\n");
+    await writeInside(directory(bot.slug), metadataFile(bot.slug), JSON.stringify(own, null, 2) + "\n", undefined, {
+      makeRoot: create,
+    });
   }
 
   async function reconcile(preferredCreator?: string) {
@@ -517,7 +520,7 @@ export function createMainBotRegistry({
             if (current) throw error;
             console.error(`[bots] ${slug} was made, but where it lives couldn't be saved:`, error);
           }
-        await persistMetadata(next);
+        await persistMetadata(next, { create: !current });
         const updated =
           requestedMain === true ? await choose(slug) : await reconcile(patch.creator === true ? slug : undefined);
         // Just written, so the reload has it.

@@ -137,6 +137,18 @@ test("writeInside refuses a root the bot swapped for a link", async (t) => {
   assert.equal(existsSync(path.join(outside, ".bot", "bot.json")), false);
 });
 
+test("(#306) a write into a bot's folder never makes the folder again once the bot is gone", async (t) => {
+  const { bot } = await setup(t);
+  // Deleted (or taken back by a profile move's Undo) while a writer that read the roster earlier was still on its way.
+  await rm(bot, { recursive: true });
+  await assert.rejects(writeInside(bot, path.join(bot, ".bot", "avatar.svg"), "<svg/>"), { code: "ENOENT" });
+  await assert.rejects(ensureBotFavicon({ shape: "sphere", color: "teal", workspaceRoot: bot }), { code: "ENOENT" });
+  assert.equal(existsSync(bot), false, "no ghost folder, which would read as a bot of the first organization");
+  // Making a bot is the one write that may make its folder, and says so.
+  await writeInside(bot, path.join(bot, ".bot", "bot.json"), "{}", undefined, { makeRoot: true });
+  assert.equal(await readFile(path.join(bot, ".bot", "bot.json"), "utf8"), "{}");
+});
+
 test("writeInside still writes when the root sits under a linked folder", async (t) => {
   const { botsRoot, bot } = await setup(t);
   // Like macOS's /var -> /private/var, or a symlinked ~/code: a link above the root is the user's, not the bot's.

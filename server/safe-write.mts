@@ -36,26 +36,46 @@ const inside = (root: string, file: string) => {
 };
 
 /**
- * Checks `root` and every folder from it down to `dir` with lstat, refusing a link or a file among them. `make`
- * makes the missing ones; without it, a missing one returns null.
+ * What a write may make. `makeRoot`: `root` itself too, when it is missing. Without it a missing `root` is an ENOENT: a bot's
+ * folder is made only by what makes the bot, so a writer that read the roster before the bot was deleted (the provisioner, a
+ * managed file, a memory save) can never make it again, as a folder with no bot and no organization (#306).
  */
-async function folderChain(root: string, dir: string, make: boolean, doing: string): Promise<string | null> {
+export type WriteOptions = { makeRoot?: boolean };
+
+const gone = (root: string, doing: string) =>
+  Object.assign(new Error(`Refusing to ${doing} in ${root}: it is gone`), { status: 404, code: "ENOENT" });
+
+/**
+ * Checks `root` and every folder from it down to `dir` with lstat, refusing a link or a file among them. `make`
+ * makes the missing ones below `root` (and `root` with `makeRoot`); without it, a missing one returns null.
+ */
+async function folderChain(
+  root: string,
+  dir: string,
+  make: boolean,
+  doing: string,
+  { makeRoot = false }: WriteOptions = {},
+): Promise<string | null> {
   const relative = inside(root, dir);
   if (relative === null) throw refuse(dir, `it isn't inside ${root}`, doing);
   let current = path.resolve(root);
   for (const part of ["", ...(relative ? relative.split(path.sep) : [])]) {
     current = path.join(current, part);
-    if (make) await fs.mkdir(current, { recursive: !part }).catch(alreadyThere);
+    // A folder below the root is made on its own, never with its parents: one whose root went meanwhile fails, not makes it.
+    if (make && (part || makeRoot)) await fs.mkdir(current, { recursive: !part }).catch(alreadyThere);
     const found = await fs.lstat(current).catch(missing);
-    if (!found) return null;
+    if (!found) {
+      if (make) throw gone(root, doing);
+      return null;
+    }
     if (!found.isDirectory()) throw refuse(dir, `${current} is a link or not a folder`, doing);
   }
   return current;
 }
 
 /** Makes `dir`, which must be `root` or inside it, refusing a link at `root` or at any folder between. */
-export async function mkdirInside(root: string, dir: string) {
-  return (await folderChain(root, dir, true, "write"))!;
+export async function mkdirInside(root: string, dir: string, options?: WriteOptions) {
+  return (await folderChain(root, dir, true, "write", options))!;
 }
 
 /** Whether `dir` is a folder, refusing a link at `root`, at `dir` or at any folder between. */
@@ -80,9 +100,15 @@ export async function removeInside(root: string, target: string, what: "file" | 
 }
 
 /** Writes `file`, which must be inside `root`, without following a link at it, at `root` or at any folder between. */
-export async function writeInside(root: string, file: string, content: string | Uint8Array, mode?: number) {
+export async function writeInside(
+  root: string,
+  file: string,
+  content: string | Uint8Array,
+  mode?: number,
+  options?: WriteOptions,
+) {
   if (!inside(root, file)) throw refuse(file, `it isn't inside ${root}`);
-  const dir = await mkdirInside(root, path.dirname(path.resolve(file)));
+  const dir = await mkdirInside(root, path.dirname(path.resolve(file)), options);
   const target = path.join(dir, path.basename(file));
   const existing = await fs.lstat(target).catch(missing);
   if (existing && !existing.isFile()) throw refuse(file, "it is a link or not a file");

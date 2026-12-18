@@ -4,6 +4,7 @@
 // - the T3 project title and favicon follow the profile in bot.json, except for a Bot made from an
 //   existing project, whose project stays as the user named it.
 import { randomUUID } from "node:crypto";
+import { existsSync } from "node:fs";
 import { isT3Timeout, T3Client } from "./t3rpc.mts";
 import { syncBotProject } from "./bot-avatar.mts";
 import type { Bot, BotPatch } from "./main-bot.mts";
@@ -355,6 +356,8 @@ export function startProvisioner({
         } catch (error) {
           // A T3 that stopped answering would make every later Bot wait out its own timeout: end the tick and reconnect.
           if (isT3Timeout(error)) throw error;
+          // Deleted since the list was read (#306): its writes found no folder, and made none. The next tick won't list it.
+          if ((error as NodeJS.ErrnoException).code === "ENOENT" && !existsSync(bot.workspaceRoot)) continue;
           console.error(`[provisioner] ${bot.slug}:`, (error as Error).message ?? error);
         }
       }
@@ -385,7 +388,9 @@ export function startProvisioner({
         projectId,
         title: bot.name,
         workspaceRoot: bot.workspaceRoot,
-        createWorkspaceRootIfMissing: true,
+        // (#306) A bot's folder is there before its project: one that isn't was deleted since the list was read, and T3 must
+        // not make it again (a folder with no bot reads as a bot of the first organization).
+        createWorkspaceRootIfMissing: false,
         defaultModelSelection: model,
       });
       console.log(`[provisioner] created project for ${bot.slug}`);

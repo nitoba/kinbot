@@ -49,7 +49,7 @@ import {
 } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
-import { SHARED_TOKEN_REFUSED, tokenForBot, tokenMatches } from "./bot-token.mts";
+import { SHARED_TOKEN_REFUSED, bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
 import { createLinkPreviews } from "./link-preview.mts"; // (#302) a reply's link cards, fetched here behind the SSRF guard
 import { createLinkPreviewRoutes } from "./link-preview-routes.mts";
@@ -207,7 +207,7 @@ import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { localName } from "./local-names.mts"; // The name a request came through (issue #88)
+import { localName, loopbackPeer } from "./local-names.mts"; // The name a request came through (issue #88)
 import { createProfileNames } from "./profile-names.mts";
 import {
   checkFoldersBelow,
@@ -345,6 +345,8 @@ import {
 import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
+import { createPeopleWire } from "./people-wire.mts"; // people, roles and invites (organizations stage 2)
+import { shareFacts } from "./invite-reach.mts";
 import {
   createAccessKeys,
   createKeyPace,
@@ -4411,7 +4413,10 @@ const organizationRoutes = createOrganizationRoutes({
   }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
   // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
-  onDelete: (id) => forgetOrganizationFiles(id),
+  onDelete: async (id) => {
+    peopleWire?.people.forgetOrganization(id); // its people go, and those with no organization left are signed out
+    await forgetOrganizationFiles(id);
+  },
   onChange: () => organizationsChanged(),
 });
 async function forgetOrganizationFiles(id: string) {
@@ -5818,10 +5823,60 @@ const authRoutes = createAuthRoutes({
   isHttps,
   isolated: () => isolationEnabled(dataRoot), // a loopback request can't name its client while bots are isolated
 });
+// (organizations stage 2) People, roles and invites: who is in which organization, and the links that bring people in. Their
+// routes answer for the people they were made for; the gatekeeper's outer check is the next step (route-classes.mts).
+const peopleWire =
+  account &&
+  createPeopleWire({
+    account,
+    organizations: organizationsLink.store,
+    logoDir: path.join(keysDir, "organization-logos"),
+    rooms: async () => await rooms.list(),
+    bot: async (slug) => {
+      const bot = await getBot(slug).catch(() => null);
+      return bot ? shareFacts(bot) : null;
+    },
+    isolated: async (slug) => {
+      const bot = await getBot(slug).catch(() => null);
+      const status = await isolation.status();
+      return Boolean(bot) && status.enabled && status.active === true && !status.error && (await uncoveredInstance(bot!)) === null;
+    },
+    apps: async (slug) => {
+      const names = Object.keys((await mcpServers().list().catch(() => null))?.servers ?? {});
+      const allowed = connectionsLink.serversFor(slug, names);
+      const executor = connectorBots.executorFor(slug) && Boolean(connectionsLink.executorFor(slug).profile);
+      return (allowed ? allowed.size : names.length) + (executor ? 1 : 0);
+    },
+    vaultItems: async (slug) => {
+      const grant = await vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug));
+      return (await vaultStore.list()).filter((item) => mayUse(grant, item.id)).length;
+    },
+    aiAccounts: async (org) => {
+      const config = await t3Config().catch(() => null);
+      const all: string[] = (config?.providers ?? []).flatMap((one: { instanceId?: unknown }) =>
+        typeof one.instanceId === "string" ? [one.instanceId] : [],
+      );
+      const usable = new Set(connectionsLink.view(org, { instances: all, servers: [] }).ai.ids);
+      return (await providers.list()).filter((provider) => usable.has(provider.id));
+    },
+    owner: who,
+    botSlug: async (req) => {
+      const raw = bearerToken(req.headers.authorization);
+      // A bot's own key, on this machine only: a request that came through a proxy was not made by one.
+      if (!raw || req.headers["x-forwarded-for"] || !loopbackPeer(req.socket.remoteAddress)) return null;
+      return (await resolveMcpAuth(raw))?.botSlug ?? null;
+    },
+    door: (req) => !(onTailnet(req, exposure) && !tailnetUserAllowed(req, exposure)),
+    insecure: (req) => !isHttps(req) && !loopbackPeer(req.socket.remoteAddress),
+    readBody,
+    requireJson,
+    send,
+  });
 const accountRoutes =
   account &&
   createAccountRoutes({
     account,
+    ...(peopleWire ? { people: peopleWire.people.store } : {}),
     signedInBefore,
     appPasswordSet: passwordRequired,
     appPasswordMatches: passwordMatches,
@@ -5844,6 +5899,7 @@ const accountRoutes =
     send,
     isHttps,
   });
+const inviteRoutes = peopleWire && accountRoutes ? peopleWire.inviteRoutes(accountRoutes.shared) : null;
 /**
  * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
  * gets its page's new key with it (#245).
@@ -6289,6 +6345,14 @@ const server = http.createServer(async (req, res) => {
       if (await accountRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
     }
+    // A link's page asks about its invite and accepts it, before there is an account: the invite's secret is the credential.
+    if (p.startsWith("/api/invites/")) {
+      if (!inviteRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
+      if (await inviteRoutes.handle(req, res, url)) return;
+      return send(res, 404, { error: "not found" });
+    }
+    // People, roles and invites of an organization: each route asks who the request is, and checks the role itself.
+    if (peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) return;
     // With an account, the app's old sign-in asks the new one: it has no field for an e-mail, so only a known device gets in by it.
     if (account?.status() !== "none" && /^\/api\/(login|logout|session)$/.test(p)) {
       if (p === "/api/session")

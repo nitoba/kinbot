@@ -6,6 +6,7 @@
 //
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
+import { PEOPLE_ROUTES } from "./people-route-classes.mts";
 import { NAME, PROJECT } from "./routes/mcp.mts";
 
 /**
@@ -41,6 +42,16 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/welcome\/?$/, "public"],
   ["/api/account/code", "public"],
   ["/api/account/link", "public"],
+  // An account's own: what a person who came by an invite does about themselves. Each route answers only for the session
+  // that asks, and the owner's access keys (`/api/account/keys`) stay the owner's.
+  ["/api/account/me", "public"],
+  ["/api/account/password", "public"],
+  ["/api/account/sign-out", "public"],
+  ["/api/account/sign-out-others", "public"],
+  ["/api/account/two-steps", "public"],
+  ["/api/account/two-steps/codes", "public"],
+  ["/api/account/two-steps/confirm", "public"],
+  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "public"],
   ["/api/account/password/reset", "public"],
   ["/api/account/sign-in", "public"],
   ["/api/cluster/file", "public"],
@@ -70,13 +81,6 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/account", "owner"],
   ["/api/account/", "owner"],
   ["/api/account/keys", "owner"],
-  ["/api/account/me", "owner"],
-  ["/api/account/password", "owner"],
-  ["/api/account/sign-out", "owner"],
-  ["/api/account/sign-out-others", "owner"],
-  ["/api/account/two-steps", "owner"],
-  ["/api/account/two-steps/codes", "owner"],
-  ["/api/account/two-steps/confirm", "owner"],
   ["/api/adoptable-projects", "owner"],
   ["/api/bot-homes/remake", "owner"],
   ["/api/bots/adopt", "owner"],
@@ -137,7 +141,6 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/t3/", "owner"],
   ["/t3/environments/", "owner"],
   [/^\/api\/access\/(tailscale|tunnel)$/, "owner"],
-  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "owner"],
   [/^\/api\/account\/keys\/([0-9a-f]{12})$/, "owner"],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/containers$/u, "owner"],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/failover$/, "owner"],
@@ -292,6 +295,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/themes(?:\/([^/]+))?$/, "org"],
   [/^\/api\/vault(?:\/|$)/, "org"],
   [/^\/api\/vault\/([\w-]+)$/, "org"],
+  // ---------- people, roles and invites (people-route-classes.mts has each one's action) ----------
+  ...PEOPLE_ROUTES.map((route) => [route.pattern, route.class] as const),
   // ---------- not a route ----------
   ["/api/", "not-a-route"],
   ["/api/auth/websocket-ticket/rpc", "not-a-route"],

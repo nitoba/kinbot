@@ -1,0 +1,227 @@
+// People, roles and invites of an organization (organizations stage 2). What each route takes and answers is in
+// docs/internals.md, "People, roles and invites"; the types, in shared/people.mts. Every refusal is { error, code } with a
+// code of PeopleErrorCode. Who asks comes from the gatekeeper's `PrincipalResolver`, and each handler checks the role again
+// before it changes anything (the gatekeeper checks it once more before the route: people-route-classes.mts).
+//   GET    /api/organizations/<org>/people                          { people }                    admin, owner
+//   PATCH  /api/organizations/<org>/people/<person>                 { role?, rooms? } -> { person }
+//   DELETE /api/organizations/<org>/people/<person>                 -> { ok, left }: their access ends now
+//   POST   /api/organizations/<org>/people/<person>/password-link   -> { link, expiresAt }, shown once, one use, a day
+//   POST   /api/organizations/<org>/leave                           -> { ok, left }: any role, for oneself
+//   GET    /api/organizations/<org>/invites                         { invites }: those that still work
+//   POST   /api/organizations/<org>/invites                         { role, rooms, validityMs, uses } -> { invite, link }: shown once
+//   DELETE /api/organizations/<org>/invites/<invite>                -> { invite }
+//   POST   /api/organizations/<org>/invites/<invite>/renew          -> { invite, link }: a new secret, the same settings
+//   GET    /api/organizations/<org>/invite-reach?rooms=a,b          -> InviteReach: what the bots of those rooms reach
+import type { IncomingMessage } from "node:http";
+import type { InviteReach, InviteView, PersonView, PeopleErrorCode } from "../../shared/people.mts";
+import type { People } from "../people.mts";
+import { PeopleError, type Actor } from "../people-store.mts";
+import type { InviteRow } from "../people-store.mts";
+import type { Principal, PrincipalResolver } from "../principal.mts";
+import { createRouter, type RouteContext, type SendFn } from "./router.mts";
+
+const NO_STORE = { "cache-control": "no-store" };
+
+export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
+  forbidden: "You can't do that here.",
+  "not-found": "Not found.",
+  "last-owner": "An organization keeps at least one owner. Make someone else an owner first.",
+  protected: "This is the server's owner. Nobody changes them here.",
+  self: "You can't change your own role. You can leave the organization instead.",
+  "bad-role": "Pick one of the roles.",
+  "bad-rooms": "Pick rooms of this organization (at least one for a visitor or a member).",
+  "bad-validity": "A link lasts from 1 hour to 30 days.",
+  "bad-uses": "A link can be used 1 to 50 times.",
+  "invite-not-found": "This link doesn't lead anywhere.",
+  "invite-expired": "This link expired. Ask for a new one.",
+  "invite-used-up": "This link was used as many times as it allowed. Ask for a new one.",
+  "invite-cancelled": "This link was cancelled. Ask for a new one.",
+  "already-member": "You are already in this organization.",
+  "signed-in-as-someone-else": "This browser is signed in as someone else. Sign out first.",
+  "sign-in-first": "This account asks for a second step. Sign in the usual way, then open the link again.",
+  "email-taken": "There is an account with that e-mail already. Sign in with it instead.",
+  name: "Write your name.",
+  email: "Write a valid e-mail.",
+  password: "The password needs 8 to 128 characters.",
+  "password-mismatch": "The two passwords are not the same.",
+  wrong: "That isn't right. Check it and try again.",
+  wait: "Too many tries. Wait a little and try again.",
+  "bad-link": "This link expired or was already used.",
+  "signed-out": "Sign in first.",
+  unavailable: "The organizations can't be read right now.",
+  "needs-account": "Create your account before inviting people.",
+  insecure: "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
+};
+export const peopleRefusal = (code: PeopleErrorCode) => ({ error: PEOPLE_MESSAGES[code], code });
+
+/** The person's side of a principal: who acts, or why nobody does. */
+export function actorOf(principal: Principal): Actor {
+  if (principal.kind === "server-owner") return { kind: "server-owner" };
+  if (principal.kind === "person") return { kind: "person", personId: principal.personId };
+  throw new PeopleError(principal.kind === "bot" ? "forbidden" : "signed-out");
+}
+
+const asId = (value: string | undefined) => value!;
+
+export function createPeopleRoutes({
+  people,
+  principal,
+  reach,
+  creatorName = (id) => people.store.nameOf(id),
+  insecure = () => false,
+  ready = () => true,
+  readBody,
+  requireJson,
+  send,
+  origin = defaultOrigin,
+}: {
+  people: People;
+  principal: PrincipalResolver;
+  /** What the bots of these rooms reach, and whether the AI account is a personal subscription. */
+  reach: (orgId: string, rooms: string[]) => Promise<InviteReach>;
+  creatorName?: (id: string) => string;
+  /** The request comes over a network with no HTTPS: no link is made (it would travel in the open). */
+  insecure?: (req: IncomingMessage) => boolean;
+  /** There is an account to invite people to (the install's owner made theirs). */
+  ready?: () => boolean;
+  readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
+  requireJson: (req: IncomingMessage) => void;
+  send: SendFn;
+  /** The address links begin with: where this request came in. */
+  origin?: (req: IncomingMessage) => string;
+}) {
+  const router = createRouter();
+
+  /** A link is made only for an install with an account, and over HTTPS or on this machine. */
+  function linkAllowed(req: IncomingMessage) {
+    if (!ready()) throw new PeopleError("needs-account");
+    if (insecure(req)) throw new PeopleError("insecure");
+  }
+  const viewOf = (invite: InviteRow): InviteView => people.store.inviteView(invite, creatorName(invite.createdBy));
+  const linkTo = (req: IncomingMessage, name: "invite" | "password", secret: string) =>
+    `${origin(req).replace(/\/+$/, "")}/#${name}=${secret}`;
+
+  type Handler = (ctx: RouteContext & { actor: Actor; org: string; body: Record<string, unknown> }) => Promise<unknown>;
+  /** A route: who asks, the organization it is about, the JSON body, and a refusal answered with its code. */
+  const route = (handler: Handler) => async (ctx: RouteContext) => {
+    try {
+      const actor = actorOf(await principal(ctx.req));
+      let body: Record<string, unknown> = {};
+      if (!["GET", "HEAD"].includes(ctx.req.method ?? "GET")) {
+        const empty = ctx.req.headers["content-length"] === undefined || ctx.req.headers["content-length"] === "0";
+        if (!empty || ctx.req.headers["transfer-encoding"]) requireJson(ctx.req);
+        const read: unknown = await readBody(ctx.req, 8192);
+        if (read && typeof read === "object" && !Array.isArray(read)) body = read as Record<string, unknown>;
+      }
+      return await handler({ ...ctx, actor, org: ctx.match![1]!, body });
+    } catch (error) {
+      if (!(error instanceof PeopleError)) throw error;
+      return send(ctx.res, error.status, peopleRefusal(error.code), NO_STORE);
+    }
+  };
+
+  router.get(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/people$/,
+    route(async ({ res, actor, org }) => send(res, 200, { people: people.store.people(actor, org) }, NO_STORE)),
+  );
+
+  router.patch(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/people\/([0-9a-f-]{36})$/,
+    route(async ({ res, actor, org, match, body }) => {
+      const target = asId(match![2]);
+      await people.refreshRooms();
+      people.store.changeMember(actor, org, target, { role: body.role, rooms: body.rooms });
+      people.changed(target); // what they have open starts over, and is checked again with the new role
+      const person = people.store.people(actor, org).find((one) => one.id === target) as PersonView;
+      return send(res, 200, { person }, NO_STORE);
+    }),
+  );
+
+  router.delete(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/people\/([0-9a-f-]{36})$/,
+    route(async ({ res, actor, org, match }) => {
+      const result = people.remove(actor, org, asId(match![2]));
+      return send(res, 200, { ok: true, left: result.left }, NO_STORE);
+    }),
+  );
+
+  router.post(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/people\/([0-9a-f-]{36})\/password-link$/,
+    route(async ({ req, res, actor, org, match }) => {
+      linkAllowed(req);
+      const made = people.store.createReset(actor, org, asId(match![2]));
+      return send(
+        res,
+        201,
+        { link: linkTo(req, "password", made.secret), expiresAt: new Date(made.expiresAt).toISOString() },
+        NO_STORE,
+      );
+    }),
+  );
+
+  router.post(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/leave$/,
+    route(async ({ res, actor, org }) => {
+      if (actor.kind === "server-owner") throw new PeopleError("protected");
+      const result = people.remove(actor, org, actor.personId);
+      return send(res, 200, { ok: true, left: result.left }, NO_STORE);
+    }),
+  );
+
+  router.get(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
+    route(async ({ res, actor, org }) =>
+      send(res, 200, { invites: people.store.invites(actor, org).map(viewOf) }, NO_STORE),
+    ),
+  );
+
+  router.post(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
+    route(async ({ req, res, actor, org, body }) => {
+      linkAllowed(req);
+      await people.refreshRooms();
+      const made = people.store.createInvite(actor, org, {
+        role: body.role,
+        rooms: body.rooms,
+        validityMs: body.validityMs,
+        uses: body.uses,
+      });
+      return send(res, 201, { invite: viewOf(made.invite), link: linkTo(req, "invite", made.secret) }, NO_STORE);
+    }),
+  );
+
+  router.delete(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites\/([0-9a-f-]{36})$/,
+    route(async ({ res, actor, org, match }) =>
+      send(res, 200, { invite: viewOf(people.store.cancelInvite(actor, org, asId(match![2]))) }, NO_STORE),
+    ),
+  );
+
+  router.post(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites\/([0-9a-f-]{36})\/renew$/,
+    route(async ({ req, res, actor, org, match }) => {
+      linkAllowed(req);
+      const made = people.store.renewInvite(actor, org, asId(match![2]));
+      return send(res, 200, { invite: viewOf(made.invite), link: linkTo(req, "invite", made.secret) }, NO_STORE);
+    }),
+  );
+
+  router.get(
+    /^\/api\/organizations\/(org_[a-f0-9]{12})\/invite-reach$/,
+    route(async ({ res, actor, org, url }) => {
+      people.store.managing(actor, org);
+      await people.refreshRooms();
+      const inOrg = new Set(people.roomIds(org));
+      const asked = (url.searchParams.get("rooms") ?? "").split(",").filter(Boolean);
+      if (asked.length > 200 || !asked.every((room) => inOrg.has(room))) throw new PeopleError("bad-rooms");
+      return send(res, 200, await reach(org, [...new Set(asked)]), NO_STORE);
+    }),
+  );
+
+  return { handle: router.handle };
+}
+
+function defaultOrigin(req: IncomingMessage) {
+  const https = req.headers["x-forwarded-proto"] === "https";
+  return `${https ? "https" : "http"}://${req.headers.host ?? "localhost"}`;
+}

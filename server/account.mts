@@ -17,6 +17,7 @@ import {
   type Ended,
   type LiveSession,
   type Owner,
+  type User,
 } from "./account-store.mts";
 
 const YEAR_S = 365 * 24 * 3600;
@@ -54,12 +55,13 @@ function jar(req: IncomingMessage) {
   return out;
 }
 const secure = (req: IncomingMessage) => (req.headers["x-forwarded-proto"] === "https" ? "; Secure" : "");
-const personOf = (owner: Owner): Person => ({
-  id: owner.id,
-  name: owner.name,
-  email: owner.email,
-  color: owner.color,
-  role: "owner",
+/** Who an account is: the server's owner, or a person who came by an invite. */
+const personOf = (user: Owner, role: Person["role"] = "owner"): Person => ({
+  id: user.id,
+  name: user.name,
+  email: user.email,
+  color: user.color,
+  role,
 });
 function quietly(job: () => void) {
   try {
@@ -147,13 +149,25 @@ export function createAccount({
     return shown ? session : null;
   }
   const device = (req: IncomingMessage): Device | null => store.deviceByToken(jar(req)[DEVICE]);
-  /** The person a session belongs to, with an account. Being used is what keeps a session going. */
+  /**
+   * The server's owner, when this request is in their session: today's whole way in (the gateway's own checks stand on it).
+   * A person who came by an invite is not this: they are `signedIn`, and the gatekeeper decides what they reach.
+   * Being used is what keeps a session going.
+   */
   function who(req: IncomingMessage): Person | null {
     const session = live(req);
     const owner = session && store.owner();
     if (!session || !owner || owner.id !== session.device.userId) return null;
     store.touch(session.device);
     return personOf(owner);
+  }
+  /** Whoever this request's session is: the server's owner or a person with an invite. */
+  function signedIn(req: IncomingMessage): { user: User; session: LiveSession; serverOwner: boolean } | null {
+    const session = live(req);
+    const user = session && store.user(session.device.userId);
+    if (!session || !user) return null;
+    store.touch(session.device);
+    return { user, session, serverOwner: store.owner()?.id === user.id };
   }
 
   // ---------- open connections ----------
@@ -175,6 +189,10 @@ export function createAccount({
     for (const what of open.get(id) ?? []) what.destroy();
     open.delete(id);
   }
+  /** Closes what every device of one person has open (their access changed: they come back, and are checked again). */
+  function closeUser(userId: string) {
+    for (const each of store.devices(userId)) close(each.id);
+  }
   function ended(list: Ended) {
     for (const { id } of list) close(id);
     if (list.length) onEnded(list);
@@ -193,6 +211,8 @@ export function createAccount({
     auth,
     status,
     who,
+    signedIn,
+    closeUser,
     live,
     device,
     jar,
@@ -208,6 +228,9 @@ export function createAccount({
     /** The pending second step's name, from the cookie better-auth keeps while it waits. */
     codePending: (req: IncomingMessage) =>
       store.codePending((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),
+    /** The account the pending second step is for. */
+    codePendingFor: (req: IncomingMessage) =>
+      store.codePendingFor((jar(req)[`${prefix}.two_factor`] ?? "").replace(/\.[^.]*$/, "")),
     /** (#245) A key for the page that just signed in to this session; it answers in the `x-kinbot-key` header. */
     issueKey(sessionId: string): string {
       const key = newPageKey();

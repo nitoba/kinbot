@@ -7,6 +7,7 @@ import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
 import path from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import type { AccountDevice } from "../shared/account.mts";
+import { PEOPLE_TABLES } from "./people-schema.mts";
 
 export const ACCOUNT_DB = "account.db";
 /** Raise it with a step in `migrate`. A version of Kinbot that knows fewer steps refuses the file (`AccountsTooNew`). */
@@ -68,6 +69,7 @@ const ACCESS_KEYS = `
 const PAGE_KEYS_PER_SESSION = 8;
 
 export type LinkKind = "setup" | "password";
+/** An account: the server's owner (the first one) or a person who came by an invite. */
 export type Owner = {
   id: string;
   name: string;
@@ -102,8 +104,10 @@ export type AccessKeyRow = {
 /** What ending devices takes with it: their open connections and their notifications. */
 export type Ended = { id: string; pushEndpoint: string | null }[];
 
-const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
-const newToken = () => randomBytes(32).toString("base64url");
+export type User = Owner;
+
+export const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
+export const newToken = () => randomBytes(32).toString("base64url");
 const iso = (at: number) => new Date(at).toISOString();
 
 function createEmpty(file: string) {
@@ -132,6 +136,7 @@ export function openAccountStore(
     if (version() < ACCOUNT_SCHEMA) migrate();
     db.exec(PAGE_KEYS);
     db.exec(ACCESS_KEYS);
+    db.exec(PEOPLE_TABLES);
   } catch (error) {
     db.close();
     throw error;
@@ -175,24 +180,37 @@ export function openAccountStore(
       value,
     );
 
+  type UserRow = Record<string, string | number | null>;
+  const toUser = (row: UserRow): User => ({
+    id: String(row.id),
+    name: String(row.name),
+    email: String(row.email),
+    color: row.color === null ? null : String(row.color),
+    twoSteps: row.twoFactorEnabled === 1,
+    createdAt: String(row.createdAt),
+    passwordHash: String(row.password),
+    passwordChangedAt: String(row.updatedAt),
+  });
+  const USER_COLUMNS = `u.id, u.name, u.email, u.color, u.twoFactorEnabled, u.createdAt, a.password, a.updatedAt`;
+  const USER_JOIN = `FROM "user" u JOIN "account" a ON a.userId = u.id AND a.providerId = 'credential'`;
+
+  /** The server's owner: the first account, which every install has had since the account was made. */
   function owner(): Owner | null {
-    const row = get<Record<string, string | number | null>>(
-      `SELECT u.id, u.name, u.email, u.color, u.twoFactorEnabled, u.createdAt, a.password, a.updatedAt
-         FROM "user" u JOIN "account" a ON a.userId = u.id AND a.providerId = 'credential' LIMIT 1`,
-    );
-    return row
-      ? {
-          id: String(row.id),
-          name: String(row.name),
-          email: String(row.email),
-          color: row.color === null ? null : String(row.color),
-          twoSteps: row.twoFactorEnabled === 1,
-          createdAt: String(row.createdAt),
-          passwordHash: String(row.password),
-          passwordChangedAt: String(row.updatedAt),
-        }
-      : null;
+    const row = get<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} ORDER BY u.createdAt, u.rowid LIMIT 1`);
+    return row ? toUser(row) : null;
   }
+  /** Any account, by its id. */
+  function user(id: string): User | null {
+    const row = get<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} WHERE u.id = ?`, id);
+    return row ? toUser(row) : null;
+  }
+  /** Any account, by its e-mail (as typed: it is kept in lower case). */
+  function userByEmail(email: string): User | null {
+    const row = get<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} WHERE u.email = ?`, email.trim().toLowerCase());
+    return row ? toUser(row) : null;
+  }
+  const users = (): User[] =>
+    all<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} ORDER BY u.createdAt, u.rowid`).map(toUser);
 
   // ---------- links ----------
 
@@ -223,7 +241,32 @@ export function openAccountStore(
 
   // ---------- the account ----------
 
-  /** The first and only account. With `link`, that setup link is spent in the same transaction. */
+  /** A new account with a password, inside a transaction the caller made. Returns its id. */
+  function insertUser(input: { name: string; email: string; color: string | null; passwordHash: string }): string {
+    const id = randomUUID();
+    const at = iso(now());
+    run(
+      `INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, twoFactorEnabled, color) VALUES (?, ?, ?, 1, ?, ?, 0, ?)`,
+      id,
+      input.name,
+      input.email,
+      at,
+      at,
+      input.color,
+    );
+    run(
+      `INSERT INTO "account" (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
+      randomUUID(),
+      id,
+      id,
+      input.passwordHash,
+      at,
+      at,
+    );
+    return id;
+  }
+
+  /** The first account, the server's owner. With `link`, that setup link is spent in the same transaction. */
   function createOwner(
     input: { name: string; email: string; color: string | null; passwordHash: string },
     { link }: { link?: unknown } = {},
@@ -231,48 +274,35 @@ export function openAccountStore(
     return change(() => {
       if (get(`SELECT 1 FROM "user"`)) return "exists";
       if (link !== undefined && !linkRow("setup", link)) return "bad-link";
-      const id = randomUUID();
-      const at = iso(now());
-      run(
-        `INSERT INTO "user" (id, name, email, emailVerified, createdAt, updatedAt, twoFactorEnabled, color) VALUES (?, ?, ?, 1, ?, ?, 0, ?)`,
-        id,
-        input.name,
-        input.email,
-        at,
-        at,
-        input.color,
-      );
-      run(
-        `INSERT INTO "account" (id, accountId, providerId, userId, password, createdAt, updatedAt) VALUES (?, ?, 'credential', ?, ?, ?, ?)`,
-        randomUUID(),
-        id,
-        id,
-        input.passwordHash,
-        at,
-        at,
-      );
+      insertUser(input);
       run("DELETE FROM kinbot_link WHERE kind = 'setup'");
       return "created";
     });
   }
 
-  function updateOwner(patch: { name?: string; email?: string; color?: string }) {
+  function updateUser(id: string, patch: { name?: string; email?: string; color?: string }) {
     change(() => {
       for (const key of ["name", "email", "color"] as const)
-        if (patch[key] !== undefined) run(`UPDATE "user" SET ${key} = ?, updatedAt = ?`, patch[key], iso(now()));
+        if (patch[key] !== undefined)
+          run(`UPDATE "user" SET ${key} = ?, updatedAt = ? WHERE id = ?`, patch[key], iso(now()), id);
     });
   }
 
-  const writePassword = (hash: string) =>
-    run(`UPDATE "account" SET password = ?, updatedAt = ? WHERE providerId = 'credential'`, hash, iso(now()));
+  const writePassword = (userId: string, hash: string) =>
+    run(
+      `UPDATE "account" SET password = ?, updatedAt = ? WHERE providerId = 'credential' AND userId = ?`,
+      hash,
+      iso(now()),
+      userId,
+    );
 
-  /** A new password, and with `endOthers` every device but `keep` is signed out. */
-  function setPassword(hash: string, { endOthers, keep }: { endOthers: boolean; keep: string }): Ended {
+  /** A new password, and with `endOthers` every device of that account but `keep` is signed out. */
+  function setPassword(userId: string, hash: string, { endOthers, keep }: { endOthers: boolean; keep: string }): Ended {
     return change(() => {
-      writePassword(hash);
+      writePassword(userId, hash);
       if (!endOthers) return [];
-      dropCodesPending();
-      return dropDevices("id <> ?", keep);
+      dropCodesPending(userId);
+      return dropDevices("user_id = ? AND id <> ?", userId, keep);
     });
   }
 
@@ -280,24 +310,27 @@ export function openAccountStore(
   function resetPassword(link: unknown, hash: string): Ended | "bad-link" {
     return change(() => {
       const row = linkRow("password", link);
-      if (!row || !owner()) return "bad-link";
+      const first = owner();
+      if (!row || !first) return "bad-link";
       run("DELETE FROM kinbot_link WHERE kind = 'password'");
-      writePassword(hash);
-      dropCodesPending();
-      if (row.reset_two_steps) clearTwoSteps();
-      return dropDevices("1 = 1");
+      writePassword(first.id, hash);
+      dropCodesPending(first.id);
+      if (row.reset_two_steps) clearTwoSteps(first.id);
+      return dropDevices("user_id = ?", first.id);
     });
   }
 
   /** Whoever got past the old password and has only the code to go starts again. */
-  const dropCodesPending = () => run(`DELETE FROM "verification" WHERE identifier LIKE '2fa-%'`);
-  function clearTwoSteps() {
-    run(`DELETE FROM "twoFactor"`);
-    run(`UPDATE "user" SET twoFactorEnabled = 0`);
-    run(`DELETE FROM "verification"`);
+  const dropCodesPending = (userId: string) =>
+    run(`DELETE FROM "verification" WHERE identifier LIKE '2fa-%' AND value = ?`, userId);
+  function clearTwoSteps(userId: string) {
+    run(`DELETE FROM "twoFactor" WHERE userId = ?`, userId);
+    run(`UPDATE "user" SET twoFactorEnabled = 0 WHERE id = ?`, userId);
+    run(`DELETE FROM "verification" WHERE value = ? AND (identifier LIKE '2fa-%' OR identifier LIKE 'trust-device-%')`, userId);
   }
   /** Turning two steps off (or on anew) forgets the devices that skip the code. */
-  const forgetTrust = () => change(() => void run(`DELETE FROM "verification" WHERE identifier LIKE 'trust-device-%'`));
+  const forgetTrust = (userId: string) =>
+    change(() => void run(`DELETE FROM "verification" WHERE identifier LIKE 'trust-device-%' AND value = ?`, userId));
 
   // ---------- access keys ----------
 
@@ -497,27 +530,29 @@ export function openAccountStore(
     });
   }
 
-  function devices(): (Device & { live: boolean })[] {
+  /** Every device, or one account's. */
+  function devices(userId?: string): (Device & { live: boolean })[] {
     return all<Row>(
       `SELECT d.*, s.id IS NOT NULL AS live FROM kinbot_device d LEFT JOIN "session" s ON s.id = d.session_id AND s.expiresAt > ?
-        ORDER BY d.seen_at DESC`,
-      iso(now()),
+        ${userId === undefined ? "" : "WHERE d.user_id = ?"} ORDER BY d.seen_at DESC`,
+      ...(userId === undefined ? [iso(now())] : [iso(now()), userId]),
     ).map((row) => ({ ...toDevice(row), live: row.live === 1 }));
   }
 
-  /** Whether a sign-in waits for its code (the row better-auth keeps while it does). */
-  const codePending = (identifier: string) =>
-    Boolean(
-      get(
-        `SELECT 1 FROM "verification" WHERE identifier = ? AND identifier LIKE '2fa-%' AND expiresAt > ?`,
-        identifier,
-        iso(now()),
-      ),
-    );
+  /** The account a sign-in waits for the code of (the row better-auth keeps while it does), or null. */
+  const codePendingFor = (identifier: string): string | null =>
+    get<{ value: string }>(
+      `SELECT value FROM "verification" WHERE identifier = ? AND identifier LIKE '2fa-%' AND expiresAt > ?`,
+      identifier,
+      iso(now()),
+    )?.value ?? null;
+  /** Whether a sign-in waits for its code. */
+  const codePending = (identifier: string) => codePendingFor(identifier) !== null;
 
-  /** Until when better-auth refuses codes after too many wrong ones, or 0. */
-  const codesLockedUntil = () => {
-    const at = get<{ lockedUntil: string | null }>(`SELECT lockedUntil FROM "twoFactor"`)?.lockedUntil;
+  /** Until when better-auth refuses one account's codes after too many wrong ones, or 0. */
+  const codesLockedUntil = (userId: string) => {
+    const at = get<{ lockedUntil: string | null }>(`SELECT lockedUntil FROM "twoFactor" WHERE userId = ?`, userId)
+      ?.lockedUntil;
     return at ? Date.parse(at) : 0;
   };
 
@@ -527,6 +562,9 @@ export function openAccountStore(
       run(`DELETE FROM "session" WHERE expiresAt <= ?`, iso(now()));
       run(`DELETE FROM kinbot_page_key WHERE session_id NOT IN (SELECT id FROM "session")`);
       run("DELETE FROM kinbot_link WHERE expires_at <= ?", now());
+      run("DELETE FROM kinbot_reset WHERE expires_at <= ?", now());
+      // An invite that ran out stays a while, so its link still says why it doesn't work.
+      run("DELETE FROM kinbot_invite WHERE expires_at <= ?", now() - 30 * DAY);
       // A device nobody used for a year is a new one again.
       run("DELETE FROM kinbot_device WHERE session_id IS NULL AND seen_at < ?", now() - 365 * DAY);
     });
@@ -536,12 +574,20 @@ export function openAccountStore(
     db,
     file,
     owner,
+    user,
+    userByEmail,
+    users,
     meta,
     setMeta: (key: string, value: string) => change(() => void putMeta(key, value)),
     mintLink,
     linkValid: (kind: LinkKind, token: unknown) => linkRow(kind, token) !== undefined,
     createOwner,
-    updateOwner,
+    updateUser,
+    /** The server owner's own, as before there were other accounts. */
+    updateOwner: (patch: { name?: string; email?: string; color?: string }) => {
+      const first = owner();
+      if (first) updateUser(first.id, patch);
+    },
     setPassword,
     resetPassword,
     forgetTrust,
@@ -556,10 +602,14 @@ export function openAccountStore(
     signOut,
     devices,
     endDevice: (id: string) => change(() => dropDevices("id = ?", id)),
-    endOthers: (keep: string) => change(() => dropDevices("id <> ?", keep)),
+    /** Every other device of the same account. */
+    endOthers: (userId: string, keep: string) => change(() => dropDevices("user_id = ? AND id <> ?", userId, keep)),
+    /** Every device of one account: it is out everywhere. */
+    endAllOf: (userId: string) => change(() => dropDevices("user_id = ?", userId)),
     notePush: (deviceId: string, endpoint: string | null) =>
       change(() => void run("UPDATE kinbot_device SET push_endpoint = ? WHERE id = ?", endpoint, deviceId)),
     codePending,
+    codePendingFor,
     codesLockedUntil,
     accessKeys,
     accessKey,
@@ -567,6 +617,11 @@ export function openAccountStore(
     removeAccessKey,
     touchAccessKey,
     sweep,
+    /**
+     * For the people's tables (people-store.mts), which change what the accounts hold in the same transactions. `change` is
+     * a transaction after the keys' folder is checked; the rest is for use inside it.
+     */
+    internals: { change, run, get, all, insertUser, writePassword, dropDevices, clearTwoSteps, dropCodesPending, iso },
     close: () => db.close(),
   };
 }

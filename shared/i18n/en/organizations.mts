@@ -30,6 +30,13 @@ export const EN_ORGANIZATIONS = {
     "The organization made for this move is gone. Take the move back, then try again.",
   "srv.err.aVaultItemOfTheProfile": "A Vault item of the profile has the same id as one here. Nothing was changed.",
   "srv.err.aBotSFolderHoldsToo": "A bot's folder holds too many files to move.",
+  "srv.err.aFileInABotSFolder": "A file in a bot's folder changed while it was copied. Try again.",
+  "srv.err.aBotSFolderHoldsASparse":
+    "A bot's folder holds a sparse file (far bigger than the disk space it takes), so it isn't moved. Delete it, then try again.",
+  "srv.err.thereIsnTEnoughFreeDisk":
+    "There isn't enough free disk space for the bots' folders. Free some space, then try again.",
+  "srv.err.thisSystemCanTCopyA": "This system can't copy a bot's folder safely, so nothing was moved.",
+  "srv.err.thatOrganizationIdCanTBe": "That organization id can't be used.",
   "srv.err.theBotsAndRoomsCouldnTBe": "The bots and rooms couldn't be placed first.",
   "srv.err.theProfileCanTBeMovedYet": "The profile can't be moved yet. Look at what the preview says.",
   "srv.err.thatIsnTARoomId": "that isn't a room id",
@@ -217,6 +224,9 @@ export const EN_ORGANIZATIONS = {
   "org.move.block.rooms-unreadable": "The profile's rooms can't be read.",
   "org.move.block.running": "A profile is being moved. Wait for it to finish.",
   "org.move.block.moved": "This profile has been moved already.",
+  "org.move.block.sparse":
+    "A bot's folder holds a sparse file (far bigger than the disk space it takes). Delete it in the profile, then try again.",
+  "org.move.block.space": "The bots' folders don't fit in the free disk space. Free some space, then try again.",
   // Under way
   "org.move.running": "Moving {name}",
   "org.move.runningLead": "You can close this: it goes on, and the profile list shows where it is.",

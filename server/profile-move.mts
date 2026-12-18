@@ -15,13 +15,19 @@
 // finished with `resume`, or taken back with `undo` while the profile exists: the copies go (bots to the trash), the profile is
 // restored, and nothing it held was ever changed.
 import { randomBytes } from "node:crypto";
-import { constants, existsSync, promises as fs } from "node:fs";
+import { existsSync, promises as fs } from "node:fs";
 import path from "node:path";
 import { withoutHome } from "./bot-homes.mts";
 import { withoutTrusted } from "./bot-settings.mts";
 import type { ArchivedRoutine } from "./bot-archive-routines.mts";
-import { organizationName, OrganizationError, type OrganizationsStore } from "./organizations-store.mts";
+import {
+  newOrganizationId,
+  organizationName,
+  OrganizationError,
+  type OrganizationsStore,
+} from "./organizations-store.mts";
 import type { Profile } from "./profiles.mts";
+import { copyBotFolder, spaceFor, type CopyBudget } from "./profile-move-copy.mts";
 import {
   folderSize,
   profilePlaces,
@@ -57,7 +63,8 @@ type RoutineEntry = { bot: string; routine: ArchivedRoutine; done: boolean };
 export type MoveJournal = {
   version: 1;
   profile: { id: string; name: string };
-  org: { id: string | null; name: string };
+  /** `pending`: the id the organization is made with, written down before it is made, so a resumed move finds it by that. */
+  org: { id: string | null; name: string; pending?: string };
   startedAt: string;
   finishedAt: string | null;
   state: "running" | "failed" | "done" | "undone";
@@ -131,7 +138,8 @@ export type MoveDeps = {
     list: () => Promise<Room[]>;
     get: (id: string) => Promise<Room | null>;
     create: (input: CreateRoomInput & { id: string }) => Promise<Room>;
-    remove: (id: string) => Promise<unknown>;
+    /** Deletes a room as the person's Delete does: its engine stopped, its member threads and its discussions gone. */
+    delete: (id: string) => Promise<unknown>;
   };
   routines: {
     /** The profile's routines for each of its bots, or null when its T3 Code doesn't answer. */
@@ -146,6 +154,8 @@ export type MoveDeps = {
   changed: () => void;
   /** An organization was deleted: what is kept about it elsewhere goes too. */
   forgetOrganization: (id: string) => Promise<void>;
+  /** Bytes free where the bots' folders are (`statfs`, unless a test says). */
+  freeSpace?: (dir: string) => Promise<number>;
   now?: () => string;
   log?: (line: string) => void;
 };
@@ -154,11 +164,20 @@ export type MoveDeps = {
 export class Waiting extends Error {}
 
 const ID = /^[a-z][a-z0-9-]{0,31}$/u;
-/** Files a bot's folder holds that point at the profile's own gateway: the new gateway writes its own. */
-const NOT_COPIED = new Set([".mcp.json", ".codex/config.toml", ".pi/mcp.json", ".bot/bot.json"]);
+/**
+ * Files a bot's folder holds that point at the profile's own gateway, or that its agent's settings start from: the new gateway
+ * writes its own, as for a new bot (a running session of the profile's may have planted what it wanted in them).
+ */
+const NOT_COPIED = new Set([
+  ".mcp.json",
+  ".codex/config.toml",
+  ".pi/mcp.json",
+  ".bot/bot.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+]);
 const MAX_COPY_ENTRIES = 500_000;
 
-const same = (a: string, b: string) => a.toLocaleLowerCase() === b.toLocaleLowerCase();
 const nowIso = () => new Date().toISOString();
 
 /** `base`, or `base-2`, `base-3`… the first not in `taken`. */
@@ -231,6 +250,8 @@ export function createProfileMove(deps: MoveDeps) {
     routines?: boolean;
     /** The record of an earlier move of this profile. */
     journal?: MoveJournal | null;
+    /** Bots (by their slug in the profile) already copied: they take no more space. */
+    copied?: ReadonlySet<string>;
   };
 
   /** What is in the profile, and what the move would do with it. */
@@ -312,10 +333,16 @@ export function createProfileMove(deps: MoveDeps) {
     const vaultItems = "items" in vault ? vault.items : [];
 
     let size = { bytes: 0, files: 0, capped: false };
+    let toCopy = 0;
     for (const bot of bots) {
       const one = folderSize(bot.dir);
       size = { bytes: size.bytes + one.bytes, files: size.files + one.files, capped: size.capped || one.capped };
+      if (one.sparse) blockers.push("sparse");
+      if (!options.copied?.has(bot.slug)) toCopy += one.bytes;
     }
+    // The copies, and a margin the disk keeps (SPACE_MARGIN): the move also stops if it passes what is free.
+    if (toCopy && toCopy > (await spaceFor(deps.botsRoot, deps.freeSpace).catch(() => Infinity)))
+      blockers.push("space");
 
     const found = options.routines === false ? null : await deps.routines.read(profile, bots).catch(() => null);
     let routineCount: number | null = null;
@@ -529,7 +556,12 @@ export function createProfileMove(deps: MoveDeps) {
     const found = await plan(profile, journal.org.name, {
       moving: true,
       routines: !journal.planned,
-      ...(journal.planned ? { slugs: new Map(journal.bots.map((bot) => [bot.old, bot.slug])) } : {}),
+      ...(journal.planned
+        ? {
+            slugs: new Map(journal.bots.map((bot) => [bot.old, bot.slug])),
+            copied: new Set(journal.bots.filter((bot) => bot.state === "copied").map((bot) => bot.old)),
+          }
+        : {}),
     });
     if (found.blockers.length) throw new MoveError("The profile can't be moved yet. Look at what the preview says.");
     if (!journal.planned) {
@@ -573,13 +605,15 @@ export function createProfileMove(deps: MoveDeps) {
       await writeJournal(journal);
     }
 
-    // 3. The organization, with the profile's name. Looked for first: a cut between making it and writing it down.
+    // 3. The organization, with the profile's name. Its id is written down before it is made: a cut between making it and writing
+    // it down finds it by that id, never by its name (one the person made meanwhile, with the same name, is theirs).
     await step(journal, "organization");
     if (!journal.org.id) {
-      const left = store
-        .list()
-        .find((org) => org.name !== null && same(org.name, journal.org.name) && org.createdAt >= journal.startedAt);
-      const made = left ?? store.create(journal.org.name);
+      if (!journal.org.pending) {
+        journal.org.pending = newOrganizationId();
+        await writeJournal(journal);
+      }
+      const made = store.find(journal.org.pending) ?? store.create(journal.org.name, { id: journal.org.pending });
       journal.org.id = made.id;
       await writeJournal(journal);
       deps.changed();
@@ -588,9 +622,11 @@ export function createProfileMove(deps: MoveDeps) {
     if (!store.find(orgId))
       throw new MoveError("The organization made for this move is gone. Take the move back, then try again.");
 
-    // 4. The bots: each folder is built beside its place, its row is written, and then it is renamed in at once.
+    // 4. The bots: each folder is built beside its place, its row is written, and then it is renamed in at once. The copies stop
+    // when they pass the disk's free space less a margin (a file may grow while it is copied).
     await step(journal, "bots");
     const sources = new Map(found.bots.map((bot) => [bot.slug, bot]));
+    const budget: CopyBudget = { left: await spaceFor(deps.botsRoot, deps.freeSpace) };
     for (const entry of journal.bots) {
       if (entry.state === "copied") continue;
       const source = sources.get(entry.old);
@@ -607,13 +643,14 @@ export function createProfileMove(deps: MoveDeps) {
         continue;
       }
       await deps.bots.prepare(entry.slug);
-      // What an earlier try left half made, beside the place, goes.
-      for (const left of await fs.readdir(deps.botsRoot).catch(() => [] as string[]))
-        if (left.startsWith(`.moving-${entry.slug}-`))
-          await fs.rm(path.join(deps.botsRoot, left), { recursive: true, force: true });
+      await removeHalfMade(entry.slug);
       const building = path.join(deps.botsRoot, `.moving-${entry.slug}-${randomBytes(4).toString("hex")}`);
       try {
-        const links = await copyBotFolder(source.dir, building);
+        const links = await copyBotFolder(source.dir, building, {
+          notCopied: NOT_COPIED,
+          budget,
+          maxEntries: MAX_COPY_ENTRIES,
+        });
         if (links) journal.notes.push({ code: "links", name: entry.name, count: links });
         await fs.mkdir(path.join(building, ".bot"), { recursive: true });
         await fs.writeFile(path.join(building, ".bot", "bot.json"), JSON.stringify(botFile(source), null, 2) + "\n", {
@@ -720,6 +757,13 @@ export function createProfileMove(deps: MoveDeps) {
     await writeJournal(journal);
   }
 
+  /** What an earlier try left half made beside a bot's place (`.moving-<slug>-…`). */
+  async function removeHalfMade(slug: string) {
+    for (const left of await fs.readdir(deps.botsRoot).catch(() => [] as string[]))
+      if (left.startsWith(`.moving-${slug}-`))
+        await fs.rm(path.join(deps.botsRoot, left), { recursive: true, force: true });
+  }
+
   /** Runs `work` as the one thing going on, so nothing else starts meanwhile. */
   const hold = (journal: MoveJournal, work: () => Promise<void>) => {
     const done = work().finally(() => {
@@ -748,17 +792,20 @@ export function createProfileMove(deps: MoveDeps) {
     const finished = hold(journal, async () => {
       const orgId = journal.org.id;
       for (const room of journal.rooms.toReversed()) {
-        if (await deps.rooms.get(room.id)) await deps.rooms.remove(room.id);
+        if (await deps.rooms.get(room.id)) await deps.rooms.delete(room.id);
       }
-      for (const bot of journal.bots.toReversed()) {
-        if (existsSync(path.join(deps.botsRoot, bot.slug)) && (!orgId || store.placements().bots[bot.slug] === orgId))
+      // Before the organization was made no bot was copied: a bot under a planned name is one the person made.
+      for (const bot of orgId ? journal.bots.toReversed() : []) {
+        if (existsSync(path.join(deps.botsRoot, bot.slug)) && store.placements().bots[bot.slug] === orgId)
           await deps.bots.remove(bot.slug);
       }
+      for (const bot of journal.bots) await removeHalfMade(bot.slug);
+      // Only the items still in the new organization: one the person moved to another organization since stays, and where it is.
       const present = new Set(await deps.vault.ids());
-      for (const itemId of journal.vault.ids) {
-        if (present.has(itemId) && orgId && store.vaultItemOrganization(itemId) === orgId)
-          await deps.vault.remove(itemId);
-        if (orgId) store.forgetVaultItem(itemId);
+      for (const itemId of orgId ? journal.vault.ids : []) {
+        if (store.vaultItemOrganization(itemId) !== orgId) continue;
+        if (present.has(itemId)) await deps.vault.remove(itemId);
+        store.forgetVaultItem(itemId);
       }
       if (orgId && store.find(orgId)) {
         const placements = store.placements();
@@ -819,69 +866,6 @@ function botFile(source: ProfileBot) {
   const meta = withoutHome(withoutTrusted(source.meta)) as Record<string, unknown>;
   for (const key of ["createdBy", "brief", "pendingBrief", "provisioningBrief", "primary"]) delete meta[key];
   return { ...meta, primary: false };
-}
-
-/**
- * Copies a bot's folder to `to` (which doesn't exist). Files are copied with their mode and times. A link is copied only when
- * it is relative and stays inside the folder: any other would reach into the profile's own data. The files that name the
- * profile's gateway (`NOT_COPIED`) are left: the new gateway writes its own. Returns how many links were left.
- */
-async function copyBotFolder(from: string, to: string): Promise<number> {
-  let left = 0;
-  let entries = 0;
-  const root = path.resolve(from);
-  const realRoot = await fs.realpath(root);
-  const inside = (file: string) => {
-    const rest = path.relative(realRoot, file);
-    return rest === "" || (!rest.startsWith("..") && !path.isAbsolute(rest));
-  };
-  async function copyDir(dir: string, dest: string) {
-    // A bot writes its own folder: a folder swapped for a link since it was looked at must not lead out of it.
-    if (!inside(await fs.realpath(dir))) throw new MoveError("A bot's folder holds a link that leads out of it.");
-    await fs.mkdir(dest, { recursive: true, mode: 0o700 });
-    for (const name of await fs.readdir(dir)) {
-      if (++entries > MAX_COPY_ENTRIES) throw new MoveError("A bot's folder holds too many files to move.");
-      const source = path.join(dir, name);
-      const relative = path.relative(root, source).split(path.sep).join("/");
-      if (NOT_COPIED.has(relative)) continue;
-      const stats = await fs.lstat(source);
-      const target = path.join(dest, name);
-      if (stats.isDirectory()) {
-        await copyDir(source, target);
-        await fs.chmod(target, stats.mode & 0o777).catch(() => {});
-      } else if (stats.isSymbolicLink()) {
-        const link = await fs.readlink(source);
-        const resolved = path.resolve(dir, link);
-        if (path.isAbsolute(link) || path.relative(root, resolved).startsWith("..")) left += 1;
-        else await fs.symlink(link, target);
-      } else if (stats.isFile()) {
-        // Opened without following a link, and checked to be the file that was looked at.
-        const handle = await fs.open(source, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
-        try {
-          const opened = await handle.stat();
-          if (!opened.isFile() || opened.ino !== stats.ino || opened.dev !== stats.dev)
-            throw new MoveError("A file in a bot's folder changed while it was copied. Try again.");
-          const out = await fs.open(target, "wx", stats.mode & 0o777);
-          try {
-            const chunk = Buffer.allocUnsafe(1 << 20);
-            for (;;) {
-              const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
-              if (!bytesRead) break;
-              await out.write(chunk, 0, bytesRead);
-            }
-          } finally {
-            await out.close();
-          }
-        } finally {
-          await handle.close();
-        }
-        await fs.utimes(target, stats.atime, stats.mtime).catch(() => {});
-      }
-      // sockets, pipes and devices aren't data
-    }
-  }
-  await copyDir(root, to);
-  return left;
 }
 
 /** A room as the new one is made: its own settings, with its members' new slugs, and a model chosen by the profile's account set back to "inherit". */

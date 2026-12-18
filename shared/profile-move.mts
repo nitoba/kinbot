@@ -49,7 +49,9 @@ export type MoveBlocker =
   | "vault-unreadable"
   | "rooms-unreadable"
   | "running"
-  | "moved";
+  | "moved"
+  | "sparse" // a bot's folder holds a file far bigger than the disk space it takes
+  | "space"; // the bots' folders don't fit in the free disk space (less a margin)
 
 export type MovePreview = {
   profile: { id: string; name: string; running: boolean; archived: boolean };

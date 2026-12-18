@@ -32,6 +32,14 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
     "A organização feita para esta mudança não existe mais. Desfaça a mudança e tente de novo.",
   "srv.err.aVaultItemOfTheProfile": "Um item do cofre do perfil tem o mesmo id de um daqui. Nada foi alterado.",
   "srv.err.aBotSFolderHoldsToo": "A pasta de um bot tem arquivos demais para levar.",
+  "srv.err.aFileInABotSFolder": "Um arquivo na pasta de um bot mudou enquanto era copiado. Tente de novo.",
+  "srv.err.aBotSFolderHoldsASparse":
+    "A pasta de um bot tem um arquivo esparso (muito maior que o espaço que ocupa no disco), então ela não é levada. Apague-o e tente de novo.",
+  "srv.err.thereIsnTEnoughFreeDisk":
+    "Não há espaço livre no disco para as pastas dos bots. Libere espaço e tente de novo.",
+  "srv.err.thisSystemCanTCopyA":
+    "Este sistema não consegue copiar a pasta de um bot com segurança, então nada foi levado.",
+  "srv.err.thatOrganizationIdCanTBe": "Esse id de organização não pode ser usado.",
   "srv.err.theBotsAndRoomsCouldnTBe": "Não foi possível colocar os bots e salas na primeira organização antes.",
   "srv.err.theProfileCanTBeMovedYet": "O perfil ainda não pode ser levado. Veja o que a prévia diz.",
   "srv.err.thatIsnTARoomId": "isso não é um id de sala",
@@ -213,6 +221,9 @@ export const PT_ORGANIZATIONS: Record<keyof typeof EN_ORGANIZATIONS, string> = {
   "org.move.block.rooms-unreadable": "As salas do perfil não puderam ser lidas.",
   "org.move.block.running": "Um perfil está sendo levado. Espere terminar.",
   "org.move.block.moved": "Este perfil já foi levado.",
+  "org.move.block.sparse":
+    "A pasta de um bot tem um arquivo esparso (muito maior que o espaço que ocupa no disco). Apague-o no perfil e tente de novo.",
+  "org.move.block.space": "As pastas dos bots não cabem no espaço livre do disco. Libere espaço e tente de novo.",
   // Em andamento
   "org.move.running": "Levando {name}",
   "org.move.runningLead": "Pode fechar: continua sozinho, e a lista de perfis mostra onde está.",

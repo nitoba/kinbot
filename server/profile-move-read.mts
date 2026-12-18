@@ -8,6 +8,7 @@ import path from "node:path";
 import { appKeysDir } from "./app-keys.mts";
 import { readAdopted } from "./adopted-bots.mts";
 import { createBotHomeStore } from "./bot-homes.mts";
+import { isSparse } from "./profile-move-copy.mts";
 import { createVault, type VaultItem } from "./vault.mts";
 import { parseGrant, type VaultGrant } from "./vault-access.mts";
 import { profileHome } from "./profiles.mts";
@@ -192,10 +193,17 @@ export function readProfileSharedMemory(places: ProfilePlaces): string {
   }
 }
 
-/** A folder's size and file count, stopping at `limit` entries so a huge one doesn't hold the preview up. */
-export function folderSize(dir: string, limit = 50_000): { bytes: number; files: number; capped: boolean } {
+/**
+ * A folder's size and file count, stopping at `limit` entries so a huge one doesn't hold the preview up. Every name a file has
+ * counts (a file with two hard links is copied twice), and `sparse` says one is far bigger than the space it takes (`isSparse`).
+ */
+export function folderSize(
+  dir: string,
+  limit = 50_000,
+): { bytes: number; files: number; capped: boolean; sparse: boolean } {
   let bytes = 0;
   let files = 0;
+  let sparse = false;
   const pending = [dir];
   while (pending.length) {
     const here = pending.pop()!;
@@ -206,7 +214,7 @@ export function folderSize(dir: string, limit = 50_000): { bytes: number; files:
       continue;
     }
     for (const name of entries) {
-      if (files >= limit) return { bytes, files, capped: true };
+      if (files >= limit) return { bytes, files, capped: true, sparse };
       const full = path.join(here, name);
       let stats;
       try {
@@ -217,9 +225,12 @@ export function folderSize(dir: string, limit = 50_000): { bytes: number; files:
       if (stats.isDirectory()) pending.push(full);
       else {
         files += 1;
-        bytes += stats.size;
+        if (stats.isFile()) {
+          bytes += stats.size;
+          if (isSparse(stats)) sparse = true;
+        }
       }
     }
   }
-  return { bytes, files, capped: false };
+  return { bytes, files, capped: false, sparse };
 }

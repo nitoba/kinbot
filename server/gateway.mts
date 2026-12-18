@@ -4458,7 +4458,10 @@ const profileMove = createProfileMove({
   profileRunning: async (profile) => (await profileHealth(profile)) !== null,
   bots: {
     taken: async () => new Set((await botFolders()).map((entry) => entry.slug)),
-    prepare: (slug) => startsWithNothing(slug),
+    prepare: async (slug) => {
+      await startsWithNothing(slug);
+      freshBotDirs.add(path.resolve(botDir(slug))); // its agent's settings start over, as a new bot's (#306)
+    },
     remove: (slug) => removeBotWithLevel(slug),
     refresh: async () => {
       await refreshAllAgentsMd();
@@ -4477,7 +4480,7 @@ const profileMove = createProfileMove({
     list: () => rooms.list(),
     get: (id) => rooms.get(id),
     create: (input) => rooms.create(input),
-    remove: (id) => rooms.remove(id),
+    delete: (id) => roomRoutes.remove(id), // as the Delete button: its engine, member threads and discussions too
   },
   routines: {
     read: async (profile, profileBots) => {

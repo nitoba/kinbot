@@ -278,7 +278,18 @@ import { parseModelSelection } from "../shared/model.mts";
 import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import type { McpOrgScope } from "./routes/mcp.mts";
 import { requestClass, t3Socket } from "./route-classes.mts";
-import { createGate, gateScopeOf, type GateVerdict, type GateWorld } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
+import {
+  createGate,
+  gatePrincipalOf,
+  gateScopeOf,
+  chatsInScope,
+  personRoomEvents,
+  threadClaimsOf,
+  threadOrgIn,
+  type GateVerdict,
+  type ThreadClaims,
+  type GateWorld,
+} from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
 import type { PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
@@ -4983,6 +4994,7 @@ const chatTitlesRoutes = createChatTitlesRoutes({
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  visible: visibleChats, // (#306) a person sees only their organizations' chats
 });
 const chatLinksRoutes = createChatLinksRoutes({
   store: chatLinks,
@@ -4990,6 +5002,7 @@ const chatLinksRoutes = createChatLinksRoutes({
   readBody,
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  visible: visibleChats, // (#306) a person sees only their organizations' chats
 });
 const needsDismissedRoutes = createDismissedRoutes({
   store: needsDismissed,
@@ -6207,13 +6220,6 @@ async function keyEvents({ id, scope }: AdmittedKey): Promise<EventFilter> {
 // Every request and every upgrade is decided once by `gate.check` (gate.mts) before a handler runs. Who asks is the principal
 // resolver: until people exist the install's one signed-in account is the server's owner and a bot's bearer on this computer is
 // a bot; the people PR replaces it. Where things are comes from the organizations' registry; with none open, nothing is found.
-const decodedId = (id: string) => {
-  try {
-    return decodeURIComponent(id);
-  } catch {
-    return id;
-  }
-};
 const gateWorld: GateWorld = {
   orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -6223,19 +6229,25 @@ const gateWorld: GateWorld = {
     const bot = await botOfProject(id, undefined);
     return bot ? (organizationsLink.store()?.botOrganization(bot.slug) ?? null) : null;
   },
-  // A bot's main conversation or a room's thread; any other conversation is nobody's here (only the server's owner).
-  threadOrg: async (id) => {
-    const store = organizationsLink.store();
-    if (!store) return null;
-    const ids = new Set([id, decodedId(id)]);
-    const bot = (await listBots()).find((candidate) => candidate.mainThreadId && ids.has(candidate.mainThreadId));
-    if (bot) return store.botOrganization(bot.slug);
-    const room = (await rooms.list()).find((candidate) =>
-      candidate.members.some((member) => member.threadId && ids.has(member.threadId)),
-    );
-    return room ? store.roomOrganization(room.id) : null;
-  },
+  threadOrg: async (id) => threadOrgIn(await threadClaims(), id),
+  ownsExecutor: (id) => connectionsLink.ownsExecutor(id),
 };
+/** Who claims each conversation now, from the bots' and the rooms' own lists (gate.mts `threadClaimsOf`). */
+async function threadClaims(): Promise<ThreadClaims> {
+  const store = organizationsLink.store();
+  if (!store) return new Map();
+  return threadClaimsOf({
+    bots: await listBots(),
+    rooms: await rooms.list(),
+    botOrg: (slug) => store.botOrganization(slug),
+    roomOrg: (id) => store.roomOrganization(id),
+  });
+}
+/** (#306) The chats a person's request may see: those of the organizations the gate's scope names. Null for the server's owner. */
+async function visibleChats(req: IncomingMessage): Promise<((threadId: string) => boolean) | null> {
+  const scope = gateScopeOf(req);
+  return scope ? chatsInScope(scope, await threadClaims()) : null;
+}
 const principalResolver: PrincipalResolver = async (req) => {
   const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
   if (bearer && !requestIsRemote(req) && !onTailnet(req, exposure)) {
@@ -6374,7 +6386,10 @@ const server = http.createServer(async (req, res) => {
     // (#74) A one-time link from a chat app: spent here, then to the conversation, where the sign-in still asks.
     if (channelRoutes.openLink(req, res, url)) return;
     if (p.startsWith("/api/") || p.startsWith("/t3/")) {
-      if (!(await authed(req))) return send(res, account ? 401 : 503, refusedEntry());
+      // (#306) Who the gate found signed in, without asking the session again; a route the gate didn't ask about asks it here.
+      const principal = gatePrincipalOf(req);
+      const signedIn = principal ? principal.kind === "server-owner" || principal.kind === "person" : await authed(req);
+      if (!signedIn) return send(res, account ? 401 : 503, refusedEntry());
       account?.hold(req, res); // a stream ends with the device it is for
       if (url.searchParams.has(TICKET_PARAM)) url.searchParams.delete(TICKET_PARAM); // it was for this gateway: T3 and the routes never see it
     }
@@ -6388,8 +6403,9 @@ const server = http.createServer(async (req, res) => {
         "cache-control": "no-store",
       });
     if (p === "/api/events" && req.method === "GET") {
-      // (#306) A person hears only that rooms changed (what the gate let them list); the rest is the server owner's.
-      events.handle(req, res, gateScopeOf(req) ? async (event) => event === "rooms" : null);
+      // (#306) A person hears only that a room they may open changed; the rest is the server owner's.
+      const scope = gateScopeOf(req);
+      events.handle(req, res, scope ? await personRoomEvents(scope, () => rooms.list()) : null);
       return;
     }
     if (p.startsWith("/t3/")) {

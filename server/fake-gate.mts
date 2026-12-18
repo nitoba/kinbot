@@ -15,6 +15,7 @@ export const world: GateWorld = {
   projectOrg: (id) => ({ projA: ORG_A, projB: ORG_B })[id] ?? null,
   threadOrg: (id) => ({ "thread:a": ORG_A, "thread:b": ORG_B })[decodeURIComponent(id)] ?? null,
   vaultItemOrg: (id) => ({ vaultA: ORG_A, vaultB: ORG_B })[id] ?? null,
+  ownsExecutor: (id) => id === ORG_A || id === ORG_B,
 };
 
 export const serverOwner: Principal = { kind: "server-owner", personId: "owner" };
@@ -53,4 +54,16 @@ export function gateFor(principal: Principal, over: { world?: GateWorld; now?: (
       return gate.check(req, url);
     },
   };
+}
+
+/** A request the gate has decided for `principal`: what a handler behind the gate is handed (`gateScopeOf`, `gatePrincipalOf`). */
+export async function gated(
+  principal: Principal,
+  method: string,
+  address: string,
+  { headers = {}, world: over }: { headers?: Record<string, string>; world?: GateWorld } = {},
+) {
+  const { req, url } = request(method, address, headers);
+  const gate = createGate({ resolve: async () => principal, world: over ?? world, log: () => {} });
+  return { req, url, verdict: await gate.check(req, url) };
 }

@@ -136,7 +136,6 @@ test("an admin manages their organization's bots, rooms, vault and executor, and
     ["GET", "/api/vault/vaultB"],
     ["DELETE", "/api/vault/vaultB"],
     ["GET", "/api/audit?bot=bravo"],
-    ["GET", "/api/chat-titles?thread=thread:b"],
     ["GET", "/api/access/threads/thread%3Ab/ensure"],
     ["GET", "/api/audit"], // names no bot
     ["GET", "/api/vault"], // names no organization: the handler would take the server's current one

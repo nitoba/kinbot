@@ -169,8 +169,9 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/bots/changes", unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", unscoped("bot.manage")],
-  ["/api/chat-links", reads(ofThread("chat.manage", { from: "query", name: "thread" }))],
-  ["/api/chat-titles", reads(ofThread("chat.manage", { from: "query", name: "thread" }))],
+  // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.
+  ["/api/chat-links", reads({ action: "chat.manage", about: { of: "list" } })],
+  ["/api/chat-titles", reads({ action: "chat.manage", about: { of: "list" } })],
   ["/api/connectors/bots", unscoped("connectors.manage")],
   ["/api/connectors/executor-bots", unscoped("connectors.manage")],
   ["/api/dashboard", unscoped("dashboard.manage")],

@@ -37,6 +37,11 @@ export type GateWorld = {
   /** The organization of the bot or room a conversation belongs to (its id, with or without its `%3A`). */
   threadOrg(threadId: string): Maybe<string | null>;
   vaultItemOrg(itemId: string): Maybe<string | null>;
+  /**
+   * Whether the organization has an Executor of its own. One that uses the first organization's (the server owner's) or
+   * shares it reaches the owner's Executor, which no person manages.
+   */
+  ownsExecutor(orgId: string): Maybe<boolean>;
 };
 
 /** What a person who got in may see: the organizations their role allows the route, and the rooms they may open. */
@@ -194,6 +199,8 @@ export function createGate({
     if (!membership) return no(404, principal, `no role in the organization that may ${action}`);
     if (about.of === "room" && !mayOpen(membership, value))
       return no(404, principal, "a room the person was not given");
+    if (action === "executor.manage" && !(await world.ownsExecutor(org)))
+      return no(404, principal, "the server owner's Executor");
     SCOPES.set(req, scope);
     return { allow: true, principal, scope };
   }
@@ -240,3 +247,77 @@ export function createGate({
 }
 
 export type Gate = ReturnType<typeof createGate>;
+
+/** Who claims each conversation: one organization (or null, for a bot or room in none) per bot or room that claims it. */
+export type ThreadClaims = ReadonlyMap<string, ReadonlyArray<string | null>>;
+
+/**
+ * The conversations bots and rooms claim: a bot its main conversation, a room the conversations its members answer in. Any
+ * other conversation is nobody's here (only the server's owner).
+ */
+export function threadClaimsOf({
+  bots,
+  rooms,
+  botOrg,
+  roomOrg,
+}: {
+  bots: ReadonlyArray<{ slug: string; mainThreadId?: string | null }>;
+  rooms: ReadonlyArray<{ id: string; members: ReadonlyArray<{ threadId?: string | null }> }>;
+  botOrg: (slug: string) => string | null;
+  roomOrg: (roomId: string) => string | null;
+}): ThreadClaims {
+  const claims = new Map<string, (string | null)[]>();
+  const claim = (threadId: string, org: string | null) => claims.set(threadId, [...(claims.get(threadId) ?? []), org]);
+  for (const bot of bots) if (bot.mainThreadId) claim(bot.mainThreadId, botOrg(bot.slug));
+  for (const room of rooms)
+    for (const threadId of new Set(room.members.flatMap((member) => (member.threadId ? [member.threadId] : []))))
+      claim(threadId, roomOrg(room.id));
+  return claims;
+}
+
+const decoded = (id: string) => {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+};
+/**
+ * A conversation's organization (named with or without its `%3A`): only when exactly one bot or room claims it. Two claims
+ * mean one of them is wrong (a bot.json can say anything), and a claim that may be forged never opens a conversation.
+ */
+export function threadOrgIn(claims: ThreadClaims, id: string): string | null {
+  const found = [...new Set([id, decoded(id)])].flatMap((name) => claims.get(name) ?? []);
+  return found.length === 1 ? found[0]! : null;
+}
+
+/** Which chats a person's request may see: those of a conversation in an organization the gate's scope names. */
+export const chatsInScope =
+  (scope: GateScope, claims: ThreadClaims) =>
+  (threadId: string): boolean => {
+    const org = threadOrgIn(claims, threadId);
+    return org !== null && scope.orgs.has(org);
+  };
+
+/**
+ * What a person's event stream hears: only `rooms`, and only when a room they may open changed (or one was given or taken
+ * from them). The rooms' file says nothing of which room changed, so each event is checked against what the stream last saw.
+ */
+export async function personRoomEvents<Room extends { id: string }>(
+  scope: GateScope,
+  listRooms: () => Promise<readonly Room[]>,
+): Promise<(event: string) => Promise<boolean>> {
+  const look = async () => {
+    const mine: Room[] = [];
+    for (const room of await listRooms()) if (await scope.mayOpenRoom(room)) mine.push(room);
+    return JSON.stringify(mine);
+  };
+  let seen = await look();
+  return async (event) => {
+    if (event !== "rooms") return false;
+    const current = await look();
+    if (current === seen) return false;
+    seen = current;
+    return true;
+  };
+}

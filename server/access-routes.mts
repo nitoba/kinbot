@@ -13,10 +13,13 @@
 // A level is saved first, then applied. Raising a bot to Full access needs `confirmFullAccess: true`, else 409
 // (`code: "confirm-full-access"`): the gateway enforces the confirmation, so an old tab or another client can't skip it.
 // A chat is created or reopened by the gateway, inside the bot's queue, so it is never live at a mode its level
-// doesn't allow.
+// doesn't allow. (#306) A person (an organization's admin or owner) only picks Ask first or Auto-review, or the default
+// while the default isn't Full access: Full access is the server owner's to give (403 `server-owner-only`, nothing saved).
+// A bot an owner put at Full access stays there until someone lowers it.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { ACCESS_LEVELS, parseAccessLevel } from "../shared/access-level.mts";
+import { ACCESS_LEVELS, parseAccessLevel, type AccessLevel } from "../shared/access-level.mts";
 import type { AccessReconciler } from "./access-levels.mts";
+import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 
 const ACCESS_ROUTE = /^\/api\/bots\/([^/]+)\/access$/;
 const CHATS_ROUTE = /^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/;
@@ -29,6 +32,7 @@ export function createAccessRoutes({
   requireJson,
   checkOrigin,
   changed = () => {},
+  defaultLevel = async () => "auto-review",
 }: {
   reconciler: AccessReconciler;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -37,6 +41,8 @@ export function createAccessRoutes({
   checkOrigin: (req: IncomingMessage) => boolean;
   /** Told after the level was saved, applied or not, so other devices reload the bot. */
   changed?: (slug: string) => void;
+  /** The level a bot with none of its own runs at now (Settings › Permissions). */
+  defaultLevel?: () => Promise<AccessLevel>;
 }) {
   const noStore = { "cache-control": "no-store" };
 
@@ -105,6 +111,8 @@ export function createAccessRoutes({
       if (level !== null && !parseAccessLevel(level)) {
         return (send(res, 400, { error: `level must be one of ${ACCESS_LEVELS.join(", ")}, or null` }), true);
       }
+      if (askedByPerson(req) && (parseAccessLevel(level) ?? (await defaultLevel())) === "full-access")
+        return (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
       try {
         await reconciler.setLevel(slug, level, { confirmFullAccess: body.confirmFullAccess === true });
       } catch (error) {

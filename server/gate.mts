@@ -4,6 +4,7 @@
 // resource the person can't see is not there for them: 403 would say it exists) or 401 (nobody is signed in).
 //
 // - public: as before, nobody is asked.      - bot: the bots' own tool servers, which check their bearer; a person never reaches them.
+// - self: an account's own session (sign-out, password, two steps, devices): anyone signed in, for themselves; never a bot.
 // - owner (and all of /t3): the server's owner only.
 // - org: the server's owner, as before; a person only when the organization the request is about is found and their role there
 //   allows the action (`ACTION_ROLE`); a route whose handler doesn't keep to an organization yet (`unscoped`) is refused to them.
@@ -21,6 +22,7 @@ import {
   orgRuleFor,
   roleRank,
   type OrgAction,
+  type OrgAsk,
   type Subject,
 } from "./route-classes.mts";
 import type { Membership, Principal, PrincipalResolver } from "./principal.mts";
@@ -63,6 +65,17 @@ const PRINCIPALS = new WeakMap<IncomingMessage, Principal>();
 export const gateScopeOf = (req: IncomingMessage): GateScope | null => SCOPES.get(req) ?? null;
 /** Who the gate decided a request is, when it asked. */
 export const gatePrincipalOf = (req: IncomingMessage): Principal | null => PRINCIPALS.get(req) ?? null;
+/** Whether the gate let this request in for a person (anyone but the server's owner). */
+export const askedByPerson = (req: IncomingMessage) => gatePrincipalOf(req)?.kind === "person";
+/**
+ * (#306, owner's decision) What a person is told when a change would let a bot do more on its own than it may now: Full
+ * access, an "Always allow" rule, removing a "Never" rule, Executor's automatic approval. Only the server's owner gives a bot
+ * more freedom; a person (even an organization's owner) only takes it away. Nothing is saved.
+ */
+export const MORE_ACCESS_REFUSED = {
+  error: "Only the server's owner can let a bot do more by itself.",
+  code: "server-owner-only",
+} as const;
 
 const word = (segment: string) => (/^[a-z][a-z0-9-]{0,31}$/i.test(segment) ? segment : ":id");
 /** A path without what could be a secret in it: the first two words, then a placeholder per segment. */
@@ -167,7 +180,7 @@ export function createGate({
     principal: Extract<Principal, { kind: "person" }>,
     req: IncomingMessage,
     url: URL,
-    ask: { write: boolean; pathname: string },
+    ask: OrgAsk,
     rule: { action: OrgAction; about: Subject },
   ): Promise<GateVerdict> {
     const { action, about } = rule;
@@ -227,6 +240,12 @@ export function createGate({
             ? deny(no(404, principal, "tool servers are the bots'"))
             : { allow: true, principal, scope: null };
         }
+        if (kind === "self") {
+          // An account's own session: the module answers for the session that asks (nobody signed in: its sign-in or 401).
+          return principal.kind === "bot"
+            ? deny(no(401, principal, "sign in"))
+            : { allow: true, principal, scope: null };
+        }
         if (kind === "owner") {
           if (principal.kind === "person") return deny(no(404, principal, "the server owner's"));
           // Nobody known: the account module answers its own sign-in and says 401 itself.
@@ -236,7 +255,7 @@ export function createGate({
         }
         // org
         if (principal.kind !== "person") return no(401, principal, "sign in");
-        const ask = { write: !READS.has(method), pathname };
+        const ask: OrgAsk = { write: !READS.has(method), pathname, method };
         return await personVerdict(principal, req, url, ask, orgRuleFor(match, ask));
       } catch {
         refused(method, pathname);

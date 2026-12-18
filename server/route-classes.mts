@@ -6,17 +6,22 @@
 //
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
+import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
+import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
 import type { OrgRole } from "./principal.mts";
 import { NAME, PROJECT } from "./routes/mcp.mts";
 
 /**
  * `public`: answered before any sign-in (the health check, signing in, a webhook's or a cluster peer's own token).
  * `bot`: the bots' own tool servers, local callers with a bot's or a session's token only.
- * `owner`: the server's owner only: the machine, its access, updates, other machines, T3 itself, the owner's account.
+ * `self`: a signed-in account's own session (its sign-out, password, two steps, devices): the server's owner and every person,
+ *   each for themselves only (the account module answers for the session that asks); nobody signed in gets the module's own
+ *   401 or sign-in; a bot never.
+ * `owner`: the server's owner only: the machine, its access, updates, other machines, T3 itself, the owner's access keys.
  * `org`: inside one organization; stage 2 checks the organization (and the person's role) before it answers.
  * `not-a-route`: a path the gateway asks another program for (T3, the memory service, Executor), or only checks a prefix of.
  */
-export type RouteClass = "public" | "bot" | "owner" | "org" | "not-a-route";
+export type RouteClass = "public" | "self" | "bot" | "owner" | "org" | "not-a-route";
 
 /** A `new RegExp(`...`)` in the code: its key is the template as written, and it matches what the code builds. */
 export type RouteTemplate = { template: string; pattern: RegExp };
@@ -52,8 +57,9 @@ export type OrgAction =
   | "dashboard.manage"
   | "personal.use" // the person's own things: push, voice, themes, what's new
   | "app.manage" // the app's own settings
-  | "org.people" // people, roles and invites of the organization (the people PR's routes)
-  | "org.owner"; // changing admins' roles and deleting the organization (the people PR's routes)
+  // People, roles and invites of the organization (people-rules.mts `PEOPLE_ACTIONS`). Who may change whose role, or remove
+  // whom, is finer than a lowest role: the store checks it (an admin moves only visitors and members; only an owner, admins).
+  | PeopleAction;
 
 const RANK: Record<OrgRole, number> = { visitor: 0, member: 1, admin: 2, owner: 3 };
 /** How far up the roles `role` is: a role may do what the roles below it may. */
@@ -84,8 +90,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "dashboard.manage": "admin",
   "personal.use": "visitor",
   "app.manage": "admin",
-  "org.people": "admin",
-  "org.owner": "owner",
+  ...PEOPLE_ACTIONS,
 };
 
 /**
@@ -101,9 +106,10 @@ export type Subject =
   | { of: "bot" | "thread" | "org"; from: "query"; name: string }
   | { of: "org"; from: "header"; name: string };
 export type OrgRule = { action: OrgAction; about: Subject };
+/** What the gate knows of a request when it asks a route's rule. */
+export type OrgAsk = { write: boolean; pathname: string; method?: string };
 /** A route's rule: one for everything, one for reading and one for writing, or one worked out from the request. */
-export type OrgRoute =
-  OrgRule | { read: OrgRule; write: OrgRule } | ((ask: { write: boolean; pathname: string }) => OrgRule);
+export type OrgRoute = OrgRule | { read: OrgRule; write: OrgRule } | ((ask: OrgAsk) => OrgRule);
 
 /** What a thing's id may look like, where a request names it. Anything else names nothing. */
 export const SUBJECT_SHAPES = {
@@ -280,6 +286,18 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
+  // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
+  ...PEOPLE_ROUTES.filter((route) => route.class === "org").map(
+    (route) =>
+      [
+        route.pattern,
+        ({ method = "", pathname }: OrgAsk): OrgRule => {
+          const action = peopleAction(method, pathname);
+          // A method the route doesn't answer asks for nothing a person has: only the server's owner.
+          return action ? { action, about: { of: "org", from: "path" } } : unscoped("app.manage");
+        },
+      ] as const,
+  ),
 ];
 
 export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTemplate, RouteClass]> = [
@@ -296,6 +314,16 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/account/link", "public"],
   ["/api/account/password/reset", "public"],
   ["/api/account/sign-in", "public"],
+  // ---------- self: a signed-in account's own session ----------
+  ["/api/account", "self"], // who is signed in (and, before anyone is, the sign-in it shows)
+  ["/api/account/me", "self"],
+  ["/api/account/password", "self"],
+  ["/api/account/sign-out", "self"],
+  ["/api/account/sign-out-others", "self"],
+  ["/api/account/two-steps", "self"],
+  ["/api/account/two-steps/codes", "self"],
+  ["/api/account/two-steps/confirm", "self"],
+  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "self"],
   ["/api/cluster/file", "public"],
   ["/api/cluster/manifest", "public"],
   ["/api/cluster/redeem", "public"],
@@ -307,6 +335,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/(login|account|account\/(sign-in|code|password\/reset))$/, "public"],
   [/^\/api\/(login|logout|session)$/, "public"],
   [/^\/api\/webhooks\/([\w:%.-]{1,600})$/, "public"],
+  // An invite's page, before there is an account: the invite's secret, in the request, is the credential.
+  ...PEOPLE_ROUTES.filter((route) => route.class === "public").map((route) => [route.pattern, "public"] as const),
   // ---------- bot ----------
   ["/mcp/bot", "bot"],
   ["/mcp/executor", "bot"],
@@ -320,16 +350,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/access/tailscale", "owner"],
   ["/api/access/tailscale/service", "owner"],
   ["/api/access/tunnel", "owner"],
-  ["/api/account", "owner"],
   ["/api/account/", "owner"],
   ["/api/account/keys", "owner"],
-  ["/api/account/me", "owner"],
-  ["/api/account/password", "owner"],
-  ["/api/account/sign-out", "owner"],
-  ["/api/account/sign-out-others", "owner"],
-  ["/api/account/two-steps", "owner"],
-  ["/api/account/two-steps/codes", "owner"],
-  ["/api/account/two-steps/confirm", "owner"],
   ["/api/adoptable-projects", "owner"],
   ["/api/bot-homes/remake", "owner"],
   ["/api/bots/adopt", "owner"],
@@ -390,7 +412,6 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/t3/", "owner"],
   ["/t3/environments/", "owner"],
   [/^\/api\/access\/(tailscale|tunnel)$/, "owner"],
-  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "owner"],
   [/^\/api\/account\/keys\/([0-9a-f]{12})$/, "owner"],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/containers$/u, "owner"],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/failover$/, "owner"],
@@ -453,7 +474,7 @@ const patternOf = (pattern: string | RegExp | RouteTemplate) =>
 /** Where the gateway's own routes are; a path outside them is one of the web app's files. */
 const GATEWAY_PATH = /^\/(api|t3|oauth|go)(\/|$)|^\/mcp(\/|$)|^\/welcome(\/|\\|%2f|%5c|$)/i;
 /** Most open to most closed: when two patterns that disagree match a request, the closed one wins. */
-const STRICTNESS: ReadonlyArray<RouteClass> = ["public", "org", "bot", "owner"];
+const STRICTNESS: ReadonlyArray<RouteClass> = ["public", "self", "org", "bot", "owner"];
 
 /** The key a row has: a string's path, the regex as the code writes it, or a template's text between backticks. */
 export const routeKey = (pattern: string | RegExp | RouteTemplate) =>
@@ -505,7 +526,7 @@ export const requestClass = (pathname: string): RequestKind => matchRequest(path
  * What an `org` request needs. When several rows match the path, the one that asks the most wins (a higher role, and a rule
  * that names no organization over one that does): a request is never let in by the most open of two rows.
  */
-export function orgRuleFor(match: RequestMatch, ask: { write: boolean; pathname: string }): OrgRule {
+export function orgRuleFor(match: RequestMatch, ask: OrgAsk): OrgRule {
   const rules = match.rows.flatMap((row) => {
     const route = ORG_RULES.get(row);
     return route ? [ruleOf(route, ask)] : [];
@@ -518,7 +539,7 @@ export function orgRuleFor(match: RequestMatch, ask: { write: boolean; pathname:
 const ORG_RULES = new Map<Pattern, OrgRoute>(ORG_ROUTES);
 
 /** The rule of one route for a request: as it reads or as it changes. */
-export function ruleOf(route: OrgRoute, ask: { write: boolean; pathname: string }): OrgRule {
+export function ruleOf(route: OrgRoute, ask: OrgAsk): OrgRule {
   if (typeof route === "function") return route(ask);
   if ("read" in route) return ask.write ? route.write : route.read;
   return route;
@@ -527,7 +548,7 @@ export function ruleOf(route: OrgRoute, ask: { write: boolean; pathname: string 
 /**
  * Paths the account module answers before anyone is signed in (the page asks `GET /api/account` to show its sign-in, then
  * signs in) and checks the session of itself, route by route. The gate lets someone it doesn't know through to it, which
- * answers 401 as before; it still refuses every person (their own account's routes come with the people PR).
+ * answers 401 as before. A person reaches only the `self` rows (their own session); the rest (the access keys) is the owner's.
  */
 export const SELF_AUTHENTICATED = /^\/api\/account(\/|$)/;
 

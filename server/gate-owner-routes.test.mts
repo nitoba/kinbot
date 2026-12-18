@@ -23,7 +23,6 @@ const UUID = "01234567-89ab-cdef-0123-456789abcdef";
  */
 const SAMPLES = [
   "/api/access/tunnel",
-  `/api/account/devices/${UUID}`,
   `/api/account/keys/${ID}`,
   "/api/bots/alpha/containers",
   "/api/bots/alpha/failover",
@@ -115,6 +114,41 @@ test("nobody signed in, and a bot's bearer, are refused the owner's routes with 
         if (principal.kind === "anonymous" && SELF_AUTHENTICATED.test(path)) assert.ok(verdict.allow, path);
         else assert.ok(!verdict.allow && verdict.status === 401, `${principal.kind} ${method} ${path}`);
       }
+  }
+});
+
+test("an account's own session is anyone's signed in, for themselves; a bot's bearer never reaches it", async () => {
+  const self = ROUTE_CLASSES.filter(([, kind]) => kind === "self").map(([pattern]) =>
+    typeof pattern === "string" ? pattern : `/api/account/devices/${UUID}`,
+  );
+  assert.deepEqual(
+    self.toSorted(),
+    [
+      "/api/account",
+      "/api/account/me",
+      "/api/account/password",
+      "/api/account/sign-out",
+      "/api/account/sign-out-others",
+      "/api/account/two-steps",
+      "/api/account/two-steps/codes",
+      "/api/account/two-steps/confirm",
+      `/api/account/devices/${UUID}`,
+    ].toSorted(),
+  );
+  for (const principal of [person(membership(ORG_A, "visitor")), person(), serverOwner, anonymous])
+    for (const path of self)
+      for (const method of METHODS) {
+        const verdict = await gateFor(principal).ask(method, path);
+        assert.ok(verdict.allow, `${principal.kind} ${method} ${path}`);
+      }
+  for (const path of self) {
+    const verdict = await gateFor(bot).ask("GET", path);
+    assert.ok(!verdict.allow && verdict.status === 401, path);
+  }
+  // The access keys are for the owner's own programs: still the owner's.
+  for (const path of ["/api/account/keys", `/api/account/keys/${ID}`, "/api/account/whatever"]) {
+    assert.equal(matchRequest(path).kind, "owner", path);
+    assert.equal((await gateFor(person(membership(ORG_A, "owner"))).ask("GET", path)).allow, false, path);
   }
 });
 

@@ -49,7 +49,7 @@ import {
 } from "./instructions.mts";
 import { withFileLock } from "./file-lock.mts";
 import { syncT3AntigravityBridge } from "./harness-bridge.mts";
-import { SHARED_TOKEN_REFUSED, tokenForBot, tokenMatches } from "./bot-token.mts";
+import { SHARED_TOKEN_REFUSED, bearerToken, tokenForBot, tokenMatches } from "./bot-token.mts";
 import { createSiteIcons, normalizeDomain } from "./site-icons.mts";
 import { createLinkPreviews } from "./link-preview.mts"; // (#302) a reply's link cards, fetched here behind the SSRF guard
 import { createLinkPreviewRoutes } from "./link-preview-routes.mts";
@@ -207,7 +207,7 @@ import { restartNotice, restartNoticeDue, stoppedUnexpectedly } from "./notices.
 import { objectAvatarPatch } from "./object-avatars.mts";
 import { avatarColorPatch } from "../shared/avatar-color.mts";
 import { allowedOrigins, sameOriginRequest } from "./request-origin.mts";
-import { localName } from "./local-names.mts"; // The name a request came through (issue #88)
+import { localName, loopbackPeer } from "./local-names.mts"; // The name a request came through (issue #88)
 import { createProfileNames } from "./profile-names.mts";
 import {
   checkFoldersBelow,
@@ -358,6 +358,9 @@ import {
 import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
+import { createPeopleWire } from "./people-wire.mts";
+import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
+import { shareFacts } from "./invite-reach.mts";
 import {
   createAccessKeys,
   createKeyPace,
@@ -4424,7 +4427,10 @@ const organizationRoutes = createOrganizationRoutes({
   }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
   // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
-  onDelete: (id) => forgetOrganizationFiles(id),
+  onDelete: async (id) => {
+    peopleWire?.people.forgetOrganization(id); // its people go, and those with no organization left are signed out
+    await forgetOrganizationFiles(id);
+  },
   onChange: () => organizationsChanged(),
 });
 async function forgetOrganizationFiles(id: string) {
@@ -4893,6 +4899,7 @@ const accessRoutes = createAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
+  defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
 });
 // (#120) The skills store. The `skills` package runs in a worker of its own with a clean environment (skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
@@ -5833,10 +5840,73 @@ const authRoutes = createAuthRoutes({
   isHttps,
   isolated: () => isolationEnabled(dataRoot), // a loopback request can't name its client while bots are isolated
 });
+/** The bot whose own key this request carries, on this machine only: a request that came from elsewhere was not made by one. */
+async function botOfBearer(req: IncomingMessage): Promise<string | null> {
+  const raw = bearerToken(req.headers.authorization);
+  if (!raw || requestIsRemote(req) || onTailnet(req, exposure)) return null;
+  return (await resolveMcpAuth(raw).catch(() => null))?.botSlug ?? null;
+}
+// (organizations stage 2) People, roles and invites: who is in which organization, and the links that bring people in. Their
+// routes answer for the people they were made for, behind the gatekeeper (gate.mts), whose resolver is `peopleWire.principal`.
+const peopleWire =
+  account &&
+  createPeopleWire({
+    account,
+    organizations: organizationsLink.store,
+    logoDir: path.join(keysDir, "organization-logos"),
+    rooms: async () => await rooms.list(),
+    bot: async (slug) => {
+      const bot = await getBot(slug).catch(() => null);
+      return bot ? shareFacts(bot) : null;
+    },
+    isolated: async (slug) => {
+      const bot = await getBot(slug).catch(() => null);
+      const status = await isolation.status();
+      return (
+        Boolean(bot) &&
+        status.enabled &&
+        status.active === true &&
+        !status.error &&
+        (await uncoveredInstance(bot!)) === null
+      );
+    },
+    apps: async (slug) => {
+      const names = Object.keys(
+        (
+          await mcpServers()
+            .list()
+            .catch(() => null)
+        )?.servers ?? {},
+      );
+      const allowed = connectionsLink.serversFor(slug, names);
+      const executor = connectorBots.executorFor(slug) && Boolean(connectionsLink.executorFor(slug).profile);
+      return (allowed ? allowed.size : names.length) + (executor ? 1 : 0);
+    },
+    vaultItems: async (slug) => {
+      const grant = await vaultOrganizations.scopeGrant(slug, await vaultAccess.itemsFor(slug));
+      return (await vaultStore.list()).filter((item) => mayUse(grant, item.id)).length;
+    },
+    aiAccounts: async (org) => {
+      const config = await t3Config().catch(() => null);
+      const all: string[] = (config?.providers ?? []).flatMap((one: { instanceId?: unknown }) =>
+        typeof one.instanceId === "string" ? [one.instanceId] : [],
+      );
+      const usable = new Set(connectionsLink.view(org, { instances: all, servers: [] }).ai.ids);
+      return (await providers.list()).filter((provider) => usable.has(provider.id));
+    },
+    owner: who,
+    botSlug: botOfBearer,
+    door: (req) => !(onTailnet(req, exposure) && !tailnetUserAllowed(req, exposure)),
+    insecure: (req) => !isHttps(req) && !loopbackPeer(req.socket.remoteAddress),
+    readBody,
+    requireJson,
+    send,
+  });
 const accountRoutes =
   account &&
   createAccountRoutes({
     account,
+    ...(peopleWire ? { people: peopleWire.people.store } : {}),
     signedInBefore,
     appPasswordSet: passwordRequired,
     appPasswordMatches: passwordMatches,
@@ -5859,6 +5929,7 @@ const accountRoutes =
     send,
     isHttps,
   });
+const inviteRoutes = peopleWire && accountRoutes ? peopleWire.inviteRoutes(accountRoutes.shared) : null;
 /**
  * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
  * gets its page's new key with it (#245).
@@ -6218,8 +6289,7 @@ async function keyEvents({ id, scope }: AdmittedKey): Promise<EventFilter> {
 
 // ---------- the gatekeeper (#306, stage 2.1) ----------
 // Every request and every upgrade is decided once by `gate.check` (gate.mts) before a handler runs. Who asks is the principal
-// resolver: until people exist the install's one signed-in account is the server's owner and a bot's bearer on this computer is
-// a bot; the people PR replaces it. Where things are comes from the organizations' registry; with none open, nothing is found.
+// resolver (`principalResolver`, below). Where things are comes from the organizations' registry; with none open, nothing is found.
 const gateWorld: GateWorld = {
   orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -6248,15 +6318,10 @@ async function visibleChats(req: IncomingMessage): Promise<((threadId: string) =
   const scope = gateScopeOf(req);
   return scope ? chatsInScope(scope, await threadClaims()) : null;
 }
-const principalResolver: PrincipalResolver = async (req) => {
-  const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
-  if (bearer && !requestIsRemote(req) && !onTailnet(req, exposure)) {
-    const auth = await resolveMcpAuth(bearer).catch(() => null);
-    if (auth) return { kind: "bot", slug: auth.botSlug };
-  }
-  const person = await who(req).catch(() => null);
-  return person ? { kind: "server-owner", personId: person.id } : { kind: "anonymous" };
-};
+// Who asks (people.mts `createPrincipalResolver`): a bot's bearer on this computer, the server's owner (the install's first
+// account, by `who`), a person with the memberships they have now, or nobody. Without a readable account there are no people.
+const principalResolver: PrincipalResolver =
+  peopleWire?.principal ?? createPrincipalResolver({ account: null, people: null, owner: who, bot: botOfBearer });
 const gate = createGate({ resolve: principalResolver, world: gateWorld });
 /** What a refused request is told: as before for someone not signed in, and "not found" for everything a person can't see. */
 const gateRefusal = (verdict: Extract<GateVerdict, { allow: false }>) =>
@@ -6362,10 +6427,29 @@ const server = http.createServer(async (req, res) => {
       if (await accountRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
     }
+    // A link's page asks about its invite and accepts it, before there is an account: the invite's secret is the credential.
+    if (p === "/api/invites/info" || p === "/api/invites/accept") {
+      if (!inviteRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
+      if (await inviteRoutes.handle(req, res, url)) return;
+      return send(res, 404, { error: "not found" });
+    }
+    // People, roles and invites of an organization: each route asks who the request is, and checks the role itself.
+    if (peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) return;
     // With an account, the app's old sign-in asks the new one: it has no field for an e-mail, so only a known device gets in by it.
     if (account?.status() !== "none" && /^\/api\/(login|logout|session)$/.test(p)) {
-      if (p === "/api/session")
-        return send(res, 200, { authenticated: await authed(req), passwordRequired: true, accessLogin: false });
+      if (p === "/api/session") {
+        // The server's owner, or a person who came by an invite: either is in, and the page is told who.
+        const owner = await who(req);
+        const asked = owner ? null : await principalResolver(req);
+        const found = asked?.kind === "person" ? account?.signedIn(req) : null;
+        const person = owner ?? (found ? account!.personOf(found.user, "person") : null);
+        return send(res, 200, {
+          authenticated: person !== null,
+          passwordRequired: true,
+          accessLogin: false,
+          ...(person ? { person } : {}),
+        });
+      }
       if (await accountRoutes?.handle(req, res, url)) return;
       return send(res, account ? 404 : 503, refusedEntry());
     }

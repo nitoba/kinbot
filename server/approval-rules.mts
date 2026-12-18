@@ -11,6 +11,8 @@
 // A change is told to `onChange`, so every tab and device follows at once. A change to a bot that has, or had, a Never rule is
 // also `apply`'d before the answer: the bot's threads are moved to (or back from) the mode where T3 asks. If that fails the
 // rule is saved but not active, and the answer says so (502 `not-applied`) instead of showing it as active.
+// (#306) A person (an organization's admin or owner) only tightens: adds a "Never" rule, removes an "Always allow" one, or turns
+// one into "Never". Anything that lets a bot do more by itself is the server owner's (403 `server-owner-only`, nothing saved).
 import { randomUUID } from "node:crypto";
 import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
@@ -26,6 +28,7 @@ import {
   type RuleEffect,
   type RuleScope,
 } from "../shared/approval-rules.mts";
+import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 import { replaceFile } from "./safe-write.mts";
 
 const httpError = (message: string, status: number, code?: string) =>
@@ -273,14 +276,27 @@ export function createApprovalRuleRoutes({
           }
           return (send(res, status, { rules }, noStore), true);
         };
+        const person = askedByPerson(req);
+        const refused = () => (send(res, 403, MORE_ACCESS_REFUSED, noStore), true);
+        const existing = id ? before.find((rule) => rule.id === id) : undefined;
         if (req.method === "DELETE") {
           if (!id) return false;
+          if (person && existing && existing.effect !== "allow") return refused();
           return await done(200, await store.remove(slug, id));
         }
         requireJson(req);
         const body = (await readBody(req, 8 << 10)) ?? {};
         const effect = parseEffect(body.effect);
         const scope = body.scope === undefined ? undefined : parseScope(body.scope);
+        // A new rule, or the rule a change makes, that isn't "Never"; or a "Never" rule moved off what it blocked.
+        if (person && req.method === "POST" && effect && effect !== "never") return refused();
+        if (
+          person &&
+          req.method === "PATCH" &&
+          existing &&
+          (existing.effect !== "allow" || (effect ?? existing.effect) !== "never")
+        )
+          return refused();
         if (req.method === "POST") {
           if (id) return false;
           if (!effect || !scope)

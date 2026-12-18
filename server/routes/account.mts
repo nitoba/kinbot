@@ -1,12 +1,15 @@
-// The owner's account (issue #240). What each route takes and answers is in docs/internals.md, "The owner's account";
-// the types, in shared/account.mts. Every refusal is { error, code } with a code of AccountErrorCode.
+// The accounts (issue #240; people came with organizations stage 2). What each route takes and answers is in
+// docs/internals.md, "The owner's account"; the types, in shared/account.mts. Every refusal is { error, code } with a code of
+// AccountErrorCode. The first account is the server's owner; the others are people who came by an invite (routes/people.mts),
+// and sign in, out, and look after their own password, two steps and devices by the same routes. Each one answers only for
+// the session that asks: nobody reaches another account's devices or password. The access keys are the owner's alone.
 //   GET    /api/account                     AccountState; no sign-in
 //   POST   /api/account                     { token | appPassword?, name, email, password?, color?, remember? }: the first access
 //   POST   /api/account/link                { kind: "setup" | "password", token } -> { valid }
 //   POST   /api/account/sign-in             { email?, password, remember? } -> { signedIn, needs }
 //   POST   /api/account/code                { code, backup?, trust? } -> { signedIn }
 //   POST   /api/account/sign-out
-//   POST   /api/account/password/reset      { token, password }: a `kinbot password` link
+//   POST   /api/account/password/reset      { token, password }: a `kinbot password` link, or a person's, from an admin
 // Signed in with an account:
 //   GET    /api/account/me                  AccountDetails
 //   PATCH  /api/account/me                  { name?, color?, email?, password? }: the e-mail asks for the password
@@ -34,9 +37,10 @@ import {
 import { MAX_KEY_NAME } from "../../shared/access-keys.mts";
 import { AccessKeyError, addKey, keyName, keysToConfirm, listKeys } from "../access-keys.mts";
 import type { Account } from "../account.mts";
-import { describeAgent, type Device, type LiveSession } from "../account-store.mts";
+import { describeAgent, type Device, type LiveSession, type User } from "../account-store.mts";
 import type { SignInResult } from "../account-auth.mts";
 import { createAttempts } from "../attempts.mts";
+import type { PeopleStore } from "../people-store.mts";
 import { loopbackPeer } from "../local-names.mts";
 import { PAGE_KEY_HEADER } from "../page-key.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
@@ -70,6 +74,9 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "key-room": "That room doesn't exist.",
   "keys-found": "There are access keys already. Confirm that they stay.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
+  "email-taken": "There is an account with that e-mail already.",
+  "name-reserved": "That is the server owner's name. Pick another one.",
+  forbidden: "Only the server's owner can do this.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
   wrong: 401,
@@ -84,12 +91,15 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "localhost-taken": 409,
   "needs-account": 409,
   "key-taken": 409,
+  "email-taken": 409,
+  "name-reserved": 409,
+  forbidden: 403,
   "keys-found": 409,
   "account-unreadable": 503,
 };
 export const accountRefusal = (code: AccountErrorCode) => ({ error: MESSAGES[code], code });
 
-class Refusal extends Error {
+export class Refusal extends Error {
   code: AccountErrorCode;
   extra: object;
   constructor(code: AccountErrorCode, extra: object = {}) {
@@ -141,6 +151,7 @@ export function createAccountRoutes({
   appPasswordMatches,
   onCreated,
   onName = () => {},
+  people,
   isolated = () => false,
   removeKey = (id) => account.store.removeAccessKey(id),
   roomName = async () => null,
@@ -158,6 +169,8 @@ export function createAccountRoutes({
   /** The account was just made: the old ways in are closed here. */
   onCreated: () => Promise<void>;
   onName?: (name: string) => void;
+  /** The people's tables: a person's password link is spent here. */
+  people?: PeopleStore;
   isolated?: () => boolean;
   /** Takes an access key away, and what it has open with it. */
   removeKey?: (id: string) => boolean;
@@ -170,6 +183,8 @@ export function createAccountRoutes({
 }) {
   const { store, cookies } = account;
   const attempts = createAttempts({ isolated, now });
+  /** Wrong invite secrets and e-mails tried on an invite: per address only, never the sign-in's shared cap. */
+  const inviteAttempts = createAttempts({ isolated, now, shared: false });
   const router = createRouter();
 
   /** Runs a check of something secret. A wrong one counts, and too many wait. `halfway`: right, with more to come. */
@@ -194,22 +209,38 @@ export function createAccountRoutes({
     return result;
   }
 
-  const ownPassword = async (req: IncomingMessage, password: unknown) => {
+  /** The server owner's name, whatever its case: a person who takes it could pass for them. */
+  const reservedName = (name: string) => {
+    const owner = store.owner();
+    return owner !== null && owner.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+  };
+
+  /** Checks the password of the account that is signed in; a wrong one counts as a try. */
+  const ownPassword = async (req: IncomingMessage, who: Who, password: unknown) => {
     const given = typed(password);
     const auth = await account.auth();
-    await tried(req, async () => ((await auth.verify(store.owner()!.passwordHash, given)) ? true : null));
+    await tried(req, async () => ((await auth.verify(who.user.passwordHash, given)) ? true : null));
     return given;
   };
 
-  function signedIn(req: IncomingMessage): LiveSession {
+  /** A signed-in account: the session, the account it is for and whether it is the server owner's. */
+  type Who = { session: LiveSession; user: User; serverOwner: boolean };
+  function signedIn(req: IncomingMessage): Who {
     if (account.status() !== "ready") throw new Refusal(account.status() === "setup" ? "not-set-up" : "no-account");
-    const session = account.live(req);
-    if (!session || !account.who(req)) throw new Refusal("signed-out");
-    return session;
+    const found = account.signedIn(req);
+    if (!found) throw new Refusal("signed-out");
+    return found;
   }
 
   /** The answer to a right password (and code): the session goes on this device. */
-  function enter(req: IncomingMessage, res: ServerResponse, reply: SignInResult, remember: boolean, status = 200) {
+  function enter(
+    req: IncomingMessage,
+    res: ServerResponse,
+    reply: SignInResult,
+    remember: boolean,
+    status = 200,
+    extra: object = {},
+  ) {
     const bound = store.bindSession({
       token: reply.token!,
       known: account.device(req),
@@ -222,7 +253,7 @@ export function createAccountRoutes({
     return send(
       res,
       status,
-      { signedIn: true, needs: null },
+      { signedIn: true, needs: null, ...extra },
       {
         ...NO_STORE,
         // (#245) The page keeps it, and sends it with the cookie: a cookie copied by a page on another port isn't enough.
@@ -239,9 +270,10 @@ export function createAccountRoutes({
 
   async function state(req: IncomingMessage): Promise<AccountState> {
     const status = account.status();
-    const owner = store.owner();
-    const person = account.who(req);
     const device = account.device(req);
+    const found = account.signedIn(req);
+    const person = found && account.personOf(found.user, found.serverOwner ? "owner" : "person");
+    const knownUser = device && store.user(device.userId);
     const canCreate = status === "none" && (await signedInBefore(req));
     return {
       status,
@@ -257,13 +289,24 @@ export function createAccountRoutes({
                 ? "password"
                 : "sign-in"
             : null,
-      known: owner && device ? { name: owner.name, color: owner.color } : null,
+      known: knownUser ? { name: knownUser.name, color: knownUser.color } : null,
       person,
       canCreate,
       appPassword: status === "none" && (await appPasswordSet()),
       insecure: !isHttps(req) && !loopbackPeer(req.socket.remoteAddress),
       retryAfterMs: attempts.waitMs(req, deviceKey(device), limitOf(device)),
     };
+  }
+
+  /** A refusal, answered with its code and what it adds (how long to wait). */
+  function refuse(res: ServerResponse, error: Refusal) {
+    const wait = (error.extra as { retryAfterMs?: number }).retryAfterMs;
+    return send(
+      res,
+      STATUS[error.code] ?? 400,
+      { ...accountRefusal(error.code), ...error.extra },
+      { ...NO_STORE, ...(error.code === "wait" && wait ? { "retry-after": String(Math.ceil(wait / 1000)) } : {}) },
+    );
   }
 
   type Handler = (ctx: RouteContext & { body: Record<string, unknown> }) => Promise<unknown>;
@@ -281,13 +324,7 @@ export function createAccountRoutes({
       return await handler({ ...ctx, body });
     } catch (error) {
       if (!(error instanceof Refusal)) throw error;
-      const wait = (error.extra as { retryAfterMs?: number }).retryAfterMs;
-      return send(
-        ctx.res,
-        STATUS[error.code] ?? 400,
-        { ...accountRefusal(error.code), ...error.extra },
-        { ...NO_STORE, ...(error.code === "wait" && wait ? { "retry-after": String(Math.ceil(wait / 1000)) } : {}) },
-      );
+      return refuse(ctx.res, error);
     }
   };
 
@@ -306,7 +343,9 @@ export function createAccountRoutes({
     "/api/account/link",
     route(async ({ res, body }) => {
       const kind = body.kind === "password" ? "password" : "setup";
-      return send(res, 200, { valid: store.linkValid(kind, body.token) }, NO_STORE);
+      const valid =
+        store.linkValid(kind, body.token) || (kind === "password" && people?.resetValid(body.token) === true);
+      return send(res, 200, { valid }, NO_STORE);
     }),
   );
 
@@ -365,7 +404,7 @@ export function createAccountRoutes({
       typeof body.email === "string" && body.email.trim()
         ? body.email.trim().toLowerCase().slice(0, 254)
         : device
-          ? store.owner()!.email
+          ? (store.user(device.userId)?.email ?? "nobody@kinbot.invalid")
           : "nobody@kinbot.invalid";
     const given = typed(body.password);
     const password = given.length > MAX_ACCOUNT_PASSWORD ? "" : given; // too long is wrong, and takes as long to say
@@ -411,7 +450,9 @@ export function createAccountRoutes({
       );
       if (reply.result === "late") throw new Refusal("code-expired");
       if (reply.result === "locked")
-        throw new Refusal("wait", { retryAfterMs: Math.max(1000, store.codesLockedUntil() - now()) });
+        throw new Refusal("wait", {
+          retryAfterMs: Math.max(1000, store.codesLockedUntil(account.codePendingFor(req) ?? "") - now()),
+        });
       // The password step said whether to stay signed in; better-auth kept it in its own cookie.
       const remember = !account.forgets(req);
       return enter(req, res, reply, remember);
@@ -428,28 +469,33 @@ export function createAccountRoutes({
 
   router.post(
     "/api/account/password/reset",
-    route(async ({ res, body }) => {
-      if (!store.linkValid("password", body.token)) throw new Refusal("bad-link");
+    route(async ({ req, res, body }) => {
+      const owners = store.linkValid("password", body.token);
+      // A person's link, from an admin of their organization (routes/people.mts): another secret, spent the same way.
+      const persons = !owners && people?.resetValid(body.token) === true;
+      if (!owners && !persons) throw new Refusal("bad-link");
       const password = cleanPassword(body.password);
-      const ended = store.resetPassword(body.token, await (await account.auth()).hash(password));
+      const hash = await (await account.auth()).hash(password);
+      const ended = owners ? store.resetPassword(body.token, hash) : people!.useReset(body.token, hash);
       if (ended === "bad-link") throw new Refusal("bad-link");
       account.ended(ended);
-      attempts.clear();
+      // The owner's link comes from the terminal: the browser they reset from may sign in at once. A person's link, from
+      // an admin, changes nobody's tries.
+      if (owners) attempts.forget(req, deviceKey(account.device(req)));
       return send(res, 200, { ok: true }, NO_STORE);
     }),
   );
 
   // ---------- signed in ----------
 
-  async function details(session: LiveSession): Promise<AccountDetails> {
-    const owner = store.owner()!;
-    const auth = owner.twoSteps ? await account.auth() : null;
+  async function details({ session, user, serverOwner }: Who): Promise<AccountDetails> {
+    const auth = user.twoSteps ? await account.auth() : null;
     return {
-      person: account.personOf(owner),
-      createdAt: owner.createdAt,
-      passwordChangedAt: owner.passwordChangedAt,
-      twoSteps: { on: owner.twoSteps, backupCodesLeft: auth ? await auth.backupCodesLeft(owner.id) : 0 },
-      devices: store.devices().map((device) => ({
+      person: account.personOf(user, serverOwner ? "owner" : "person"),
+      createdAt: user.createdAt,
+      passwordChangedAt: user.passwordChangedAt,
+      twoSteps: { on: user.twoSteps, backupCodesLeft: auth ? await auth.backupCodesLeft(user.id) : 0 },
+      devices: store.devices(user.id).map((device) => ({
         id: device.id,
         current: device.id === session.device.id,
         signedIn: device.live,
@@ -469,27 +515,36 @@ export function createAccountRoutes({
   router.patch(
     "/api/account/me",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
+      const who = signedIn(req);
       const patch = {
         ...(body.name !== undefined ? { name: cleanName(body.name) } : {}),
         ...(body.color !== undefined ? { color: cleanColor(body.color) } : {}),
         ...(body.email !== undefined ? { email: cleanEmail(body.email) } : {}),
       };
-      if (patch.email !== undefined && patch.email !== store.owner()!.email) await ownPassword(req, body.password);
-      store.updateOwner(patch);
-      if (patch.name !== undefined) onName(patch.name);
-      return send(res, 200, await details(session), NO_STORE);
+      if (patch.name !== undefined && patch.name !== who.user.name && !who.serverOwner && reservedName(patch.name))
+        throw new Refusal("name-reserved");
+      if (patch.email !== undefined && patch.email !== who.user.email) {
+        const taken = store.userByEmail(patch.email);
+        if (taken && taken.id !== who.user.id) throw new Refusal("email-taken");
+        await ownPassword(req, who, body.password);
+      }
+      store.updateUser(who.user.id, patch);
+      // The name goes into the bots' instructions as their owner's: only the server's owner's does.
+      if (patch.name !== undefined && who.serverOwner) onName(patch.name);
+      return send(res, 200, await details({ ...who, user: store.user(who.user.id)! }), NO_STORE);
     }),
   );
 
   router.put(
     "/api/account/password",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
+      const who = signedIn(req);
       const next = cleanPassword(body.next);
-      await ownPassword(req, body.password);
+      await ownPassword(req, who, body.password);
       const hash = await (await account.auth()).hash(next);
-      account.ended(store.setPassword(hash, { endOthers: body.signOutOthers === true, keep: session.device.id }));
+      account.ended(
+        store.setPassword(who.user.id, hash, { endOthers: body.signOutOthers === true, keep: who.session.device.id }),
+      );
       return send(res, 200, { ok: true }, NO_STORE);
     }),
   );
@@ -497,36 +552,39 @@ export function createAccountRoutes({
   router.post(
     "/api/account/sign-out-others",
     route(async ({ req, res }) => {
-      const session = signedIn(req);
-      account.ended(store.endOthers(session.device.id));
-      return send(res, 200, await details(session), NO_STORE);
+      const who = signedIn(req);
+      account.ended(store.endOthers(who.user.id, who.session.device.id));
+      return send(res, 200, await details(who), NO_STORE);
     }),
   );
 
   router.delete(
     /^\/api\/account\/devices\/([0-9a-f-]{36})$/,
     route(async ({ req, res, match }) => {
-      const session = signedIn(req);
+      const who = signedIn(req);
+      // Only one of the asker's own: another account's device is as good as none.
+      if (!store.devices(who.user.id).some((device) => device.id === match![1]))
+        return send(res, 404, { error: "not found" }, NO_STORE);
       account.ended(store.endDevice(match![1]));
-      if (match![1] === session.device.id)
+      if (match![1] === who.session.device.id)
         return send(res, 200, { ok: true }, { ...NO_STORE, "set-cookie": cookies.endSession(req) });
-      return send(res, 200, await details(session), NO_STORE);
+      return send(res, 200, await details(who), NO_STORE);
     }),
   );
 
   router.post(
     "/api/account/two-steps",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
-      const password = await ownPassword(req, body.password);
-      const setup = await (await account.auth()).beginTwoSteps(session.token, password);
+      const who = signedIn(req);
+      const password = await ownPassword(req, who, body.password);
+      const setup = await (await account.auth()).beginTwoSteps(who.session.token, password);
       if (setup === "on") throw new Refusal("two-steps-on");
       return send(res, 200, setup, NO_STORE);
     }),
   );
 
   /** better-auth gives a session that turned two steps on or off a new token. */
-  const moved = (req: IncomingMessage, session: LiveSession, token: string) => {
+  const moved = (req: IncomingMessage, { session }: Who, token: string) => {
     store.moveSession(session.device.id, token);
     return { ...NO_STORE, "set-cookie": cookies.session(req, token, session.device.remember) };
   };
@@ -534,22 +592,22 @@ export function createAccountRoutes({
   router.post(
     "/api/account/two-steps/confirm",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
-      if (store.owner()!.twoSteps) throw new Refusal("two-steps-on");
+      const who = signedIn(req);
+      if (who.user.twoSteps) throw new Refusal("two-steps-on");
       const code = typed(body.code).replace(/\D/g, "");
       const auth = await account.auth();
-      const token = await tried(req, () => auth.confirmTwoSteps(session.token, code));
-      return send(res, 200, { ok: true }, moved(req, session, token));
+      const token = await tried(req, () => auth.confirmTwoSteps(who.session.token, code));
+      return send(res, 200, { ok: true }, moved(req, who, token));
     }),
   );
 
   router.post(
     "/api/account/two-steps/codes",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
-      if (!store.owner()!.twoSteps) throw new Refusal("two-steps-off");
-      const password = await ownPassword(req, body.password);
-      const backupCodes = await (await account.auth()).newBackupCodes(session.token, password);
+      const who = signedIn(req);
+      if (!who.user.twoSteps) throw new Refusal("two-steps-off");
+      const password = await ownPassword(req, who, body.password);
+      const backupCodes = await (await account.auth()).newBackupCodes(who.session.token, password);
       if (!backupCodes) throw new Refusal("signed-out");
       return send(res, 200, { backupCodes }, NO_STORE);
     }),
@@ -558,13 +616,13 @@ export function createAccountRoutes({
   router.delete(
     "/api/account/two-steps",
     route(async ({ req, res, body }) => {
-      const session = signedIn(req);
-      if (!store.owner()!.twoSteps) throw new Refusal("two-steps-off");
-      const password = await ownPassword(req, body.password);
-      const token = await (await account.auth()).disableTwoSteps(session.token, password);
+      const who = signedIn(req);
+      if (!who.user.twoSteps) throw new Refusal("two-steps-off");
+      const password = await ownPassword(req, who, body.password);
+      const token = await (await account.auth()).disableTwoSteps(who.session.token, password);
       if (!token) throw new Refusal("signed-out");
-      store.forgetTrust();
-      return send(res, 200, { ok: true }, moved(req, session, token));
+      store.forgetTrust(who.user.id);
+      return send(res, 200, { ok: true }, moved(req, who, token));
     }),
   );
 
@@ -572,8 +630,10 @@ export function createAccountRoutes({
 
   /** Whoever may make and remove keys: the owner signed in, or before there is an account, whoever this install lets in. */
   async function keysOwner(req: IncomingMessage) {
-    if (account.status() !== "none") signedIn(req);
-    else if (!(await signedInBefore(req))) throw new Refusal("signed-out");
+    // A person who came by an invite has no keys to make: they are for the owner's own programs.
+    if (account.status() !== "none") {
+      if (!signedIn(req).serverOwner) throw new Refusal("forbidden");
+    } else if (!(await signedInBefore(req))) throw new Refusal("signed-out");
   }
   const keysNow = () => ({ keys: listKeys(store) });
 
@@ -595,7 +655,7 @@ export function createAccountRoutes({
         const everyRoom = body.rooms === "all" && body.room === undefined;
         const room = typeof body.room === "string" ? body.room : "";
         if (!everyRoom && (await roomName(room)) === null) throw new Refusal("key-room");
-        if (store.owner()) await ownPassword(req, body.password);
+        if (store.owner()) await ownPassword(req, signedIn(req), body.password);
         const { key } = addKey(store, { name, scope: everyRoom ? { rooms: "all" } : { room } });
         return send(res, 201, { key, ...keysNow() }, NO_STORE);
       } catch (error) {
@@ -613,5 +673,20 @@ export function createAccountRoutes({
     }),
   );
 
-  return { handle: router.handle };
+  return {
+    handle: router.handle,
+    /** What the invite's routes (routes/invites.mts) use of the sign-in: the same tries, cookies and checks. */
+    shared: {
+      tried,
+      enter,
+      inviteAttempts,
+      reservedName,
+      refuse,
+      cleanName,
+      cleanEmail,
+      cleanPassword,
+      cleanColor,
+      typed,
+    },
+  };
 }

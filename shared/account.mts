@@ -1,7 +1,7 @@
 // The owner's account (issue #240): what /api/account answers, for the server and the app. The rules are in
 // docs/internals.md, "The owner's account".
 
-/** Who a request is. One person for now; organizations add people and roles. */
+/** Who a request is. */
 export type Person = {
   id: string;
   /** Empty while there is no account (the open install or the app password, which know no name). */
@@ -9,7 +9,8 @@ export type Person = {
   email: string;
   /** A palette name or "#rrggbb" (shared/avatar-color.mts), or null. */
   color: string | null;
-  role: "owner";
+  /** `owner`: the install's first account. `person`: someone who came by an invite (their roles are per organization). */
+  role: "owner" | "person";
 };
 
 /**
@@ -88,7 +89,10 @@ export type AccountErrorCode =
   | "key-taken" // a key of that name exists
   | "key-room" // no such room for it
   | "keys-found" // there are access keys already: `keys` lists them, and the request says it again with their ids
-  | "needs-account"; // opening Kinbot to the internet needs one
+  | "needs-account" // opening Kinbot to the internet needs one
+  | "email-taken" // another account has that e-mail
+  | "name-reserved" // the server owner's name, for anyone else
+  | "forbidden"; // only the server's owner
 
 export const MIN_ACCOUNT_PASSWORD = 8;
 export const MAX_ACCOUNT_PASSWORD = 128;

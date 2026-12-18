@@ -94,6 +94,7 @@ import {
   settleKeys,
 } from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
+import { createPeopleStore } from "./people-store.mts";
 import { keyCommand } from "./key-cli.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
@@ -182,6 +183,7 @@ Usage: ${CLI_NAME} <command> [options]
   password           With an account: a one-use link to choose a new password, good for 30 minutes.
                        --url <base>     The address to open it at (default this computer's)
                        --reset-2fa      The link also turns two steps off (lost phone and backup codes)
+                       --person <email> A person's link instead (someone who came by an invite): one use, a day, signs them out
                      With no account yet: set the password the app asks for (reads it from the terminal or stdin).
   key add <name>     An access key for one of your own programs on this computer, for rooms only. Shown once.
                        --room <room>    The one room it reads and writes in (its id or name)
@@ -228,7 +230,9 @@ function parseArgs(argv: string[]) {
     else if (a.startsWith("--")) {
       const [k, v] = a.slice(2).split("=", 2);
       if (v !== undefined) flags[k] = v;
-      else if (["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url", "room"].includes(k))
+      else if (
+        ["port", "t3-url", "name", "t3-token-file", "t3-secrets-dir", "runtime", "url", "room", "person"].includes(k)
+      )
         flags[k] = argv[++i];
       else flags[k] = true;
     } else rest.push(a);
@@ -1476,7 +1480,34 @@ async function setupLinkCommand(flags: Flags) {
   }
 }
 
+/** `kinbot password --person <email>`: a link for someone who came by an invite, who has lost their password. */
+async function personPasswordCommand(email: string, flags: Flags) {
+  if (flags["reset-2fa"])
+    fail("Turning off a person's two steps isn't done from here yet. Ask them to use their backup codes.");
+  const store = await accounts();
+  try {
+    const person = store.userByEmail(email);
+    if (!person || person.id === store.owner()?.id)
+      fail(
+        person
+          ? `That is this ${PRODUCT_NAME}'s owner. Use \`${CLI_NAME} password\` for them.`
+          : "No person has that e-mail.",
+      );
+    const made = createPeopleStore(store, { exists: () => false, roomOrg: () => null }).createResetFor(person.id);
+    if (!made) fail("No link could be made for that person.");
+    explain(`Send this link to ${person.name}. It works once, for a day, and signs out every device of theirs.`);
+    say(linkTo("password", made.secret));
+  } finally {
+    store.close();
+  }
+}
+
 async function passwordCommand(flags: Flags) {
+  if (Object.hasOwn(flags, "person")) {
+    // Never fall back to the owner's link when the e-mail is missing: that would be someone else's password.
+    if (typeof flags.person !== "string" || !flags.person.trim()) fail("Give the person's e-mail: --person <email>");
+    return personPasswordCommand(flags.person.trim(), flags);
+  }
   const store = await accounts();
   try {
     const owner = store.owner();

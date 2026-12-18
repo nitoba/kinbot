@@ -402,7 +402,8 @@ export async function mergeJsonFile(
   file: string,
   set: Record<string, unknown>,
   entry: AdoptedFile,
-  root = path.dirname(file),
+  /** The project's folder: it must be there (#306). Without it the file's own folder is the root, and is made if missing. */
+  root?: string,
 ) {
   const current = await fs
     .readFile(file, "utf8")
@@ -443,7 +444,10 @@ export async function mergeJsonFile(
     entry.keys = [...keys];
     entry.originals = Object.keys(originals).length ? originals : undefined; // a restored original is no longer one
   }
-  await writeInside(root, file, JSON.stringify(current, null, 2) + "\n", 0o600); // The project is the Bot's folder
+  // The project is the Bot's folder
+  await writeInside(root ?? path.dirname(file), file, JSON.stringify(current, null, 2) + "\n", 0o600, {
+    makeRoot: root === undefined,
+  });
 }
 
 /** Removes the keys adoption added to a user's JSON file, and puts back the values it replaced. */

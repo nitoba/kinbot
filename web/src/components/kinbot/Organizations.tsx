@@ -4,7 +4,6 @@
 import { clsx } from "clsx";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import {
-  ArrowRightIcon,
   CheckIcon,
   ChevronsUpDownIcon,
   CircleAlertIcon,
@@ -718,18 +717,6 @@ export function ProfilesBecameOrganizations() {
         <span>{t("org.profiles.body")}</span>
       </span>
     </div>
-  );
-}
-
-/** "Move to an organization", not there yet: moving a profile's bots, rooms, routines, vault and memory comes next. */
-export function MoveProfileSoon() {
-  return (
-    <span className="org-soon">
-      <Pill variant="soft" disabled>
-        <ArrowRightIcon size={13} /> {t("org.profiles.move")}
-      </Pill>
-      <Chip>{t("org.profiles.soon")}</Chip>
-    </span>
   );
 }
 

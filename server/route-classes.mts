@@ -166,6 +166,9 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/organizations\/(org_[a-f0-9]{12})$/, "owner"],
   [/^\/api\/organizations\/(org_[a-f0-9]{12})\/logo$/, "owner"],
   [/^\/api\/organizations\/(org_[a-f0-9]{12})\/connections$/, "owner"], // its AI account, Executor and MCP servers
+  [/^\/api\/profile-moves$/u, "owner"], // a profile (beta) moved into a new organization
+  [/^\/api\/profile-moves\/([a-z][a-z0-9-]{0,31})$/u, "owner"],
+  [/^\/api\/profile-moves\/([a-z][a-z0-9-]{0,31})\/(resume|undo)$/u, "owner"],
   // ---------- org ----------
   ["/api/approval-decisions", "org"],
   ["/api/approval-notice", "org"],

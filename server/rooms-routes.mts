@@ -241,7 +241,28 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     return { deleted, failed };
   }
 
+  /** Deletes a room with what belongs to it: its member threads in T3 and its discussions. */
+  async function deleteRoom(room: Room): Promise<Awaited<ReturnType<typeof deleteThreads>>> {
+    const id = room.id;
+    // The member threads belong to this room; leaving them behind is the room equivalent of
+    // keeping an orphaned transcript alive in T3. Stop first so no run is holding a thread.
+    await engine.stop(id).catch(() => {});
+    // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    // Read again: a member thread may have been launched while the stop settled.
+    const threads = await deleteThreads((await rooms.get(id)) ?? room);
+    await rooms.remove(id);
+    await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
+    await discussions?.forget(id);
+    return threads;
+  }
+
   return {
+    /** Deletes the room `id` as the Delete button does (a profile's move taken back). Nothing there: nothing done. */
+    async remove(id: string): Promise<void> {
+      const room = await rooms.get(id);
+      if (room) await deleteRoom(room);
+    },
     /** `key`: the access key that asks (its routes are already checked) and what its messages wait for (server/access-keys.mts). */
     async handle(req: Req, res: Res, url: URL, { key }: { key?: RoomKey } = {}): Promise<boolean> {
       const path = url.pathname;
@@ -322,19 +343,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
             return (send(res, 200, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true);
           }
-          if (method === "DELETE") {
-            // The member threads belong to this room; leaving them behind is the room equivalent of
-            // keeping an orphaned transcript alive in T3. Stop first so no run is holding a thread.
-            await engine.stop(id).catch(() => {});
-            // T3 settles a stop asynchronously; deleting a thread in the same tick can be refused.
-            await new Promise((resolve) => setTimeout(resolve, 300));
-            // Read again: a member thread may have been launched while the stop settled.
-            const threads = await deleteThreads((await rooms.get(id)) ?? room);
-            await rooms.remove(id);
-            await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
-            await discussions?.forget(id);
-            return (send(res, 200, { ok: true, threads }), true);
-          }
+          if (method === "DELETE") return (send(res, 200, { ok: true, threads: await deleteRoom(room) }), true);
           return (send(res, 405, { error: "method not allowed" }), true);
         }
 

@@ -37,7 +37,9 @@ const palette: Record<ProfileColor, string> = {
   rose: "#be185d",
   amber: "#a16207",
 };
-import { MoveProfileSoon, ProfilesBecameOrganizations, WhenProfileMoves } from "./kinbot/Organizations";
+import { ProfilesBecameOrganizations, WhenProfileMoves } from "./kinbot/Organizations";
+import { MoveProfileButton, ProfileMovePane } from "./kinbot/ProfileMove";
+import { readProfileMoves } from "../lib/kinbot/profileMove";
 const avatarIcons = {
   person: UserRoundIcon,
   work: BriefcaseBusinessIcon,
@@ -61,7 +63,8 @@ export type ProfilePane =
   | { edit: UserProfile }
   | { archive: UserProfile }
   | { delete: UserProfile }
-  | { token: UserProfile };
+  | { token: UserProfile }
+  | { move: UserProfile };
 type Props = {
   pane: ProfilePane;
   setPane: (pane: ProfilePane | null) => void;
@@ -182,6 +185,10 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
   const [checking, setChecking] = useState(false);
   const [checkCount, setCheckCount] = useState(0);
   const showingList = pane === "manage" || pane === "pick";
+  // Where each profile that was moved went: the list says it beside the button.
+  useEffect(() => {
+    if (pane === "manage") void readProfileMoves();
+  }, [pane]);
   useEffect(() => {
     if (!showingList) return;
     const request = new AbortController();
@@ -241,9 +248,11 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
             ? t("profiles.edit")
             : "token" in pane
               ? t("profiles.renew")
-              : "delete" in pane
-                ? t("profiles.deleteTitle")
-                : t("profiles.archiveTitle");
+              : "move" in pane
+                ? t("org.profiles.move")
+                : "delete" in pane
+                  ? t("profiles.deleteTitle")
+                  : t("profiles.archiveTitle");
   return (
     <Modal
       title={title}
@@ -307,6 +316,9 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                             >
                               <RotateCcwIcon size={13} /> {t("words.restore")}
                             </Pill>
+                            {pane === "manage" && profile.id !== "personal" && (
+                              <MoveProfileButton profile={profile} onOpen={() => openPane({ move: profile })} />
+                            )}
                             {pane === "manage" && profile.id !== "personal" && (
                               <Pill variant="danger" disabled={busy} onClick={() => openPane({ delete: profile })}>
                                 <TrashIcon size={13} /> {t("words.delete")}
@@ -390,7 +402,9 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
                                 <ArchiveIcon size={16} />
                               </button>
                             )}
-                            {pane === "manage" && profile.id !== "personal" && <MoveProfileSoon />}
+                            {pane === "manage" && profile.id !== "personal" && (
+                              <MoveProfileButton profile={profile} onOpen={() => openPane({ move: profile })} />
+                            )}
                             {pane === "manage" &&
                               profile.id !== "personal" &&
                               connection?.status === "token-required" && (
@@ -452,6 +466,8 @@ export function ProfileManager({ pane, setPane, directory, setDirectory, startup
               })
             }
           />
+        ) : "move" in pane ? (
+          <ProfileMovePane key={pane.move.id} profile={pane.move} onClose={manage} />
         ) : "token" in pane ? (
           <RenewTokenForm
             key={pane.token.id}

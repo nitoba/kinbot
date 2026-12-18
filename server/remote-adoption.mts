@@ -5,6 +5,8 @@ import path from "node:path";
 import { mkdirInside, writeInside } from "./safe-write.mts";
 
 export async function createRemoteAdoptedData(botsRoot: string, dir: string, title: string) {
-  await writeInside(botsRoot, path.join(dir, "memory", "MEMORY.md"), `# ${title} memory\n\n`);
-  await mkdirInside(botsRoot, path.join(dir, "library"));
+  await writeInside(botsRoot, path.join(dir, "memory", "MEMORY.md"), `# ${title} memory\n\n`, undefined, {
+    makeRoot: true,
+  });
+  await mkdirInside(botsRoot, path.join(dir, "library"), { makeRoot: true });
 }

@@ -127,12 +127,16 @@ export function peekOrganizations(keysDir: string): OrganizationsPeek | null {
   }
 }
 
+const ORGANIZATION_ID = /^org_[a-z0-9_-]{1,40}$/u;
+/** A new organization's id. */
+export const newOrganizationId = () => `org_${randomBytes(6).toString("hex")}`;
+
 /** Opens (and makes) the organizations of an install. Throws when they can't be read: the caller then runs without. */
 export function openOrganizationsStore(
   keysDir: string,
   {
     now = () => new Date().toISOString(),
-    newId = () => `org_${randomBytes(6).toString("hex")}`,
+    newId = newOrganizationId,
     beforeWrite,
   }: { now?: () => string; newId?: () => string; beforeWrite?: () => void } = {},
 ) {
@@ -287,6 +291,8 @@ export function openOrganizationsStore(
     list,
     find,
     count,
+    /** Whether an organization has this name already (or, for the first one, the name it is shown with until renamed). */
+    nameTaken: (name: string) => nameTaken(name),
     /** The organization the owner is looking at: the one they chose, else the first. */
     current: (): OrganizationRow | null => {
       const id = currentId();
@@ -307,12 +313,15 @@ export function openOrganizationsStore(
         return { organization, placed: single };
       });
     },
-    create(name: unknown): OrganizationRow {
+    /** `id`: one the caller chose beforehand (`newOrganizationId`), so it can tell later whether it was made (a profile's move). */
+    create(name: unknown, { id: chosen }: { id?: string } = {}): OrganizationRow {
       const clean = organizationName(name);
       return change(() => {
         if (!first()) throw new OrganizationError("The first organization isn't made yet.", 409);
         if (nameTaken(clean)) throw new OrganizationError("There is already an organization with this name.", 409);
-        const id = newId();
+        if (chosen !== undefined && (!ORGANIZATION_ID.test(chosen) || find(chosen)))
+          throw new OrganizationError("That organization id can't be used.", 409);
+        const id = chosen ?? newId();
         run("INSERT INTO organization (id, name, personal, created_at) VALUES (?, ?, 0, ?)", id, clean, now());
         return find(id)!;
       });

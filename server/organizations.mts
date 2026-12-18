@@ -163,6 +163,7 @@ export const ACTIONS = {
   "server.manage": "server",
   "organization.list": "server",
   "organization.create": "server",
+  "profile.move": "server", // a profile (beta) moved into a new organization: the server's owner, on this computer
   "organization.rename": "organization",
   "organization.switch": "organization",
   "organization.delete": "organization",

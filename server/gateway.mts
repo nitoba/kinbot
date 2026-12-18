@@ -185,7 +185,14 @@ import { createRoutineGate } from "./routine-gate.mts"; // (#296) a routine's ch
 import { ROUTINE_CHECK_TOOLS, createRoutineCheckTools } from "./routine-gate-mcp.mts";
 import { runCheck } from "./routine-check-run.mts";
 import { createRoutineAlertRoutes, createRoutinePrefs, routineOwner } from "./routine-alerts.mts"; // routineOwner, for spend caps
-import { createPushNotifier, createPushStore, topicOf, type PushPayload, type PushThread } from "./push.mts";
+import {
+  createPushNotifier,
+  createPushStore,
+  testResultFor,
+  topicOf,
+  type PushPayload,
+  type PushThread,
+} from "./push.mts";
 import { DEFAULT_NOTIFY_RULES, notifyVerdict, patchNotifyRules, readNotifyRules } from "../shared/notify-rules.mts"; // (#289) quiet hours, kinds
 import { replyVoicesPatch } from "../shared/reply-voices.mts"; // (#304) the voice that reads the replies, one per bot
 import { presenceAllowed } from "./push-quiet.mts";
@@ -296,6 +303,7 @@ import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The 
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
+import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway
@@ -360,7 +368,13 @@ import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
 import { createPeopleWire } from "./people-wire.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
-import { shareFacts } from "./invite-reach.mts";
+import { shareBlockers, shareFacts } from "./invite-reach.mts";
+import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
+import { createRoomRequests, type Viewer } from "./room-requests.mts"; // what a room's bots wait on, per person (stage 2.8, 2.9)
+import { createRequestRoutes } from "./room-requests-routes.mts";
+import { createAnswerStore } from "./request-answers.mts";
+import { createPersonSeen } from "./person-seen.mts";
+import { peopleDirectory } from "./room-directory.mts";
 import {
   createAccessKeys,
   createKeyPace,
@@ -1202,6 +1216,7 @@ const phoneRoute = phoneRoutes(
       requireJson(request);
       return readBody(request, 4096);
     },
+    isOwner: (request) => pushOwner(request) === null,
   },
   () => ({ title: PRODUCT_NAME, body: tr("push.testPhone") }),
 );
@@ -1572,26 +1587,49 @@ const whatsappConfig = createWhatsAppConfig({
   beforeWrite: checkKeys,
 });
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
+/** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
+let roomRequests: ReturnType<typeof createRoomRequests>;
+/** The bots' names, kept by the room roster's refreshes, for a request's card. */
+const botNames = new Map<string, string>();
+/** (stage 2.11) Why a bot can't run for a person in a room (`shareBlockers`); a bot that can't be read can't. */
+async function botGuestBlockers(slug: string): Promise<string[]> {
+  const bot = await getBot(slug).catch(() => null);
+  if (!bot) return ["not-checked"];
+  return shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await botIsolated(slug) });
+}
 const roomEngine = createRoomEngine({
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
+  // (stage 2.11) A person's message runs only the bots that can be shared with people; the server owner's own run them all.
+  guestBlockers: botGuestBlockers,
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
   defaults: launchDefaults,
   // One push per turn. It carries the room, so the device that has that room open is skipped the
   // same way a device looking at a Bot's conversation is.
-  notify: followNotify(roomDiscussions, async ({ speaker, ...payload }) => {
+  notify: followNotify(roomDiscussions, async ({ speaker, author, ask, ...payload }) => {
     // a muted discussion only reaches the user when it waits for them
     // A room has no avatar of its own: the Bot that is waiting or spoke last is its face here.
     const bot = speaker ? await getBot(speaker).catch(() => null) : null;
-    await pushStore.send({
-      ...payload,
-      ...(payload.kind === "finished" ? { topic: "botTalk" as const } : {}), // (#289) a room's reply is the bots' conversation
-      tag: payload.tag ?? payload.url, // a room's request has its own tag, so its "resolved" can close it
-      ...(await roomIdentity(bot)),
-      timestamp: Date.now(),
-    });
+    await pushStore.send(
+      {
+        ...payload,
+        ...(payload.kind === "finished" ? { topic: "botTalk" as const } : {}), // (#289) a room's reply is the bots' conversation
+        tag: payload.tag ?? payload.url, // a room's request has its own tag, so its "resolved" can close it
+        ...(await roomIdentity(bot)),
+        timestamp: Date.now(),
+      },
+      // (stage 2.8) Who hears it: the person whose message it was, or whom a request falls to; the server owner as before.
+      {
+        audience: roomRequests.pushAudience({
+          roomId: payload.room,
+          kind: payload.kind,
+          author: author ?? null,
+          ...(ask ? { ask } : {}),
+        }),
+      },
+    );
   }),
   log: (line) => console.log(line),
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
@@ -1614,6 +1652,7 @@ const roomMcpTools = createRoomMcpTools({
   roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
   projection: (threadId) =>
     withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
+  guestBlockers: botGuestBlockers, // (stage 2.11) a person's turn opens a discussion only with bots that can work for them
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -4199,6 +4238,8 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
 // (#101) Executor's MCP for the bots, with Executor's token added here and the bot's approval mode applied on every request.
 const executorElicitation = (approval: Bot["executorApproval"]) =>
   approval === "automatic" ? ("automatic" as const) : approval === "ask" ? ("model" as const) : undefined;
+// (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
+const guestToolGuard = createGuestToolGuard(() => rooms.list());
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
@@ -4209,6 +4250,7 @@ const executorProxy = createExecutorProxy({
     const bot = await getBot(slug).catch(() => null);
     return executorElicitation(bot ? bot.executorApproval : "ask");
   },
+  guard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
 });
 // T3's own tools for the bots in the sandbox: only their own conversations (`t3-tools-rules.mts`). The relay outside the sandbox finds
 // this gateway, and the key only it has, in the keys' folder.
@@ -4223,6 +4265,7 @@ const t3Ownership = createT3Ownership({
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
+  guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name)),
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
@@ -4364,6 +4407,7 @@ const findThreadOwner = createThreadOwnerFinder({
   rooms: () => rooms.list(),
 });
 const botTools = createBotTools({
+  guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name)),
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
@@ -5011,6 +5055,23 @@ const chatLinksRoutes = createChatLinksRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   visible: visibleChats, // (#306) a person sees only their organizations' chats
 });
+/** The push device's owner in a request: a person's id, or null for the server's owner. */
+function pushOwner(req: IncomingMessage): string | null {
+  const principal = gatePrincipalOf(req);
+  return principal?.kind === "person" ? principal.personId : null;
+}
+const personDismissedRoutes = new Map<object, ReturnType<typeof createDismissedRoutes>>();
+function makePersonDismissedRoutes(store: ReturnType<typeof createDismissedStore>) {
+  const routes = createDismissedRoutes({
+    store,
+    send,
+    readBody,
+    requireJson,
+    checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  });
+  personDismissedRoutes.set(store, routes);
+  return routes;
+}
 const needsDismissedRoutes = createDismissedRoutes({
   store: needsDismissed,
   send,
@@ -5848,6 +5909,18 @@ async function botOfBearer(req: IncomingMessage): Promise<string | null> {
 }
 // (organizations stage 2) People, roles and invites: who is in which organization, and the links that bring people in. Their
 // routes answer for the people they were made for, behind the gatekeeper (gate.mts), whose resolver is `peopleWire.principal`.
+/** Isolation is on and working, and the provider the bot runs on is wrapped by it (what lets a bot be shared with people). */
+async function botIsolated(slug: string): Promise<boolean> {
+  const bot = await getBot(slug).catch(() => null);
+  const status = await isolation.status();
+  return (
+    Boolean(bot) &&
+    status.enabled &&
+    status.active === true &&
+    !status.error &&
+    (await uncoveredInstance(bot!)) === null
+  );
+}
 const peopleWire =
   account &&
   createPeopleWire({
@@ -5859,17 +5932,7 @@ const peopleWire =
       const bot = await getBot(slug).catch(() => null);
       return bot ? shareFacts(bot) : null;
     },
-    isolated: async (slug) => {
-      const bot = await getBot(slug).catch(() => null);
-      const status = await isolation.status();
-      return (
-        Boolean(bot) &&
-        status.enabled &&
-        status.active === true &&
-        !status.error &&
-        (await uncoveredInstance(bot!)) === null
-      );
-    },
+    isolated: botIsolated,
     apps: async (slug) => {
       const names = Object.keys(
         (
@@ -5896,6 +5959,11 @@ const peopleWire =
     },
     owner: who,
     botSlug: botOfBearer,
+    // (stage 2.8) A person with no organization left has no devices that hear, and nothing they looked at is kept.
+    forgotten: (personId) => {
+      void pushStore.forgetPerson(personId).catch(() => {});
+      void personSeen.forget(personId).catch(() => {});
+    },
     door: (req) => !(onTailnet(req, exposure) && !tailnetUserAllowed(req, exposure)),
     insecure: (req) => !isHttps(req) && !loopbackPeer(req.socket.remoteAddress),
     readBody,
@@ -5930,6 +5998,91 @@ const accountRoutes =
     isHttps,
   });
 const inviteRoutes = peopleWire && accountRoutes ? peopleWire.inviteRoutes(accountRoutes.shared) : null;
+
+// ---------- people in rooms (organizations stage 2.4, 2.8, 2.9) ----------
+// What a room's bots wait on and who may answer (room-requests.mts), each person's Home and unread, and who hears which push.
+// Without people (no readable account) the directory knows nobody: every request is the server owner's, as before.
+const requestAnswers = createAnswerStore({ file: path.join(appDir, "request-answers.json") });
+const personSeen = createPersonSeen({ file: path.join(appDir, "person-seen.json") });
+/** What each person dismissed from Needs you, in a file of their own. A name that isn't an account's id is nobody's. */
+const personDismissed = new Map<string, ReturnType<typeof createDismissedStore>>();
+function dismissedOf(personId: string) {
+  if (!/^[\w-]{1,100}$/.test(personId)) return null;
+  let store = personDismissed.get(personId);
+  if (!store) {
+    store = createDismissedStore({ file: path.join(appDir, "people", `needs-dismissed-${personId}.json`) });
+    personDismissed.set(personId, store);
+  }
+  return store;
+}
+const noOne = { roleOf: () => null, mayOpen: () => false, admins: () => [] };
+roomRequests = createRoomRequests({
+  rooms: () => rooms.list(),
+  // What T3 holds waiting for a person, from the shell stream's threads that are not archived.
+  waiting: async () => {
+    for (const bot of await listBots().catch(() => [])) botNames.set(bot.slug, bot.name);
+    const threads = (await shellThreads(false).catch(() => [])) as (ApprovalShellThread & { updatedAt?: string })[];
+    return threads.flatMap((thread) => {
+      const request = thread.pendingRuntimeRequest;
+      return !thread.archivedAt && typeof request?.id === "string" && typeof request.kind === "string"
+        ? [{ threadId: thread.id, requestId: request.id, what: request.kind, at: thread.updatedAt ?? null }]
+        : [];
+    });
+  },
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  botName: (slug) => botNames.get(slug) ?? slug,
+  directory: peopleWire ? peopleDirectory(peopleWire.people.store) : noOne,
+  // The same command the person's own button sends T3 (approval-enforcer.mts): only a decision, answers or a dismissal, never more.
+  respond: async (threadId, requestId, input) => {
+    const t3 = await t3rpc();
+    if ("dismiss" in input)
+      await t3.dispatch({ type: "thread.user-input.dismiss", threadId, requestId }, { timeoutMs: 15_000 });
+    else await t3.dispatch({ type: "runtime-request.respond", threadId, requestId, ...input }, { timeoutMs: 15_000 });
+  },
+  answers: requestAnswers,
+  dismissed: async (personId) => (await dismissedOf(personId)?.get()) ?? {},
+  seen: (personId) => personSeen.get(personId),
+});
+/** Who asks, as the room's people see them: the server owner (named as Settings names them) or a person with an account. */
+async function viewerOf(req: IncomingMessage): Promise<Viewer | null> {
+  const principal = gatePrincipalOf(req);
+  if (principal?.kind === "server-owner") {
+    const me = await who(req).catch(() => null);
+    const name = cleanName(me?.name) || cleanName((await settingsOrDefaults().catch(() => null))?.userName) || "Owner";
+    return { personId: principal.personId, name, serverOwner: true };
+  }
+  if (principal?.kind === "person") {
+    const found = account?.signedIn(req);
+    return found
+      ? { personId: principal.personId, name: cleanName(found.user.name) || "Someone", serverOwner: false }
+      : null;
+  }
+  return null;
+}
+/** The author of a message a request writes in a room: from the session, never from the body (room-author.mts). */
+async function authorFor(req: IncomingMessage, roomId: string): Promise<MessageAuthor | null> {
+  const principal = gatePrincipalOf(req);
+  const viewer = await viewerOf(req);
+  if (!viewer) return null;
+  const org = organizationsLink.store()?.roomOrganization(roomId) ?? null;
+  return authorOf(principal, {
+    name: viewer.name,
+    roleIn: (person) => {
+      const held = org ? person.memberships.find((membership) => membership.orgId === org) : undefined;
+      return held?.role ?? null;
+    },
+  });
+}
+const requestRoutes = createRequestRoutes({
+  requests: roomRequests,
+  seen: personSeen,
+  viewerOf,
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 /**
  * This browser's new session after the secret changed, and a device cookie so it stays known to the login cap. The session
  * gets its page's new key with it (#245).
@@ -7018,6 +7171,8 @@ const server = http.createServer(async (req, res) => {
       if (await organizationRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
     }
+    // (stage 2.8) A push device is its person's: the session says whose, and a person only ever sees or changes their own.
+    const pushAs = pushOwner(req);
     if (p === "/api/push" && req.method === "GET") {
       // With ?endpoint=, also whether the gateway holds this device's subscription (it may have refused it).
       const endpoint = url.searchParams.get("endpoint");
@@ -7026,8 +7181,8 @@ const server = http.createServer(async (req, res) => {
         200,
         {
           publicKey: await pushStore.publicKey(),
-          devices: await pushStore.devices(),
-          ...(endpoint ? { registered: await pushStore.has(endpoint) } : {}),
+          devices: await pushStore.devices(pushAs),
+          ...(endpoint ? { registered: await pushStore.has(endpoint, pushAs) } : {}),
         },
         { "cache-control": "no-store" },
       );
@@ -7042,10 +7197,10 @@ const server = http.createServer(async (req, res) => {
       const endpoint = (await readBody(req))?.endpoint;
       if (typeof endpoint !== "string" || !endpoint) return send(res, 400, { error: tr("push.noDevice") });
       // a device the gateway doesn't hold (expired, never registered) is a diagnosis, not a 200 with nothing sent.
-      const registered = await pushStore.has(endpoint);
+      const registered = await pushStore.has(endpoint, pushAs);
       if (!registered)
         return send(res, 200, { sent: 0, removed: 0, watching: 0, registered }, { "cache-control": "no-store" });
-      const result = await pushStore.send(
+      const tested = await pushStore.send(
         {
           title: PRODUCT_NAME,
           body: tr("push.test"),
@@ -7056,6 +7211,8 @@ const server = http.createServer(async (req, res) => {
         },
         { endpoint },
       );
+      // (stage 2.8) A person is told why in words, never the push service's status code: their device's host is no probe.
+      const result = testResultFor(tested, pushAs);
       return send(res, 200, { ...result, registered }, { "cache-control": "no-store" });
     }
     if (p === "/api/push/subscribe" && req.method === "POST") {
@@ -7068,6 +7225,7 @@ const server = http.createServer(async (req, res) => {
         req.headers.origin,
         typeof body?.replaces === "string" ? body.replaces : undefined,
         body?.device,
+        pushAs,
       ); // Phone or desktop
       if (!result.ok) return send(res, "off" in result ? 409 : 400, { error: result.message });
       // Ending this device ends its notifications too.
@@ -7083,14 +7241,21 @@ const server = http.createServer(async (req, res) => {
         return send(res, 403, { error: "presence comes from the app's own pages" });
       requireJson(req);
       const body = await readBody(req);
-      const result = await pushStore.presence(body?.endpoint, body?.bot, body?.room, body?.thread, body?.client); // The heartbeat of a page, with or without push
+      const result = await pushStore.presence(
+        body?.endpoint,
+        body?.bot,
+        body?.room,
+        body?.thread,
+        body?.client,
+        pushAs,
+      ); // The heartbeat of a page, with or without push
       if (!result.ok) return send(res, 400, { error: result.message });
       if (body?.client?.device === "phone") phoneLink.seen(body.client.installed === true); // (#288) the phone step's "connected" and "installed"
       return send(res, 200, result, { "cache-control": "no-store" });
     }
     if (p === "/api/push/unsubscribe" && req.method === "POST") {
       requireJson(req);
-      return send(res, 200, await pushStore.unsubscribe((await readBody(req))?.endpoint), {
+      return send(res, 200, await pushStore.unsubscribe((await readBody(req))?.endpoint, pushAs), {
         "cache-control": "no-store",
       });
     }
@@ -7121,8 +7286,19 @@ const server = http.createServer(async (req, res) => {
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
+    if (await requestRoutes.handle(req, res, url)) return; // what a room's bots wait on, and each person's Home (stage 2.8, 2.9)
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
-    if (await roomRoutes.handle(req, res, url, { only: gateScopeOf(req)?.mayOpenRoom })) return; // (#306) a person lists only their rooms
+    // (#306) a person lists only their rooms. (stage 2.4) A message's author is who the session says, never the body.
+    const [, writingApi, writingArea, writingIn, writingTo, ...writingMore] = p.split("/");
+    const author =
+      req.method === "POST" &&
+      writingApi === "api" &&
+      writingArea === "rooms" &&
+      writingTo === "messages" &&
+      writingMore.length === 0
+        ? await authorFor(req, writingIn!)
+        : null;
+    if (await roomRoutes.handle(req, res, url, { only: gateScopeOf(req)?.mayOpenRoom, author })) return;
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
@@ -7140,6 +7316,13 @@ const server = http.createServer(async (req, res) => {
     if (await memoryWire.routes.handle(req, res, url)) return; // (#112) /api/memory/status, /api/bots/:slug/memory/search and /page
     if (await memoryReview.handle(req, res, url)) return; // (#66) /api/bots/:slug/memory/review, /settings, /entries and /turn
     if (await onboardingRoutes.handle(req, res, url)) return;
+    const person = pushOwner(req);
+    if (url.pathname === "/api/needs/dismissed" && person !== null) {
+      // (stage 2.8) A person dismisses from their own Needs you: a file of their own, and nobody else hears of it.
+      const store = dismissedOf(person);
+      if (!store) return send(res, 404, { error: "not found" });
+      if (await (personDismissedRoutes.get(store) ?? makePersonDismissedRoutes(store)).handle(req, res, url)) return;
+    }
     if (await needsDismissedRoutes.handle(req, res, url)) return;
     if (await whatsNewRoutes.handle(req, res, url)) return;
     if (await chatLinksRoutes.handle(req, res, url)) return;

@@ -172,7 +172,7 @@ export function canUndo(join: Join, room: Room): boolean {
 }
 
 /** Waiting for the user pierces every level, muted included; the rest only reaches a followed discussion. */
-export function shouldNotify(follow: FollowLevel, kind: "waiting" | "finished" | "resolved"): boolean {
+export function shouldNotify(follow: FollowLevel, kind: "waiting" | "finished" | "resolved" | "failed"): boolean {
   return follow === "following" || kind !== "finished"; // closing a notice is never held back, and neither is a request
 }
 
@@ -198,7 +198,7 @@ export function childRoomName(parentName: string, title: string, taken: Readonly
  * A room notification, held back when the user does not follow the discussion it comes from. The
  * engine's own push is the only one rooms have, so this is where the follow level takes effect.
  */
-export function followNotify<P extends { room: string; kind: "waiting" | "finished" | "resolved" }>(
+export function followNotify<P extends { room: string; kind: "waiting" | "finished" | "resolved" | "failed" }>(
   discussions: Pick<RoomDiscussions, "followOf">,
   notify: (payload: P) => Promise<void> | void,
 ): (payload: P) => Promise<void> {

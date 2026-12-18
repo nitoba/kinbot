@@ -31,6 +31,8 @@ export async function peopleSetup(
   const at = { offset: 0 };
   const now = () => Date.now() + at.offset;
   const ended: string[] = [];
+  /** People who lost their last organization (the gateway forgets their push devices). */
+  const forgotten: string[] = [];
   const facts = {
     /** Whoever asks is the server's owner of an install with no account (the open install). */
     open: false,
@@ -76,6 +78,7 @@ export async function peopleSetup(
     bot: async (slug) => facts.bots[slug] ?? null,
     platform,
     isolated: async () => facts.isolated,
+    forgotten: (personId) => forgotten.push(personId),
     apps: async (slug) => (slug === "emp" ? 4 : 2),
     vaultItems: async (slug) => (slug === "emp" ? 7 : 1),
     aiAccounts: async () => facts.aiAccounts,
@@ -168,6 +171,7 @@ export async function peopleSetup(
     keysDir,
     base,
     ended,
+    forgotten,
     visit,
     later: (ms: number) => (at.offset += ms),
     /** The server's owner, signed in. */

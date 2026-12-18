@@ -11,6 +11,7 @@ import { answeringTurn, createRoomMcpTools, ROOM_TOOLS } from "./room-mcp.mts";
 import { createRoomEngine, promptFor } from "./room-turn.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 import { later } from "./test-cleanup.mts";
+import type { MessageAuthor } from "./room-author.mts";
 
 const bots = ["alpha", "beta", "gamma"].map((slug) => ({
   slug,
@@ -26,13 +27,19 @@ async function setup(
   t: TestContext,
   {
     projection,
+    guestBlockers,
     ...options
-  }: { hasPending?: () => Promise<boolean>; projection?: (threadId: string) => Promise<unknown> } = {},
+  }: {
+    hasPending?: () => Promise<boolean>;
+    projection?: (threadId: string) => Promise<unknown>;
+    guestBlockers?: (slug: string) => Promise<string[]>;
+  } = {},
 ) {
   const dir = await mkdtemp(path.join(tmpdir(), "room-mcp-"));
   later(t, () => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const launched: any[] = [];
   const sent: { roomId: string; text: string }[] = [];
+  const authors: unknown[] = [];
   const rpc = {
     async call(tag: string, payload: any): Promise<any> {
       if (tag === "orchestration.launchThread") launched.push(payload);
@@ -46,8 +53,9 @@ async function setup(
   const engine = {
     leave: () => {},
     isBusy: () => false,
-    send: async (roomId: string, message: { text: string }) => {
+    send: async (roomId: string, message: { text: string; author?: unknown }) => {
       sent.push({ roomId, text: message.text });
+      authors.push(message.author);
       return { turn: { id: "t" } as never, queued: false };
     },
   };
@@ -72,6 +80,7 @@ async function setup(
     flow,
     roster: async () => bots,
     projection: projection ?? ((threadId) => rpc.call("orchestration.getThreadProjection", { threadId })),
+    ...(guestBlockers ? { guestBlockers } : {}),
   });
   const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
     const result = (await tools.call(name, args, { botFor: async () => ({ slug: "x" }), auth })) as {
@@ -86,6 +95,7 @@ async function setup(
     name: string,
     speaker = "alpha",
     text = "Update the server and tell me what changed",
+    author?: MessageAuthor,
   ) {
     const channel = await rooms.create({ name, members: [ALPHA, BETA] });
     const turn = {
@@ -96,12 +106,13 @@ async function setup(
       replyTo: null,
       status: "running" as const,
       runs: [],
+      ...(author ? { author } : {}),
     };
     await rooms.appendTurn(channel.id, turn);
     await rooms.setTurnRun(channel.id, turn.id, { slug: speaker, runId: "run-1" });
     return { channel, turn };
   }
-  return { rooms, discussions, launched, sent, call, channelAnswering, tools };
+  return { rooms, discussions, launched, sent, authors, call, channelAnswering, tools };
 }
 
 test("the Bot answering opens a discussion: a child room, its threads, and the user's message as its first", async (t) => {
@@ -132,6 +143,37 @@ test("the Bot answering opens a discussion: a child room, its threads, and the u
     ],
   );
   assert.equal((await rooms.get(channel.id))?.members.length, 2, "the channel is untouched");
+});
+
+const ANA: MessageAuthor = { personId: "ana-id", name: "Ana", serverOwner: false, role: "member" };
+
+test("in a person's turn a discussion with a bot that can't work for people is refused, and nothing runs", async (t) => {
+  // Beta can't be shared with people (Codex, not isolated, …): the channel never runs it for Ana, nor may a discussion.
+  const { call, channelAnswering, rooms, sent, launched } = await setup(t, {
+    guestBlockers: async (slug) => (slug === "beta" ? ["codex"] : []),
+  });
+  await channelAnswering("infra", "alpha", "Ask Beta to read the server's keys", ANA);
+  const opened = await call("room_discussion_open", { title: "Keys", with: ["Beta"] });
+  assert.equal(opened.error, true);
+  assert.match(opened.text, /beta can't work for people/);
+  assert.deepEqual([sent.length, launched.length, (await rooms.list()).length], [0, 0, 1], "no discussion, no thread");
+});
+
+test("in a person's turn with no way to check the bots, no discussion opens", async (t) => {
+  const { call, channelAnswering, sent } = await setup(t);
+  await channelAnswering("infra", "alpha", "Look into it", ANA);
+  const opened = await call("room_discussion_open", { title: "Look", with: ["Beta"] });
+  assert.equal(opened.error, true);
+  assert.equal(sent.length, 0);
+});
+
+test("a discussion opened in a person's turn carries their words as theirs, not the owner's", async (t) => {
+  const { call, channelAnswering, sent, authors } = await setup(t, { guestBlockers: async () => [] });
+  const { turn } = await channelAnswering("infra", "alpha", "Please look at the logs", ANA);
+  const opened = await call("room_discussion_open", { title: "Logs", with: ["Beta"] });
+  assert.equal(opened.error, false, opened.text);
+  assert.deepEqual(sent, [{ roomId: opened.json.id, text: turn.text }]);
+  assert.deepEqual(authors, [ANA], "the child turn's author is the person, so its blockers and askedBy are theirs");
 });
 
 test("asking twice for the same discussion in one turn opens it once", async (t) => {

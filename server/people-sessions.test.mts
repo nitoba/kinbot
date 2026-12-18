@@ -48,6 +48,7 @@ test("removing someone from their only organization ends every session of theirs
     true,
   );
   assert.equal(kit.ended.length >= 2, true);
+  assert.deepEqual(kit.forgotten, [bruno.id]); // (stage 2.8) their push devices go with their last organization
   assert.deepEqual(kit.store.membershipsOf(bruno.id), []);
   const again = await kit.visit().post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password });
   assert.equal(again.status, 200); // the account is theirs still
@@ -68,6 +69,7 @@ test("removed from one of two organizations: what they had open starts over, the
   assert.equal((await bruno.page.post("/api/invites/accept", { secret: joined.secret, current: true })).status, 200);
   const open = await stream(kit, bruno.page);
   assert.equal((await owner.delete(`/api/organizations/${kit.first.id}/people/${bruno.id}`)).body.left, false);
+  assert.deepEqual(kit.forgotten, []); // they still have the other organization: their devices stay
   await open.closed;
   assert.equal(open.state.open, false);
   assert.equal((await bruno.page.get("/api/account/me")).status, 200);

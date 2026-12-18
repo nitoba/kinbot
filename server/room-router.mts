@@ -81,7 +81,7 @@ export function recentLines(history: RoomLine[], before: string): string[] {
     .slice(-HISTORY_LINES)
     .map(
       (line) =>
-        `${line.author.kind === "user" ? "Person" : `${line.author.kind === "bot" ? "Bot" : "Program"} ${oneLine(line.author.name, 40)}`}: ${oneLine(line.text, LINE_CHARS)}`,
+        `${line.author.kind === "user" || line.author.kind === "person" ? "Person" : `${line.author.kind === "bot" ? "Bot" : "Program"} ${oneLine(line.author.name, 40)}`}: ${oneLine(line.text, LINE_CHARS)}`,
     );
   let total = 0;
   const kept: string[] = [];

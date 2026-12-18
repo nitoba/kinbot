@@ -85,7 +85,11 @@ async function fakeExecutor(t: TestContext) {
   return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, seen, state, streams };
 }
 
-function proxyServer(t: TestContext, executor: { origin: string }, options: { connected?: () => boolean } = {}) {
+function proxyServer(
+  t: TestContext,
+  executor: { origin: string },
+  options: { connected?: () => boolean; guard?: (slug: string) => Promise<string | null> } = {},
+) {
   let token: string | null = REAL;
   const excluded = new Set<string>();
   const proxy = createExecutorProxy({
@@ -96,6 +100,7 @@ function proxyServer(t: TestContext, executor: { origin: string }, options: { co
         : executorConfiguration({ EXECUTOR_URL: executor.origin, EXECUTOR_ORG: "org", EXECUTOR_TOKEN: token }).profile,
     allowed: (slug) => !excluded.has(slug),
     approval: async (slug) => (slug === "a" ? "automatic" : undefined),
+    ...(options.guard ? { guard: options.guard } : {}),
   });
   const server = http.createServer((req, res) => void proxy.handle(req, res));
   const ready = new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
@@ -556,4 +561,36 @@ test("an unknown session id gets a 404 and reaches nothing; a session is bound o
     ).status,
     202,
   );
+});
+
+test("(stage 2.11) in a person's turn a member can't have a bot call Executor's tools; listing still works", async (t) => {
+  const executor = await fakeExecutor(t);
+  const gateway = proxyServer(t, executor, {
+    guard: async (slug) => (slug === "a" ? "only an admin of the organization may have you do this" : null),
+  });
+  await gateway.ready;
+  const session = await initialize(gateway.url(), BOT_A, 1);
+  const list = await fetch(gateway.url(), {
+    method: "POST",
+    headers: sessionHeaders(BOT_A, session),
+    body: rpc(2, "tools/list"),
+  });
+  assert.equal(list.status, 202, "not a call: it reaches Executor");
+  const before = executor.seen.length;
+  const call = await fetch(gateway.url(), {
+    method: "POST",
+    headers: sessionHeaders(BOT_A, session),
+    body: rpc(3, "tools/call", { name: "gmail.send", arguments: {} }),
+  });
+  assert.equal(call.status, 200);
+  const answer = (await call.json()) as { id: number; result: { isError: boolean; content: { text: string }[] } };
+  assert.deepEqual([answer.id, answer.result.isError], [3, true]);
+  assert.match(answer.result.content[0].text, /only an admin/);
+  const batch = await fetch(gateway.url(), {
+    method: "POST",
+    headers: sessionHeaders(BOT_A, session),
+    body: JSON.stringify([JSON.parse(rpc(4, "tools/call", { name: "gmail.send" }))]),
+  });
+  assert.equal(batch.status, 403, "a batch with a call is refused whole");
+  assert.equal(executor.seen.length, before, "Executor never got the calls");
 });

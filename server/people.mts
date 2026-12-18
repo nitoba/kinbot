@@ -17,6 +17,7 @@ export function createPeople({
   rooms,
   now = Date.now,
   implicitOwner = true,
+  forgotten = () => {},
 }: {
   account: Account;
   /** The organizations, or null while they can't be read. */
@@ -26,6 +27,8 @@ export function createPeople({
   now?: () => number;
   /** Whether the install's owner owns every organization with no row. Always, today; a test turns it off to see the last owner. */
   implicitOwner?: boolean;
+  /** A person has nothing left here (they lost their last organization): what is theirs outside the account goes (their push devices). */
+  forgotten?: (personId: string) => void;
 }) {
   // The store works inside transactions, which can't wait for the rooms: a route reads them first (`refreshRooms`).
   let roomOrgs = new Map<string, string>();
@@ -53,8 +56,10 @@ export function createPeople({
 
   /** What ends with a person's access: their sessions (all of them, when it was their last organization) and what is open. */
   function applyEnded(userId: string, ended: Ended) {
-    if (ended.length) account.ended(ended);
-    else account.closeUser(userId); // sessions stay for the organizations they still have; the connections start over
+    if (ended.length) {
+      account.ended(ended);
+      forgotten(userId);
+    } else account.closeUser(userId); // sessions stay for the organizations they still have; the connections start over
   }
 
   return {

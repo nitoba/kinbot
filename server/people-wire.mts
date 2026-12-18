@@ -45,6 +45,8 @@ export type PeopleWireDeps = {
   send: SendFn;
   now?: () => number;
   implicitOwner?: boolean;
+  /** A person has no organization left: what is theirs outside the account goes with them (people.mts). */
+  forgotten?: (personId: string) => void;
 };
 
 export function createPeopleWire(deps: PeopleWireDeps) {
@@ -55,6 +57,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     rooms: deps.rooms,
     ...(deps.now ? { now: deps.now } : {}),
     ...(deps.implicitOwner === undefined ? {} : { implicitOwner: deps.implicitOwner }),
+    ...(deps.forgotten ? { forgotten: deps.forgotten } : {}),
   });
   const principal = createPrincipalResolver({
     account,

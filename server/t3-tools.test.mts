@@ -494,7 +494,7 @@ const post = (url: string, bearer: string, body: unknown, headers = {}) =>
   });
 
 /** A T3 that says what reached it, the proxy in front of it, and how to ask the proxy. */
-async function serve(t: TestContext) {
+async function serve(t: TestContext, guard?: (slug: string, name: string) => Promise<string | null>) {
   const root = mkdtempSync(path.join(tmpdir(), "t3-tools-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const folder = path.join(root, "alpha");
@@ -554,6 +554,7 @@ async function serve(t: TestContext) {
     },
     log: (line) => logged.push(line),
     now: () => now,
+    ...(guard ? { guard } : {}),
   });
   const gateway = http.createServer((req, res) => void proxy.handle(req, res, new URL(req.url!, "http://x").pathname));
   const t3Port = await listen(t3);
@@ -623,6 +624,21 @@ test("a session's calls go to T3 with T3's bearer; a refused one never does, and
   assert.match(text, /a-main/);
   assert.doesNotMatch(text, /BETA/);
   assert.equal(s.seen.at(-1)!.message.params.arguments.allProjects, undefined);
+});
+
+test("(stage 2.11) in a person's turn a tool their role doesn't allow is refused before T3 sees it", async (t) => {
+  const asked: string[] = [];
+  const s = await serve(t, async (slug, name) => {
+    asked.push(`${slug}:${name}`);
+    return name === "t3_thread_read" ? "only an admin of the organization may have you do this" : null;
+  });
+  assert.equal((await s.open()).status, 200);
+  const reached = s.seen.length;
+  const refused = await s.call("t3_thread_read", { threadId: "a-main" });
+  assert.equal(refused.result.isError, true);
+  assert.match(refused.result.content[0].text, /only an admin/);
+  assert.equal(s.seen.length, reached, "T3 never got the call");
+  assert.deepEqual(asked, ["alpha:t3_thread_read"]);
 });
 
 test("a secret the person typed is put where the session that asked reads it; a page reaches T3 with no file named (#178)", async (t) => {

@@ -19,7 +19,13 @@ export function createAttempts({
   isolated = () => false,
   now = Date.now,
   proxyPeer = defaultPeerCheck,
+  shared: sharedCap = true,
 }: {
+  /**
+   * Whether clients without a device count toward one cap together (sign-ins do). Off, each address only has its own: what
+   * guesses something other than the owner's password (an invite's secret) never makes the owner wait.
+   */
+  shared?: boolean;
   /** Bots are isolated (docs/design/ISOLATION.md): a process on this computer may be a bot's, not a proxy. */
   isolated?: () => boolean;
   now?: () => number;
@@ -63,7 +69,7 @@ export function createAttempts({
   ) {
     const own = attempts.get(device ?? clientIp(req));
     const mine = own && own.count >= max ? own.last + windowMs - now() : 0;
-    const everyones = !device && all.count >= MAX_FAILURES_ALL ? all.since + WINDOW_MS - now() : 0;
+    const everyones = sharedCap && !device && all.count >= MAX_FAILURES_ALL ? all.since + WINDOW_MS - now() : 0;
     return Math.max(0, mine, everyones);
   }
 
@@ -77,7 +83,7 @@ export function createAttempts({
     const entry = attempts.get(key);
     attempts.set(key, { count: !entry || now() - entry.last >= windowMs ? 1 : entry.count + 1, last: now() });
     let shared = { count: 0 };
-    if (!device) {
+    if (!device && sharedCap) {
       if (now() - all.since >= WINDOW_MS) all = { count: 0, since: now() };
       shared = all;
       all.count++;
@@ -104,6 +110,11 @@ export function createAttempts({
     clientIp,
     waitMs,
     begin,
+    /** One client starts over: its address, and the device it is, when it is one. Nobody else's count changes. */
+    forget: (req: IncomingMessage, device: string | null) => {
+      attempts.delete(clientIp(req));
+      if (device) attempts.delete(device);
+    },
     clear: () => {
       attempts.clear();
       all = { count: 0, since: 0 };

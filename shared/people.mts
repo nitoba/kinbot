@@ -34,8 +34,9 @@ export type PeopleErrorCode =
   | "already-member"
   | "signed-in-as-someone-else"
   | "sign-in-first" // the account asks for a second step: sign in the usual way, then accept
-  | "email-taken"
+  | "email-taken" // that e-mail already has an account, or can't be used: one answer for both
   | "name"
+  | "name-reserved" // the server owner's name: nobody else takes it
   | "email"
   | "password"
   | "password-mismatch"
@@ -101,8 +102,11 @@ export type InviteReach = {
 /** GET /api/invites/info: nothing but what the person needs to decide. */
 export type InviteInfo = {
   organization: { name: string; color: string; logo: string | null };
-  /** The person who made the link. */
-  invitedBy: string;
+  /**
+   * The person who made the link: their e-mail and whether they are the server's owner too, since anybody may pick a name;
+   * null when that account is gone.
+   */
+  invitedBy: { name: string; email: string; serverOwner: boolean } | null;
   role: InviteRole;
   reach: InviteReach;
   expiresAt: string;

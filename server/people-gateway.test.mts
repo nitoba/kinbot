@@ -120,7 +120,7 @@ test(
     const stranger = gateway.page();
     const info = await stranger.get("/api/invites/info", { "x-kinbot-invite": secret });
     assert.equal(info.status, 200, JSON.stringify(info.body));
-    assert.deepEqual([info.body.invitedBy, info.body.role, info.body.usesLeft], ["Ana", "admin", 1]);
+    assert.deepEqual([info.body.invitedBy.name, info.body.role, info.body.usesLeft], ["Ana", "admin", 1]);
     assert.equal((await stranger.get("/api/invites/info", { "x-kinbot-invite": "nope" })).status, 404);
     assert.equal((await stranger.get("/api/bots")).status, 401);
 

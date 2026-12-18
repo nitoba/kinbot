@@ -91,6 +91,7 @@ export type AccountErrorCode =
   | "keys-found" // there are access keys already: `keys` lists them, and the request says it again with their ids
   | "needs-account" // opening Kinbot to the internet needs one
   | "email-taken" // another account has that e-mail
+  | "name-reserved" // the server owner's name, for anyone else
   | "forbidden"; // only the server's owner
 
 export const MIN_ACCOUNT_PASSWORD = 8;

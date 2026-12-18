@@ -167,7 +167,8 @@ test("an invite's page learns what it needs to decide, and nothing else", async 
   const seen = (await kit.visit().get("/api/invites/info", { "x-kinbot-invite": link.secret })).body;
   assert.equal(seen.organization.name, "Empresa");
   assert.match(seen.organization.color, /^[a-z]+$/);
-  assert.equal(seen.invitedBy, "Ana");
+  // The name comes with the e-mail and whether it is the server's owner: a name alone can be anybody's.
+  assert.deepEqual(seen.invitedBy, { name: "Ana", email: "ana@example.com", serverOwner: true });
   assert.equal(seen.role, "visitor");
   assert.equal(seen.usesLeft, 3);
   assert.equal(seen.signedInAs, null);
@@ -189,7 +190,7 @@ test("an invite's page learns what it needs to decide, and nothing else", async 
       ["r-emp2", "Projetos", [["emp", true, 4, 7]]],
     ],
   );
-  // Only that: no ids of people, e-mails, other organizations or the secret's hash.
+  // Only that: no ids of people, other e-mails than the inviter's, other organizations or the secret's hash.
   assert.deepEqual(Object.keys(seen).toSorted(), [
     "expiresAt",
     "invitedBy",
@@ -200,7 +201,7 @@ test("an invite's page learns what it needs to decide, and nothing else", async 
     "usesLeft",
   ]);
   const text = JSON.stringify(seen);
-  for (const hidden of [ANA.email, kit.first.id, "Financeiro", "token_hash"])
+  for (const hidden of [kit.account.store.owner()!.id, kit.first.id, "Financeiro", "token_hash"])
     assert.equal(text.includes(hidden), false, hidden);
   // The secret never travels in a path or a query.
   assert.equal((await kit.visit().get(`/api/invites/info?secret=${link.secret}`)).status, 404);
@@ -435,13 +436,18 @@ test("a link renewed has a new secret, the same settings, and the old one is dea
     "invite-not-found",
   );
   assert.equal((await kit.visit().get("/api/invites/info", { "x-kinbot-invite": secret })).status, 200);
-  // A cancelled one comes back too, and the list says what is left.
-  await owner.delete(`/api/organizations/${org}/invites/${link.id}`);
-  assert.equal((await owner.get(`/api/organizations/${org}/invites`)).body.invites.length, 0);
-  assert.equal((await owner.post(`/api/organizations/${org}/invites/${link.id}/renew`)).status, 200);
   const [one] = (await owner.get(`/api/organizations/${org}/invites`)).body.invites;
   assert.deepEqual([one.usesLeft, one.createdBy, one.state], [2, "Ana", "pending"]);
   assert.ok(Date.parse(one.expiresAt) > Date.now() + HOUR);
+  // A cancelled one stays cancelled: renewing never undoes a stop.
+  await owner.delete(`/api/organizations/${org}/invites/${link.id}`);
+  assert.equal((await owner.get(`/api/organizations/${org}/invites`)).body.invites.length, 0);
+  const again = await owner.post(`/api/organizations/${org}/invites/${link.id}/renew`);
+  assert.deepEqual([again.status, again.body.code], [410, "invite-cancelled"]);
+  assert.equal(
+    (await kit.visit().get("/api/invites/info", { "x-kinbot-invite": secret })).body.code,
+    "invite-cancelled",
+  );
 });
 
 test("the invite sheet's reach: what each bot of the rooms uses, and the bots left out, and why", async (t) => {

@@ -53,7 +53,18 @@ export function createInviteRoutes({
   send: SendFn;
 }) {
   const { store } = account;
-  const { tried, enter, attempts, refuse, cleanName, cleanEmail, cleanPassword, cleanColor, typed } = shared;
+  const {
+    tried,
+    enter,
+    inviteAttempts,
+    reservedName,
+    refuse,
+    cleanName,
+    cleanEmail,
+    cleanPassword,
+    cleanColor,
+    typed,
+  } = shared;
   const router = createRouter();
 
   const peopleRefuse = (res: RouteContext["res"], code: PeopleErrorCode) =>
@@ -61,11 +72,11 @@ export function createInviteRoutes({
 
   /** The invite a secret opens, while it works. Unknown secrets count as tries; the others say why not. */
   function open(req: IncomingMessage, secret: unknown) {
-    const wait = attempts.waitMs(req, null);
+    const wait = inviteAttempts.waitMs(req, null);
     if (wait) throw new Refusal("wait", { retryAfterMs: wait });
     const found = people.store.inviteBySecret(secret);
     if (!found) {
-      attempts.begin(req, null); // counted, and never taken back
+      inviteAttempts.begin(req, null); // counted, and never taken back
       throw new PeopleError("invite-not-found");
     }
     if (found.state !== "pending") throw new PeopleError(REFUSED[found.state]!);
@@ -107,7 +118,7 @@ export function createInviteRoutes({
       const rooms = invite.role === "admin" ? people.roomIds(invite.orgId) : invite.rooms;
       const info: InviteInfo = {
         organization: card,
-        invitedBy: inviter ?? "",
+        invitedBy: inviter,
         role: invite.role,
         reach: await reach(invite.orgId, rooms),
         expiresAt: new Date(invite.expiresAt).toISOString(),
@@ -139,12 +150,17 @@ export function createInviteRoutes({
       if (body.name !== undefined) {
         if (here) throw new PeopleError("signed-in-as-someone-else");
         const name = asPeople(() => cleanName(body.name), "name");
+        if (reservedName(name)) throw new PeopleError("name-reserved");
         const email = asPeople(() => cleanEmail(body.email), "email");
         const password = asPeople(() => cleanPassword(body.password), "password");
         if (typed(body.password2) !== typed(body.password)) throw new PeopleError("password-mismatch");
         if (password.length < MIN_PASSWORD) throw new PeopleError("password");
         const color =
           body.color === undefined || body.color === null ? null : asPeople(() => cleanColor(body.color), "name");
+        // An e-mail that has an account counts as a try, before any hashing: a link is no way to test e-mails at will.
+        const attempt = inviteAttempts.begin(req, null);
+        if (store.userByEmail(email)) throw new PeopleError("email-taken");
+        attempt.undo();
         const passwordHash = await auth.hash(password);
         const accepted = people.store.accept(secret, { account: { name, email, color, passwordHash } });
         const reply = await auth.signIn({ email, password, remember, jar: {} });

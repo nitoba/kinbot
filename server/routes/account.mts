@@ -75,6 +75,7 @@ const MESSAGES: Record<AccountErrorCode, string> = {
   "keys-found": "There are access keys already. Confirm that they stay.",
   "needs-account": "Create your account before opening Kinbot to the internet.",
   "email-taken": "There is an account with that e-mail already.",
+  "name-reserved": "That is the server owner's name. Pick another one.",
   forbidden: "Only the server's owner can do this.",
 };
 const STATUS: Partial<Record<AccountErrorCode, number>> = {
@@ -91,6 +92,7 @@ const STATUS: Partial<Record<AccountErrorCode, number>> = {
   "needs-account": 409,
   "key-taken": 409,
   "email-taken": 409,
+  "name-reserved": 409,
   forbidden: 403,
   "keys-found": 409,
   "account-unreadable": 503,
@@ -181,6 +183,8 @@ export function createAccountRoutes({
 }) {
   const { store, cookies } = account;
   const attempts = createAttempts({ isolated, now });
+  /** Wrong invite secrets and e-mails tried on an invite: per address only, never the sign-in's shared cap. */
+  const inviteAttempts = createAttempts({ isolated, now, shared: false });
   const router = createRouter();
 
   /** Runs a check of something secret. A wrong one counts, and too many wait. `halfway`: right, with more to come. */
@@ -204,6 +208,12 @@ export function createAccountRoutes({
     else attempt.worked();
     return result;
   }
+
+  /** The server owner's name, whatever its case: a person who takes it could pass for them. */
+  const reservedName = (name: string) => {
+    const owner = store.owner();
+    return owner !== null && owner.name.toLocaleLowerCase() === name.toLocaleLowerCase();
+  };
 
   /** Checks the password of the account that is signed in; a wrong one counts as a try. */
   const ownPassword = async (req: IncomingMessage, who: Who, password: unknown) => {
@@ -459,7 +469,7 @@ export function createAccountRoutes({
 
   router.post(
     "/api/account/password/reset",
-    route(async ({ res, body }) => {
+    route(async ({ req, res, body }) => {
       const owners = store.linkValid("password", body.token);
       // A person's link, from an admin of their organization (routes/people.mts): another secret, spent the same way.
       const persons = !owners && people?.resetValid(body.token) === true;
@@ -469,7 +479,9 @@ export function createAccountRoutes({
       const ended = owners ? store.resetPassword(body.token, hash) : people!.useReset(body.token, hash);
       if (ended === "bad-link") throw new Refusal("bad-link");
       account.ended(ended);
-      attempts.clear();
+      // The owner's link comes from the terminal: the browser they reset from may sign in at once. A person's link, from
+      // an admin, changes nobody's tries.
+      if (owners) attempts.forget(req, deviceKey(account.device(req)));
       return send(res, 200, { ok: true }, NO_STORE);
     }),
   );
@@ -509,6 +521,8 @@ export function createAccountRoutes({
         ...(body.color !== undefined ? { color: cleanColor(body.color) } : {}),
         ...(body.email !== undefined ? { email: cleanEmail(body.email) } : {}),
       };
+      if (patch.name !== undefined && patch.name !== who.user.name && !who.serverOwner && reservedName(patch.name))
+        throw new Refusal("name-reserved");
       if (patch.email !== undefined && patch.email !== who.user.email) {
         const taken = store.userByEmail(patch.email);
         if (taken && taken.id !== who.user.id) throw new Refusal("email-taken");
@@ -662,6 +676,17 @@ export function createAccountRoutes({
   return {
     handle: router.handle,
     /** What the invite's routes (routes/invites.mts) use of the sign-in: the same tries, cookies and checks. */
-    shared: { tried, enter, attempts, refuse, cleanName, cleanEmail, cleanPassword, cleanColor, typed },
+    shared: {
+      tried,
+      enter,
+      inviteAttempts,
+      reservedName,
+      refuse,
+      cleanName,
+      cleanEmail,
+      cleanPassword,
+      cleanColor,
+      typed,
+    },
   };
 }

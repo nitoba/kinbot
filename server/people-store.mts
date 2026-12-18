@@ -12,6 +12,7 @@ import {
   MAX_INVITE_ROOMS,
   PERSON_LINK_MS,
   type InviteRole,
+  type InviteInfo,
   type InviteView,
   type PeopleErrorCode,
   type PersonView,
@@ -49,6 +50,7 @@ const STATUS: Record<PeopleErrorCode, number> = {
   "sign-in-first": 409,
   "email-taken": 409,
   name: 400,
+  "name-reserved": 409,
   email: 400,
   password: 400,
   "password-mismatch": 400,
@@ -110,6 +112,7 @@ export type Accepted = {
   /** The account was made by this very invite. */
   created: boolean;
 };
+export type Inviter = InviteInfo["invitedBy"];
 export type NewAccount = { name: string; email: string; color: string | null; passwordHash: string };
 
 type Row = Record<string, string | number | null>;
@@ -154,7 +157,8 @@ export function createPeopleStore(
   facts: OrgFacts,
   { now = Date.now }: { now?: () => number } = {},
 ) {
-  const { change, run, get, all, insertUser, dropDevices, writePassword, dropCodesPending } = account.internals;
+  const { change, run, get, all, insertUser, pinOwner, dropDevices, writePassword, dropCodesPending } =
+    account.internals;
   const implicit = (orgId: string) => facts.implicitOwner?.(orgId) ?? true;
 
   // ---------- reading ----------
@@ -292,6 +296,7 @@ export function createPeopleStore(
         target,
         orgId,
       );
+      cancelLinksOf(target, orgId, next);
       return { orgId, role: next, rooms };
     });
   }
@@ -313,6 +318,7 @@ export function createPeopleStore(
       if (!leaving && !mayAct(mine, role)) throw new PeopleError("forbidden");
       if (role === "owner" && !keepsAnOwner(orgId, target)) throw new PeopleError("last-owner");
       run("DELETE FROM kinbot_membership WHERE person_id = ? AND org_id = ?", target, orgId);
+      cancelLinksOf(target, orgId, null);
       const left =
         Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM kinbot_membership WHERE person_id = ?", target)?.n) === 0;
       return { ended: left ? dropDevices("user_id = ?", target) : [], left };
@@ -338,9 +344,28 @@ export function createPeopleStore(
 
   // ---------- invites ----------
 
+  /**
+   * Whether the one who made a link may still hand it out: the server's owner always; a person while their role here
+   * allows it. A link whose maker was demoted or left is cancelled with it (`cancelLinksOf`); this is the same rule read
+   * again, for anything that slipped past that.
+   */
+  const makerMay = (invite: InviteRow) =>
+    invite.createdBy === "server-owner" ||
+    mayInviteAs(roleOf({ kind: "person", personId: invite.createdBy }, invite.orgId), invite.role);
+  /** The links someone made here that their role (null: they are gone) no longer hands out stop working, now. */
+  function cancelLinksOf(maker: string, orgId: string, role: Role | null) {
+    for (const row of all<Row>(
+      "SELECT * FROM kinbot_invite WHERE org_id = ? AND created_by = ? AND cancelled_at IS NULL",
+      orgId,
+      maker,
+    ))
+      if (!mayInviteAs(role, toInvite(row).role))
+        run("UPDATE kinbot_invite SET cancelled_at = ? WHERE id = ?", now(), String(row.id));
+  }
+
   /** Cancelled before expired before used up: the reason a person would most want to be told. */
   const stateOf = (invite: InviteRow): InviteState =>
-    invite.cancelledAt !== null
+    invite.cancelledAt !== null || !makerMay(invite)
       ? "cancelled"
       : invite.expiresAt <= now()
         ? "expired"
@@ -418,9 +443,11 @@ export function createPeopleStore(
       const invite = inviteRow(id, orgId);
       if (!invite) throw new PeopleError("not-found");
       mayHandle(mine, invite);
+      // A cancelled link stays cancelled: renewing brings back an expired or used-up one, never one someone stopped.
+      if (stateOf(invite) === "cancelled") throw new PeopleError("invite-cancelled");
       const secret = newSecret();
       run(
-        "UPDATE kinbot_invite SET token_hash = ?, expires_at = ?, used = 0, cancelled_at = NULL WHERE id = ?",
+        "UPDATE kinbot_invite SET token_hash = ?, expires_at = ?, used = 0 WHERE id = ?",
         hashOf(secret),
         now() + invite.validityMs,
         id,
@@ -430,14 +457,14 @@ export function createPeopleStore(
   }
 
   /** The invite a secret opens, whatever its state; null for a secret nobody made. Never reads the secret back. */
-  function inviteBySecret(secret: unknown): { invite: InviteRow; state: InviteState; inviter: string | null } | null {
+  function inviteBySecret(secret: unknown): { invite: InviteRow; state: InviteState; inviter: Inviter | null } | null {
     if (typeof secret !== "string" || !secret || secret.length > 200) return null;
     const row = get<Row>("SELECT * FROM kinbot_invite WHERE token_hash = ?", hashOf(secret));
     if (!row) return null;
     const invite = toInvite(row);
-    const inviter =
-      account.user(invite.createdBy)?.name ??
-      (invite.createdBy === "server-owner" ? (account.owner()?.name ?? null) : null);
+    const user = invite.createdBy === "server-owner" ? account.owner() : account.user(invite.createdBy);
+    // The e-mail and whether it is the server's owner go with the name: a name alone can be anybody's.
+    const inviter = user && { name: user.name, email: user.email, serverOwner: user.id === serverOwnerId() };
     return { invite, state: stateOf(invite), inviter };
   }
 
@@ -469,6 +496,8 @@ export function createPeopleStore(
         if (person === serverOwnerId() || memberRow(person, invite.orgId)) throw new PeopleError("already-member");
       } else {
         if (get('SELECT 1 FROM "user" WHERE email = ?', who.account.email)) throw new PeopleError("email-taken");
+        // A second account only once the first is written down as the server's owner: no date ever decides it.
+        if (!pinOwner()) throw new PeopleError("unavailable");
         person = insertUser(who.account);
         created = true;
       }
@@ -511,6 +540,10 @@ export function createPeopleStore(
       const row = memberRow(target, orgId);
       if (!row) throw new PeopleError("not-found");
       if (!mayAct(mine, toMembership(row).role)) throw new PeopleError("forbidden");
+      // The link opens the whole account, so it needs the same power over the person in every organization they are in:
+      // an admin of one can't take over the owner of another. Otherwise the server's owner makes it at the terminal.
+      for (const other of membershipsOf(target))
+        if (!mayAct(roleOf(actor, other.orgId), other.role)) throw new PeopleError("forbidden");
       const secret = newSecret();
       const expiresAt = now() + PERSON_LINK_MS;
       run(

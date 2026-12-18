@@ -10,6 +10,8 @@ import type { AccountDevice } from "../shared/account.mts";
 import { PEOPLE_TABLES } from "./people-schema.mts";
 
 export const ACCOUNT_DB = "account.db";
+/** The `kinbot_meta` key that holds the server owner's account id. */
+const SERVER_OWNER = "server-owner";
 /** Raise it with a step in `migrate`. A version of Kinbot that knows fewer steps refuses the file (`AccountsTooNew`). */
 export const ACCOUNT_SCHEMA = 1;
 const HOUR = 3600_000;
@@ -194,9 +196,27 @@ export function openAccountStore(
   const USER_COLUMNS = `u.id, u.name, u.email, u.color, u.twoFactorEnabled, u.createdAt, a.password, a.updatedAt`;
   const USER_JOIN = `FROM "user" u JOIN "account" a ON a.userId = u.id AND a.providerId = 'credential'`;
 
-  /** The server's owner: the first account, which every install has had since the account was made. */
+  const accountCount = () => Number(get<{ n: number }>(`SELECT COUNT(*) AS n FROM "user"`)?.n ?? 0);
+  /**
+   * Writes down which account is the server's owner, inside a transaction, when it isn't yet: only while there is exactly
+   * one account, which can only be theirs. False when it can't be known (no account, or several and none pinned).
+   */
+  function pinOwner(): boolean {
+    if (meta(SERVER_OWNER)) return true;
+    if (accountCount() !== 1) return false;
+    putMeta(SERVER_OWNER, String(get<{ id: string }>(`SELECT id FROM "user"`)!.id));
+    return true;
+  }
+  /**
+   * The server's owner: the account `createOwner` made, by the id written down then, never by a date (a clock that went back
+   * would make someone else the oldest). Unpinned, it is the only account there is (one an older Kinbot made while this one
+   * ran), and nobody when there are several: that can't be guessed.
+   */
   function owner(): Owner | null {
-    const row = get<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} ORDER BY u.createdAt, u.rowid LIMIT 1`);
+    const id = meta(SERVER_OWNER);
+    if (id) return user(id);
+    if (accountCount() !== 1) return null;
+    const row = get<UserRow>(`SELECT ${USER_COLUMNS} ${USER_JOIN} LIMIT 1`);
     return row ? toUser(row) : null;
   }
   /** Any account, by its id. */
@@ -274,7 +294,7 @@ export function openAccountStore(
     return change(() => {
       if (get(`SELECT 1 FROM "user"`)) return "exists";
       if (link !== undefined && !linkRow("setup", link)) return "bad-link";
-      insertUser(input);
+      putMeta(SERVER_OWNER, insertUser(input));
       run("DELETE FROM kinbot_link WHERE kind = 'setup'");
       return "created";
     });
@@ -575,6 +595,14 @@ export function openAccountStore(
     });
   }
 
+  // An install from before the owner was pinned has one account, which is theirs: pinned once, before a second can exist.
+  try {
+    if (!meta(SERVER_OWNER) && accountCount() === 1) change(() => void pinOwner());
+  } catch (error) {
+    db.close();
+    throw error;
+  }
+
   return {
     db,
     file,
@@ -626,7 +654,19 @@ export function openAccountStore(
      * For the people's tables (people-store.mts), which change what the accounts hold in the same transactions. `change` is
      * a transaction after the keys' folder is checked; the rest is for use inside it.
      */
-    internals: { change, run, get, all, insertUser, writePassword, dropDevices, clearTwoSteps, dropCodesPending, iso },
+    internals: {
+      change,
+      run,
+      get,
+      all,
+      insertUser,
+      pinOwner,
+      writePassword,
+      dropDevices,
+      clearTwoSteps,
+      dropCodesPending,
+      iso,
+    },
     close: () => db.close(),
   };
 }

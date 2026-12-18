@@ -10,6 +10,7 @@ import type { RoomDiscussionFlow } from "./room-routes.mts";
 import { isResolved, type RoomDiscussions } from "./room-discussions.mts";
 import { ROOM_RUN_OVER, type ChainRun } from "./room-lines.mts";
 import type { ExtraTools, McpAuth } from "./vault-mcp.mts";
+import { isGuest, readAuthor } from "./room-author.mts";
 
 type ToolResult = { content: { type: "text"; text: string }[]; isError?: boolean };
 const toolJson = (value: unknown): ToolResult => ({ content: [{ type: "text", text: JSON.stringify(value) }] });
@@ -109,6 +110,7 @@ export function createRoomMcpTools({
   flow,
   roster,
   projection,
+  guestBlockers,
   log = () => {},
 }: {
   rooms: RoomsStore;
@@ -117,6 +119,11 @@ export function createRoomMcpTools({
   roster: () => Promise<RoomBotView[]>;
   /** T3's projection of a thread: which runs are active on a member's room thread. */
   projection: (threadId: string) => Promise<unknown>;
+  /**
+   * (stage 2.11) Why a bot can't run for a person (room-turn.mts `guestBlockers`). A discussion opened in a person's turn
+   * brings in only bots that can be shared with people; without it, a person's turn opens none.
+   */
+  guestBlockers?: (slug: string) => Promise<string[]>;
   log?: (line: string) => void;
 }): ExtraTools {
   const answeringIn = async (candidates: Room[], slug: string) =>
@@ -165,6 +172,20 @@ export function createRoomMcpTools({
         discussion.anchor.slug === slug &&
         discussion.title === title,
     );
+    // (stage 2.11) The person's words go on in the discussion as theirs: every bot in it must be one that can run for them,
+    // or the discussion would be a way round the lock the channel keeps (a teammate the person could not reach there).
+    const author = turn.fromKey ? null : readAuthor(turn.author);
+    if (isGuest(author)) {
+      const blocked: string[] = [];
+      for (const bot of [slug, ...teammates]) {
+        const reasons = guestBlockers ? await guestBlockers(bot).catch(() => ["not-checked"]) : ["not-checked"];
+        if (reasons.length > 0) blocked.push(bot);
+      }
+      if (blocked.length > 0)
+        return toolError(
+          `This message is from a person in the room, and ${blocked.join(", ")} can't work for people in rooms; open the discussion without ${blocked.length > 1 ? "them" : "it"}, or keep the work in the channel.`,
+        );
+    }
     if (earlier)
       return toolJson({
         discussion: earlier.discussion.title,
@@ -183,6 +204,7 @@ export function createRoomMcpTools({
         plan: typeof args.plan === "string" ? args.plan : undefined,
         text: turn.text.trim() || fallbackText(args),
         fromKey: turn.fromKey,
+        ...(author ? { author } : {}),
       });
       log(`${slug}: room_discussion_open ${channel.name} › ${discussion.title}`);
       return toolJson({

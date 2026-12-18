@@ -1582,15 +1582,17 @@ const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console
 let roomRequests: ReturnType<typeof createRoomRequests>;
 /** The bots' names, kept by the room roster's refreshes, for a request's card. */
 const botNames = new Map<string, string>();
+/** (stage 2.11) Why a bot can't run for a person in a room (`shareBlockers`); a bot that can't be read can't. */
+async function botGuestBlockers(slug: string): Promise<string[]> {
+  const bot = await getBot(slug).catch(() => null);
+  if (!bot) return ["not-checked"];
+  return shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await botIsolated(slug) });
+}
 const roomEngine = createRoomEngine({
   router: roomRouter,
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
   // (stage 2.11) A person's message runs only the bots that can be shared with people; the server owner's own run them all.
-  guestBlockers: async (slug) => {
-    const bot = await getBot(slug).catch(() => null);
-    if (!bot) return ["not-checked"];
-    return shareBlockers(shareFacts(bot), { platform: process.platform, isolated: await botIsolated(slug) });
-  },
+  guestBlockers: botGuestBlockers,
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -1641,6 +1643,7 @@ const roomMcpTools = createRoomMcpTools({
   roster: async () => (await listBots()).filter((bot) => !bot.adopted) as RoomBotView[],
   projection: (threadId) =>
     withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
+  guestBlockers: botGuestBlockers, // (stage 2.11) a person's turn opens a discussion only with bots that can work for them
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");

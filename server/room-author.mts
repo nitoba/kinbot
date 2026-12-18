@@ -2,7 +2,14 @@
 // only ever worked out here, from who the gate says is asking (principal.mts): never from the request's body, so a message cannot
 // say it is somebody else's. The record is a snapshot (a name changed later does not rewrite what was said), and the bot's prompt
 // names the author as data: a display name is somebody's text, so it is cut down to a few safe characters before any bot reads it.
-import type { OrgRole, Principal } from "./principal.mts";
+// The web reads room-lines.mts, which reads this file: it imports nothing of the server's (principal.mts needs node's types).
+type OrgRole = "visitor" | "member" | "admin" | "owner";
+/** The part of `Principal` (principal.mts) an author is worked out from; the real one is assignable to it. */
+type Principal =
+  | { kind: "server-owner"; personId: string }
+  | { kind: "person"; personId: string; memberships: { orgId: string; role: OrgRole; rooms: string[] }[] }
+  | { kind: "bot"; slug: string }
+  | { kind: "anonymous" };
 
 /** Who wrote a message: kept on the turn, returned by the room's API, and told to the bots that answer it. */
 export type MessageAuthor = {

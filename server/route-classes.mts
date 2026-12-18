@@ -163,6 +163,14 @@ const roomRequests: OrgRoute = ({ write }) => ({
   action: write ? "room.post" : "room.read",
   about: { of: "room", from: "path" },
 });
+/**
+ * (stage 2.7) A room's files: reading one is the room's (any role that opened it, a Visitor too); putting one in is talking (a
+ * Member's). The handler keeps to the room's own files, whatever key is named.
+ */
+const roomFiles: OrgRoute = ({ write }) => ({
+  action: write ? "room.post" : "room.read",
+  about: { of: "room", from: "path" },
+});
 /** A room by its id: reading it, talking in it (`/messages`), or changing it. */
 const roomById: OrgRoute = ({ write, pathname }) => {
   const about: Subject = { of: "room", from: "path" };
@@ -234,6 +242,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/push/subscribe", mine],
   ["/api/push/test", mine],
   ["/api/push/unsubscribe", mine],
+  ["/api/room-live", reads({ action: "room.read", about: { of: "list" } })], // (stage 2.6) the rooms a person may open, as they change
   ["/api/rooms", { read: { action: "room.list", about: { of: "list" } }, write: unscoped("room.manage") }],
   ["/api/router", unscoped("app.manage")],
   ["/api/router/", unscoped("app.manage")],
@@ -295,6 +304,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
+  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/, roomFiles],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/requests(?:\/([\w.:-]{1,200})\/(approve|deny|answer))?$/, roomRequests],
   [/^\/api\/routine-models(?:\/([^/]+))?$/, unscoped("routines.manage")],
   [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, unscoped("skills.manage")],

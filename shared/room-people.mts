@@ -1,4 +1,4 @@
-// What the server tells the app about people in rooms (organizations stage 2.4, 2.8 and 2.9), for the server and the web app.
+// What the server tells the app about people in rooms (organizations stage 2.4, 2.5, 2.6, 2.7, 2.8 and 2.9), for the server and the web app.
 // The rules are in docs/internals.md, "People in rooms". Plain data only: nothing here decides who may do what.
 
 /** Who wrote a message (server/room-author.mts `MessageAuthor`). */
@@ -91,3 +91,153 @@ export type RequestRefusalCode =
   | "gone" // 409: the request is not waiting any more (answered elsewhere, or the run ended)
   | "bad-answer" // 400
   | "t3-failed"; // 502: T3 refused; nothing was recorded, the person may try again
+
+// ---------- What a person is served of a room's conversation (organizations stage 2.5, 2.6 server half, 2.7) ----------
+// A person never talks to T3: the gateway reads each member's thread itself and hands the person this reduced view.
+// `GET /api/rooms/:id` and `GET /api/rooms` answer in these shapes for a person (the server owner's answers are unchanged).
+// Nothing here carries a thread id, a run id, a tool's input or output, a path, a prompt, a Vault value or an approval's details.
+
+/** How one bot's part of a turn stands. `skipped`: it was not asked (a person's message can't reach it: `reasons`). */
+export type ReplyStatus = "working" | "done" | "failed" | "stopped" | "skipped";
+
+/** What a step of the bot's work was, in words the page translates ("Read 3 files"). Never a name, a path or a command. */
+export type ProgressKind = "read" | "search" | "edit" | "command" | "web" | "agent" | "tool";
+
+/**
+ * A safe, reduced view of what a bot is doing or did for one reply: how many steps of each kind, the names of the tools it
+ * called (only names, 48 characters at most, at most 8), and whether it waits. Counted from the run's own tool rows;
+ * their inputs and outputs are never read into it.
+ */
+export type ReplyProgress = {
+  /** In the order each kind first happened. */
+  steps: { kind: ProgressKind; count: number }[];
+  /** Names of tools that are not one of the kinds above (an app's tool, a room tool): `room_discussion_open`. */
+  tools: string[];
+  /** The kind of the step in progress now; null when between steps or finished. */
+  now: ProgressKind | null;
+  /** Waiting on someone: the details are in `/api/rooms/:id/requests`, never here. */
+  waitingOn: "approval" | "question" | null;
+};
+
+/** A file of a room's conversation: a person's upload or a bot's file. `url` is the room's own route, served by the gateway. */
+export type RoomFileView = {
+  /** Opaque and stable for this room: not T3's id. */
+  id: string;
+  type: "image" | "file";
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** `GET /api/rooms/<room>/files/<id>` */
+  url: string;
+};
+
+/** One bot's answer to a turn (`turn.replies`, in the order the turn's runs started; a bot that was brought in twice shows twice). */
+export type TurnReplyView = {
+  slug: string;
+  name: string;
+  label?: string;
+  color?: string;
+  shape?: string;
+  avatarImage?: string | null;
+  status: ReplyStatus;
+  /** Markdown, secrets masked. The final answer when `done`; while `working`, the answer so far (`partial`) or "". */
+  text: string;
+  /** The text is still being written. */
+  partial?: boolean;
+  /** When the bot began and when its answer (or its failure) was recorded. */
+  startedAt: string | null;
+  at: string | null;
+  /** Null when the bot made no tool call (or the room can't tell). */
+  progress: ReplyProgress | null;
+  files: RoomFileView[];
+  /** `done` with no words, `failed`/`stopped` and why: `passed` (nothing to add), `no-reply`, `timeout`. */
+  why?: "passed" | "no-reply" | "timeout";
+  /** For `skipped`: `shareBlockers` words (`codex`, `windows`, `not-isolated`…). */
+  reasons?: string[];
+  /** It spoke because another bot brought it in: nobody waits for it. */
+  viaBot?: boolean;
+};
+
+/** A message of the room as a person is served it. */
+export type PersonTurnView = {
+  id: string;
+  at: string;
+  text: string;
+  mentions: string[];
+  replyTo: string | null;
+  status: "queued" | "running" | "done" | "stopped" | "interrupted" | "failed";
+  author?: RoomAuthorView;
+  fromKey?: string;
+  attachments: RoomFileView[];
+  skipped?: SkippedBot[];
+  /** Which bots were asked and how each stands (`status` absent: still answering). No run, message or reply ids. */
+  runs: { slug: string; status?: string; at?: string; viaBot?: boolean }[];
+  /** Each answer of the members. Empty in a live `turn` event (replies come as `reply` events) and in the `202` of a post. */
+  replies: TurnReplyView[];
+};
+
+/** A member of a room as a person sees it (no thread, model or run mode). */
+export type PersonMemberView = {
+  slug: string;
+  name: string;
+  label: string;
+  color: string;
+  shape: string;
+  avatarImage: string | null;
+  status: "pending" | "ready" | "unavailable";
+  removed?: boolean;
+};
+
+/** `GET /api/rooms/:id` for a person: `{ room: PersonRoomView }`. */
+export type PersonRoomView = {
+  id: string;
+  name: string;
+  description: string;
+  section: string | null;
+  pinned: boolean;
+  createdAt: string;
+  parentId?: string | null;
+  /** How the room answers: its mode and who leads. Never its guidance, model or limits. */
+  settings: { mode: "panel" | "roundtable"; lead: string };
+  members: PersonMemberView[];
+  formerMembers: PersonMemberView[];
+  turns: PersonTurnView[];
+};
+
+// ---------- The live channel: GET /api/room-live (server-sent events) ----------
+
+/** What a person's live channel says, as `event: <type>` with the JSON below as `data:`. Nothing arrives for a room they may not open. */
+export type RoomLiveEvent =
+  /** The channel is open. `rooms`: the rooms it follows. */
+  | { type: "hello"; rooms: string[] }
+  /** A message is new, or its status, skipped list, files or runs changed. `turn.replies` is empty: replies come as `reply`. */
+  | { type: "turn"; roomId: string; turn: PersonTurnView }
+  /** One bot's part changed (status, progress, files or text). `index` is its place in the turn's `replies`. The text is `text`, or only its tail: `text = previous.slice(0, textFrom) + textAppend`. */
+  | {
+      type: "reply";
+      roomId: string;
+      turnId: string;
+      index: number;
+      reply: Omit<TurnReplyView, "text"> & { text?: string; textFrom?: number; textAppend?: string };
+    }
+  /** Something a bot waits on appeared or was answered: read `GET /api/rooms/:id/requests`. */
+  | { type: "requests"; roomId: string }
+  /** The person was given the room (`granted`) or lost it (`lost`; no more events for it). */
+  | { type: "room"; roomId: string; access: "granted" | "lost" }
+  /** Too much changed to say piece by piece: read the room again. */
+  | { type: "resync"; roomId: string }
+  /** The person's access ended (removed, role changed to one that can't read): the channel closes after this. */
+  | { type: "end"; reason: "access" };
+
+/** `POST /api/rooms/:id/files?name=<file name>` (a member's; the file is the body): the file, to be named in a message's `attachments`. */
+export type RoomUploadAnswer = { file: RoomFileView };
+/** The refusals of an upload or a download: `code`. */
+export type RoomFileRefusal =
+  | "too-large" // 413: past 20 MB
+  | "type-not-allowed" // 415: not one of the kinds a person may attach
+  | "not-what-it-says" // 415: the first bytes or the type header say it is something else
+  | "empty" // 400
+  | "too-many" // 429: too many files waiting for a message, or too many a minute
+  | "room-full" // 507: the room's folder is at its limit
+  | "unknown-file" // 404 on a message: a file it names is not the sender's, or was already sent
+  | "t3-failed"; // 502: the bots' copy couldn't be made; nothing was kept, try again

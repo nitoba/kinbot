@@ -17,7 +17,9 @@ import {
   validateMembers,
   type BotIdentity,
   type Room,
+  type RoomAttachment,
   type RoomMember,
+  type RoomTurn,
   type RoomsStore,
 } from "./rooms.mts";
 import {
@@ -47,6 +49,17 @@ export type RoomBotView = BotIdentity & {
   projectId?: string | null;
   mainThreadId?: string | null;
   model?: unknown;
+};
+
+/**
+ * (stage 2.5) How a room is shown to a person who isn't the server's owner (room-person-view.mts): the person's own view of the room and
+ * its turns, with the members' replies; the list without the threads; and the files a message names, taken from their own uploads.
+ */
+export type PersonPresenter = {
+  room(room: Room, roster: Map<string, RoomBotView>): Promise<unknown>;
+  summary(summary: any): unknown;
+  turn(room: Room, turn: RoomTurn): unknown;
+  claim(room: Room, requested: unknown): Promise<{ attachments: RoomAttachment[]; release(): Promise<void> }>;
 };
 
 /** An access key that writes in a room: whose its messages are, and what each of them waits for. */
@@ -273,6 +286,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
         key,
         only,
         author: signedAuthor = null,
+        person = null,
       }: {
         key?: RoomKey;
         /** (#306) A person's list holds only the rooms they may open (gate.mts); the server's owner has no such filter. */
@@ -282,6 +296,8 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
          * source of a message's author: the request's own body is never read for one. None for an access key's program.
          */
         author?: MessageAuthor | null;
+        /** (stage 2.5) Set when a person asks (not the server's owner): what they are shown is theirs, not the owner's view. */
+        person?: PersonPresenter | null;
       } = {},
     ): Promise<boolean> {
       const path = url.pathname;
@@ -290,6 +306,9 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       const [, id, action] = rest.split("/");
       const method = req.method ?? "GET";
       const write = method !== "GET" && method !== "HEAD";
+      /** A room as the one who asks is shown it. */
+      const shown = async (room: Room, roster?: Map<string, RoomBotView>) =>
+        person ? person.room(room, roster ?? (await bySlug())) : view(room, roster);
 
       try {
         if (write) {
@@ -315,11 +334,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
                 200,
                 {
                   rooms: await Promise.all(
-                    (nested?.channels ?? list).map(async (candidate) => ({
-                      ...(await summary(candidate, roster)),
-                      ...mask(nested?.extras(candidate)),
-                      threadIds: threadIds(candidate),
-                    })),
+                    (nested?.channels ?? list).map(async (candidate) => {
+                      const line = {
+                        ...(await summary(candidate, roster)),
+                        ...mask(nested?.extras(candidate)),
+                        threadIds: threadIds(candidate),
+                      };
+                      return person ? person.summary(line) : line;
+                    }),
                   ),
                 },
                 { "cache-control": "no-store" },
@@ -337,7 +359,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               members.map((bot) => bot.slug),
               roster,
             );
-            return (send(res, 201, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true);
+            return (send(res, 201, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
           return (send(res, 405, { error: "method not allowed" }), true);
         }
@@ -349,7 +371,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
 
         if (!action) {
           if (method === "GET")
-            return (send(res, 200, { room: await view(room, roster) }, { "cache-control": "no-store" }), true);
+            return (send(res, 200, { room: await shown(room, roster) }, { "cache-control": "no-store" }), true);
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
             const members = Array.isArray(body.members)
@@ -363,7 +385,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             );
             const pending = updated.members.filter((member) => !member.threadId).map((member) => member.slug);
             const launched = pending.length > 0 ? await launchMembers(updated, pending, roster) : updated;
-            return (send(res, 200, { room: await view(launched, roster) }, { "cache-control": "no-store" }), true);
+            return (send(res, 200, { room: await shown(launched, roster) }, { "cache-control": "no-store" }), true);
           }
           if (method === "DELETE") return (send(res, 200, { ok: true, threads: await deleteRoom(room) }), true);
           return (send(res, 405, { error: "method not allowed" }), true);
@@ -383,12 +405,20 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
                 true
               );
           }
-          const files = validateAttachments((body as { attachments?: unknown }).attachments);
+          // (stage 2.7) A person names only files they uploaded to this room (their keys): T3's own ids are never taken from them.
+          const claimed = person ? await person.claim(room, (body as { attachments?: unknown }).attachments) : null;
+          const files = validateAttachments(
+            claimed ? claimed.attachments : (body as { attachments?: unknown }).attachments,
+          );
           const attachments = key ? keyAttachments(files) : files;
-          if (!text.trim() && !attachments.length && !body.mentions?.length)
+          if (!text.trim() && !attachments.length && !body.mentions?.length) {
+            await claimed?.release();
             return (send(res, 400, { error: "a message needs text or a file" }), true);
-          if (text.length > MAX_MESSAGE)
+          }
+          if (text.length > MAX_MESSAGE) {
+            await claimed?.release();
             return (send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true);
+          }
           const author = key ? null : readAuthor(signedAuthor);
           const message = {
             text,
@@ -405,8 +435,16 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             discussionFlow && !isGuest(author)
               ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))
               : engine.send(id, message);
-          const result = await (key ? key.pace(deliver) : deliver());
-          return (send(res, 202, result, { "cache-control": "no-store" }), true);
+          const result = await (key ? key.pace(deliver) : deliver()).catch(async (error: unknown) => {
+            await claimed?.release(); // the message wasn't taken: the files are the person's again
+            throw error;
+          });
+          return (
+            send(res, 202, person ? { ...result, turn: person.turn(room, result.turn) } : result, {
+              "cache-control": "no-store",
+            }),
+            true
+          );
         }
 
         if (action === "stop" && method === "POST") {
@@ -440,7 +478,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
                 send(
                   res,
                   200,
-                  { room: await view(await rooms.clearTurns(id), roster) },
+                  { room: await shown(await rooms.clearTurns(id), roster) },
                   { "cache-control": "no-store" },
                 ),
                 true
@@ -504,7 +542,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               }
               latest = await rooms.setMember(id, member.slug, patch);
             }
-            return (send(res, 200, { room: await view(latest, roster) }, { "cache-control": "no-store" }), true);
+            return (send(res, 200, { room: await shown(latest, roster) }, { "cache-control": "no-store" }), true);
           };
           return await (discussions ? discussions.withChannel(id, startOver) : startOver(null));
         }
@@ -524,7 +562,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
               ? err.status
               : 500;
         if (status >= 500) log(`[rooms] ${method} ${path}: ${(err as Error).message}`);
-        return (send(res, status, { error: (err as Error).message ?? "rooms failed" }), true);
+        const code = (err as { code?: unknown }).code;
+        return (
+          send(res, status, {
+            error: (err as Error).message ?? "rooms failed",
+            ...(typeof code === "string" ? { code } : {}),
+          }),
+          true
+        );
       }
     },
   };

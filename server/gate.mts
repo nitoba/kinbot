@@ -34,6 +34,11 @@ export type GateWorld = {
   orgExists(orgId: string): Maybe<boolean>;
   botOrg(slug: string): Maybe<string | null>;
   roomOrg(roomId: string): Maybe<string | null>;
+  /**
+   * (stage 2.5) The channel a discussion was opened from, or null for a room that is not one. A discussion is a room of its own, so a
+   * person is never "given" it; they may open it when they may open its channel, in the same organization.
+   */
+  roomParent?(roomId: string): Maybe<string | null>;
   /** The organization of the bot whose T3 project this is. */
   projectOrg(projectId: string): Maybe<string | null>;
   /** The organization of the bot or room a conversation belongs to (its id, with or without its `%3A`). */
@@ -52,7 +57,7 @@ export type GateScope = {
   /** The organizations where the person's role allows what they asked, with the membership. */
   orgs: ReadonlyMap<string, Membership>;
   /** Whether the person may open this room: it is in an organization where they have a role for it, and they were given it. */
-  mayOpenRoom(room: { id: string }): Promise<boolean>;
+  mayOpenRoom(room: { id: string; parentId?: string | null }): Promise<boolean>;
 };
 
 export type GateVerdict =
@@ -155,6 +160,13 @@ export function createGate({
     }
   }
 
+  /** Whether a membership may open a room: one it was given, or a discussion of one it was given (same organization). */
+  async function mayOpenHere(membership: Membership, orgId: string, roomId: string, parentId?: string | null) {
+    if (mayOpen(membership, roomId)) return true;
+    const parent = parentId === undefined ? ((await world.roomParent?.(roomId)) ?? null) : parentId;
+    return Boolean(parent && (await world.roomOrg(parent)) === orgId && mayOpen(membership, parent));
+  }
+
   /** The organization a thing is in, or null when it is nowhere. */
   async function orgOfThing(
     about: Exclude<Subject, { of: "unscoped" | "list" }>,
@@ -195,7 +207,12 @@ export function createGate({
       async mayOpenRoom(room) {
         const org = await world.roomOrg(room.id);
         const membership = org ? orgs.get(org) : undefined;
-        return Boolean(org && membership && (await world.orgExists(org)) && mayOpen(membership, room.id));
+        return Boolean(
+          org &&
+          membership &&
+          (await world.orgExists(org)) &&
+          (await mayOpenHere(membership, org, room.id, room.parentId)),
+        );
       },
     };
     if (about.of === "unscoped") return no(404, principal, `${action} is not kept to an organization yet`);
@@ -210,7 +227,7 @@ export function createGate({
     if (!org || !(await world.orgExists(org))) return no(404, principal, `${about.of} is nowhere`);
     const membership = orgs.get(org);
     if (!membership) return no(404, principal, `no role in the organization that may ${action}`);
-    if (about.of === "room" && !mayOpen(membership, value))
+    if (about.of === "room" && !(await mayOpenHere(membership, org, value)))
       return no(404, principal, "a room the person was not given");
     if (action === "executor.manage" && !(await world.ownsExecutor(org)))
       return no(404, principal, "the server owner's Executor");

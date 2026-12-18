@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { later } from "./test-cleanup.mts";
 import { DatabaseSync } from "node:sqlite";
 import { ORGANIZATIONS_DB, openOrganizationsStore } from "./organizations-store.mts";
 
@@ -62,7 +63,7 @@ async function start(root: string) {
 }
 
 async function stop(child: ChildProcess) {
-  if (child.exitCode !== null) return;
+  if (child.exitCode !== null || child.signalCode !== null) return;
   child.kill("SIGTERM");
   await once(child, "exit");
 }
@@ -78,7 +79,8 @@ const ask = async (base: string, method: string, pathname: string, body?: unknow
 
 test("organizations that can't be placed leave rooms as they were", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "organizations-down-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  // Last added, first run: the gateway has exited before its folder is removed (#352); the retries only cover a slow disk.
+  later(t, () => rm(root, { recursive: true, force: true, maxRetries: 5 }));
   for (const slug of ["alpha", "beta"]) {
     const dir = path.join(root, "bots", slug);
     await mkdir(path.join(dir, ".bot"), { recursive: true });
@@ -89,7 +91,7 @@ test("organizations that can't be placed leave rooms as they were", async (t) =>
   }
   // A first start makes the keys' folder; then the registry is made again, with no organization in it yet.
   let { child } = await start(root);
-  t.after(() => stop(child));
+  later(t, () => stop(child));
   await stop(child);
   const keysRoot = path.join(root, ".config", "kinbot", "keys");
   const [install] = readdirSync(keysRoot);
@@ -99,7 +101,7 @@ test("organizations that can't be placed leave rooms as they were", async (t) =>
   // Another process writes: the gateway opens the file but can't place anything (it waits 5 s, then gives up).
   const holder = new DatabaseSync(db);
   holder.exec("PRAGMA journal_mode = WAL; BEGIN IMMEDIATE");
-  t.after(() => holder.close());
+  later(t, () => holder.close());
 
   let base: string;
   ({ base, child } = await start(root));

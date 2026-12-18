@@ -218,6 +218,7 @@ test("a person whose message nobody could answer is told, and the owner's own fa
   await waitFor(() => runtime.dispatched.length === 1, "the dispatch");
   runtime.fail("thread-alpha");
   await waitFor(async () => (await rooms.get(room.id))!.turns[0]!.status === "failed", "the failure");
+  await waitFor(() => pushed.some((one) => one.kind === "failed"), "the failure notice"); // sent right after the turn is written
   assert.deepEqual(
     pushed.filter((one) => one.kind === "failed").map((one) => one.author),
     [ana],
@@ -226,6 +227,7 @@ test("a person whose message nobody could answer is told, and the owner's own fa
   await waitFor(() => runtime.dispatched.length === 2, "the second dispatch");
   runtime.fail("thread-alpha");
   await waitFor(async () => (await rooms.get(room.id))!.turns[1]!.status === "failed", "the second failure");
+  await new Promise((resolve) => setTimeout(resolve, 60)); // a notice, if there were one, comes right after the write
   assert.equal(pushed.filter((one) => one.kind === "failed").length, 1);
   await engine.stop(room.id);
   await done();

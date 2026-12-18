@@ -41,6 +41,8 @@ import { pickable } from "../../lib/kinbot/providersModel";
 import { useProviders } from "../../lib/kinbot/providers";
 import { createOrganization, openDialog, openSettings, switchOrganization, useApp } from "../../store";
 import { Avatar } from "../Avatar";
+import { usePerson } from "../../lib/kinbot/people/personStore";
+import { switchPersonOrganization } from "../../store/personSlice";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
 import { Chip } from "./finish";
@@ -101,6 +103,8 @@ export function OrgSwitcher({ inline, compact }: { inline?: boolean; compact?: b
   const list = useOrganizations((s) => s.list);
   const current = useCurrentOrganization();
   const pending = useOrgPending();
+  // Someone invited: only the organizations they are in, and no way to make or set one up (those are the server owner's).
+  const asPerson = usePerson((state) => state.person !== null);
   const [open, setOpen] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const menuId = useId();
@@ -123,7 +127,9 @@ export function OrgSwitcher({ inline, compact }: { inline?: boolean; compact?: b
   const waitingElsewhere = [...pending].some(([id, count]) => id !== current.id && count > 0);
   const choose = (org: Organization) => {
     setOpen(false);
-    if (org.id !== current.id) void switchOrganization(org.id);
+    if (org.id === current.id) return;
+    if (asPerson) void switchPersonOrganization(org.id);
+    else void switchOrganization(org.id);
   };
   // Arrow keys move between the rows of the list.
   const move = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -187,7 +193,9 @@ export function OrgSwitcher({ inline, compact }: { inline?: boolean; compact?: b
                         ? t("org.pending", { count: waiting })
                         : org.id === current.id && list.length > 3
                           ? t("org.current")
-                          : t("org.counts", { bots: org.bots, rooms: org.rooms })}
+                          : asPerson
+                            ? t("people.orgRooms", { count: org.rooms })
+                            : t("org.counts", { bots: org.bots, rooms: org.rooms })}
                     </span>
                   </span>
                   {org.id === current.id ? (
@@ -199,40 +207,42 @@ export function OrgSwitcher({ inline, compact }: { inline?: boolean; compact?: b
               );
             })}
           </div>
-          <div className="org-pop-foot">
-            <button
-              type="button"
-              role="menuitem"
-              data-org-item=""
-              className="org-item org-action"
-              onClick={() => {
-                setOpen(false);
-                openNewOrganization();
-              }}
-            >
-              <span className="org-plus" aria-hidden="true">
-                <PlusIcon size={15} />
-              </span>
-              {t("org.new")}
-            </button>
-            {list.length > 1 && (
+          {!asPerson && (
+            <div className="org-pop-foot">
               <button
                 type="button"
                 role="menuitem"
                 data-org-item=""
-                className="org-item org-action org-action-quiet"
+                className="org-item org-action"
                 onClick={() => {
                   setOpen(false);
-                  openSettings("organization");
+                  openNewOrganization();
                 }}
               >
-                <span className="org-plus org-plus-bare" aria-hidden="true">
-                  <Settings2Icon size={15} />
+                <span className="org-plus" aria-hidden="true">
+                  <PlusIcon size={15} />
                 </span>
-                {t("org.configure")}
+                {t("org.new")}
               </button>
-            )}
-          </div>
+              {list.length > 1 && (
+                <button
+                  type="button"
+                  role="menuitem"
+                  data-org-item=""
+                  className="org-item org-action org-action-quiet"
+                  onClick={() => {
+                    setOpen(false);
+                    openSettings("organization");
+                  }}
+                >
+                  <span className="org-plus org-plus-bare" aria-hidden="true">
+                    <Settings2Icon size={15} />
+                  </span>
+                  {t("org.configure")}
+                </button>
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>

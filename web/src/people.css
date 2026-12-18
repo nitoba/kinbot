@@ -1,0 +1,774 @@
+/* People, roles and invites (organizations stage 2; Pencil section 45): the invite's page, Settings › People, the invite sheet,
+ * and the app of someone invited (their sidebar, Início, the room, the screens of "your access ended"). It uses the tokens and
+ * pieces the app already has (cards, rows, the door's card); what moves uses the shared motion tokens (motion.css), so
+ * `prefers-reduced-motion` stops it. Touch targets are 44 px on a phone. */
+
+/* ---- The server owner's mark: the crown, wherever they are named ---- */
+.people-owner-mark {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 16px;
+  white-space: nowrap;
+}
+
+/* ---- Words ---- */
+.people-label {
+  margin: 0 0 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+.people-quiet {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+  text-wrap: pretty;
+}
+.people-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 21px;
+  text-wrap: pretty;
+}
+.people-subtitle {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 18px;
+  font-weight: 600;
+  line-height: 24px;
+}
+
+/* ---- The invite's page ---- */
+.acc-card:has(.people-invite) {
+  width: min(540px, 100%);
+}
+.people-invite {
+  display: grid;
+  gap: 16px;
+  max-height: min(78dvh, 780px);
+  padding-right: 2px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.people-invite-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.people-invite-title {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+  gap: 4px;
+}
+.people-invite-title .acc-card-title {
+  font-size: 21px;
+  line-height: 26px;
+  text-wrap: balance;
+}
+.people-invite-by {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.people-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.people-chip {
+  display: inline-flex;
+  min-height: 26px;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: var(--fill-1);
+  font-size: 12.5px;
+}
+.people-reach {
+  display: grid;
+  gap: 6px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--fill-1);
+}
+.people-reach ul {
+  display: grid;
+  gap: 8px;
+  margin: 0 0 2px;
+  padding: 0;
+  list-style: none;
+}
+.people-reach li {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.people-reach li span {
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+.people-validity {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-align: right;
+}
+
+/* ---- Settings › People ---- */
+.people-set {
+  display: grid;
+  gap: 22px;
+}
+.people-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.people-search {
+  display: flex;
+  min-width: 200px;
+  min-height: 40px;
+  flex: 1;
+  align-items: center;
+  gap: 8px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  transition: border-color var(--motion-fast, 120ms) ease-out;
+}
+.people-search:focus-within {
+  border-color: color-mix(in srgb, var(--action, var(--bot)) 62%, var(--edge));
+}
+.people-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14px;
+  outline: none;
+}
+.people-block {
+  display: grid;
+  gap: 10px;
+}
+.people-updating {
+  margin-left: 10px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 400;
+}
+.people-live {
+  min-height: 0;
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.people-live:empty {
+  display: none;
+}
+.people-list {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  list-style: none;
+}
+.people-row,
+.people-invite-row {
+  position: relative;
+  display: grid;
+  min-height: 64px;
+  grid-template-columns: 40px minmax(0, 1.4fr) minmax(0, 1fr) 150px 36px;
+  align-items: center;
+  gap: 14px;
+  padding: 10px 14px;
+  transition: background-color var(--motion-fast, 120ms) ease-out;
+}
+.people-row + .people-row,
+.people-invite-row + .people-invite-row {
+  border-top: 1px solid var(--edge);
+}
+.people-row:hover {
+  background: var(--fill-1);
+}
+.people-row[data-busy] {
+  opacity: 0.65;
+}
+.people-row-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.people-row-copy > b {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 20px;
+}
+.people-row-copy > span {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 17px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-you {
+  padding: 0 7px;
+  border-radius: 999px;
+  background: var(--fill-2);
+  color: var(--text-subtle);
+  font-size: 11px;
+  font-weight: 500;
+  line-height: 16px;
+}
+.people-row-rooms {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+  font-size: 13px;
+  line-height: 18px;
+}
+.people-row-rooms > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-row-role {
+  min-width: 0;
+}
+.people-row-role .kin-select,
+.people-row-role > button {
+  width: 100%;
+}
+.people-role-fixed {
+  display: inline-flex;
+  min-height: 36px;
+  align-items: center;
+  padding: 0 12px;
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+.people-more-btn {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  color: var(--text-subtle);
+}
+.people-more-btn:hover {
+  background: var(--fill-2);
+  color: var(--fg);
+}
+.people-row-note {
+  grid-column: 2 / -1;
+  margin: -4px 0 2px;
+  color: var(--warn-text);
+  font-size: 12px;
+}
+.people-more {
+  min-height: 40px;
+  justify-self: start;
+  padding: 0 4px;
+  color: var(--bot-text);
+  font-size: 13px;
+  font-weight: 500;
+}
+.people-more:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.people-invite-row {
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+}
+.people-invite-row[data-state]:not([data-state="pending"]) {
+  opacity: 0.85;
+}
+.people-invite-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--fill-2);
+  color: var(--text-subtle);
+}
+.people-row-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+/* ---- The sheets ---- */
+.people-sheet-body {
+  display: grid;
+  gap: 16px;
+  padding: 4px 22px 18px;
+}
+.people-field {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+.people-pair {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.people-rooms {
+  display: grid;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  list-style: none;
+}
+.people-rooms[data-disabled] {
+  opacity: 0.6;
+}
+.people-rooms li + li {
+  border-top: 1px solid var(--edge);
+}
+.people-rooms li label {
+  display: flex;
+  min-height: 48px;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.people-rooms li[data-blocked] label {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+.people-room-copy {
+  display: grid;
+  min-width: 0;
+  gap: 1px;
+}
+.people-room-copy b {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 14px;
+  font-weight: 600;
+}
+.people-room-copy span {
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 17px;
+}
+.people-room-block {
+  color: var(--warn-text) !important;
+}
+.people-asks {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding: 10px 14px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  font-size: 13px;
+  line-height: 18px;
+  list-style: none;
+}
+.people-empty {
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  padding: 16px;
+  border: 1px dashed var(--edge);
+  border-radius: 14px;
+  font-size: 13.5px;
+}
+.people-empty span {
+  color: var(--text-subtle);
+}
+
+/* ---- The app of someone invited ---- */
+.people-account {
+  display: flex;
+  min-height: 56px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 10px;
+  margin: 0 8px 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  text-align: left;
+  transition: background-color var(--motion-fast, 120ms) ease-out;
+}
+.people-account:hover,
+.people-account[aria-current] {
+  background: var(--bg-active, var(--fill-2));
+}
+.people-account-copy {
+  display: grid;
+  min-width: 0;
+  flex: 1;
+}
+.people-account-copy b {
+  overflow: hidden;
+  font-size: 13.5px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-account-copy span {
+  overflow: hidden;
+  color: var(--text-subtle);
+  font-size: 12px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-welcome {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 16px;
+  padding: 20px 22px;
+  border: 1px solid color-mix(in srgb, var(--bot) 34%, var(--edge));
+  border-radius: 20px;
+  background: color-mix(in srgb, var(--bot) 7%, var(--surface-raised));
+}
+.people-welcome-copy {
+  min-width: 220px;
+  flex: 1;
+}
+.people-welcome-copy h2 {
+  margin: 0 0 4px;
+  font-family: var(--font-display, inherit);
+  font-size: 20px;
+  font-weight: 600;
+  line-height: 26px;
+}
+.people-welcome-copy p {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 14px;
+  line-height: 20px;
+}
+.people-hello {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.people-hello h1 {
+  margin: 0;
+  font-family: var(--font-display, inherit);
+  font-size: 26px;
+  font-weight: 600;
+  line-height: 32px;
+}
+.people-hello p {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 13.5px;
+}
+.people-rooms-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.people-room-card {
+  display: flex;
+  width: 100%;
+  min-height: 72px;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--surface-raised);
+  text-align: left;
+  transition:
+    border-color var(--motion-fast, 120ms) ease-out,
+    transform var(--motion-fast, 120ms) ease-out;
+}
+.people-room-card:hover {
+  border-color: var(--edge-hover, var(--edge));
+}
+.people-dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--attention, var(--warn));
+}
+
+/* ---- The room ---- */
+.people-room {
+  position: relative;
+  min-height: 0;
+}
+.people-room-head {
+  display: flex;
+  height: 54px;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  padding: 0 20px;
+}
+.people-room-head h1 {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: baseline;
+  gap: 6px;
+  margin: 0;
+  font-size: 14px;
+  line-height: 20px;
+}
+.people-room-faces {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+.people-room-scroll {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+.people-room-flow {
+  display: grid;
+  align-content: start;
+  max-width: 820px;
+  min-height: 100%;
+  margin: 0 auto;
+  padding: 8px 24px 24px;
+}
+.people-answering {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 0 42px;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+}
+.people-approval {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin: 12px 0 0 42px;
+  padding: 12px 14px;
+  border: 1px solid color-mix(in srgb, var(--warn) 45%, var(--edge));
+  border-radius: 14px;
+  background: var(--warn-bg);
+  color: var(--warn-text);
+  font-size: 13px;
+  line-height: 18px;
+}
+.people-approval[data-state="approved"],
+.people-approval[data-state="declined"] {
+  border-color: var(--edge);
+  background: var(--fill-1);
+  color: var(--fg);
+}
+.people-approval > span {
+  display: grid;
+  gap: 2px;
+}
+.people-approval b {
+  font-weight: 600;
+}
+.people-approval i {
+  color: var(--text-subtle);
+  font-style: normal;
+}
+.people-readonly {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  margin: 0 auto 18px;
+  padding: 14px 18px;
+  width: min(760px, calc(100% - 32px));
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+}
+.people-readonly span {
+  display: grid;
+  gap: 1px;
+  font-size: 13px;
+}
+.people-readonly b {
+  color: var(--fg);
+  font-size: 14px;
+}
+.people-readonly i {
+  font-style: normal;
+}
+.people-composer {
+  display: grid;
+  flex-shrink: 0;
+  gap: 6px;
+  width: min(820px, 100%);
+  margin: 0 auto;
+  padding: 0 24px 18px;
+}
+.people-composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 8px 8px 8px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 20px;
+  background: var(--surface-raised);
+  transition:
+    border-color var(--motion-fast, 120ms) ease-out,
+    box-shadow var(--motion-fast, 120ms) ease-out;
+}
+.people-composer-box:focus-within {
+  border-color: color-mix(in srgb, var(--bot) 55%, var(--edge));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--bot) 14%, transparent);
+}
+.people-composer-box textarea {
+  min-width: 0;
+  max-height: 180px;
+  min-height: 28px;
+  flex: 1;
+  padding: 6px 0;
+  resize: none;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 14.5px;
+  line-height: 20px;
+  outline: none;
+}
+.people-composer-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+.people-send {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--bot);
+  color: var(--on-bot);
+  transition:
+    transform var(--motion-fast, 120ms) ease-out,
+    opacity var(--motion-fast, 120ms) ease-out;
+}
+.people-send:disabled {
+  opacity: 0.4;
+}
+.people-send:not(:disabled):active {
+  transform: scale(0.94);
+}
+
+/* ---- A phone ---- */
+@media (max-width: 720px) {
+  .people-row {
+    grid-template-columns: 40px minmax(0, 1fr) 36px;
+    row-gap: 6px;
+    padding: 12px;
+  }
+  .people-row-rooms,
+  .people-row-role {
+    grid-column: 2 / 3;
+  }
+  .people-row-more {
+    grid-column: 3;
+    grid-row: 1;
+  }
+  .people-invite-row {
+    grid-template-columns: 36px minmax(0, 1fr);
+  }
+  .people-row-actions {
+    grid-column: 2;
+  }
+  .people-pair {
+    grid-template-columns: 1fr;
+  }
+  .people-more-btn,
+  .people-more {
+    min-height: 44px;
+    min-width: 44px;
+  }
+  .people-room-flow,
+  .people-composer {
+    padding-inline: 14px;
+  }
+  .people-approval,
+  .people-answering {
+    margin-left: 0;
+  }
+  .people-account {
+    min-height: 60px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .people-welcome,
+  .people-approval {
+    animation: people-in var(--motion-base, 220ms) var(--ease-kin, ease-out) both;
+  }
+  .people-row,
+  .people-room-card {
+    animation: people-in var(--motion-base, 220ms) var(--ease-kin, ease-out) both;
+  }
+  .people-room-card:hover {
+    transform: translateY(-1px);
+  }
+  @keyframes people-in {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+  }
+}

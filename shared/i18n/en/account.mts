@@ -101,7 +101,7 @@ export const EN_ACCOUNT = {
   "account.signin.anyway": "Sign in anyway",
   "account.signin.busy": "Signing in…",
   "account.signin.stay": "Stay signed in on this device",
-  "account.signin.notYou": "Not you?",
+  "account.signin.notYou": "Not you? Sign in as someone else",
   "account.signin.forgot": "Forgot my password",
   "account.signin.wrong": "E-mail or password don't match.",
   "account.signin.wait": "Too many tries. Try again in {time}.",

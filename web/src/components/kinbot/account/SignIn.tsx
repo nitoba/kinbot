@@ -446,6 +446,7 @@ export function SignInScreen({
 
           {phase === "forgot" && (
             <div className="acc-stack">
+              <p className="acc-text">{t("people.forgot.text")}</p>
               <p className="acc-text">{t("account.forgot.text")}</p>
               <CommandBox command={COMMANDS.password} />
               <div className="acc-row-end">

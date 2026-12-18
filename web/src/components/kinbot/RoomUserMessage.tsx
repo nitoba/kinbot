@@ -7,23 +7,44 @@ import { ChatAttachmentList } from "../ChatAttachments";
 import { MessageTime } from "../Cards";
 import { UserMessageText } from "../UserMessageText";
 import { KeyMark, YouMark } from "./DiscussionParts";
+import { authorOf } from "../../lib/kinbot/people/roomFeed"; // who wrote it, when the room says (organizations stage 2)
+import { useMe, usePerson } from "../../lib/kinbot/people/personStore";
+import { OwnerMark, PersonBadge } from "./people/PeopleParts";
 import { Sent } from "./composer/Sent";
 import { t } from "../../lib/i18n";
 
 export function RoomUserMessage({ turn, roomId }: { turn: RoomTurn; roomId: string }) {
   const sent = turn.status !== "queued" && turn.status !== "running";
+  // With people in the room, every message has a name: "You" is only the one looking.
+  const me = useMe();
+  const author = authorOf(turn, me);
+  // Someone invited can't tell their own message from another's until the gateway names the author (roomFeed.ts): never "You" by guess.
+  const unnamed = usePerson((state) => state.person !== null) && !author && !turn.fromKey;
+  const other =
+    author && !author.you
+      ? author
+      : unnamed
+        ? { name: t("people.room.someone"), color: null, serverOwner: false }
+        : null;
   return (
     <Sent
       where={`room:${roomId}`}
-      data-room-author={turn.fromKey ? "key" : "you"}
+      data-room-author={turn.fromKey ? "key" : other ? "person" : "you"}
       className="mt-3 flex items-start gap-2.5"
     >
-      {turn.fromKey ? <KeyMark size={32} /> : <YouMark size={32} />}
+      {turn.fromKey ? (
+        <KeyMark size={32} />
+      ) : other ? (
+        <PersonBadge name={other.name} color={other.color} size={32} />
+      ) : (
+        <YouMark size={32} />
+      )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
           <span className="text-[13px] font-medium">
-            {turn.fromKey ? t("roomMessage.fromKey", { name: turn.fromKey }) : t("words.you")}
+            {turn.fromKey ? t("roomMessage.fromKey", { name: turn.fromKey }) : other ? other.name : t("words.you")}
           </span>
+          {other?.serverOwner && <OwnerMark />}
           <span className="text-[11px] text-faint">
             <MessageTime at={turn.at} />
           </span>

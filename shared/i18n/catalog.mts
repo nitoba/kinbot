@@ -106,6 +106,8 @@ import { EN_SERVER_ERRORS } from "./en/server-errors.mts";
 import { PT_SERVER_ERRORS } from "./pt-BR/server-errors.mts";
 import { EN_ORGANIZATIONS } from "./en/organizations.mts";
 import { PT_ORGANIZATIONS } from "./pt-BR/organizations.mts";
+import { EN_PEOPLE } from "./en/people.mts";
+import { PT_PEOPLE } from "./pt-BR/people.mts";
 import { EN_ORGANIZATION_DATA } from "./en/organization-data.mts";
 import { PT_ORGANIZATION_DATA } from "./pt-BR/organization-data.mts";
 import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
@@ -223,6 +225,7 @@ export const EN = {
   ...EN_REST_ROUTINES,
   ...EN_SERVER_ERRORS,
   ...EN_ORGANIZATIONS,
+  ...EN_PEOPLE,
   ...EN_ORGANIZATION_DATA,
   ...EN_DICTATION,
   ...EN_REPLY_VOICES,
@@ -301,6 +304,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_REST_ROUTINES,
   ...PT_SERVER_ERRORS,
   ...PT_ORGANIZATIONS,
+  ...PT_PEOPLE,
   ...PT_ORGANIZATION_DATA,
   ...PT_DICTATION,
   ...PT_REPLY_VOICES,

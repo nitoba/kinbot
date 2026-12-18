@@ -9,6 +9,9 @@ import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot 
 import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
+import { inPersonMode, setPersonMode } from "../lib/kinbot/people/mode"; // organizations stage 2: the app run as someone invited
+import { isPerson } from "../lib/kinbot/people/model";
+import { startPerson } from "./personSlice";
 import { botsState, get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
@@ -117,7 +120,8 @@ async function initialize() {
   try {
     leaveLoginRoute();
     holdShareRoute();
-    const cachedBoot = await readBoot();
+    // A device that was a person's keeps no copy of the owner's data, and a person's app keeps none of its own.
+    const cachedBoot = inPersonMode() ? null : await readBoot();
     if (cachedBoot) {
       openFromCopy(cachedBoot);
       void confirmLaunch();
@@ -126,6 +130,13 @@ async function initialize() {
     const session = await api.session();
     if (!session.authenticated) return signedOut(session);
     sessionConfirmed = true;
+    // Someone invited: only what the gatekeeper opens to them is asked, never T3 or an owner's route.
+    if (isPerson(session.person)) {
+      startPerson(session.person);
+      booted = true;
+      return;
+    }
+    setPersonMode(false);
     const [config, settings, bots, historical] = await initialData();
     set({
       botsRoot: config.botsRoot,
@@ -163,6 +174,13 @@ async function confirmLaunch() {
   }
   if (!session.authenticated) return signedOut(session);
   sessionConfirmed = true;
+  if (isPerson(session.person)) {
+    // The saved copy that opened was someone else's (the owner's on this browser): it goes, and the page starts as the person.
+    setPersonMode(true);
+    await forgetDeviceCopy();
+    location.reload();
+    return;
+  }
   try {
     const revision = storeShared.botsRevision;
     const [config, settings, bots, historical] = await initialData();

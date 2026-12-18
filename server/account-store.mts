@@ -440,7 +440,11 @@ export function openAccountStore(
       if (!made) return null;
       run(`UPDATE "session" SET expiresAt = ? WHERE id = ?`, expiryOf(input.remember), made.id);
       // Read again in here: the device may have been ended while the password was checked.
-      const known = input.known && get<Row>("SELECT * FROM kinbot_device WHERE id = ?", input.known.id);
+      const before = input.known && get<Row>("SELECT * FROM kinbot_device WHERE id = ?", input.known.id);
+      // A device is one person's: another person signing in from this browser ("not you?") leaves theirs and gets a device of
+      // their own, or they would be taken for whoever the device was made for.
+      const known = before && String(before.user_id) === made.userId ? before : null;
+      if (before && !known && before.session_id) run(`DELETE FROM "session" WHERE id = ?`, String(before.session_id));
       if (known?.session_id && known.session_id !== made.id) {
         run(`DELETE FROM "session" WHERE id = ?`, String(known.session_id));
         // The same browser signed in again (at another of its addresses, or after a key was lost): its other pages keep theirs.

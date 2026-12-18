@@ -4,7 +4,7 @@
 import { readFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
-import type { InviteReach } from "../shared/people.mts";
+import type { InviteReach, SessionMembership } from "../shared/people.mts";
 import type { Account } from "./account.mts";
 import { reachOfRooms, subscriptionWarning, type AiAccount, type ReachFacts } from "./invite-reach.mts";
 import { organizationLabel } from "./organization-routes.mts";
@@ -102,6 +102,33 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     return { name: organizationLabel(row), color: look.color, logo };
   }
 
+  /**
+   * Where a signed-in person stands now, for the app's `/api/session`: each organization they are in (their name, colour and
+   * logo), their role there and the rooms they may open. Read fresh each time: a role or a removal counts from the next one.
+   */
+  async function sessionMemberships(personId: string): Promise<SessionMembership[]> {
+    await people.refreshRooms();
+    const owner = account.store.owner();
+    const out: SessionMembership[] = [];
+    for (const membership of people.store.membershipsOf(personId)) {
+      const card = await organizationCard(membership.orgId);
+      if (!card) continue;
+      const all = people.roomIds(membership.orgId);
+      const roomIds =
+        membership.role === "admin" || membership.role === "owner"
+          ? all
+          : membership.rooms.filter((id) => all.includes(id));
+      out.push({
+        orgId: membership.orgId,
+        ...card,
+        role: membership.role,
+        roomIds,
+        owner: owner ? { name: owner.name, email: owner.email } : null,
+      });
+    }
+    return out;
+  }
+
   const peopleRoutes = createPeopleRoutes({
     people,
     principal,
@@ -116,6 +143,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
   return {
     people,
     principal,
+    sessionMemberships,
     peopleRoutes,
     /** The invite's routes, once the account's routes exist: they share its sign-in. */
     inviteRoutes: (shared: NonNullable<ReturnType<typeof createAccountRoutes>>["shared"]) =>

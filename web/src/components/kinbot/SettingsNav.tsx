@@ -22,6 +22,7 @@ import {
   ShieldIcon,
   SplitIcon,
   UserRoundIcon,
+  UsersIcon,
   KeyRoundIcon,
   MessageCircleIcon,
   MicIcon,
@@ -41,6 +42,7 @@ import { ROW_ICON } from "./settingIcons";
 export const SECTION_ICON: Record<SectionId, IconComponent> = {
   account: CircleUserIcon,
   organization: BriefcaseBusinessIcon,
+  people: UsersIcon,
   general: UserRoundIcon,
   appearance: PaletteIcon,
   notifications: BellIcon,

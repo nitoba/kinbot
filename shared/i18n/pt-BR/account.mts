@@ -103,7 +103,7 @@ export const PT_ACCOUNT: Record<keyof typeof EN_ACCOUNT, string> = {
   "account.signin.anyway": "Entrar mesmo assim",
   "account.signin.busy": "Entrando…",
   "account.signin.stay": "Continuar conectado neste aparelho",
-  "account.signin.notYou": "Não é você?",
+  "account.signin.notYou": "Não é você? Entrar como outra pessoa",
   "account.signin.forgot": "Esqueci a senha",
   "account.signin.wrong": "E-mail ou senha não conferem.",
   "account.signin.wait": "Muitas tentativas. Tente de novo em {time}.",

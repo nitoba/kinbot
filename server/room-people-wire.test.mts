@@ -19,7 +19,8 @@ test("a room message's author is the session's, asked of the gate's principal, a
 
 test("the people-in-rooms routes answer after the gate, and the engine asks who may run for a person", () => {
   assert.ok(handler.indexOf("requestRoutes.handle(req, res, url)") > handler.indexOf("gate.check(req, url)"));
-  assert.match(gateway, /createRoomEngine\(\{[\s\S]{0,300}guestBlockers: async/);
+  assert.match(gateway, /createRoomEngine\(\{[\s\S]{0,300}guestBlockers: botGuestBlockers/);
+  assert.match(gateway, /createRoomMcpTools\(\{[\s\S]{0,500}guestBlockers: botGuestBlockers/);
   assert.match(
     gateway,
     /shareBlockers\(shareFacts\(bot\), \{ platform: process\.platform, isolated: await botIsolated\(slug\) \}\)/,
@@ -42,4 +43,10 @@ test("the approvals a person can answer have no other route than the one that ch
   assert.match(gateway, /"runtime-request\.respond", threadId, requestId, \.\.\.input/);
   const sends = gateway.split("runtime-request.respond").length - 1;
   assert.equal(sends, 2, "T3's answer is sent by the enforcer's rules and by the one route that checks the role");
+});
+
+test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {
+  assert.match(gateway, /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\)\)/);
+  assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
+  assert.match(gateway, /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name\) => guestToolGuard\(slug, guestToolNeed\(name\)\)/);
 });

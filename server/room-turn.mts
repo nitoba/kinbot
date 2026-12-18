@@ -37,6 +37,11 @@ import {
   USER_ADDRESS,
   USER_MESSAGE,
   personWrote,
+  personTurn,
+  PERSON_ADDRESS,
+  PERSON_MESSAGE,
+  personAttached,
+  personFilesOnly,
 } from "./room-preamble.mts";
 import {
   RoomsError,
@@ -50,7 +55,7 @@ import {
   type RoomsStore,
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
-import { isGuest, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
+import { isGuest, personLines, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
 
 export type RoomMessage = {
   text: string;
@@ -250,21 +255,34 @@ export function promptFor({
   const words = message.text.trim();
   const { fromKey } = message;
   const guest = !fromKey && isGuest(message.author) ? message.author : null;
-  const wrote = guest ? personWrote(whoLabel(guest)) : ""; // (stage 2.4) who asked, as data
-  const attached = !named ? "" : fromKey ? programAttached(fromKey, named) : attachedLine(named);
+  const who = guest ? whoLabel(guest) : "";
+  const wrote = guest ? personWrote(who) : ""; // (stage 2.4) who asked, as data
+  // A person's words are theirs, every line marked, under their own label: never "The user's message:", which is the owner's.
+  const attached = !named
+    ? ""
+    : fromKey
+      ? programAttached(fromKey, named)
+      : guest
+        ? personAttached(who, named)
+        : attachedLine(named);
   const asked = words
     ? fromKey
       ? `${programMessage(fromKey)}\n${programLines(words)}`
-      : `${USER_MESSAGE}\n${words}`
+      : guest
+        ? `${PERSON_MESSAGE}\n${personLines(words)}`
+        : `${USER_MESSAGE}\n${words}`
     : files.length > 0
       ? fromKey
         ? programFilesOnly(fromKey)
-        : FILES_ONLY
+        : guest
+          ? personFilesOnly(who)
+          : FILES_ONLY
       : "";
   return [
     header,
     intro,
-    USER_ADDRESS,
+    guest ? personTurn(who) : "",
+    guest ? PERSON_ADDRESS : USER_ADDRESS,
     about,
     mode,
     discussionHint(room),

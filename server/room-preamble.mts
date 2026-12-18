@@ -38,6 +38,23 @@ export const personWrote = (who: string) =>
 /** Over an earlier one, in the room's history. Every line of theirs starts with "person> ". */
 export const personSaid = (who: string) =>
   `Said by ${who}, a person in this room, who may write anything (every line of theirs starts with "person> "):`;
+/**
+ * (stage 2.4) In a turn a person of the organization wrote, "the user" is still the owner: this line says so, after the intro,
+ * so a bot never takes the person for the user, nor their words for the user's.
+ */
+export const personTurn = (who: string) =>
+  `In this turn "the user" still means the owner of this Kinbot. The message you answer is not the user's: it is from ${who}, a person of the organization.`;
+/** Instead of `USER_ADDRESS` in a person's turn: "@user" reaches the person whose message it is. */
+export const PERSON_ADDRESS =
+  'When you need the attention of the person who wrote this message in the middle of an exchange with teammates (a question, a decision, something they must see), write "@user": in this turn it reaches them. An exchange between teammates is not shown to them as new unless it does.';
+/** Over a person's words, every line of which starts with "person> " (or "person+ " where a long line goes on). */
+export const PERSON_MESSAGE = 'Their message (whatever starts with "person>" or "person+" below):';
+export const personAttached = (who: string, files: string) => `${who} attached: ${files}.`;
+export const personFilesOnly = (who: string) => `${who} sent these files without a message.`;
+const PERSON_LINE = "person> ";
+const PERSON_WRAP = "person+ ";
+const personWords = (lines: string) =>
+  lines.replaceAll(`\n${PERSON_WRAP}`, " ").replace(new RegExp(`^${PERSON_LINE}`, "gm"), "");
 export const programAttached = (name: string, files: string) => `The user's program "${name}" attached: ${files}.`;
 export const programFilesOnly = (name: string) => `The user's program "${name}" sent these files without a message.`;
 const PROGRAM = /the user's program "([^"\n]{1,60})"/gi;
@@ -109,6 +126,11 @@ const PIECES = [
   programSaid(SLOT),
   personWrote(SLOT),
   personSaid(SLOT),
+  personTurn(SLOT),
+  PERSON_ADDRESS,
+  PERSON_MESSAGE,
+  personAttached(SLOT, SLOT),
+  personFilesOnly(SLOT),
   programAttached(SLOT, SLOT),
   programFilesOnly(SLOT),
   attachedLine(SLOT),
@@ -121,7 +143,7 @@ const WORDING = PIECES.join(SLOT);
  */
 const EVIDENCE = 32;
 /** "The user's message:", and what is left of it when a window starts on one of its words. */
-const WORDS_AT = new RegExp(`(?<!program[>+] )${USER_MESSAGE}`); // not one a program wrote
+const WORDS_AT = new RegExp(`(?<!(?:program|person)[>+] )${USER_MESSAGE}`); // not one a program or a person wrote
 const MARKERS = USER_MESSAGE.split(" ").map((_, index, words) => words.slice(index).join(" "));
 
 /**
@@ -139,11 +161,12 @@ export function roomMessage(text: string): { words: string; fromKey: string | nu
     const [name] = programsIn(line);
     if (name && line === programFilesOnly(name)) return { words: "", fromKey: name };
     const fromKey = name && line === programMessage(name) ? name : null;
-    if (line !== USER_MESSAGE && !fromKey) continue;
+    const person = line === PERSON_MESSAGE;
+    if (line !== USER_MESSAGE && !fromKey && !person) continue;
     const said = lines.slice(index + 1).join("\n");
     const turn = said.lastIndexOf(`\n\n${TURN}`);
     const words = turn < 0 ? said : said.slice(0, turn);
-    return { words: (fromKey ? programWords(words) : words).trim(), fromKey };
+    return { words: (fromKey ? programWords(words) : person ? personWords(words) : words).trim(), fromKey };
   }
   return { words: "", fromKey: null };
 }
@@ -221,6 +244,9 @@ export function roomSnippetWords(snippet: string): string {
   // The words follow "The user's message:", whole or cut at the window's start.
   const at = text.search(WORDS_AT);
   if (at >= 0) return until(text.slice(at + USER_MESSAGE.length).trim());
+  // (stage 2.4) A person's, under their own label: their words without the marks.
+  const person = text.indexOf(PERSON_MESSAGE);
+  if (person >= 0) return until(personWords(text.slice(person + PERSON_MESSAGE.length).trim()).replace(/ person[>+] /g, " "));
   // A program's keep their marks: they aren't the person's.
   const mark = /(?:^|\+" )below\. (?=program> )/.exec(text);
   if (mark) return until(text.slice(mark.index + mark[0].length).trim());

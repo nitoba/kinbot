@@ -37,6 +37,10 @@ export function cleanName(value: unknown): string {
 }
 
 /**
+ * Lookalike letters (a Cyrillic "а" for a Latin "a") are not folded: that would rewrite real names in other scripts, and buys
+ * nothing here. A bot never reads the owner by name (the owner's lines are "User:", a person's always carry the role Kinbot
+ * gave them and the "person> " marks), and the people's screens show each name with its role and e-mail.
+ *
  * A name as a bot reads it. Only letters, digits, spaces and . ' - _ survive, so the name can't carry a quote that closes the
  * slot it sits in, a bracket, a colon or a line break, and it is cut short. A name with nothing usable is "someone".
  */

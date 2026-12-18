@@ -23,13 +23,29 @@ export const PRICE_OVERRIDES = {
 
 const DAY = 86_400_000;
 
-// "N hours ago", but never before the start of today (UTC, the zone the fixture's gateway keeps its ledger in): the usage facts
-// count the week by day, so on a Monday's first hours "3 hours ago" would fall in last week and Dev would drop out of "this week".
-const hours = (n: number) => {
-  const now = Date.now();
-  return new Date(Math.max(now - n * 3_600_000, now - (now % DAY))).toISOString();
-};
-const days = (n: number) => new Date(Date.now() - n * DAY + 9 * 3_600_000 - (Date.now() % DAY)).toISOString();
+const HOUR = 3_600_000;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+/**
+ * When the spend scenario's turns happened, counted back from `now`. Every turn of this month's numbers stays in the month and
+ * the day of `now` (UTC, the zone the fixture's gateway keeps its ledger in), so the totals the tests check are the same on every
+ * day:
+ *   hours(n)    "n hours ago", but never before the start of today: the usage facts count the week by day, so on a Monday's first
+ *               hours "3 hours ago" would fall in last week and Dev would drop out of "this week" (#307).
+ *   days(n)     9:00 n days ago, but never before the start of the month: on the 1st to the 3rd, "3 days ago" is last month, and
+ *               Atlas's month would lose those turns (#334).
+ *   history(n)  9:00 n days ago, wherever that falls: the older history Usage and limits shows, which may be last month.
+ */
+export function spendClock(now: number) {
+  const today = now - (now % DAY);
+  const date = new Date(now);
+  const month = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), 1);
+  return {
+    hours: (n: number) => iso(Math.max(now - n * HOUR, today)),
+    days: (n: number) => iso(Math.max(today - n * DAY + 9 * HOUR, month)),
+    history: (n: number) => iso(today - n * DAY + 9 * HOUR),
+  };
+}
 
 const windows = (five: number, week: number) => [
   {
@@ -77,11 +93,14 @@ export function seedSpend<Base extends Raw>({
   base,
   threads,
   runs,
+  now = Date.now(),
 }: {
   base: Base;
   threads: Raw[];
   runs: Map<string, Raw[]>;
+  now?: number;
 }) {
+  const { hours, days, history } = spendClock(now);
   const usage = new Map<string, { providerTurns: Raw[]; attempts: Raw[] }>();
   const turn = (threadId: string, id: string, at: string, tokens: Raw, model: string, runId?: string) => {
     const entry = usage.get(threadId) ?? { providerTurns: [], attempts: [] };
@@ -117,9 +136,9 @@ export function seedSpend<Base extends Raw>({
   turn(atlas, "atlas-brief-3", days(3), { inputTokens: 600_000, outputTokens: 40_000 }, PRICED_MODEL, "run-brief-3");
   // A week and more of history, for Usage and limits: enough days for "your plan already paid for itself" to have data.
   if (process.env.KINBOT_FIXTURE_USAGE) {
-    turn(atlas, "atlas-old-1", days(9), { inputTokens: 900_000, outputTokens: 50_000 }, PRICED_MODEL);
-    turn(atlas, "atlas-old-2", days(8), { inputTokens: 700_000, outputTokens: 40_000 }, PRICED_MODEL);
-    turn("thread-dev", "dev-old-1", days(8), { inputTokens: 500_000, outputTokens: 20_000 }, UNPRICED_MODEL);
+    turn(atlas, "atlas-old-1", history(9), { inputTokens: 900_000, outputTokens: 50_000 }, PRICED_MODEL);
+    turn(atlas, "atlas-old-2", history(8), { inputTokens: 700_000, outputTokens: 40_000 }, PRICED_MODEL);
+    turn("thread-dev", "dev-old-1", history(8), { inputTokens: 500_000, outputTokens: 20_000 }, UNPRICED_MODEL);
   }
   // The afternoon sweep, running now, in its own thread.
   const sweep = threads.find((thread) => thread.id === "thread-routine-sweep");
@@ -133,7 +152,7 @@ export function seedSpend<Base extends Raw>({
   // The usage pass reads threads that changed in the last week: these did.
   for (const id of usage.keys()) {
     const thread = threads.find((entry) => entry.id === id);
-    if (thread && (Date.parse(thread.updatedAt ?? "") || 0) < Date.now() - DAY) thread.updatedAt = hours(1);
+    if (thread && (Date.parse(thread.updatedAt ?? "") || 0) < now - DAY) thread.updatedAt = hours(1);
   }
 
   const checkedAt = new Date().toISOString();

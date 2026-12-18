@@ -125,19 +125,21 @@ export async function peopleSetup(
 
   const server = http.createServer((req, res) => {
     const url = new URL(req.url!, "http://x");
-    if (url.pathname === "/stream") {
+    // Test-only paths, named by their first segment: this file is not a route of the gateway.
+    const [, segment] = url.pathname.split("/");
+    if (segment === "stream") {
       account.hold(req, res);
       res.writeHead(200, { "content-type": "text/event-stream" });
       return void res.write("hello\n\n");
     }
-    if (url.pathname === "/who") {
+    if (segment === "who") {
       return void wire.principal(req).then((principal) => {
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(principal));
       });
     }
     const routes = url.pathname.startsWith("/api/account")
       ? accountRoutes
-      : url.pathname.startsWith("/api/invites/")
+      : segment === "api" && url.pathname.split("/")[2] === "invites"
         ? inviteRoutes
         : wire.peopleRoutes;
     routes.handle(req, res, url).then(

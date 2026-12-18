@@ -6358,7 +6358,7 @@ const server = http.createServer(async (req, res) => {
       return send(res, 404, { error: "not found" });
     }
     // A link's page asks about its invite and accepts it, before there is an account: the invite's secret is the credential.
-    if (p.startsWith("/api/invites/")) {
+    if (p === "/api/invites/info" || p === "/api/invites/accept") {
       if (!inviteRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
       if (await inviteRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });

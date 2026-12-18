@@ -65,6 +65,17 @@ const PRINCIPALS = new WeakMap<IncomingMessage, Principal>();
 export const gateScopeOf = (req: IncomingMessage): GateScope | null => SCOPES.get(req) ?? null;
 /** Who the gate decided a request is, when it asked. */
 export const gatePrincipalOf = (req: IncomingMessage): Principal | null => PRINCIPALS.get(req) ?? null;
+/** Whether the gate let this request in for a person (anyone but the server's owner). */
+export const askedByPerson = (req: IncomingMessage) => gatePrincipalOf(req)?.kind === "person";
+/**
+ * (#306, owner's decision) What a person is told when a change would let a bot do more on its own than it may now: Full
+ * access, an "Always allow" rule, removing a "Never" rule, Executor's automatic approval. Only the server's owner gives a bot
+ * more freedom; a person (even an organization's owner) only takes it away. Nothing is saved.
+ */
+export const MORE_ACCESS_REFUSED = {
+  error: "Only the server's owner can let a bot do more by itself.",
+  code: "server-owner-only",
+} as const;
 
 const word = (segment: string) => (/^[a-z][a-z0-9-]{0,31}$/i.test(segment) ? segment : ":id");
 /** A path without what could be a secret in it: the first two words, then a placeholder per segment. */

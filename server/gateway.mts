@@ -4899,6 +4899,7 @@ const accessRoutes = createAccessRoutes({
   requireJson,
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
+  defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
 });
 // (#120) The skills store. The `skills` package runs in a worker of its own with a clean environment (skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });

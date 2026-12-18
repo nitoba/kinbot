@@ -4,7 +4,7 @@ import path from "node:path";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import { withoutHome } from "../bot-homes.mts";
-import { gatePrincipalOf } from "../gate.mts";
+import { gatePrincipalOf, MORE_ACCESS_REFUSED } from "../gate.mts";
 import type { Bot, BotPatch } from "../main-bot.mts";
 import type { TemplateSettings } from "../bot-template.mts";
 import type { InstructionsTarget } from "../instructions.mts";
@@ -404,6 +404,12 @@ export function createBotRoutes({
           code: "bot-field-not-yours",
           fields: refused,
         });
+      // Executor's automatic approval runs a bot's apps with nobody asked: the server owner's to turn on (kept when it is on).
+      if (
+        (patch as { executorApproval?: unknown }).executorApproval === "automatic" &&
+        (await getBot(match![1]))?.executorApproval !== "automatic"
+      )
+        return send(res, 403, MORE_ACCESS_REFUSED);
     }
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);

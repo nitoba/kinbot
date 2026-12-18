@@ -369,6 +369,9 @@ test(
     for (const route of [`/api/organizations/${orgB}/people`, `/api/organizations/${orgB}/invites`, `/api/rooms/${B1}`])
       assert.equal((await bruno.get(route)).status, 404, route);
     assert.equal((await bruno.post(`/api/organizations/${orgB}/invites`, { role: "member", rooms: [] })).status, 404);
+    // Only the server's owner lets a bot do more by itself: an admin's Full access is refused.
+    const full = await bruno.put("/api/bots/ghost/access", { level: "full-access", confirmFullAccess: true });
+    assert.deepEqual([full.status, full.body.code], [403, "server-owner-only"]);
 
     // Removed: the open event stream ends at once, and the next request is refused.
     const stream = await listen(gateway.base, carla);

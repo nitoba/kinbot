@@ -185,7 +185,7 @@ test("the server owner reaches every bot, and what can't be checked is not share
   const runtime2 = fakeRuntime();
   const unchecked = engineFor(second.file, runtime2, { guestBlockers: undefined });
   const { turn } = await unchecked.engine.send(second.room.id, { text: "hello", author: ana });
-  assert.deepEqual(turn.skipped?.map((one) => one.slug).sort(), ["alpha", "beta"]);
+  assert.deepEqual(turn.skipped?.map((one) => one.slug).toSorted(), ["alpha", "beta"]);
   await waitFor(async () => (await unchecked.rooms.get(second.room.id))!.turns[0]!.status === "done", "the turn");
   assert.equal(runtime2.dispatched.length, 0);
   await second.done();

@@ -15,11 +15,12 @@ import {
 import { ORG_A, membership, person, serverOwner, anonymous, bot } from "./fake-gate.mts";
 import type { Principal } from "./principal.mts";
 
+const roleIn = (who: Extract<Principal, { kind: "person" }>) =>
+  who.memberships.find((held) => held.orgId === ORG_A)?.role ?? null;
+
 const ana: MessageAuthor = { personId: "ana", name: "Ana Beatriz", serverOwner: false, role: "member" };
 
 test("the author comes from who the session is: a person, the server owner, and nobody else", () => {
-  const roleIn = (who: Extract<Principal, { kind: "person" }>) =>
-    who.memberships.find((held) => held.orgId === ORG_A)?.role ?? null;
   assert.deepEqual(authorOf(person(membership(ORG_A, "member")), { name: "Ana Beatriz", roleIn }), {
     personId: "p1",
     name: "Ana Beatriz",

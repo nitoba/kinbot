@@ -170,14 +170,15 @@ test("a question: members and above answer, a visitor never, and the first answe
   assert.equal(approval.sent.length + question.sent.length, 0);
 });
 
+const audience = (who: MessageAuthor | null) =>
+  kit({ turns: who ? [turnBy("t1", who)] : [] }).requests.audienceOf("approval", who, "orgA", "r1");
+
 test("who an approval falls to: whoever asked if they may approve, else the admins, and the server owner always", async () => {
-  const audience = (who: MessageAuthor | null) =>
-    kit({ turns: who ? [turnBy("t1", who)] : [] }).requests.audienceOf("approval", who, "orgA", "r1");
-  assert.deepEqual([...audience(author("ana", "member")).people].sort(), ["carla", "dan", "olga"]); // a member can't: the admins
+  assert.deepEqual([...audience(author("ana", "member")).people].toSorted(), ["carla", "dan", "olga"]); // a member can't: the admins
   assert.deepEqual([...audience(author("carla", "admin")).people], ["carla"]); // an admin may: theirs alone
-  assert.deepEqual([...audience(author("vic", "visitor")).people].sort(), ["carla", "dan", "olga"]);
+  assert.deepEqual([...audience(author("vic", "visitor")).people].toSorted(), ["carla", "dan", "olga"]);
   assert.equal(audience(author("bruno", null, true)).people.size, 0); // the server owner's own turn: theirs
-  assert.deepEqual([...audience(null).people].sort(), ["carla", "dan", "olga"]); // nobody known: the admins
+  assert.deepEqual([...audience(null).people].toSorted(), ["carla", "dan", "olga"]); // nobody known: the admins
   for (const who of [author("ana", "member"), author("carla", "admin"), null]) assert.equal(audience(who).owner, true);
 });
 
@@ -216,7 +217,7 @@ test("a question is its asker's, and a failure in a room is its author's alone, 
     now: () => Date.parse("2026-01-01T10:10:00.000Z"),
   });
   const ana = await requests.home(viewer("ana"));
-  assert.deepEqual(ana.needs.map((need) => need.kind).sort(), ["failed", "question"]);
+  assert.deepEqual(ana.needs.map((need) => need.kind).toSorted(), ["failed", "question"]);
   const carla = await requests.home(viewer("carla"));
   assert.deepEqual(carla.needs, []); // not her question, not her failure
   dismissed.ana = { "failed:r1:t1": "2026-01-01T09:00:00.000Z" };

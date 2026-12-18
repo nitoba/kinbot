@@ -36,6 +36,12 @@ import {
   turnLine,
   USER_ADDRESS,
   USER_MESSAGE,
+  personWrote,
+  personTurn,
+  PERSON_ADDRESS,
+  PERSON_MESSAGE,
+  personAttached,
+  personFilesOnly,
 } from "./room-preamble.mts";
 import {
   RoomsError,
@@ -49,6 +55,7 @@ import {
   type RoomsStore,
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
+import { isGuest, personLines, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
 
 export type RoomMessage = {
   text: string;
@@ -59,7 +66,12 @@ export type RoomMessage = {
   answersCard?: RoomCardRef;
   /** The name of the access key that sent it. */
   fromKey?: string;
+  /** (stage 2.4) Who wrote it, as the gateway worked out from the session; the engine never reads it from a request. */
+  author?: MessageAuthor;
 };
+
+/** What a member stopped for, as the room's notice and the people it goes to need to know. */
+export type RoomAsk = "approval" | "question" | "secret";
 
 /** `speaker`: the Bot that is waiting or spoke last; its avatar is the notification's (a room has none of its own). */
 export type RoomNotification = {
@@ -67,8 +79,12 @@ export type RoomNotification = {
   body: string;
   url: string;
   room: string;
-  kind: "waiting" | "finished" | "resolved";
+  kind: "waiting" | "finished" | "resolved" | "failed";
   speaker?: string;
+  /** (stage 2.8) Whose turn it was, so the push reaches the people it concerns. Absent: the owner's, as before accounts. */
+  author?: MessageAuthor | null;
+  /** (stage 2.8) What a "waiting" notice waits for. */
+  ask?: RoomAsk;
   /** a waiting notice and the "resolved" that closes it share this; the rest use the room's link. */ tag?: string;
 };
 
@@ -93,6 +109,12 @@ export type EngineDeps = {
   router?: Pick<RoomRouter, "route">;
   /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
   mayRun?: (room: Room) => string | null;
+  /**
+   * (stage 2.11) Why a bot can't run for a person (`shareBlockers`: Codex, Windows, macOS, not isolated, an adopted project,
+   * another machine). Empty: it can. Asked for every member a person's message reaches, also those a bot brings in. Without
+   * it no bot runs for a person: what can't be checked is not shared.
+   */
+  guestBlockers?: (slug: string) => Promise<string[]>;
 };
 
 type Projection = {
@@ -109,6 +131,18 @@ type ActiveTurn = {
   /** Members taken out of the room during the turn (an Undo): their part stops like the whole turn's on Stop. */
   left: Set<string>;
 };
+
+/**
+ * What a stopped member waits for, from the thread's items still waiting. An approval wins over the rest (it goes to fewer
+ * people), and what can't be told is taken for an approval: the stricter audience.
+ */
+function askOf(items: readonly ReplyItem[]): RoomAsk {
+  const waiting = new Set(items.filter((item) => item.status === "waiting").map((item) => item.type));
+  if (waiting.has("approval_request")) return "approval";
+  if (waiting.has("user_input_request")) return "question";
+  if (waiting.has("secret_request")) return "secret";
+  return "approval";
+}
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
@@ -220,26 +254,42 @@ export function promptFor({
   const named = files.map((file) => `${file.name} (${file.type === "image" ? "image" : "file"})`).join(", ");
   const words = message.text.trim();
   const { fromKey } = message;
-  const attached = !named ? "" : fromKey ? programAttached(fromKey, named) : attachedLine(named);
+  const guest = !fromKey && isGuest(message.author) ? message.author : null;
+  const who = guest ? whoLabel(guest) : "";
+  const wrote = guest ? personWrote(who) : ""; // (stage 2.4) who asked, as data
+  // A person's words are theirs, every line marked, under their own label: never "The user's message:", which is the owner's.
+  const attached = !named
+    ? ""
+    : fromKey
+      ? programAttached(fromKey, named)
+      : guest
+        ? personAttached(who, named)
+        : attachedLine(named);
   const asked = words
     ? fromKey
       ? `${programMessage(fromKey)}\n${programLines(words)}`
-      : `${USER_MESSAGE}\n${words}`
+      : guest
+        ? `${PERSON_MESSAGE}\n${personLines(words)}`
+        : `${USER_MESSAGE}\n${words}`
     : files.length > 0
       ? fromKey
         ? programFilesOnly(fromKey)
-        : FILES_ONLY
+        : guest
+          ? personFilesOnly(who)
+          : FILES_ONLY
       : "";
   return [
     header,
     intro,
-    USER_ADDRESS,
+    guest ? personTurn(who) : "",
+    guest ? PERSON_ADDRESS : USER_ADDRESS,
     about,
     mode,
     discussionHint(room),
     body,
     quote,
     attached,
+    wrote,
     asked,
     turnLine(nameOf(member.slug)),
   ] // One line on discussions
@@ -295,6 +345,7 @@ export function createRoomEngine({
   userName,
   router,
   mayRun,
+  guestBlockers,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
@@ -319,7 +370,11 @@ export function createRoomEngine({
         const marker = files.length > 0 ? `[attached: ${files.join(", ")}]` : "";
         return {
           at: turn.at,
-          author: turn.fromKey ? { kind: "program" as const, name: turn.fromKey } : { kind: "user" as const },
+          author: turn.fromKey
+            ? { kind: "program" as const, name: turn.fromKey }
+            : isGuest(readAuthor(turn.author))
+              ? { kind: "person" as const, who: readAuthor(turn.author)! }
+              : { kind: "user" as const },
           text: [marker, clip(turn.text.trim(), 1_200)].filter(Boolean).join(" "),
         };
       });
@@ -395,7 +450,7 @@ export function createRoomEngine({
     aborted: () => boolean,
     hooks: {
       onRun?: (runId: string) => void;
-      onWaiting?: () => void;
+      onWaiting?: (ask: RoomAsk) => void;
       onResumed?: () => void;
       onSent?: (attachments: unknown[]) => void;
     } = {},
@@ -429,7 +484,7 @@ export function createRoomEngine({
       const stopped = runs.some((candidate) => candidate.status === "waiting" && activeRuns.includes(candidate.id));
       if (!waiting && stopped) {
         waiting = true;
-        hooks.onWaiting?.();
+        hooks.onWaiting?.(askOf(items));
       } else if (waiting && !stopped) {
         // Answered (here, in T3 Code or on another device): the notice that asked is closed.
         waiting = false;
@@ -485,6 +540,22 @@ export function createRoomEngine({
     const turnDeadline = started + room.settings.turnDeadlineMin * 60_000;
     const memberTimeoutMs = room.settings.memberTimeoutMin * 60_000;
     const roundtable = room.settings.mode === "roundtable";
+    // (stage 2.11) A person's message reaches only the bots that can be shared with people; the server owner's own reach all.
+    const author = readAuthor(message.author);
+    const guest = isGuest(author) ? author : null;
+    const skipped = new Map((turn.skipped ?? []).map((one) => [one.slug, one.reasons]));
+    const blockedFor = async (slug: string): Promise<string[]> => {
+      if (!guest) return [];
+      if (!guestBlockers) return ["not-checked"];
+      return guestBlockers(slug).catch(() => ["not-checked"]); // what can't be checked is not shared
+    };
+    const noteSkipped = async (slug: string, reasons: string[]) => {
+      if (skipped.get(slug)?.join() === reasons.join()) return;
+      skipped.set(slug, reasons);
+      await rooms
+        .patchTurn(roomId, turn.id, { skipped: [...skipped].map(([name, why]) => ({ slug: name, reasons: why })) })
+        .catch(() => {});
+    };
     const maxWaves = roundtable ? room.settings.maxWaves : 1;
     const budget = Math.max(1, room.settings.maxReplies);
     /** Every time a member spoke in this turn, in order: a roundtable can bring a member back in. */
@@ -509,6 +580,12 @@ export function createRoomEngine({
     // a reply brought this member in: the person is not waiting for it.
     const speakOne = async (candidate: RoomMember, viaBot = false): Promise<void> => {
       const at = () => new Date(nowMs()).toISOString();
+      // Also a bot another brought in: a person can't @-mention a bot that can't be shared into acting.
+      const reasons = await blockedFor(candidate.slug);
+      if (reasons.length > 0) {
+        await noteSkipped(candidate.slug, reasons);
+        return;
+      }
       const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
       const cut = () => state.abort || state.left.has(candidate.slug);
@@ -570,6 +647,7 @@ export function createRoomEngine({
         const memberDeadline = Math.min(turnDeadline, nowMs() + memberTimeoutMs);
         // The room's request for the person, open until it is answered (or the run ends another way): then its notice is closed everywhere.
         let askedFor = false;
+        let asking: RoomAsk = "approval";
         const closeAsk = () => {
           if (!askedFor) return;
           askedFor = false;
@@ -582,6 +660,8 @@ export function createRoomEngine({
               kind: "resolved",
               speaker: member.slug,
               tag: roomWaitingTag(room.id, member.slug),
+              ...(author ? { author } : {}),
+              ask: asking,
             }),
           ).catch(() => {});
         };
@@ -604,9 +684,10 @@ export function createRoomEngine({
               claimedByRoom = true;
               void rooms.patchTurn(roomId, turn.id, { attachments: received }).catch(() => {});
             },
-            onWaiting: () => {
+            onWaiting: (ask) => {
               if (!room.settings.notifications) return;
               askedFor = true;
+              asking = ask;
               void Promise.resolve(
                 notify?.({
                   title: `#${room.name}`,
@@ -615,6 +696,8 @@ export function createRoomEngine({
                   room: room.id,
                   kind: "waiting",
                   speaker: member.slug,
+                  ...(author ? { author } : {}),
+                  ask,
                   tag: roomWaitingTag(room.id, member.slug), // Its own tag, so the "resolved" below closes this and nothing else
                 }),
               ).catch(() => {});
@@ -745,6 +828,20 @@ export function createRoomEngine({
             room: room.id,
             kind: "finished",
             speaker: last.slug,
+            ...(author ? { author } : {}),
+          }),
+        ).catch(() => {});
+      }
+      // (stage 2.8) A person whose message nobody could answer is told, and only they: a failure in their room is theirs.
+      if (guest && room.settings.notifications && finalStatus === "failed") {
+        await Promise.resolve(
+          notify?.({
+            title: `#${room.name}`,
+            body: "Nobody could answer your message",
+            url: `/?room=${room.id}`,
+            room: room.id,
+            kind: "failed",
+            author: guest,
           }),
         ).catch(() => {});
       }
@@ -803,6 +900,21 @@ export function createRoomEngine({
     }
   }
 
+  /**
+   * (stage 2.11) The bots a person's message names (or, naming nobody, the room's default) that can't run for a person, with why.
+   * What the turn finds out later (a router's pick, a bot brought in) is added when it happens (`noteSkipped`).
+   */
+  async function skippedFor(room: Room, message: RoomMessage): Promise<Pick<RoomTurn, "skipped">> {
+    if (!isGuest(message.author)) return {};
+    for (const [slug, bot] of await bots()) names.set(slug, bot.name);
+    const out: NonNullable<RoomTurn["skipped"]> = [];
+    for (const member of speakersFor(room, message, nameOf)) {
+      const reasons = guestBlockers ? await guestBlockers(member.slug).catch(() => ["not-checked"]) : ["not-checked"];
+      if (reasons.length > 0) out.push({ slug: member.slug, reasons });
+    }
+    return out.length > 0 ? { skipped: out } : {};
+  }
+
   return {
     isBusy: (roomId: string) => active.has(roomId),
     queued: (roomId: string) => queues.get(roomId)?.length ?? 0,
@@ -817,7 +929,10 @@ export function createRoomEngine({
       if (!room) throw new Error("no such room");
       const refused = mayRun?.(room);
       if (refused) throw new RoomsError(refused, 409);
-      const clean = { ...message, text: String(message.text ?? "").trim() };
+      // (stage 2.4) The author is the caller's to give, and is cut to what it must be; a program's message has none.
+      const author = message.fromKey ? null : readAuthor(message.author);
+      const { author: _given, ...rest } = message;
+      const clean = { ...rest, ...(author ? { author } : {}), text: String(message.text ?? "").trim() };
       const files = message.attachments ?? [];
       if (!clean.text && !message.mentions?.length && files.length === 0)
         throw new Error("a room message needs text or a file");
@@ -844,6 +959,8 @@ export function createRoomEngine({
         ...(files.length > 0 ? { attachments: files } : {}),
         ...(message.answersCard ? { answersCard: message.answersCard } : {}),
         ...(message.fromKey ? { fromKey: message.fromKey } : {}),
+        ...(author ? { author } : {}),
+        ...(await skippedFor(room, clean)),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.
       const busy = active.has(roomId);

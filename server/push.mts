@@ -36,7 +36,57 @@ import type { NotifyTopic, NotifyVerdict } from "../shared/notify-rules.mts"; //
 import { parseExpiry } from "../shared/approval-expiry.mts";
 import { limitOf, limitPushLine, limitTitle, providerName } from "../shared/limit-alert.mts"; // (#291) the plan's limit
 
+/** The server owner's devices, as before people. */
 const MAX_SUBSCRIPTIONS = 20;
+/** (stage 2.8) A person's own devices, and all people's together: no person fills the owner's room, nor every person's. */
+const PERSON_SUBSCRIPTIONS = 5;
+const PEOPLE_SUBSCRIPTIONS = 100;
+/**
+ * (stage 2.8) The push services a person's device may name. The gateway posts to a device's endpoint, so a person who could name
+ * any https URL could make the server knock on any host it reaches (a blind request forgery). The owner's devices are as before.
+ */
+const PUSH_SERVICES = [
+  /^fcm\.googleapis\.com$/u, // Chrome, Edge on Android, Opera, Samsung Internet
+  /^android\.googleapis\.com$/u,
+  /^(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com$/u, // Firefox (autopush)
+  /^(?:[a-z0-9-]+\.)*push\.apple\.com$/u, // Safari
+  /^(?:[a-z0-9-]+\.)*notify\.windows\.com$/u, // Edge on Windows (WNS)
+];
+/** Whether an endpoint is one of the push services a person's device may use: https, the default port, a known host. */
+export function knownPushService(endpoint: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(endpoint);
+  } catch {
+    return false;
+  }
+  return (
+    url.protocol === "https:" &&
+    url.port === "" &&
+    !url.username &&
+    PUSH_SERVICES.some((host) => host.test(url.hostname))
+  );
+}
+/** What a device's test tells whoever asked: a person gets the reason in words, never the push service's status code. */
+export function testResultFor<T extends { failures?: PushFailure[] }>(
+  result: T,
+  as: PushWho,
+): T | (Omit<T, "failures"> & { failures: Pick<PushFailure, "reason">[] }) {
+  if (as === null || !result.failures) return result;
+  return { ...result, failures: result.failures.map(({ reason }) => ({ reason })) };
+}
+/** The subscriptions that fit: the owner's first `MAX_SUBSCRIPTIONS`, each person's first few, all people's first hundred. */
+function withinLimits(list: PushSubscriptionRecord[]): PushSubscriptionRecord[] {
+  const perPerson = new Map<string, number>();
+  let owner = 0;
+  let people = 0;
+  return list.filter((item) => {
+    if (item.personId === undefined) return ++owner <= MAX_SUBSCRIPTIONS;
+    const mine = (perPerson.get(item.personId) ?? 0) + 1;
+    perPerson.set(item.personId, mine);
+    return mine <= PERSON_SUBSCRIPTIONS && ++people <= PEOPLE_SUBSCRIPTIONS && knownPushService(item.endpoint);
+  });
+}
 const MAX_ENDPOINT = 2_048;
 // A device that is looking at a Bot says so every few seconds; the claim lapses on its own if the
 // page goes away without saying goodbye.
@@ -58,7 +108,26 @@ export type PushSubscriptionRecord = {
   createdAt: string;
   /** What the page said it is (phone or desktop), kept so a restart does not forget which device is which. */
   kind?: DeviceKind;
+  /**
+   * (organizations stage 2.8) The person this device belongs to: the account that was signed in when it subscribed, set by the
+   * gateway and never by the page. Absent: the server's owner (as every subscription was before people).
+   */
+  personId?: string;
 };
+
+/**
+ * Who a push is for (stage 2.8): these people, and the server's owner unless `owner` is false. A push with no audience is the
+ * server owner's alone: nothing a sender forgot to scope ever reaches a person.
+ */
+export type PushAudience = { people: ReadonlySet<string>; owner: boolean };
+/** Who a registration or a question about one comes from: a person's id, or null for the server's owner. */
+export type PushWho = string | null;
+const ownerOf = (subscription: Pick<PushSubscriptionRecord, "personId">): PushWho => subscription.personId ?? null;
+/** Whether a subscription's person hears a push for `audience`. */
+export function hears(subscription: Pick<PushSubscriptionRecord, "personId">, audience?: PushAudience): boolean {
+  if (subscription.personId === undefined) return audience?.owner ?? true;
+  return audience?.people.has(subscription.personId) === true;
+}
 
 /** a push held for an active desktop, as it is written to disk so a restart still sends it. */
 type HeldRecord = { payload: PushPayload; endpoints: string[]; until: number };
@@ -164,11 +233,13 @@ function record(value: unknown): PushSubscriptionRecord | null {
   )
     return null;
   const kind = (value as { kind?: unknown }).kind;
+  const personId = (value as { personId?: unknown }).personId;
   return {
     endpoint: candidate.endpoint,
     keys: { p256dh: candidate.keys.p256dh, auth: candidate.keys.auth },
     createdAt: "",
     ...(isDeviceKind(kind) ? { kind } : {}),
+    ...(typeof personId === "string" && personId && personId.length <= 100 ? { personId } : {}),
   };
 }
 
@@ -315,8 +386,8 @@ export function createPushStore({
           .map(record)
           .filter((item): item is PushSubscriptionRecord => item !== null)
           .map((item) => ({ ...item, createdAt: item.createdAt || now().toISOString() }))
-          .slice(0, MAX_SUBSCRIPTIONS)
       : [];
+    subscriptions.splice(0, subscriptions.length, ...withinLimits(subscriptions));
     const origin = usableSubject(parsed?.origin);
     for (const item of subscriptions) if (item.kind) activity.learn(item.endpoint, item.kind);
     // What was held when the gateway stopped is still waiting for the person.
@@ -363,23 +434,25 @@ export function createPushStore({
       return (await load()).vapid.publicKey;
     },
 
-    /** How many browsers/devices have a subscription. */
-    async devices(): Promise<number> {
-      return (await load()).subscriptions.length;
+    /** How many browsers/devices have a subscription: all of them, or (`as` given) those of that person (null: the server's owner). */
+    async devices(as?: PushWho): Promise<number> {
+      return (await load()).subscriptions.filter((item) => as === undefined || ownerOf(item) === as).length;
     },
 
-    /** (#288) The subscriptions whose page said it is a phone: the first run's phone step tests these. */
+    /** (#288) The server owner's subscriptions whose page said it is a phone: the first run's phone step tests these. */
     async phoneEndpoints(): Promise<string[]> {
       return (await load()).subscriptions
-        .filter((item) => (item.kind ?? activity.kindOf(item.endpoint)) === "phone")
+        .filter((item) => ownerOf(item) === null && (item.kind ?? activity.kindOf(item.endpoint)) === "phone")
         .map((item) => item.endpoint);
     },
 
-    /** Whether this exact endpoint is subscribed here (a refused registration is not). */
-    async has(endpoint: unknown): Promise<boolean> {
+    /** Whether this exact endpoint is subscribed here (a refused registration is not), as `as` when that is given. */
+    async has(endpoint: unknown, as?: PushWho): Promise<boolean> {
       return (
         typeof endpoint === "string" &&
-        (await load()).subscriptions.some((subscription) => subscription.endpoint === endpoint)
+        (await load()).subscriptions.some(
+          (subscription) => subscription.endpoint === endpoint && (as === undefined || ownerOf(subscription) === as),
+        )
       );
     },
 
@@ -392,11 +465,30 @@ export function createPushStore({
       origin?: unknown,
       replaces?: string,
       device?: unknown,
+      /** (stage 2.8) Whose device this is, from the session: a person's id, or null for the server's owner. Never from the page. */
+      as: PushWho = null,
     ): Promise<{ ok: true; subscriptions: number } | { ok: false; message: string; off?: true }> {
-      const item = record(value);
-      if (!item) return { ok: false, message: tr("push.err.subscription") };
+      const parsed = record(value);
+      if (!parsed) return { ok: false, message: tr("push.err.subscription") };
+      const { personId: _fromPage, ...bare } = parsed; // what the page said it is, never whose it is
+      const item: PushSubscriptionRecord = { ...bare, ...(as !== null ? { personId: as } : {}) };
+      // A person's device is one a known push service gave: the gateway never posts anywhere else for them.
+      if (as !== null && !knownPushService(item.endpoint)) return { ok: false, message: tr("push.err.service") };
       const current = await load();
-      if (replaces !== undefined && !current.subscriptions.some((subscription) => subscription.endpoint === replaces)) {
+      // A device that is somebody else's stays theirs: naming its endpoint never moves it (and its pushes) to you.
+      if (
+        current.subscriptions.some(
+          (subscription) => subscription.endpoint === item.endpoint && ownerOf(subscription) !== as,
+        )
+      )
+        return { ok: false, message: tr("push.err.taken") };
+      // The one a worker renews is the person's own: nobody turns off, or takes over, another person's device by naming it.
+      if (
+        replaces !== undefined &&
+        !current.subscriptions.some(
+          (subscription) => subscription.endpoint === replaces && ownerOf(subscription) === as,
+        )
+      ) {
         return { ok: false, message: tr("push.err.off"), off: true };
       }
       const from = usableSubject(origin);
@@ -404,9 +496,17 @@ export function createPushStore({
       const others = current.subscriptions.filter(
         (subscription) => subscription.endpoint !== item.endpoint && subscription.endpoint !== replaces,
       );
-      if (others.length >= MAX_SUBSCRIPTIONS) {
+      const mine = others.filter((subscription) => ownerOf(subscription) === as).length;
+      if (as === null ? mine >= MAX_SUBSCRIPTIONS : mine >= PERSON_SUBSCRIPTIONS)
+        return {
+          ok: false,
+          message: tr(as === null ? "push.err.max" : "push.err.maxMine", { max: PERSON_SUBSCRIPTIONS }),
+        };
+      if (
+        as !== null &&
+        others.filter((subscription) => subscription.personId !== undefined).length >= PEOPLE_SUBSCRIPTIONS
+      )
         return { ok: false, message: tr("push.err.max") };
-      }
       if (replaces !== undefined && replaces !== item.endpoint) {
         watching.delete(replaces);
         activity.forget(replaces);
@@ -428,9 +528,13 @@ export function createPushStore({
       return { ok: true, subscriptions: current.subscriptions.length };
     },
 
-    async unsubscribe(endpoint: unknown): Promise<{ ok: true; subscriptions: number }> {
+    /** `as` given: only that person's (null: the server owner's) device goes; the gateway's own cleanup gives none. */
+    async unsubscribe(endpoint: unknown, as?: PushWho): Promise<{ ok: true; subscriptions: number }> {
       const current = await load();
       if (typeof endpoint === "string") {
+        const mine = (subscription: PushSubscriptionRecord) => as === undefined || ownerOf(subscription) === as;
+        if (!current.subscriptions.some((subscription) => subscription.endpoint === endpoint && mine(subscription)))
+          return { ok: true, subscriptions: current.subscriptions.length };
         current.subscriptions = current.subscriptions.filter((subscription) => subscription.endpoint !== endpoint);
         watching.delete(endpoint);
         activity.forget(endpoint);
@@ -439,6 +543,14 @@ export function createPushStore({
       }
       await save();
       return { ok: true, subscriptions: current.subscriptions.length };
+    },
+
+    /** (stage 2.8) A person who lost their last organization (or was removed): every device of theirs stops hearing. */
+    async forgetPerson(personId: string): Promise<number> {
+      const current = await load();
+      const gone = current.subscriptions.filter((subscription) => subscription.personId === personId);
+      for (const { endpoint } of gone) await store.unsubscribe(endpoint);
+      return gone.length;
     },
 
     /**
@@ -453,6 +565,8 @@ export function createPushStore({
       room: unknown = null,
       thread: unknown = null,
       client?: unknown,
+      /** (stage 2.8) Whose page this is. A device is known only to its own person. */
+      as?: PushWho,
     ): Promise<{ ok: true; watching: boolean } | { ok: false; message: string }> {
       const view = viewKey(bot, room, thread);
       if (view === undefined) return { ok: false, message: tr("push.err.view") };
@@ -466,9 +580,11 @@ export function createPushStore({
       const current = await load();
       const known =
         typeof endpoint === "string" &&
-        current.subscriptions.some((subscription) => subscription.endpoint === endpoint);
+        current.subscriptions.some(
+          (subscription) => subscription.endpoint === endpoint && (as === undefined || ownerOf(subscription) === as),
+        );
       if (report) {
-        activity.report(report, known ? endpoint : undefined, view || null);
+        activity.report(report, known ? endpoint : undefined, view || null, as ?? null);
         if (known) {
           const own = current.subscriptions.find((subscription) => subscription.endpoint === endpoint)!;
           if (own.kind !== report.device) {
@@ -476,7 +592,7 @@ export function createPushStore({
             void save();
           } // the kind survives a restart
         }
-        if (!activity.desktopActive()) void store.flush(); // the desktop went idle or looked away: what waited for it goes out
+        if (!activity.desktopActive(as ?? null)) void store.flush(); // the desktop went idle or looked away: what waited for it goes out
       }
       if (!known) return { ok: true, watching: false };
       if (!view) {
@@ -489,7 +605,11 @@ export function createPushStore({
 
     async send(
       message: PushPayload,
-      options?: { endpoint?: string },
+      options?: {
+        endpoint?: string;
+        /** (stage 2.8) Who hears it. Without one, only the server's owner's devices do. A test or a held push names its device. */
+        audience?: PushAudience;
+      },
     ): Promise<{
       sent: number;
       removed: number;
@@ -516,8 +636,8 @@ export function createPushStore({
       // "resolved" (which only closes a notice), are never held back.
       const mute = !options?.endpoint && payload.kind !== "resolved";
       let quiet = 0;
-      const heldBack: string[] = [];
-      let desktopGot = false;
+      const heldBack: PushSubscriptionRecord[] = [];
+      const desktopGot = new Set<PushWho>(); // whose desktops got it
       const failures: PushFailure[] = [];
       // The app's own address when nothing is configured: Apple refuses a localhost contact.
       const vapidDetails = {
@@ -545,6 +665,8 @@ export function createPushStore({
         if (!subscription) continue;
         // The Settings test names the device that asked; every other subscription stays untouched.
         if (options?.endpoint && subscription.endpoint !== options.endpoint) continue;
+        // (stage 2.8) Nobody hears what isn't theirs: a person's device only gets what names that person.
+        if (!options?.endpoint && !hears(subscription, options?.audience)) continue;
         if (payload.kind === "resolved" && !quietClose(subscription.endpoint)) continue;
         // a notice that was never shown here has nothing to close; a bare "Answered" would only confuse (Firefox must show it).
         if (payload.kind === "resolved") {
@@ -564,8 +686,8 @@ export function createPushStore({
           continue;
         }
         // Held for an active desktop.
-        if (mute && activity.holds(subscription.endpoint)) {
-          heldBack.push(subscription.endpoint);
+        if (mute && activity.holds(subscription.endpoint, ownerOf(subscription))) {
+          heldBack.push(subscription);
           continue;
         }
         try {
@@ -589,7 +711,7 @@ export function createPushStore({
             delivered.set(payload.tag, got);
             if (delivered.size > 200) delivered.delete(delivered.keys().next().value!);
           }
-          if (activity.kindOf(subscription.endpoint) === "desktop") desktopGot = true;
+          if (activity.kindOf(subscription.endpoint) === "desktop") desktopGot.add(ownerOf(subscription));
         } catch (error) {
           const status = error instanceof WebPushError ? error.statusCode : 0;
           failures.push(classifyPushError(error));
@@ -613,10 +735,17 @@ export function createPushStore({
       if (payload.kind === "resolved") delivered.delete(payload.tag);
       // The person saw it when an active desktop got the push itself, or has exactly this open: then it is not held, only left
       // out. Anything else is held for them, never dropped: it goes out when no desktop is active, or after HOLD_MAX_MS.
+      // Each person's own: their desktop got it, or they have it open.
       if (heldBack.length > 0) {
         quiet += heldBack.length;
-        const seenOnDesktop = payload.kind === "finished" && (desktopGot || activity.desktopViewing(target));
-        if (!seenOnDesktop) await store.hold(payload, heldBack);
+        const keep: string[] = [];
+        for (const subscription of heldBack) {
+          const who = ownerOf(subscription);
+          const seenOnDesktop =
+            payload.kind === "finished" && (desktopGot.has(who) || activity.desktopViewing(target, who));
+          if (!seenOnDesktop) keep.push(subscription.endpoint);
+        }
+        if (keep.length > 0) await store.hold(payload, keep);
       }
       // What the Settings test reads; absent when there is nothing to say, so the shape callers already know is unchanged.
       return {
@@ -661,11 +790,24 @@ export function createPushStore({
 
     async flushNow(): Promise<void> {
       const time = now().getTime();
-      const away = !activity.desktopActive() && time >= settlingUntil;
-      const due = [...deferred.entries()].filter(([, entry]) => away || entry.until <= time);
-      for (const [tag] of due) deferred.delete(tag);
+      const current = await load();
+      // (stage 2.8) Held for a person's own desktop: it goes out to them when their desktop is away, whatever another's does.
+      const whoOf = (endpoint: string) => {
+        const found = current.subscriptions.find((subscription) => subscription.endpoint === endpoint);
+        return found ? ownerOf(found) : null;
+      };
+      const away = (endpoint: string) => time >= settlingUntil && !activity.desktopActive(whoOf(endpoint));
+      const due: { payload: PushPayload; endpoints: Set<string> }[] = [];
+      for (const [tag, entry] of [...deferred]) {
+        const out = [...entry.endpoints].filter((endpoint) => entry.until <= time || away(endpoint));
+        if (out.length === 0) continue;
+        const rest = [...entry.endpoints].filter((endpoint) => !out.includes(endpoint));
+        if (rest.length > 0) entry.endpoints = new Set(rest);
+        else deferred.delete(tag);
+        due.push({ payload: entry.payload, endpoints: new Set(out) });
+      }
       if (due.length > 0) await save();
-      for (const [, entry] of due) await store.release(entry);
+      for (const entry of due) await store.release(entry);
       store.schedule();
     },
 

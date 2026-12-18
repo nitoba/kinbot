@@ -84,3 +84,25 @@ test("the routes: the status, a test to every phone that goes once while it is o
   );
   assert.equal((await call(handle, "GET", "/api/other")).handled, false);
 });
+
+test("(stage 2.8) a person's worker may say it showed a push, but only the owner's counts for the phone step", async () => {
+  const link = createPhoneLink({ now: () => 1_000 });
+  let owner = false;
+  const handle = phoneRoutes(
+    link,
+    { phoneEndpoints: async () => ["https://push.example/a"], send: async () => ({ sent: 1 }) },
+    {
+      send: (_res, status, body) => void (sent = { status, body }),
+      readBody: async (req) => (req as unknown as { body: Record<string, unknown> }).body,
+      isOwner: () => owner,
+    },
+    () => ({ title: "Kinbot", body: "Test" }),
+  );
+  await call(handle, "POST", "/api/phone/test", {});
+  const person = await call(handle, "POST", "/api/push/received", { tag: PHONE_TEST_TAG });
+  assert.equal(person.answer?.status, 200);
+  assert.equal(link.status(1).test?.arrivedAt, null, "a person's worker is no proof the owner's phone works");
+  owner = true;
+  await call(handle, "POST", "/api/push/received", { tag: PHONE_TEST_TAG });
+  assert.equal(link.status(1).test?.arrivedAt, 1_000);
+});

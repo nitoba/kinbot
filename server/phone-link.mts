@@ -62,6 +62,8 @@ type Push = {
 type Io = {
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => unknown;
   readBody: (req: IncomingMessage) => Promise<Record<string, unknown> | null | undefined>;
+  /** (stage 2.8) Whether the server's owner asks: a person's worker is answered, but their push is not the owner's phone test. */
+  isOwner?: (req: IncomingMessage) => boolean;
 };
 
 /**
@@ -104,7 +106,8 @@ export function phoneRoutes(link: PhoneLink, push: Push, io: Io, words: () => { 
       return true;
     }
     if (path === "/api/push/received" && req.method === "POST") {
-      link.arrived((await io.readBody(req))?.tag);
+      const tag = (await io.readBody(req))?.tag;
+      if (io.isOwner?.(req) ?? true) link.arrived(tag);
       io.send(res, 200, { ok: true }, noStore);
       return true;
     }

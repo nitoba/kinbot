@@ -33,9 +33,12 @@ export function parseClientReport(value: unknown): ClientReport | null | undefin
  * that is active holds nothing back (its own page shows what it needs, and the desktop in the background is harmless).
  */
 export function createActivity({ now }: { now: () => number }) {
+  /** By person and the page's id: a person's page never stands in for, or replaces, another's. */
   const clients = new Map<
     string,
     {
+      /** (stage 2.8) Whose page: a person's id, or null for the server's owner. Only their own devices are quiet for it. */
+      who: string | null;
       device: DeviceKind;
       endpoint?: string;
       /** What the page has open, as `viewKey` writes it, or null. */ view: string | null;
@@ -50,17 +53,19 @@ export function createActivity({ now }: { now: () => number }) {
   };
 
   return {
-    /** A heartbeat. `endpoint`: this page's own subscription, when the gateway holds it. */
-    report(client: ClientReport, endpoint?: string, view: string | null = null) {
+    /** A heartbeat. `endpoint`: this page's own subscription, when the gateway holds it. `who`: whose page (null: the owner's). */
+    report(client: ClientReport, endpoint?: string, view: string | null = null, who: string | null = null) {
       const time = now();
       prune(time);
       if (endpoint) kinds.set(endpoint, client.device);
+      const key = `${who ?? ""}\u0000${client.id}`;
       if (!client.active) {
-        clients.delete(client.id);
+        clients.delete(key);
         return;
       }
-      if (!clients.has(client.id) && clients.size >= MAX_CLIENTS) return;
-      clients.set(client.id, {
+      if (!clients.has(key) && clients.size >= MAX_CLIENTS) return;
+      clients.set(key, {
+        who,
         device: client.device,
         ...(endpoint ? { endpoint } : {}),
         view,
@@ -77,24 +82,37 @@ export function createActivity({ now }: { now: () => number }) {
     kindOf(endpoint: string): DeviceKind | undefined {
       return kinds.get(endpoint);
     },
-    /** Whether an active desktop has exactly this open (`bot:<slug>`, `room:<id>`, `thread:<id>`): then it showed the person what it is. */
-    desktopViewing(target: string | null): boolean {
+    /**
+     * Whether an active desktop of `who`'s has exactly this open (`bot:<slug>`, `room:<id>`, `thread:<id>`): then it showed that
+     * person what it is. Somebody else looking at the same room showed them nothing.
+     */
+    desktopViewing(target: string | null, who: string | null = null): boolean {
       const time = now();
       prune(time);
-      return !!target && [...clients.values()].some((client) => client.device === "desktop" && client.view === target);
+      return (
+        !!target &&
+        [...clients.values()].some(
+          (client) => client.who === who && client.device === "desktop" && client.view === target,
+        )
+      );
     },
-    /** Whether a desktop is active now. */
-    desktopActive(): boolean {
+    /** Whether a desktop of `who`'s (null: the server owner's) is active now. */
+    desktopActive(who: string | null = null): boolean {
       const time = now();
       prune(time);
-      return [...clients.values()].some((client) => client.device === "desktop");
+      return [...clients.values()].some((client) => client.who === who && client.device === "desktop");
     },
-    /** Whether an active desktop makes this subscription's push redundant: it is another device, and not a desktop itself. */
-    holds(endpoint: string): boolean {
+    /**
+     * Whether an active desktop makes this subscription's push redundant: a desktop of the same person (`who`), another device,
+     * and this one not a desktop itself. Another person at their desk quiets nobody's phone but their own.
+     */
+    holds(endpoint: string, who: string | null = null): boolean {
       const time = now();
       prune(time);
       if (kinds.get(endpoint) === "desktop") return false;
-      return [...clients.values()].some((client) => client.device === "desktop" && client.endpoint !== endpoint);
+      return [...clients.values()].some(
+        (client) => client.who === who && client.device === "desktop" && client.endpoint !== endpoint,
+      );
     },
     /** When the soonest active desktop lapses if it stays silent, or null. */
     lapsesAt(): number | null {

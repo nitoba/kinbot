@@ -35,6 +35,7 @@ import { lastAttentionAt } from "../shared/room-attention.mts";
 import { KeyWait } from "./access-keys.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { seedRouting } from "./room-router.mts";
+import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -271,10 +272,16 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       {
         key,
         only,
+        author: signedAuthor = null,
       }: {
         key?: RoomKey;
         /** (#306) A person's list holds only the rooms they may open (gate.mts); the server's owner has no such filter. */
         only?: (room: Room) => Promise<boolean>;
+        /**
+         * (stage 2.4) Who is writing, as the gateway worked out from the session (room-author.mts `authorOf`). It is the only
+         * source of a message's author: the request's own body is never read for one. None for an access key's program.
+         */
+        author?: MessageAuthor | null;
       } = {},
     ): Promise<boolean> {
       const path = url.pathname;
@@ -382,6 +389,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             return (send(res, 400, { error: "a message needs text or a file" }), true);
           if (text.length > MAX_MESSAGE)
             return (send(res, 400, { error: `the message is longer than ${MAX_MESSAGE} characters` }), true);
+          const author = key ? null : readAuthor(signedAuthor);
           const message = {
             text,
             mentions: Array.isArray(body.mentions) ? [...new Set(body.mentions)] : undefined,
@@ -389,11 +397,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             attachments,
             answersCard: validateCardRef((body as { answersCard?: unknown }).answersCard),
             ...(key ? { fromKey: key.name } : {}),
+            ...(author ? { author } : {}),
           };
+          // A Bot @mentioned from outside joins the room first: a thing only the server's owner does by writing. A person adds
+          // no bot (that is an admin's, in the room's settings), and a bot outside the room is simply not addressed.
           const deliver = () =>
-            discussionFlow
+            discussionFlow && !isGuest(author)
               ? discussionFlow.send(id, message, (delivered) => engine.send(id, delivered))
-              : engine.send(id, message); // a Bot @mentioned from outside joins the room first
+              : engine.send(id, message);
           const result = await (key ? key.pace(deliver) : deliver());
           return (send(res, 202, result, { "cache-control": "no-store" }), true);
         }

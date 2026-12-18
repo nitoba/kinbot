@@ -32,6 +32,11 @@ export type StartDiscussionInput = {
   text?: string;
   /** The access key that sent it, when a program of the owner's did. */
   fromKey?: string;
+  /**
+   * (stage 2.4) Who wrote `text`, carried from the turn the discussion was opened in: a person's words stay theirs in the
+   * discussion, so the bots that can't be shared with people don't run for them and their requests go to whom they should.
+   */
+  author?: RoomMessage["author"];
 };
 
 /** 1 to 8 distinct Bots, each a Bot that exists and can join a room; names unique so `@Name` is unambiguous. */
@@ -196,7 +201,12 @@ export function createRoomDiscussionFlow({
         async (room) => {
           const launched = await launchMembers(room, roster);
           // The person's own message, carried into the discussion by the bot that opened it: they still wait for its answer.
-          if (text) await engine.send(launched.id, { text, fromKey: input.fromKey });
+          if (text)
+            await engine.send(launched.id, {
+              text,
+              ...(input.fromKey ? { fromKey: input.fromKey } : {}),
+              ...(input.author ? { author: input.author } : {}),
+            });
           return launched;
         },
       );

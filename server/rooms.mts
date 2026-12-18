@@ -7,6 +7,7 @@ import { flushStoreSnapshot } from "./store-snapshot.mts";
 import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
+import type { MessageAuthor } from "./room-author.mts";
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -135,6 +136,16 @@ export type RoomTurn = {
   answersCard?: RoomCardRef;
   /** A program of the owner's sent it, with the access key of this name (server/access-keys.mts): nobody typed it here. */
   fromKey?: string;
+  /**
+   * (stage 2.4) Who wrote it, when a person did: worked out by the gateway from who is signed in, never from the request.
+   * A message with no author is one from before accounts, or a program's.
+   */
+  author?: MessageAuthor;
+  /**
+   * (stage 2.11) The bots of this room that did not answer because a person wrote it and they can't be shared with people
+   * (Codex, Windows, macOS, not isolated, an adopted project, another machine). `reasons` are `shareBlockers` words.
+   */
+  skipped?: { slug: string; reasons: string[] }[];
 };
 
 export type Room = {

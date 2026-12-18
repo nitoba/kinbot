@@ -597,6 +597,12 @@ export function createPeopleStore(
   return {
     membership,
     membershipsOf,
+    /** (stage 2.9) Everyone with a row in the organization, with the role they have: who a bot's request may fall to. The server's owner has no row. */
+    roster: (orgId: string): { personId: string; role: Role }[] =>
+      all<Row>(
+        "SELECT person_id, role FROM kinbot_membership WHERE org_id = ? ORDER BY created_at, person_id",
+        orgId,
+      ).map((row) => ({ personId: String(row.person_id), role: String(row.role) as Role })),
     roleOf,
     /** The role the actor has, when it lets them manage people; a refusal otherwise (404 for no role at all). */
     managing,

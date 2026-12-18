@@ -16,10 +16,13 @@ import { OrgSwitcher } from "../Organizations";
 import { PersonBadge, roleName } from "./PeopleParts";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import type { RoomSummary } from "../../../lib/rooms";
+import { homeUnread, useHome } from "../../../lib/kinbot/people/roomRequests";
 
-/** How many things wait for the person across the rooms in view. */
+/** How many things wait for the person in the rooms in view (`GET /api/home`'s Needs you). */
 export function useWaiting(): number {
-  return useApp((state) => Object.values(state.rooms).reduce((sum, room) => sum + (room.attention ?? 0), 0));
+  const needs = useHome((state) => state.home?.needs);
+  const rooms = useApp((state) => state.rooms);
+  return needs?.filter((need) => rooms[need.roomId]).length ?? 0;
 }
 
 export function PersonSidebar({ wide = false }: { wide?: boolean }) {
@@ -29,6 +32,7 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
   const selected = useApp((state) => state.selectedRoom);
   const seen = useApp((state) => state.roomSeen);
   const waiting = useWaiting();
+  const home = useHome((state) => state.home);
   const membership = useMembership();
   const person = usePerson((state) => state.person);
 
@@ -91,7 +95,7 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
               key={room.id}
               room={room}
               selected={open(room)}
-              unread={roomUnread(room, seen[room.id], open(room))}
+              unread={!open(room) && (homeUnread(home, room.id) ?? roomUnread(room, seen[room.id], false))}
               large={wide}
             />
           ))}

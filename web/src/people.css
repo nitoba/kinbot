@@ -592,6 +592,27 @@
   color: var(--text-subtle);
   font-size: 12.5px;
 }
+/* "Contas a pagar doesn't answer guests: …" under a person's message: quiet, it is not an error of theirs. */
+.people-skipped {
+  display: grid;
+  gap: 2px;
+  margin: 4px 0 0 42px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  line-height: 17px;
+  animation: people-skipped-in 220ms ease-out both;
+}
+@keyframes people-skipped-in {
+  from {
+    opacity: 0;
+    transform: translateY(-2px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .people-skipped {
+    animation: none;
+  }
+}
 .people-approval {
   display: flex;
   align-items: flex-start;

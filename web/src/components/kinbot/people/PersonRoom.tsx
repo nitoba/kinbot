@@ -1,7 +1,10 @@
 // A room, for someone invited (boards "45 · Membro · Sala" and "45 · Visitante · Sala"): the channel with a name on every message,
-// what the bots answered when the gateway sends it, the approvals as their role sees them (a Member is told only the admins
-// answer, and who was told; a Visitor doesn't see an open one), and a composer that is a sentence for a Visitor. Nothing here
+// the bots that didn't answer a person (`turn.skipped`), what the bots wait on as the gateway says the one looking may act on it
+// (`GET /api/rooms/<id>/requests`: an admin approves or denies, a Member is told only the admins approve and who was told, a
+// Visitor doesn't see an open one, an answered one is a receipt), and a composer that is a sentence for a Visitor. Nothing here
 // asks T3: the room's turns come from the gateway, which keeps a person off the bots' own conversations.
+// Not here yet (roomFeed.ts): the bots' replies (`turn.replies`, drawn when the gateway sends them) and live updates of the
+// requests, which are read again when the room is.
 import {
   Fragment,
   useEffect,
@@ -13,16 +16,25 @@ import {
   type KeyboardEvent,
 } from "react";
 import { AtSignIcon, ChevronLeftIcon, EyeIcon, HashIcon, SendIcon, ShieldCheckIcon } from "../../../icons";
+import type { SkippedBot } from "../../../../../shared/room-people.mts";
+import type { MessageKey } from "../../../../../shared/i18n/index.mts";
 import { Avatar } from "../../Avatar";
 import { DateSep, MessageTime } from "../../Cards";
 import { RichMarkdown } from "../../RichMarkdown";
-import { IconButton, Spinner } from "../../ui";
+import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
 import { mayWrite } from "../../../lib/kinbot/people/model";
 import { useMembership, useMyRole } from "../../../lib/kinbot/people/personStore";
-import { approvalsFor, type ApprovalView } from "../../../lib/kinbot/people/roomFeed";
+import { requestCards, requestKey, type RequestCard } from "../../../lib/kinbot/people/roomFeed";
+import {
+  answerRequest,
+  fetchRoomRequests,
+  type AnswerAction,
+  type RequestAnswer,
+  type RoomRequestView,
+} from "../../../lib/kinbot/people/roomRequests";
 import { newSinceIndex } from "../../../lib/kinbot/roomUnread";
 import type { MemberView, RoomTurn, RoomView } from "../../../lib/rooms";
 import { ensureRoom, sendRoomMessage, useApp } from "../../../store";
@@ -40,16 +52,31 @@ type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
   | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; text: string }
   | { kind: "answering"; id: string; at: string; members: MemberView[] }
-  | { kind: "approval"; id: string; at: string; view: Exclude<ApprovalView, { kind: "hidden" }> };
+  | { kind: "skipped"; id: string; at: string; bots: { name: string; reasons: string[] }[] }
+  | { kind: "request"; id: string; at: string; card: RequestCard };
 
-/** The channel's rows: each message, what the members said back, who is answering now, and the approvals in time order. */
-export function personRows(room: RoomView, role: Parameters<typeof approvalsFor>[1]): Row[] {
+/** The channel's rows: each message, the bots that skipped it, what the members said back, who is answering now, and the requests in time order. */
+export function personRows(
+  room: RoomView,
+  requests: readonly RoomRequestView[],
+  role: Parameters<typeof requestCards>[1],
+): Row[] {
   const bySlug = new Map<string, MemberView>(
     [...room.members, ...(room.formerMembers ?? [])].map((member) => [member.slug, member]),
   );
   const rows: Row[] = [];
   for (const turn of room.turns) {
     rows.push({ kind: "user", id: `u:${turn.id}`, at: turn.at, turn });
+    if (turn.skipped?.length)
+      rows.push({
+        kind: "skipped",
+        id: `s:${turn.id}`,
+        at: turn.at,
+        bots: turn.skipped.map((bot: SkippedBot) => ({
+          name: bySlug.get(bot.slug)?.name ?? bot.slug,
+          reasons: bot.reasons,
+        })),
+      });
     for (const [index, reply] of (turn.replies ?? []).entries()) {
       const member = bySlug.get(reply.slug) ?? null;
       rows.push({
@@ -67,10 +94,15 @@ export function personRows(room: RoomView, role: Parameters<typeof approvalsFor>
         : [];
     if (waiting.length) rows.push({ kind: "answering", id: `a:${turn.id}`, at: turn.at, members: waiting });
   }
-  for (const view of approvalsFor(room, role)) {
-    if (view.kind === "hidden") continue;
-    rows.push({ kind: "approval", id: `p:${view.entry.id}`, at: view.entry.at, view });
-  }
+  // A request with no time sorts after the newest message: it is waiting now.
+  const latest = room.turns.at(-1)?.at ?? room.createdAt;
+  for (const card of requestCards(requests, role))
+    rows.push({
+      kind: "request",
+      id: `q:${requestKey(card.request)}`,
+      at: card.request.at ?? card.request.answered?.at ?? latest,
+      card,
+    });
   return rows.toSorted((a, b) => a.at.localeCompare(b.at));
 }
 
@@ -94,7 +126,19 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
     if (gone) void refreshPerson();
   }, [gone]);
 
-  const rows = useMemo(() => (room ? personRows(room, role) : []), [room, role]);
+  const [requests, setRequests] = useState<RoomRequestView[]>([]);
+  // Read again whenever the room is (each `rooms` event, a reconnect): there is no stream of requests yet.
+  useEffect(() => {
+    if (!room) return;
+    let live = true;
+    void fetchRoomRequests(roomId).then((list) => live && setRequests(list));
+    return () => {
+      live = false;
+    };
+  }, [roomId, room]);
+  const reloadRequests = () => void fetchRoomRequests(roomId).then(setRequests);
+
+  const rows = useMemo(() => (room ? personRows(room, requests, role) : []), [room, requests, role]);
   const newAt = newSinceIndex(rows, since);
   const last = rows.at(-1)?.id;
   useLayoutEffect(() => {
@@ -118,7 +162,7 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
 
   const writer = mayWrite(role);
   const owner = membership?.owner?.name ?? null;
-  const people = new Set(room.turns.flatMap((turn) => (turn.author ? [turn.author.id] : []))).size;
+  const people = new Set(room.turns.flatMap((turn) => (turn.author ? [turn.author.personId] : []))).size;
   return (
     <section
       className="people-room flex min-w-0 flex-1 flex-col bg-chat"
@@ -174,7 +218,8 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
               {row.kind === "user" && <RoomUserMessage turn={row.turn} roomId={roomId} />}
               {row.kind === "reply" && <Reply row={row} />}
               {row.kind === "answering" && <Answering members={row.members} />}
-              {row.kind === "approval" && <Approval view={row.view} owner={owner} />}
+              {row.kind === "skipped" && <Skipped bots={row.bots} />}
+              {row.kind === "request" && <Request card={row.card} owner={owner} onAnswered={reloadRequests} />}
             </Fragment>
           ))}
         </div>
@@ -236,41 +281,160 @@ function Answering({ members }: { members: MemberView[] }) {
   );
 }
 
-/** An approval, as the one looking may see it: only the admins answer, and everyone in the room reads the receipt. */
-function Approval({ view, owner }: { view: Exclude<ApprovalView, { kind: "hidden" }>; owner: string | null }) {
-  const entry = view.entry;
-  const time = new Date(entry.at);
-  if (view.kind === "receipt")
+/** "Contas a pagar doesn't answer guests: it can't be shared yet." under a person's message, one line per bot. */
+function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
+  return (
+    <ul className="people-skipped" data-testid="skipped">
+      {bots.map((bot) => (
+        <li key={bot.name}>
+          {t("people.skipped.line", {
+            bot: bot.name,
+            reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+          })}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** `shareBlockers` words (server/invite-reach.mts), in the person's words. */
+const SKIP_REASONS: Record<string, MessageKey> = {
+  codex: "people.skipped.reason.codex",
+  windows: "people.skipped.reason.windows",
+  macos: "people.skipped.reason.macos",
+  "not-isolated": "people.skipped.reason.not-isolated",
+  adopted: "people.skipped.reason.adopted",
+  remote: "people.skipped.reason.remote",
+  "not-checked": "people.skipped.reason.not-checked",
+};
+const skipReason = (reason: string) => t(SKIP_REASONS[reason] ?? "people.skipped.reason.other");
+
+/** T3's word for what a request asks. */
+const WHAT: Record<string, MessageKey> = {
+  command: "people.request.what.command",
+  "file-change": "people.request.what.file-change",
+  "file-read": "people.request.what.file-read",
+  permission: "people.request.what.permission",
+  "mcp-elicitation": "people.request.what.mcp-elicitation",
+  user_input: "people.request.what.user_input",
+};
+const whatOf = (request: RoomRequestView) =>
+  t(WHAT[request.what] ?? "people.request.what.other", { bot: request.botName });
+
+const timeOf = (at: string) => {
+  const date = new Date(at);
+  return Number.isNaN(date.getTime()) ? "" : fmt.date(date, "time");
+};
+
+/** "Bruno approved at 14:02", "Ana answered at 14:05". */
+function answeredLine(request: RoomRequestView, answered: RequestAnswer) {
+  const name = answered.by.name || t("people.approval.anAdmin");
+  const time = timeOf(answered.at);
+  if (request.kind === "question") return t("people.request.answered", { name, time });
+  return t(answered.decision === "decline" ? "people.approval.declined" : "people.approval.approved", { name, time });
+}
+
+/**
+ * A request, as the gateway says the one looking may act on it: buttons for whoever may answer (an approval's Approve and
+ * Deny, a question's Dismiss), "only the admins approve" and who was told for a member, a receipt once answered. When someone
+ * else was first (`409 already-answered`), the card says who.
+ */
+function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string | null; onAnswered: () => void }) {
+  const request = card.request;
+  const [busy, setBusy] = useState<AnswerAction | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
+  const [first, setFirst] = useState<RequestAnswer | null>(null);
+  const answered = first ?? request.answered;
+
+  if (card.kind === "receipt" || answered)
     return (
-      <div className="people-approval" data-state={entry.state} role="status">
+      <div
+        className="people-approval"
+        data-state={answered?.decision === "decline" ? "declined" : "approved"}
+        role="status"
+        data-testid="request-receipt"
+      >
         <ShieldCheckIcon size={16} aria-hidden="true" />
         <span>
-          <b>
-            {t(entry.state === "declined" ? "people.approval.declined" : "people.approval.approved", {
-              name: entry.by?.name ?? t("people.approval.anAdmin"),
-              time: Number.isNaN(time.getTime()) ? "" : fmt.date(time, "time"),
-            })}
-          </b>
-          <i>{entry.text}</i>
+          <b>{answered ? answeredLine(request, answered) : t("people.request.done")}</b>
+          <i>{whatOf(request)}</i>
         </span>
       </div>
     );
+
+  const act = async (action: AnswerAction) => {
+    if (busy) return;
+    setBusy(action);
+    setFailed(null);
+    const outcome = await answerRequest(request, action);
+    setBusy(null);
+    if (outcome.ok) {
+      if (outcome.answered) setFirst(outcome.answered);
+      onAnswered();
+      return;
+    }
+    if (outcome.code === "already-answered" && outcome.answered) {
+      setFirst(outcome.answered);
+      onAnswered();
+      return;
+    }
+    if (outcome.code === "gone") {
+      onAnswered();
+      return;
+    }
+    setFailed(t(outcome.code === "t3-failed" ? "people.request.failed.t3" : "people.request.failed.other"));
+  };
+
+  const question = request.kind === "question";
   return (
     <div
       className="people-approval"
       data-state="open"
-      data-asked={view.asked}
-      role="status"
+      data-asked={card.kind === "answer" ? "you" : "admins"}
+      role="group"
+      aria-label={whatOf(request)}
       data-testid="approval-card"
     >
       <ShieldCheckIcon size={16} aria-hidden="true" />
       <span>
-        <b>{view.asked === "members" ? t("people.approval.membersTitle") : t("people.approval.adminsTitle")}</b>
-        <i>
-          {entry.botName ? `${entry.botName}: ` : ""}
-          {entry.text}
-        </i>
-        <i>{owner ? t("people.approval.told", { owner }) : t("people.approval.toldNoOwner")}</i>
+        <b>
+          {card.kind === "answer"
+            ? question
+              ? t("people.request.questionTitle")
+              : t("people.approval.adminsTitle")
+            : question
+              ? t("people.request.questionWaits")
+              : t("people.approval.membersTitle")}
+        </b>
+        <i>{whatOf(request)}</i>
+        {request.askedBy && <i>{t("people.request.askedBy", { name: request.askedBy.name })}</i>}
+        {card.kind === "told" && (
+          <i>{owner ? t("people.approval.told", { owner }) : t("people.approval.toldNoOwner")}</i>
+        )}
+        {card.kind === "answer" && question && <i>{t("people.request.questionHint")}</i>}
+        {failed && (
+          <i role="alert" className="text-danger">
+            {failed}
+          </i>
+        )}
+        {card.kind === "answer" && (
+          <span className="mt-2 flex gap-2">
+            {question ? (
+              <Pill variant="soft" loading={busy === "dismiss"} disabled={busy !== null} onClick={() => act("dismiss")}>
+                {t("people.request.dismiss")}
+              </Pill>
+            ) : (
+              <>
+                <Pill loading={busy === "approve"} disabled={busy !== null} onClick={() => act("approve")}>
+                  {t("people.request.approve")}
+                </Pill>
+                <Pill variant="soft" loading={busy === "deny"} disabled={busy !== null} onClick={() => act("deny")}>
+                  {t("people.request.deny")}
+                </Pill>
+              </>
+            )}
+          </span>
+        )}
       </span>
     </div>
   );

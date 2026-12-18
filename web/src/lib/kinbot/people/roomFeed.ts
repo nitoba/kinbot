@@ -1,66 +1,53 @@
-// What a room tells a person who is not the server's owner (organizations stage 2). A room's turns already say what was written
-// and which bot is answering; three things more are for the people in it and are read here when the gateway sends them, and
-// drawn plainly when it doesn't (nothing breaks, nothing is made up):
-//   turn.author     who wrote a message (a parallel change adds it on the gateway: until it does, a message has no name here)
-//   turn.replies    what the members answered, for a person who can't read a bot's conversation (T3 is the owner's)
-//   room.attention  what waits in the room: an approval, a question to someone, a failure; and what was answered
-// TODO(organizations stage 2, gateway): send these three on `GET /api/rooms/<id>` for a person. The shapes are these.
+// What a room tells a person who is not the server's owner (organizations stage 2), from the gateway (docs/internals.md, "People
+// in rooms"; shapes in shared/room-people.mts):
+//   turn.author     who wrote a message (`{ personId, name, serverOwner, role }`)
+//   turn.skipped    the bots that didn't answer a person's message, and why
+//   requests        what a bot of the room waits on (`GET /api/rooms/<id>/requests`): approvals and questions, and who answered
+// What the room still doesn't get for a person:
+// TODO(organizations stage 2, gateway): `turn.replies` (a later PR serves the bots' replies to people; their conversations are
+// T3's, which a person never reaches; the page draws `replies` when it is there), a question's text and ids (a person can only
+// dismiss one until the request view carries them), and live updates of a room's requests (read again with the room).
 import type { Role } from "./model.ts";
+import type { RoomAuthorView, RoomRequestView } from "../../../../../shared/room-people.mts";
 
-export type TurnAuthor = { id: string; name: string; color?: string | null; serverOwner?: boolean };
+export type TurnAuthor = RoomAuthorView;
 export type TurnReply = { slug: string; name?: string; text: string; at: string };
-export type RoomAttention = {
-  id: string;
-  kind: "approval" | "question" | "failure";
-  state: "open" | "approved" | "declined" | "answered";
-  botSlug: string;
-  botName?: string;
-  text: string;
-  at: string;
-  /** Who answered it, once it was. */
-  by?: { name: string };
-  /** Whom a question was put to (person ids); an approval is the admins'. */
-  to?: string[];
-};
 
 /** The author of a turn as the page names them: "You" for the one looking, the name for anyone else, nothing when unknown. */
-export function authorOf(turn: { author?: TurnAuthor; fromKey?: string }, me: string | null) {
+export function authorOf(turn: { author?: TurnAuthor | null; fromKey?: string }, me: string | null) {
   const author = turn.author;
   if (!author || turn.fromKey) return null;
   return {
     name: author.name,
-    you: author.id === me,
-    color: author.color ?? null,
+    you: author.personId === me,
+    color: null,
     serverOwner: author.serverOwner === true,
   };
 }
 
-export type ApprovalView =
-  | { kind: "hidden" }
-  /** `told`: the person who was told ("Bruno was told"), when the room can say. */
-  | { kind: "waits"; entry: RoomAttention; asked: "members" | "admins" }
-  | { kind: "receipt"; entry: RoomAttention };
+export type RequestCard =
+  /** Theirs to answer: an approval (Approve / Deny) or a question. */
+  | { kind: "answer"; request: RoomRequestView }
+  /** It waits for someone else: a member is told only the admins approve, and who was told. */
+  | { kind: "told"; request: RoomRequestView }
+  /** Answered: a receipt for everybody in the room, with who answered and when. */
+  | { kind: "receipt"; request: RoomRequestView };
 
 /**
- * What the room shows for each approval, by the role of the one looking: a visitor never sees one that is still open (it
- * is not theirs to know), a member sees that only the admins answer, an admin sees it waits for them; an answered one is a
- * receipt for everybody in the room, with who answered.
+ * What the room shows for each request, by what the gateway says the one looking may do: a visitor never sees one that is
+ * still open (it is not theirs to know), whoever may answer gets the buttons, anyone else that it waits; an answered one is a
+ * receipt for everybody.
  */
-export function approvalsFor(room: { attention?: RoomAttention[] }, role: Role | null): ApprovalView[] {
-  return (room.attention ?? [])
-    .filter((entry) => entry.kind === "approval")
-    .map((entry): ApprovalView => {
-      if (entry.state !== "open") return { kind: "receipt", entry };
-      if (role === "visitor") return { kind: "hidden" };
-      return { kind: "waits", entry, asked: role === "member" ? "members" : "admins" };
-    })
-    .filter((view) => view.kind !== "hidden");
+export function requestCards(requests: readonly RoomRequestView[], role: Role | null): RequestCard[] {
+  const cards: RequestCard[] = [];
+  for (const request of requests) {
+    if (request.state === "answered" || request.answered) cards.push({ kind: "receipt", request });
+    else if (role === "visitor" || request.why === "visitors-read") continue;
+    else cards.push({ kind: request.mayAnswer ? "answer" : "told", request });
+  }
+  return cards;
 }
 
-/** Questions and failures that are for this person: asked of them, or of nobody in particular. */
-export function mineIn(room: { attention?: RoomAttention[] }, me: string | null) {
-  return (room.attention ?? []).filter(
-    (entry) =>
-      entry.kind !== "approval" && entry.state === "open" && (!entry.to || (me !== null && entry.to.includes(me))),
-  );
-}
+/** A request's stable key: its thread and its id (T3's ids are a thread's own). */
+export const requestKey = (request: Pick<RoomRequestView, "threadId" | "requestId">) =>
+  `${request.threadId}:${request.requestId}`;

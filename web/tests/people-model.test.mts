@@ -28,7 +28,8 @@ import {
   type PersonView,
   type SessionMembership,
 } from "../src/lib/kinbot/people/model.ts";
-import { approvalsFor, authorOf, mineIn, type RoomAttention } from "../src/lib/kinbot/people/roomFeed.ts";
+import { authorOf, requestCards, requestKey } from "../src/lib/kinbot/people/roomFeed.ts";
+import type { RoomRequestView } from "../../shared/room-people.mts";
 
 const membership = (orgId: string, role: SessionMembership["role"], roomIds: string[]): SessionMembership => ({
   orgId,
@@ -143,63 +144,60 @@ const bot = (slug: string, shareable: boolean, blockers: string[] = []) => ({
   vaultItems: 2,
 });
 
-const approval = (state: RoomAttention["state"], over: Partial<RoomAttention> = {}): RoomAttention => ({
-  id: "ap1",
+const request = (over: Partial<RoomRequestView> = {}): RoomRequestView => ({
+  state: "waiting",
   kind: "approval",
-  state,
-  botSlug: "contas",
+  roomId: "r1",
+  threadId: "th1",
+  requestId: "rq1",
+  slug: "contas",
   botName: "Contas a pagar",
-  text: "pagar R$ 1.240,00 à AWS",
+  what: "command",
   at: "2026-12-18T21:00:00.000Z",
+  askedBy: null,
+  forYou: false,
+  mayAnswer: false,
+  answered: null,
   ...over,
 });
+const answered = {
+  by: { personId: "o", name: "Bruno", serverOwner: true },
+  at: "2026-12-18T21:02:00.000Z",
+  decision: "accept" as const,
+};
 
-test("an approval reads by role: a Member is told only the admins answer, a Visitor doesn't see one open, everyone reads the receipt", () => {
-  const room = { attention: [approval("open"), approval("approved", { id: "ap2", by: { name: "Bruno" } })] };
+test("a request reads by what the gateway says: whoever may answer gets the buttons, a Member is told, a Visitor doesn't see one open, everyone reads the receipt", () => {
+  const requests = [request({ why: "admins-approve" }), request({ requestId: "rq2", state: "answered", answered })];
   assert.deepEqual(
-    approvalsFor(room, "member").map((v) => [v.kind, v.kind === "waits" ? v.asked : ""]),
-    [
-      ["waits", "members"],
-      ["receipt", ""],
-    ],
+    requestCards(requests, "member").map((card) => card.kind),
+    ["told", "receipt"],
   );
   assert.deepEqual(
-    approvalsFor(room, "admin").map((v) => [v.kind, v.kind === "waits" ? v.asked : ""]),
-    [
-      ["waits", "admins"],
-      ["receipt", ""],
-    ],
+    requestCards([request({ mayAnswer: true, forYou: true }), requests[1]!], "admin").map((card) => card.kind),
+    ["answer", "receipt"],
   );
   assert.deepEqual(
-    approvalsFor(room, "visitor").map((v) => v.kind),
+    requestCards(requests, "visitor").map((card) => card.kind),
     ["receipt"],
   );
-  assert.deepEqual(approvalsFor({}, "member"), []);
-});
-
-test("a question is for the person it was put to, or for nobody in particular; approvals never are", () => {
-  const room = {
-    attention: [
-      approval("open"),
-      approval("open", { id: "q1", kind: "question", to: ["p1"] }),
-      approval("open", { id: "q2", kind: "question", to: ["p2"] }),
-      approval("open", { id: "f1", kind: "failure" }),
-      approval("answered", { id: "q3", kind: "question", to: ["p1"] }),
-    ],
-  };
   assert.deepEqual(
-    mineIn(room, "p1").map((entry) => entry.id),
-    ["q1", "f1"],
+    requestCards([request({ why: "visitors-read" })], null).map((card) => card.kind),
+    [],
+    "a visitor's open one stays hidden whatever the role in view",
   );
+  assert.equal(requestKey(request()), "th1:rq1", "named by its thread and its id");
 });
 
 test("a message names its author: you for the one looking, a name for anyone else, nothing when the gateway doesn't say", () => {
-  const turn = { author: { id: "p1", name: "Ana", serverOwner: false } };
+  const turn = { author: { personId: "p1", name: "Ana", serverOwner: false, role: "member" as const } };
   assert.deepEqual(authorOf(turn, "p1"), { name: "Ana", you: true, color: null, serverOwner: false });
   assert.deepEqual(authorOf(turn, "p2")?.you, false);
   assert.equal(authorOf({}, "p1"), null);
   assert.equal(authorOf({ ...turn, fromKey: "script" }, "p1"), null, "a program's message is the program's");
-  assert.equal(authorOf({ author: { id: "o", name: "Bruno", serverOwner: true } }, "p1")?.serverOwner, true);
+  assert.equal(
+    authorOf({ author: { personId: "o", name: "Bruno", serverOwner: true, role: null } }, "p1")?.serverOwner,
+    true,
+  );
 });
 
 test("the people's list: you first, then by role; search finds a name or an e-mail; rooms sum up", () => {

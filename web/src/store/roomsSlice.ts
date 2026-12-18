@@ -1,6 +1,8 @@
 import { forgetRoomAside } from "../lib/kinbot/composerField";
 import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
+import { inPersonMode } from "../lib/kinbot/people/mode";
+import { markHomeSeen } from "../lib/kinbot/people/roomRequests";
 import {
   createRoom as createRoomApi,
   deleteRoom as deleteRoomApi,
@@ -136,6 +138,7 @@ export function markRoomSeen(id: string) {
     /* private mode */
   }
   set({ roomSeen });
+  if (inPersonMode()) markHomeSeen(id); // the gateway keeps what a person saw (Início's unread), not this device
 }
 
 // Requests for a room overlap (opening it, a `rooms` event, the online resync); an answer from a request

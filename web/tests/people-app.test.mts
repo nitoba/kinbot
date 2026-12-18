@@ -134,7 +134,7 @@ const roomView = (id: string, extra: object = {}) => ({
       replyTo: null,
       status: "done",
       runs: [],
-      author: { id: "p-bruno", name: "Bruno", serverOwner: true },
+      author: { personId: "p-bruno", name: "Bruno", serverOwner: true, role: null },
     },
     {
       id: "t2",
@@ -144,7 +144,7 @@ const roomView = (id: string, extra: object = {}) => ({
       replyTo: null,
       status: "done",
       runs: [],
-      author: { id: "p-ana", name: "Ana Beatriz" },
+      author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
     },
   ],
   ...extra,
@@ -176,6 +176,11 @@ let calls: string[];
 let sessionBody: () => unknown;
 let rooms: object[];
 let roomBodies: Record<string, object>;
+let requestBodies: Record<string, object[]>;
+let homeBody: { needs: object[]; rooms: object[] };
+let answerReply: (path: string, body: any) => Response;
+const posted: { path: string; body: any }[] = [];
+const answers = () => posted.filter((call) => call.path.includes("/requests/"));
 
 class FakeEventSource {
   static all: FakeEventSource[] = [];
@@ -206,6 +211,10 @@ beforeEach(async () => {
   app.setPersonMode(false);
   rooms = [];
   roomBodies = {};
+  requestBodies = {};
+  homeBody = { needs: [], rooms: [] };
+  answerReply = () => Response.json({ ok: true, answered: null });
+  posted.length = 0;
   sessionBody = () => ({ authenticated: true, passwordRequired: true, accessLogin: false, person: person([]) });
   // ONLY what the gatekeeper opens to a person. Anything else is a request a real browser would have answered with a 404.
   globalThis.fetch = (async (input: string | URL | Request, init: RequestInit = {}) => {
@@ -220,6 +229,19 @@ beforeEach(async () => {
         ? Response.json({ room: roomBodies[one[1]!] })
         : Response.json({ error: "not found" }, { status: 404 });
     if (/^\/api\/rooms\/[^/]+\/messages$/.test(path)) return Response.json({ turn: { id: "t3" } }, { status: 202 });
+    // People in rooms (#366): the room's requests and answering one, Início / Needs you, and "seen".
+    const requests = /^\/api\/rooms\/([^/]+)\/requests$/.exec(path);
+    if (requests && !init.method) return Response.json({ requests: requestBodies[requests[1]!] ?? [] });
+    if (/^\/api\/rooms\/[^/]+\/requests\/[^/]+\/(approve|deny|answer)$/.test(path) && init.method === "POST") {
+      const body = JSON.parse(String(init.body));
+      posted.push({ path, body });
+      return answerReply(path, body);
+    }
+    if (path === "/api/home" && !init.method) return Response.json(homeBody);
+    if (path === "/api/home/seen" && init.method === "POST") {
+      posted.push({ path, body: JSON.parse(String(init.body)) });
+      return Response.json({ ok: true });
+    }
     throw new Error(`A person's app asked for ${init.method ?? "GET"} ${url}`);
   }) as typeof fetch;
   host = document.createElement("main");
@@ -272,10 +294,10 @@ function asMember(role: Role, roomIds: string[] = [FIN, FECH], org = "org_aaaaaa
   roomBodies = Object.fromEntries(roomIds.map((id) => [id, roomView(id)]));
 }
 
-test("a member's app asks only for the session, the rooms and the event stream, and shows Início, Needs you and their rooms", async () => {
+test("a member's app asks only for the session, the rooms, Início and the event stream, and shows Início, Needs you and their rooms", async () => {
   asMember("member");
   await render();
-  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/rooms", "GET /api/session"]);
+  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/home", "GET /api/rooms", "GET /api/session"]);
   assert.equal(FakeEventSource.all.length, 1, "the event stream is open");
   assert.equal(FakeEventSource.all[0]!.url, "/api/events");
   const nav = sidebar();
@@ -322,32 +344,44 @@ test("a room names the author of every message, and a member who may write has t
   );
 });
 
-const open = (state: "open" | "approved" = "open") => ({
-  id: "ap1",
+const request = (extra: object = {}) => ({
+  state: "waiting",
   kind: "approval",
-  state,
-  botSlug: "contas",
+  roomId: FIN,
+  threadId: "th-contas",
+  requestId: "rq1",
+  slug: "contas",
   botName: "Contas a pagar",
-  text: "pagar R$ 1.240,00 à AWS",
+  what: "command",
   at: "2026-12-18T20:10:00.000Z",
-  ...(state === "approved" ? { by: { name: "Bruno" } } : {}),
+  askedBy: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+  forYou: false,
+  mayAnswer: false,
+  answered: null,
+  ...extra,
 });
+const cards = () => [...document.querySelectorAll("[data-testid=approval-card]")];
+const byBruno = { by: { personId: "p-bruno", name: "Bruno", serverOwner: true }, at: "2026-12-18T20:12:00.000Z" };
 
 test("a member sees that only the admins approve and who was told; there is no button to approve", async () => {
   asMember("member");
-  roomBodies[FIN] = roomView(FIN, { attention: [open()] });
+  requestBodies[FIN] = [request({ why: "admins-approve" })];
   await render();
   await click(named(/Open room Financeiro/));
+  assert.ok(calls.includes("GET /api/rooms/r-fin/requests"));
   const card = document.querySelector("[data-testid=approval-card]")!;
   assert.match(card.textContent!, /Only the admins approve/);
-  assert.match(card.textContent!, /pagar R\$ 1\.240,00 à AWS/);
+  assert.match(card.textContent!, /Contas a pagar wants to run a command/);
   assert.match(card.textContent!, /Bruno was told/);
   assert.equal(card.querySelectorAll("button").length, 0);
 });
 
 test("a visitor reads: no composer, the sentence instead, an open approval is hidden and an answered one is a receipt", async () => {
   asMember("visitor", [REL]);
-  roomBodies[REL] = roomView(REL, { attention: [open(), { ...open("approved"), id: "ap2" }] });
+  requestBodies[REL] = [
+    request({ roomId: REL, why: "visitors-read" }),
+    request({ roomId: REL, requestId: "rq2", state: "answered", answered: { ...byBruno, decision: "accept" } }),
+  ];
   await render();
   assert.match(text(), /Carla gave you 1 room to read: Relatórios/);
   await click(named(/Open room Relatórios/));
@@ -355,6 +389,128 @@ test("a visitor reads: no composer, the sentence instead, an open approval is hi
   assert.match(document.querySelector("[data-testid=read-only]")!.textContent!, /You can only read this room/);
   assert.ok(!document.querySelector("[data-testid=approval-card]"), "an open approval isn't theirs to know");
   assert.match(text(), /Bruno approved at/);
+});
+
+test("an admin approves with the request's thread, and a request someone else answered first says who", async () => {
+  asMember("admin");
+  requestBodies[FIN] = [request({ mayAnswer: true, forYou: true }), request({ requestId: "rq2", threadId: "th-2" })];
+  requestBodies[FIN][1] = { ...requestBodies[FIN][1]!, mayAnswer: true };
+  answerReply = (path) =>
+    path.includes("/rq2/")
+      ? Response.json(
+          { error: "Already answered.", code: "already-answered", answered: { ...byBruno, decision: "decline" } },
+          { status: 409 },
+        )
+      : Response.json({
+          ok: true,
+          answered: {
+            ...byBruno,
+            by: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false },
+            decision: "accept",
+          },
+        });
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.equal(cards().length, 2);
+  await click([...cards()[0]!.querySelectorAll("button")].find((b) => b.textContent === "Approve"));
+  assert.deepEqual(answers()[0], { path: "/api/rooms/r-fin/requests/rq1/approve", body: { threadId: "th-contas" } });
+  await click([...cards().at(-1)!.querySelectorAll("button")].find((b) => b.textContent === "Deny"));
+  assert.deepEqual(answers()[1], { path: "/api/rooms/r-fin/requests/rq2/deny", body: { threadId: "th-2" } });
+  assert.match(text(), /Ana Beatriz approved at/);
+  assert.match(text(), /Bruno declined at/, "the 409 names who was first");
+});
+
+test("a question for them can be dismissed, with its thread", async () => {
+  asMember("member");
+  requestBodies[FIN] = [request({ kind: "question", what: "user_input", mayAnswer: true, forYou: true })];
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.match(text(), /A question for you/);
+  assert.match(text(), /Contas a pagar has a question/);
+  await click(named("Dismiss"));
+  assert.deepEqual(answers()[0], {
+    path: "/api/rooms/r-fin/requests/rq1/answer",
+    body: { threadId: "th-contas", dismiss: true },
+  });
+});
+
+test("a bot that doesn't answer guests says so under the message, and a message with no author is the server owner's", async () => {
+  asMember("member");
+  roomBodies[FIN] = roomView(FIN, {
+    turns: [
+      {
+        id: "t0",
+        at: "2026-12-18T19:00:00.000Z",
+        text: "Antes das contas",
+        mentions: [],
+        replyTo: null,
+        status: "done",
+        runs: [],
+      },
+      {
+        id: "t1",
+        at: "2026-12-18T20:00:00.000Z",
+        text: "@alpha oi",
+        mentions: ["alpha"],
+        replyTo: null,
+        status: "done",
+        runs: [],
+        author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+        skipped: [{ slug: "alpha", reasons: ["codex"] }],
+      },
+    ],
+  });
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.match(
+    document.querySelector("[data-testid=skipped]")!.textContent!,
+    /alpha doesn't answer guests: it runs on Codex/,
+  );
+  assert.doesNotMatch(document.querySelector(".people-room-flow")!.textContent!, /Someone/);
+  assert.match(document.querySelector(".people-room-flow")!.textContent!, /Bruno/);
+});
+
+test("Needs you and Início's unread come from the gateway, and opening a room tells it the room was seen", async () => {
+  asMember("member");
+  homeBody = {
+    needs: [
+      {
+        id: "th-contas:rq1",
+        kind: "question",
+        roomId: FIN,
+        roomName: "Financeiro",
+        slug: "contas",
+        botName: "Contas a pagar",
+        at: "2026-12-18T20:10:00.000Z",
+        mayAnswer: true,
+      },
+      {
+        id: "failed:r-fech:t9",
+        kind: "failed",
+        roomId: FECH,
+        roomName: "Fechamento mensal",
+        slug: null,
+        botName: null,
+        at: null,
+        mayAnswer: false,
+      },
+    ],
+    rooms: [
+      { roomId: FIN, name: "Financeiro", unread: true, count: 2, lastNewsAt: null, seenAt: null },
+      { roomId: FECH, name: "Fechamento mensal", unread: false, count: 0, lastNewsAt: null, seenAt: null },
+    ],
+  };
+  await render();
+  assert.match(sidebar(), /Needs you2/, "two things wait, as the gateway counts them");
+  await click(named("Needs you"));
+  const needs = document.querySelector("[data-testid=needs]")!.textContent!;
+  assert.match(needs, /Contas a pagar has a question for you/);
+  assert.match(needs, /Nobody could answer your message in #Fechamento mensal/);
+  await click(named(/Open room Financeiro/));
+  assert.deepEqual(
+    posted.find((call) => call.path === "/api/home/seen"),
+    { path: "/api/home/seen", body: { roomId: FIN } },
+  );
 });
 
 test("a message sent from the composer goes to the room's route and nowhere else", async () => {
@@ -586,7 +742,7 @@ test("a person signing in on the owner's browser never sees the owner's copy: it
     (globalThis as { WebSocket?: unknown }).WebSocket = real;
   }
   // The real boot asked only what a person may, and drew the person's app, not the copy.
-  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/rooms", "GET /api/session"]);
+  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/home", "GET /api/rooms", "GET /api/session"]);
   assert.ok(sidebar().includes("Ana Beatriz"));
   assert.ok(!text().includes("Contas a pagar"), "no bot of the owner's copy is drawn");
   assert.equal(await app.readBoot(), null, "the owner's copy is gone from the device");

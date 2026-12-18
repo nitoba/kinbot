@@ -1,7 +1,7 @@
 // The pages of someone invited that are not a room or Settings: Início (the welcome the first time, then their rooms),
 // Needs you (only what is theirs), and "Not found", which is all a person is told about anything that isn't theirs.
 import { clsx } from "clsx";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowLeftIcon } from "../../../icons";
 import { GroupAvatar } from "../../Avatar";
 import { fmt, t } from "../../../lib/i18n";
@@ -14,6 +14,7 @@ import { Pill } from "../../ui";
 import { Empty } from "../finish";
 import { KinbotMark } from "../KinbotMark";
 import type { RoomSummary } from "../../../lib/rooms";
+import { homeUnread, loadHome, useHome, type NeedView } from "../../../lib/kinbot/people/roomRequests";
 import { PersonBadge, roleName } from "./PeopleParts";
 
 function Head({ title, narrow, onBack }: { title: string; narrow: boolean; onBack?: () => void }) {
@@ -57,10 +58,11 @@ export function NotFoundPage({ narrow, onBack }: { narrow: boolean; onBack?: () 
 
 function Rooms({ rooms }: { rooms: RoomSummary[] }) {
   const seen = useApp((state) => state.roomSeen);
+  const home = useHome((state) => state.home);
   return (
     <ul className="people-rooms-grid" aria-label={t("sidebar.rooms")}>
       {rooms.map((room) => {
-        const unread = roomUnread(room, seen[room.id], false);
+        const unread = homeUnread(home, room.id) ?? roomUnread(room, seen[room.id], false);
         return (
           <li key={room.id}>
             <button type="button" className="people-room-card" onClick={() => selectRoom(room.id)}>
@@ -173,10 +175,39 @@ export function PersonHome({ narrow, onBack }: { narrow: boolean; onBack?: () =>
   );
 }
 
-/** "Precisa de você": only what is theirs. Approvals go to the admins, so a member never finds one here. */
+const NEED_TEXT = {
+  approval: "people.needs.approval",
+  question: "people.needs.question",
+  failed: "people.needs.failed",
+} as const;
+
+/** One thing waiting for them: which room, which bot, and what (an approval they may answer, a question, a message nobody answered). */
+function Need({ need }: { need: NeedView }) {
+  const at = need.at ? new Date(need.at) : null;
+  return (
+    <li>
+      <button type="button" className="people-room-card" data-need={need.kind} onClick={() => selectRoom(need.roomId)}>
+        <span className="people-row-copy">
+          <b>{t(NEED_TEXT[need.kind], { bot: need.botName ?? "", room: need.roomName })}</b>
+          <span>
+            #{need.roomName}
+            {at && !Number.isNaN(at.getTime()) ? ` · ${fmt.date(at, "time")}` : ""}
+            {need.kind === "approval" && !need.mayAnswer ? ` · ${t("people.approval.membersTitle")}` : ""}
+          </span>
+        </span>
+      </button>
+    </li>
+  );
+}
+
+/** "Precisa de você": only what is theirs (`GET /api/home`): approvals that fall to them, questions, and their failed messages. */
 export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () => void }) {
   const roomsById = useApp((state) => state.rooms);
-  const waiting = Object.values(roomsById).filter((room) => (room.attention ?? 0) > 0);
+  const needs = useHome((state) => state.home?.needs ?? null);
+  useEffect(() => {
+    void loadHome();
+  }, []);
+  const waiting = (needs ?? []).filter((need) => roomsById[need.roomId]);
   return (
     <section aria-label={t("needs.title")} className="flex min-w-0 flex-1 flex-col bg-chat">
       <Head title={t("needs.title")} narrow={narrow} {...(onBack ? { onBack } : {})} />
@@ -194,17 +225,9 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
               {t("people.needs.noneText")}
             </Empty>
           ) : (
-            <ul className="people-rooms-grid">
-              {waiting.map((room) => (
-                <li key={room.id}>
-                  <button type="button" className="people-room-card" onClick={() => selectRoom(room.id)}>
-                    <GroupAvatar members={room.members} size={44} />
-                    <span className="people-row-copy">
-                      <b>{room.name}</b>
-                      <span>{t("people.needs.waiting", { count: room.attention ?? 0 })}</span>
-                    </span>
-                  </button>
-                </li>
+            <ul className="people-rooms-grid" data-testid="needs">
+              {waiting.map((need) => (
+                <Need key={need.id} need={need} />
               ))}
             </ul>
           )}

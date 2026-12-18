@@ -18,6 +18,7 @@ import {
 import { setPersonMode } from "../lib/kinbot/people/mode";
 import { whatChanged, type PersonSession, type SessionMembership } from "../lib/kinbot/people/model";
 import { currentMembership, personState, usePerson } from "../lib/kinbot/people/personStore";
+import { loadHome } from "../lib/kinbot/people/roomRequests";
 import { get, rescope, set, storeShared } from "./context";
 import { startGatewayEvents } from "./events";
 import { loadRoom, loadRooms, selectRoom } from "./roomsSlice";
@@ -68,12 +69,14 @@ export function startPerson(person: Member) {
   applyMemberships(person.memberships);
   set({ auth: "ready", settings: null, connection: "open", shellPending: false });
   void loadRooms().catch(() => {});
+  void loadHome(); // Início's unread and Needs you, as the gateway counts them for this person
   startPersonEvents();
 }
 
 let streaming = false;
 const resync = () => {
   void refreshPerson();
+  void loadHome();
   const id = get().selectedRoom;
   if (id) void loadRoom(id, true);
 };

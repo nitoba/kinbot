@@ -95,7 +95,7 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
     typeIntoTab: async () => {},
     extra: {
       tools: [{ name: "self_change_setting" }, { name: "ui_show" }],
-      call: (name) => (changed.push(name), { content: [{ type: "text", text: "ok" }] }),
+      call: (name: string) => (changed.push(name), { content: [{ type: "text", text: "ok" }] }),
     },
     guard: (name, auth) => guard(auth.botSlug, guestToolNeed(name)),
   });

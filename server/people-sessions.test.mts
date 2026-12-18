@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ANA } from "./account-testkit.mts";
-import { BRUNO, CARLA, DANI, DAY, HOUR, peopleSetup, type Kit } from "./people-testkit.mts";
+import { BRUNO, CARLA, DANI, DAY, HOUR, peopleSetup, type Kit } from "./fake-people.mts";
 
 const FIN = "r-fin";
 

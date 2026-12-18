@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ANA } from "./account-testkit.mts";
 import { openAccountStore } from "./account-store.mts";
-import { BRUNO, CARLA, DANI, DAY, peopleSetup } from "./people-testkit.mts";
+import { BRUNO, CARLA, DANI, DAY, peopleSetup } from "./fake-people.mts";
 import { testDir } from "./testdirs.mts";
 
 test("a password link needs power over the person in every organization they are in", async (t) => {

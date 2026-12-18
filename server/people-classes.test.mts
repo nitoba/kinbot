@@ -9,6 +9,7 @@ import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
 import { atLeast, mayAct, mayChangeRole, mayInviteAs, mayManage, PEOPLE_ACTIONS } from "./people-rules.mts";
 import { requestClass, routeKey, ROUTE_CLASSES } from "./route-classes.mts";
 import { testDir } from "./testdirs.mts";
+import { ORG_A, ORG_B, gateFor, membership, person } from "./fake-gate.mts";
 import { shareBlockers, subscriptionWarning } from "./invite-reach.mts";
 
 const one = (type: string | null, label: string | null, email: string | null = "me@example.com") => [
@@ -52,16 +53,17 @@ test("every route of the people is in the table, with its class and an action fo
     assert.equal(requestClass(path), "owner", path);
 });
 
-test("the owner's account routes a person may use are public (their own session decides); the keys stay the owner's", () => {
+test("the account routes a person may use are their own session's (`self`); the keys stay the owner's", () => {
   for (const path of [
     "/api/account/me",
     "/api/account/password",
     "/api/account/sign-out",
     "/api/account/two-steps",
     `/api/account/devices/${ID}`,
+    "/api/account",
   ])
-    assert.equal(requestClass(path), "public", path);
-  for (const path of ["/api/account/keys", "/api/account/keys/0123456789ab", "/api/account"])
+    assert.equal(requestClass(path), "self", path);
+  for (const path of ["/api/account/keys", "/api/account/keys/0123456789ab"])
     assert.equal(requestClass(path), "owner", path);
 });
 
@@ -149,4 +151,31 @@ test("the AI account is a personal subscription when someone's own account is si
   assert.equal(subscriptionWarning([{ signedIn: false, account: null }]), false);
   assert.equal(subscriptionWarning([{ signedIn: true, account: null }]), false);
   assert.equal(subscriptionWarning([...one("apiKey", "API key", null), ...one("claudeai", "Pro")]), true);
+});
+
+/** Whether the gate lets a person with this role in organization A make the request. */
+const allowedTo = async (role: "visitor" | "member" | "admin" | "owner", method: string, path: string) =>
+  (await gateFor(person(membership(ORG_A, role))).ask(method, path)).allow;
+
+test("the gatekeeper asks each people route's action of the person's role in the organization the path names", async () => {
+  const PERSON = "0123abcd-0123-4abc-8abc-0123456789ab";
+  const a = `/api/organizations/${ORG_A}`;
+  for (const [method, path, least] of [
+    ["GET", `${a}/people`, "admin"],
+    ["PATCH", `${a}/people/${PERSON}`, "admin"],
+    ["DELETE", `${a}/people/${PERSON}`, "admin"],
+    ["POST", `${a}/people/${PERSON}/password-link`, "admin"],
+    ["GET", `${a}/invites`, "admin"],
+    ["POST", `${a}/invites`, "admin"],
+    ["DELETE", `${a}/invites/${PERSON}`, "admin"],
+    ["POST", `${a}/invites/${PERSON}/renew`, "admin"],
+    ["GET", `${a}/invite-reach`, "admin"],
+    ["POST", `${a}/leave`, "visitor"],
+  ] as const)
+    for (const role of ROLES)
+      assert.equal(await allowedTo(role, method, path), atLeast(role, least), `${role} ${method} ${path}`);
+  // A method the route doesn't answer, and another organization's people, are not there for anyone but the server's owner.
+  assert.equal(await allowedTo("owner", "PUT", `${a}/people`), false);
+  assert.equal(await allowedTo("owner", "GET", `/api/organizations/${ORG_B}/people`), false);
+  assert.equal(await allowedTo("owner", "POST", `/api/organizations/${ORG_B}/leave`), false);
 });

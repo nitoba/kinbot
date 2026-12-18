@@ -82,7 +82,8 @@ export function createPeople({
 export type ResolverOptions = {
   /** `null` without an account (the install can't read it). */
   account: Account | null;
-  people: PeopleStore;
+  /** `null` without an account: nobody is a person then. */
+  people: PeopleStore | null;
   /** The server's owner, by today's rules (the gateway's `who`): their session, or the open install's owner. */
   owner: (req: IncomingMessage) => Promise<Pick<Person, "id"> | null>;
   /** The bot a bearer on this loopback request belongs to, or null. */
@@ -108,7 +109,7 @@ export function createPrincipalResolver({
     if (slug) return { kind: "bot", slug };
     const first = await owner(req);
     if (first) return { kind: "server-owner", personId: first.id };
-    if (account?.status() === "ready" && door(req)) {
+    if (people && account?.status() === "ready" && door(req)) {
       const found = account.signedIn(req);
       // The owner's own session was answered above (and may have been refused at its door): never a person.
       if (found && !found.serverOwner)

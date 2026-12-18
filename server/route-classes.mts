@@ -6,17 +6,22 @@
 //
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
-import { PEOPLE_ROUTES } from "./people-route-classes.mts";
+import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
+import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
+import type { OrgRole } from "./principal.mts";
 import { NAME, PROJECT } from "./routes/mcp.mts";
 
 /**
  * `public`: answered before any sign-in (the health check, signing in, a webhook's or a cluster peer's own token).
  * `bot`: the bots' own tool servers, local callers with a bot's or a session's token only.
- * `owner`: the server's owner only: the machine, its access, updates, other machines, T3 itself, the owner's account.
+ * `self`: a signed-in account's own session (its sign-out, password, two steps, devices): the server's owner and every person,
+ *   each for themselves only (the account module answers for the session that asks); nobody signed in gets the module's own
+ *   401 or sign-in; a bot never.
+ * `owner`: the server's owner only: the machine, its access, updates, other machines, T3 itself, the owner's access keys.
  * `org`: inside one organization; stage 2 checks the organization (and the person's role) before it answers.
  * `not-a-route`: a path the gateway asks another program for (T3, the memory service, Executor), or only checks a prefix of.
  */
-export type RouteClass = "public" | "bot" | "owner" | "org" | "not-a-route";
+export type RouteClass = "public" | "self" | "bot" | "owner" | "org" | "not-a-route";
 
 /** A `new RegExp(`...`)` in the code: its key is the template as written, and it matches what the code builds. */
 export type RouteTemplate = { template: string; pattern: RegExp };
@@ -30,6 +35,271 @@ const template = (text: string, values: Record<string, string>): RouteTemplate =
   ),
 });
 
+/** What a person may do in an organization: the gatekeeper (gate.mts) checks the action against the person's role there. */
+export type OrgAction =
+  | "room.list" // the rooms the person may open (the handler filters the list with the gate's scope)
+  | "room.read"
+  | "room.post" // talk in a room
+  | "room.manage" // make, change and delete rooms
+  | "events.listen"
+  | "bot.avatar"
+  | "bot.manage" // a bot's settings, access, export, token; making and deleting bots
+  | "chat.manage" // a bot's own chats and conversations
+  | "memory.manage"
+  | "skills.manage"
+  | "approvals.manage"
+  | "routines.manage"
+  | "vault.manage"
+  | "connectors.manage"
+  | "executor.manage"
+  | "oauth.manage"
+  | "audit.read"
+  | "dashboard.manage"
+  | "personal.use" // the person's own things: push, voice, themes, what's new
+  | "app.manage" // the app's own settings
+  // People, roles and invites of the organization (people-rules.mts `PEOPLE_ACTIONS`). Who may change whose role, or remove
+  // whom, is finer than a lowest role: the store checks it (an admin moves only visitors and members; only an owner, admins).
+  | PeopleAction;
+
+const RANK: Record<OrgRole, number> = { visitor: 0, member: 1, admin: 2, owner: 3 };
+/** How far up the roles `role` is: a role may do what the roles below it may. */
+export const roleRank = (role: OrgRole) => RANK[role];
+
+/**
+ * The lowest role that may do each action, as the proposal's role table says: a Visitor reads the rooms they were given, a
+ * Member also talks in them, an Admin and the Owner manage the organization, and only the Owner changes the admins.
+ */
+export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
+  "room.list": "visitor",
+  "room.read": "visitor",
+  "room.post": "member",
+  "room.manage": "admin",
+  "events.listen": "visitor",
+  "bot.avatar": "visitor",
+  "bot.manage": "admin",
+  "chat.manage": "admin",
+  "memory.manage": "admin",
+  "skills.manage": "admin",
+  "approvals.manage": "admin",
+  "routines.manage": "admin",
+  "vault.manage": "admin",
+  "connectors.manage": "admin",
+  "executor.manage": "admin",
+  "oauth.manage": "admin",
+  "audit.read": "admin",
+  "dashboard.manage": "admin",
+  "personal.use": "visitor",
+  "app.manage": "admin",
+  ...PEOPLE_ACTIONS,
+};
+
+/**
+ * Which organization a request is about, and how the gate finds it. A kind of thing is found from where the request names it:
+ * the path (`/api/bots/:slug`, `/api/rooms/:id`, …), a query parameter, or a header. `unscoped`: nothing in the request
+ * names an organization that the route's handler keeps to, so no person gets in until it does (only the server's owner).
+ * `list`: the answer is a list, which the handler filters with the gate's scope (gate.mts `gateScopeOf`).
+ */
+export type Subject =
+  | { of: "unscoped" }
+  | { of: "list" }
+  | { of: "bot" | "room" | "project" | "thread" | "vault-item" | "org"; from: "path" }
+  | { of: "bot" | "thread" | "org"; from: "query"; name: string }
+  | { of: "org"; from: "header"; name: string };
+export type OrgRule = { action: OrgAction; about: Subject };
+/** What the gate knows of a request when it asks a route's rule. */
+export type OrgAsk = { write: boolean; pathname: string; method?: string };
+/** A route's rule: one for everything, one for reading and one for writing, or one worked out from the request. */
+export type OrgRoute = OrgRule | { read: OrgRule; write: OrgRule } | ((ask: OrgAsk) => OrgRule);
+
+/** What a thing's id may look like, where a request names it. Anything else names nothing. */
+export const SUBJECT_SHAPES = {
+  bot: /^[a-z0-9][a-z0-9-]{0,62}$/,
+  room: /^[A-Za-z0-9_-]{1,64}$/,
+  project: /^[\w.:-]{1,200}$/,
+  "vault-item": /^[\w-]{1,100}$/,
+  org: /^org_[a-f0-9]{12}$/,
+  thread: /^[\w:%.-]{1,900}$/,
+} as const;
+/** Where a path names a thing: the segment after the route's own. */
+export const SUBJECT_PATHS = {
+  bot: /^\/api\/bots\/([^/]+)/,
+  room: /^\/api\/rooms\/([^/]+)/,
+  project: /^\/api\/projects\/([^/]+)/,
+  "vault-item": /^\/api\/vault\/([^/]+)/,
+  org: /^\/api\/organizations\/([^/]+)/,
+  thread: /^\/api\/access\/threads\/([^/]+)/,
+} as const;
+
+const unscoped = (action: OrgAction): OrgRule => ({ action, about: { of: "unscoped" } });
+type Where = { from: "path" } | { from: "query"; name: string };
+const ofBot = (action: OrgAction, where: Where = { from: "path" }): OrgRule => ({
+  action,
+  about: { of: "bot", ...where },
+});
+const ofThread = (action: OrgAction, where: Where = { from: "path" }): OrgRule => ({
+  action,
+  about: { of: "thread", ...where },
+});
+const ofVaultItem = (action: OrgAction): OrgRule => ({ action, about: { of: "vault-item", from: "path" } });
+/** The organization of the tab's header, which the handler reads (`requestOrganization`). */
+const inTab = (action: OrgAction): OrgRule => ({
+  action,
+  about: { of: "org", from: "header", name: "x-kinbot-organization" },
+});
+/** The organization of `?org=`, which the handler reads (`ownerScope`). */
+const inQuery = (action: OrgAction): OrgRule => ({ action, about: { of: "org", from: "query", name: "org" } });
+/** Reading as `read` says; anything that changes is unscoped until its handler keeps to an organization. */
+const reads = (read: OrgRule): OrgRoute => ({ read, write: unscoped(read.action) });
+/** A room by its id: reading it, talking in it (`/messages`), or changing it. */
+const roomById: OrgRoute = ({ write, pathname }) => {
+  const about: Subject = { of: "room", from: "path" };
+  if (!write) return { action: "room.read", about };
+  return { action: pathname.endsWith("/messages") ? "room.post" : "room.manage", about };
+};
+
+/**
+ * Every `org` route, and what a person needs to use it. The server's owner needs nothing (today's behaviour); a person is
+ * let in only when the gate can name the organization the request is about and their role there allows the action. The key
+ * of a row is its `ROUTE_CLASSES` key: route-classes.test.mts fails for an `org` row without an action.
+ */
+export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate, OrgRoute]> = [
+  ["/api/approval-decisions", unscoped("approvals.manage")],
+  ["/api/approval-notice", unscoped("approvals.manage")],
+  ["/api/approval-notice/keep", unscoped("approvals.manage")],
+  ["/api/approval-rules", unscoped("approvals.manage")],
+  ["/api/audit", reads(ofBot("audit.read", { from: "query", name: "bot" }))],
+  ["/api/bot-identities", unscoped("bot.manage")],
+  ["/api/bot-map", unscoped("bot.manage")],
+  ["/api/bot-talk", unscoped("bot.manage")],
+  ["/api/bots", unscoped("bot.manage")],
+  ["/api/bots/changes", unscoped("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
+  ["/api/bots/changes/undo", unscoped("bot.manage")],
+  // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.
+  ["/api/chat-links", reads({ action: "chat.manage", about: { of: "list" } })],
+  ["/api/chat-titles", reads({ action: "chat.manage", about: { of: "list" } })],
+  ["/api/connectors/bots", unscoped("connectors.manage")],
+  ["/api/connectors/executor-bots", unscoped("connectors.manage")],
+  ["/api/dashboard", unscoped("dashboard.manage")],
+  ["/api/events", reads({ action: "events.listen", about: { of: "list" } })],
+  ["/api/executor", inTab("executor.manage")],
+  ["/api/executor/catalog", inTab("executor.manage")],
+  ["/api/executor/copies", unscoped("executor.manage")],
+  ["/api/executor/copies/revoked", unscoped("executor.manage")],
+  ["/api/executor/install", inTab("executor.manage")],
+  ["/api/executor/resolve-link", inTab("executor.manage")],
+  ["/api/executor/settings", unscoped("executor.manage")],
+  ["/api/executor/settings/detect", unscoped("executor.manage")],
+  ["/api/helper-requests", unscoped("bot.manage")],
+  ["/api/instructions", unscoped("app.manage")],
+  ["/api/link-preview", unscoped("personal.use")],
+  ["/api/link-preview/image", unscoped("personal.use")],
+  ["/api/main-bot", unscoped("app.manage")],
+  ["/api/memory", unscoped("memory.manage")],
+  ["/api/memory/status", unscoped("memory.manage")],
+  ["/api/memory/tidy", unscoped("memory.manage")],
+  ["/api/needs/dismissed", unscoped("personal.use")],
+  ["/api/oauth/", unscoped("oauth.manage")],
+  ["/api/oauth/needs", unscoped("oauth.manage")],
+  ["/api/oauth/return-address", unscoped("oauth.manage")],
+  ["/api/oauth/start", unscoped("oauth.manage")],
+  ["/api/onboarding", unscoped("personal.use")],
+  ["/api/phone", unscoped("app.manage")],
+  ["/api/phone/test", unscoped("app.manage")],
+  ["/api/projects", unscoped("app.manage")],
+  ["/api/projects/", unscoped("app.manage")],
+  ["/api/projects/delete", unscoped("app.manage")],
+  ["/api/projects/events", unscoped("app.manage")],
+  ["/api/projects/items", unscoped("app.manage")],
+  ["/api/push", unscoped("personal.use")],
+  ["/api/push/badge.png", unscoped("personal.use")],
+  ["/api/push/key", unscoped("personal.use")],
+  ["/api/push/presence", unscoped("personal.use")],
+  ["/api/push/received", unscoped("personal.use")],
+  ["/api/push/subscribe", unscoped("personal.use")],
+  ["/api/push/test", unscoped("personal.use")],
+  ["/api/push/unsubscribe", unscoped("personal.use")],
+  ["/api/rooms", { read: { action: "room.list", about: { of: "list" } }, write: unscoped("room.manage") }],
+  ["/api/router", unscoped("app.manage")],
+  ["/api/router/", unscoped("app.manage")],
+  ["/api/router/resume", unscoped("app.manage")],
+  ["/api/router/test", unscoped("app.manage")],
+  ["/api/routine-alerts", unscoped("routines.manage")],
+  ["/api/routine-alerts/", unscoped("routines.manage")],
+  ["/api/routine-checks", unscoped("routines.manage")],
+  ["/api/routine-checks/", unscoped("routines.manage")],
+  ["/api/routine-history", unscoped("routines.manage")],
+  ["/api/routine-history/health", unscoped("routines.manage")],
+  ["/api/routine-history/latest", unscoped("routines.manage")],
+  ["/api/secrets/reveal", unscoped("app.manage")],
+  ["/api/site-icon", unscoped("personal.use")],
+  ["/api/thread-meta", reads(ofThread("chat.manage", { from: "query", name: "thread" }))],
+  ["/api/thread-meta/reactions", unscoped("chat.manage")],
+  ["/api/thread-meta/voice-calls", unscoped("chat.manage")],
+  ["/api/thread-previews", unscoped("chat.manage")],
+  ["/api/to-read", unscoped("personal.use")],
+  ["/api/usage/bots", unscoped("app.manage")],
+  ["/api/vault", inQuery("vault.manage")],
+  ["/api/vault/", unscoped("vault.manage")],
+  ["/api/vault/export.csv", inQuery("vault.manage")],
+  ["/api/vault/import", inQuery("vault.manage")],
+  ["/api/voice/cloud", unscoped("personal.use")],
+  ["/api/voice/cloud/live", unscoped("personal.use")],
+  ["/api/voice/cloud/transcribe", unscoped("personal.use")],
+  ["/api/voice/service", unscoped("personal.use")],
+  ["/api/voice/service/", unscoped("personal.use")],
+  ["/api/voice/service/test", unscoped("personal.use")],
+  ["/api/voice/service/transcribe", unscoped("personal.use")],
+  ["/api/watchdog", unscoped("app.manage")],
+  ["/api/whats-new", unscoped("personal.use")],
+  [/^\/api\/access\/threads\/([^/]+)\/ensure$/, ofThread("chat.manage")],
+  [/^\/api\/bots\/([^/]+)$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/([^/]+)\/access$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/([^/]+)\/approval-rules(?:\/([^/]+))?$/, ofBot("approvals.manage")],
+  [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, ofBot("chat.manage")],
+  [
+    /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u,
+    ofBot("memory.manage"),
+  ],
+  [/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, ofBot("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/memory\/page$/u, ofBot("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/memory\/search$/u, ofBot("memory.manage")],
+  [/^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/, ofBot("skills.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/access$/u, ofBot("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\.png$/, reads(ofBot("bot.avatar"))],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\/([a-f0-9]{64})\.png$/, reads(ofBot("bot.avatar"))],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/badge\.png$/, reads(ofBot("bot.avatar"))],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/evidence\/files$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/export$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/mcp-token\/revoke$/, ofBot("bot.manage")],
+  [/^\/api\/bots\/[a-z0-9][a-z0-9-]{0,62}\/avatar\/([a-f0-9]{64})\.png$/, reads(ofBot("bot.avatar"))],
+  [/^\/api\/dashboard\/cards\/(card_[a-z0-9]{8,16})(\/restore|\/refresh)?$/, unscoped("dashboard.manage")],
+  [/^\/api\/dashboard\/tabs\/(tab_[a-z0-9]{8,16})$/, unscoped("dashboard.manage")],
+  [/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/, inTab("executor.manage")],
+  [/^\/api\/executor\/connections\/([^/]+)$/, inTab("executor.manage")],
+  [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
+  [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
+  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
+  [/^\/api\/routine-models(?:\/([^/]+))?$/, unscoped("routines.manage")],
+  [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, unscoped("skills.manage")],
+  [/^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/, unscoped("app.manage")],
+  [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
+  [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
+  [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
+  // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
+  ...PEOPLE_ROUTES.filter((route) => route.class === "org").map(
+    (route) =>
+      [
+        route.pattern,
+        ({ method = "", pathname }: OrgAsk): OrgRule => {
+          const action = peopleAction(method, pathname);
+          // A method the route doesn't answer asks for nothing a person has: only the server's owner.
+          return action ? { action, about: { of: "org", from: "path" } } : unscoped("app.manage");
+        },
+      ] as const,
+  ),
+];
+
 export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTemplate, RouteClass]> = [
   // ---------- public ----------
   ["/", "public"], // the web app's files, which need no sign-in (they hold no data)
@@ -42,18 +312,18 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/welcome\/?$/, "public"],
   ["/api/account/code", "public"],
   ["/api/account/link", "public"],
-  // An account's own: what a person who came by an invite does about themselves. Each route answers only for the session
-  // that asks, and the owner's access keys (`/api/account/keys`) stay the owner's.
-  ["/api/account/me", "public"],
-  ["/api/account/password", "public"],
-  ["/api/account/sign-out", "public"],
-  ["/api/account/sign-out-others", "public"],
-  ["/api/account/two-steps", "public"],
-  ["/api/account/two-steps/codes", "public"],
-  ["/api/account/two-steps/confirm", "public"],
-  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "public"],
   ["/api/account/password/reset", "public"],
   ["/api/account/sign-in", "public"],
+  // ---------- self: a signed-in account's own session ----------
+  ["/api/account", "self"], // who is signed in (and, before anyone is, the sign-in it shows)
+  ["/api/account/me", "self"],
+  ["/api/account/password", "self"],
+  ["/api/account/sign-out", "self"],
+  ["/api/account/sign-out-others", "self"],
+  ["/api/account/two-steps", "self"],
+  ["/api/account/two-steps/codes", "self"],
+  ["/api/account/two-steps/confirm", "self"],
+  [/^\/api\/account\/devices\/([0-9a-f-]{36})$/, "self"],
   ["/api/cluster/file", "public"],
   ["/api/cluster/manifest", "public"],
   ["/api/cluster/redeem", "public"],
@@ -65,6 +335,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/(login|account|account\/(sign-in|code|password\/reset))$/, "public"],
   [/^\/api\/(login|logout|session)$/, "public"],
   [/^\/api\/webhooks\/([\w:%.-]{1,600})$/, "public"],
+  // An invite's page, before there is an account: the invite's secret, in the request, is the credential.
+  ...PEOPLE_ROUTES.filter((route) => route.class === "public").map((route) => [route.pattern, "public"] as const),
   // ---------- bot ----------
   ["/mcp/bot", "bot"],
   ["/mcp/executor", "bot"],
@@ -78,7 +350,6 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/api/access/tailscale", "owner"],
   ["/api/access/tailscale/service", "owner"],
   ["/api/access/tunnel", "owner"],
-  ["/api/account", "owner"],
   ["/api/account/", "owner"],
   ["/api/account/keys", "owner"],
   ["/api/adoptable-projects", "owner"],
@@ -172,131 +443,8 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   [/^\/api\/profile-moves$/u, "owner"], // a profile (beta) moved into a new organization
   [/^\/api\/profile-moves\/([a-z][a-z0-9-]{0,31})$/u, "owner"],
   [/^\/api\/profile-moves\/([a-z][a-z0-9-]{0,31})\/(resume|undo)$/u, "owner"],
-  // ---------- org ----------
-  ["/api/approval-decisions", "org"],
-  ["/api/approval-notice", "org"],
-  ["/api/approval-notice/keep", "org"],
-  ["/api/approval-rules", "org"],
-  ["/api/audit", "org"],
-  ["/api/bot-identities", "org"],
-  ["/api/bot-map", "org"],
-  ["/api/bot-talk", "org"],
-  ["/api/bots", "org"],
-  ["/api/bots/changes", "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, "org"], // which vault items a bot may use (#306 stage 0.3)
-  ["/api/bots/changes/undo", "org"],
-  ["/api/chat-links", "org"],
-  ["/api/chat-titles", "org"],
-  ["/api/connectors/bots", "org"],
-  ["/api/connectors/executor-bots", "org"],
-  ["/api/dashboard", "org"],
-  ["/api/events", "org"],
-  ["/api/executor", "org"],
-  ["/api/executor/catalog", "org"],
-  ["/api/executor/copies", "org"],
-  ["/api/executor/copies/revoked", "org"],
-  ["/api/executor/install", "org"],
-  ["/api/executor/resolve-link", "org"],
-  ["/api/executor/settings", "org"],
-  ["/api/executor/settings/detect", "org"],
-  ["/api/helper-requests", "org"],
-  ["/api/instructions", "org"],
-  ["/api/link-preview", "org"],
-  ["/api/link-preview/image", "org"],
-  ["/api/main-bot", "org"],
-  ["/api/memory", "org"],
-  ["/api/memory/status", "org"],
-  ["/api/memory/tidy", "org"],
-  ["/api/needs/dismissed", "org"],
-  ["/api/oauth/", "org"],
-  ["/api/oauth/needs", "org"],
-  ["/api/oauth/return-address", "org"],
-  ["/api/oauth/start", "org"],
-  ["/api/onboarding", "org"],
-  ["/api/phone", "org"],
-  ["/api/phone/test", "org"],
-  ["/api/projects", "org"],
-  ["/api/projects/", "org"],
-  ["/api/projects/delete", "org"],
-  ["/api/projects/events", "org"],
-  ["/api/projects/items", "org"],
-  ["/api/push", "org"],
-  ["/api/push/badge.png", "org"],
-  ["/api/push/key", "org"],
-  ["/api/push/presence", "org"],
-  ["/api/push/received", "org"],
-  ["/api/push/subscribe", "org"],
-  ["/api/push/test", "org"],
-  ["/api/push/unsubscribe", "org"],
-  ["/api/rooms", "org"],
-  ["/api/router", "org"],
-  ["/api/router/", "org"],
-  ["/api/router/resume", "org"],
-  ["/api/router/test", "org"],
-  ["/api/routine-alerts", "org"],
-  ["/api/routine-alerts/", "org"],
-  ["/api/routine-checks", "org"],
-  ["/api/routine-checks/", "org"],
-  ["/api/routine-history", "org"],
-  ["/api/routine-history/health", "org"],
-  ["/api/routine-history/latest", "org"],
-  ["/api/secrets/reveal", "org"],
-  ["/api/site-icon", "org"],
-  ["/api/thread-meta", "org"],
-  ["/api/thread-meta/reactions", "org"],
-  ["/api/thread-meta/voice-calls", "org"],
-  ["/api/thread-previews", "org"],
-  ["/api/to-read", "org"],
-  ["/api/usage/bots", "org"],
-  ["/api/vault", "org"],
-  ["/api/vault/", "org"],
-  ["/api/vault/export.csv", "org"],
-  ["/api/vault/import", "org"],
-  ["/api/voice/cloud", "org"],
-  ["/api/voice/cloud/live", "org"],
-  ["/api/voice/cloud/transcribe", "org"],
-  ["/api/voice/service", "org"],
-  ["/api/voice/service/", "org"],
-  ["/api/voice/service/test", "org"],
-  ["/api/voice/service/transcribe", "org"],
-  ["/api/watchdog", "org"],
-  ["/api/whats-new", "org"],
-  [/^\/api\/access\/threads\/([^/]+)\/ensure$/, "org"],
-  [/^\/api\/bots\/([^/]+)$/, "org"],
-  [/^\/api\/bots\/([^/]+)\/access$/, "org"],
-  [/^\/api\/bots\/([^/]+)\/approval-rules(?:\/([^/]+))?$/, "org"],
-  [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, "org"],
-  [
-    /^\/api\/bots\/([^/]+)\/memory\/(review|settings|turn|entries)(?:\/([^/]+?)(?:\/(keep|decline|forget|restore))?)?$/u,
-    "org",
-  ],
-  [/^\/api\/bots\/([^/]+)\/memory\/notes(?:\/([^/]+))?$/u, "org"],
-  [/^\/api\/bots\/([^/]+)\/memory\/page$/u, "org"],
-  [/^\/api\/bots\/([^/]+)\/memory\/search$/u, "org"],
-  [/^\/api\/bots\/([^/]+)\/skills(?:\/(updates)|\/([^/]+)(?:\/(diff))?)?$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/access$/u, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\.png$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/avatar\/([a-f0-9]{64})\.png$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/badge\.png$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/evidence\/files$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/export$/, "org"],
-  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/mcp-token\/revoke$/, "org"],
-  [/^\/api\/bots\/[a-z0-9][a-z0-9-]{0,62}\/avatar\/([a-f0-9]{64})\.png$/, "org"],
-  [/^\/api\/dashboard\/cards\/(card_[a-z0-9]{8,16})(\/restore|\/refresh)?$/, "org"],
-  [/^\/api\/dashboard\/tabs\/(tab_[a-z0-9]{8,16})$/, "org"],
-  [/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/, "org"],
-  [/^\/api\/executor\/connections\/([^/]+)$/, "org"],
-  [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, "org"],
-  [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, "org"],
-  [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, "org"],
-  [/^\/api\/routine-models(?:\/([^/]+))?$/, "org"],
-  [/^\/api\/skills\/(search|detail|repo|where|install|jobs\/[^/]+(?:\/cancel)?)$/, "org"],
-  [/^\/api\/spend(?:\/(config)|\/caps\/([^/]+)(?:\/(continue|seen))?)?$/, "org"],
-  [/^\/api\/themes(?:\/([^/]+))?$/, "org"],
-  [/^\/api\/vault(?:\/|$)/, "org"],
-  [/^\/api\/vault\/([\w-]+)$/, "org"],
-  // ---------- people, roles and invites (people-route-classes.mts has each one's action) ----------
-  ...PEOPLE_ROUTES.map((route) => [route.pattern, route.class] as const),
+  // ---------- org: the rows of ORG_ROUTES ----------
+  ...ORG_ROUTES.map(([pattern]) => [pattern, "org"] as const),
   // ---------- not a route ----------
   ["/api/", "not-a-route"],
   ["/api/auth/websocket-ticket/rpc", "not-a-route"],
@@ -326,7 +474,7 @@ const patternOf = (pattern: string | RegExp | RouteTemplate) =>
 /** Where the gateway's own routes are; a path outside them is one of the web app's files. */
 const GATEWAY_PATH = /^\/(api|t3|oauth|go)(\/|$)|^\/mcp(\/|$)|^\/welcome(\/|\\|%2f|%5c|$)/i;
 /** Most open to most closed: when two patterns that disagree match a request, the closed one wins. */
-const STRICTNESS: ReadonlyArray<RouteClass> = ["public", "org", "bot", "owner"];
+const STRICTNESS: ReadonlyArray<RouteClass> = ["public", "self", "org", "bot", "owner"];
 
 /** The key a row has: a string's path, the regex as the code writes it, or a template's text between backticks. */
 export const routeKey = (pattern: string | RegExp | RouteTemplate) =>
@@ -337,35 +485,75 @@ export function routeClass(literal: string): RouteClass | null {
   return ROUTE_CLASSES.find(([pattern]) => routeKey(pattern) === literal)?.[1] ?? null;
 }
 
+type Pattern = string | RegExp | RouteTemplate;
+type RequestKind = Exclude<RouteClass, "not-a-route">;
+/** What a request's path matched: its class, the rows that say so (none for a refinement or a default) and whether any row did. */
+export type RequestMatch = { kind: RequestKind; rows: readonly Pattern[]; matched: boolean };
+
 /**
- * Who a request's path is for, for stage 2's gatekeeper (`routeClass` compares the code's literals). The most specific row
+ * Who a request's path is for, for the gatekeeper (`routeClass` compares the code's literals). The most specific row
  * answers: the path itself, then a refinement, then the patterns that match it (the most closed when they disagree), then
  * the longest prefix. Outside the gateway's routes it is one of the web app's files (public); anything else nobody
  * classified is the server owner's. A `not-a-route` row never answers a request: it names a path the gateway asks for.
  */
-export function requestClass(pathname: string): Exclude<RouteClass, "not-a-route"> {
-  const rows = ROUTE_CLASSES.filter(
-    (row): row is readonly [string | RegExp | RouteTemplate, Exclude<RouteClass, "not-a-route">] =>
-      row[1] !== "not-a-route",
-  );
+export function matchRequest(pathname: string): RequestMatch {
+  const rows = ROUTE_CLASSES.filter((row): row is readonly [Pattern, RequestKind] => row[1] !== "not-a-route");
   const exact = rows.find(([pattern]) => pattern === pathname);
-  if (exact) return exact[1];
+  if (exact) return { kind: exact[1], rows: [exact[0]], matched: true };
   const refined = REQUEST_REFINEMENTS.find(([pattern]) => pattern.test(pathname));
-  if (refined) return refined[1] as Exclude<RouteClass, "not-a-route">;
+  if (refined) return { kind: refined[1] as RequestKind, rows: [], matched: true };
   const matched = rows.flatMap(([pattern, kind]) => {
     const tested = patternOf(pattern);
-    return tested instanceof RegExp && tested.test(pathname) ? [kind] : [];
+    return tested instanceof RegExp && tested.test(pathname) ? [{ pattern, kind }] : [];
   });
-  if (matched.length) return matched.toSorted((a, b) => STRICTNESS.indexOf(b) - STRICTNESS.indexOf(a))[0]!;
+  if (matched.length) {
+    const kind = matched.map((row) => row.kind).toSorted((a, b) => STRICTNESS.indexOf(b) - STRICTNESS.indexOf(a))[0]!;
+    return { kind, rows: matched.filter((row) => row.kind === kind).map((row) => row.pattern), matched: true };
+  }
   const prefix = rows
     .filter(
       ([pattern]) =>
         typeof pattern === "string" && pattern.endsWith("/") && pattern !== "/" && pathname.startsWith(pattern),
     )
     .toSorted(([a], [b]) => String(b).length - String(a).length)[0];
-  if (prefix) return prefix[1];
-  return GATEWAY_PATH.test(pathname) ? "owner" : "public";
+  if (prefix) return { kind: prefix[1], rows: [prefix[0]], matched: true };
+  return { kind: GATEWAY_PATH.test(pathname) ? "owner" : "public", rows: [], matched: false };
 }
+
+export const requestClass = (pathname: string): RequestKind => matchRequest(pathname).kind;
+
+/**
+ * What an `org` request needs. When several rows match the path, the one that asks the most wins (a higher role, and a rule
+ * that names no organization over one that does): a request is never let in by the most open of two rows.
+ */
+export function orgRuleFor(match: RequestMatch, ask: OrgAsk): OrgRule {
+  const rules = match.rows.flatMap((row) => {
+    const route = ORG_RULES.get(row);
+    return route ? [ruleOf(route, ask)] : [];
+  });
+  const demand = (rule: OrgRule) => roleRank(ACTION_ROLE[rule.action]) * 2 + (rule.about.of === "unscoped" ? 1 : 0);
+  // A request that no row gave an action to is nobody's: only the server's owner.
+  return rules.toSorted((a, b) => demand(b) - demand(a))[0] ?? unscoped("app.manage");
+}
+
+const ORG_RULES = new Map<Pattern, OrgRoute>(ORG_ROUTES);
+
+/** The rule of one route for a request: as it reads or as it changes. */
+export function ruleOf(route: OrgRoute, ask: OrgAsk): OrgRule {
+  if (typeof route === "function") return route(ask);
+  if ("read" in route) return ask.write ? route.write : route.read;
+  return route;
+}
+
+/**
+ * Paths the account module answers before anyone is signed in (the page asks `GET /api/account` to show its sign-in, then
+ * signs in) and checks the session of itself, route by route. The gate lets someone it doesn't know through to it, which
+ * answers 401 as before. A person reaches only the `self` rows (their own session); the rest (the access keys) is the owner's.
+ */
+export const SELF_AUTHENTICATED = /^\/api\/account(\/|$)/;
+
+/** T3 itself: only the server's owner, whatever the table says (HTTP, WebSocket and the pairing token). */
+export const T3_PATH = /^\/t3(\/|$)/i;
 
 /**
  * Whether a WebSocket upgrade goes to T3 (its socket, and a bot's browser tab): only under `/t3/`. The gateway opens one

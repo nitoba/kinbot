@@ -96,18 +96,27 @@ export function createChatLinksRoutes({
   readBody,
   requireJson,
   checkOrigin,
+  visible = async () => null,
 }: {
   store: ReturnType<typeof createChatLinksStore>;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
+  /** (#306) Which chats a request may see: null for every one (the server's owner), else a test per chat id. */
+  visible?: (req: IncomingMessage) => Promise<((threadId: string) => boolean) | null>;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       if (url.pathname !== ROUTE) return false;
-      if (req.method === "GET") return (send(res, 200, { links: await store.get() }, noStore), true);
+      if (req.method === "GET") {
+        const [all, keep] = await Promise.all([store.get(), visible(req)]);
+        const links = keep
+          ? Object.fromEntries(Object.entries(all).filter(([from, to]) => keep(from) && keep(to)))
+          : all;
+        return (send(res, 200, { links }, noStore), true);
+      }
       if (req.method !== "POST" && req.method !== "DELETE") return false;
       if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
       if (req.method === "DELETE") {

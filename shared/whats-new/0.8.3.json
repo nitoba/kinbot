@@ -1,0 +1,10 @@
+{
+  "important": false,
+  "date": "2026-12-18",
+  "fixes": [
+    {
+      "en": "The light that runs around a working helper's card now follows the card's rounded corners.",
+      "pt-BR": "O brilho que gira na borda do cartão de um ajudante trabalhando agora acompanha os cantos arredondados do cartão."
+    }
+  ]
+}

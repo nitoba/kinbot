@@ -5,7 +5,9 @@ import { createDevServerScanner, forViewer, viewerReach } from "./dev-servers.mt
 import { QUIET_MS, detectStuckThread, type WatchdogSignal } from "./watchdog.mts";
 import { ARCHIVE_MAX_UPLOAD_BYTES, exportBotArchive, validateBotArchive, archiveRename } from "./bot-archive.mts";
 import { createRemoteAdoptedData } from "./remote-adoption.mts";
-import { exportedRoutines, importRoutines } from "./bot-archive-routines.mts"; // a Bot's routines travel in its ZIP
+import { exportedRoutines, importRoutines, portableRoutines } from "./bot-archive-routines.mts"; // a Bot's routines travel in its ZIP, and in a profile's move
+import { createProfileMove, Waiting } from "./profile-move.mts"; // a profile (beta) moved into an organization
+import { createProfileMoveRoutes } from "./profile-move-routes.mts";
 import { listScheduledTasks } from "./memory-tidy.mts";
 import {
   createCloudTranscription,
@@ -267,7 +269,7 @@ import { startResume } from "./update-resume.mts"; // The updater that finishes 
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
 import { createRooms } from "./rooms.mts";
-import { createOrganizationRoutes } from "./organization-routes.mts"; // (#306) the owner's organizations
+import { createOrganizationRoutes, serverOwner } from "./organization-routes.mts"; // (#306) the owner's organizations
 import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
 import { CONNECTIONS_FILE, createConnectionsStore, executorFileOf, heldKey } from "./organization-connections.mts"; // (#306) each organization's AI account, Executor and MCP servers
@@ -377,6 +379,7 @@ import {
   isLocalProfileRequest,
   profileConnections,
   profileDirectory,
+  profileHealth,
   profileHome,
   readProfiles,
   removeProfile,
@@ -1266,6 +1269,7 @@ const vault = {
   update: maskAfter(syncAfter(vaultStore.update)),
   remove: maskAfter(syncAfter(vaultStore.remove)),
   importItems: maskAfter(syncAfter(vaultStore.importItems)),
+  adoptItems: maskAfter(syncAfter(vaultStore.adoptItems)),
   saveLogin: maskAfter(syncAfter(vaultStore.saveLogin)),
 };
 const cloudTranscription = createCloudTranscription({
@@ -4407,16 +4411,148 @@ const organizationRoutes = createOrganizationRoutes({
   }),
   logoDir: path.join(keysDir, "organization-logos"), // bots can't read or write the keys' folder
   // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
-  onDelete: async (id) => {
-    await orgConnections.forget(id);
-    await fs.rm(path.join(keysDir, executorFileOf(id)), { force: true });
+  onDelete: (id) => forgetOrganizationFiles(id),
+  onChange: () => organizationsChanged(),
+});
+async function forgetOrganizationFiles(id: string) {
+  await orgConnections.forget(id);
+  await fs.rm(path.join(keysDir, executorFileOf(id)), { force: true });
+}
+function organizationsChanged() {
+  events.emit("organizations");
+  void connectionsLink.syncFallback(); // (#306) T3's fallback model is off while there are two or more
+  holdToOrganizations(); // (#306) a new or deleted organization changes what each bot may use
+  sharedMemoryMaybeMoved(); // (#306) a second organization keeps its shared memory apart
+  markOrganizations(false); // (#306) the other machines of a cluster learn they can't tell them apart
+}
+// (#306) "Move to an organization" for a profile (beta): its bots, rooms, Vault and routines come in as a new organization's.
+const profileContext = () => ({
+  primaryT3Url: cfg.t3Url,
+  primaryT3SecretsDir: cfg.t3SecretsDir,
+  primaryToken: token,
+  reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
+});
+const profileMove = createProfileMove({
+  home: profileRoot,
+  osHome: homedir(),
+  primaryPort: cfg.port,
+  botsRoot: cfg.botsRoot,
+  appDir,
+  journalDir: path.join(keysDir, "profile-moves"), // bots can't read or write the keys' folder
+  beforeWrite: checkKeys,
+  profiles: readProfileList,
+  store: organizationsLink.store,
+  beforeCreate: async () => {
+    if (!(await organizationsLink.place()))
+      throw new OrganizationError("The bots and rooms couldn't be placed in the first organization. Try again.", 503);
   },
-  onChange: () => {
-    events.emit("organizations");
-    void connectionsLink.syncFallback(); // (#306) T3's fallback model is off while there are two or more
-    holdToOrganizations(); // (#306) a new or deleted organization changes what each bot may use
-    sharedMemoryMaybeMoved(); // (#306) a second organization keeps its shared memory apart
-    markOrganizations(false); // (#306) the other machines of a cluster learn they can't tell them apart
+  stopProfile: async (id) => {
+    await editProfile(profileRoot, cfg.port, id, { archived: true }, profileContext());
+    await syncProfileGateways();
+    await managedProfiles?.stopAndWait(id);
+  },
+  startProfile: async (id) => {
+    await editProfile(profileRoot, cfg.port, id, { archived: false }, profileContext());
+    await syncProfileGateways();
+  },
+  profileRunning: async (profile) => (await profileHealth(profile)) !== null,
+  bots: {
+    taken: async () => new Set((await botFolders()).map((entry) => entry.slug)),
+    prepare: (slug) => startsWithNothing(slug),
+    remove: (slug) => removeBotWithLevel(slug),
+    refresh: async () => {
+      await refreshAllAgentsMd();
+      events.emit("bots", { action: "created" });
+      void provisioner?.runNow().catch(() => {}); // each new bot's project and conversation: the provisioner waits where an organization has no AI account yet
+    },
+    get: async (slug) => (await getBot(slug)) ?? null,
+  },
+  vault: {
+    ids: async () => (existsSync(cfg.vaultFile) ? (await vaultStore.list()).map((item) => item.id) : []),
+    adopt: (items, place) => vault.adoptItems(items, { place }),
+    remove: (id) => vault.remove(id),
+  },
+  access: { set: (slug, grant) => vaultAccess.set(slug, grant) },
+  rooms: {
+    list: () => rooms.list(),
+    get: (id) => rooms.get(id),
+    create: (input) => rooms.create(input),
+    remove: (id) => rooms.remove(id),
+  },
+  routines: {
+    read: async (profile, profileBots) => {
+      const credential = await fs.readFile(path.join(profileHome(profileRoot, profile.id), "t3-token"), "utf8").then(
+        (text) => text.trim(),
+        () => "",
+      );
+      if (!credential) return null;
+      const client = new T3Client({
+        baseUrl: profile.t3Url,
+        token: credential,
+        clientLabel: `${CLI_NAME} profile move`,
+        beforeRequest: createProfileT3Guard(profile.t3Url, profile.environmentId), // only that environment ever gets its token
+        timeoutMs: 5_000,
+      });
+      try {
+        // A T3 Code that is slow to answer is one that didn't (the preview waits for this).
+        await Promise.race([
+          client.connect(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("T3 Code didn't answer")), 6_000).unref()),
+        ]);
+        const tasks = await listScheduledTasks(client);
+        const byBot = new Map<string, ReturnType<typeof portableRoutines>["routines"]>();
+        const skipped: string[] = [];
+        for (const bot of profileBots) {
+          const found = portableRoutines(tasks, bot);
+          if (found.routines.length) byBot.set(bot.slug, found.routines);
+          skipped.push(...found.skipped);
+        }
+        return { byBot, skipped };
+      } catch {
+        return null;
+      } finally {
+        client.close();
+      }
+    },
+    import: async (slug, routine) => {
+      const bot = await getBot(slug);
+      if (!bot?.projectId || !bot.mainThreadId) throw new Waiting("the bot's conversation has not started yet");
+      // (#306) On one of its organization's AI accounts; with none, the routine waits for one.
+      const picked = await modelGuard.launchModelOf(slug, bot.model ?? (await settingsOrDefaults()).defaultModel).then(
+        (model) => ({ model }),
+        () => null,
+      );
+      if (!picked) throw new Waiting("its organization has no AI account yet");
+      const outcome = await importRoutines({
+        client: await t3rpc(),
+        bot,
+        routines: [routine],
+        modelSelection: picked.model,
+        runtimeMode: "approval-required",
+      });
+      if (outcome.failed.length) throw new Error(outcome.failed[0]);
+    },
+  },
+  changed: () => organizationsChanged(),
+  forgetOrganization: (id) => forgetOrganizationFiles(id),
+  log: (line) => console.warn(line),
+});
+const profileMoveRoutes = createProfileMoveRoutes({
+  move: profileMove,
+  send,
+  readBody,
+  requireJson,
+  owner: () => {
+    const store = organizationsLink.store();
+    return store ? serverOwner(store) : null;
+  },
+  allowed: async (req, writes) => {
+    if (secondaryProfile || !isLocalProfileRequest(req, profileId, cfg.port))
+      return "Move profiles from the default profile on this device";
+    if (!(await profilesOn())) return "Profiles are off";
+    if (writes && !sameOriginRequest(req, { allowed: originPolicy.allowed }))
+      return "Move profiles from the default profile on this device";
+    return null;
   },
 });
 const connectionsRoutes = createConnectionsRoutes({
@@ -6226,6 +6362,7 @@ const server = http.createServer(async (req, res) => {
       if (req.method !== "GET" && url.pathname.startsWith("/api/mcp/")) scheduleCodexRefresh(); // Codex bots follow a change of servers
       return;
     }
+    if (await profileMoveRoutes.handle(req, res, url)) return;
     const profileRoute = /^\/api\/profiles(?:\/([a-z][a-z0-9-]{0,31})(?:\/(restart|open))?)?$/.exec(p);
     // Settings → Beta → User profiles: while it's off, the default profile has no profiles at all.
     if ((profileRoute || p === "/api/profile-connections") && !(await profilesOn())) {

@@ -573,6 +573,27 @@ export function createVault({
         return { next: all, result: { added, updated, skipped, addedIds } };
       }, place);
     },
+    /**
+     * Adds items as they are, with the ids they have (a profile's items brought into an organization): one whose id is here is
+     * left alone, so a move that was cut finds them again. `place` gets the ids it adds before they are saved (#306).
+     */
+    adoptItems(list: readonly VaultItem[], { place }: { place?: Place } = {}) {
+      return mutate((all) => {
+        const have = new Set(all.map((item) => item.id));
+        const added: VaultItem[] = [];
+        for (const raw of list) {
+          if (!raw || typeof raw.id !== "string" || !raw.id || have.has(raw.id)) continue;
+          if (raw.type !== "login" && raw.type !== "contact") continue;
+          // Every field again through the rules a saved item follows, with the id and dates it had.
+          const item = { ...normalize(raw as VaultInput), id: raw.id };
+          if (typeof raw.createdAt === "string") item.createdAt = raw.createdAt;
+          if (typeof raw.updatedAt === "string") item.updatedAt = raw.updatedAt;
+          have.add(item.id);
+          added.push(item);
+        }
+        return { next: [...all, ...added], result: added.map((item) => item.id) };
+      }, place);
+    },
     /** CSV with passwords: logins in Chrome's format, or contact info in the Bot format. */
     async exportCsv(type = "login", { only = () => true }: { only?: (id: string) => boolean } = {}) {
       await settled();

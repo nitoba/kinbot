@@ -19,6 +19,9 @@ export const SHARED_MEMORY = "shared-memory.md";
 export const SHARED_MEMORY_HEADER = "# Shared facts (all Bots)\n\n";
 const ORG_ID = /^org_[a-f0-9]{12}$/u;
 
+/** Where an organization other than the first keeps its shared memory (the first's is `.botapp/shared-memory.md`). */
+export const orgSharedMemoryFile = (appDir: string, org: string) => path.join(appDir, "orgs", org, SHARED_MEMORY);
+
 /** The parts of the organizations' store the shared memory needs. */
 export type SharedMemoryOrgStore = {
   count(): number;
@@ -41,7 +44,7 @@ export function createSharedMemoryPlaces({
   const first = path.join(appDir, SHARED_MEMORY);
   /** An organization's file (the first's is the one from before organizations). */
   const ofOrganization = (org: string, organizations: SharedMemoryOrgStore) =>
-    org === organizations.list()[0]?.id || !ORG_ID.test(org) ? first : path.join(appDir, "orgs", org, SHARED_MEMORY);
+    org === organizations.list()[0]?.id || !ORG_ID.test(org) ? first : orgSharedMemoryFile(appDir, org);
 
   /** The file of a bot's organization. Null: with two organizations or more, a bot in none has no shared memory. */
   function pathFor(slug: string): string | null {

@@ -354,6 +354,8 @@ export type CreateRoomInput = {
   routing?: unknown;
   /** The channel a discussion room belongs to; the discussions module is the only caller that sets it. */
   parentId?: string | null;
+  /** A room moved from a profile is made with the id its record chose before (so a move that was cut finds it again). */
+  id?: string;
 };
 
 /**
@@ -497,8 +499,12 @@ export function createRooms({
           input.settings,
           members.map((member) => member.slug),
         );
+        if (input.id !== undefined && (typeof input.id !== "string" || !/^[a-f0-9]{8}$/u.test(input.id)))
+          throw new RoomsError("that isn't a room id");
+        if (input.id && state.rooms.some((candidate) => candidate.id === input.id))
+          throw new RoomsError("a room with that id already exists", 409);
         const room: Room = {
-          id: newId(),
+          id: input.id ?? newId(),
           name: normalizeName(input.name),
           description: normalizeText(input.description, MAX_DESCRIPTION, "the description"),
           guidance: normalizeText(input.guidance, MAX_GUIDANCE, "the guidance"),

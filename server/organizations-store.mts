@@ -287,6 +287,8 @@ export function openOrganizationsStore(
     list,
     find,
     count,
+    /** Whether an organization has this name already (or, for the first one, the name it is shown with until renamed). */
+    nameTaken: (name: string) => nameTaken(name),
     /** The organization the owner is looking at: the one they chose, else the first. */
     current: (): OrganizationRow | null => {
       const id = currentId();

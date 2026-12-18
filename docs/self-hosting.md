@@ -289,6 +289,22 @@ shows whether each T3 Code environment and Kinbot gateway is available. If a pro
 expires, use **Renew T3 Code token**. Kinbot checks the environment's identity before accepting
 the token or forwarding requests.
 
+### Moving a profile into an organization
+
+Organizations do what profiles did without a second environment. **Manage profiles → Move to an
+organization** makes a new organization with the profile's name and brings its bots (instructions,
+memory, files, skills), rooms, Vault items, shared memory and routines into this Kinbot, under it.
+It shows what will move, and what won't, before it starts. The profile is only read, never changed:
+its gateway is stopped (archived, so **Restore** or **Undo the move** starts it again). Its T3 Code
+is your own process and keeps running until you stop it, so stop it to keep the old routines from
+running twice.
+
+What stays behind: conversations (bots' and rooms') live in the profile's T3 Code, a bot's model,
+access level and approval rules start as a new bot's, and a bot made from a project of your own
+stays with the profile. Routines arrive paused, and wait for the new organization's AI account. If
+the move is cut off, **Continue** finishes it; **Undo the move** removes the copies (bots go to the
+trash) while the profile exists.
+
 ### Profile CLI commands
 
 Use `kinbot profile` (or `node server/cli.mjs profile` from a source checkout) to manage profiles

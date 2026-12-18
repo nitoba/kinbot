@@ -4,6 +4,7 @@ import path from "node:path";
 import { createRouter, type SendFn } from "./router.mts";
 import type { EventStream } from "./events.mts";
 import { withoutHome } from "../bot-homes.mts";
+import { gatePrincipalOf } from "../gate.mts";
 import type { Bot, BotPatch } from "../main-bot.mts";
 import type { TemplateSettings } from "../bot-template.mts";
 import type { InstructionsTarget } from "../instructions.mts";
@@ -27,6 +28,34 @@ function withEnvironment(body: unknown) {
   const environmentId = environmentParam(raw);
   return environmentId && environmentId !== "local" ? { ...rest, environmentId } : rest;
 }
+
+/**
+ * (#306) What a person (an organization's admin) may change of a bot with `PUT /api/bots/:slug`: how it looks, where it sits in
+ * the list, what it tells and how it uses its organization's apps. Everything else is the server owner's: which bot is the
+ * Main Bot or the Bot Creator, where it lives in T3 (its project, conversation and machine), its model (an AI account may be
+ * another organization's) and whatever else a bot.json holds. A body that names anything else is refused whole (400), so a
+ * page never believes a change was kept that wasn't.
+ */
+export const PERSON_BOT_FIELDS: ReadonlySet<string> = new Set([
+  "name",
+  "label",
+  "shape",
+  "color",
+  "material",
+  "avatarImage",
+  "avatarDefinition",
+  "section",
+  "pinned",
+  "hidden",
+  "notifications",
+  "codingWork",
+  "executorApproval",
+]);
+/** The fields of a person's bot change that aren't theirs to change. */
+export const fieldsNotForPeople = (patch: unknown): string[] =>
+  patch && typeof patch === "object" && !Array.isArray(patch)
+    ? Object.keys(patch).filter((key) => !PERSON_BOT_FIELDS.has(key))
+    : [];
 
 export function createBotRoutes({
   appDir,
@@ -367,6 +396,15 @@ export function createBotRoutes({
   router.put(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
     requireJson(req);
     const patch = await readBody(req, avatarBodyLimit);
+    if (gatePrincipalOf(req)?.kind === "person") {
+      const refused = fieldsNotForPeople(patch);
+      if (refused.length)
+        return send(res, 400, {
+          error: `Only the server's owner changes ${refused.join(", ")}.`,
+          code: "bot-field-not-yours",
+          fields: refused,
+        });
+    }
     if (patch && typeof patch === "object" && "codingWork" in patch)
       patch.codingWork = codingWorkPatch(patch.codingWork);
     // Where a bot lives in T3 is the gateway's to say (bot-homes.mts), never a form's.
@@ -375,7 +413,10 @@ export function createBotRoutes({
     return send(res, 200, updated);
   });
 
-  router.delete(/^\/api\/bots\/([^/]+)$/, async ({ res, match }) => {
+  router.delete(/^\/api\/bots\/([^/]+)$/, async ({ req, res, match }) => {
+    // (#306) The Main Bot is the whole server's: only its owner deletes it.
+    if (gatePrincipalOf(req)?.kind === "person" && (await getBot(match![1]))?.primary)
+      return send(res, 400, { error: "Only the server's owner deletes the Main Bot.", code: "bot-field-not-yours" });
     const bots = await removeBot(match![1]);
     events.emit("bots", { action: "deleted", slug: match![1] });
     return send(res, 200, { ok: true, bots });

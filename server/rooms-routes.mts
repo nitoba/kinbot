@@ -264,7 +264,19 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
       if (room) await deleteRoom(room);
     },
     /** `key`: the access key that asks (its routes are already checked) and what its messages wait for (server/access-keys.mts). */
-    async handle(req: Req, res: Res, url: URL, { key }: { key?: RoomKey } = {}): Promise<boolean> {
+    async handle(
+      req: Req,
+      res: Res,
+      url: URL,
+      {
+        key,
+        only,
+      }: {
+        key?: RoomKey;
+        /** (#306) A person's list holds only the rooms they may open (gate.mts); the server's owner has no such filter. */
+        only?: (room: Room) => Promise<boolean>;
+      } = {},
+    ): Promise<boolean> {
       const path = url.pathname;
       if (!path.startsWith("/api/rooms")) return false;
       const rest = path.slice("/api/rooms".length);
@@ -282,7 +294,10 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           if (method === "GET") {
             // One roster per request: the sidebar used to reconcile every Bot once per room.
             const roster = await bySlug();
-            const list = await rooms.list();
+            const everyRoom = await rooms.list();
+            const list = only
+              ? (await Promise.all(everyRoom.map(only))).flatMap((may, at) => (may ? [everyRoom[at]!] : []))
+              : everyRoom;
             const nested = discussions ? await discussions.listing(list, engine.isBusy) : null; // Discussion rooms are listed under their channel
             // `threadIds`, every thread holding this room's prompts (its discussions' too), so search and previews read them as such
             const threadIds = (channel: Room) =>

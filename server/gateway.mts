@@ -277,7 +277,9 @@ import { adoptedMayJoin, linkConnections, serverScope } from "./organization-con
 import { parseModelSelection } from "../shared/model.mts";
 import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import type { McpOrgScope } from "./routes/mcp.mts";
-import { t3Socket } from "./route-classes.mts";
+import { requestClass, t3Socket } from "./route-classes.mts";
+import { createGate, gateScopeOf, type GateVerdict, type GateWorld } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
+import type { PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
@@ -6172,7 +6174,8 @@ async function serveAccessKey(req: IncomingMessage, res: ServerResponse, url: UR
       { "retry-after": String(Math.ceil(key.waitMs / 1000)) },
     );
   const may = keyMay(key.scope, req.method ?? "GET", url.pathname);
-  if (!may) return answer(403, { error: "This access key can't do that.", code: "key-scope" });
+  if (!may || requestClass(url.pathname) !== "org")
+    return answer(403, { error: "This access key can't do that.", code: "key-scope" });
   accessKeys.hold(key.id, res);
   if (may === "events") return events.handle(req, res, await keyEvents(key));
   const asking = { name: key.name, pace: <T,>(deliver: () => Promise<T>) => keyPace(key, deliver) };
@@ -6199,6 +6202,55 @@ async function keyEvents({ id, scope }: AdmittedKey): Promise<EventFilter> {
     return accessKeys!.live(id);
   };
 }
+
+// ---------- the gatekeeper (#306, stage 2.1) ----------
+// Every request and every upgrade is decided once by `gate.check` (gate.mts) before a handler runs. Who asks is the principal
+// resolver: until people exist the install's one signed-in account is the server's owner and a bot's bearer on this computer is
+// a bot; the people PR replaces it. Where things are comes from the organizations' registry; with none open, nothing is found.
+const decodedId = (id: string) => {
+  try {
+    return decodeURIComponent(id);
+  } catch {
+    return id;
+  }
+};
+const gateWorld: GateWorld = {
+  orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  vaultItemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
+  projectOrg: async (id) => {
+    const bot = await botOfProject(id, undefined);
+    return bot ? (organizationsLink.store()?.botOrganization(bot.slug) ?? null) : null;
+  },
+  // A bot's main conversation or a room's thread; any other conversation is nobody's here (only the server's owner).
+  threadOrg: async (id) => {
+    const store = organizationsLink.store();
+    if (!store) return null;
+    const ids = new Set([id, decodedId(id)]);
+    const bot = (await listBots()).find((candidate) => candidate.mainThreadId && ids.has(candidate.mainThreadId));
+    if (bot) return store.botOrganization(bot.slug);
+    const room = (await rooms.list()).find((candidate) =>
+      candidate.members.some((member) => member.threadId && ids.has(member.threadId)),
+    );
+    return room ? store.roomOrganization(room.id) : null;
+  },
+};
+const principalResolver: PrincipalResolver = async (req) => {
+  const bearer = /^Bearer\s+(\S+)$/i.exec(String(req.headers.authorization ?? ""))?.[1];
+  if (bearer && !requestIsRemote(req) && !onTailnet(req, exposure)) {
+    const auth = await resolveMcpAuth(bearer).catch(() => null);
+    if (auth) return { kind: "bot", slug: auth.botSlug };
+  }
+  const person = await who(req).catch(() => null);
+  return person ? { kind: "server-owner", personId: person.id } : { kind: "anonymous" };
+};
+const gate = createGate({ resolve: principalResolver, world: gateWorld });
+/** What a refused request is told: as before for someone not signed in, and "not found" for everything a person can't see. */
+const gateRefusal = (verdict: Extract<GateVerdict, { allow: false }>) =>
+  verdict.status === 401
+    ? { status: account ? 401 : 503, body: refusedEntry() }
+    : { status: 404, body: { error: "not found" } };
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
@@ -6266,6 +6318,15 @@ const server = http.createServer(async (req, res) => {
     ) {
       return send(res, 403, { error: "cross-site request refused" });
     }
+    // (#306) The one gatekeeper: nothing below runs for a request the gate refuses. Public routes pass; the account's own sign-in
+    // routes pass for someone not signed in (they check the session themselves); the rest is the server owner's or an organization's.
+    {
+      const verdict = await gate.check(req, url);
+      if (!verdict.allow) {
+        const refusal = gateRefusal(verdict);
+        return send(res, refusal.status, refusal.body);
+      }
+    }
     // (#245) Another program has the other address `localhost` means: no new sign-in by that name, which that program could
     // be handed. A profile has no other name, so there it is only said (the log, Health, `kinbot doctor`).
     if (
@@ -6327,7 +6388,8 @@ const server = http.createServer(async (req, res) => {
         "cache-control": "no-store",
       });
     if (p === "/api/events" && req.method === "GET") {
-      events.handle(req, res);
+      // (#306) A person hears only that rooms changed (what the gate let them list); the rest is the server owner's.
+      events.handle(req, res, gateScopeOf(req) ? async (event) => event === "rooms" : null);
       return;
     }
     if (p.startsWith("/t3/")) {
@@ -6953,7 +7015,7 @@ const server = http.createServer(async (req, res) => {
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
-    if (await roomRoutes.handle(req, res, url)) return;
+    if (await roomRoutes.handle(req, res, url, { only: gateScopeOf(req)?.mayOpenRoom })) return; // (#306) a person lists only their rooms
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
@@ -7181,8 +7243,16 @@ server.on("upgrade", async (req, socket, head) => {
     socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
     return socket.destroy();
   }
-  account?.hold(req, socket);
   const url = new URL(req.url!, "http://x");
+  // (#306) A socket is asked of the gate like any request: T3's and dictation's are the server owner's, every other path is refused.
+  const verdict = await gate.check(req, url);
+  if (!verdict.allow) {
+    socket.write(
+      `HTTP/1.1 ${verdict.status === 401 ? "401 Unauthorized" : "404 Not Found"}\r\nConnection: close\r\n\r\n`,
+    );
+    return socket.destroy();
+  }
+  account?.hold(req, socket);
   if (url.pathname === "/api/voice/cloud/live") return liveDictationUpgrade(req, socket, head, url);
   // (#306) T3's proxy reads the path after its first three characters: only `/t3/` reaches it, as route-classes.mts says.
   if (!t3Socket(url.pathname)) {

@@ -1,0 +1,242 @@
+// The gatekeeper (#306, stage 2.1): every HTTP request and WebSocket upgrade the gateway answers is checked here, once, before
+// any handler runs. `route-classes.mts` says what a path is (public, a bot's, the server owner's, an organization's) and, for an
+// organization's, which action it is and where its organization is named; this says who may. The decision is allow, 404 (a
+// resource the person can't see is not there for them: 403 would say it exists) or 401 (nobody is signed in).
+//
+// - public: as before, nobody is asked.      - bot: the bots' own tool servers, which check their bearer; a person never reaches them.
+// - owner (and all of /t3): the server's owner only.
+// - org: the server's owner, as before; a person only when the organization the request is about is found and their role there
+//   allows the action (`ACTION_ROLE`); a route whose handler doesn't keep to an organization yet (`unscoped`) is refused to them.
+// - Nothing the table doesn't know is let through: an unclassified path is the server owner's, and the refusal is logged.
+//
+// Who asks is a `PrincipalResolver`, given in; what is where (which bot is in which organization) is a `GateWorld`, given in.
+import type { IncomingMessage } from "node:http";
+import {
+  ACTION_ROLE,
+  SELF_AUTHENTICATED,
+  SUBJECT_PATHS,
+  SUBJECT_SHAPES,
+  T3_PATH,
+  matchRequest,
+  orgRuleFor,
+  roleRank,
+  type OrgAction,
+  type Subject,
+} from "./route-classes.mts";
+import type { Membership, Principal, PrincipalResolver } from "./principal.mts";
+
+type Maybe<T> = T | Promise<T>;
+
+/** Where things are, as the organizations' registry knows. A thing that is nowhere answers null. */
+export type GateWorld = {
+  orgExists(orgId: string): Maybe<boolean>;
+  botOrg(slug: string): Maybe<string | null>;
+  roomOrg(roomId: string): Maybe<string | null>;
+  /** The organization of the bot whose T3 project this is. */
+  projectOrg(projectId: string): Maybe<string | null>;
+  /** The organization of the bot or room a conversation belongs to (its id, with or without its `%3A`). */
+  threadOrg(threadId: string): Maybe<string | null>;
+  vaultItemOrg(itemId: string): Maybe<string | null>;
+};
+
+/** What a person who got in may see: the organizations their role allows the route, and the rooms they may open. */
+export type GateScope = {
+  principal: Extract<Principal, { kind: "person" }>;
+  /** The organizations where the person's role allows what they asked, with the membership. */
+  orgs: ReadonlyMap<string, Membership>;
+  /** Whether the person may open this room: it is in an organization where they have a role for it, and they were given it. */
+  mayOpenRoom(room: { id: string }): Promise<boolean>;
+};
+
+export type GateVerdict =
+  | { allow: true; principal: Principal | null; scope: GateScope | null }
+  | { allow: false; status: 401 | 404; principal: Principal | null; reason: string };
+
+const SCOPES = new WeakMap<IncomingMessage, GateScope>();
+const PRINCIPALS = new WeakMap<IncomingMessage, Principal>();
+/** The scope the gate gave a person's request: the handler that answers a list keeps to it. Null for the server's owner. */
+export const gateScopeOf = (req: IncomingMessage): GateScope | null => SCOPES.get(req) ?? null;
+/** Who the gate decided a request is, when it asked. */
+export const gatePrincipalOf = (req: IncomingMessage): Principal | null => PRINCIPALS.get(req) ?? null;
+
+const word = (segment: string) => (/^[a-z][a-z0-9-]{0,31}$/i.test(segment) ? segment : ":id");
+/** A path without what could be a secret in it: the first two words, then a placeholder per segment. */
+export function pathPattern(pathname: string): string {
+  const [, first = "", second = "", ...rest] = pathname.split("/");
+  return ["", word(first), ...(second ? [word(second)] : []), ...rest.map(() => ":id")].join("/");
+}
+
+const READS = new Set(["GET", "HEAD"]);
+
+const no = (status: 401 | 404, principal: Principal | null, reason: string): GateVerdict => ({
+  allow: false,
+  status,
+  principal,
+  reason,
+});
+
+/** The value a request names a thing by, or null. */
+function named(about: Exclude<Subject, { of: "unscoped" | "list" }>, req: IncomingMessage, url: URL): string | null {
+  let value: string | null | undefined;
+  if (about.from === "path") {
+    value = SUBJECT_PATHS[about.of as keyof typeof SUBJECT_PATHS]?.exec(url.pathname)?.[1];
+    // A path is read by the handler decoded: a name that changes when decoded is two different names.
+    if (value && about.of !== "thread" && value.includes("%")) return null;
+  } else if (about.from === "query") value = url.searchParams.get(about.name);
+  else {
+    const header = req.headers[about.name];
+    value = typeof header === "string" ? header : null;
+  }
+  return value && SUBJECT_SHAPES[about.of].test(value) ? value : null;
+}
+
+/** The room ids the membership lets its person open; admins and owners open every room of the organization. */
+const opensAll = (membership: Membership) => membership.role === "admin" || membership.role === "owner";
+const mayOpen = (membership: Membership, roomId: string) => opensAll(membership) || membership.rooms.includes(roomId);
+
+/**
+ * The person's membership in an organization, when their role allows `action`. Held twice, the lower role counts: a person
+ * is never more than the least they were made.
+ */
+function allowed(principal: Extract<Principal, { kind: "person" }>, orgId: string, action: OrgAction) {
+  const held = principal.memberships
+    .filter((membership) => membership.orgId === orgId)
+    .toSorted((a, b) => roleRank(a.role) - roleRank(b.role))[0];
+  return held && roleRank(held.role) >= roleRank(ACTION_ROLE[action]) ? held : undefined;
+}
+
+export function createGate({
+  resolve,
+  world,
+  log = (line) => console.warn(line),
+  now = () => Date.now(),
+}: {
+  resolve: PrincipalResolver;
+  world: GateWorld;
+  log?: (line: string) => void;
+  now?: () => number;
+}) {
+  const logged = new Map<string, number>();
+  /** One line for each refused kind of request, a minute apart: a scan of paths doesn't fill the log. */
+  function refused(method: string, pathname: string) {
+    const line = `gate: refused ${method} ${pathPattern(pathname)}`;
+    const at = now();
+    if (at - (logged.get(line) ?? -Infinity) < 60_000) return;
+    if (logged.size > 200) logged.clear();
+    logged.set(line, at);
+    log(line);
+  }
+
+  async function principalOf(req: IncomingMessage): Promise<Principal> {
+    try {
+      const principal = await resolve(req);
+      PRINCIPALS.set(req, principal);
+      return principal;
+    } catch {
+      return { kind: "anonymous" }; // who asks can't be told: nobody
+    }
+  }
+
+  /** The organization a thing is in, or null when it is nowhere. */
+  async function orgOfThing(
+    about: Exclude<Subject, { of: "unscoped" | "list" }>,
+    value: string,
+  ): Promise<string | null> {
+    switch (about.of) {
+      case "org":
+        return (await world.orgExists(value)) ? value : null;
+      case "bot":
+        return world.botOrg(value);
+      case "room":
+        return world.roomOrg(value);
+      case "project":
+        return world.projectOrg(value);
+      case "thread":
+        return world.threadOrg(value);
+      case "vault-item":
+        return world.vaultItemOrg(value);
+    }
+  }
+
+  async function personVerdict(
+    principal: Extract<Principal, { kind: "person" }>,
+    req: IncomingMessage,
+    url: URL,
+    ask: { write: boolean; pathname: string },
+    rule: { action: OrgAction; about: Subject },
+  ): Promise<GateVerdict> {
+    const { action, about } = rule;
+    const orgs = new Map(
+      principal.memberships
+        .filter((membership) => allowed(principal, membership.orgId, action))
+        .map((membership) => [membership.orgId, allowed(principal, membership.orgId, action)!] as const),
+    );
+    const scope: GateScope = {
+      principal,
+      orgs,
+      async mayOpenRoom(room) {
+        const org = await world.roomOrg(room.id);
+        const membership = org ? orgs.get(org) : undefined;
+        return Boolean(org && membership && (await world.orgExists(org)) && mayOpen(membership, room.id));
+      },
+    };
+    if (about.of === "unscoped") return no(404, principal, `${action} is not kept to an organization yet`);
+    if (about.of === "list") {
+      if (orgs.size === 0) return no(404, principal, `no role that may ${action}`);
+      SCOPES.set(req, scope);
+      return { allow: true, principal, scope };
+    }
+    const value = named(about, req, url);
+    if (!value) return no(404, principal, `${about.of} is not named`);
+    const org = await orgOfThing(about, value);
+    if (!org || !(await world.orgExists(org))) return no(404, principal, `${about.of} is nowhere`);
+    const membership = orgs.get(org);
+    if (!membership) return no(404, principal, `no role in the organization that may ${action}`);
+    if (about.of === "room" && !mayOpen(membership, value))
+      return no(404, principal, "a room the person was not given");
+    SCOPES.set(req, scope);
+    return { allow: true, principal, scope };
+  }
+
+  return {
+    /** Decides one request (or one upgrade). Never throws: what can't be decided is refused. */
+    async check(req: IncomingMessage, url: URL): Promise<GateVerdict> {
+      const method = (req.method ?? "GET").toUpperCase();
+      const pathname = url.pathname;
+      const match = matchRequest(pathname);
+      const t3 = T3_PATH.test(pathname);
+      const kind = t3 ? "owner" : match.kind;
+      if (kind === "public") return { allow: true, principal: null, scope: null };
+      try {
+        const principal = await principalOf(req);
+        if (principal.kind === "server-owner") return { allow: true, principal, scope: null };
+        const deny = (verdict: GateVerdict) => {
+          if (!match.matched) refused(method, pathname);
+          return verdict;
+        };
+        if (kind === "bot") {
+          // The tool servers check their own bearer; a signed-in person never has one.
+          return principal.kind === "person"
+            ? deny(no(404, principal, "tool servers are the bots'"))
+            : { allow: true, principal, scope: null };
+        }
+        if (kind === "owner") {
+          if (principal.kind === "person") return deny(no(404, principal, "the server owner's"));
+          // Nobody known: the account module answers its own sign-in and says 401 itself.
+          if (!t3 && principal.kind === "anonymous" && SELF_AUTHENTICATED.test(pathname))
+            return { allow: true, principal, scope: null };
+          return deny(no(401, principal, "sign in"));
+        }
+        // org
+        if (principal.kind !== "person") return no(401, principal, "sign in");
+        const ask = { write: !READS.has(method), pathname };
+        return await personVerdict(principal, req, url, ask, orgRuleFor(match, ask));
+      } catch {
+        refused(method, pathname);
+        return no(404, null, "the gate could not decide");
+      }
+    },
+  };
+}
+
+export type Gate = ReturnType<typeof createGate>;

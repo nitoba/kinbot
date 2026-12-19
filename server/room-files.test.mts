@@ -407,6 +407,29 @@ test("uploads at once are checked one after another: the room's and the person's
   assert.equal(slow.started(), 1, "the others never reached T3");
 });
 
+test("an upload that ends while another is being checked is counted once: never missed between the folder and the ones on their way", async (t) => {
+  // Each round: one place left, and several uploads that reach T3 at once, ending while the next ones read the folder.
+  for (let round = 0; round < 15; round += 1) {
+    const { files } = await setup(t);
+    const casa = roomOf("casa");
+    for (let at = 0; at < PERSON_PENDING_MAX - 1; at += 1)
+      await files.upload(casa, "ana", { name: `a${at}.pdf`, bytes: PDF });
+    const all = await Promise.all(
+      Array.from({ length: 6 }, (_, at) =>
+        files.upload(casa, "ana", { name: `b${at}.pdf`, bytes: PDF }).then(
+          () => "taken",
+          (error: FileRefusal) => error.code,
+        ),
+      ),
+    );
+    assert.deepEqual(
+      all.toSorted(),
+      ["taken", "too-many", "too-many", "too-many", "too-many", "too-many"],
+      `round ${round}`,
+    );
+  }
+});
+
 test("a day's bytes per person and per room are counted across the sweep and a restart, and come back the next day", async (t) => {
   const dir = await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-day-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));

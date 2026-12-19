@@ -234,7 +234,7 @@ export function createRoomFiles({
     };
   }
   /** Uploads of a room on their way to T3: counted with what the folder holds, so uploads at once can't all pass the same check. */
-  const inFlight = new Map<string, { personId: string; size: number }[]>();
+  const inFlight = new Map<string, { personId: string; size: number; key?: string }[]>();
 
   /** Claims of one room, one after another: two messages naming the same file can't both take it. */
   const claiming = new Map<string, Promise<unknown>>();
@@ -300,10 +300,13 @@ export function createRoomFiles({
       const { mime } = classifyUpload(name, file.contentType, file.bytes);
       const size = file.bytes.length;
       // The room's limits are checked and this file's place reserved in one go, one upload of the room after another.
-      const seat = { personId, size };
+      const seat: { personId: string; size: number; key?: string } = { personId, size };
       const refund = await alone(room.id, async () => {
+        // The uploads on their way are read before the folder: one that ends meanwhile is in one or the other (once, by its key).
+        const before = inFlight.get(room.id) ?? [];
         const live = await sweep(room.id);
-        const going = inFlight.get(room.id) ?? [];
+        const kept = new Set(live.map((entry) => entry.key));
+        const going = before.filter((one) => !one.key || !kept.has(one.key));
         const mine =
           live.filter((entry) => entry.personId === personId && !entry.claimedAt).length +
           going.filter((one) => one.personId === personId).length;
@@ -313,7 +316,7 @@ export function createRoomFiles({
         if (live.length + going.length >= ROOM_UPLOADS_MAX || held + size > ROOM_UPLOADS_BYTES)
           throw new FileRefusal("room-full", "This room can't take more files right now.", 507);
         const giveBack = await spend(room.id, personId, size);
-        inFlight.set(room.id, [...going, seat]);
+        inFlight.set(room.id, [...(inFlight.get(room.id) ?? []), seat]);
         return giveBack;
       });
       const leave = () => {
@@ -330,6 +333,7 @@ export function createRoomFiles({
           throw new FileRefusal("t3-failed", "The file couldn't be handed to the bots. Try again.", 502, { cause });
         }
         const key = fileKey(room.id, pending.id);
+        seat.key = key;
         await mkdir(roomDir(room.id), { recursive: true, mode: 0o700 });
         const entry: Entry = { key, personId, name, mime, size, t3Id: pending.id, at: now() };
         await writeFile(bytesOf(room.id, key), file.bytes, { mode: 0o600 });

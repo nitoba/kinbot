@@ -374,6 +374,7 @@ import { createRoomRequests, type Viewer } from "./room-requests.mts"; // what a
 import { createRequestRoutes } from "./room-requests-routes.mts";
 import { createRoomReplies, personTurn, type Face } from "./room-replies.mts"; // what each bot answered, for a person (stage 2.5)
 import { personRoom, personSummary, type RosterFace } from "./room-person-view.mts";
+import { cleanQuestions } from "./room-questions.mts";
 import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
@@ -6049,6 +6050,9 @@ roomRequests = createRoomRequests({
     else await t3.dispatch({ type: "runtime-request.respond", threadId, requestId, ...input }, { timeoutMs: 15_000 });
   },
   answers: requestAnswers,
+  // A bot's question as a person reads and answers it: the member thread's own row, cut to safe text and masked (room-questions.mts).
+  questions: async (threadId, requestId) =>
+    masker.maskValue(cleanQuestions(await roomReplies.questionsOf(threadId, requestId))),
   dismissed: async (personId) => (await dismissedOf(personId)?.get()) ?? {},
   seen: (personId) => personSeen.get(personId),
 });
@@ -7421,7 +7425,19 @@ const server = http.createServer(async (req, res) => {
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
-    if (await requestRoutes.handle(req, res, url)) return; // what a room's bots wait on, and each person's Home (stage 2.8, 2.9)
+    if (await requestRoutes.handle(req, res, url)) {
+      // what a room's bots wait on, and each person's Home (stage 2.8, 2.9): an answer is told to the people looking at the room now
+      const [, answerApi, answerArea, answerRoom, answerSection] = p.split("/");
+      if (
+        req.method === "POST" &&
+        answerApi === "api" &&
+        answerArea === "rooms" &&
+        answerSection === "requests" &&
+        answerRoom
+      )
+        roomLive.poke(answerRoom);
+      return;
+    }
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
     // (#306) a person lists only their rooms. (stage 2.4) A message's author is who the session says, never the body.
     const [, writingApi, writingArea, writingIn, writingTo, ...writingMore] = p.split("/");

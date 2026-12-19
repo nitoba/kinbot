@@ -1,10 +1,10 @@
 // A room, for someone invited (boards "45 · Membro · Sala" and "45 · Visitante · Sala"): the channel with a name on every message,
 // the bots that didn't answer a person (`turn.skipped`), what the bots wait on as the gateway says the one looking may act on it
 // (`GET /api/rooms/<id>/requests`: an admin approves or denies, a Member is told only the admins approve and who was told, a
-// Visitor doesn't see an open one, an answered one is a receipt), and a composer that is a sentence for a Visitor. Nothing here
-// asks T3: the room's turns come from the gateway, which keeps a person off the bots' own conversations.
-// Not here yet (roomFeed.ts): the bots' replies (`turn.replies`, drawn when the gateway sends them) and live updates of the
-// requests, which are read again when the room is.
+// Visitor doesn't see an open one, an answered one is a receipt; a question is answered here, from the words the gateway gives it),
+// and a composer that is a sentence for a Visitor. Nothing here asks T3: the room's turns come from the gateway, which keeps a
+// person off the bots' own conversations, and with each bot's answer (`turn.replies`: its words, what it is doing, its files). The
+// room is read when it opens and then kept by the live channel (`GET /api/room-live`, roomLive.ts), not read again.
 import {
   Fragment,
   useEffect,
@@ -16,7 +16,13 @@ import {
   type KeyboardEvent,
 } from "react";
 import { AtSignIcon, ChevronLeftIcon, EyeIcon, HashIcon, SendIcon, ShieldCheckIcon } from "../../../icons";
-import type { SkippedBot } from "../../../../../shared/room-people.mts";
+import type {
+  ProgressKind,
+  ReplyProgress,
+  RoomFileView,
+  RoomQuestionView,
+  SkippedBot,
+} from "../../../../../shared/room-people.mts";
 import type { MessageKey } from "../../../../../shared/i18n/index.mts";
 import { Avatar } from "../../Avatar";
 import { DateSep, MessageTime } from "../../Cards";
@@ -27,11 +33,19 @@ import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
 import { mayWrite } from "../../../lib/kinbot/people/model";
 import { useMembership, useMyRole } from "../../../lib/kinbot/people/personStore";
-import { requestCards, requestKey, type RequestCard } from "../../../lib/kinbot/people/roomFeed";
+import {
+  replyShows,
+  requestCards,
+  requestKey,
+  type RequestCard,
+  type TurnReply,
+} from "../../../lib/kinbot/people/roomFeed";
+import { setRoomRequests, liveOpen, useRoomRequests } from "../../../lib/kinbot/people/roomLive";
 import {
   answerRequest,
   fetchRoomRequests,
   type AnswerAction,
+  type QuestionAnswers,
   type RequestAnswer,
   type RoomRequestView,
 } from "../../../lib/kinbot/people/roomRequests";
@@ -46,11 +60,11 @@ import { PersonBadge } from "./PeopleParts";
 import { NotFoundPage } from "./PersonPages";
 import { RoomRemoved } from "./AccessNotices";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
-import { refreshPerson } from "../../../store/personSlice";
+import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
 
 type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
-  | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; text: string }
+  | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; reply: TurnReply }
   | { kind: "answering"; id: string; at: string; members: MemberView[] }
   | { kind: "skipped"; id: string; at: string; bots: { name: string; reasons: string[] }[] }
   | { kind: "request"; id: string; at: string; card: RequestCard };
@@ -78,18 +92,20 @@ export function personRows(
         })),
       });
     for (const [index, reply] of (turn.replies ?? []).entries()) {
+      if (!replyShows(reply)) continue;
       const member = bySlug.get(reply.slug) ?? null;
       rows.push({
         kind: "reply",
         id: `r:${turn.id}:${index}`,
-        at: reply.at,
+        at: reply.at ?? reply.startedAt ?? turn.at,
         member,
-        name: reply.name ?? member?.name ?? reply.slug,
-        text: reply.text,
+        name: reply.name || member?.name || reply.slug,
+        reply,
       });
     }
+    // With the replies, each bot at work has its own row; the line "… are answering" is for a gateway that doesn't send them.
     const waiting =
-      turn.status === "running"
+      turn.status === "running" && !turn.replies
         ? turn.runs.filter((run) => !run.status).flatMap((run) => bySlug.get(run.slug) ?? [])
         : [];
     if (waiting.length) rows.push({ kind: "answering", id: `a:${turn.id}`, at: turn.at, members: waiting });
@@ -105,6 +121,8 @@ export function personRows(
     });
   return rows.toSorted((a, b) => a.at.localeCompare(b.at));
 }
+
+const NONE: RoomRequestView[] = [];
 
 export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow: boolean; onBack?: () => void }) {
   useLocalCalendar();
@@ -126,17 +144,20 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
     if (gone) void refreshPerson();
   }, [gone]);
 
-  const [requests, setRequests] = useState<RoomRequestView[]>([]);
-  // Read again whenever the room is (each `rooms` event, a reconnect): there is no stream of requests yet.
+  // The live channel is open while the room is looked at: it keeps the room, and what its bots wait on, after one reading each.
+  useEffect(() => followPersonRoom(), []);
+  const requests = useRoomRequests((state) => state.byRoom[roomId]) ?? NONE;
   useEffect(() => {
-    if (!room) return;
     let live = true;
-    void fetchRoomRequests(roomId).then((list) => live && setRequests(list));
+    void fetchRoomRequests(roomId).then((list) => live && setRoomRequests(roomId, list));
     return () => {
       live = false;
     };
-  }, [roomId, room]);
-  const reloadRequests = () => void fetchRoomRequests(roomId).then(setRequests);
+  }, [roomId]);
+  // An answer is told by the channel; only without one is the list read again.
+  const reloadRequests = () => {
+    if (!liveOpen()) void fetchRoomRequests(roomId).then((list) => setRoomRequests(roomId, list));
+  };
 
   const rows = useMemo(() => (room ? personRows(room, requests, role) : []), [room, requests, role]);
   const newAt = newSinceIndex(rows, since);
@@ -240,24 +261,105 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
   );
 }
 
-function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
+/** What a bot did, in words: "Read 3 files · Ran 1 command", and what it does now or waits for. Counted by the gateway: nothing of what the steps held. */
+function Progress({ progress, working }: { progress: ReplyProgress; working: boolean }) {
+  const done = progress.steps.map((step) =>
+    t(`people.progress.step.${step.kind}` as MessageKey, { count: step.count }),
+  );
+  const now = working
+    ? progress.waitingOn
+      ? t(`people.progress.waiting.${progress.waitingOn}` as MessageKey)
+      : progress.now
+        ? t(`people.progress.now.${progress.now as ProgressKind}` as MessageKey)
+        : null
+    : null;
+  if (!done.length && !now) return null;
   return (
-    <div className="mt-3 flex items-start gap-2.5" data-room-author="bot">
+    <p className="people-reply-progress" data-testid="reply-progress" data-waiting={progress.waitingOn ?? undefined}>
+      {[...done, ...(now ? [now] : [])].join(" · ")}
+    </p>
+  );
+}
+
+/** The files a bot posted in its reply (the room's own addresses: the gateway serves them, never the bot's folders). */
+function ReplyFiles({ files }: { files: RoomFileView[] }) {
+  return (
+    <ul className="people-reply-files" data-testid="reply-files">
+      {files.map((file) => (
+        <li key={file.id}>
+          {file.type === "image" ? (
+            <a href={file.url} target="_blank" rel="noreferrer noopener" title={file.name}>
+              <img src={file.url} alt={file.name} loading="lazy" />
+            </a>
+          ) : (
+            <a
+              href={file.url}
+              target="_blank"
+              rel="noreferrer noopener"
+              aria-label={t("people.reply.file", { name: file.name })}
+            >
+              {file.name}
+            </a>
+          )}
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+const ENDED: Record<string, MessageKey> = {
+  failed: "people.reply.failed",
+  stopped: "people.reply.stopped",
+};
+/** Why a bot has no words, when it hasn't. */
+function endedLine(reply: TurnReply, name: string): string | null {
+  if (reply.status === "working" || reply.text) return null;
+  if (reply.why === "timeout") return t("people.reply.timeout", { name });
+  if (reply.why === "no-reply") return t("people.reply.noReply", { name });
+  if (reply.why === "passed") return t("people.reply.passed", { name });
+  const key = ENDED[reply.status];
+  return key ? t(key, { name }) : null;
+}
+
+function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
+  const { reply } = row;
+  const working = reply.status === "working";
+  const ended = endedLine(reply, row.name);
+  return (
+    <div className="mt-3 flex items-start gap-2.5" data-room-author="bot" data-reply-status={reply.status}>
       {row.member ? (
-        <Avatar shape={row.member.shape} color={row.member.color} picture={row.member.avatarImage} size={32} />
+        <Avatar
+          shape={row.member.shape}
+          color={row.member.color}
+          picture={row.member.avatarImage}
+          size={32}
+          {...(working ? { state: "working" as const } : {})}
+        />
       ) : (
         <PersonBadge name={row.name} color={null} size={32} />
       )}
       <div className="min-w-0 flex-1">
         <div className="mb-1 flex flex-wrap items-baseline gap-x-2">
           <span className="text-[13px] font-medium">{row.name}</span>
-          <span className="text-[11px] text-faint">
-            <MessageTime at={row.at} />
-          </span>
+          {!working && reply.at && (
+            <span className="text-[11px] text-faint">
+              <MessageTime at={reply.at} />
+            </span>
+          )}
         </div>
-        <div className="kin-room-msg text-[14px] leading-[22px]">
-          <RichMarkdown>{row.text}</RichMarkdown>
-        </div>
+        {reply.text && (
+          <div className="kin-room-msg text-[14px] leading-[22px]" data-partial={reply.partial ? "true" : undefined}>
+            <RichMarkdown>{reply.text}</RichMarkdown>
+          </div>
+        )}
+        {reply.files.length > 0 && <ReplyFiles files={reply.files} />}
+        {reply.progress && <Progress progress={reply.progress} working={working} />}
+        {working && !reply.progress?.now && !reply.progress?.waitingOn && !reply.text && (
+          <p className="people-reply-progress" role="status">
+            {t("people.reply.working", { name: row.name })}
+          </p>
+        )}
+        {ended && <p className="people-reply-ended">{ended}</p>}
       </div>
     </div>
   );
@@ -362,11 +464,11 @@ function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string
       </div>
     );
 
-  const act = async (action: AnswerAction) => {
+  const act = async (action: AnswerAction, answers?: QuestionAnswers) => {
     if (busy) return;
     setBusy(action);
     setFailed(null);
-    const outcome = await answerRequest(request, action);
+    const outcome = await answerRequest(request, action, answers);
     setBusy(null);
     if (outcome.ok) {
       if (outcome.answered) setFirst(outcome.answered);
@@ -386,6 +488,7 @@ function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string
   };
 
   const question = request.kind === "question";
+  const asked = question && card.kind === "answer" ? (request.questions ?? []) : [];
   return (
     <div
       className="people-approval"
@@ -412,6 +515,9 @@ function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string
           <i>{owner ? t("people.approval.told", { owner }) : t("people.approval.toldNoOwner")}</i>
         )}
         {card.kind === "answer" && question && <i>{t("people.request.questionHint")}</i>}
+        {asked.length > 0 && (
+          <QuestionForm questions={asked} busy={busy !== null} onSend={(answers) => act("answer", answers)} />
+        )}
         {failed && (
           <i role="alert" className="text-danger">
             {failed}
@@ -437,6 +543,91 @@ function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string
         )}
       </span>
     </div>
+  );
+}
+
+/**
+ * A bot's question, answered here: its words as plain text (they are the bot's), one choice or several per question, and typed words
+ * where the question allows. The answers go by the question's ids; the gateway checks them against the question it holds.
+ */
+function QuestionForm({
+  questions,
+  busy,
+  onSend,
+}: {
+  questions: RoomQuestionView[];
+  busy: boolean;
+  onSend: (answers: QuestionAnswers) => void;
+}) {
+  const [picked, setPicked] = useState<Record<string, string[]>>({});
+  const [typed, setTyped] = useState<Record<string, string>>({});
+  const answerOf = (question: RoomQuestionView): string | string[] | null => {
+    const chosen = picked[question.id] ?? [];
+    const words = (typed[question.id] ?? "").trim();
+    if (question.multiSelect) {
+      const list = [...chosen, ...(words ? [words] : [])];
+      return list.length ? list : null;
+    }
+    return words || chosen[0] || null;
+  };
+  const ready = questions.every((question) => answerOf(question) !== null);
+  const choose = (question: RoomQuestionView, value: string) => {
+    setPicked((now) => {
+      const had = now[question.id] ?? [];
+      if (!question.multiSelect) return { ...now, [question.id]: [value] };
+      return { ...now, [question.id]: had.includes(value) ? had.filter((one) => one !== value) : [...had, value] };
+    });
+    if (!question.multiSelect) setTyped((now) => ({ ...now, [question.id]: "" }));
+  };
+  const send = () => {
+    if (!ready || busy) return;
+    onSend(Object.fromEntries(questions.map((question) => [question.id, answerOf(question)!])));
+  };
+  return (
+    <span className="people-question" data-testid="question-form">
+      {questions.map((question) => (
+        <fieldset key={question.id} className="people-question-one" disabled={busy}>
+          {question.header && <legend>{question.header}</legend>}
+          <span className="people-question-text">{question.question}</span>
+          {question.multiSelect && <i>{t("people.question.several")}</i>}
+          {question.options.map((option) => {
+            const value = option.value ?? option.label;
+            const on = (picked[question.id] ?? []).includes(value);
+            return (
+              <label key={value} className="people-question-option" data-on={on || undefined}>
+                <input
+                  type={question.multiSelect ? "checkbox" : "radio"}
+                  name={`q-${question.id}`}
+                  checked={on}
+                  onChange={() => choose(question, value)}
+                />
+                <span>
+                  {option.label}
+                  {option.description && <i>{option.description}</i>}
+                </span>
+              </label>
+            );
+          })}
+          {question.allowCustomAnswer && (
+            <input
+              type="text"
+              className="people-question-custom"
+              aria-label={t("people.question.custom")}
+              placeholder={t("people.question.custom")}
+              maxLength={4000}
+              value={typed[question.id] ?? ""}
+              onChange={(event) => {
+                setTyped((now) => ({ ...now, [question.id]: event.target.value }));
+                if (!question.multiSelect) setPicked((now) => ({ ...now, [question.id]: [] }));
+              }}
+            />
+          )}
+        </fieldset>
+      ))}
+      <Pill disabled={!ready || busy} loading={busy} onClick={send}>
+        {t("people.question.send")}
+      </Pill>
+    </span>
   );
 }
 

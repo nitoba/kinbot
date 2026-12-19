@@ -10,7 +10,7 @@
 //   hold on the connection closes it at once when the person's access is removed: account.mts `hold`.)
 // - Only rooms the person may open are ever read for them: `scope.mayOpenRoom` is asked of every room, every tick.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import type { RoomLiveEvent, TurnReplyView } from "../shared/room-people.mts";
+import type { RoomLiveEvent, RoomRequestView, TurnReplyView } from "../shared/room-people.mts";
 import type { GateScope } from "./gate.mts";
 import { personTurn, type RoomReplies } from "./room-replies.mts";
 import type { Viewer } from "./room-requests.mts";
@@ -21,7 +21,7 @@ export type LiveAccess = { scope: GateScope | null; viewer: Viewer };
 
 type ReplyState = { sig: string; text: string };
 type TurnState = { meta: string; replies: Map<number, ReplyState> | null };
-type RoomState = { turns: Map<string, TurnState>; requests: string | null; requestsAt: number };
+type RoomState = { head: string; turns: Map<string, TurnState>; requests: string | null; requestsAt: number };
 type Stream = {
   res: ServerResponse;
   check: () => Promise<LiveAccess | null>;
@@ -33,7 +33,22 @@ type Stream = {
 const metaOf = (room: Room, turn: Room["turns"][number]): string => JSON.stringify(personTurn(room, turn, []));
 const sigOf = (reply: TurnReplyView) => JSON.stringify({ ...reply, text: undefined, textLength: reply.text.length });
 
+/** What the page's header says of a room: a change here is "read the room again". Turns have their own events. */
+const headOf = (room: Room) =>
+  JSON.stringify([
+    room.name,
+    room.description,
+    room.section,
+    room.pinned,
+    room.parentId ?? null,
+    room.settings.mode,
+    room.settings.lead,
+    room.members.map((member) => [member.slug, member.status]),
+    room.formerMembers.map((member) => member.slug),
+  ]);
+
 const baseline = (room: Room): RoomState => ({
+  head: headOf(room),
   turns: new Map(room.turns.map((turn) => [turn.id, { meta: metaOf(room, turn), replies: null }])),
   requests: null,
   requestsAt: 0,
@@ -57,12 +72,7 @@ export function createRoomLive({
   replies: Pick<RoomReplies, "forRoom">;
   isBusy: (roomId: string) => boolean;
   /** What a room's bots wait on, for the person who asks (room-requests.mts `list`). */
-  requests?: (
-    viewer: Viewer,
-    roomId: string,
-  ) => Promise<
-    readonly { state: string; kind: string; threadId: string; requestId: string; mayAnswer: boolean }[] | null
-  >;
+  requests?: (viewer: Viewer, roomId: string) => Promise<readonly RoomRequestView[] | null>;
   tickMs?: number;
   heartbeatMs?: number;
   maxEvents?: number;
@@ -73,7 +83,7 @@ export function createRoomLive({
   /** Until when a room is read each tick (it was busy, or something changed in it, lately). */
   const warm = new Map<string, number>();
   let timer: ReturnType<typeof setInterval> | null = null;
-  let ticking = false;
+  let running: Promise<void> | null = null;
   let again = false;
 
   const busy = (room: Room) =>
@@ -113,6 +123,11 @@ export function createRoomLive({
     out: RoomLiveEvent[],
   ): Promise<void> {
     const state = stream.rooms.get(room.id)!;
+    const head = headOf(room);
+    if (head !== state.head) {
+      state.head = head;
+      out.push({ type: "room", roomId: room.id, access: "changed" });
+    }
     const seen = new Set<string>();
     for (const turn of room.turns) {
       seen.add(turn.id);
@@ -159,81 +174,84 @@ export function createRoomLive({
       state.requestsAt = now();
       const list = await requests(access.viewer, room.id).catch(() => null);
       if (list) {
-        const sig = JSON.stringify(
-          list.map((one) => [one.state, one.kind, one.threadId, one.requestId, one.mayAnswer]),
-        );
-        if (state.requests !== null && state.requests !== sig) out.push({ type: "requests", roomId: room.id });
+        const sig = JSON.stringify(list);
+        // The whole list, to replace the page's: a first look that finds nothing says nothing.
+        if (state.requests !== sig && !(state.requests === null && list.length === 0))
+          out.push({ type: "requests", roomId: room.id, requests: [...list] });
         state.requests = sig;
       }
     }
   }
 
-  async function tick(): Promise<void> {
-    if (ticking) {
+  /** One look at every channel. Asked while one is going on, it makes one more after it, and the same promise says when that is done. */
+  function tick(): Promise<void> {
+    if (running) {
       again = true;
-      return;
+      return running;
     }
-    ticking = true;
-    try {
-      do {
-        again = false;
-        if (!streams.size) return;
-        const every = await rooms();
-        const reads = new Map<string, Promise<Map<string, TurnReplyView[]>>>();
-        const readOf = (room: Room) => {
-          let held = reads.get(room.id);
-          if (!held) reads.set(room.id, (held = replies.forRoom(room)));
-          return held;
-        };
-        for (const stream of streams) {
-          if (stream.closed) continue;
-          if (stream.res.writableNeedDrain) continue; // a slow reader gets its turn when it has caught up
-          let access: LiveAccess | null = null;
-          try {
-            access = await stream.check();
-          } catch {
-            access = null;
+    running = look().finally(() => {
+      running = null;
+    });
+    return running;
+  }
+
+  async function look(): Promise<void> {
+    do {
+      again = false;
+      if (!streams.size) return;
+      const every = await rooms();
+      const reads = new Map<string, Promise<Map<string, TurnReplyView[]>>>();
+      const readOf = (room: Room) => {
+        let held = reads.get(room.id);
+        if (!held) reads.set(room.id, (held = replies.forRoom(room)));
+        return held;
+      };
+      for (const stream of streams) {
+        if (stream.closed) continue;
+        if (stream.res.writableNeedDrain) continue; // a slow reader gets its turn when it has caught up
+        let access: LiveAccess | null = null;
+        try {
+          access = await stream.check();
+        } catch {
+          access = null;
+        }
+        if (!access) {
+          close(stream, true);
+          continue;
+        }
+        const out: RoomLiveEvent[] = [];
+        const mine: Room[] = [];
+        for (const room of every) if (!access.scope || (await access.scope.mayOpenRoom(room))) mine.push(room);
+        const ids = new Set(mine.map((room) => room.id));
+        for (const id of stream.rooms.keys())
+          if (!ids.has(id)) {
+            stream.rooms.delete(id);
+            out.push({ type: "room", roomId: id, access: "lost" });
           }
-          if (!access) {
-            close(stream, true);
+        for (const room of mine) {
+          if (!stream.rooms.has(room.id)) {
+            stream.rooms.set(room.id, baseline(room));
+            out.push({ type: "room", roomId: room.id, access: "granted" });
             continue;
           }
-          const out: RoomLiveEvent[] = [];
-          const mine: Room[] = [];
-          for (const room of every) if (!access.scope || (await access.scope.mayOpenRoom(room))) mine.push(room);
-          const ids = new Set(mine.map((room) => room.id));
-          for (const id of stream.rooms.keys())
-            if (!ids.has(id)) {
-              stream.rooms.delete(id);
-              out.push({ type: "room", roomId: id, access: "lost" });
-            }
-          for (const room of mine) {
-            if (!stream.rooms.has(room.id)) {
-              stream.rooms.set(room.id, baseline(room));
-              out.push({ type: "room", roomId: room.id, access: "granted" });
-              continue;
-            }
-            const hot = busy(room) || (warm.get(room.id) ?? 0) > now();
-            try {
-              await follow(stream, room, access, hot ? () => readOf(room) : () => null, out);
-            } catch (error) {
-              log(`room-live: ${(error as Error).message}`);
-            }
+          const hot = busy(room) || (warm.get(room.id) ?? 0) > now();
+          try {
+            await follow(stream, room, access, hot ? () => readOf(room) : () => null, out);
+          } catch (error) {
+            log(`room-live: ${(error as Error).message}`);
           }
-          if (out.length > maxEvents) {
-            // Too much to tell piece by piece: say which rooms to read again, and start them over from what is now.
-            const roomsAffected = new Set(out.map((event) => ("roomId" in event ? event.roomId : "")).filter(Boolean));
-            for (const id of roomsAffected) {
-              const room = mine.find((candidate) => candidate.id === id);
-              if (room) stream.rooms.set(id, baseline(room));
-              write(stream, { type: "resync", roomId: id });
-            }
-          } else for (const event of out) write(stream, event);
         }
-      } while (again);
-    } finally {
-      ticking = false;
-    }
+        if (out.length > maxEvents) {
+          // Too much to tell piece by piece: say which rooms to read again, and start them over from what is now.
+          const roomsAffected = new Set(out.map((event) => ("roomId" in event ? event.roomId : "")).filter(Boolean));
+          for (const id of roomsAffected) {
+            const room = mine.find((candidate) => candidate.id === id);
+            if (room) stream.rooms.set(id, baseline(room));
+            write(stream, { type: "resync", roomId: id });
+          }
+        } else for (const event of out) write(stream, event);
+      }
+    } while (again);
   }
 
   return {
@@ -276,8 +294,9 @@ export function createRoomLive({
       timer ??= setInterval(() => void tick().catch((error) => log(`room-live: ${(error as Error).message}`)), tickMs);
       timer.unref?.();
     },
-    /** Something in the rooms changed (rooms.json was written): look now rather than at the next second. */
-    poke(): void {
+    /** Something in the rooms changed (rooms.json was written, a request was answered): look now rather than at the next second. */
+    poke(roomId?: string): void {
+      if (roomId) warm.set(roomId, now() + WARM_MS); // that room is read this time, busy or not
       if (streams.size) void tick().catch(() => {});
     },
     closeAll(): void {

@@ -173,6 +173,54 @@ export function createRoomFiles({
     return live;
   }
 
+  /** Claims of one room, one after another: two messages naming the same file can't both take it. */
+  const claiming = new Map<string, Promise<unknown>>();
+  const alone = <T,>(roomId: string, work: () => Promise<T>): Promise<T> => {
+    const run = (claiming.get(roomId) ?? Promise.resolve()).then(work, work);
+    const tail = run.catch(() => {});
+    claiming.set(roomId, tail);
+    void tail.then(() => claiming.get(roomId) === tail && claiming.delete(roomId));
+    return run;
+  };
+  async function take(
+    roomId: string,
+    personId: string,
+    requested: unknown,
+  ): Promise<{ attachments: RoomAttachment[]; release(): Promise<void> }> {
+    if (requested === undefined || requested === null) return { attachments: [], release: async () => {} };
+    if (!Array.isArray(requested)) throw new FileRefusal("unknown-file", "attachments must be a list");
+    if (requested.length > MAX_ATTACHMENTS)
+      throw new FileRefusal("too-many", `a message holds at most ${MAX_ATTACHMENTS} files`);
+    const keys = requested.map((one) =>
+      typeof one === "string" ? one : one && typeof one === "object" ? String((one as { id?: unknown }).id ?? "") : "",
+    );
+    if (new Set(keys).size !== keys.length)
+      throw new FileRefusal("unknown-file", "The same file is in the message twice.");
+    const taken: Entry[] = [];
+    const attachments: RoomAttachment[] = [];
+    for (const key of keys) {
+      const entry = await entryOf(roomId, key);
+      if (!entry || entry.personId !== personId || entry.claimedAt)
+        throw new FileRefusal("unknown-file", "A file of the message was not found. Attach it again.", 404);
+      taken.push(entry);
+      attachments.push({
+        type: entry.mime.startsWith("image/") ? "image" : "file",
+        id: entry.t3Id,
+        name: entry.name,
+        mimeType: entry.mime,
+        sizeBytes: entry.size,
+      });
+    }
+    for (const entry of taken)
+      await writeFile(metaOf(roomId, entry.key), JSON.stringify({ ...entry, claimedAt: now() }));
+    return {
+      attachments,
+      release: async () => {
+        for (const entry of taken) await writeFile(metaOf(roomId, entry.key), JSON.stringify(entry)).catch(() => {});
+      },
+    };
+  }
+
   return {
     /**
      * Takes a person's file for a room: checked (size, kind, first bytes), copied to T3 for the bots and kept in the room's folder.
@@ -214,47 +262,12 @@ export function createRoomFiles({
      * The files a person's message names, as the room's attachments: only their own uploads of this room, each once. The body's
      * own name, type and size are never read, only the key. `release` gives them back when the message was not taken.
      */
-    async claim(
+    claim(
       roomId: string,
       personId: string,
       requested: unknown,
     ): Promise<{ attachments: RoomAttachment[]; release(): Promise<void> }> {
-      if (requested === undefined || requested === null) return { attachments: [], release: async () => {} };
-      if (!Array.isArray(requested)) throw new FileRefusal("unknown-file", "attachments must be a list");
-      if (requested.length > MAX_ATTACHMENTS)
-        throw new FileRefusal("too-many", `a message holds at most ${MAX_ATTACHMENTS} files`);
-      const keys = requested.map((one) =>
-        typeof one === "string"
-          ? one
-          : one && typeof one === "object"
-            ? String((one as { id?: unknown }).id ?? "")
-            : "",
-      );
-      if (new Set(keys).size !== keys.length)
-        throw new FileRefusal("unknown-file", "The same file is in the message twice.");
-      const taken: Entry[] = [];
-      const attachments: RoomAttachment[] = [];
-      for (const key of keys) {
-        const entry = await entryOf(roomId, key);
-        if (!entry || entry.personId !== personId || entry.claimedAt)
-          throw new FileRefusal("unknown-file", "A file of the message was not found. Attach it again.", 404);
-        taken.push(entry);
-        attachments.push({
-          type: entry.mime.startsWith("image/") ? "image" : "file",
-          id: entry.t3Id,
-          name: entry.name,
-          mimeType: entry.mime,
-          sizeBytes: entry.size,
-        });
-      }
-      for (const entry of taken)
-        await writeFile(metaOf(roomId, entry.key), JSON.stringify({ ...entry, claimedAt: now() }));
-      return {
-        attachments,
-        release: async () => {
-          for (const entry of taken) await writeFile(metaOf(roomId, entry.key), JSON.stringify(entry)).catch(() => {});
-        },
-      };
+      return alone(roomId, () => take(roomId, personId, requested));
     },
 
     /**

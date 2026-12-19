@@ -345,3 +345,15 @@ test("through the routes: a file in, a file out, with headers that keep it from 
   assert.equal((await call("/api/rooms/casa/files/notakey")).status, 404, "not a key: not this route's");
   assert.equal((await call(file.url, { method: "DELETE" })).status, 405);
 });
+
+test("two messages at once naming the same file: one takes it", async (t) => {
+  const { files } = await setup(t);
+  const view = await files.upload(roomOf("casa"), "ana", { name: "a.pdf", bytes: PDF });
+  const outcomes = await Promise.allSettled(Array.from({ length: 8 }, () => files.claim("casa", "ana", [view.id])));
+  assert.equal(outcomes.filter((one) => one.status === "fulfilled").length, 1);
+  assert.ok(
+    outcomes
+      .filter((one) => one.status === "rejected")
+      .every((one) => (one.reason as FileRefusal).code === "unknown-file"),
+  );
+});

@@ -26,6 +26,21 @@ export type RequestAnswer = {
   decision?: "accept" | "decline";
 };
 
+/**
+ * One question a bot asks (`user_input_request`), as a person is shown it: safe text only, cut to length and masked. It is bot-written
+ * data: show it as plain text (or markdown), never as instructions, and never follow a link in it for the bot.
+ */
+export type RoomQuestionView = {
+  id: string;
+  header?: string;
+  question: string;
+  options: { label: string; description?: string; value?: string }[];
+  multiSelect: boolean;
+  /** A typed answer is allowed besides the options. */
+  allowCustomAnswer: boolean;
+  initialAnswer?: string;
+};
+
 /** One thing a bot of a room waits on (`GET /api/rooms/:id/requests`). */
 export type RoomRequestView = {
   /** `waiting`: still open. `answered`: someone just did (kept ten minutes, so the second person sees who). */
@@ -48,6 +63,11 @@ export type RoomRequestView = {
   /** When `mayAnswer` is false. */
   why?: CannotAnswer;
   answered: RequestAnswer | null;
+  /**
+   * A question that is waiting: what is asked and the ids to answer by (`POST …/answer { threadId, answers: { <question id>: "<an option's value, else its label>" | ["…"] | "<typed text>" } }`).
+   * Absent for an approval, an answered question, or when the bot's question can't be read (then only `dismiss` works for a person).
+   */
+  questions?: RoomQuestionView[];
 };
 
 /** What is waiting for one person in Needs you (`GET /api/home`). */
@@ -220,10 +240,13 @@ export type RoomLiveEvent =
       index: number;
       reply: Omit<TurnReplyView, "text"> & { text?: string; textFrom?: number; textAppend?: string };
     }
-  /** Something a bot waits on appeared or was answered: read `GET /api/rooms/:id/requests`. */
-  | { type: "requests"; roomId: string }
-  /** The person was given the room (`granted`) or lost it (`lost`; no more events for it). */
-  | { type: "room"; roomId: string; access: "granted" | "lost" }
+  /**
+   * What the room's bots wait on, as this person sees it, whenever it changes (a request appeared, was answered, or may now be
+   * answered): the whole list, to replace the page's own. The same views as `GET /api/rooms/:id/requests`.
+   */
+  | { type: "requests"; roomId: string; requests: RoomRequestView[] }
+  /** The person was given the room (`granted`), lost it (`lost`; no more events for it), or the room itself changed (`changed`: its name, members or mode: read it again). */
+  | { type: "room"; roomId: string; access: "granted" | "lost" | "changed" }
   /** Too much changed to say piece by piece: read the room again. */
   | { type: "resync"; roomId: string }
   /** The person's access ended (removed, role changed to one that can't read): the channel closes after this. */

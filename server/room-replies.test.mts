@@ -479,3 +479,55 @@ test("a person's room carries no thread, run, model, guidance or failure text; a
   });
   assert.deepEqual(line, { id: "casa", name: "Casa", members: [{ slug: "alpha" }] });
 });
+
+test("a waiting question's words are read from its own row of the member thread, and from nowhere else", async () => {
+  const projection = {
+    runs: [{ id: "run-2", status: "waiting", userMessageId: "m2" }],
+    turnItems: [
+      {
+        id: "q",
+        runId: "run-2",
+        ordinal: 1,
+        type: "user_input_request",
+        status: "waiting",
+        requestId: "rq1",
+        questions: [{ id: "when", question: "When?", options: [{ label: "Now" }] }],
+        toolInput: "sk-ant-SECRET123",
+      },
+      {
+        id: "q2",
+        runId: "run-2",
+        ordinal: 2,
+        type: "user_input_request",
+        status: "waiting",
+        requestId: "rq2",
+        questions: [{ id: "other", question: "Other?" }],
+      },
+      {
+        id: "a",
+        runId: "run-2",
+        ordinal: 3,
+        type: "approval_request",
+        status: "waiting",
+        requestId: "rq3",
+        questions: [{ id: "sneaky", question: "An approval has none" }],
+      },
+    ],
+    subagents: [],
+  };
+  let asked = 0;
+  const reader = createRoomReplies({
+    rpc: {
+      async call() {
+        asked += 1;
+        return projection;
+      },
+    },
+    faces: async () => faces,
+  });
+  assert.deepEqual(await reader.questionsOf("thread-alpha", "rq1"), projection.turnItems[0]!.questions);
+  assert.deepEqual(await reader.questionsOf("thread-alpha", "rq2"), projection.turnItems[1]!.questions);
+  assert.equal(await reader.questionsOf("thread-alpha", "rq3"), null, "only a question's row is a question");
+  assert.equal(await reader.questionsOf("thread-alpha", "nope"), null);
+  assert.equal(asked, 1, "one reading of the thread serves them all");
+});

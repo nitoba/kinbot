@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { test } from "node:test";
-import type { RoomLiveEvent, TurnReplyView } from "../shared/room-people.mts";
+import type { RoomLiveEvent, RoomRequestView, TurnReplyView } from "../shared/room-people.mts";
 import { createRoomLive, type LiveAccess } from "./room-live.mts";
 import { DEFAULT_SETTINGS, type Room, type RoomTurn } from "./rooms.mts";
 
@@ -73,10 +73,7 @@ function world() {
     replies: new Map<string, Map<string, TurnReplyView[]>>(),
     busy: new Set<string>(),
     reads: [] as string[],
-    requests: new Map<
-      string,
-      { state: string; kind: string; threadId: string; requestId: string; mayAnswer: boolean }[]
-    >(),
+    requests: new Map<string, RoomRequestView[]>(),
     access: true,
   };
   const hub = createRoomLive({
@@ -227,30 +224,88 @@ test("when the person's access ends the channel says so and closes; with the con
   assert.equal(hub.count(), 0);
 });
 
-test("a request that appears or is answered is a hint to read the room's requests", async () => {
+const request = (over: Partial<RoomRequestView> = {}): RoomRequestView => ({
+  state: "waiting",
+  kind: "question",
+  roomId: "casa",
+  threadId: "thread-1",
+  requestId: "r1",
+  slug: "alpha",
+  botName: "Alpha",
+  what: "user_input",
+  at: null,
+  askedBy: null,
+  forYou: true,
+  mayAnswer: true,
+  answered: null,
+  questions: [
+    {
+      id: "when",
+      question: "When?",
+      options: [{ label: "Now", value: "now" }],
+      multiSelect: false,
+      allowCustomAnswer: true,
+    },
+  ],
+  ...over,
+});
+
+test("a request that appears, is answered or can't be answered is told whole, as this person sees it", async () => {
   const { state, hub, access } = world();
   state.rooms = [roomOf("casa", [turn("t1")]), roomOf("obra"), roomOf("loja")];
   state.busy.add("casa");
   state.replies.set("casa", new Map([["t1", [reply()]]]));
   const page = channel();
   await hub.open(page.req, page.res, (await access())!, access);
-  await hub.tick(); // the first look is the baseline
-  const before = page.events().length;
-  state.requests.set("casa", [
-    { state: "waiting", kind: "approval", threadId: "thread-secret", requestId: "r1", mayAnswer: false },
-  ]);
-  await hub.tick();
-  const says = page.events().slice(before);
-  assert.deepEqual(says, [{ type: "requests", roomId: "casa" }]);
-  assert.ok(
-    !JSON.stringify(says).includes("thread-secret"),
-    "the hint carries no detail: the details are the requests route's, by role",
+  await hub.tick(); // nothing waits: nothing is said
+  assert.deepEqual(
+    page.events().filter((event) => event.type === "requests"),
+    [],
   );
+  const before = page.events().length;
+  state.requests.set("casa", [request()]);
+  await hub.tick();
+  const [appeared] = page.events().slice(before) as Extract<RoomLiveEvent, { type: "requests" }>[];
+  assert.deepEqual([appeared!.type, appeared!.roomId, appeared!.requests.length], ["requests", "casa", 1]);
+  assert.equal(appeared!.requests[0]!.questions?.[0]?.question, "When?", "the question and its ids come with it");
+  await hub.tick();
+  assert.equal(page.events().length, before + 1, "the same list is not said twice");
   state.requests.set("casa", [
-    { state: "answered", kind: "approval", threadId: "thread-secret", requestId: "r1", mayAnswer: false },
+    request({
+      state: "answered",
+      mayAnswer: false,
+      questions: undefined,
+      answered: { by: { personId: "bia", name: "Bia", serverOwner: false }, at: "2026-12-01T10:05:00.000Z" },
+    }),
   ]);
   await hub.tick();
-  assert.deepEqual(page.events().slice(before + 1), [{ type: "requests", roomId: "casa" }]);
+  const [answered] = page.events().slice(before + 1) as Extract<RoomLiveEvent, { type: "requests" }>[];
+  assert.deepEqual([answered!.requests[0]!.state, answered!.requests[0]!.answered?.by.name], ["answered", "Bia"]);
+  state.requests.set("casa", []);
+  await hub.tick();
+  assert.deepEqual(
+    (page.events().at(-1) as Extract<RoomLiveEvent, { type: "requests" }>).requests,
+    [],
+    "taken away: an empty list replaces it",
+  );
+});
+
+test("a poke for a room reads it at once even when nobody is working in it, and a changed room is told to be read again", async () => {
+  const { state, hub, access } = world();
+  const page = channel();
+  await hub.open(page.req, page.res, (await access())!, access);
+  state.requests.set("obra", [request({ roomId: "obra" })]);
+  hub.poke("obra");
+  await hub.tick();
+  assert.ok(
+    page.events().some((event) => event.type === "requests" && event.roomId === "obra"),
+    "an answer is told now, not in ten seconds",
+  );
+  state.rooms = [{ ...roomOf("casa"), name: "casa nova" }, roomOf("obra"), roomOf("loja")];
+  await hub.tick();
+  assert.deepEqual(page.events().at(-1), { type: "room", roomId: "casa", access: "changed" });
+  await hub.tick();
+  assert.equal(page.events().filter((event) => event.type === "room").length, 1);
 });
 
 test("a burst is told as a read-again, not as a flood", async () => {

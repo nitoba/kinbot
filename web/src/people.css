@@ -774,6 +774,105 @@
   }
 }
 
+/* What a bot did and does ("Read 3 files · Ran 1 command · Reading files…"), the files it posted, why it has no words. Quiet: the words are the message. */
+.people-reply-progress {
+  margin: 4px 0 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.people-reply-progress[data-waiting] {
+  color: var(--warn-text);
+}
+.people-reply-ended {
+  margin: 2px 0 0;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+.people-reply-files {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 0;
+  padding: 0;
+  list-style: none;
+}
+.people-reply-files a {
+  display: inline-flex;
+  align-items: center;
+  max-width: 260px;
+  padding: 6px 10px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--fill-1);
+  font-size: 13px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.people-reply-files img {
+  display: block;
+  max-width: 260px;
+  max-height: 180px;
+  border-radius: 8px;
+}
+.people-reply-files li:has(img) a {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+/* A bot's question, answered where it is asked: its words are the bot's, shown as plain text. */
+.people-question {
+  display: grid;
+  gap: 10px;
+  margin-top: 8px;
+}
+.people-question-one {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.people-question-one legend {
+  padding: 0;
+  font-weight: 600;
+}
+.people-question-text {
+  color: var(--fg);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+.people-question-option {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--fill-1);
+  color: var(--fg);
+  cursor: pointer;
+}
+.people-question-option[data-on] {
+  border-color: var(--accent);
+}
+.people-question-option span {
+  display: grid;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.people-question-custom {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--bg);
+  color: var(--fg);
+  font: inherit;
+}
+
 @media (prefers-reduced-motion: no-preference) {
   .people-welcome,
   .people-approval {

@@ -20,7 +20,14 @@ import type { Room, RoomRun, RoomTurn } from "./rooms.mts";
 /** A bot's face, as the room's members show it. */
 export type Face = { name: string; label?: string; color?: string; shape?: string; avatarImage?: string | null };
 
-type Item = ReplyItem & { streaming?: boolean; toolName?: unknown; startedAt?: string | null };
+type Item = ReplyItem & {
+  streaming?: boolean;
+  toolName?: unknown;
+  startedAt?: string | null;
+  requestId?: unknown;
+  /** A `user_input_request` row's questions. */
+  questions?: unknown;
+};
 type RunRow = ChainRun & { startedAt?: string | null; requestedAt?: string | null };
 /** One member thread as T3's projection gives it (`orchestration.getThreadProjection`). */
 export type ThreadRead = { runs: RunRow[]; items: Item[]; subagents: ChainTask[] };
@@ -390,6 +397,15 @@ export function createRoomReplies({
       return (
         (await this.forRoom({ ...room, turns: room.turns.filter((turn) => turn.id === turnId) })).get(turnId) ?? []
       );
+    },
+    /**
+     * The questions a waiting `user_input_request` row of this thread holds (raw: room-questions.mts cuts them to what a person is shown),
+     * or null. The thread is one a room member's: the caller found the request there.
+     */
+    async questionsOf(threadId: string, requestId: string): Promise<unknown> {
+      const read = await readThread(threadId);
+      const row = read?.items.find((item) => item.type === "user_input_request" && item.requestId === requestId);
+      return row?.questions ?? null;
     },
     /** A file a bot posted in this room: its T3 id, when `key` names one of the room's replies. */
     async botFile(room: Room, key: string): Promise<{ id: string; view: RoomFileView } | null> {

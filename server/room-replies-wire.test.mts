@@ -37,7 +37,7 @@ test("the live channel, the files and the person's room answer after the gate, a
   // A bot's question reaches a person cut to safe text and masked, and an answer is told to the people looking at the room at once.
   assert.match(
     gateway,
-    /questions: async \(threadId, requestId\) =>\s*masker\.maskValue\(cleanQuestions\(await roomReplies\.questionsOf\(threadId, requestId\)\)\)/,
+    /questions: async \(threadId, requestId\) => \{\s*const asked = readQuestions\(await roomReplies\.questionsOf\(threadId, requestId\)\);\s*return \{ view: masker\.maskValue\(asked\.view\), sends: asked\.sends \};/,
   );
   assert.match(handler, /answerSection === "requests" &&\s*answerRoom\s*\)\s*roomLive\.poke\(answerRoom\)/);
   assert.match(gateway, /if \(event === "rooms"\) liveRooms\.current\?\.poke\(\)/);

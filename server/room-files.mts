@@ -312,9 +312,9 @@ export function createRoomFiles({
         const held = [...live, ...going].reduce((sum, entry) => sum + entry.size, 0);
         if (live.length + going.length >= ROOM_UPLOADS_MAX || held + size > ROOM_UPLOADS_BYTES)
           throw new FileRefusal("room-full", "This room can't take more files right now.", 507);
-        const refund = await spend(room.id, personId, size);
+        const giveBack = await spend(room.id, personId, size);
         inFlight.set(room.id, [...going, seat]);
-        return refund;
+        return giveBack;
       });
       const leave = () => {
         const left = (inFlight.get(room.id) ?? []).filter((one) => one !== seat);

@@ -9,9 +9,14 @@
 //   the channel with `end`; a room taken from them stops (`room` `lost`) and nothing more of it is sent. (The account's own
 //   hold on the connection closes it at once when the person's access is removed: account.mts `hold`.)
 // - Only rooms the person may open are ever read for them: `scope.mayOpenRoom` is asked of every room, every tick.
+// - What it costs is bounded: at most `maxPerPerson` channels a person (a fifth tab is a 429, and the page reads the room instead) and
+//   `maxStreams` in all, the server owner's never refused for others'. Within one look the gate is asked once per session, which
+//   rooms a person may open and what their bots wait on once per person, and a room's own summary once; a look takes at most
+//   `maxStreamsPerTick` channels (the rest at the next), lets other requests through between channels, and the timer never stacks
+//   one look on another.
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { RoomLiveEvent, RoomRequestView, TurnReplyView } from "../shared/room-people.mts";
-import type { GateScope } from "./gate.mts";
+import { listedRoom, type GateScope } from "./gate.mts";
 import { personTurn, type RoomReplies } from "./room-replies.mts";
 import type { Viewer } from "./room-requests.mts";
 import type { Room } from "./rooms.mts";
@@ -25,12 +30,16 @@ type RoomState = { head: string; turns: Map<string, TurnState>; requests: string
 type Stream = {
   res: ServerResponse;
   check: () => Promise<LiveAccess | null>;
+  /** Whose channel it is (its cap), and the session it was opened with (one gate check per session and look). */
+  personId: string;
+  serverOwner: boolean;
+  session: string;
   rooms: Map<string, RoomState>;
   closed: boolean;
   beat: ReturnType<typeof setInterval>;
 };
 
-const metaOf = (room: Room, turn: Room["turns"][number]): string => JSON.stringify(personTurn(room, turn, []));
+const metaOfTurn = (room: Room, turn: Room["turns"][number]): string => JSON.stringify(personTurn(room, turn, []));
 const sigOf = (reply: TurnReplyView) => JSON.stringify({ ...reply, text: undefined, textLength: reply.text.length });
 
 /** What the page's header says of a room: a change here is "read the room again". Turns have their own events. */
@@ -47,8 +56,23 @@ const headOf = (room: Room) =>
     room.formerMembers.map((member) => member.slug),
   ]);
 
+/** A room's summaries, worked out once per look whatever the number of channels that follow it (rooms are new objects each look). */
+const summaries = new WeakMap<Room, { head: string; meta: Map<string, string> }>();
+function summaryOf(room: Room) {
+  let held = summaries.get(room);
+  if (!held) summaries.set(room, (held = { head: headOf(room), meta: new Map() }));
+  return held;
+}
+const headOfRoom = (room: Room) => summaryOf(room).head;
+function metaOf(room: Room, turn: Room["turns"][number]): string {
+  const { meta } = summaryOf(room);
+  let held = meta.get(turn.id);
+  if (held === undefined) meta.set(turn.id, (held = metaOfTurn(room, turn)));
+  return held;
+}
+
 const baseline = (room: Room): RoomState => ({
-  head: headOf(room),
+  head: headOfRoom(room),
   turns: new Map(room.turns.map((turn) => [turn.id, { meta: metaOf(room, turn), replies: null }])),
   requests: null,
   requestsAt: 0,
@@ -65,6 +89,9 @@ export function createRoomLive({
   tickMs = 1_000,
   heartbeatMs = 25_000,
   maxEvents = 80,
+  maxPerPerson = 4,
+  maxStreams = 200,
+  maxStreamsPerTick = 64,
   now = () => Date.now(),
   log = () => {},
 }: {
@@ -76,10 +103,17 @@ export function createRoomLive({
   tickMs?: number;
   heartbeatMs?: number;
   maxEvents?: number;
+  /** Channels one person may hold open, and all people together (the server owner's are never refused for others'). */
+  maxPerPerson?: number;
+  maxStreams?: number;
+  /** Channels one look takes; the rest are taken at the next, in turn. */
+  maxStreamsPerTick?: number;
   now?: () => number;
   log?: (line: string) => void;
 }) {
   const streams = new Set<Stream>();
+  /** Where the next look starts in `streams`, so a look that can't take every channel takes the others next time. */
+  let cursor = 0;
   /** Until when a room is read each tick (it was busy, or something changed in it, lately). */
   const warm = new Map<string, number>();
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -120,10 +154,11 @@ export function createRoomLive({
     room: Room,
     access: LiveAccess,
     read: () => Promise<Map<string, TurnReplyView[]>> | null,
+    askRequests: (viewer: Viewer, roomId: string) => Promise<readonly RoomRequestView[] | null>,
     out: RoomLiveEvent[],
   ): Promise<void> {
     const state = stream.rooms.get(room.id)!;
-    const head = headOf(room);
+    const head = headOfRoom(room);
     if (head !== state.head) {
       state.head = head;
       out.push({ type: "room", roomId: room.id, access: "changed" });
@@ -172,7 +207,7 @@ export function createRoomLive({
     }
     if (requests && (all || state.requestsAt + REQUESTS_EVERY_MS < now())) {
       state.requestsAt = now();
-      const list = await requests(access.viewer, room.id).catch(() => null);
+      const list = await askRequests(access.viewer, room.id);
       if (list) {
         const sig = JSON.stringify(list);
         // The whole list, to replace the page's: a first look that finds nothing says nothing.
@@ -183,10 +218,13 @@ export function createRoomLive({
     }
   }
 
-  /** One look at every channel. Asked while one is going on, it makes one more after it, and the same promise says when that is done. */
-  function tick(): Promise<void> {
+  /**
+   * One look at the channels. Asked while one is going on, it makes one more after it, and the same promise says when that is done;
+   * the timer's own ask (`fromTimer`) doesn't: a look slower than the timer is never followed by another at once.
+   */
+  function tick({ fromTimer = false }: { fromTimer?: boolean } = {}): Promise<void> {
     if (running) {
-      again = true;
+      if (!fromTimer) again = true;
       return running;
     }
     running = look().finally(() => {
@@ -206,22 +244,47 @@ export function createRoomLive({
         if (!held) reads.set(room.id, (held = replies.forRoom(room)));
         return held;
       };
-      for (const stream of streams) {
+      // What is the same for every channel of a session, or of a person, is asked once in a look.
+      const checks = new Map<string, Promise<LiveAccess | null>>();
+      const visible = new Map<string, Promise<Room[]>>();
+      const asked = new Map<string, Promise<readonly RoomRequestView[] | null>>();
+      const askRequests = (viewer: Viewer, roomId: string) => {
+        const key = `${viewer.personId}\n${roomId}`;
+        let held = asked.get(key);
+        if (!held) asked.set(key, (held = requests!(viewer, roomId).catch(() => null)));
+        return held;
+      };
+      const all = [...streams];
+      const start = cursor % all.length;
+      const turn = [...all.slice(start), ...all.slice(0, start)].slice(0, maxStreamsPerTick);
+      cursor = start + turn.length;
+      for (const [at, stream] of turn.entries()) {
+        if (at > 0) await new Promise<void>((resolve) => setImmediate(resolve)); // the server answers others between channels
         if (stream.closed) continue;
         if (stream.res.writableNeedDrain) continue; // a slow reader gets its turn when it has caught up
-        let access: LiveAccess | null = null;
-        try {
-          access = await stream.check();
-        } catch {
-          access = null;
-        }
-        if (!access) {
+        let check = checks.get(stream.session);
+        if (!check) checks.set(stream.session, (check = stream.check().catch(() => null)));
+        const access = await check;
+        if (!access || access.viewer.personId !== stream.personId) {
           close(stream, true);
           continue;
         }
         const out: RoomLiveEvent[] = [];
-        const mine: Room[] = [];
-        for (const room of every) if (!access.scope || (await access.scope.mayOpenRoom(room))) mine.push(room);
+        const whose = access.scope
+          ? `${access.viewer.personId}\n${JSON.stringify([...(access.scope.orgs ?? new Map())])}`
+          : "\0owner";
+        let mineOf = visible.get(whose);
+        if (!mineOf)
+          visible.set(
+            whose,
+            (mineOf = (async () => {
+              const mine: Room[] = [];
+              for (const room of every)
+                if (!access.scope || (await access.scope.mayOpenRoom(listedRoom(room)))) mine.push(room);
+              return mine;
+            })()),
+          );
+        const mine = await mineOf;
         const ids = new Set(mine.map((room) => room.id));
         for (const id of stream.rooms.keys())
           if (!ids.has(id)) {
@@ -236,7 +299,7 @@ export function createRoomLive({
           }
           const hot = busy(room) || (warm.get(room.id) ?? 0) > now();
           try {
-            await follow(stream, room, access, hot ? () => readOf(room) : () => null, out);
+            await follow(stream, room, access, hot ? () => readOf(room) : () => null, askRequests, out);
           } catch (error) {
             log(`room-live: ${(error as Error).message}`);
           }
@@ -255,13 +318,29 @@ export function createRoomLive({
   }
 
   return {
-    /** Opens a channel for the request `req` (already let in by the gate); `check` asks the gate again who it is. */
+    /**
+     * Opens a channel for the request `req` (already let in by the gate); `check` asks the gate again who it is, and `session` names
+     * what it asks with (the same session is asked once a look, whatever its number of channels). Answers 429 and false when the
+     * person, or everyone, holds as many channels as they may.
+     */
     async open(
       req: IncomingMessage,
       res: ServerResponse,
       first: LiveAccess,
       check: () => Promise<LiveAccess | null>,
-    ): Promise<void> {
+      { session }: { session?: string } = {},
+    ): Promise<boolean> {
+      const personId = first.viewer.personId;
+      let theirs = 0;
+      let others = 0;
+      for (const stream of streams)
+        if (stream.personId === personId) theirs += 1;
+        else if (!stream.serverOwner) others += 1;
+      if (theirs >= maxPerPerson || (!first.viewer.serverOwner && others + theirs >= maxStreams)) {
+        res.writeHead(429, { "content-type": "application/json", "cache-control": "no-store", "retry-after": "30" });
+        res.end(JSON.stringify({ error: "Too many live channels open.", code: "too-many" }));
+        return false;
+      }
       res.writeHead(200, {
         "content-type": "text/event-stream; charset=utf-8",
         "cache-control": "no-store, no-transform",
@@ -273,6 +352,9 @@ export function createRoomLive({
       const stream: Stream = {
         res,
         check,
+        personId,
+        serverOwner: first.viewer.serverOwner,
+        session: session ?? `\0${streams.size}:${Math.random()}`,
         rooms: new Map(),
         closed: false,
         beat: setInterval(() => {
@@ -288,11 +370,16 @@ export function createRoomLive({
       req.on("close", () => close(stream));
       res.on("error", () => close(stream));
       const visible: Room[] = [];
-      for (const room of await rooms()) if (!first.scope || (await first.scope.mayOpenRoom(room))) visible.push(room);
+      for (const room of await rooms())
+        if (!first.scope || (await first.scope.mayOpenRoom(listedRoom(room)))) visible.push(room);
       for (const room of visible) stream.rooms.set(room.id, baseline(room));
       write(stream, { type: "hello", rooms: visible.map((room) => room.id) });
-      timer ??= setInterval(() => void tick().catch((error) => log(`room-live: ${(error as Error).message}`)), tickMs);
+      timer ??= setInterval(
+        () => void tick({ fromTimer: true }).catch((error) => log(`room-live: ${(error as Error).message}`)),
+        tickMs,
+      );
       timer.unref?.();
+      return true;
     },
     /** Something in the rooms changed (rooms.json was written, a request was answered): look now rather than at the next second. */
     poke(roomId?: string): void {

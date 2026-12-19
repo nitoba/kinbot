@@ -291,8 +291,10 @@ import {
   gateScopeOf,
   chatsInScope,
   personRoomEvents,
+  listedRoom,
   threadClaimsOf,
   threadOrgIn,
+  type GateScope,
   type GateVerdict,
   type ThreadClaims,
   type GateWorld,
@@ -6589,6 +6591,9 @@ function roleInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: s
     .map((membership) => membership.role);
   return (["visitor", "member", "admin", "owner"] as const).find((role) => held.includes(role)) ?? null;
 }
+/** (#306) A person's room list: only the rooms they may open, each with its parent as listed (a channel isn't looked up again). */
+const roomFilter = (scope: GateScope | null) =>
+  scope ? (room: { id: string; parentId?: string | null }) => scope.mayOpenRoom(listedRoom(room)) : undefined;
 /** How a request that is not the server owner's is shown a room (rooms-routes.mts `PersonPresenter`); null for the server owner. */
 function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
   const principal = gatePrincipalOf(req);
@@ -6791,7 +6796,8 @@ const server = http.createServer(async (req, res) => {
       };
       const first = await access();
       if (!first) return send(res, 404, { error: "not found" });
-      await roomLive.open(req, res, first, access);
+      // One gate check a look for every channel of the same device (tabs), and a few channels a person at most (room-live.mts).
+      await roomLive.open(req, res, first, access, { session: `${first.viewer.personId}:${sessionKeyOf(req)}` });
       return;
     }
     if (p.startsWith("/t3/")) {
@@ -7455,7 +7461,7 @@ const server = http.createServer(async (req, res) => {
     if (await roomFilesRoutes.handle(req, res, url)) return; // (stage 2.7) a person's files in a room, and the bots'
     if (
       await roomRoutes.handle(req, res, url, {
-        only: gateScopeOf(req)?.mayOpenRoom,
+        only: roomFilter(gateScopeOf(req)),
         author,
         person: personPresenterFor(req),
       })

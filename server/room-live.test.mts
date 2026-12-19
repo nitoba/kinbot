@@ -48,7 +48,10 @@ function channel() {
     chunks: [] as string[],
     ended: false,
     writableNeedDrain: false,
-    writeHead() {},
+    status: [] as number[],
+    writeHead(code: number) {
+      this.status.push(code);
+    },
     write(chunk: string) {
       this.chunks.push(chunk);
       return true;
@@ -318,4 +321,103 @@ test("a burst is told as a read-again, not as a flood", async () => {
   assert.deepEqual(page.events().slice(1), [{ type: "resync", roomId: "casa" }]);
   await hub.tick();
   assert.equal(page.events().length, 2, "and it starts over from what is now: no repeat");
+});
+
+const ownerCheck = async (): Promise<LiveAccess> => ({
+  scope: null,
+  viewer: { personId: "owner", name: "Owner", serverOwner: true },
+});
+
+test("many channels on many rooms: a few a person, the gate asked once a session, rooms once a person, the work of a look bounded", async () => {
+  const rooms = Array.from({ length: 200 }, (_, at) => roomOf(`r${at}`, [turn(`t${at}`, "done")]));
+  let roomParents = 0;
+  let checks = 0;
+  let mayOpen = 0;
+  let requestReads = 0;
+  // The real gate's scope: a channel listed without a parent must not send it looking for one.
+  const { createGate } = await import("./gate.mts");
+  const fake = await import("./fake-gate.mts");
+  const gate = createGate({
+    resolve: async (req) => ({
+      kind: "person",
+      personId: String((req as unknown as { person: string }).person),
+      memberships: [
+        fake.membership(
+          "org_a",
+          "member",
+          rooms.slice(0, 50).map((room) => room.id),
+        ),
+      ],
+    }),
+    world: {
+      ...fake.world,
+      orgExists: () => true,
+      roomOrg: () => "org_a",
+      roomParent: async () => {
+        roomParents += 1;
+        return null;
+      },
+    },
+    log: () => {},
+  });
+  const hub = createRoomLive({
+    rooms: async () => rooms,
+    replies: { forRoom: async () => new Map() },
+    isBusy: () => false,
+    requests: async () => {
+      requestReads += 1;
+      return [];
+    },
+    tickMs: 3_600_000,
+    maxPerPerson: 4,
+    maxStreams: 30,
+    maxStreamsPerTick: 25,
+  });
+  const accessFor = (person: string) => async (): Promise<LiveAccess | null> => {
+    checks += 1;
+    const verdict = await gate.check(
+      { person, method: "GET", url: "/api/room-live", headers: {} } as never,
+      new URL("http://x/api/room-live"),
+    );
+    if (!verdict.allow) return null;
+    const scope = verdict.scope!;
+    return {
+      scope: { ...scope, mayOpenRoom: (room) => ((mayOpen += 1), scope.mayOpenRoom(room)) },
+      viewer: { personId: person, name: person, serverOwner: false },
+    };
+  };
+  const opened: { person: string; page: ReturnType<typeof channel>; ok: boolean }[] = [];
+  // Eight people, each with five tabs on one device (one session): the fifth is refused.
+  for (let who = 0; who < 8; who += 1)
+    for (let tab = 0; tab < 5; tab += 1) {
+      const person = `p${who}`;
+      const page = channel();
+      const check = accessFor(person);
+      const ok = await hub.open(page.req, page.res, (await check())!, check, { session: `${person}:device` });
+      opened.push({ person, page, ok });
+      if (!ok) assert.deepEqual(page.raw.status, [429]);
+    }
+  const accepted = opened.filter((one) => one.ok);
+  assert.equal(accepted.length, 30, "four a person, thirty in all");
+  assert.ok(opened.filter((one) => one.person === "p0" && one.ok).length === 4);
+  assert.equal(opened.filter((one) => one.person === "p7" && one.ok).length, 2, "past the total: refused");
+  // The server owner is never refused for the people's channels.
+  const owner = channel();
+  assert.equal(await hub.open(owner.req, owner.res, await ownerCheck(), ownerCheck), true);
+  assert.equal(roomParents, 0, "a channel is not looked up for a parent");
+
+  checks = 0;
+  mayOpen = 0;
+  requestReads = 0;
+  await hub.tick();
+  // 31 channels, at most 25 a look: 9 sessions at most (8 people and the owner), 8 people's lists of 200 rooms.
+  assert.ok(checks <= 9, `the gate is asked once a session in a look, not once a channel (${checks})`);
+  assert.ok(mayOpen <= 8 * 200, `which rooms a person may open is asked once a person (${mayOpen})`);
+  assert.ok(requestReads <= 8 * 50 + 200, `what the bots wait on is read once a person and room (${requestReads})`);
+  assert.equal(roomParents, 0);
+  // The rest are taken at the next look, in turn: every channel is looked at within two.
+  checks = 0;
+  await hub.tick();
+  assert.ok(checks >= 1 && checks <= 9);
+  hub.closeAll();
 });

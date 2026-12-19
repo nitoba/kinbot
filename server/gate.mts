@@ -64,6 +64,15 @@ export type GateVerdict =
   | { allow: true; principal: Principal | null; scope: GateScope | null }
   | { allow: false; status: 401 | 404; principal: Principal | null; reason: string };
 
+/**
+ * A room as a list holds it, for `mayOpenRoom`: its `parentId` said even when it has none, so a channel is never looked up again
+ * (`roomParent` reads the rooms' file) to learn it has no parent.
+ */
+export const listedRoom = (room: { id: string; parentId?: string | null }) => ({
+  id: room.id,
+  parentId: room.parentId ?? null,
+});
+
 const SCOPES = new WeakMap<IncomingMessage, GateScope>();
 const PRINCIPALS = new WeakMap<IncomingMessage, Principal>();
 /** The scope the gate gave a person's request: the handler that answers a list keeps to it. Null for the server's owner. */
@@ -339,13 +348,13 @@ export const chatsInScope =
  * What a person's event stream hears: only `rooms`, and only when a room they may open changed (or one was given or taken
  * from them). The rooms' file says nothing of which room changed, so each event is checked against what the stream last saw.
  */
-export async function personRoomEvents<Room extends { id: string }>(
+export async function personRoomEvents<Room extends { id: string; parentId?: string | null }>(
   scope: GateScope,
   listRooms: () => Promise<readonly Room[]>,
 ): Promise<(event: string) => Promise<boolean>> {
   const look = async () => {
     const mine: Room[] = [];
-    for (const room of await listRooms()) if (await scope.mayOpenRoom(room)) mine.push(room);
+    for (const room of await listRooms()) if (await scope.mayOpenRoom(listedRoom(room))) mine.push(room);
     return JSON.stringify(mine);
   };
   let seen = await look();

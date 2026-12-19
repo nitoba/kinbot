@@ -374,7 +374,7 @@ import { createRoomRequests, type Viewer } from "./room-requests.mts"; // what a
 import { createRequestRoutes } from "./room-requests-routes.mts";
 import { createRoomReplies, personTurn, type Face } from "./room-replies.mts"; // what each bot answered, for a person (stage 2.5)
 import { personRoom, personSummary, type RosterFace } from "./room-person-view.mts";
-import { cleanQuestions } from "./room-questions.mts";
+import { readQuestions } from "./room-questions.mts";
 import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
@@ -6051,8 +6051,11 @@ roomRequests = createRoomRequests({
   },
   answers: requestAnswers,
   // A bot's question as a person reads and answers it: the member thread's own row, cut to safe text and masked (room-questions.mts).
-  questions: async (threadId, requestId) =>
-    masker.maskValue(cleanQuestions(await roomReplies.questionsOf(threadId, requestId))),
+  // A choice goes back to T3 as T3 offered it (`sends`), never as the cut, masked words the person picked from.
+  questions: async (threadId, requestId) => {
+    const asked = readQuestions(await roomReplies.questionsOf(threadId, requestId));
+    return { view: masker.maskValue(asked.view), sends: asked.sends };
+  },
   dismissed: async (personId) => (await dismissedOf(personId)?.get()) ?? {},
   seen: (personId) => personSeen.get(personId),
 });

@@ -10,6 +10,7 @@ import type { MessageAuthor } from "./room-author.mts";
 import { createRoomRequests, news, type AnswerInput, type Viewer, type Waiting } from "./room-requests.mts";
 import { createRequestRoutes } from "./room-requests-routes.mts";
 import type { Room } from "./rooms.mts";
+import type { RoomQuestionView } from "../shared/room-people.mts";
 
 const author = (personId: string, role: OrgRole | null, serverOwner = false): MessageAuthor => ({
   personId,
@@ -417,7 +418,7 @@ test("an id T3 uses again is a new request: the earlier answer neither shows on 
   assert.equal(setup.sent.length, 2);
 });
 
-const ASKED = [
+const ASKED: RoomQuestionView[] = [
   {
     id: "when",
     question: "When should I switch the domain?",
@@ -443,7 +444,7 @@ test("a waiting question carries its text and the ids to answer by; an approval,
   const asked = kit({
     turns: [turnBy("t1", author("ana", "member"))],
     waiting: [QUESTION, { threadId: "t-r1", requestId: "c1", what: "command", at: null }],
-    questions: async (threadId, requestId) => (read.push(`${threadId}:${requestId}`), ASKED),
+    questions: async (threadId, requestId) => (read.push(`${threadId}:${requestId}`), askedAs(ASKED)),
   });
   const list = (await asked.requests.list(viewer("ana"), "r1"))!;
   const question = list.find((one) => one.kind === "question")!;
@@ -462,7 +463,15 @@ test("a waiting question carries its text and the ids to answer by; an approval,
   assert.equal((await asked.requests.list(viewer("ana"), "r1"))![0]!.questions, undefined);
 });
 
-const answerWith = async (who: Viewer, input: AnswerInput, questions = ASKED) => {
+/** The questions as the gateway reads them: what T3 offered is sent as it is. */
+const askedAs = (
+  view: typeof ASKED,
+  sends = view.map((question) => question.options.map((option) => option.value ?? option.label)),
+) => ({
+  view,
+  sends,
+});
+const answerWith = async (who: Viewer, input: AnswerInput, questions: ReturnType<typeof askedAs> = askedAs(ASKED)) => {
   const one = kit({
     turns: [turnBy("t1", author("ana", "member"))],
     waiting: [QUESTION],
@@ -499,8 +508,19 @@ test("a person's answer is only what the question asks; the server owner's goes 
     );
   }
   // A question that can't be read is dismissed, never answered, by a person; the server owner's answer is not held to it.
-  assert.equal((await answerWith(viewer("ana"), { answers: good }, [])).outcome.status, 400);
-  assert.equal((await answerWith(viewer("ana"), { dismiss: true }, [])).outcome.status, 200);
+  assert.equal((await answerWith(viewer("ana"), { answers: good }, askedAs([]))).outcome.status, 400);
+  assert.equal((await answerWith(viewer("ana"), { dismiss: true }, askedAs([]))).outcome.status, 200);
   const owner = await answerWith(SERVER_OWNER, { answers: { anything: "at all" } });
   assert.deepEqual([owner.outcome.status, owner.sent], [200, [{ answers: { anything: "at all" } }]]);
+});
+
+test("a person's choice reaches T3 as T3's own value, not the cut and masked words the page showed", async () => {
+  const sends = ASKED.map((question) => question.options.map((option) => `RAW:${option.value ?? option.label}`));
+  const done = await answerWith(
+    viewer("ana"),
+    { answers: { when: "now", copy: ["db", "typed by me"] } },
+    askedAs(ASKED, sends),
+  );
+  assert.equal(done.outcome.status, 200);
+  assert.deepEqual(done.sent, [{ answers: { when: "RAW:now", copy: ["RAW:db", "typed by me"] } }]);
 });

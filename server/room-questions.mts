@@ -22,10 +22,23 @@ const lines = (value: unknown, max: number) =>
 export const MAX_QUESTIONS = 8;
 export const MAX_OPTIONS = 24;
 
+/**
+ * A waiting question as the room holds it: `view`, what a person is shown (cut, and masked by the gateway), and `sends`, for each
+ * question of `view` and each of its options in order, what T3 itself offered for that choice (its own `value`, else its own
+ * `label`, untouched). A person picks among the cut words; T3 is sent its own.
+ */
+export type AskedQuestions = { view: RoomQuestionView[]; sends: string[][] };
+
 /** What T3's `questions` says, as the room shows it: at most 8 questions of at most 24 options, every text cut. Anything that isn't a question is left out. */
 export function cleanQuestions(raw: unknown): RoomQuestionView[] {
-  if (!Array.isArray(raw)) return [];
+  return readQuestions(raw).view;
+}
+
+/** `cleanQuestions`, with what T3 is sent for each option kept beside it (`AskedQuestions`). */
+export function readQuestions(raw: unknown): AskedQuestions {
   const out: RoomQuestionView[] = [];
+  const sends: string[][] = [];
+  if (!Array.isArray(raw)) return { view: out, sends };
   const seen = new Set<string>();
   for (const one of raw.slice(0, MAX_QUESTIONS)) {
     if (!one || typeof one !== "object") continue;
@@ -37,12 +50,14 @@ export function cleanQuestions(raw: unknown): RoomQuestionView[] {
     const text = lines(question, 2_000);
     if (!text) continue;
     seen.add(id);
+    const sent: string[] = [];
     const choices = (Array.isArray(options) ? options : []).slice(0, MAX_OPTIONS).flatMap((option) => {
       const { label, description, value } = (option ?? {}) as Record<string, unknown>;
       const name = oneLine(label, 300);
       if (!name) return [];
       const detail = oneLine(description, 600);
       const given = oneLine(value, 300);
+      sent.push(given ? (value as string) : (label as string));
       return [{ label: name, ...(detail ? { description: detail } : {}), ...(given ? { value: given } : {}) }];
     });
     const head = oneLine(header, 120);
@@ -56,8 +71,9 @@ export function cleanQuestions(raw: unknown): RoomQuestionView[] {
       allowCustomAnswer: allowCustomAnswer !== false,
       ...(start ? { initialAnswer: start } : {}),
     });
+    sends.push(sent);
   }
-  return out;
+  return { view: out, sends };
 }
 
 export type CheckedAnswers = Record<string, string | string[]>;
@@ -68,29 +84,37 @@ const CONTROLS = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/;
 
 /**
  * A person's answers, kept to what the question asks: every question answered, by its id; a choice is one of the options (by its
- * value, else its label), or typed text when the question allows it (`allowCustomAnswer`); a list only for `multiSelect`. Null when
- * they are anything else.
+ * value, else its label, as the person was shown it), or typed text when the question allows it (`allowCustomAnswer`); a list only
+ * for `multiSelect`. Null when they are anything else. A choice is sent as T3 offered it (`asked.sends`), never as the cut or masked
+ * words the person picked; typed text goes as typed.
  */
-export function checkAnswers(
-  questions: readonly RoomQuestionView[],
-  given: Record<string, unknown>,
-): CheckedAnswers | null {
+export function checkAnswers(asked: AskedQuestions, given: Record<string, unknown>): CheckedAnswers | null {
+  const questions = asked.view;
   const ids = new Set(questions.map((question) => question.id));
   if (!questions.length || Object.keys(given).some((id) => !ids.has(id))) return null;
   const out: CheckedAnswers = {};
-  for (const question of questions) {
+  for (const [at, question] of questions.entries()) {
     const value = given[question.id];
-    const choices = new Set(question.options.flatMap((option) => [option.value ?? option.label]));
-    const fine = (text: unknown): text is string =>
-      typeof text === "string" &&
-      text.trim() !== "" &&
-      (choices.has(text) || (question.allowCustomAnswer && text.length <= CUSTOM_MAX && !CONTROLS.test(text)));
+    const choices = new Map<string, number>();
+    for (const [index, option] of question.options.entries())
+      if (!choices.has(option.value ?? option.label)) choices.set(option.value ?? option.label, index);
+    /** What T3 is sent for one answer, or null when it isn't one. */
+    const sent = (text: unknown): string | null => {
+      if (typeof text !== "string" || text.trim() === "") return null;
+      const index = choices.get(text);
+      if (index !== undefined) return asked.sends[at]?.[index] ?? null;
+      return question.allowCustomAnswer && text.length <= CUSTOM_MAX && !CONTROLS.test(text) ? text : null;
+    };
     if (Array.isArray(value)) {
-      if (!question.multiSelect || value.length === 0 || value.length > MAX_OPTIONS + 1 || !value.every(fine))
-        return null;
-      out[question.id] = value;
-    } else if (fine(value)) out[question.id] = value;
-    else return null;
+      if (!question.multiSelect || value.length === 0 || value.length > MAX_OPTIONS + 1) return null;
+      const all = value.map(sent);
+      if (all.some((one) => one === null)) return null;
+      out[question.id] = all as string[];
+    } else {
+      const one = sent(value);
+      if (one === null) return null;
+      out[question.id] = one;
+    }
   }
   return out;
 }

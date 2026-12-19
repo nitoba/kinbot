@@ -30,8 +30,26 @@ function scan(value: unknown, where = "$", found: string[] = []): string[] {
 }
 
 const bots = [
-  { slug: "alpha", name: "Alpha", label: "A", color: "teal", shape: "sphere", avatarImage: null, projectId: "project-alpha", mainThreadId: "main-alpha" },
-  { slug: "beta", name: "Beta", label: "B", color: "violet", shape: "blob", avatarImage: null, projectId: "project-beta", mainThreadId: "main-beta" },
+  {
+    slug: "alpha",
+    name: "Alpha",
+    label: "A",
+    color: "teal",
+    shape: "sphere",
+    avatarImage: null,
+    projectId: "project-alpha",
+    mainThreadId: "main-alpha",
+  },
+  {
+    slug: "beta",
+    name: "Beta",
+    label: "B",
+    color: "violet",
+    shape: "blob",
+    avatarImage: null,
+    projectId: "project-beta",
+    mainThreadId: "main-beta",
+  },
 ];
 const rpc = {
   async call(): Promise<any> {
@@ -54,7 +72,13 @@ test("no room response a person is served names a T3 thread, run, message or req
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const rooms = createRooms({ file: path.join(dir, "rooms.json") });
   const discussions = createRoomDiscussions({ rooms, root: dir, file: path.join(dir, "room-discussions.json") });
-  const channel = await rooms.create({ name: "infra", members: [{ slug: "alpha", name: "Alpha" }, { slug: "beta", name: "Beta" }] });
+  const channel = await rooms.create({
+    name: "infra",
+    members: [
+      { slug: "alpha", name: "Alpha" },
+      { slug: "beta", name: "Beta" },
+    ],
+  });
   for (const slug of ["alpha", "beta"]) await rooms.setMember(channel.id, slug, { threadId: `T3THREAD-${slug}` });
   await rooms.appendTurn(channel.id, {
     id: "t1",
@@ -63,7 +87,16 @@ test("no room response a person is served names a T3 thread, run, message or req
     mentions: [],
     replyTo: null,
     status: "done",
-    runs: [{ slug: "alpha", status: "replied", runId: "T3RUN-1", messageId: "T3MSG-1", replyRunId: "T3RUN-2", replyItemId: "T3ITEM-1" } as never],
+    runs: [
+      {
+        slug: "alpha",
+        status: "replied",
+        runId: "T3RUN-1",
+        messageId: "T3MSG-1",
+        replyRunId: "T3RUN-2",
+        replyItemId: "T3ITEM-1",
+      } as never,
+    ],
   });
   const { room: child } = await discussions.open({
     parentRoomId: channel.id,

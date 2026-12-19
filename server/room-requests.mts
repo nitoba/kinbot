@@ -8,7 +8,7 @@
 // - A question goes to whoever asked. In a room the first answer wins and the others see who gave it. A visitor never answers.
 // - "Whoever asked" is the author of the newest turn that started the bot in that room (server/room-author.mts).
 import { readAuthor, type MessageAuthor } from "./room-author.mts";
-import { checkAnswers } from "./room-questions.mts";
+import { checkAnswers, type AskedQuestions } from "./room-questions.mts";
 import type { OrgRole } from "./principal.mts";
 import type { AnswerRecord, AnswerStore } from "./request-answers.mts";
 import type { Room } from "./rooms.mts";
@@ -21,7 +21,6 @@ import type {
   RequestKind,
   RoomAuthorView,
   RoomNewsView,
-  RoomQuestionView,
   RoomRequestView,
 } from "../shared/room-people.mts";
 
@@ -110,7 +109,7 @@ export type RequestsDeps = {
    * (stage 2.9) What a waiting question asks, from the member thread's own row, cut to safe text (room-questions.mts) and masked;
    * null when it can't be read. Without it a person is shown no question and can only dismiss one.
    */
-  questions?: (threadId: string, requestId: string) => Promise<RoomQuestionView[] | null>;
+  questions?: (threadId: string, requestId: string) => Promise<AskedQuestions | null>;
   /** Sends the answer to T3. Rejects when T3 refuses. */
   respond: (threadId: string, requestId: string, input: AnswerInput) => Promise<void>;
   answers: AnswerStore;
@@ -236,7 +235,7 @@ export function createRoomRequests(deps: RequestsDeps) {
           mayAnswer: rule.ok && !done,
           ...(rule.ok ? {} : { why: rule.why }),
           answered: done ? { by: done.by, at: done.at, ...(done.decision ? { decision: done.decision } : {}) } : null,
-          ...(asked?.length ? { questions: asked } : {}),
+          ...(asked?.view.length ? { questions: asked.view } : {}),
         });
       }
       // Answered a moment ago, and T3 no longer holds them: the second person who opens the room still sees who did.
@@ -308,7 +307,7 @@ export function createRoomRequests(deps: RequestsDeps) {
       // owner's goes as it always did. A question that can't be read can only be dismissed by a person.
       if (deps.questions && "answers" in input && !viewer.serverOwner) {
         const asked = await deps.questions(found.request.threadId, found.request.requestId).catch(() => null);
-        const checked = asked?.length ? checkAnswers(asked, input.answers) : null;
+        const checked = asked?.view.length ? checkAnswers(asked, input.answers) : null;
         if (!checked)
           return { status: 400, body: { error: "That isn't an answer to this question.", code: "bad-answer" } };
         input = { answers: checked };

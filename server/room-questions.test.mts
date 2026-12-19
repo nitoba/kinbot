@@ -1,7 +1,7 @@
 // (organizations stage 2.9) A bot's question as a person is shown it: bot-written data, cut to safe text; and the answer checked against it.
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { checkAnswers, cleanQuestions, MAX_OPTIONS, MAX_QUESTIONS } from "./room-questions.mts";
+import { checkAnswers, cleanQuestions, MAX_OPTIONS, MAX_QUESTIONS, readQuestions } from "./room-questions.mts";
 
 test("a question keeps its id, its words and its options, and loses everything that isn't text", () => {
   const [one] = cleanQuestions([
@@ -62,7 +62,7 @@ test("only what is a question is kept, and the lists and texts are cut", () => {
 });
 
 test("an answer is every question's, by id, from its options or typed where that is allowed", () => {
-  const questions = cleanQuestions([
+  const questions = readQuestions([
     { id: "a", question: "a", options: [{ label: "One", value: "1" }, { label: "Two" }], allowCustomAnswer: false },
     { id: "b", question: "b", options: [{ label: "X" }], multiSelect: true },
   ]);
@@ -80,5 +80,32 @@ test("an answer is every question's, by id, from its options or typed where that
   assert.equal(checkAnswers(questions, { a: "1", b: [""] }), null);
   assert.equal(checkAnswers(questions, { a: "1", b: [7] }), null);
   assert.equal(checkAnswers(questions, { a: "1", b: ["line\nbreak\tis fine"] })?.b?.[0], "line\nbreak\tis fine");
-  assert.equal(checkAnswers([], {}), null);
+  assert.equal(checkAnswers({ view: [], sends: [] }, {}), null);
+});
+
+test("a choice is sent to T3 as T3 offered it, not as the cut words the person picked; typed text goes as typed", () => {
+  const raw = [
+    {
+      id: "pick",
+      question: "Which?",
+      options: [
+        { label: "", value: "skipped" }, // no words to show: not an option, and the next keeps its own value
+        { label: "Plan\u200b A", value: "  plan-a\u0007\n" },
+        { label: "Plan B " + "b".repeat(400) },
+      ],
+      multiSelect: true,
+    },
+  ];
+  const asked = readQuestions(raw);
+  const [a, b] = asked.view[0]!.options;
+  assert.equal(a!.value, "plan-a", "the person is shown the cut value");
+  assert.deepEqual(checkAnswers(asked, { pick: [a!.value!, b!.label, "my own words"] }), {
+    pick: ["  plan-a\u0007\n", "Plan B " + "b".repeat(400), "my own words"],
+  });
+  // The page's words may be masked by the gateway: still the option T3 offered, by its place.
+  const masked = {
+    view: [{ ...asked.view[0]!, options: [{ label: "Plan A", value: "plan-•" }, b!] }],
+    sends: asked.sends,
+  };
+  assert.deepEqual(checkAnswers(masked, { pick: ["plan-•"] }), { pick: ["  plan-a\u0007\n"] });
 });

@@ -1,0 +1,45 @@
+{
+  "important": true,
+  "date": "2026-12-19",
+  "items": [
+    {
+      "icon": "gift",
+      "title": { "en": "Invite people", "pt-BR": "Convide pessoas" },
+      "text": {
+        "en": "Send a link with a role, rooms, how long it lasts and how many people can use it. Before signing up, they see what the bots of those rooms can reach.",
+        "pt-BR": "Mande um link com cargo, salas, validade e número de usos. Antes de criar a conta, a pessoa vê o que os bots dessas salas alcançam."
+      },
+      "try": { "go": "settings/people", "label": { "en": "See people", "pt-BR": "Ver pessoas" } }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Each person sees only their rooms", "pt-BR": "Cada pessoa vê só as salas dela" },
+      "text": {
+        "en": "Visitors read, members also talk, admins run the organization. Nobody but you reaches T3, your things or another organization.",
+        "pt-BR": "Visitantes leem, membros também conversam, admins cuidam da organização. Só você chega ao T3, às suas coisas e às outras organizações."
+      }
+    },
+    {
+      "icon": "bot",
+      "title": { "en": "Rooms for the whole team", "pt-BR": "Salas para a equipe toda" },
+      "text": {
+        "en": "Every message shows who wrote it, bot replies arrive live, and only admins approve what a bot asks.",
+        "pt-BR": "Cada mensagem mostra quem escreveu, as respostas dos bots chegam ao vivo e só os admins aprovam o que um bot pede."
+      }
+    },
+    {
+      "icon": "key-round",
+      "title": { "en": "Full access stays yours", "pt-BR": "Acesso total só com você" },
+      "text": {
+        "en": "Only you can give a bot full access or approve everything. Bots that aren't isolated never answer invited people.",
+        "pt-BR": "Só você dá acesso total a um bot ou aprova tudo. Bots sem isolamento nunca respondem a convidados."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "A shared browser forgets the previous person: notifications, saved screens and drafts.",
+      "pt-BR": "Um navegador compartilhado esquece a pessoa anterior: notificações, telas guardadas e rascunhos."
+    }
+  ]
+}

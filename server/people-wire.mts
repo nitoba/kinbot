@@ -40,6 +40,8 @@ export type PeopleWireDeps = {
   door?: ResolverOptions["door"];
   /** The request comes over a network with no HTTPS: a link made now would travel in the open. */
   insecure?: (req: IncomingMessage) => boolean;
+  /** Where links (invites, password links) point: a configured way in, never a header the request wrote. Null: none matches. */
+  linkOrigin?: (req: IncomingMessage) => string | null | Promise<string | null>;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   send: SendFn;
@@ -144,6 +146,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     principal,
     reach,
     ...(deps.insecure ? { insecure: deps.insecure } : {}),
+    ...(deps.linkOrigin ? { origin: deps.linkOrigin } : {}),
     ready: () => account.status() === "ready",
     readBody,
     requireJson,

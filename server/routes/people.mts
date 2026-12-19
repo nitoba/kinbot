@@ -53,6 +53,8 @@ export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
   "needs-account": "Create your account before inviting people.",
   insecure:
     "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
+  "unlisted-address":
+    "Open Kinbot by an address it is set up on (Tailscale, Cloudflare or this computer) to make a link.",
 };
 export const peopleRefusal = (code: PeopleErrorCode) => ({ error: PEOPLE_MESSAGES[code], code });
 
@@ -89,8 +91,11 @@ export function createPeopleRoutes({
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   send: SendFn;
-  /** The address links begin with: where this request came in. */
-  origin?: (req: IncomingMessage) => string;
+  /**
+   * The address links begin with, or null when the request came in on an address this Kinbot was not set up on. It is never the
+   * request's own `Host` or `X-Forwarded-Proto` unchecked: a link carries a secret, and a forged host would send it elsewhere.
+   */
+  origin?: (req: IncomingMessage) => string | null | Promise<string | null>;
 }) {
   const router = createRouter();
 
@@ -100,8 +105,11 @@ export function createPeopleRoutes({
     if (insecure(req)) throw new PeopleError("insecure");
   }
   const viewOf = (invite: InviteRow): InviteView => people.store.inviteView(invite, creatorName(invite.createdBy));
-  const linkTo = (req: IncomingMessage, name: "invite" | "password", secret: string) =>
-    `${origin(req).replace(/\/+$/, "")}/#${name}=${secret}`;
+  const linkTo = async (req: IncomingMessage, name: "invite" | "password", secret: string) => {
+    const base = await origin(req);
+    if (!base) throw new PeopleError("unlisted-address");
+    return `${base.replace(/\/+$/, "")}/#${name}=${secret}`;
+  };
 
   type Handler = (ctx: RouteContext & { actor: Actor; org: string; body: Record<string, unknown> }) => Promise<unknown>;
   /** A route: who asks, the organization it is about, the JSON body, and a refusal answered with its code. */
@@ -155,7 +163,7 @@ export function createPeopleRoutes({
       return send(
         res,
         201,
-        { link: linkTo(req, "password", made.secret), expiresAt: new Date(made.expiresAt).toISOString() },
+        { link: await linkTo(req, "password", made.secret), expiresAt: new Date(made.expiresAt).toISOString() },
         NO_STORE,
       );
     }),
@@ -188,7 +196,7 @@ export function createPeopleRoutes({
         validityMs: body.validityMs,
         uses: body.uses,
       });
-      return send(res, 201, { invite: viewOf(made.invite), link: linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(res, 201, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
     }),
   );
 
@@ -204,7 +212,7 @@ export function createPeopleRoutes({
     route(async ({ req, res, actor, org, match }) => {
       linkAllowed(req);
       const made = people.store.renewInvite(actor, org, asId(match![2]));
-      return send(res, 200, { invite: viewOf(made.invite), link: linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(res, 200, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
     }),
   );
 
@@ -223,7 +231,7 @@ export function createPeopleRoutes({
   return { handle: router.handle };
 }
 
-function defaultOrigin(req: IncomingMessage) {
-  const https = req.headers["x-forwarded-proto"] === "https";
-  return `${https ? "https" : "http"}://${req.headers.host ?? "localhost"}`;
+/** Without a configured way in (tests, a bare install), links point at this computer only. */
+function defaultOrigin(): string | null {
+  return null;
 }

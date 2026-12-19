@@ -45,6 +45,8 @@ export const EN_PEOPLE = {
   "people.error.needs-account": "Create your account before inviting people.",
   "people.error.insecure":
     "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
+  "people.error.unlisted-address":
+    "Open Kinbot by its Tailscale or Cloudflare address (or on this computer) to make a link: this address isn't one Kinbot is set up on.",
   "people.serverOwnerOnly": "Only the server owner turns this on",
   "people.error.server-owner-only": "Only the server's owner can let a bot do more by itself.",
   "people.error.network": "Couldn't reach Kinbot. Check the connection and try again.",

@@ -61,6 +61,7 @@ const STATUS: Record<PeopleErrorCode, number> = {
   unavailable: 503,
   "needs-account": 409,
   insecure: 409,
+  "unlisted-address": 409,
 };
 
 export class PeopleError extends Error {

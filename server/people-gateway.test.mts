@@ -165,6 +165,38 @@ test(
     assert.equal(link.status, 201, JSON.stringify(link.body));
     const secret = (link.body.link as string).split("#invite=")[1]!;
     assert.ok((link.body.link as string).startsWith(`${gateway.base}/#invite=`), link.body.link);
+    // A forged Host (with a matching Origin and a forwarded https) never becomes the link's address: the secret would go there.
+    const forged = await new Promise<{ status: number; body: any }>((resolve, reject) => {
+      const base = new URL(gateway.base);
+      const body = JSON.stringify({ role: "admin", rooms: [], validityMs: 3600_000, uses: 1 });
+      const req = http.request(
+        {
+          host: base.hostname,
+          port: base.port,
+          method: "POST",
+          path: `/api/organizations/${org}/invites`,
+          headers: {
+            host: "evil.example",
+            origin: "https://evil.example",
+            "x-forwarded-proto": "https",
+            "content-type": "application/json",
+            cookie: owner.cookie(),
+            ...(owner.key() ? { "x-kinbot-key": owner.key()! } : {}),
+          },
+        },
+        (res) => {
+          let text = "";
+          res.on("data", (chunk) => (text += chunk));
+          res.on("end", () => resolve({ status: res.statusCode ?? 0, body: text ? JSON.parse(text) : {} }));
+        },
+      );
+      req.on("error", reject);
+      req.end(body);
+    });
+    assert.ok(
+      forged.status !== 201 || !String(forged.body.link).includes("evil.example"),
+      `a forged Host made the link ${JSON.stringify(forged.body)}`,
+    );
 
     // Its page needs no sign-in, and learns only what it needs.
     const stranger = gateway.page();

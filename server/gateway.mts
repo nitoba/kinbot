@@ -5970,6 +5970,16 @@ const peopleWire =
     },
     owner: who,
     botSlug: botOfBearer,
+    // A link carries a secret: it begins with a way in this Kinbot is set up on (Tailscale, a tunnel, APP_URL), matched against the
+    // page's Host the way the sign-in's return address is (oauth-return.mts). From this computer it is the first such way in, so it
+    // works on a phone; with none, this computer's own address. A Host nobody configured gets no link at all.
+    linkOrigin: async (req) => {
+      const configured = await returnOrigins();
+      const address = returnAddressFor(req, { configured, isRemote: requestIsRemote(req) || onTailnet(req, exposure) });
+      if (address.kind === "remote") return address.origin;
+      if (address.kind === "local") return configured[0]?.origin ?? loopbackReturnOrigin(cfg.port);
+      return null;
+    },
     // (stage 2.8) A person with no organization left has no devices that hear, and nothing they looked at is kept.
     forgotten: (personId) => {
       void pushStore.forgetPerson(personId).catch(() => {});

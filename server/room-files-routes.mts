@@ -11,6 +11,9 @@ import type { Room } from "./rooms.mts";
 const ROUTE = /^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/;
 /** A person may send this many files a minute: a script can't fill a room's folder before the room's own limits answer. */
 const PER_MINUTE = 30;
+/** Files one person sends at once, and every person together: each is held in memory (20 MB at most) until T3 has it. */
+const PERSON_AT_ONCE = 2;
+const ALL_AT_ONCE = 8;
 
 /** The body of a request, up to `max` bytes; more is a refusal and the connection is let go. */
 async function readLimited(req: IncomingMessage, max: number): Promise<Buffer> {
@@ -60,6 +63,9 @@ export function createRoomFilesRoutes({
     return false;
   };
 
+  const sending = new Map<string, number>();
+  let sendingAll = 0;
+
   return {
     async handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> {
       const match = ROUTE.exec(url.pathname);
@@ -75,16 +81,28 @@ export function createRoomFilesRoutes({
 
         if (method === "POST" && !key) {
           if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
-          if (tooMany(viewer.personId))
+          const personId = viewer.personId;
+          if ((sending.get(personId) ?? 0) >= PERSON_AT_ONCE || sendingAll >= ALL_AT_ONCE)
+            return (send(res, 429, { error: "Files are still being sent. Wait a moment.", code: "busy" }), true);
+          if (tooMany(personId))
             return (send(res, 429, { error: "Too many files. Wait a moment.", code: "too-many" }), true);
-          const bytes = await readLimited(req, PERSON_FILE_MAX_BYTES);
-          const type = req.headers["content-type"];
-          const file = await files.upload(room, viewer.personId, {
-            name: (url.searchParams.get("name") ?? "").slice(0, 200),
-            contentType: typeof type === "string" ? type : undefined,
-            bytes,
-          });
-          return (send(res, 201, { file }, { "cache-control": "no-store" }), true);
+          sending.set(personId, (sending.get(personId) ?? 0) + 1);
+          sendingAll += 1;
+          try {
+            const bytes = await readLimited(req, PERSON_FILE_MAX_BYTES);
+            const type = req.headers["content-type"];
+            const file = await files.upload(room, personId, {
+              name: (url.searchParams.get("name") ?? "").slice(0, 200),
+              contentType: typeof type === "string" ? type : undefined,
+              bytes,
+            });
+            return (send(res, 201, { file }, { "cache-control": "no-store" }), true);
+          } finally {
+            sendingAll -= 1;
+            const left = (sending.get(personId) ?? 1) - 1;
+            if (left > 0) sending.set(personId, left);
+            else sending.delete(personId);
+          }
         }
 
         if ((method === "GET" || method === "HEAD") && key) {

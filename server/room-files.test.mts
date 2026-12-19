@@ -60,16 +60,25 @@ function fakeT3() {
   };
   return { t3, held, reads };
 }
-async function setup(t: TestContext, over: { botFile?: (key: string) => Promise<unknown> } = {}) {
-  const dir = await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-"));
-  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
+async function setup(
+  t: TestContext,
+  over: {
+    botFile?: (key: string) => Promise<unknown>;
+    dir?: string;
+    clock?: number;
+    dayBytes?: { person: number; room: number };
+  } = {},
+) {
+  const dir = over.dir ?? (await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-")));
+  if (!over.dir) t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const fake = fakeT3();
-  let clock = Date.now();
+  let clock = over.clock ?? Date.now();
   const files = createRoomFiles({
     dir,
     t3: fake.t3,
     replies: { botFile: async (_room, key) => (await over.botFile?.(key)) ?? null } as Pick<RoomReplies, "botFile">,
     now: () => clock,
+    ...(over.dayBytes ? { dayBytes: over.dayBytes } : {}),
   });
   return { dir, files, fake, advance: (ms: number) => (clock += ms) };
 }
@@ -264,7 +273,11 @@ test("a T3 that can't take the file is told to the person, and nothing is kept",
     assert.ok(!error.message.includes("/home"), "T3's own words are not the person's");
     return true;
   });
-  assert.deepEqual(await readdir(dir), []);
+  assert.deepEqual(
+    (await readdir(dir)).filter((name) => name !== ".usage.json"),
+    [],
+    "no room folder: only the day's count",
+  );
 });
 
 test("through the routes: a file in, a file out, with headers that keep it from being a page", async (t) => {
@@ -356,4 +369,117 @@ test("two messages at once naming the same file: one takes it", async (t) => {
       .filter((one) => one.status === "rejected")
       .every((one) => (one.reason as FileRefusal).code === "unknown-file"),
   );
+});
+
+/** A T3 that holds every upload until `open()`: uploads at once really are at once. */
+function slowUploads(fake: ReturnType<typeof fakeT3>) {
+  const first = fake.t3.upload;
+  let opened!: () => void;
+  const gate = new Promise<void>((resolve) => (opened = resolve));
+  let started = 0;
+  fake.t3.upload = async (file, room) => {
+    started += 1;
+    await gate;
+    return first(file, room);
+  };
+  return { open: () => opened(), started: () => started };
+}
+
+test("uploads at once are checked one after another: the room's and the person's limits hold", async (t) => {
+  const { files, fake } = await setup(t);
+  const casa = roomOf("casa");
+  for (let at = 0; at < PERSON_PENDING_MAX - 1; at += 1)
+    await files.upload(casa, "ana", { name: `a${at}.pdf`, bytes: PDF });
+  const slow = slowUploads(fake);
+  const all = Array.from({ length: 6 }, (_, at) =>
+    files.upload(casa, "ana", { name: `b${at}.pdf`, bytes: PDF }).then(
+      () => "taken",
+      (error: FileRefusal) => error.code,
+    ),
+  );
+  await new Promise((resolve) => setTimeout(resolve, 50));
+  slow.open();
+  assert.deepEqual(
+    (await Promise.all(all)).toSorted(),
+    ["taken", "too-many", "too-many", "too-many", "too-many", "too-many"],
+    "one place was left, and one took it",
+  );
+  assert.equal(slow.started(), 1, "the others never reached T3");
+});
+
+test("a day's bytes per person and per room are counted across the sweep and a restart, and come back the next day", async (t) => {
+  const dir = await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-day-"));
+  t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
+  const clock = Date.UTC(2026, 11, 18, 0, 30);
+  const dayBytes = { person: PDF.length * 3, room: PDF.length * 5 };
+  const one = await setup(t, { dir, clock, dayBytes });
+  const casa = roomOf("casa");
+  const sent = [];
+  for (let at = 0; at < 3; at += 1) sent.push(await one.files.upload(casa, "ana", { name: `a${at}.pdf`, bytes: PDF }));
+  await assert.rejects(one.files.upload(casa, "ana", { name: "more.pdf", bytes: PDF }), {
+    code: "day-limit",
+    status: 429,
+  });
+  // What she sent is swept (it was sent an hour ago): the day's count is not.
+  for (const file of sent) await one.files.claim("casa", "ana", [file.id]);
+  one.advance(2 * 3_600_000);
+  await assert.rejects(one.files.upload(casa, "ana", { name: "more.pdf", bytes: PDF }), { code: "day-limit" });
+  // A restart reads the day's count back.
+  const two = await setup(t, { dir, clock: clock + 3 * 3_600_000, dayBytes });
+  await assert.rejects(two.files.upload(casa, "ana", { name: "more.pdf", bytes: PDF }), { code: "day-limit" });
+  await assert.rejects(two.files.upload(roomOf("obra"), "ana", { name: "x.pdf", bytes: PDF }), { code: "day-limit" });
+  // The room has its own count: two more from Bia fill it.
+  await two.files.upload(casa, "bia", { name: "b1.pdf", bytes: PDF });
+  await two.files.upload(casa, "bia", { name: "b2.pdf", bytes: PDF });
+  await assert.rejects(two.files.upload(casa, "bia", { name: "b3.pdf", bytes: PDF }), { code: "room-full" });
+  // A file T3 didn't take doesn't count.
+  two.fake.t3.upload = async () => {
+    throw new Error("away");
+  };
+  await assert.rejects(two.files.upload(roomOf("obra"), "bia", { name: "x.pdf", bytes: PDF }), { code: "t3-failed" });
+  two.fake.t3.upload = fakeT3().t3.upload;
+  await two.files.upload(roomOf("obra"), "bia", { name: "x.pdf", bytes: PDF });
+  // The next day starts over.
+  two.advance(24 * 3_600_000);
+  await two.files.upload(casa, "ana", { name: "tomorrow.pdf", bytes: PDF });
+});
+
+test("through the routes: a person sends at most two files at once", async (t) => {
+  const { files, fake } = await setup(t);
+  const casa = roomOf("casa");
+  const routes = createRoomFilesRoutes({
+    rooms: { get: async (id) => (id === "casa" ? casa : null) },
+    files,
+    viewerOf: async (req) => ({ personId: String(req.headers["x-person"]), name: "x", serverOwner: false }),
+    send: (res, status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+    checkOrigin: () => true,
+  });
+  const server = http.createServer(
+    async (req, res) => void (await routes.handle(req, res, new URL(req.url!, "http://x"))),
+  );
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => void server.close());
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const slow = slowUploads(fake);
+  const post = (person: string, at: number) =>
+    fetch(`${base}/api/rooms/casa/files?name=f${at}.pdf`, {
+      method: "POST",
+      body: PDF,
+      headers: { "x-person": person },
+    });
+  const held = [post("ana", 1), post("ana", 2)];
+  while (slow.started() < 2) await new Promise((resolve) => setTimeout(resolve, 5));
+  const third = await post("ana", 3);
+  assert.deepEqual([third.status, (await third.json()).code], [429, "busy"]);
+  const other = post("bia", 4); // someone else's own count
+  while (slow.started() < 3) await new Promise((resolve) => setTimeout(resolve, 5));
+  slow.open();
+  assert.deepEqual(
+    (await Promise.all([...held, other])).map((res) => res.status),
+    [201, 201, 201],
+  );
+  assert.equal((await post("ana", 5)).status, 201, "done ones free their place");
 });

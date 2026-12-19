@@ -10,6 +10,7 @@ import type { Readable } from "node:stream";
 import type { RoomFileView } from "../shared/room-people.mts";
 import { fileKey, fileOf, plainName, type RoomReplies } from "./room-replies.mts";
 import { MAX_ATTACHMENTS, type Room, type RoomAttachment } from "./rooms.mts";
+import { replaceFile } from "./safe-write.mts";
 
 /** One file a person may attach: 20 MiB (a message holds 25 MiB at most, `MAX_ATTACHMENTS_BYTES`). */
 export const PERSON_FILE_MAX_BYTES = 20 * 1024 * 1024;
@@ -18,6 +19,12 @@ export const PERSON_PENDING_MAX = 20;
 /** What a room's folder holds at most. */
 export const ROOM_UPLOADS_MAX = 300;
 export const ROOM_UPLOADS_BYTES = 500 * 1024 * 1024;
+/**
+ * What one person, and one room, may upload in a day (UTC), whatever the sweep removed since: a person who sends and deletes can't
+ * churn the disk or T3's store. Kept in `<dir>/.usage.json`, so a restart doesn't start the day over.
+ */
+export const PERSON_DAY_BYTES = 200 * 1024 * 1024;
+export const ROOM_DAY_BYTES = 1024 * 1024 * 1024;
 /** How long an upload nobody sent is kept, and a sent one (T3 has its own copy by then; the page may still hold the first address). */
 const UNSENT_KEPT_MS = 24 * 3_600_000;
 const SENT_KEPT_MS = 3_600_000;
@@ -127,11 +134,14 @@ export function createRoomFiles({
   t3,
   replies,
   now = () => Date.now(),
+  dayBytes = { person: PERSON_DAY_BYTES, room: ROOM_DAY_BYTES },
 }: {
   dir: string;
   t3: FilesT3;
   replies: Pick<RoomReplies, "botFile">;
   now?: () => number;
+  /** What a person and a room may upload in a day (a test's smaller numbers). */
+  dayBytes?: { person: number; room: number };
 }) {
   const roomDir = (roomId: string) => path.join(dir, roomId);
   const metaOf = (roomId: string, key: string) => path.join(roomDir(roomId), `${key}.json`);
@@ -172,6 +182,59 @@ export function createRoomFiles({
     }
     return live;
   }
+
+  /** Today's bytes per person and per room: read once, then counted in memory (one check and add, never interleaved) and written. */
+  type Usage = { day: string; people: Record<string, number>; rooms: Record<string, number> };
+  const usageFile = path.join(dir, ".usage.json");
+  const today = () => new Date(now()).toISOString().slice(0, 10);
+  let usage: Usage | null = null;
+  async function usageNow(): Promise<Usage> {
+    if (!usage) {
+      let read: Partial<Usage> | null = null;
+      try {
+        read = JSON.parse(await readFile(usageFile, "utf8")) as Partial<Usage>;
+      } catch {
+        /* none yet, or unreadable: the day starts at what this process counts */
+      }
+      usage ??= {
+        day: typeof read?.day === "string" ? read.day : today(),
+        people: read?.people && typeof read.people === "object" ? read.people : {},
+        rooms: read?.rooms && typeof read.rooms === "object" ? read.rooms : {},
+      };
+    }
+    if (usage.day !== today()) usage = { day: today(), people: {}, rooms: {} };
+    return usage;
+  }
+  let saving: Promise<void> = Promise.resolve();
+  const saveUsage = () => {
+    saving = saving
+      .then(async () => {
+        await mkdir(dir, { recursive: true, mode: 0o700 });
+        await replaceFile(usageFile, JSON.stringify(usage), 0o600);
+      })
+      .catch(() => {}); // a count that can't be written stays counted in memory
+    return saving;
+  };
+  /** Counts `bytes` against today's allowance of the person and the room, or refuses; the answer gives them back. */
+  async function spend(roomId: string, personId: string, bytes: number): Promise<() => Promise<void>> {
+    const day = await usageNow(); // nothing awaits between the check and the add below
+    const person = day.people[personId] ?? 0;
+    const room = day.rooms[roomId] ?? 0;
+    if (person + bytes > dayBytes.person)
+      throw new FileRefusal("day-limit", "You've sent as many files as a day allows. Try again tomorrow.", 429);
+    if (room + bytes > dayBytes.room) throw new FileRefusal("room-full", "This room can't take more files today.", 507);
+    day.people[personId] = person + bytes;
+    day.rooms[roomId] = room + bytes;
+    await saveUsage();
+    return async () => {
+      if (usage?.day !== day.day) return;
+      usage.people[personId] = Math.max(0, (usage.people[personId] ?? 0) - bytes);
+      usage.rooms[roomId] = Math.max(0, (usage.rooms[roomId] ?? 0) - bytes);
+      await saveUsage();
+    };
+  }
+  /** Uploads of a room on their way to T3: counted with what the folder holds, so uploads at once can't all pass the same check. */
+  const inFlight = new Map<string, { personId: string; size: number }[]>();
 
   /** Claims of one room, one after another: two messages naming the same file can't both take it. */
   const claiming = new Map<string, Promise<unknown>>();
@@ -235,27 +298,46 @@ export function createRoomFiles({
         throw new FileRefusal("too-large", `A file can be ${PERSON_FILE_MAX_BYTES / 1024 / 1024} MB at most.`, 413);
       const name = plainName(file.name);
       const { mime } = classifyUpload(name, file.contentType, file.bytes);
-      const live = await sweep(room.id);
-      const mine = live.filter((entry) => entry.personId === personId && !entry.claimedAt).length;
-      if (mine >= PERSON_PENDING_MAX)
-        throw new FileRefusal("too-many", "Send the files you have attached before adding more.", 429);
-      if (
-        live.length >= ROOM_UPLOADS_MAX ||
-        live.reduce((sum, entry) => sum + entry.size, 0) + file.bytes.length > ROOM_UPLOADS_BYTES
-      )
-        throw new FileRefusal("room-full", "This room can't take more files right now.", 507);
-      let pending: { id: string };
+      const size = file.bytes.length;
+      // The room's limits are checked and this file's place reserved in one go, one upload of the room after another.
+      const seat = { personId, size };
+      const refund = await alone(room.id, async () => {
+        const live = await sweep(room.id);
+        const going = inFlight.get(room.id) ?? [];
+        const mine =
+          live.filter((entry) => entry.personId === personId && !entry.claimedAt).length +
+          going.filter((one) => one.personId === personId).length;
+        if (mine >= PERSON_PENDING_MAX)
+          throw new FileRefusal("too-many", "Send the files you have attached before adding more.", 429);
+        const held = [...live, ...going].reduce((sum, entry) => sum + entry.size, 0);
+        if (live.length + going.length >= ROOM_UPLOADS_MAX || held + size > ROOM_UPLOADS_BYTES)
+          throw new FileRefusal("room-full", "This room can't take more files right now.", 507);
+        const refund = await spend(room.id, personId, size);
+        inFlight.set(room.id, [...going, seat]);
+        return refund;
+      });
+      const leave = () => {
+        const left = (inFlight.get(room.id) ?? []).filter((one) => one !== seat);
+        if (left.length) inFlight.set(room.id, left);
+        else inFlight.delete(room.id);
+      };
       try {
-        pending = await t3.upload({ name, mime, bytes: file.bytes }, room);
-      } catch (cause) {
-        throw new FileRefusal("t3-failed", "The file couldn't be handed to the bots. Try again.", 502, { cause });
+        let pending: { id: string };
+        try {
+          pending = await t3.upload({ name, mime, bytes: file.bytes }, room);
+        } catch (cause) {
+          await refund(); // T3 took nothing: the day's allowance is the person's again
+          throw new FileRefusal("t3-failed", "The file couldn't be handed to the bots. Try again.", 502, { cause });
+        }
+        const key = fileKey(room.id, pending.id);
+        await mkdir(roomDir(room.id), { recursive: true, mode: 0o700 });
+        const entry: Entry = { key, personId, name, mime, size, t3Id: pending.id, at: now() };
+        await writeFile(bytesOf(room.id, key), file.bytes, { mode: 0o600 });
+        await writeFile(metaOf(room.id, key), JSON.stringify(entry), { mode: 0o600 });
+        return fileOf(room.id, { id: pending.id, name, mimeType: mime, sizeBytes: size })!.view;
+      } finally {
+        leave();
       }
-      const key = fileKey(room.id, pending.id);
-      await mkdir(roomDir(room.id), { recursive: true, mode: 0o700 });
-      const entry: Entry = { key, personId, name, mime, size: file.bytes.length, t3Id: pending.id, at: now() };
-      await writeFile(bytesOf(room.id, key), file.bytes, { mode: 0o600 });
-      await writeFile(metaOf(room.id, key), JSON.stringify(entry), { mode: 0o600 });
-      return fileOf(room.id, { id: pending.id, name, mimeType: mime, sizeBytes: file.bytes.length })!.view;
     },
 
     /**

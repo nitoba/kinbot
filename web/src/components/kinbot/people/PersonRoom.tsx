@@ -27,7 +27,7 @@ import type { MessageKey } from "../../../../../shared/i18n/index.mts";
 import { Avatar } from "../../Avatar";
 import { OptionRow } from "../OptionRow";
 import { DateSep, MessageTime } from "../../Cards";
-import { RichMarkdown } from "../../RichMarkdown";
+import { PersonMarkdown } from "./PersonMarkdown";
 import { IconButton, Pill, Spinner } from "../../ui";
 import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
@@ -351,7 +351,7 @@ function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
         </div>
         {reply.text && (
           <div className="kin-room-msg text-[14px] leading-[22px]" data-partial={reply.partial ? "true" : undefined}>
-            <RichMarkdown>{reply.text}</RichMarkdown>
+            <PersonMarkdown>{reply.text}</PersonMarkdown>
           </div>
         )}
         {reply.files.length > 0 && <ReplyFiles files={reply.files} />}

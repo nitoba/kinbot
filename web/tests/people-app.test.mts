@@ -949,6 +949,53 @@ test("a message, a bot at work, its words as they come and its files arrive by t
   );
 });
 
+test("a reply's images are drawn only when they are the room's own files; any other is a link the person may open", async () => {
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  const key = "a".repeat(32);
+  await emitLive("turn", {
+    roomId: FIN,
+    turn: {
+      id: "t9",
+      at: "2026-12-18T21:00:00.000Z",
+      text: "Mostra o gráfico",
+      mentions: ["alpha"],
+      replyTo: null,
+      status: "done",
+      attachments: [],
+      runs: [{ slug: "alpha" }],
+      replies: [
+        BOT_REPLY({
+          text: [
+            "![pixel](https://tracker.example/p.gif?who=ana)",
+            "![other host](//tracker.example/q.png)",
+            "![api](/api/settings)",
+            `![chart](/api/rooms/${FIN}/files/${key})`,
+            "[bad](javascript:alert(1))",
+          ].join("\n\n"),
+          at: "2026-12-18T21:00:05.000Z",
+        }),
+      ],
+      author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+    },
+  });
+  const images = [...document.querySelectorAll<HTMLImageElement>(".kin-room-msg img")].map((img) =>
+    img.getAttribute("src"),
+  );
+  assert.deepEqual(images, [`/api/rooms/${FIN}/files/${key}`], "only the room's own file is fetched");
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".kin-room-msg [data-remote-image]")].map((a) => [
+    a.textContent,
+    a.getAttribute("href"),
+  ]);
+  assert.deepEqual(links, [
+    ["pixel", "https://tracker.example/p.gif?who=ana"],
+    ["other host", "//tracker.example/q.png"],
+    ["api", "/api/settings"],
+  ]);
+  assert.equal(document.querySelector('.kin-room-msg a[href^="javascript"]'), null);
+});
+
 test("a tail that doesn't follow, and a `resync`, read the room once", async () => {
   asMember("member");
   await render();

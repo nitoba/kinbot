@@ -18,7 +18,9 @@ import {
 import { setPersonMode } from "../lib/kinbot/people/mode";
 import { whatChanged, type PersonSession, type SessionMembership } from "../lib/kinbot/people/model";
 import { currentMembership, personState, usePerson } from "../lib/kinbot/people/personStore";
-import { loadHome } from "../lib/kinbot/people/roomRequests";
+import { loadHome, fetchRoomRequests } from "../lib/kinbot/people/roomRequests";
+import { liveOpen, startRoomLive } from "../lib/kinbot/people/roomLive";
+import { applyLive, setRoomRequests } from "../lib/kinbot/people/roomLiveModel";
 import { get, rescope, set, storeShared } from "./context";
 import { startGatewayEvents } from "./events";
 import { loadRoom, loadRooms, selectRoom } from "./roomsSlice";
@@ -74,12 +76,63 @@ export function startPerson(person: Member) {
 }
 
 let streaming = false;
-const resync = () => {
+/** The room in view and what its bots wait on, read once (the live channel keeps them after that). */
+function readOpenRoom() {
+  const id = get().selectedRoom;
+  if (!id) return;
+  void loadRoom(id, true);
+  void fetchRoomRequests(id).then((list) => setRoomRequests(id, list));
+}
+const resync = (reconnected: boolean) => {
   void refreshPerson();
   void loadHome();
-  const id = get().selectedRoom;
-  if (id) void loadRoom(id, true);
+  // While the live channel is open it keeps the room in view: a rooms event is not a reason to read it again.
+  if (reconnected || !liveOpen()) readOpenRoom();
 };
+
+/**
+ * Looks at a room: the live channel (`GET /api/room-live`) is open for as long as the returned function isn't called. It puts what
+ * happens in the room in view (a message, each bot's part of an answer, what the bots wait on) where the page reads it, so nothing
+ * asks the gateway again; a room given, taken or changed, and a gap, are read once.
+ */
+export function followPersonRoom(): () => void {
+  return startRoomLive({
+    onEvent: (event) => {
+      switch (event.type) {
+        case "turn":
+        case "reply": {
+          const view = get().roomView;
+          if (!view || view.id !== event.roomId) return;
+          const applied = applyLive(view, event);
+          set({ roomView: applied.room });
+          if (applied.resync) void loadRoom(view.id, true);
+          return;
+        }
+        case "requests":
+          setRoomRequests(event.roomId, event.requests);
+          void loadHome(); // what is Needs you's changed with it
+          return;
+        case "room":
+          void refreshPerson();
+          void loadRooms().catch(() => {});
+          if (event.access === "changed" && get().selectedRoom === event.roomId) void loadRoom(event.roomId, true);
+          return;
+        case "resync":
+          if (get().selectedRoom === event.roomId) {
+            void loadRoom(event.roomId, true);
+            void fetchRoomRequests(event.roomId).then((list) => setRoomRequests(event.roomId, list));
+          }
+          return;
+        case "end":
+          void refreshPerson();
+          return;
+        default:
+      }
+    },
+    onReconnect: readOpenRoom,
+    onClosed: () => void refreshPerson(),
+  });
+}
 
 function startPersonEvents() {
   if (streaming) return;
@@ -88,8 +141,8 @@ function startPersonEvents() {
     onBots: () => {},
     onMachines: () => {},
     onMcp: () => {},
-    onRooms: resync,
-    onReconnect: resync,
+    onRooms: () => resync(false),
+    onReconnect: () => resync(true),
     // The gateway ends a device's streams the moment its access ends: a closed stream is worth one question.
     onClosed: () => void refreshPerson(),
   });

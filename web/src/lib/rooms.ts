@@ -1,8 +1,8 @@
 import { apiRequest } from "./api";
 import type { DiscussionSummary, JoinSummary } from "./kinbot/roomDiscussions";
 import type { ModelSelection } from "./types";
-import type { TurnAuthor, TurnReply } from "./kinbot/people/roomFeed.ts"; // what a room tells a person (organizations stage 2)
-import type { SkippedBot } from "../../../shared/room-people.mts";
+import type { TurnAuthor } from "./kinbot/people/roomFeed.ts"; // what a room tells a person (organizations stage 2)
+import type { SkippedBot, TurnReplyView } from "../../../shared/room-people.mts";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
 export type MemberView = {
@@ -40,7 +40,15 @@ export type RoomRun = {
   toUser?: boolean;
 };
 /** A file the user sent with a room message: the room keeps this much, T3 keeps the bytes. */
-export type RoomAttachment = { type: "image" | "file"; id: string; name: string; mimeType: string; sizeBytes: number };
+export type RoomAttachment = {
+  type: "image" | "file";
+  id: string;
+  name: string;
+  mimeType: string;
+  sizeBytes: number;
+  /** For a person: the room's own address for the file (`GET /api/rooms/<id>/files/<key>`); the owner's files are T3's. */
+  url?: string;
+};
 /** (#204) A card a member drew: its thread and the tool call that made it. */
 export type RoomCardRef = { threadId: string; itemId: string };
 export type RoomTurn = {
@@ -60,8 +68,11 @@ export type RoomTurn = {
   author?: TurnAuthor | null;
   /** The bots that didn't answer a person's message, and why (they can't be shared with people yet). */
   skipped?: SkippedBot[];
-  /** What the members answered, for a person who can't read a bot's conversation. Not sent yet (kinbot/people/roomFeed.ts). */
-  replies?: TurnReply[];
+  /**
+   * What the members answered, for a person who can't read a bot's conversation (the gateway reads their threads: shared/room-people.mts
+   * `TurnReplyView`). Only in a person's view of the room, and kept up by the live channel (lib/kinbot/people/roomLive.ts).
+   */
+  replies?: TurnReplyView[];
 };
 
 export type RoomMode = "panel" | "roundtable";

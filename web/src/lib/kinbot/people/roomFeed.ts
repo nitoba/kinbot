@@ -2,16 +2,18 @@
 // in rooms"; shapes in shared/room-people.mts):
 //   turn.author     who wrote a message (`{ personId, name, serverOwner, role }`)
 //   turn.skipped    the bots that didn't answer a person's message, and why
-//   requests        what a bot of the room waits on (`GET /api/rooms/<id>/requests`): approvals and questions, and who answered
-// What the room still doesn't get for a person:
-// TODO(organizations stage 2, gateway): `turn.replies` (a later PR serves the bots' replies to people; their conversations are
-// T3's, which a person never reaches; the page draws `replies` when it is there), a question's text and ids (a person can only
-// dismiss one until the request view carries them), and live updates of a room's requests (read again with the room).
+//   turn.replies    what each bot answered: its words, how it stands, a count of what it did, its files
+//   requests        what a bot of the room waits on: approvals and questions (with their words), and who answered; read at the
+//                   start (`GET /api/rooms/<id>/requests`) and then told by the live channel (`roomLive.ts`)
 import type { Role } from "./model.ts";
-import type { RoomAuthorView, RoomRequestView } from "../../../../../shared/room-people.mts";
+import type { RoomAuthorView, RoomRequestView, TurnReplyView } from "../../../../../shared/room-people.mts";
 
 export type TurnAuthor = RoomAuthorView;
-export type TurnReply = { slug: string; name?: string; text: string; at: string };
+export type TurnReply = TurnReplyView;
+
+/** Whether a reply has something to draw: words, files, or the bot is at work (a `skipped` one is told by `turn.skipped`; one with nothing to say says why). */
+export const replyShows = (reply: TurnReply) =>
+  reply.status !== "skipped" && (reply.text !== "" || reply.files.length > 0 || reply.status !== "done" || !!reply.why);
 
 /** The author of a turn as the page names them: "You" for the one looking, the name for anyone else, nothing when unknown. */
 export function authorOf(turn: { author?: TurnAuthor | null; fromKey?: string }, me: string | null) {

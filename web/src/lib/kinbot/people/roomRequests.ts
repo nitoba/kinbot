@@ -8,11 +8,14 @@ export type {
   HomeView,
   NeedView,
   RequestAnswer,
+  RoomQuestionView,
   RoomRequestView,
   SkippedBot,
 } from "../../../../../shared/room-people.mts";
 
-export type AnswerAction = "approve" | "deny" | "dismiss";
+export type AnswerAction = "approve" | "deny" | "dismiss" | "answer";
+/** A question's answers by its ids: an option's `value` (else its label), a list for "choose all", or the typed words. */
+export type QuestionAnswers = Record<string, string | string[]>;
 
 /** What an answer came to: done, or why not (`already-answered` says who was first). */
 export type AnswerOutcome =
@@ -34,13 +37,22 @@ export async function fetchRoomRequests(roomId: string): Promise<RoomRequestView
   return Array.isArray(body?.requests) ? (body.requests as RoomRequestView[]) : [];
 }
 
-/** Approve, deny, or (a question) dismiss. Only `threadId` and what the action needs are sent; the gateway reads nothing else. */
+/**
+ * Approve, deny, or (a question) answer or dismiss. Only `threadId` and what the action needs are sent; the gateway reads nothing
+ * else, and checks an answer against the question it holds (`400 bad-answer` when it isn't one).
+ */
 export async function answerRequest(
   request: Pick<RoomRequestView, "roomId" | "threadId" | "requestId">,
   action: AnswerAction,
+  answers?: QuestionAnswers,
 ): Promise<AnswerOutcome> {
-  const route = action === "dismiss" ? "answer" : action;
-  const body = action === "dismiss" ? { threadId: request.threadId, dismiss: true } : { threadId: request.threadId };
+  const route = action === "dismiss" || action === "answer" ? "answer" : action;
+  const body =
+    action === "dismiss"
+      ? { threadId: request.threadId, dismiss: true }
+      : action === "answer"
+        ? { threadId: request.threadId, answers: answers ?? {} }
+        : { threadId: request.threadId };
   const response = await fetch(
     `${path(request.roomId)}/${encodeURIComponent(request.requestId)}/${route}`,
     json(body),

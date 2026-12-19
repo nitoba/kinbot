@@ -18,7 +18,7 @@ import {
 } from "./cloud-transcription.mts";
 import http, { type IncomingMessage, type OutgoingHttpHeaders, type ServerResponse } from "node:http";
 import { createServer as createNetServer, type AddressInfo, type Server as NetServer, type Socket } from "node:net";
-import type { Duplex } from "node:stream";
+import { Readable, type Duplex } from "node:stream";
 import { createHmac, randomBytes, randomUUID } from "node:crypto";
 import { inspect } from "node:util";
 import { promises as fs, existsSync, readFileSync, realpathSync, rmSync, statSync, unlinkSync, watch } from "node:fs";
@@ -291,15 +291,17 @@ import {
   gateScopeOf,
   chatsInScope,
   personRoomEvents,
+  listedRoom,
   threadClaimsOf,
   threadOrgIn,
+  type GateScope,
   type GateVerdict,
   type ThreadClaims,
   type GateWorld,
 } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
-import type { PrincipalResolver } from "./principal.mts";
+import type { OrgRole, Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
-import { createRoomRoutes, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
+import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
@@ -372,6 +374,12 @@ import { shareBlockers, shareFacts } from "./invite-reach.mts";
 import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
 import { createRoomRequests, type Viewer } from "./room-requests.mts"; // what a room's bots wait on, per person (stage 2.8, 2.9)
 import { createRequestRoutes } from "./room-requests-routes.mts";
+import { createRoomReplies, personTurn, type Face } from "./room-replies.mts"; // what each bot answered, for a person (stage 2.5)
+import { personRoom, personSummary, type RosterFace } from "./room-person-view.mts";
+import { readQuestions } from "./room-questions.mts";
+import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
+import { createRoomFilesRoutes } from "./room-files-routes.mts";
+import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
 import { createAnswerStore } from "./request-answers.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { peopleDirectory } from "./room-directory.mts";
@@ -1350,9 +1358,12 @@ const vaultOrganizations = createVaultOrganizations({
   itemIds: async () => (await vaultStore.list()).map((item) => item.id),
   log: (line) => console.warn(line),
 });
+/** (stage 2.6) The people's live channel, made with the rooms' wiring below; a change of the rooms wakes it. */
+const liveRooms: { current: RoomLive | null } = { current: null };
 const events = createEventStream({
   onEmit: (event) => {
     if (event === "bots") organizationsLink.placeSoon(); // (#306) a bot made or seen again gets its organization
+    if (event === "rooms") liveRooms.current?.poke();
   },
 });
 // (#306) What each organization connects (organization-connections.mts): its AI accounts, Executor and MCP servers. With one
@@ -6041,6 +6052,12 @@ roomRequests = createRoomRequests({
     else await t3.dispatch({ type: "runtime-request.respond", threadId, requestId, ...input }, { timeoutMs: 15_000 });
   },
   answers: requestAnswers,
+  // A bot's question as a person reads and answers it: the member thread's own row, cut to safe text and masked (room-questions.mts).
+  // A choice goes back to T3 as T3 offered it (`sends`), never as the cut, masked words the person picked from.
+  questions: async (threadId, requestId) => {
+    const asked = readQuestions(await roomReplies.questionsOf(threadId, requestId));
+    return { view: masker.maskValue(asked.view), sends: asked.sends };
+  },
   dismissed: async (personId) => (await dismissedOf(personId)?.get()) ?? {},
   seen: (personId) => personSeen.get(personId),
 });
@@ -6447,6 +6464,7 @@ const gateWorld: GateWorld = {
   orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  roomParent: async (id) => (await rooms.get(id))?.parentId ?? null, // (stage 2.5) a discussion opens with its channel
   vaultItemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
   projectOrg: async (id) => {
     const bot = await botOfProject(id, undefined);
@@ -6481,6 +6499,123 @@ const gateRefusal = (verdict: Extract<GateVerdict, { allow: false }>) =>
   verdict.status === 401
     ? { status: account ? 401 : 503, body: refusedEntry() }
     : { status: 404, body: { error: "not found" } };
+
+// ---------- what a person is served of a room's conversation (stage 2.5, 2.6, 2.7) ----------
+// A person never reaches T3: the gateway reads each member's thread with its own token and hands over a reduced view
+// (`room-replies.mts`, `room-person-view.mts`), live (`room-live.mts`), with the files of the room (`room-files.mts`).
+const roomFaces = async (): Promise<Map<string, Face>> =>
+  new Map(
+    (await listBots()).map((bot) => [
+      bot.slug,
+      {
+        name: bot.name,
+        label: bot.label,
+        color: bot.color,
+        shape: bot.shape,
+        avatarImage: (bot.avatarImage as string | null | undefined) ?? null,
+      },
+    ]),
+  );
+const roomReplies = createRoomReplies({ rpc: roomRpc, faces: roomFaces, mask: masker.maskValue });
+/** The machine a room's threads are on: where its files are (null: this one; the pool and the router know it as `local` too). */
+const roomEnvironment = async (room: { members: { threadId?: string | null }[] }) => {
+  const env = await environmentForRoomPayload({
+    threadId: room.members.find((member) => member.threadId)?.threadId ?? undefined,
+  });
+  return env === "local" ? null : env;
+};
+const t3Relative = (value: unknown): string => {
+  if (typeof value !== "string" || !value.startsWith("/") || value.startsWith("//"))
+    throw new Error("T3 gave no place for the file");
+  return value;
+};
+const roomFiles = createRoomFiles({
+  dir: path.join(appDir, "room-uploads"),
+  replies: roomReplies,
+  t3: {
+    // The bots' copy: a pending upload in T3, made with the gateway's token. The person's own session is never sent there.
+    async upload(file, room) {
+      const env = await roomEnvironment(room);
+      const type = file.mime.startsWith("image/") ? "image" : "file";
+      const made = (await environmentPool.call(env, "attachments.createUploadUrl", {
+        type,
+        name: file.name,
+        mimeType: file.mime,
+        sizeBytes: file.bytes.length,
+      })) as { attachmentId?: string; relativeUrl?: string };
+      if (!made?.attachmentId) throw new Error("T3 gave no place for the file");
+      const machine = await resolveEnvironment(env);
+      const res = await fetch(machine.baseUrl + t3Relative(made.relativeUrl), {
+        method: "POST",
+        headers: { authorization: `Bearer ${machine.token}`, "content-type": file.mime },
+        body: new Uint8Array(file.bytes),
+        redirect: "error",
+        signal: AbortSignal.timeout(120_000),
+      });
+      if (!res.ok) throw new Error(`T3 answered ${res.status} for the file`);
+      return { id: made.attachmentId };
+    },
+    async read(attachmentId, room) {
+      const env = await roomEnvironment(room);
+      const made = (await environmentPool.call(env, "assets.createUrl", {
+        resource: { _tag: "attachment", attachmentId, disposition: "attachment" },
+      })) as { relativeUrl?: string };
+      const machine = await resolveEnvironment(env);
+      const res = await fetch(machine.baseUrl + t3Relative(made?.relativeUrl), {
+        headers: { authorization: `Bearer ${machine.token}` },
+        redirect: "error",
+        signal: AbortSignal.timeout(60_000),
+      });
+      if (!res.ok || !res.body) return null;
+      const length = Number(res.headers.get("content-length"));
+      return {
+        body: Readable.fromWeb(res.body as never),
+        size: Number.isFinite(length) && length >= 0 ? length : null,
+      };
+    },
+  },
+});
+const roomFilesRoutes = createRoomFilesRoutes({
+  rooms,
+  files: roomFiles,
+  viewerOf,
+  send,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+/** The person's role in the organization a room is in (the lower, held twice), or null. */
+function roleInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: string): OrgRole | null {
+  const org = organizationsLink.store()?.roomOrganization(roomId) ?? null;
+  const held = principal.memberships
+    .filter((membership) => membership.orgId === org)
+    .map((membership) => membership.role);
+  return (["visitor", "member", "admin", "owner"] as const).find((role) => held.includes(role)) ?? null;
+}
+/** (#306) A person's room list: only the rooms they may open, each with its parent as listed (a channel isn't looked up again). */
+const roomFilter = (scope: GateScope | null) =>
+  scope ? (room: { id: string; parentId?: string | null }) => scope.mayOpenRoom(listedRoom(room)) : undefined;
+/** How a request that is not the server owner's is shown a room (rooms-routes.mts `PersonPresenter`); null for the server owner. */
+function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
+  const principal = gatePrincipalOf(req);
+  if (principal?.kind !== "person") return null;
+  return {
+    room: async (room, roster) =>
+      personRoom(room, roster as ReadonlyMap<string, RosterFace>, await roomReplies.forRoom(room), {
+        admin: ["admin", "owner"].includes(roleInRoom(principal, room.id) ?? ""),
+      }),
+    summary: personSummary,
+    turn: (room, turn) => personTurn(room, turn),
+    claim: (room, requested) => roomFiles.claim(room.id, principal.personId, requested),
+  };
+}
+const roomLive = createRoomLive({
+  rooms: () => rooms.list(),
+  replies: roomReplies,
+  isBusy: (id) => roomEngine.isBusy(id),
+  requests: async (viewer, id) => roomRequests.list(viewer, id),
+  log: (line) => console.warn(line),
+});
+liveRooms.current = roomLive;
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
@@ -6650,6 +6785,19 @@ const server = http.createServer(async (req, res) => {
       // (#306) A person hears only that a room they may open changed; the rest is the server owner's.
       const scope = gateScopeOf(req);
       events.handle(req, res, scope ? await personRoomEvents(scope, () => rooms.list()) : null);
+      return;
+    }
+    if (p === "/api/room-live" && req.method === "GET") {
+      // (stage 2.6) A person's rooms, as they change: only rooms they may open, asked of the gate again every tick (it ends with their access).
+      const access = async (): Promise<LiveAccess | null> => {
+        const verdict = await gate.check(req, url);
+        const viewer = verdict.allow ? await viewerOf(req) : null;
+        return verdict.allow && viewer ? { scope: verdict.scope, viewer } : null;
+      };
+      const first = await access();
+      if (!first) return send(res, 404, { error: "not found" });
+      // One gate check a look for every channel of the same device (tabs), and a few channels a person at most (room-live.mts).
+      await roomLive.open(req, res, first, access, { session: `${first.viewer.personId}:${sessionKeyOf(req)}` });
       return;
     }
     if (p.startsWith("/t3/")) {
@@ -7286,7 +7434,19 @@ const server = http.createServer(async (req, res) => {
     if (await projectRoutes.handle(req, res, url)) return;
     if (p === "/api/bot-talk" && req.method === "GET")
       return send(res, 200, masker.maskValue(await botMap.talk()), { "cache-control": "no-store" }); // The Bot map's timed messages, masked (#180)
-    if (await requestRoutes.handle(req, res, url)) return; // what a room's bots wait on, and each person's Home (stage 2.8, 2.9)
+    if (await requestRoutes.handle(req, res, url)) {
+      // what a room's bots wait on, and each person's Home (stage 2.8, 2.9): an answer is told to the people looking at the room now
+      const [, answerApi, answerArea, answerRoom, answerSection] = p.split("/");
+      if (
+        req.method === "POST" &&
+        answerApi === "api" &&
+        answerArea === "rooms" &&
+        answerSection === "requests" &&
+        answerRoom
+      )
+        roomLive.poke(answerRoom);
+      return;
+    }
     if (await roomDiscussionRoutes.handle(req, res, url)) return;
     // (#306) a person lists only their rooms. (stage 2.4) A message's author is who the session says, never the body.
     const [, writingApi, writingArea, writingIn, writingTo, ...writingMore] = p.split("/");
@@ -7298,7 +7458,15 @@ const server = http.createServer(async (req, res) => {
       writingMore.length === 0
         ? await authorFor(req, writingIn!)
         : null;
-    if (await roomRoutes.handle(req, res, url, { only: gateScopeOf(req)?.mayOpenRoom, author })) return;
+    if (await roomFilesRoutes.handle(req, res, url)) return; // (stage 2.7) a person's files in a room, and the bots'
+    if (
+      await roomRoutes.handle(req, res, url, {
+        only: roomFilter(gateScopeOf(req)),
+        author,
+        person: personPresenterFor(req),
+      })
+    )
+      return;
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
@@ -7941,6 +8109,7 @@ async function stopGateway() {
   managedProfiles?.stop();
   environmentPool.closeAll();
   events.closeAll();
+  roomLive.closeAll();
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   routineGate.close();

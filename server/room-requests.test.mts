@@ -10,6 +10,7 @@ import type { MessageAuthor } from "./room-author.mts";
 import { createRoomRequests, news, type AnswerInput, type Viewer, type Waiting } from "./room-requests.mts";
 import { createRequestRoutes } from "./room-requests-routes.mts";
 import type { Room } from "./rooms.mts";
+import type { RoomQuestionView } from "../shared/room-people.mts";
 
 const author = (personId: string, role: OrgRole | null, serverOwner = false): MessageAuthor => ({
   personId,
@@ -50,11 +51,15 @@ function kit({
   waiting = [{ threadId: "t-r1", requestId: "q1", what: "command", at: "2026-01-01T10:05:00.000Z" }],
   respond = async () => {},
   botOrg = (): string | null => "orgA",
+  questions,
 }: {
   turns: unknown[];
   waiting?: Waiting[];
   respond?: (threadId: string, requestId: string, input: AnswerInput) => Promise<void>;
   botOrg?: (slug: string) => string | null;
+  questions?: ConstructorParameters<typeof Object> extends never
+    ? never
+    : Parameters<typeof createRoomRequests>[0]["questions"];
 }) {
   const room = roomOf(turns);
   const sent: { threadId: string; requestId: string; input: AnswerInput }[] = [];
@@ -76,6 +81,7 @@ function kit({
       sent.push({ threadId, requestId, input });
     },
     answers,
+    ...(questions ? { questions } : {}),
     now: () => Date.parse("2026-01-01T10:10:00.000Z"),
   });
   return { requests, sent, room };
@@ -410,4 +416,111 @@ test("an id T3 uses again is a new request: the earlier answer neither shows on 
   assert.equal((await setup.requests.answer(viewer("dan"), "r1", ref, { decision: "decline" })).status, 200);
   assert.deepEqual(setup.sent.at(-1)!.input, { decision: "decline" });
   assert.equal(setup.sent.length, 2);
+});
+
+const ASKED: RoomQuestionView[] = [
+  {
+    id: "when",
+    question: "When should I switch the domain?",
+    options: [{ label: "As soon as the test passes", value: "now" }, { label: "Tonight" }],
+    multiSelect: false,
+    allowCustomAnswer: false,
+  },
+  {
+    id: "copy",
+    question: "What should I copy?",
+    options: [
+      { label: "Files", value: "files" },
+      { label: "Database", value: "db" },
+    ],
+    multiSelect: true,
+    allowCustomAnswer: true,
+  },
+];
+const QUESTION = { threadId: "t-r1", requestId: "q1", what: "user_input", at: "2026-01-01T10:05:00.000Z" };
+
+test("a waiting question carries its text and the ids to answer by; an approval, and a question T3 won't read, carry none", async () => {
+  const read: string[] = [];
+  const asked = kit({
+    turns: [turnBy("t1", author("ana", "member"))],
+    waiting: [QUESTION, { threadId: "t-r1", requestId: "c1", what: "command", at: null }],
+    questions: async (threadId, requestId) => (read.push(`${threadId}:${requestId}`), askedAs(ASKED)),
+  });
+  const list = (await asked.requests.list(viewer("ana"), "r1"))!;
+  const question = list.find((one) => one.kind === "question")!;
+  assert.deepEqual(question.questions, ASKED);
+  assert.equal(list.find((one) => one.kind === "approval")!.questions, undefined);
+  assert.deepEqual(read, ["t-r1:q1"], "T3 is asked only for a question");
+  // A visitor is told the question exists only as the gateway tells them: it carries the words too (they read the room).
+  const blind = kit({
+    turns: [turnBy("t1", author("ana", "member"))],
+    waiting: [QUESTION],
+    questions: async () => null,
+  });
+  assert.equal((await blind.requests.list(viewer("ana"), "r1"))![0]!.questions, undefined);
+  // Answered: the words go, the receipt stays.
+  await asked.requests.answer(viewer("ana"), "r1", { threadId: "t-r1", requestId: "q1" }, { dismiss: true });
+  assert.equal((await asked.requests.list(viewer("ana"), "r1"))![0]!.questions, undefined);
+});
+
+/** The questions as the gateway reads them: what T3 offered is sent as it is. */
+const askedAs = (
+  view: typeof ASKED,
+  sends = view.map((question) => question.options.map((option) => option.value ?? option.label)),
+) => ({
+  view,
+  sends,
+});
+const answerWith = async (who: Viewer, input: AnswerInput, questions: ReturnType<typeof askedAs> = askedAs(ASKED)) => {
+  const one = kit({
+    turns: [turnBy("t1", author("ana", "member"))],
+    waiting: [QUESTION],
+    questions: async () => questions,
+  });
+  const outcome = await one.requests.answer(who, "r1", { threadId: "t-r1", requestId: "q1" }, input);
+  return { outcome, sent: one.sent.map((entry) => entry.input) };
+};
+
+test("a person's answer is only what the question asks; the server owner's goes as it always did", async () => {
+  const good = { when: "now", copy: ["files", "any words of mine"] };
+  const done = await answerWith(viewer("ana"), { answers: good });
+  assert.equal(done.outcome.status, 200);
+  assert.deepEqual(done.sent, [{ answers: good }]);
+  assert.equal(
+    (await answerWith(viewer("ana"), { answers: { when: "Tonight", copy: "db" } })).outcome.status,
+    200,
+    "an option's label when it has no value; a single choice for a list question",
+  );
+  for (const bad of [
+    { when: "never" }, // not an option, and typing isn't allowed
+    { when: "now" }, // every question is answered
+    { when: "now", copy: ["files"], extra: "x" }, // an id the question doesn't have
+    { when: ["now"], copy: ["files"] }, // a list for a single choice
+    { when: "now", copy: [] },
+    { when: "now", copy: ["a\u0000b"] },
+    { when: "now", copy: "x".repeat(4001) },
+  ] as const) {
+    const refused = await answerWith(viewer("ana"), { answers: bad as never });
+    assert.deepEqual(
+      [refused.outcome.status, (refused.outcome.body as { code: string }).code, refused.sent],
+      [400, "bad-answer", []],
+      JSON.stringify(bad),
+    );
+  }
+  // A question that can't be read is dismissed, never answered, by a person; the server owner's answer is not held to it.
+  assert.equal((await answerWith(viewer("ana"), { answers: good }, askedAs([]))).outcome.status, 400);
+  assert.equal((await answerWith(viewer("ana"), { dismiss: true }, askedAs([]))).outcome.status, 200);
+  const owner = await answerWith(SERVER_OWNER, { answers: { anything: "at all" } });
+  assert.deepEqual([owner.outcome.status, owner.sent], [200, [{ answers: { anything: "at all" } }]]);
+});
+
+test("a person's choice reaches T3 as T3's own value, not the cut and masked words the page showed", async () => {
+  const sends = ASKED.map((question) => question.options.map((option) => `RAW:${option.value ?? option.label}`));
+  const done = await answerWith(
+    viewer("ana"),
+    { answers: { when: "now", copy: ["db", "typed by me"] } },
+    askedAs(ASKED, sends),
+  );
+  assert.equal(done.outcome.status, 200);
+  assert.deepEqual(done.sent, [{ answers: { when: "RAW:now", copy: ["RAW:db", "typed by me"] } }]);
 });

@@ -77,6 +77,19 @@ export async function hydrateRooms() {
 }
 
 /** Everything the room view renders; an identical room must not replace the object. */
+/** What a person's view adds to a turn: the replies (their words and how the bots stand) and the files. */
+function replyFingerprint(turn: RoomView["turns"][number]): string {
+  return [
+    (turn.attachments ?? []).map((file) => file.id).join(","),
+    (turn.replies ?? [])
+      .map(
+        (reply) =>
+          `${reply.slug}/${reply.status}/${reply.text.length}/${reply.at ?? ""}/${reply.files.length}/${JSON.stringify(reply.progress)}`,
+      )
+      .join(";"),
+  ].join("~");
+}
+
 function roomFingerprint(room: RoomView): string {
   return [
     room.name,
@@ -89,7 +102,7 @@ function roomFingerprint(room: RoomView): string {
     room.turns
       .map(
         (turn) =>
-          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}`,
+          `${turn.id}:${turn.status}:${turn.runs.map((run) => `${run.slug}:${run.runId}:${run.status ?? ""}:${run.late ?? ""}`).join("+")}:${replyFingerprint(turn)}`,
       )
       .join(","),
   ].join("|");

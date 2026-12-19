@@ -1,5 +1,5 @@
 // The whole app run as someone invited (organizations stage 2, boards "45 · Membro · …"): the page asks only what the
-// gatekeeper opens to a person (the session, the rooms and the event stream; anything else makes this test fail, as a 404 would
+// gatekeeper opens to a person (the session, the rooms, the event stream and, in a room, its live channel; anything else makes this test fail, as a 404 would
 // show up as noise in a real browser), the sidebar is theirs, a Member and a Visitor see their own room, an address that isn't
 // theirs is "Not found", and what happens when their access is taken away.
 import assert from "node:assert/strict";
@@ -184,21 +184,27 @@ const answers = () => posted.filter((call) => call.path.includes("/requests/"));
 
 class FakeEventSource {
   static all: FakeEventSource[] = [];
-  listeners = new Map<string, Array<() => void>>();
+  listeners = new Map<string, Array<(frame: { data: string }) => void>>();
   onerror: (() => void) | null = null;
   url: string;
+  closed = false;
   constructor(url: string) {
     this.url = url;
     FakeEventSource.all.push(this);
   }
-  addEventListener(type: string, fn: () => void) {
+  addEventListener(type: string, fn: (frame: { data: string }) => void) {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
   }
-  emit(type: string) {
-    for (const fn of this.listeners.get(type) ?? []) fn();
+  /** A frame of the stream: its `data` is the event as JSON (the live channel's events carry their own type). */
+  emit(type: string, data: object = {}) {
+    for (const fn of this.listeners.get(type) ?? []) fn({ data: JSON.stringify({ type, ...data }) });
   }
-  close() {}
+  close() {
+    this.closed = true;
+  }
 }
+/** The live channel (`/api/room-live`) the page opened, while it looks at a room. */
+const liveStream = () => FakeEventSource.all.findLast((stream) => stream.url === "/api/room-live" && !stream.closed);
 (globalThis as { EventSource?: unknown }).EventSource = FakeEventSource;
 const flush = () => new Promise((resolve) => setTimeout(resolve, 5));
 
@@ -796,4 +802,333 @@ test("a room's draft is the person's own: kept under their id, never read by the
   });
   assert.match(localStorage.getItem("kinbot.room.draft.p-ana.r-fin") ?? "", /meu rascunho/);
   assert.match(localStorage.getItem("kinbot.room.draft.p-bruno.r-fin") ?? "", /Bruno's draft/, "Bruno's stays his");
+});
+
+const BOT_REPLY = (extra: object = {}) => ({
+  slug: "alpha",
+  name: "alpha",
+  status: "done",
+  text: "",
+  startedAt: null,
+  at: null,
+  progress: null,
+  files: [],
+  ...extra,
+});
+const emitLive = (type: string, data: object) =>
+  app.act(async () => {
+    liveStream()!.emit(type, data);
+    await flush();
+  });
+const flow = () => document.querySelector(".people-room-flow")!.textContent!;
+const readsOf = (route: string) => calls.filter((call) => call === `GET ${route}`).length;
+
+test("in a room the live channel keeps the room and its requests: a `rooms` event doesn't read them again, and leaving lets go of it", async () => {
+  asMember("member");
+  await render();
+  assert.equal(liveStream(), undefined, "not at Início: only the event stream is open");
+  await click(named(/Open room Financeiro/));
+  const live = liveStream();
+  assert.ok(live, "a room opens the live channel");
+  assert.deepEqual(
+    FakeEventSource.all.map((stream) => stream.url),
+    ["/api/events", "/api/room-live"],
+  );
+  await emitLive("hello", { rooms: [FIN] }); // the channel says it is open: the page stops asking
+  const before = [readsOf("/api/rooms/r-fin"), readsOf("/api/rooms/r-fin/requests")];
+  await app.act(async () => {
+    FakeEventSource.all[0]!.emit("rooms");
+    await flush();
+    await flush();
+  });
+  assert.deepEqual([readsOf("/api/rooms/r-fin"), readsOf("/api/rooms/r-fin/requests")], before, "nothing asked again");
+  // Without the channel (it broke, or hasn't said hello) the old way: a `rooms` event reads the room.
+  live!.onerror?.();
+  await app.act(async () => {
+    FakeEventSource.all[0]!.emit("rooms");
+    await flush();
+    await flush();
+  });
+  assert.equal(readsOf("/api/rooms/r-fin"), before[0]! + 1, "no channel: the room is read again");
+  await click(named("Home"));
+  assert.equal(live!.closed, true, "leaving the room lets go of the channel");
+  assert.equal(liveStream(), undefined);
+});
+
+test("a message, a bot at work, its words as they come and its files arrive by the live channel; the bots' own rows are not 'answering'", async () => {
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  const turnEvent = {
+    roomId: FIN,
+    turn: {
+      id: "t3",
+      at: "2026-12-18T21:00:00.000Z",
+      text: "Quanto deu o fechamento?",
+      mentions: ["alpha"],
+      replyTo: null,
+      status: "running",
+      attachments: [],
+      runs: [{ slug: "alpha" }],
+      replies: [],
+      author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+    },
+  };
+  await emitLive("turn", turnEvent);
+  assert.match(flow(), /Quanto deu o fechamento\?/);
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 0,
+    reply: BOT_REPLY({
+      status: "working",
+      startedAt: "2026-12-18T21:00:02.000Z",
+      progress: { steps: [{ kind: "read", count: 3 }], tools: [], now: "read", waitingOn: null },
+    }),
+  });
+  assert.match(flow(), /Read 3 files · Reading files…/);
+  assert.doesNotMatch(flow(), /is answering/);
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 0,
+    reply: BOT_REPLY({ status: "working", text: "Deu R$ 12", partial: true }),
+  });
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 0,
+    reply: { ...BOT_REPLY({ status: "working", partial: true }), text: undefined, textFrom: 9, textAppend: ".400" },
+  });
+  assert.match(flow(), /Deu R\$ 12\.400/);
+  assert.equal(document.querySelector("[data-partial=true]") !== null, true, "the words so far are marked");
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 0,
+    reply: BOT_REPLY({
+      text: "Deu R$ 12.400 no mês.",
+      at: "2026-12-18T21:00:20.000Z",
+      files: [
+        {
+          id: "k1",
+          type: "file",
+          name: "fechamento.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 9,
+          url: `/api/rooms/${FIN}/files/k1`,
+        },
+      ],
+      progress: { steps: [{ kind: "read", count: 3 }], tools: [], now: null, waitingOn: null },
+    }),
+  });
+  assert.match(flow(), /Deu R\$ 12\.400 no mês\./);
+  const file = document.querySelector<HTMLAnchorElement>("[data-testid=reply-files] a")!;
+  assert.deepEqual([file.textContent, file.getAttribute("href")], ["fechamento.pdf", `/api/rooms/${FIN}/files/k1`]);
+  assert.equal(document.querySelector("[data-partial=true]"), null);
+  assert.match(flow(), /Read 3 files/, "what it did stays when it is done");
+  assert.doesNotMatch(flow(), /Reading files/);
+  // A bot that failed, and one the person's message could not reach (told by the message, not by a row of its own).
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 1,
+    reply: BOT_REPLY({ slug: "beta", name: "beta", status: "failed" }),
+  });
+  assert.match(flow(), /beta couldn't answer\./);
+  await emitLive("reply", {
+    roomId: FIN,
+    turnId: "t3",
+    index: 2,
+    reply: BOT_REPLY({ slug: "gamma", status: "skipped", reasons: ["codex"] }),
+  });
+  assert.doesNotMatch(flow(), /gamma/);
+  assert.ok(
+    calls.every((call) => !call.includes("/t3") && !call.includes("/files")),
+    "the page asks for no file itself",
+  );
+});
+
+test("a reply's images are drawn only when they are the room's own files; any other is a link the person may open", async () => {
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  const key = "a".repeat(32);
+  await emitLive("turn", {
+    roomId: FIN,
+    turn: {
+      id: "t9",
+      at: "2026-12-18T21:00:00.000Z",
+      text: "Mostra o gráfico",
+      mentions: ["alpha"],
+      replyTo: null,
+      status: "done",
+      attachments: [],
+      runs: [{ slug: "alpha" }],
+      replies: [
+        BOT_REPLY({
+          text: [
+            "![pixel](https://tracker.example/p.gif?who=ana)",
+            "![other host](//tracker.example/q.png)",
+            "![api](/api/settings)",
+            `![chart](/api/rooms/${FIN}/files/${key})`,
+            "[bad](javascript:alert(1))",
+          ].join("\n\n"),
+          at: "2026-12-18T21:00:05.000Z",
+        }),
+      ],
+      author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+    },
+  });
+  const images = [...document.querySelectorAll<HTMLImageElement>(".kin-room-msg img")].map((img) =>
+    img.getAttribute("src"),
+  );
+  assert.deepEqual(images, [`/api/rooms/${FIN}/files/${key}`], "only the room's own file is fetched");
+  const links = [...document.querySelectorAll<HTMLAnchorElement>(".kin-room-msg [data-remote-image]")].map((a) => [
+    a.textContent,
+    a.getAttribute("href"),
+  ]);
+  assert.deepEqual(links, [
+    ["pixel", "https://tracker.example/p.gif?who=ana"],
+    ["other host", "//tracker.example/q.png"],
+    ["api", "/api/settings"],
+  ]);
+  assert.equal(document.querySelector('.kin-room-msg a[href^="javascript"]'), null);
+});
+
+test("a tail that doesn't follow, and a `resync`, read the room once", async () => {
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  const before = readsOf("/api/rooms/r-fin");
+  await emitLive("reply", { roomId: FIN, turnId: "nope", index: 0, reply: BOT_REPLY() });
+  await app.act(async () => {
+    await flush();
+    await flush();
+  });
+  assert.equal(readsOf("/api/rooms/r-fin"), before + 1, "a reply to a message the page doesn't have: read the room");
+  await emitLive("resync", { roomId: FIN });
+  await app.act(async () => {
+    await flush();
+  });
+  assert.equal(readsOf("/api/rooms/r-fin"), before + 2);
+  await emitLive("room", { roomId: FIN, access: "changed" });
+  await app.act(async () => {
+    await flush();
+  });
+  assert.equal(readsOf("/api/rooms/r-fin"), before + 3, "a changed room is read once");
+});
+
+test("what the bots wait on is told by the live channel: an approval appears and an answered one becomes a receipt, with no new reading", async () => {
+  asMember("member");
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.equal(cards().length, 0);
+  const reads = readsOf("/api/rooms/r-fin/requests");
+  await emitLive("requests", { roomId: FIN, requests: [request({ why: "admins-approve" })] });
+  assert.match(cards()[0]!.textContent!, /Only the admins approve/);
+  await emitLive("requests", {
+    roomId: FIN,
+    requests: [request({ state: "answered", answered: { ...byBruno, decision: "accept" } })],
+  });
+  assert.equal(cards().length, 0);
+  assert.match(text(), /Bruno approved at/);
+  assert.equal(readsOf("/api/rooms/r-fin/requests"), reads, "no new reading");
+  await emitLive("requests", { roomId: "another", requests: [request()] });
+  assert.equal(cards().length, 0, "another room's requests are not this room's");
+});
+
+test("a question is answered where it is asked: its words as text, a choice and a typed answer, sent by the question's ids", async () => {
+  asMember("member");
+  requestBodies[FIN] = [
+    request({
+      kind: "question",
+      what: "user_input",
+      mayAnswer: true,
+      forYou: true,
+      questions: [
+        {
+          id: "when",
+          header: "Domain",
+          question: "When should I switch the domain?",
+          options: [
+            { label: "As soon as the test passes", value: "now" },
+            { label: "Tonight", description: "At 2:00" },
+          ],
+          multiSelect: false,
+          allowCustomAnswer: false,
+        },
+        {
+          id: "copy",
+          question: "What should I copy?\n<b>not markup</b>",
+          options: [
+            { label: "Files", value: "files" },
+            { label: "Database", value: "db" },
+          ],
+          multiSelect: true,
+          allowCustomAnswer: true,
+        },
+      ],
+    }),
+  ];
+  await render();
+  await click(named(/Open room Financeiro/));
+  const form = document.querySelector("[data-testid=question-form]")!;
+  assert.match(form.textContent!, /When should I switch the domain\?/);
+  assert.match(form.textContent!, /<b>not markup<\/b>/, "a bot's words are text, never markup");
+  assert.equal(form.querySelector("b"), null);
+  const send = () => named("Send answer") as HTMLButtonElement;
+  assert.equal(send().disabled, true, "every question needs an answer");
+  const options = [...form.querySelectorAll<HTMLButtonElement>("button.question-option")];
+  const option = (words: string) => options.find((row) => row.textContent!.includes(words));
+  await click(option("Tonight"));
+  assert.equal(option("Tonight")!.getAttribute("aria-pressed"), "true");
+  assert.equal(send().disabled, true);
+  await click(option("Files"));
+  await click(option("Database"));
+  const typed = form.querySelector<HTMLInputElement>("input[type=text]")!;
+  await app.act(async () => {
+    const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
+    setter.call(typed, "and the mail");
+    typed.dispatchEvent(new window.Event("input", { bubbles: true }));
+    await flush();
+  });
+  assert.equal(send().disabled, false);
+  answerReply = () =>
+    Response.json({
+      ok: true,
+      answered: { ...byBruno, by: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false } },
+    });
+  await click(send());
+  assert.deepEqual(answers()[0], {
+    path: "/api/rooms/r-fin/requests/rq1/answer",
+    body: { threadId: "th-contas", answers: { when: "Tonight", copy: ["files", "db", "and the mail"] } },
+  });
+  assert.match(text(), /Ana Beatriz answered at/, "the card becomes a receipt");
+});
+
+test("an answer the gateway refuses says so and keeps the form; a question it can't read can only be dismissed", async () => {
+  asMember("member");
+  requestBodies[FIN] = [
+    request({
+      kind: "question",
+      what: "user_input",
+      mayAnswer: true,
+      forYou: true,
+      questions: [
+        { id: "q", question: "Sure?", options: [{ label: "Yes" }], multiSelect: false, allowCustomAnswer: false },
+      ],
+    }),
+    request({ kind: "question", what: "user_input", requestId: "rq2", mayAnswer: true, forYou: true }),
+  ];
+  answerReply = () => Response.json({ error: "no", code: "bad-answer" }, { status: 400 });
+  await render();
+  await click(named(/Open room Financeiro/));
+  const forms = document.querySelectorAll("[data-testid=question-form]");
+  assert.equal(forms.length, 1, "only the question that came with its words has a form");
+  await click(forms[0]!.querySelector("button.question-option"));
+  await click(named("Send answer"));
+  assert.match(text(), /Couldn't answer\. Try again\./);
+  assert.ok(document.querySelector("[data-testid=question-form]"), "the form stays");
+  assert.equal(named("Dismiss") !== undefined, true);
 });

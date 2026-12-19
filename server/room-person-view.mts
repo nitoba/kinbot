@@ -55,13 +55,33 @@ export function personRoom(
   };
 }
 
-/** The room's line in a list, for a person: the owner's line without the member threads (`threadId`, `threadIds`) the page of a person never uses. */
+/**
+ * The room's line in a list, for a person: the owner's line without the member threads (`threadId`, `threadIds`) the page of a
+ * person never uses, and its discussions' members by their bot alone. A discussion's other fields are Kinbot's own (its room id,
+ * title, the message it hangs from); nothing of T3 is in them.
+ */
 export function personSummary<T extends { members: { threadId?: unknown }[] }>(
   summary: T,
 ): Omit<T, "members" | "threadIds"> & { members: Omit<T["members"][number], "threadId">[] } {
-  const { members, threadIds: _threads, ...rest } = summary as T & { threadIds?: unknown };
+  const {
+    members,
+    threadIds: _threads,
+    discussions,
+    ...rest
+  } = summary as T & {
+    threadIds?: unknown;
+    discussions?: { members?: { slug: string }[] }[];
+  };
   return {
     ...rest,
     members: members.map(({ threadId: _thread, ...member }) => member),
+    ...(Array.isArray(discussions)
+      ? {
+          discussions: discussions.map((discussion) => ({
+            ...discussion,
+            members: (discussion.members ?? []).map(({ slug }) => ({ slug })),
+          })),
+        }
+      : {}),
   } as never;
 }

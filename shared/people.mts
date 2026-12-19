@@ -115,6 +115,21 @@ export type InviteInfo = {
   signedInAs: { name: string } | null;
 };
 
+/** One organization a person is in, as the app's `/api/session` tells it: enough to draw the switcher, the rooms and the welcome. */
+export type SessionMembership = {
+  orgId: string;
+  name: string;
+  color: string;
+  logo: string | null;
+  role: Role;
+  /** The rooms of this organization the person may open, by id: an admin's or owner's are all of them. */
+  roomIds: string[];
+  /** The install's owner, the one who is told of what only the admins can answer: their name only. */
+  owner: { name: string } | null;
+  /** Whose invite let this person in, when that account is still here: the welcome names them. */
+  invitedBy: { name: string } | null;
+};
+
 export const MIN_PASSWORD = 8;
 
 /** The header an invite's secret travels in, for the page that shows it: never a path or a query, which logs keep. */

@@ -27,6 +27,7 @@ import {
   type AccessLevel,
 } from "../../../../shared/access-level.mts";
 import { openDialog, toast, useApp } from "../../store";
+import { isServerOwnerOnly, serverOwnerOnlyWords, useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
 import { needsConfirmation, setAccessLevel, setDefaultAccess } from "../../lib/kinbot/accessActions";
 import { botOfProject, needsFullAccessConfirm } from "../../lib/kinbot/access";
 import type { Bot } from "../../lib/types";
@@ -51,10 +52,14 @@ const ICON: Record<AccessLevel, typeof HandIcon> = {
 /** The bot's level, what it resolves to, and the one way to change it (Full access asks first). */
 export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
   const settings = useApp((state) => state.settings);
+  // Full access is the server owner's to give (organizations stage 2): off for anyone invited, said so.
+  const ownerOnly = useServerOwnerOnly();
   const globalMode = globalRuntimeMode(settings);
   const own = parseAccessLevel(bot.accessLevel) ?? null;
   const effective = effectiveAccessLevel(own, globalMode);
   const globalLevel = effectiveAccessLevel(null, globalMode);
+  // "Use the default" is Full access too when that is the default.
+  const locked = (level: AccessLevel | null) => ownerOnly && (level ?? globalLevel) === "full-access";
   const [busy, setBusy] = useState(false);
   // The choice waiting for confirmation: a level, or null for "Use default" when that is Full access.
   const [confirming, setConfirming] = useState<{ level: AccessLevel | null } | null>(null);
@@ -74,6 +79,7 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
     } catch (error) {
       // This page didn't know the bot wasn't at Full access (another tab changed it): ask now.
       if (needsConfirmation(error)) setConfirming({ level });
+      else if (isServerOwnerOnly(error)) toast(serverOwnerOnlyWords());
       else toast(error instanceof Error ? error.message : t("access.changeFailed"));
       return false;
     } finally {
@@ -81,7 +87,7 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
     }
   };
   const choose = (level: AccessLevel | null) => {
-    if (busy) return;
+    if (busy || locked(level)) return;
     if (needsFullAccessConfirm(effective, level, globalLevel)) setConfirming({ level });
     else void apply(level);
   };
@@ -96,7 +102,7 @@ export function useBotAccess(bot: Bot, onSaved?: () => unknown) {
       }}
     />
   ) : null;
-  return { own, effective, globalLevel, busy, choose, apply, dialog };
+  return { own, effective, globalLevel, busy, choose, apply, dialog, locked };
 }
 
 /** Details panel: the three levels with what each means, and "Use default". */
@@ -144,7 +150,8 @@ export function AccessSection({ bot }: { bot: Bot }) {
         {access.own ? (
           <button
             type="button"
-            disabled={access.busy}
+            disabled={access.busy || access.locked(null)}
+            title={access.locked(null) ? serverOwnerOnlyWords() : undefined}
             onClick={() => access.choose(null)}
             className="underline underline-offset-2 hover:text-fg disabled:opacity-60"
           >
@@ -258,9 +265,15 @@ function AccessRow({ bot }: { bot: Bot }) {
                 aria-checked={selected}
                 // The segment shows a short word; its name is the level's, and says when it is only the default.
                 aria-label={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
-                disabled={access.busy}
+                disabled={access.busy || access.locked(level)}
                 onClick={() => access.choose(level)}
-                title={byDefault ? t("access.isDefault", { level: accessLabel(level) }) : accessLabel(level)}
+                title={
+                  access.locked(level)
+                    ? serverOwnerOnlyWords()
+                    : byDefault
+                      ? t("access.isDefault", { level: accessLabel(level) })
+                      : accessLabel(level)
+                }
                 className="kf-seg-item"
               >
                 {accessShort(level)}
@@ -539,6 +552,7 @@ function AlwaysMenu({
   const [anchor, setAnchor] = useState<DOMRect | null>(null);
   const trigger = useRef<HTMLButtonElement>(null);
   const above = levelsAbove(access.effective);
+  const ownerOnly = useServerOwnerOnly();
   const offer = rules.offer;
   const choices: AlwaysChoice[] = [
     {
@@ -554,6 +568,8 @@ function AlwaysMenu({
             detail: t("approval.always.allowDetail", { scope: describeScope(offer.scope) }),
             icon: <ShieldCheckIcon size={15} />,
             onSelect: () => void rules.remember("allow"),
+            // "Always allow" gives the bot more freedom: the server owner's alone.
+            ...(ownerOnly ? { disabled: true, detail: serverOwnerOnlyWords() } : {}),
           } satisfies AlwaysChoice,
         ]
       : []),
@@ -576,6 +592,7 @@ function AlwaysMenu({
             icon: <ShieldOffIcon size={15} />,
             warn: true,
             onSelect: () => access.choose("full-access"),
+            ...(access.locked("full-access") ? { disabled: true, detail: serverOwnerOnlyWords() } : {}),
           }
         : {
             label: t("approval.always.level", {

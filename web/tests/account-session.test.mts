@@ -376,3 +376,77 @@ test("signing out forgets only what is about a person in the service worker's ca
     delete: async () => false,
   });
 });
+
+test("signed back in over the app as someone else: nothing of who was here stays, and the page starts over as them", async () => {
+  let reloads = 0;
+  Object.defineProperty(env.window.location, "reload", { configurable: true, value: () => reloads++ });
+  env.window.localStorage.setItem("bot.previews", '{"t":{"text":"the owner\'s secret"}}');
+  env.window.localStorage.setItem("kinbot.room.draft.r-fin", "the owner's half-written message");
+  // A browser the gateway doesn't know asks for an e-mail: someone else may sign in there.
+  routes["POST /api/account/sign-in"] = () => json(200, { signedIn: true, needs: null });
+  routes["GET /api/session"] = () =>
+    json(200, {
+      authenticated: true,
+      passwordRequired: true,
+      accessLogin: false,
+      person: { id: "p-carla", name: "Carla", email: "carla@example.com", role: "person", memberships: [] },
+    });
+  await overlay(ready({ needs: "sign-in", known: null }));
+  await typeInto(q("#acc-ended-email"), "carla@example.com");
+  await typeInto(q("#acc-ended-password"), "carla has a password");
+  await click(buttonNamed("Continue"));
+  await act(async () => {
+    await wait(30);
+    await flush();
+  });
+  assert.equal(reloads, 1, "the app starts over as Carla");
+  assert.equal(env.window.localStorage.getItem("bot.previews"), null);
+  assert.equal(env.window.localStorage.getItem("kinbot.room.draft.r-fin"), null);
+  assert.ok(!calls.some((call) => call.url === "/api/bots"), "the app was not picked up as it was");
+});
+
+test("signed back in as the same account: the app goes on, nothing forgotten", async () => {
+  let reloads = 0;
+  Object.defineProperty(env.window.location, "reload", { configurable: true, value: () => reloads++ });
+  env.window.localStorage.setItem("kinbot.room.draft.r-fin", "kept");
+  routes["POST /api/account/sign-in"] = () => json(200, { signedIn: true, needs: null });
+  routes["GET /api/session"] = () => json(200, { authenticated: true, passwordRequired: true, accessLogin: false });
+  await overlay();
+  await typeInto(q("#acc-ended-password"), "cafe com 2 paes");
+  await click(buttonNamed("Continue"));
+  await act(async () => {
+    await wait(30);
+    await flush();
+  });
+  assert.equal(reloads, 0);
+  assert.equal(m.useAccount.getState().ended, false);
+  assert.equal(env.window.localStorage.getItem("kinbot.room.draft.r-fin"), "kept");
+});
+
+test("forgetting this device takes everything that was one person's, and leaves how the app looks", async () => {
+  const local = env.window.localStorage;
+  const tab = env.window.sessionStorage;
+  for (const [key, value] of [
+    ["kinbot.room.draft.p-bruno.r-fin", "a room draft"],
+    ["kinbot.room.draft.r-ops", "an older room draft"],
+    ["bot.draft.alpha", "a chat draft"],
+    ['bot.draft.state.["alpha",null]', "{}"],
+    ["bot.question.aside.alpha", "{}"],
+    ["kinbot.welcomed", '["p-ana:org_a"]'],
+    ["kinbot.rooms.seen", "{}"],
+    ["kinbot.uiAnswers", "{}"],
+    ["kinbot.share.queue.v1", "[]"],
+    ["kinbot.share.recent", "[]"],
+    ["bot.selected", "alpha"],
+    ["kinbot.textSize", "large"],
+    ["bot.corners", "round"],
+  ])
+    local.setItem(key!, value!);
+  tab.setItem("kinbot.organization", "org_a");
+  tab.setItem("bot.workMessage.t1", "{}");
+  await m.forgetDeviceCopy();
+  const left = Array.from({ length: local.length }, (_, index) => local.key(index)).toSorted();
+  assert.deepEqual(left, ["bot.corners", "kinbot.textSize"]);
+  assert.equal(tab.getItem("kinbot.organization"), null);
+  assert.equal(tab.getItem("bot.workMessage.t1"), null);
+});

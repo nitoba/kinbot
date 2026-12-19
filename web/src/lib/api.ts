@@ -3,8 +3,11 @@ import type { AdoptableProject, Bot, Machine, Settings, ThreadMeta, ThreadPrevie
 import type { AccessLevel } from "../../../shared/access-level.mts";
 import type { WhatsNewAnswer } from "../../../shared/whats-new.mts";
 import { t } from "./i18n.ts";
+import { personOfSession, type PersonSession } from "./kinbot/people/model.ts";
+import { inPersonMode } from "./kinbot/people/mode.ts";
 
-type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean };
+/** `person` is who is signed in: the server's owner, or (organizations stage 2) someone invited, with the organizations they are in. */
+type Session = { authenticated: boolean; passwordRequired: boolean; accessLogin: boolean; person?: PersonSession };
 
 async function session(): Promise<Session> {
   const controller = new AbortController();
@@ -31,10 +34,12 @@ async function session(): Promise<Session> {
       typeof value.accessLogin !== "boolean"
     )
       throw new Error(t("api.noSession"));
+    const person = "person" in value ? personOfSession(value.person) : undefined;
     return {
       authenticated: value.authenticated,
       passwordRequired: value.passwordRequired,
       accessLogin: value.accessLogin,
+      ...(person ? { person } : {}),
     };
   } finally {
     clearTimeout(timer);
@@ -462,6 +467,7 @@ export { req as apiRequest };
 
 /** Behind Cloudflare Access, signing out means ending the Access session too. Ask before the local session goes. */
 export async function signOutTarget() {
+  if (inPersonMode()) return "/"; // someone invited has no Cloudflare Access to leave, and /api/config is the owner's
   try {
     return (await api.config()).accessLogout ? "/cdn-cgi/access/logout" : "/";
   } catch {

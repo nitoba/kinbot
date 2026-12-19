@@ -3,12 +3,18 @@ import { t } from "../lib/i18n.ts";
 import { clearOutbox } from "../lib/outbox";
 import { resetAssetCopies } from "../lib/assetCopies";
 import { clearHomeBox } from "../lib/kinbot/homeBox";
+import { forgetPersonalStorage } from "../lib/personalStorage";
+import { setRoomDraftScope } from "../lib/roomDrafts";
 import { loadProviderStates, onProvidersChanged } from "../lib/kinbot/providers"; // Every provider and its sign-in state
 import { allT3Clients, setLocalEnvironment, t3, threadKey, threadTarget } from "../lib/t3";
 import { clearCache, FORGET_CHANNEL, readBoot, stopCacheWrites, type CachedBoot } from "../lib/threadCache";
 import { isShareId, shareIdFromSearch, withoutShareParam } from "../lib/shareTarget";
 import type { Bot, Machine, Provider } from "../lib/types";
 import { vaultApi } from "../lib/vault";
+import { inPersonMode, setPersonMode } from "../lib/kinbot/people/mode"; // organizations stage 2: the app run as someone invited
+import { isPerson } from "../lib/kinbot/people/model";
+import { startPerson } from "./personSlice";
+import { usePerson } from "../lib/kinbot/people/personStore";
 import { botsState, get, keepBoot, PREVIEWS_KEY, set, storeShared } from "./context";
 import { resumeGatewayEvents, startGatewayEvents } from "./events";
 import { notifyMcpChange } from "../lib/mcp";
@@ -52,6 +58,8 @@ import {
   openSettings,
   openWork,
 } from "./uiSlice"; // openNeeds, openAllChats, openHome, openRoutines, openSettings, openMemory
+
+type Session = Awaited<ReturnType<typeof api.session>>;
 
 let booted = false;
 let runtimeStarted = false;
@@ -117,15 +125,36 @@ async function initialize() {
   try {
     leaveLoginRoute();
     holdShareRoute();
-    const cachedBoot = await readBoot();
+    // A device that was a person's keeps no copy of the owner's data, and a person's app keeps none of its own.
+    const cachedBoot = inPersonMode() ? null : await readBoot();
+    const asked = api.session();
     if (cachedBoot) {
-      openFromCopy(cachedBoot);
-      void confirmLaunch();
-      return;
+      // The copy is someone's: a moment for the gateway to say who this browser is now, before any of it is shown.
+      const early = await Promise.race([
+        asked.catch(() => null),
+        new Promise<undefined>((resolve) => setTimeout(resolve, COPY_WAIT_MS)),
+      ]);
+      // No answer yet (a slow or absent gateway): the copy paints, and is checked when the answer comes.
+      if (!early || ownsCopy(early, cachedBoot)) {
+        openFromCopy(cachedBoot, early ?? null);
+        void confirmLaunch(asked);
+        return;
+      }
+      // Signed out, a person, or another account: the copy goes before anything of it shows (and nothing is saved until the
+      // next launch, which keeps the right one).
+      await forgetDeviceCopy();
     }
-    const session = await api.session();
+    const session = await asked;
     if (!session.authenticated) return signedOut(session);
     sessionConfirmed = true;
+    // Someone invited: only what the gatekeeper opens to them is asked, never T3 or an owner's route.
+    if (isPerson(session.person)) {
+      startPerson(session.person);
+      booted = true;
+      return;
+    }
+    setPersonMode(false);
+    confirmOwner(session);
     const [config, settings, bots, historical] = await initialData();
     set({
       botsRoot: config.botsRoot,
@@ -152,17 +181,58 @@ async function initialize() {
   }
 }
 
-async function confirmLaunch() {
-  const session = await api.session().catch(() => null);
+/** How long a launch with a saved copy waits for the gateway to say who this browser is, before painting the copy. */
+const COPY_WAIT_MS = 250;
+/** How often a launch from the copy that couldn't reach the gateway asks again. */
+const CONFIRM_RETRY_MS = 15_000;
+
+/** The session is the copy's: the same account, and the server's owner (a person never opens one). */
+function ownsCopy(session: Session, copy: CachedBoot) {
+  return session.authenticated && !isPerson(session.person) && (session.person?.id ?? null) === (copy.personId ?? null);
+}
+
+/** The gateway said this page is the server's owner: what waits for that (T3, push, presence, the copy kept) may start. */
+function confirmOwner(session: Session) {
+  sessionConfirmed = true;
+  storeShared.bootOwner = session.person?.id ?? null;
+  setRoomDraftScope(storeShared.bootOwner ?? "owner");
+  set({ ownerConfirmed: true });
+}
+
+let confirming: Promise<void> | null = null;
+/** Asks the gateway once more (the network came back on a launch from the copy that couldn't ask). */
+function confirmAgain() {
+  if (sessionConfirmed || !storeShared.copied || confirming) return;
+  confirming = confirmLaunch(api.session()).finally(() => {
+    confirming = null;
+  });
+}
+
+async function confirmLaunch(asked: Promise<Session>) {
+  const session = await asked.catch(() => null);
   if (!session) {
     // An account the gateway can't read answers; it is not "offline", and the copy of someone's data must not stand in for it.
     if (await gatewayCannotReadAccount()) return signedOutUnreadable();
-    // Offline on the saved copy: the share sheet still opens, and sends once the connection is back.
+    // Offline on the saved copy: the share sheet still opens, and sends once the connection is back. The gateway is asked again
+    // in a while (and when the browser says the network is back), and T3 opens only once it says this is still the owner.
+    const retry = setTimeout(confirmAgain, CONFIRM_RETRY_MS);
+    (retry as { unref?: () => void }).unref?.();
     openShareRoute();
     return get().connection === "open" ? undefined : set({ offline: true });
   }
   if (!session.authenticated) return signedOut(session);
-  sessionConfirmed = true;
+  const copyOwner = storeShared.bootOwner;
+  if (isPerson(session.person) || (session.person?.id ?? null) !== copyOwner) {
+    // The saved copy that opened was someone else's (the owner's on this browser): it goes, and the page starts over as
+    // whoever this is.
+    if (isPerson(session.person)) setPersonMode(true);
+    await forgetDeviceCopy();
+    location.reload();
+    return;
+  }
+  const first = !sessionConfirmed;
+  confirmOwner(session);
+  if (first) t3.connect();
   try {
     const revision = storeShared.botsRevision;
     const [config, settings, bots, historical] = await initialData();
@@ -267,8 +337,12 @@ function openShareRoute() {
   if (id) set({ dialog: { kind: "share", id } });
 }
 
-function openFromCopy(cachedBoot: CachedBoot) {
+/** Paints the saved copy. `session` is the gateway's answer when it came in time (and is the copy's owner): T3 opens only then. */
+function openFromCopy(cachedBoot: CachedBoot, session: Session | null) {
   storeShared.copied = true;
+  storeShared.bootOwner = cachedBoot.personId ?? null;
+  setRoomDraftScope(storeShared.bootOwner ?? "owner");
+  if (session) confirmOwner(session);
   set({
     botsRoot: cachedBoot.botsRoot,
     executorUrl: cachedBoot.executorUrl,
@@ -282,7 +356,8 @@ function openFromCopy(cachedBoot: CachedBoot) {
   void hydrateRooms();
   void loadRooms().catch(() => {});
   startRuntime();
-  t3.connect();
+  // T3 is the owner's: with no answer yet, it opens once the gateway says this is still them (confirmLaunch).
+  if (session) t3.connect();
   booted = true;
   set({ auth: "ready", offline: navigator.onLine === false, shellPending: true }); // shellPending, faces wait for the snapshot
 }
@@ -310,6 +385,8 @@ export function signedOut(session: { accessLogin: boolean; passwordRequired: boo
 
 function toTheDoor(session: { accessLogin: boolean; passwordRequired: boolean }) {
   sessionConfirmed = false;
+  storeShared.bootOwner = undefined;
+  set({ ownerConfirmed: false });
   void forgetDeviceCopy();
   set({ auth: session.accessLogin ? "access" : session.passwordRequired ? "password" : "error" });
 }
@@ -382,6 +459,7 @@ function startRuntime() {
   };
   document.addEventListener("visibilitychange", wake);
   window.addEventListener("online", () => {
+    confirmAgain();
     if (get().offline && get().connection === "open") {
       set({ offline: false });
       announce("Connected");
@@ -473,6 +551,9 @@ function startRuntime() {
 export function resetBootForTest() {
   booted = false;
   sessionConfirmed = false;
+  confirming = null;
+  storeShared.bootOwner = undefined;
+  storeShared.copied = false;
   bootRequest = null;
   routeRoomOpened = false;
   heldShare = null;
@@ -499,6 +580,14 @@ export async function forgetDeviceCopy() {
   await forgetWorkerCaches();
 }
 
+/**
+ * The account this page was running as: the person's, in person mode; else the server owner's the gateway confirmed (null on
+ * an install with no account). Undefined when nobody was confirmed.
+ */
+export function signedInAccount(): string | null | undefined {
+  return inPersonMode() ? (usePerson.getState().person?.id ?? undefined) : storeShared.bootOwner;
+}
+
 /** The person signed out here: the other tabs leave the app too. Once the gateway knows, or they would only open it again. */
 export function tellSignedOut() {
   try {
@@ -518,6 +607,7 @@ function stopSaving() {
   clearOutbox();
   resetAssetCopies();
   clearHomeBox(); // The Home box's words and files
+  forgetPersonalStorage(); // drafts, shares, what was seen and answered: lib/personalStorage.ts
   try {
     localStorage.removeItem(PREVIEWS_KEY); // the last words of each chat
   } catch {

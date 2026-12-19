@@ -8,6 +8,7 @@ import { queryTerms, fold } from "./chatSearch.ts";
 export type SectionId =
   | "account"
   | "organization"
+  | "people"
   | "general"
   | "appearance"
   | "notifications"
@@ -147,6 +148,17 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("organization.name", "org.name", "org.logo.hint"),
       row("organization.account", "org.ai.title", "org.data.lead"),
       row("organization.delete", "org.delete.row", "org.delete.empty"),
+    ],
+  }),
+  // (organizations stage 2) Who is in the organization in view, the invites that wait, and what each person may do.
+  build({
+    id: "people",
+    group: "you",
+    label: "people.settings.title",
+    subtitle: "people.settings.sub",
+    rows: [
+      row("people.list", "people.settings.title", "people.settings.sub"),
+      row("people.invite", "people.invite", "people.invite.sheet.lead"),
     ],
   }),
   build({

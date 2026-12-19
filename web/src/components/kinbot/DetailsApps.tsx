@@ -9,6 +9,7 @@ import { openSettings, toast, updateBot, useApp } from "../../store";
 import { AppIcon } from "../AppIcon";
 import { Switch } from "../ui";
 import { Row, Rows, Tile } from "./finish";
+import { isServerOwnerOnly, serverOwnerOnlyWords, useServerOwnerOnly } from "../../lib/kinbot/people/serverOwnerOnly";
 
 export function DetailsApps({ bot }: { bot: Bot }) {
   const executorUrl = useApp((s) => s.executorUrl);
@@ -23,8 +24,11 @@ export function DetailsApps({ bot }: { bot: Bot }) {
     );
     return () => request.abort();
   }, [executorUrl]);
+  const personOnly = useServerOwnerOnly(); // automatic approval is the server owner's to turn on
   if (!executorUrl) return null;
   const automatic = bot.executorApproval === "automatic";
+  // Automatic approval is the server owner's to turn on; someone invited can only turn it off.
+  const ownerOnly = personOnly && !automatic;
   const titleId = `connected-apps-title-${bot.slug}`;
   const noteId = `${titleId}-note`;
   const change = async (on: boolean) => {
@@ -33,7 +37,13 @@ export function DetailsApps({ bot }: { bot: Bot }) {
     try {
       await updateBot(bot.slug, { executorApproval: on ? "automatic" : "ask" });
     } catch (error) {
-      toast(error instanceof Error ? error.message : t("details.appApprovalFailed"));
+      toast(
+        isServerOwnerOnly(error)
+          ? serverOwnerOnlyWords()
+          : error instanceof Error
+            ? error.message
+            : t("details.appApprovalFailed"),
+      );
     } finally {
       setBusy(false);
     }
@@ -64,6 +74,7 @@ export function DetailsApps({ bot }: { bot: Bot }) {
             </Tile>
           }
           title={<span id={titleId}>{t("details.autoApproval")}</span>}
+          {...(ownerOnly ? { detail: serverOwnerOnlyWords() } : {})}
           end={
             <Switch
               checked={automatic}
@@ -71,7 +82,7 @@ export function DetailsApps({ bot }: { bot: Bot }) {
               labelledBy={titleId}
               describedBy={noteId}
               busy={busy}
-              disabled={busy}
+              disabled={busy || ownerOnly}
             />
           }
         />

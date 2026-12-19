@@ -99,6 +99,7 @@ export function UsedLink({
       />
       {signedUp ? (
         <>
+          {kind === "password" && <p className="acc-text">{t("people.passwordLink.expired")}</p>}
           {kind === "password" && <CommandBox command={COMMANDS.password} />}
           <GoButton type="button" onClick={onSignIn} arrow={<ArrowRightIcon size={16} aria-hidden="true" />}>
             {action ?? t("account.used.signIn")}

@@ -306,6 +306,22 @@ test(
     assert.equal(session.status, 200);
     assert.equal(session.body.authenticated, true, JSON.stringify(session.body));
     assert.deepEqual([session.body.person.name, session.body.person.role], ["Carla", "person"]);
+    // And where: each organization, the role there and the rooms she may open (the app draws its switcher and rooms from this).
+    assert.deepEqual(
+      session.body.person.memberships.map((m: any) => [m.orgId, m.role, m.roomIds, m.owner?.name]),
+      [[orgA, "member", [A1], "Ana"]],
+    );
+    // Of the server's owner, a member learns the name only, never the e-mail; and who invited them, by name.
+    assert.deepEqual(session.body.person.memberships[0].owner, { name: "Ana" });
+    assert.deepEqual(session.body.person.memberships[0].invitedBy, { name: "Ana" });
+    assert.ok(!JSON.stringify(session.body).includes(ANA.email), "the owner's e-mail is not in a member's session");
+    const visitor = (await dani.get("/api/session")).body.person.memberships[0];
+    assert.deepEqual([visitor.role, visitor.roomIds], ["visitor", [A1]]);
+    // An admin opens every room of the organization.
+    const admin = (await bruno.get("/api/session")).body.person.memberships[0];
+    assert.deepEqual([admin.role, admin.roomIds.toSorted()], ["admin", [A1, A2].toSorted()]);
+    // The server's owner's own session carries none: they are in every organization.
+    assert.equal((await owner.get("/api/session")).body.person.memberships, undefined);
     assert.equal((await carla.get("/api/account")).body.person.name, "Carla");
     assert.equal((await carla.get("/api/account/me")).status, 200);
     assert.equal((await gateway.page().get("/api/session")).body.authenticated, false);

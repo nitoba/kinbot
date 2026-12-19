@@ -12,6 +12,8 @@ export type AlwaysChoice = {
   icon: ReactNode;
   /** Full access: the amber choice. */
   warn?: boolean;
+  /** Off, and `detail` says why (Full access, for someone who isn't the server's owner). */
+  disabled?: boolean;
   onSelect: () => void;
 };
 
@@ -72,11 +74,14 @@ export function AlwaysPopover({
           <button
             type="button"
             role="menuitem"
+            disabled={choice.disabled}
+            aria-disabled={choice.disabled || undefined}
             onClick={() => {
+              if (choice.disabled) return;
               onClose();
               choice.onSelect();
             }}
-            className="app-menu-item flex min-h-12 w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none"
+            className="app-menu-item flex min-h-12 w-full items-start gap-3 rounded-lg px-3 py-2.5 text-left hover:bg-hover focus-visible:bg-hover focus-visible:outline-none disabled:opacity-55 disabled:hover:bg-transparent"
           >
             <span
               aria-hidden="true"

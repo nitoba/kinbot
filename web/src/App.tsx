@@ -71,6 +71,12 @@ import { useThemes, watchThemes } from "./lib/kinbot/themeStore";
 import { migrateDeviceCorners } from "./lib/corners";
 import { ThemeSafeBanner } from "./components/kinbot/ThemeSafeBanner";
 import { PRODUCT_NAME } from "../../shared/brand.mts";
+import { usePersonTheme } from "./lib/kinbot/people/look";
+import { inPersonMode } from "./lib/kinbot/people/mode";
+import { usePerson } from "./lib/kinbot/people/personStore";
+import { useLink } from "./lib/kinbot/account/accountLink";
+import { InvitePage } from "./components/kinbot/people/InvitePage"; // an invite link's page, before there is an account
+import { PersonShell } from "./components/kinbot/people/PersonShell"; // the app, run as someone invited
 import { ChatList } from "./components/kinbot/ChatList";
 import { settingsShortcut } from "./lib/kinbot/settingsShortcut";
 import { Radio } from "./components/kinbot/Checkbox"; // The app's radio, not the browser's
@@ -112,7 +118,10 @@ function useTheme() {
   const atTheDoor = useApp((s) => s.auth === "password" || s.auth === "unreadable");
   const { theme: chosen, palette, themeId, corners, font, uiScale: sharedScale } = settings ?? {};
   const uiScale = textScale(useDeviceTextSize(), sharedScale); // Text size: this device's choice wins over the old shared one
-  const theme = chosen ?? (atTheDoor ? "system" : undefined);
+  // A person has no settings to read: their look is this device's (lib/kinbot/people/look.ts).
+  const personal = usePersonTheme((state) => state.theme);
+  const asPerson = usePerson((state) => state.person !== null);
+  const theme = chosen ?? (atTheDoor || asPerson ? (asPerson ? personal : "system") : undefined);
   useEffect(() => {
     const mq = matchMedia("(prefers-color-scheme: dark)");
     // The look is a preset or one of your own themes (a preset with no light face, AMOLED and Graphite, wears Midnight's in light mode), plus corners, font and Interface size.
@@ -141,7 +150,7 @@ function useShortcuts() {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const mod = e.metaKey || e.ctrlKey;
-      if (!mod) return;
+      if (!mod || inPersonMode()) return; // search, new bot and the bots' numbers are the owner's
       if (e.key === "k") {
         e.preventDefault();
         openDialog("search");
@@ -181,9 +190,18 @@ export default function App() {
   useAccent();
   useShortcuts();
   const browserWindow = useMemo(() => parseWindowHash(location.hash), []);
+  const asPerson = usePerson((state) => state.person !== null);
+  // An invite's link has its own page, whoever is signed in: it asks about the invite, never about the app.
+  const invite = useLink((state) => (state.link?.kind === "invite" ? state.link.token : null));
   useEffect(() => {
     boot();
   }, []);
+  if (invite)
+    return (
+      <ErrorBoundary>
+        <InvitePage secret={invite} />
+      </ErrorBoundary>
+    );
   if (auth === "unknown" || auth === "loading") return <BootScreen />;
   if (auth === "error") return <BootFailed onRetry={() => void boot()} />;
   if (auth === "access") return <AccessLogin />;
@@ -205,11 +223,17 @@ export default function App() {
       </div>
       <ThemeSafeBanner />
       {/* (#118) "Theme turned off" when opened with ?safe */}
-      <SpendWatch />
-      {/* Keeps what bots spend, and which are paused, fresh */}
-      <FirstRun>
-        <Shell />
-      </FirstRun>
+      {asPerson ? (
+        <PersonHost />
+      ) : (
+        <>
+          <SpendWatch />
+          {/* Keeps what bots spend, and which are paused, fresh */}
+          <FirstRun>
+            <Shell />
+          </FirstRun>
+        </>
+      )}
       <AccountOverApp />
     </ErrorBoundary>
   );
@@ -463,6 +487,14 @@ function Shell() {
     </div>
   );
   return <WorkScope open={page === "work" || page === "needs" || page === "home"}>{content}</WorkScope>;
+}
+
+/** The app of someone invited: the owner's shell, with the same history and layout, around what a person has. */
+function PersonHost() {
+  const narrow = useNarrow();
+  useNavigationHistory(narrow);
+  useTightSidebar();
+  return <PersonShell narrow={narrow} />;
 }
 
 function useNavigationHistory(narrow: boolean) {

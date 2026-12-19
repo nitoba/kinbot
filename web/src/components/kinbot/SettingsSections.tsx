@@ -18,6 +18,7 @@ import { AppearanceSection } from "./SettingsAppearance";
 import { GeneralSection } from "./SettingsYou";
 import { AccountSection } from "./account/SettingsAccount";
 import { OrganizationSection } from "./OrganizationSettings";
+import { PeopleSection } from "./people/PeopleSettings";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
   switch (id) {
@@ -25,6 +26,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <AccountSection settings={settings} narrow={narrow} />;
     case "organization":
       return <OrganizationSection />;
+    case "people":
+      return <PeopleSection />;
     case "general":
       return <GeneralSection settings={settings} />;
     case "appearance":

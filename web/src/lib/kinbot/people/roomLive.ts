@@ -1,64 +1,11 @@
 // A person's rooms, live (organizations stage 2.6; the channel is `GET /api/room-live`, docs/internals.md "People in rooms"). The
 // gateway tells what changes in the rooms they may open: a new message, each bot's part of an answer (status, what it is doing,
 // the words so far), what the bots wait on, a room given, taken or changed. The page reads a room when it opens it and then keeps it
-// by these events: nothing asks again while the channel is open (`liveOpen`), and a reconnect, `resync` or a gap reads the room once.
-// `applyLive` is the pure part, tested without a stream; `startRoomLive` is the connection.
-import { create } from "zustand";
-import type { RoomLiveEvent, RoomRequestView, TurnReplyView } from "../../../../../shared/room-people.mts";
+// by these events (`applyLive`, roomLiveModel.ts): nothing asks again while the channel is open (`liveOpen`), and a reconnect,
+// `resync` or a gap reads the room once. This file is the connection.
+import type { RoomLiveEvent } from "../../../../../shared/room-people.mts";
 import { openEventSource } from "../../pageKey.ts";
-import type { RoomTurn, RoomView } from "../../rooms.ts";
-
-/** What the page should do about an event that the room in view can't take by itself. */
-export type Applied = { room: RoomView; resync?: undefined } | { room: RoomView; resync: true };
-
-type ReplyEvent = Extract<RoomLiveEvent, { type: "reply" }>["reply"];
-
-/** The words of a reply event: all of them, or the tail to put after what the page has. Null when the page lacks what the tail follows. */
-export function replyText(before: string | undefined, reply: ReplyEvent): string | null {
-  if (reply.text !== undefined) return reply.text;
-  if (reply.textFrom === undefined || reply.textAppend === undefined) return null;
-  if (before === undefined || before.length < reply.textFrom) return null;
-  return before.slice(0, reply.textFrom) + reply.textAppend;
-}
-
-/**
- * The room in view after one live event about it: a message that is new (at its place, by arrival) or changed (its replies stay),
- * one bot's part of an answer at its index. A tail of words that does not follow what the page has asks to read the room again.
- */
-export function applyLive(room: RoomView, event: RoomLiveEvent): Applied {
-  if (event.type === "turn" && event.roomId === room.id) {
-    const turn = event.turn as unknown as RoomTurn;
-    const at = room.turns.findIndex((one) => one.id === turn.id);
-    const turns =
-      at < 0
-        ? [...room.turns, turn]
-        : room.turns.map((one, index) => (index === at ? { ...turn, replies: one.replies ?? turn.replies } : one));
-    return { room: { ...room, turns } };
-  }
-  if (event.type === "reply" && event.roomId === room.id) {
-    const at = room.turns.findIndex((one) => one.id === event.turnId);
-    if (at < 0) return { room, resync: true }; // a reply to a message the page doesn't have
-    const turn = room.turns[at]!;
-    const replies = [...(turn.replies ?? [])];
-    const text = replyText(replies[event.index]?.text, event.reply);
-    if (text === null || event.index > replies.length) return { room, resync: true };
-    const { textFrom: _from, textAppend: _append, ...rest } = event.reply;
-    replies[event.index] = { ...rest, text } as TurnReplyView;
-    return { room: { ...room, turns: room.turns.map((one, index) => (index === at ? { ...turn, replies } : one)) } };
-  }
-  return { room };
-}
-
-// ---------- what the bots of each room wait on, as this person sees it ----------
-
-type RequestsState = { byRoom: Record<string, RoomRequestView[] | undefined> };
-/** The requests of the rooms looked at: read once when a room opens, then replaced by each `requests` event. */
-export const useRoomRequests = create<RequestsState>(() => ({ byRoom: {} }));
-export const setRoomRequests = (roomId: string, requests: RoomRequestView[]) =>
-  useRoomRequests.setState((state) => ({ byRoom: { ...state.byRoom, [roomId]: requests } }));
-export function resetRoomRequestsForTest() {
-  useRoomRequests.setState({ byRoom: {} });
-}
+import { resetRoomRequestsForTest } from "./roomLiveModel.ts";
 
 // ---------- the connection ----------
 

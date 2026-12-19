@@ -41,7 +41,8 @@ import {
   type RequestCard,
   type TurnReply,
 } from "../../../lib/kinbot/people/roomFeed";
-import { setRoomRequests, liveOpen, useRoomRequests } from "../../../lib/kinbot/people/roomLive";
+import { liveOpen } from "../../../lib/kinbot/people/roomLive";
+import { setRoomRequests, useRoomRequests } from "../../../lib/kinbot/people/roomLiveModel";
 import {
   answerRequest,
   fetchRoomRequests,

@@ -4,9 +4,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { RoomLiveEvent } from "../../shared/room-people.mts";
-import { applyLive, replyText } from "../src/lib/kinbot/people/roomLive.ts";
+import { applyLive, replyText } from "../src/lib/kinbot/people/roomLiveModel.ts";
 import { replyShows } from "../src/lib/kinbot/people/roomFeed.ts";
-import type { RoomView } from "../src/lib/rooms.ts";
 
 const reply = (over: object = {}) => ({
   slug: "alpha",
@@ -31,7 +30,8 @@ const turn = (id: string, over: object = {}) => ({
   replies: [],
   ...over,
 });
-const room = (turns: object[] = []) => ({ id: "r1", name: "Casa", turns }) as unknown as RoomView;
+type Room = { id: string; name: string; turns: ReturnType<typeof turn>[] };
+const room = (turns: object[] = []) => ({ id: "r1", name: "Casa", turns }) as unknown as Room;
 const event = (e: object) => e as RoomLiveEvent;
 
 test("a message that is new is added at the end; one that changed keeps the replies the page has", () => {

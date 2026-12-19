@@ -81,6 +81,39 @@ export function fileOf(roomId: string, raw: unknown): { view: RoomFileView; id: 
 const filesOf = (roomId: string, list: unknown): RoomFileView[] =>
   (Array.isArray(list) ? list : []).flatMap((raw) => fileOf(roomId, raw)?.view ?? []).slice(0, 10);
 
+/**
+ * Whether a T3 attachment id is one of this thread's own. T3 names an attachment `<thread>-<uuid>[-<ext>]`, the thread cut to a
+ * safe word exactly as below, and serves any id it holds to the gateway's token, whatever thread it is from (`assets.createUrl`
+ * checks nothing more). So a file a reply names is the room's only when its id carries the member thread's own word: a bot
+ * that writes another chat's attachment id into its message gets nothing.
+ */
+const T3_ATTACHMENT_ID =
+  /^([a-z0-9_]+(?:-[a-z0-9_]+)*)-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})(?:-([a-z0-9]{1,10}))?$/i;
+function threadWord(threadId: string): string | null {
+  const word = threadId
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_-]+/gi, "-")
+    .replace(/-+/g, "-")
+    .replace(/^[-_]+|[-_]+$/g, "")
+    .slice(0, 80)
+    .replace(/[-_]+$/g, "");
+  return !word ? null : word === "pending" ? "_pending" : word;
+}
+export function threadOwnsAttachment(threadId: string, attachmentId: string): boolean {
+  const word = threadWord(threadId);
+  const found = T3_ATTACHMENT_ID.exec(attachmentId);
+  return Boolean(word && found && found[1]!.toLowerCase() === word);
+}
+/** The files of one of a member thread's own messages: what isn't the thread's own is left out. */
+const ownFilesOf = (roomId: string, threadId: string, list: unknown): RoomFileView[] =>
+  filesOf(
+    roomId,
+    (Array.isArray(list) ? list : []).filter((raw) =>
+      threadOwnsAttachment(threadId, String((raw as { id?: unknown } | null)?.id ?? "")),
+    ),
+  );
+
 // ---------- progress ----------
 
 const TOOL_NAME = /^[A-Za-z][A-Za-z0-9_.:-]{0,47}$/;
@@ -283,7 +316,7 @@ function replyOf(ctx: Context, turn: RoomTurn, run: RoomRun): TurnReplyView {
     }
     files = mine
       .filter((item) => item.type === "assistant_message" && item.status === "completed")
-      .flatMap((item) => filesOf(ctx.room.id, item.attachments))
+      .flatMap((item) => (threadId ? ownFilesOf(ctx.room.id, threadId, item.attachments) : []))
       .filter((file, index, all) => all.findIndex((other) => other.id === file.id) === index)
       .slice(0, 10);
   }
@@ -423,7 +456,8 @@ export function createRoomReplies({
               continue;
             for (const raw of Array.isArray(item.attachments) ? item.attachments : []) {
               const file = fileOf(room.id, raw);
-              if (file && file.view.id === key) return { id: file.id, view: file.view };
+              if (file && file.view.id === key && threadOwnsAttachment(threadId, file.id))
+                return { id: file.id, view: file.view };
             }
           }
         }

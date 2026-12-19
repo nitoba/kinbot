@@ -162,9 +162,17 @@ const alphaThread = {
       text: "Here is **the answer**. ![chip](t3-context://thread-alpha/secret)",
       completedAt: "2026-12-01T10:00:08.000Z",
       attachments: [
+        // Another chat's file, named in this message: a bot can write any id, T3 serves any id it holds.
         {
           type: "file",
-          id: "thread-alpha-att-1",
+          id: "thread-beta-11111111-2222-4333-8444-555555555555-pdf",
+          name: "beta-secret.pdf",
+          mimeType: "application/pdf",
+          sizeBytes: 10,
+        },
+        {
+          type: "file",
+          id: "thread-alpha-0f8e5a2c-1b3d-4e6f-8a9b-0c1d2e3f4a5b-pdf",
           name: "../../etc/report.pdf",
           mimeType: "application/pdf",
           sizeBytes: 1200,
@@ -245,8 +253,12 @@ test("a bot's file reaches a person under the room's own key and address, never 
     [file!.name, file!.type, file!.mimeType, file!.sizeBytes],
     ["report.pdf", "file", "application/pdf", 1200],
   );
-  assert.notEqual(file!.id, fileOf("otra", { id: "thread-alpha-att-1" })!.view.id, "a key belongs to its room");
-  assert.ok(!JSON.stringify(reply).includes("thread-alpha-att-1"));
+  assert.notEqual(
+    file!.id,
+    fileOf("otra", { id: "thread-alpha-0f8e5a2c-1b3d-4e6f-8a9b-0c1d2e3f4a5b-pdf" })!.view.id,
+    "a key belongs to its room",
+  );
+  assert.ok(!JSON.stringify(reply).includes("thread-alpha-0f8e5a2c-1b3d-4e6f-8a9b-0c1d2e3f4a5b-pdf"));
 });
 
 test("while a bot works: the words so far, what it does now, and that it waits, with nothing of what it waits on", () => {
@@ -396,13 +408,23 @@ test("the reader asks T3 once for a thread in a moment, and a thread T3 can't an
     ],
   );
   assert.deepEqual(
-    (await reader.botFile(room, fileOf("casa", { id: "thread-alpha-att-1" })!.view.id))?.view.name,
+    (
+      await reader.botFile(
+        room,
+        fileOf("casa", { id: "thread-alpha-0f8e5a2c-1b3d-4e6f-8a9b-0c1d2e3f4a5b-pdf" })!.view.id,
+      )
+    )?.view.name,
     "report.pdf",
   );
   assert.equal(
     await reader.botFile(room, fileOf("casa", { id: "thread-alpha-other" })!.view.id),
     null,
     "only files a reply of this room posted",
+  );
+  assert.equal(
+    await reader.botFile(room, fileOf("casa", { id: "thread-beta-11111111-2222-4333-8444-555555555555-pdf" })!.view.id),
+    null,
+    "another thread's attachment named in a reply is not the room's",
   );
 });
 
@@ -530,4 +552,21 @@ test("a waiting question's words are read from its own row of the member thread,
   assert.equal(await reader.questionsOf("thread-alpha", "rq3"), null, "only a question's row is a question");
   assert.equal(await reader.questionsOf("thread-alpha", "nope"), null);
   assert.equal(asked, 1, "one reading of the thread serves them all");
+});
+
+test("a T3 attachment id is a thread's own only with that thread's word, as T3 makes it", async () => {
+  const { threadOwnsAttachment } = await import("./room-replies.mts");
+  const uuid = "0f8e5a2c-1b3d-4e6f-8a9b-0c1d2e3f4a5b";
+  assert.ok(threadOwnsAttachment("thread-alpha", `thread-alpha-${uuid}-png`));
+  assert.ok(
+    threadOwnsAttachment("Thread:Alpha", `thread-alpha-${uuid}`),
+    "T3's safe word: lower case, a dash for the rest",
+  );
+  assert.ok(
+    !threadOwnsAttachment("thread-alpha", `thread-alpha-2-${uuid}`),
+    "a thread whose name starts the same is another",
+  );
+  assert.ok(!threadOwnsAttachment("thread-alpha", `pending-${uuid}`));
+  assert.ok(!threadOwnsAttachment("thread-alpha", `thread-alpha-att-1`), "not T3's shape");
+  assert.ok(!threadOwnsAttachment("thread-alpha", `thread-alpha-${uuid}/../x`));
 });

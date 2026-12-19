@@ -1032,11 +1032,13 @@ test("a question is answered where it is asked: its words as text, a choice and 
   assert.equal(form.querySelector("b"), null);
   const send = () => named("Send answer") as HTMLButtonElement;
   assert.equal(send().disabled, true, "every question needs an answer");
-  const inputs = [...form.querySelectorAll<HTMLInputElement>("input[type=radio], input[type=checkbox]")];
-  await click(inputs.find((input) => input.closest("label")!.textContent!.includes("Tonight")));
+  const options = [...form.querySelectorAll<HTMLButtonElement>("button.question-option")];
+  const option = (words: string) => options.find((row) => row.textContent!.includes(words));
+  await click(option("Tonight"));
+  assert.equal(option("Tonight")!.getAttribute("aria-pressed"), "true");
   assert.equal(send().disabled, true);
-  await click(inputs.find((input) => input.closest("label")!.textContent === "Files"));
-  await click(inputs.find((input) => input.closest("label")!.textContent === "Database"));
+  await click(option("Files"));
+  await click(option("Database"));
   const typed = form.querySelector<HTMLInputElement>("input[type=text]")!;
   await app.act(async () => {
     const setter = Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype, "value")!.set!;
@@ -1077,7 +1079,7 @@ test("an answer the gateway refuses says so and keeps the form; a question it ca
   await click(named(/Open room Financeiro/));
   const forms = document.querySelectorAll("[data-testid=question-form]");
   assert.equal(forms.length, 1, "only the question that came with its words has a form");
-  await click(forms[0]!.querySelector("input[type=radio]"));
+  await click(forms[0]!.querySelector("button.question-option"));
   await click(named("Send answer"));
   assert.match(text(), /Couldn't answer\. Try again\./);
   assert.ok(document.querySelector("[data-testid=question-form]"), "the form stays");

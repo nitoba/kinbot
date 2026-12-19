@@ -844,25 +844,6 @@
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
-.people-question-option {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  padding: 7px 10px;
-  border: 1px solid var(--edge);
-  border-radius: 10px;
-  background: var(--fill-1);
-  color: var(--fg);
-  cursor: pointer;
-}
-.people-question-option[data-on] {
-  border-color: var(--accent);
-}
-.people-question-option span {
-  display: grid;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
 .people-question-custom {
   min-height: 34px;
   padding: 6px 10px;

@@ -25,6 +25,7 @@ import type {
 } from "../../../../../shared/room-people.mts";
 import type { MessageKey } from "../../../../../shared/i18n/index.mts";
 import { Avatar } from "../../Avatar";
+import { OptionRow } from "../OptionRow";
 import { DateSep, MessageTime } from "../../Cards";
 import { RichMarkdown } from "../../RichMarkdown";
 import { IconButton, Pill, Spinner } from "../../ui";
@@ -590,24 +591,24 @@ function QuestionForm({
           {question.header && <legend>{question.header}</legend>}
           <span className="people-question-text">{question.question}</span>
           {question.multiSelect && <i>{t("people.question.several")}</i>}
-          {question.options.map((option) => {
-            const value = option.value ?? option.label;
-            const on = (picked[question.id] ?? []).includes(value);
-            return (
-              <label key={value} className="people-question-option" data-on={on || undefined}>
-                <input
-                  type={question.multiSelect ? "checkbox" : "radio"}
-                  name={`q-${question.id}`}
-                  checked={on}
-                  onChange={() => choose(question, value)}
+          <div className="rich-options question-options" data-checklist={question.multiSelect || undefined}>
+            {question.options.map((option, index) => {
+              const value = option.value ?? option.label;
+              return (
+                <OptionRow
+                  key={value}
+                  className="question-option"
+                  lead={String.fromCharCode(65 + index)}
+                  checkbox={question.multiSelect}
+                  title={option.label}
+                  description={option.description}
+                  selected={(picked[question.id] ?? []).includes(value)}
+                  disabled={busy}
+                  onClick={() => choose(question, value)}
                 />
-                <span>
-                  {option.label}
-                  {option.description && <i>{option.description}</i>}
-                </span>
-              </label>
-            );
-          })}
+              );
+            })}
+          </div>
           {question.allowCustomAnswer && (
             <input
               type="text"

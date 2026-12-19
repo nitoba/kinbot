@@ -59,6 +59,7 @@ const KNOWN: ReadonlySet<string> = new Set<PeopleFailure>([
   "unavailable",
   "needs-account",
   "insecure",
+  "unlisted-address",
   "server-owner-only",
 ]);
 

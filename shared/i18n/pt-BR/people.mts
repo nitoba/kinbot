@@ -44,6 +44,8 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.error.needs-account": "Crie a sua conta antes de convidar pessoas.",
   "people.error.insecure":
     "Abra o Kinbot por HTTPS (ou neste computador) antes de gerar um link: este endereço o mandaria às claras.",
+  "people.error.unlisted-address":
+    "Abra o Kinbot pelo endereço do Tailscale ou do Cloudflare (ou neste computador) para gerar um link: este endereço não é um dos que o Kinbot conhece.",
   "people.serverOwnerOnly": "Só o dono do servidor liga",
   "people.error.server-owner-only": "Só o dono do servidor liga isso: dar a um bot mais liberdade por conta própria.",
   "people.error.network": "Não deu para falar com o Kinbot. Confira a conexão e tente de novo.",

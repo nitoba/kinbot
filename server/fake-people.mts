@@ -84,6 +84,8 @@ export async function peopleSetup(
     aiAccounts: async () => facts.aiAccounts,
     owner: async (req) => (facts.open ? { id: "owner" } : account.who(req)),
     insecure: (req) => req.headers["x-test-insecure"] === "1",
+    // Like the gateway: a link begins with an address this install knows (here, this machine), never a Host nobody configured.
+    linkOrigin: (req) => (/^127\.0\.0\.1:\d+$/.test(req.headers.host ?? "") ? `http://${req.headers.host}` : null),
     botSlug: async (req) => (req.headers.authorization === "Bearer fin-key" ? "fin" : null),
     now,
     implicitOwner,

@@ -46,7 +46,8 @@ export type PeopleErrorCode =
   | "signed-out"
   | "unavailable" // the organizations can't be read right now
   | "needs-account" // the owner makes their own account before inviting anyone
-  | "insecure"; // this address has no HTTPS: a link made here would travel in the open
+  | "insecure" // this address has no HTTPS: a link made here would travel in the open
+  | "unlisted-address"; // the page was opened on an address this Kinbot was not set up on: a link made from it could point anywhere
 
 /** One person of an organization, as an admin sees them. */
 export type PersonView = {

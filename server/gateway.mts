@@ -6595,7 +6595,14 @@ const server = http.createServer(async (req, res) => {
         const owner = await who(req);
         const asked = owner ? null : await principalResolver(req);
         const found = asked?.kind === "person" ? account?.signedIn(req) : null;
-        const person = owner ?? (found ? account!.personOf(found.user, "person") : null);
+        const person =
+          owner ??
+          (found
+            ? {
+                ...account!.personOf(found.user, "person"),
+                memberships: (await peopleWire?.sessionMemberships(found.user.id)) ?? [],
+              }
+            : null);
         return send(res, 200, {
           authenticated: person !== null,
           passwordRequired: true,

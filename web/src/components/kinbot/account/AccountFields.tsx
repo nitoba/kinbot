@@ -308,7 +308,7 @@ export function TextButton({
 }
 
 /** A command to run on the computer where Kinbot is, with its Copy button. */
-export function CommandBox({ command }: { command: string }) {
+export function CommandBox({ command, label }: { command: string; label?: string }) {
   const [copied, setCopied] = useState(false);
   const timer = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(timer.current), []);
@@ -324,7 +324,7 @@ export function CommandBox({ command }: { command: string }) {
   };
   return (
     <div className="acc-command">
-      <code aria-label={t("account.command.label")}>{command}</code>
+      <code aria-label={label ?? t("account.command.label")}>{command}</code>
       <button type="button" onClick={() => void copy()} data-copied={copied || undefined}>
         {copied ? <CheckIcon size={13} aria-hidden="true" /> : <CopyIcon size={13} aria-hidden="true" />}
         <span key={copied ? "c" : "n"} className="kin-swap">

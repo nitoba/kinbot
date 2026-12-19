@@ -152,17 +152,58 @@ test("a password that changed elsewhere wins over the copy", async () => {
   sessionCalls = 0;
   resetBootForTest();
   setOnline(true);
-  // Answered a beat later, so the first frame is the copy and the answer is the change.
+  // Answered after the moment the launch waits, so the first frame is the copy and the answer is the change.
   sessionAnswer = () =>
     new Promise((resolve) =>
-      setTimeout(() => resolve({ authenticated: false, passwordRequired: true, accessLogin: false }), 30),
+      setTimeout(() => resolve({ authenticated: false, passwordRequired: true, accessLogin: false }), 300),
     );
   await keepCopy();
   await boot();
   assert.equal(useApp.getState().auth, "ready", "the copy paints first");
-  await new Promise((resolve) => setTimeout(resolve, 120));
+  await new Promise((resolve) => setTimeout(resolve, 150));
   assert.equal(useApp.getState().auth, "password", "and the gateway answer takes over");
   assert.equal(await app.readBoot(), null, "whoever signs in next is not shown what the last session kept");
+});
+
+test("a gateway that answers at once that nobody is signed in: the copy never paints", async () => {
+  sessionCalls = 0;
+  resetBootForTest();
+  resetCacheForTest();
+  setOnline(true);
+  sessionAnswer = async () => ({ authenticated: false, passwordRequired: true, accessLogin: false });
+  await keepCopy();
+  useApp.setState({ settings: null });
+  await boot();
+  assert.equal(useApp.getState().auth, "password");
+  assert.equal(useApp.getState().settings?.userName ?? null, null, "nothing of the copy was shown");
+  assert.equal(await app.readBoot(), null);
+  assert.equal(sessionCalls, 1);
+});
+
+test("a copy of another account (the gateway names someone else) never paints, and goes", async () => {
+  sessionCalls = 0;
+  resetBootForTest();
+  resetCacheForTest();
+  setOnline(true);
+  await writeBoot({
+    botsRoot: "/bots",
+    executorUrl: null,
+    settings: copySettings as never,
+    bots: [bot],
+    historical: [],
+    personId: "owner-before",
+  });
+  sessionAnswer = async () => ({ authenticated: true, person: { id: "owner-now", role: "owner" } }) as never;
+  useApp.setState({ settings: null });
+  await boot();
+  assert.equal(useApp.getState().auth, "ready");
+  assert.equal(
+    useApp.getState().settings?.userName,
+    "From the gateway",
+    "the app opened from the gateway, not the copy",
+  );
+  assert.equal(useApp.getState().ownerConfirmed, true);
+  assert.equal(sessionCalls, 1);
 });
 
 test("a warm launch still asks for the Vault and the machines it does not cache", async () => {

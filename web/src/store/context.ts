@@ -114,6 +114,11 @@ export type State = {
   olderSettledCursor: { settledAt: string; threadId?: string } | null;
   archivedThreads: Record<string, ThreadShell>;
   auth: "unknown" | "loading" | "access" | "password" | "unreadable" | "error" | "ready";
+  /**
+   * The gateway said this page is the server's owner (not a copy still waiting for it, nor a person): push, presence and T3
+   * wait for it.
+   */
+  ownerConfirmed: boolean;
   connection: "connecting" | "open" | "closed";
   /** This page opened from what the device kept, or lost a socket it had: what is on screen is the last copy. */
   offline: boolean;
@@ -229,6 +234,7 @@ export const useApp = create<State>(() => ({
   olderSettledCursor: null,
   archivedThreads: {},
   auth: "unknown",
+  ownerConfirmed: false,
   connection: "closed",
   offline: false,
   roomStale: false,
@@ -309,6 +315,11 @@ export const storeShared = {
   roomOfThread: new Map<string, string>(),
   /** Rooms deleted while this page was open: a list fetched before the deletion must not name them. */
   deletedRooms: new Set<string>(),
+  /**
+   * The account this page's copy is for: what the gateway confirmed, or (until it answers) what the copy said. Undefined while
+   * nobody is known, and then nothing is kept: a copy with no owner could open for anybody.
+   */
+  bootOwner: undefined as string | null | undefined,
 };
 
 /** What the next launch needs when the gateway cannot be reached. Best effort: a full quota changes nothing here. */
@@ -341,6 +352,7 @@ export function rescope() {
   set((s) => ({ bots: scopedBots(s.allBots), rooms: scopedRooms(s.allRooms) }));
 }
 
-export function keepBoot(boot: Omit<CachedBoot, "v" | "savedAt">) {
-  void writeBoot(boot);
+export function keepBoot(boot: Omit<CachedBoot, "v" | "savedAt" | "personId">) {
+  if (storeShared.bootOwner === undefined) return;
+  void writeBoot({ ...boot, personId: storeShared.bootOwner });
 }

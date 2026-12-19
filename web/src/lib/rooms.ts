@@ -1,6 +1,8 @@
 import { apiRequest } from "./api";
 import type { DiscussionSummary, JoinSummary } from "./kinbot/roomDiscussions";
 import type { ModelSelection } from "./types";
+import type { TurnAuthor, TurnReply } from "./kinbot/people/roomFeed.ts"; // what a room tells a person (organizations stage 2)
+import type { SkippedBot } from "../../../shared/room-people.mts";
 
 /** A room member as the API reports it: a Bot plus the thread created for this room. */
 export type MemberView = {
@@ -54,6 +56,12 @@ export type RoomTurn = {
   answersCard?: RoomCardRef;
   /** One of the owner's programs sent it, with the access key of this name. */
   fromKey?: string;
+  /** Who wrote it (a person's or the server owner's message since accounts; none: the owner's from before, or a program's). */
+  author?: TurnAuthor | null;
+  /** The bots that didn't answer a person's message, and why (they can't be shared with people yet). */
+  skipped?: SkippedBot[];
+  /** What the members answered, for a person who can't read a bot's conversation. Not sent yet (kinbot/people/roomFeed.ts). */
+  replies?: TurnReply[];
 };
 
 export type RoomMode = "panel" | "roundtable";

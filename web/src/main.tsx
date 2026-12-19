@@ -25,6 +25,7 @@ import { captureLink, watchLinks } from "./lib/kinbot/account/accountLink"; // `
 import { watchSession } from "./lib/kinbot/account/sessionWatch"; // A session that ends under the open app
 import { installPageKey } from "./lib/pageKey"; // (#245) The cookie and this page's own key, together
 import { installReplyVoices } from "./lib/kinbot/replyVoicePlayer"; // (#304) Listen reads with the bot's local voice
+import { whenSignedInAsOwner } from "./lib/kinbot/people/whenOwner"; // push and presence wait for the gateway to say this is the owner
 
 installPageKey(); // before anything asks the gateway
 captureLink();
@@ -69,8 +70,8 @@ if ("serviceWorker" in navigator && window.isSecureContext && !import.meta.env.D
   window.addEventListener("load", () => {
     void navigator.serviceWorker
       .register(`${import.meta.env.BASE_URL}sw.js`, { scope: import.meta.env.BASE_URL, updateViaCache: "none" })
-      .then(() => ensurePushSubscription())
+      .then(() => whenSignedInAsOwner(() => void ensurePushSubscription()))
       .catch(() => {});
   });
-  startPushPresence(watchedView, (listener) => useApp.subscribe(listener));
+  whenSignedInAsOwner(() => startPushPresence(watchedView, (listener) => useApp.subscribe(listener)));
 }

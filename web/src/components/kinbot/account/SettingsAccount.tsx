@@ -19,6 +19,7 @@ import {
   ShieldCheckIcon,
   SmartphoneIcon,
   TriangleAlertIcon,
+  UsersIcon,
   CheckIcon,
 } from "../../../icons";
 import type { AccountDetails, AccountDevice } from "../../../../../shared/account.mts";
@@ -51,6 +52,8 @@ import {
 import { ManageTwoSteps, NewBackupCodes, TurnOffTwoSteps, TurnOnTwoSteps } from "./TwoStepsDialogs";
 import { AccessKeys } from "./AccessKeys";
 import { Badge } from "./SignIn";
+import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
+import { roleName } from "../people/PeopleParts";
 
 type Dialog =
   | { kind: "password" }
@@ -221,7 +224,8 @@ function ReadyAccount({ narrow }: { narrow: boolean }) {
         onEnd={(device) => setDialog({ kind: "end", device })}
         onOthers={() => setDialog({ kind: "others" })}
       />
-      <AccessKeys password narrow={narrow} />
+      {/* The access keys are the install owner's: someone invited has none to make. */}
+      {details.person.role === "owner" && <AccessKeys password narrow={narrow} />}
       <SignOutCard />
       {dialog?.kind === "password" && <ChangePasswordDialog onClose={close} />}
       {dialog?.kind === "email" && <ChangeEmailDialog onClose={close} />}
@@ -259,6 +263,7 @@ function monthYear(iso: string) {
 /** The person's card: name, e-mail, "Owner since", colour. "Edit" turns the name into a field. */
 function Hero({ details }: { details: AccountDetails }) {
   const { person } = details;
+  const membership = useMembership(); // someone invited: their role in the organization in view, where the owner has the crown
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(person.name);
   const [busy, setBusy] = useState(false);
@@ -300,9 +305,11 @@ function Hero({ details }: { details: AccountDetails }) {
       <section className="acc-hero" aria-label={t("account.settings.profile")}>
         <div className="acc-hero-main">
           <Badge name={person.name} color={person.color} size={88} />
-          <span className="acc-hero-crown" aria-hidden="true">
-            <CrownIcon size={15} />
-          </span>
+          {person.role === "owner" && (
+            <span className="acc-hero-crown" aria-hidden="true">
+              <CrownIcon size={15} />
+            </span>
+          )}
           <div className="acc-hero-text">
             {editing ? (
               <input
@@ -327,10 +334,19 @@ function Hero({ details }: { details: AccountDetails }) {
             )}
             <p className="acc-hero-mail">{person.email}</p>
             <div className="acc-hero-chips">
-              <span>
-                <CrownIcon size={12} aria-hidden="true" />
-                {t("account.settings.owner")}
-              </span>
+              {person.role === "owner" ? (
+                <span>
+                  <CrownIcon size={12} aria-hidden="true" />
+                  {t("account.settings.owner")}
+                </span>
+              ) : (
+                membership && (
+                  <span>
+                    <UsersIcon size={12} aria-hidden="true" />
+                    {roleName(membership.role)} · {membership.name}
+                  </span>
+                )
+              )}
               <span>
                 <CalendarDaysIcon size={12} aria-hidden="true" />
                 {t("account.settings.since", { date: monthYear(details.createdAt) })}
@@ -651,6 +667,7 @@ function Devices({
 
 function SignOutCard() {
   const [busy, setBusy] = useState(false);
+  const person = usePerson((state) => state.person !== null); // "Your bots keep working" is the owner's: someone invited has none
   return (
     <Target id="account.sign-out">
       <section className="acc-row-card">
@@ -659,7 +676,7 @@ function SignOutCard() {
         </span>
         <div className="acc-row-text">
           <b>{t("account.settings.out.title")}</b>
-          <span>{t("account.settings.out.sub")}</span>
+          <span>{person ? t("people.signOut.sub") : t("account.settings.out.sub")}</span>
         </div>
         <button
           type="button"

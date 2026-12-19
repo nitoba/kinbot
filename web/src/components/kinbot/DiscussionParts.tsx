@@ -2,6 +2,7 @@
 import { Avatar } from "../Avatar";
 import { FaceStack } from "./FaceStack";
 import { useApp } from "../../store";
+import { usePerson } from "../../lib/kinbot/people/personStore";
 import { KeyRoundIcon } from "../../icons";
 
 /** The faces of a discussion's participants, overlapping. */
@@ -39,7 +40,9 @@ export function Faces({
 
 /** The user's own mark: their initial, as the frames draw "You". */
 export function YouMark({ size = 24 }: { size?: number }) {
-  const name = useApp((s) => s.settings?.userName ?? "");
+  const own = useApp((s) => s.settings?.userName ?? "");
+  const person = usePerson((s) => s.person?.name ?? ""); // someone invited has no settings: their account's name
+  const name = own || person;
   return (
     <span
       aria-hidden="true"

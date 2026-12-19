@@ -248,7 +248,7 @@ test("a known device is greeted by name and asked only for the password", async 
   assert.ok(!q("#acc-email"), "no e-mail field");
   assert.equal(q("#acc-password")?.getAttribute("autocomplete"), "current-password");
   assert.ok(disabled(submitButton()), "nothing to send yet");
-  await click(buttonNamed("Not you?"));
+  await click(buttonNamed("Not you? Sign in as someone else"));
   assert.ok(q("#acc-email"), "a new person gives the e-mail too");
   assert.equal(q("#acc-email")?.getAttribute("autocomplete"), "username");
 });
@@ -430,7 +430,7 @@ test("the sign-in speaks Portuguese, with the design's own lines", async () => {
   assert.match(text(), /(Bom dia|Boa tarde|Boa noite), Nitoba/);
   assert.match(text(), /Só falta a sua senha\./);
   assert.match(text(), /A turma está dormindo\./);
-  assert.ok(buttonNamed("Não é você?"));
+  assert.ok(buttonNamed("Não é você? Entrar como outra pessoa"));
   assert.ok(buttonNamed("Esqueci a senha"));
   assert.match(text(), /Continuar conectado neste aparelho/);
 });

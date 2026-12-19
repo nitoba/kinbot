@@ -34,6 +34,8 @@ export type GatewayEventHandlers = {
   onChatTitles?: () => void;
   /** (#306) An organization was made, renamed, deleted or chosen (here or on another device). */
   onOrganizations?: () => void;
+  /** The stream closed (the gateway ended it, or the connection broke): it is opened again, and the page may ask why. */
+  onClosed?: () => void;
 };
 
 export function startGatewayEvents(handlers: GatewayEventHandlers) {
@@ -87,6 +89,7 @@ export function startGatewayEvents(handlers: GatewayEventHandlers) {
       if (source !== es) return;
       es.close();
       source = null;
+      handlers.onClosed?.();
       if (reconnectTimer) clearTimeout(reconnectTimer);
       const delay = backoffMs;
       backoffMs = Math.min(30_000, backoffMs * 2);

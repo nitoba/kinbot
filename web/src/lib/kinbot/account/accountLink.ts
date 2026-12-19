@@ -1,15 +1,16 @@
-// The one-use links `kinbot setup-link` and `kinbot password` make: `/#setup=<token>` and `/#password=<token>`. The token is read
+// The one-use links `kinbot setup-link` and `kinbot password` make: `/#setup=<token>` and `/#password=<token>` (a person's new
+// password link, an admin's, is the same; and an organization's invite is `/#invite=<secret>`, which its page spends). The token is read
 // once and taken out of the address bar at the same moment (the page of a browser's history, a screenshot or a shared screen must
 // not keep it). It is held for this tab only, so a reload in the middle of the form doesn't lose it, and dropped when it is used or
 // found to be no good. The hash is a place the gateway never sees: nothing here is sent anywhere except to `/api/account/link`
 // and the routes that spend it.
 import { create } from "zustand";
 
-export type LinkKind = "setup" | "password";
+export type LinkKind = "setup" | "password" | "invite";
 export type HeldLink = { kind: LinkKind; token: string };
 
 const KEY = "kinbot.account.link";
-const HASH = /^#(setup|password)=([A-Za-z0-9_-]{16,256})$/;
+const HASH = /^#(setup|password|invite)=([A-Za-z0-9_-]{16,256})$/;
 
 /** The link in a hash, or null. Any other hash (the browser window's) is not ours. */
 export const linkOfHash = (hash: string): HeldLink | null => {
@@ -22,7 +23,8 @@ function readStored(): HeldLink | null {
     const value: unknown = JSON.parse(sessionStorage.getItem(KEY) ?? "null");
     if (value && typeof value === "object") {
       const { kind, token } = value as Record<string, unknown>;
-      if ((kind === "setup" || kind === "password") && typeof token === "string" && token) return { kind, token };
+      if ((kind === "setup" || kind === "password" || kind === "invite") && typeof token === "string" && token)
+        return { kind, token };
     }
   } catch {
     /* storage can be off: the link then lives in memory until the page reloads */

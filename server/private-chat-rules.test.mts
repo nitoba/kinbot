@@ -21,7 +21,11 @@ test("a switch is kept across a restart, with who set it and when", async () => 
   assert.deepEqual(changed, [[], [], ["roomA1"]]);
   const second = createPrivateChatRules({ file });
   await second.load();
-  assert.deepEqual(second.botOff("alpha"), { scope: "bot", by: "Bruno Admin", at: "2026-12-20T10:00:00.000Z" }, "a name is one clean line");
+  assert.deepEqual(
+    second.botOff("alpha"),
+    { scope: "bot", by: "Bruno Admin", at: "2026-12-20T10:00:00.000Z" },
+    "a name is one clean line",
+  );
   assert.equal(second.roomOff("roomA1")?.scope, "room");
   assert.equal(second.membersApprove("roomA1"), true);
   assert.equal(second.membersApprove("roomA2"), false);

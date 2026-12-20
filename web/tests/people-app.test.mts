@@ -178,6 +178,7 @@ let rooms: object[];
 let roomBodies: Record<string, object>;
 let requestBodies: Record<string, object[]>;
 let homeBody: { needs: object[]; rooms: object[] };
+let dmBody: { organizations: object[] };
 let answerReply: (path: string, body: any) => Response;
 const posted: { path: string; body: any }[] = [];
 const answers = () => posted.filter((call) => call.path.includes("/requests/"));
@@ -219,6 +220,7 @@ beforeEach(async () => {
   roomBodies = {};
   requestBodies = {};
   homeBody = { needs: [], rooms: [] };
+  dmBody = { organizations: [] };
   answerReply = () => Response.json({ ok: true, answered: null });
   posted.length = 0;
   sessionBody = () => ({ authenticated: true, passwordRequired: true, accessLogin: false, person: person([]) });
@@ -244,6 +246,8 @@ beforeEach(async () => {
       return answerReply(path, body);
     }
     if (path === "/api/home" && !init.method) return Response.json(homeBody);
+    // Private chats (stage 3): the list of what a Member and above may talk to alone.
+    if (path === "/api/dm" && !init.method) return Response.json(dmBody);
     if (path === "/api/home/seen" && init.method === "POST") {
       posted.push({ path, body: JSON.parse(String(init.body)) });
       return Response.json({ ok: true });
@@ -303,7 +307,12 @@ function asMember(role: Role, roomIds: string[] = [FIN, FECH], org = "org_aaaaaa
 test("a member's app asks only for the session, the rooms, Início and the event stream, and shows Início, Needs you and their rooms", async () => {
   asMember("member");
   await render();
-  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/home", "GET /api/rooms", "GET /api/session"]);
+  assert.deepEqual([...new Set(calls)].toSorted(), [
+    "GET /api/dm",
+    "GET /api/home",
+    "GET /api/rooms",
+    "GET /api/session",
+  ]);
   assert.equal(FakeEventSource.all.length, 1, "the event stream is open");
   assert.equal(FakeEventSource.all[0]!.url, "/api/events");
   const nav = sidebar();
@@ -748,7 +757,12 @@ test("a person signing in on the owner's browser never sees the owner's copy: it
     (globalThis as { WebSocket?: unknown }).WebSocket = real;
   }
   // The real boot asked only what a person may, and drew the person's app, not the copy.
-  assert.deepEqual([...new Set(calls)].toSorted(), ["GET /api/home", "GET /api/rooms", "GET /api/session"]);
+  assert.deepEqual([...new Set(calls)].toSorted(), [
+    "GET /api/dm",
+    "GET /api/home",
+    "GET /api/rooms",
+    "GET /api/session",
+  ]);
   assert.ok(sidebar().includes("Ana Beatriz"));
   assert.ok(!text().includes("Contas a pagar"), "no bot of the owner's copy is drawn");
   assert.equal(await app.readBoot(), null, "the owner's copy is gone from the device");

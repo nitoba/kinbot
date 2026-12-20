@@ -21,7 +21,12 @@ const MAX = 2000;
 
 export type Setter = { personId: string; name: string };
 
-type File = { version: 1; bots: Record<string, PrivateOff>; rooms: Record<string, PrivateOff>; membersApprove: string[] };
+type File = {
+  version: 1;
+  bots: Record<string, PrivateOff>;
+  rooms: Record<string, PrivateOff>;
+  membersApprove: string[];
+};
 const empty = (): File => ({ version: 1, bots: {}, rooms: {}, membersApprove: [] });
 
 function off(value: unknown): PrivateOff | null {

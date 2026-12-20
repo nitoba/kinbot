@@ -159,7 +159,10 @@ export function createMemoryReview({
    * (stage 3) Asked before a `memory_remember` is judged: when the bot is answering a person in a private chat, the fact waits for
    * that person's yes (private-memory.mts) and never reaches the ledger an admin reads. `held: false`: the call goes on as before.
    */
-  privateHold?: (slug: string, args: Record<string, unknown>) => Promise<{ held: true; message: string } | { held: false }>;
+  privateHold?: (
+    slug: string,
+    args: Record<string, unknown>,
+  ) => Promise<{ held: true; message: string } | { held: false }>;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({

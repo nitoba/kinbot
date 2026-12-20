@@ -873,3 +873,372 @@
     }
   }
 }
+
+/* ---------- Private chats (organizations stage 3, boards "46 · …") ---------- */
+/* The lock sits in the same box as a room's mark: 36px (44 on the phone's menu), the row's own left padding, nothing nudged by hand. */
+.private-row .private-lock {
+  display: grid;
+  flex-shrink: 0;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+}
+.private-row:hover .private-lock,
+.private-row[aria-current="page"] .private-lock {
+  color: var(--fg);
+}
+.private-list-section .private-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 8px 6px;
+  padding: 0 10px;
+  height: 30px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  color: var(--text-subtle);
+}
+.private-list-section .private-search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--fg);
+  font: inherit;
+  font-size: 13px;
+  outline: none;
+}
+.private-all {
+  margin: 2px 0 0 10px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  color: var(--bot-text, var(--fg));
+  font-size: 12.5px;
+  cursor: pointer;
+}
+.private-quiet {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+
+/* The conversation: a pane of conversations beside the column, as the owner's bot conversation is laid out. */
+.private-chat {
+  flex-direction: row;
+}
+.private-chat.private-solo {
+  position: relative;
+  align-items: center;
+  justify-content: center;
+  background: var(--bg-chat, var(--bg));
+}
+.private-col {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  flex-direction: column;
+}
+.private-pane {
+  display: flex;
+  width: 288px;
+  flex-shrink: 0;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 14px 10px;
+  border-right: 1px solid var(--edge);
+}
+.private-pane[data-inline] {
+  width: auto;
+  max-height: 46vh;
+  border-right: 0;
+  border-bottom: 1px solid var(--edge);
+}
+.private-hero {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.private-hero > div {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+.private-hero b {
+  font-size: 15px;
+}
+.private-hero span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.private-list {
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+}
+.private-group h3 {
+  margin: 10px 8px 4px;
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+.private-chat-row {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 10px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13.5px;
+  text-align: left;
+  cursor: pointer;
+}
+.private-chat-row:hover,
+.private-chat-row[aria-current="page"] {
+  background: var(--fill-1);
+}
+.private-running {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: var(--attention, var(--bot));
+  animation: private-pulse 1.4s ease-in-out infinite;
+}
+@keyframes private-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.private-memory-foot {
+  margin: 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge);
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.private-pill {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  font-size: 11.5px;
+}
+/* "Conversa a sós. Nem os admins …": inside the conversation's own column, on its width, never outside it. */
+.private-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 12px 0 4px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+  font-size: 12.5px;
+  line-height: 18px;
+}
+.private-banner svg {
+  flex-shrink: 0;
+}
+.private-memory {
+  animation: private-card-in 220ms ease-out both;
+}
+@keyframes private-card-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+.private-closed {
+  display: flex;
+  flex-shrink: 0;
+  align-items: center;
+  gap: 12px;
+  margin: 0 auto 18px;
+  padding: 14px 18px;
+  width: min(760px, calc(100% - 32px));
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  background: var(--fill-1);
+  color: var(--text-subtle);
+}
+.private-closed > span {
+  display: grid;
+  flex: 1;
+  gap: 1px;
+  font-size: 13px;
+}
+.private-closed b {
+  color: var(--fg);
+  font-size: 14px;
+}
+.private-closed i,
+.private-offline {
+  font-style: normal;
+}
+.private-offline {
+  margin: 0 auto 6px;
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.private-first-card {
+  display: grid;
+  max-width: 440px;
+  justify-items: center;
+  gap: 14px;
+  padding: 32px 24px;
+  text-align: center;
+  animation: private-card-in 260ms ease-out both;
+}
+.private-first-card h1 {
+  margin: 0;
+  font-family: var(--font-display);
+  font-size: 22px;
+}
+.private-first-card p {
+  margin: 0;
+  color: var(--text-subtle);
+  font-size: 14px;
+  line-height: 21px;
+}
+.private-suggestions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.private-suggestions button {
+  padding: 7px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--fg);
+  font-size: 13px;
+  cursor: pointer;
+}
+.private-suggestions button:hover {
+  background: var(--fill-1);
+}
+.private-error {
+  margin: 0;
+  color: var(--danger-text);
+  font-size: 12.5px;
+}
+.private-back {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+}
+.private-skeleton {
+  width: min(560px, 90%);
+}
+.private-confirm {
+  display: grid;
+  gap: 8px;
+  margin: 8px 24px 0;
+  padding: 12px 14px;
+  border: 1px solid var(--edge);
+  border-radius: 14px;
+  background: var(--fill-1);
+  font-size: 13px;
+}
+.private-confirm input {
+  padding: 6px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface-raised);
+  color: var(--fg);
+  font: inherit;
+}
+.private-confirm-actions {
+  display: flex;
+  gap: 8px;
+}
+.private-need-note {
+  color: var(--text-subtle);
+  font-size: 12px;
+}
+.private-need-done {
+  font-weight: 600;
+}
+/* The admin's switches. */
+.private-rules {
+  margin-top: 28px;
+}
+.private-rules-head h2 {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 15px;
+}
+.private-rules-head p {
+  margin: 2px 0 12px;
+  color: var(--text-subtle);
+  font-size: 13px;
+}
+.private-rules h3 {
+  margin: 14px 0 4px;
+  font-size: 13px;
+}
+.private-rules-list {
+  display: grid;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.private-rules-list > li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--fill-1);
+  font-size: 13.5px;
+}
+.private-rules-list > li > span {
+  display: grid;
+  gap: 1px;
+}
+.private-rules-list i,
+.private-rule-row i {
+  color: var(--text-subtle);
+  font-size: 12px;
+  font-style: normal;
+}
+.private-rule-room {
+  flex-direction: column;
+  align-items: stretch !important;
+}
+.private-rule-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.private-rule-row > span {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .private-memory,
+  .private-first-card,
+  .private-running {
+    animation: none;
+  }
+}

@@ -46,7 +46,7 @@ export function createPrivateNotifier({
         {
           title,
           body: payload.kind === "failed" ? "Couldn't answer" : "Answered",
-          url: `/?dm=${chat.id}`,
+          url: `/?room=${chat.id}`,
           kind: payload.kind,
           tag,
           topic: "botTalk",
@@ -66,13 +66,27 @@ export function createPrivateNotifier({
     // Whoever asked is taken to their chat; an admin to the approval, which shows who asked and what for.
     if (audience.people.has(mark.personId))
       await send(
-        { title, body, url: `/?dm=${chat.id}`, kind: payload.kind, tag, ...(payload.speaker ? { speaker: payload.speaker } : {}) },
+        {
+          title,
+          body,
+          url: `/?room=${chat.id}`,
+          kind: payload.kind,
+          tag,
+          ...(payload.speaker ? { speaker: payload.speaker } : {}),
+        },
         { audience: { people: new Set([mark.personId]), owner: false } },
       );
     const admins = new Set([...audience.people].filter((id) => id !== mark.personId));
     // A question is the asker's alone; the server's owner hears approvals, as they hear every one.
     await send(
-      { title, body, url: "/", kind: payload.kind, tag: `${tag}:admins`, ...(payload.speaker ? { speaker: payload.speaker } : {}) },
+      {
+        title,
+        body,
+        url: "/",
+        kind: payload.kind,
+        tag: `${tag}:admins`,
+        ...(payload.speaker ? { speaker: payload.speaker } : {}),
+      },
       { audience: { people: admins, owner: payload.ask === "approval" } },
     );
   };

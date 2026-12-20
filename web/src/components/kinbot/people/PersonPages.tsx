@@ -15,6 +15,7 @@ import { Empty } from "../finish";
 import { KinbotMark } from "../KinbotMark";
 import type { RoomSummary } from "../../../lib/rooms";
 import { homeUnread, loadHome, useHome, type NeedView } from "../../../lib/kinbot/people/roomRequests";
+import { answerPrivateNeed } from "../../../lib/kinbot/people/privateChats";
 import { PersonBadge, roleName } from "./PeopleParts";
 
 function Head({ title, narrow, onBack }: { title: string; narrow: boolean; onBack?: () => void }) {
@@ -181,9 +182,94 @@ const NEED_TEXT = {
   failed: "people.needs.failed",
 } as const;
 
+/**
+ * An approval raised in somebody's private chat (board "46 · A sós · estados"): who asked and what the bot wants to do, with the buttons
+ * for an admin, and never a word of the conversation: the chat is not here, and has no name.
+ */
+function PrivateNeed({ need }: { need: NeedView }) {
+  const [busy, setBusy] = useState<"approve" | "deny" | null>(null);
+  const [outcome, setOutcome] = useState<{
+    ok: boolean;
+    by: string | null;
+    at: string | null;
+    action: "approve" | "deny";
+  } | null>(null);
+  const [failed, setFailed] = useState(false);
+  const at = need.at ? new Date(need.at) : null;
+  const act = async (action: "approve" | "deny") => {
+    if (busy) return;
+    setBusy(action);
+    setFailed(false);
+    const done = await answerPrivateNeed(need, action);
+    setBusy(null);
+    if (done.ok) {
+      setOutcome({ ok: true, by: null, at: null, action });
+      void loadHome();
+    } else if (done.code === "already-answered" || done.code === "gone") {
+      setOutcome({ ok: false, by: done.by, at: done.at, action });
+      void loadHome();
+    } else setFailed(true);
+  };
+  const time = at && !Number.isNaN(at.getTime()) ? fmt.date(at, "time") : "";
+  return (
+    <li data-testid="private-need">
+      <div className="people-room-card private-need" data-need="approval">
+        <span className="people-row-copy">
+          <b>{t("private.needs.title", { bot: need.botName ?? "" })}</b>
+          <span>
+            {t("private.needs.sub", { name: need.askedBy?.name ?? t("people.room.someone") })}
+            {time ? ` · ${time}` : ""}
+          </span>
+          <span>
+            {t(
+              need.what
+                ? (`people.request.what.${need.what}` as "people.request.what.command")
+                : "people.request.what.other",
+              { bot: need.botName ?? "" },
+            )}
+          </span>
+          <span className="private-need-note">{t("private.needs.note")}</span>
+          {outcome ? (
+            <span role="status" className="private-need-done">
+              {outcome.ok
+                ? t(outcome.action === "approve" ? "private.needs.approved" : "private.needs.denied")
+                : t("private.needs.answered", {
+                    name: outcome.by ?? t("people.approval.anAdmin"),
+                    time: outcome.at ? fmt.date(new Date(outcome.at), "time") : "",
+                  })}
+            </span>
+          ) : (
+            need.mayAnswer && (
+              <span className="mt-2 flex gap-2">
+                <Pill loading={busy === "approve"} disabled={busy !== null} onClick={() => void act("approve")}>
+                  {t("private.needs.approve")}
+                </Pill>
+                <Pill
+                  variant="soft"
+                  loading={busy === "deny"}
+                  disabled={busy !== null}
+                  onClick={() => void act("deny")}
+                >
+                  {t("private.needs.deny")}
+                </Pill>
+              </span>
+            )
+          )}
+          {failed && (
+            <span role="alert" className="text-danger">
+              {t("private.needs.failed")}
+            </span>
+          )}
+        </span>
+      </div>
+    </li>
+  );
+}
+
 /** One thing waiting for them: which room, which bot, and what (an approval they may answer, a question, a message nobody answered). */
 function Need({ need }: { need: NeedView }) {
   const at = need.at ? new Date(need.at) : null;
+  if (need.private) return <PrivateNeed need={need} />;
   return (
     <li>
       <button type="button" className="people-room-card" data-need={need.kind} onClick={() => selectRoom(need.roomId)}>
@@ -207,7 +293,7 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
   useEffect(() => {
     void loadHome();
   }, []);
-  const waiting = (needs ?? []).filter((need) => roomsById[need.roomId]);
+  const waiting = (needs ?? []).filter((need) => need.private || roomsById[need.roomId]);
   return (
     <section aria-label={t("needs.title")} className="flex min-w-0 flex-1 flex-col bg-chat">
       <Head title={t("needs.title")} narrow={narrow} {...(onBack ? { onBack } : {})} />

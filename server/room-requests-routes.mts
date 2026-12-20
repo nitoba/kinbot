@@ -60,7 +60,9 @@ export function createRequestRoutes({
           send(
             res,
             200,
-            more.length ? { ...home, needs: [...home.needs, ...more].toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? "")) } : home,
+            more.length
+              ? { ...home, needs: [...home.needs, ...more].toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? "")) }
+              : home,
             NO_STORE,
           ),
           true

@@ -25,6 +25,8 @@ let opened = false;
 let wanted = 0;
 let handlers: RoomLiveHandlers | null = null;
 let connected = false;
+/** Which channel: the rooms' (`/api/room-live`) or a person's private chats' (`/api/dm-live`). Only one is open at a time. */
+let channel = "/api/room-live";
 
 /** Whether the channel is open now: the page does not read the room again meanwhile. */
 export const liveOpen = () => connected;
@@ -34,7 +36,7 @@ const TYPES = ["hello", "turn", "reply", "requests", "room", "resync", "end"] as
 function connect() {
   if (source || !handlers || typeof EventSource === "undefined") return;
   if (typeof navigator !== "undefined" && navigator.onLine === false) return;
-  const es = openEventSource("/api/room-live");
+  const es = openEventSource(channel);
   source = es;
   for (const type of TYPES)
     es.addEventListener(type, (frame) => {
@@ -70,7 +72,15 @@ function connect() {
 }
 
 /** Opens the channel while someone looks at a room (several may); the returned function lets go. It closes when nobody does. */
-export function startRoomLive(next: RoomLiveHandlers): () => void {
+export function startRoomLive(next: RoomLiveHandlers, path = "/api/room-live"): () => void {
+  if (path !== channel && source) {
+    // A page of another kind took over: the old channel is let go of before the new one opens.
+    source.close();
+    source = null;
+    connected = false;
+    opened = false;
+  }
+  channel = path;
   handlers = next;
   wanted += 1;
   connect();
@@ -102,5 +112,6 @@ export function resetRoomLiveForTest() {
   opened = false;
   backoff = 1_000;
   handlers = null;
+  channel = "/api/room-live";
   resetRoomRequestsForTest();
 }

@@ -79,8 +79,7 @@ export type TurnAttribution = { orgId: string; roomId: string | null; personId: 
 
 /** What the spend gate answers before a person's turn runs (server/spend-gate.mts, optional: without it nothing is limited). */
 export type SpendAnswer =
-  | { ok: true }
-  | { ok: false; reason: "person-limit" | "room-limit" | "org-limit"; resetsAt: string };
+  { ok: true } | { ok: false; reason: "person-limit" | "room-limit" | "org-limit"; resetsAt: string };
 
 /** What is waiting for one person in Needs you (`GET /api/home`). */
 export type NeedView = {

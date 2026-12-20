@@ -87,11 +87,23 @@ test("in a private chat a member's bot may ask to remember (held for their yes),
   t.after(kit.done);
   await talking(kit, "ana", "alpha");
   const guard = createGuestToolGuard(async () => await kit.chats.list());
-  assert.equal(await guard("alpha", guestToolNeed("memory_remember"), "memory_remember"), null, "held for the person's yes");
+  assert.equal(
+    await guard("alpha", guestToolNeed("memory_remember"), "memory_remember"),
+    null,
+    "held for the person's yes",
+  );
   for (const tool of ["vault_list", "self_change_instructions", "schedule_task", "memory_remember"])
-    assert.match((await guard("alpha", guestToolNeed(tool))) ?? "", /an admin/, `${tool} asks an admin's role without the exception`);
+    assert.match(
+      (await guard("alpha", guestToolNeed(tool))) ?? "",
+      /an admin/,
+      `${tool} asks an admin's role without the exception`,
+    );
   for (const tool of ["vault_list", "self_change_instructions", "schedule_task"])
-    assert.match((await guard("alpha", guestToolNeed(tool), tool)) ?? "", /an admin/, `${tool} is an admin's even in a private chat`);
+    assert.match(
+      (await guard("alpha", guestToolNeed(tool), tool)) ?? "",
+      /an admin/,
+      `${tool} is an admin's even in a private chat`,
+    );
   assert.match((await guard("alpha", guestToolNeed("bot_create"), "bot_create")) ?? "", /server's owner/);
   // The same person in a room: no exception.
   const inRoom = [
@@ -135,11 +147,17 @@ test("an approval from a private chat reaches the admins without a word of it; t
   assert.ok(isGate(sneaky) && sneaky.gate === 404, "an admin doesn't open the chat's own routes");
   // A member can't answer an approval at the admins' route; a visitor and another organization neither.
   for (const who of ["ana", "bia", "vis", "carl", "server-owner-no-chat"])
-    assert.ok(isGate(await kit.call(who, "POST", `/api/dm-requests/${chat.id}/1/approve`, { threadId: `thread-${chat.id}` })), who);
+    assert.ok(
+      isGate(await kit.call(who, "POST", `/api/dm-requests/${chat.id}/1/approve`, { threadId: `thread-${chat.id}` })),
+      who,
+    );
   assert.deepEqual(kit.responded, []);
   // An admin approves: only "accept" reaches T3. The second admin to try is told who was first.
   kit.held.dee = { [ORG_A]: { role: "admin", rooms: [] } };
-  const done = await kit.call("adm", "POST", `/api/dm-requests/${chat.id}/1/approve`, { threadId: `thread-${chat.id}`, decision: "always" });
+  const done = await kit.call("adm", "POST", `/api/dm-requests/${chat.id}/1/approve`, {
+    threadId: `thread-${chat.id}`,
+    decision: "always",
+  });
   assert.ok(!isGate(done) && done.status === 200, JSON.stringify(done));
   assert.deepEqual(kit.responded, [{ threadId: `thread-${chat.id}`, requestId: "1", input: { decision: "accept" } }]);
   const late = await kit.call("dee", "POST", `/api/dm-requests/${chat.id}/1/deny`, { threadId: `thread-${chat.id}` });
@@ -166,7 +184,9 @@ test("an approval's push reaches the admins (and the server's owner) with no wor
     ask: "approval",
     author: (await kit.chats.get(chat.id))!.turns[0]!.author ?? null,
   });
-  const to = kit.pushes.map((one) => [...one.to.audience.people].sort().join(",") + (one.to.audience.owner ? "+owner" : ""));
+  const to = kit.pushes.map(
+    (one) => [...one.to.audience.people].toSorted().join(",") + (one.to.audience.owner ? "+owner" : ""),
+  );
   // The admins, and the server's owner (who hears every approval). The person who asked is a member: it waits in their chat.
   assert.deepEqual(to, ["adm+owner"]);
   assert.equal(kit.pushes[0]!.push.body, "Waiting for an approval");
@@ -179,7 +199,9 @@ test("the admin's switches are the admins': a member can't read or set them, ano
   for (const who of ["ana", "vis", "carl"]) {
     const read = await kit.call(who, "GET", `/api/organizations/${ORG_A}/private-chats`);
     assert.ok(isGate(read) && read.gate === 404, who);
-    const set = await kit.call(who, "PUT", `/api/organizations/${ORG_A}/private-chats`, { membersApprove: { roomA1: true } });
+    const set = await kit.call(who, "PUT", `/api/organizations/${ORG_A}/private-chats`, {
+      membersApprove: { roomA1: true },
+    });
     assert.ok(isGate(set) && set.gate === 404, who);
   }
   assert.equal(kit.rules.membersApprove("roomA1"), false);
@@ -194,7 +216,10 @@ test("the admin's switches are the admins': a member can't read or set them, ano
   assert.ok(kit.lived.includes("roomA1"), "the live channels look again: an open card follows the switch");
   assert.equal(kit.rules.botOff("alpha")?.scope, "bot");
   // Not another organization's bot or room, and nothing at all is changed when one is named.
-  const foreign = await kit.call("adm", "PUT", `/api/organizations/${ORG_A}/private-chats`, { bots: { bravo: true }, rooms: { roomA1: true } });
+  const foreign = await kit.call("adm", "PUT", `/api/organizations/${ORG_A}/private-chats`, {
+    bots: { bravo: true },
+    rooms: { roomA1: true },
+  });
   assert.ok(!isGate(foreign) && foreign.status === 404);
   assert.equal(kit.rules.roomOff("roomA1"), null);
   const wrong = await kit.call("adm", "PUT", `/api/organizations/${ORG_A}/private-chats`, { bots: { alpha: "yes" } });

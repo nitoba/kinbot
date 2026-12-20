@@ -33,7 +33,10 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body));
 };
 
-async function setup(initial = "# Atlas memory\n\n", privateHold?: Parameters<typeof createMemoryReview>[0]["privateHold"]) {
+async function setup(
+  initial = "# Atlas memory\n\n",
+  privateHold?: Parameters<typeof createMemoryReview>[0]["privateHold"],
+) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
   const botDir = path.join(root, "bots", "atlas");
   mkdirSync(path.join(botDir, "memory"), { recursive: true });

@@ -43,6 +43,29 @@ import type { PrivateChatView, PrivateHome } from "../shared/private-chats.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
 
+const authorFor = (
+  principal: Extract<NonNullable<ReturnType<typeof gatePrincipalOf>>, { kind: "person" }>,
+  viewer: Viewer,
+  orgId: string,
+): MessageAuthor | null =>
+  authorOf(principal, {
+    name: viewer.name,
+    roleIn: (person) => person.memberships.find((held) => held.orgId === orgId)?.role ?? null,
+  });
+
+const only = <T,>(table: Record<string, T>, ids: Set<string>) =>
+  Object.fromEntries(Object.entries(table).filter(([key]) => ids.has(key)));
+
+const switchesOf = (value: unknown): Record<string, boolean> | null =>
+  value === undefined
+    ? {}
+    : value &&
+        typeof value === "object" &&
+        !Array.isArray(value) &&
+        Object.values(value).every((one) => typeof one === "boolean")
+      ? (value as Record<string, boolean>)
+      : null;
+
 export type DmRoutesDeps = {
   chats: PrivateChats;
   engine: RoomEngine;
@@ -68,6 +91,8 @@ export type DmRoutesDeps = {
   };
   /** The person's role in an organization right now; null when they have none. */
   roleOf: (personId: string, orgId: string) => OrgRole | null;
+  /** What the admins' switches name: the organization's bots and top-level rooms, by name (a switch that is off still lists its bot). */
+  named: (orgId: string) => Promise<{ bots: { slug: string; name: string }[]; rooms: { id: string; name: string }[] }>;
   viewerOf: (req: IncomingMessage) => Promise<Viewer | null>;
   /** What names the browser a request is from (the account's device), so a person's tabs share one gate check a look. */
   sessionKey: (req: IncomingMessage) => string;
@@ -122,16 +147,6 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     };
   }
 
-  const authorFor = (
-    principal: Extract<NonNullable<ReturnType<typeof gatePrincipalOf>>, { kind: "person" }>,
-    viewer: Viewer,
-    orgId: string,
-  ): MessageAuthor | null =>
-    authorOf(principal, {
-      name: viewer.name,
-      roleIn: (person) => person.memberships.find((held) => held.orgId === orgId)?.role ?? null,
-    });
-
   async function home(req: IncomingMessage, res: ServerResponse) {
     const scope = gateScopeOf(req);
     const principal = gatePrincipalOf(req);
@@ -164,7 +179,12 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const found = error as { status?: number; message?: string; code?: string };
     if (typeof found.status === "number" && found.status < 500)
       return (
-        send(res, found.status, { error: found.message ?? "failed", ...(found.code ? { code: found.code } : {}) }, NO_STORE),
+        send(
+          res,
+          found.status,
+          { error: found.message ?? "failed", ...(found.code ? { code: found.code } : {}) },
+          NO_STORE,
+        ),
         true
       );
     log(`[private-chats] ${found.message ?? "failed"}`);
@@ -176,7 +196,8 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     if (!own) return (none(res), true);
     const { chat, mark, viewer, principal } = own;
     const closed = await chats.closedReason(chat);
-    if (closed) return (send(res, 409, { error: "This chat can't take messages now.", code: "off", closed }, NO_STORE), true);
+    if (closed)
+      return (send(res, 409, { error: "This chat can't take messages now.", code: "off", closed }, NO_STORE), true);
     const attribution: TurnAttribution = {
       orgId: mark.orgId,
       roomId: null,
@@ -189,7 +210,12 @@ export function createDmRoutes(deps: DmRoutesDeps) {
         send(
           res,
           429,
-          { error: "A spending limit was reached.", code: "spend-limit", reason: spent.reason, resetsAt: spent.resetsAt },
+          {
+            error: "A spending limit was reached.",
+            code: "spend-limit",
+            reason: spent.reason,
+            resetsAt: spent.resetsAt,
+          },
           NO_STORE,
         ),
         true
@@ -232,7 +258,8 @@ export function createDmRoutes(deps: DmRoutesDeps) {
 
   async function inputOf(req: IncomingMessage, action: string) {
     const body = await deps.readBody(req, 256 << 10);
-    const threadId = typeof body?.threadId === "string" && /^[\w.:-]{1,200}$/.test(body.threadId) ? body.threadId : null;
+    const threadId =
+      typeof body?.threadId === "string" && /^[\w.:-]{1,200}$/.test(body.threadId) ? body.threadId : null;
     if (!threadId) return { error: { error: "Say which thread: threadId.", code: "bad-answer" } } as const;
     let input: AnswerInput | null = null;
     if (action === "approve") input = { decision: "accept" };
@@ -246,7 +273,13 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     return { threadId, input } as const;
   }
 
-  async function requestsOf(req: IncomingMessage, res: ServerResponse, id: string, requestId?: string, action?: string) {
+  async function requestsOf(
+    req: IncomingMessage,
+    res: ServerResponse,
+    id: string,
+    requestId?: string,
+    action?: string,
+  ) {
     const own = await ownChat(req, id);
     if (!own) return (none(res), true);
     const method = req.method ?? "GET";
@@ -270,20 +303,28 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     if (!principal || !viewer || !chat?.privateChat || principal.kind === "bot") return (none(res), true);
     const read = await inputOf(req, action);
     if ("error" in read) return (send(res, 400, read.error, NO_STORE), true);
-    if (!("decision" in read.input)) return (send(res, 400, { error: "That is not an approval.", code: "bad-answer" }, NO_STORE), true);
+    if (!("decision" in read.input))
+      return (send(res, 400, { error: "That is not an approval.", code: "bad-answer" }, NO_STORE), true);
     const outcome = await deps.requests.answer(viewer, id, { threadId: read.threadId, requestId }, read.input);
     deps.live.poke(id);
     return (send(res, outcome.status, outcome.body, NO_STORE), true);
   }
 
-  async function memoryDecision(req: IncomingMessage, res: ServerResponse, id: string, memoryId: string, action: string) {
+  async function memoryDecision(
+    req: IncomingMessage,
+    res: ServerResponse,
+    id: string,
+    memoryId: string,
+    action: string,
+  ) {
     const own = await ownChat(req, id);
     if (!own) return (none(res), true);
     const done = await deps.memory.decide(own.chat, memoryId, action === "keep", {
       personId: own.principal.personId,
       name: own.viewer.name,
     });
-    if (!done) return (send(res, 404, { error: "That isn't waiting any more.", code: "unknown-memory" }, NO_STORE), true);
+    if (!done)
+      return (send(res, 404, { error: "That isn't waiting any more.", code: "unknown-memory" }, NO_STORE), true);
     deps.live.poke(id);
     return (send(res, 200, { ok: true, result: done.result, message: done.message }, NO_STORE), true);
   }
@@ -293,38 +334,39 @@ export function createDmRoutes(deps: DmRoutesDeps) {
   async function rulesOf(req: IncomingMessage, res: ServerResponse, orgId: string) {
     const principal = gatePrincipalOf(req);
     const viewer = await deps.viewerOf(req);
-    if (!principal || !viewer || (principal.kind !== "server-owner" && principal.kind !== "person")) return (none(res), true);
+    if (!principal || !viewer || (principal.kind !== "server-owner" && principal.kind !== "person"))
+      return (none(res), true);
     const role = principal.kind === "server-owner" ? "owner" : deps.roleOf(principal.personId, orgId);
     if ((role !== "admin" && role !== "owner") || !deps.world.orgExists(orgId)) return (none(res), true);
-    const mine = <T,>(table: Record<string, T>, orgOf: (key: string) => string | null) =>
-      Object.fromEntries(Object.entries(table).filter(([key]) => orgOf(key) === orgId));
-    const view = () => {
+    const view = async () => {
       const snapshot = deps.rules.snapshot();
+      const named = await deps.named(orgId);
+      const botIds = new Set(named.bots.map((bot) => bot.slug));
+      const roomIds = new Set(named.rooms.map((room) => room.id));
       return {
+        ...named,
         rules: {
-        bots: mine(snapshot.bots, deps.world.botOrg),
-        rooms: mine(snapshot.rooms, deps.world.roomOrg),
-        membersApprove: snapshot.membersApprove.filter((room) => deps.world.roomOrg(room) === orgId),
-      },
+          bots: only(snapshot.bots, botIds),
+          rooms: only(snapshot.rooms, roomIds),
+          membersApprove: snapshot.membersApprove.filter((room) => roomIds.has(room)),
+        },
       };
     };
-    if ((req.method ?? "GET") === "GET") return (send(res, 200, view(), NO_STORE), true);
+    if ((req.method ?? "GET") === "GET") return (send(res, 200, await view(), NO_STORE), true);
     if (req.method !== "PUT") return (send(res, 405, { error: "method not allowed" }), true);
     const body = (await deps.readBody(req, 16 << 10)) ?? {};
-    const table = (value: unknown): Record<string, boolean> | null =>
-      value === undefined
-        ? {}
-        : value && typeof value === "object" && !Array.isArray(value) && Object.values(value).every((one) => typeof one === "boolean")
-          ? (value as Record<string, boolean>)
-          : null;
-    const bots = table(body.bots);
-    const rooms = table(body.rooms);
-    const approves = table(body.membersApprove);
-    if (!bots || !rooms || !approves) return (send(res, 400, { error: "Send each switch as true or false." }, NO_STORE), true);
-    // Only things of this organization: another's bot or room is not found, and nothing at all is changed.
+    const bots = switchesOf(body.bots);
+    const rooms = switchesOf(body.rooms);
+    const approves = switchesOf(body.membersApprove);
+    if (!bots || !rooms || !approves)
+      return (send(res, 400, { error: "Send each switch as true or false." }, NO_STORE), true);
+    // Only things this organization has: another's bot or room, or one that isn't there, is not found, and nothing is changed.
+    const there = await deps.named(orgId);
+    const botIds = new Set(there.bots.map((bot) => bot.slug));
+    const roomIds = new Set(there.rooms.map((room) => room.id));
     if (
-      Object.keys(bots).some((slug) => deps.world.botOrg(slug) !== orgId) ||
-      [...Object.keys(rooms), ...Object.keys(approves)].some((room) => deps.world.roomOrg(room) !== orgId)
+      Object.keys(bots).some((slug) => !botIds.has(slug)) ||
+      [...Object.keys(rooms), ...Object.keys(approves)].some((room) => !roomIds.has(room))
     )
       return (none(res), true);
     const by = { personId: principal.personId, name: cleanName(viewer.name) || "Someone" };
@@ -332,7 +374,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     for (const [room, closed] of Object.entries(rooms)) await deps.rules.setRoom(room, closed, by);
     for (const [room, on] of Object.entries(approves)) await deps.rules.setMembersApprove(room, on);
     deps.roomsChanged(Object.keys(approves));
-    return (send(res, 200, view(), NO_STORE), true);
+    return (send(res, 200, await view(), NO_STORE), true);
   }
 
   // ---------- live ----------
@@ -383,13 +425,23 @@ export function createDmRoutes(deps: DmRoutesDeps) {
         const files = DM_FILES.exec(path);
         const requestsRoute = DM_REQUESTS.exec(path);
         const memory = DM_MEMORY.exec(path);
-        if (path !== DM_LIST && path !== DM_LIVE && !approving && !rules && !chatRoute && !files && !requestsRoute && !memory)
+        if (
+          path !== DM_LIST &&
+          path !== DM_LIVE &&
+          !approving &&
+          !rules &&
+          !chatRoute &&
+          !files &&
+          !requestsRoute &&
+          !memory
+        )
           return false;
         if (method !== "GET" && method !== "HEAD") {
           if (!deps.checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
           if (!(files && method === "POST")) deps.requireJson(req);
         }
-        if (path === DM_LIVE) return method === "GET" ? await live(req, res, url) : (send(res, 405, { error: "method not allowed" }), true);
+        if (path === DM_LIVE)
+          return method === "GET" ? await live(req, res, url) : (send(res, 405, { error: "method not allowed" }), true);
         if (path === DM_LIST) {
           if (method === "GET") return await home(req, res);
           if (method === "POST") return await create(req, res, url);

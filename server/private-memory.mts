@@ -30,7 +30,13 @@ export type Proposed = {
 type File = { version: 1; chats: Record<string, Proposed[]> };
 
 const clip = (value: unknown, max: number) =>
-  typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+  typeof value === "string"
+    ? value
+        .replace(/[\p{Cc}\p{Cf}]/gu, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, max)
+    : "";
 
 export type HeldAnswer = { held: true; message: string } | { held: false };
 

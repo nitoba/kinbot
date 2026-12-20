@@ -46,13 +46,32 @@ export type PrivateWorld = {
   /** Every room (never a private chat). */
   rooms(): Promise<ReadonlyArray<{ id: string; parentId?: string | null; members: ReadonlyArray<{ slug: string }> }>>;
   /** The bots a chat may be with: not adopted, with the face the list shows. */
-  bots(): Promise<ReadonlyArray<{ slug: string; name: string; label?: string; color?: string; shape?: string; avatarImage?: string | null }>>;
+  bots(): Promise<
+    ReadonlyArray<{
+      slug: string;
+      name: string;
+      label?: string;
+      color?: string;
+      shape?: string;
+      avatarImage?: string | null;
+    }>
+  >;
   /** Why a bot can't be shared with people (`shareBlockers`); empty: it can. */
   blockers(slug: string): Promise<string[]>;
 };
 
 type Gone = Record<string, string>;
 const goneKey = (orgId: string, personId: string) => `${orgId}\n${personId}`;
+
+/** The name the person (or, by default, their first words) gave a conversation. Only ever shown to that person. */
+export const titleOf = (chat: Room): string =>
+  chat.description ||
+  (chat.turns
+    .find((turn) => turn.text.trim())
+    ?.text.trim()
+    .replace(/\s+/g, " ")
+    .slice(0, 60) ??
+    "");
 
 export function createPrivateChats({
   file,
@@ -101,7 +120,10 @@ export function createPrivateChats({
     const mine = (room: (typeof rooms)[number]) =>
       isAdmin(held.role) ||
       held.rooms.includes(room.id) ||
-      (room.parentId ? held.rooms.includes(room.parentId) || rooms.some((one) => one.id === room.parentId && held.rooms.includes(one.id)) : false);
+      (room.parentId
+        ? held.rooms.includes(room.parentId) ||
+          rooms.some((one) => one.id === room.parentId && held.rooms.includes(one.id))
+        : false);
     const via = new Map<string, string[]>();
     const bots = await world.bots();
     if (isAdmin(held.role)) for (const bot of bots) if (world.botOrg(bot.slug) === orgId) via.set(bot.slug, []);
@@ -147,21 +169,21 @@ export function createPrivateChats({
     return null;
   }
 
-  /** The name the person (or, by default, their first words) gave a conversation. Only ever shown to that person. */
-  const titleOf = (chat: Room): string =>
-    chat.description || (chat.turns.find((turn) => turn.text.trim())?.text.trim().replace(/\s+/g, " ").slice(0, 60) ?? "");
-
   const summary = async (chat: Room, running: (id: string) => boolean): Promise<PrivateChatSummary> => {
     const mark = chat.privateChat!;
     const lastTurn = chat.turns.at(-1);
-    const lastRun = chat.turns.flatMap((turn) => turn.runs.map((run) => run.at ?? "")).sort().at(-1) ?? "";
+    const lastRun =
+      chat.turns
+        .flatMap((turn) => turn.runs.map((run) => run.at ?? ""))
+        .toSorted()
+        .at(-1) ?? "";
     return {
       id: chat.id,
       orgId: mark.orgId,
       slug: mark.slug,
       title: titleOf(chat),
       createdAt: chat.createdAt,
-      lastAt: [lastTurn?.at ?? "", lastRun, chat.createdAt].sort().at(-1)!,
+      lastAt: [lastTurn?.at ?? "", lastRun, chat.createdAt].toSorted().at(-1)!,
       running: running(chat.id) || chat.turns.some((turn) => turn.status === "queued" || turn.status === "running"),
       closed: await closedReason(chat),
     };
@@ -189,7 +211,9 @@ export function createPrivateChats({
   }
 
   async function dropChat(chat: Room, deleteThreads: (chat: Room) => Promise<void>) {
-    await deleteThreads(chat).catch((error) => log(`private-chats: couldn't delete a thread: ${(error as Error).message}`));
+    await deleteThreads(chat).catch((error) =>
+      log(`private-chats: couldn't delete a thread: ${(error as Error).message}`),
+    );
     await store.remove(chat.id).catch(() => {});
   }
 
@@ -261,7 +285,9 @@ export function createPrivateChats({
         throw Object.assign(new RoomsError("This bot can't be shared with people.", 409), { code: "not-shareable" });
       const mine = (await store.list()).filter((chat) => chat.privateChat?.personId === person.personId);
       if (mine.length >= MAX_CHATS)
-        throw Object.assign(new RoomsError("Too many conversations. Delete one first.", 429), { code: "too-many-chats" });
+        throw Object.assign(new RoomsError("Too many conversations. Delete one first.", 429), {
+          code: "too-many-chats",
+        });
       const chat = await store.create({
         name: `a-sos-${randomBytes(6).toString("hex")}`,
         description: cleanName(title).slice(0, TITLE_MAX),

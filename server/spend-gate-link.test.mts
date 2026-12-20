@@ -30,13 +30,18 @@ test("with one, its answer is the turn's", async () => {
 test("a gate that throws, or a module that has none, lets the turn through", async () => {
   const dir = testDir("gate-");
   const lines: string[] = [];
-  await fs.writeFile(path.join(dir, "broken.mts"), `export const spendGate = { allows: () => { throw new Error("db"); } };\n`);
+  await fs.writeFile(
+    path.join(dir, "broken.mts"),
+    `export const spendGate = { allows: () => { throw new Error("db"); } };\n`,
+  );
   const broken = await loadSpendGate((line) => lines.push(line), pathToFileURL(path.join(dir, "broken.mts")).href);
   assert.deepEqual(broken(attribution), { ok: true });
   broken(attribution);
   assert.equal(lines.length, 1, "said once");
   await fs.writeFile(path.join(dir, "other.mts"), `export const spendGate = 3;\n`);
-  assert.deepEqual((await loadSpendGate(() => {}, pathToFileURL(path.join(dir, "other.mts")).href))(attribution), { ok: true });
+  assert.deepEqual((await loadSpendGate(() => {}, pathToFileURL(path.join(dir, "other.mts")).href))(attribution), {
+    ok: true,
+  });
 });
 
 test("a private chat's runs are attributed to their person, a room's are not", () => {
@@ -49,6 +54,6 @@ test("a private chat's runs are attributed to their person, a room's are not", (
       ],
     },
   ]);
-  assert.deepEqual([...map.keys()].sort(), ["r1", "w1"]);
+  assert.deepEqual([...map.keys()].toSorted(), ["r1", "w1"]);
   assert.deepEqual(map.get("r1"), attribution);
 });

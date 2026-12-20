@@ -6662,7 +6662,10 @@ function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
     room: async (room, roster) =>
       personRoom(room, roster as ReadonlyMap<string, RosterFace>, await roomReplies.forRoom(room), {
         admin: ["admin", "owner"].includes(roleInRoom(principal, room.id) ?? ""),
-        rules: { membersApprove: privateRules.membersApprove(room.id), privateChatsOff: privateRules.roomOff(room.id) !== null },
+        rules: {
+          membersApprove: privateRules.membersApprove(room.id),
+          privateChatsOff: privateRules.roomOff(room.id) !== null,
+        },
       }),
     summary: personSummary,
     turn: (room, turn) => personTurn(room, turn),
@@ -6748,7 +6751,11 @@ const notifyPrivateChat = createPrivateNotifier({
   botName: async (slug) => (slug ? ((await getBot(slug).catch(() => null))?.name ?? slug) : ""),
   send: async ({ speaker, ...push }, to) =>
     pushStore.send(
-      { ...push, timestamp: Date.now(), ...(await roomIdentity(speaker ? await getBot(speaker).catch(() => null) : null)) },
+      {
+        ...push,
+        timestamp: Date.now(),
+        ...(await roomIdentity(speaker ? await getBot(speaker).catch(() => null) : null)),
+      },
       to,
     ),
 });
@@ -6802,6 +6809,17 @@ const dmRoutes = createDmRoutes({
     roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
   },
   roleOf: (personId, orgId) => peopleWire?.people.store.membership(personId, orgId)?.role ?? null,
+  named: async (orgId) => {
+    const store = organizationsLink.store();
+    return {
+      bots: (await listBots())
+        .filter((bot) => !bot.adopted && store?.botOrganization(bot.slug) === orgId)
+        .map((bot) => ({ slug: bot.slug, name: bot.name })),
+      rooms: (await rooms.list())
+        .filter((room) => !room.parentId && store?.roomOrganization(room.id) === orgId)
+        .map((room) => ({ id: room.id, name: room.name })),
+    };
+  },
   viewerOf,
   sessionKey: sessionKeyOf,
   deleteChat: deletePrivateChat,
@@ -6825,7 +6843,9 @@ await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
 );
 /** The 30 days a person's private chats are kept once they lose their access (private-chats.mts `sweep`). */
 const sweepPrivateChats = () =>
-  void privateChats.sweep(deletePrivateChat).catch((error) => console.warn("[private-chats]", (error as Error).message));
+  void privateChats
+    .sweep(deletePrivateChat)
+    .catch((error) => console.warn("[private-chats]", (error as Error).message));
 setInterval(sweepPrivateChats, 60 * 60_000).unref();
 
 // A server request always has its url and method.
@@ -7526,6 +7546,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });

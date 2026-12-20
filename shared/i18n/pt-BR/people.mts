@@ -142,7 +142,8 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "people.menu.remove": "Remover da organização",
   "people.menu.title": "Menu",
   "people.remove.title": "Remover {name}?",
-  "people.remove.text": "A pessoa perde o acesso agora, em todos os aparelhos. As mensagens dela nas salas ficam.",
+  "people.remove.text":
+    "A pessoa perde o acesso agora, em todos os aparelhos. As mensagens dela nas salas ficam. As conversas a sós dela são apagadas em 30 dias; se você a convidar de novo antes disso, elas voltam.",
   "people.remove.confirm": "Remover",
   "people.reset.title": "Nova senha para {name}",
   "people.reset.making": "Gerando o link…",

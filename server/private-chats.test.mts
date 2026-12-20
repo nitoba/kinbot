@@ -6,7 +6,7 @@ import { ORG_A, ORG_B, privateKit } from "./fake-private-chats.mts";
 import { RETENTION_MS } from "./private-chats.mts";
 
 const DAY = 24 * 3600_000;
-const slugs = (list: { slug: string }[]) => list.map((bot) => bot.slug).sort();
+const slugs = (list: { slug: string }[]) => list.map((bot) => bot.slug).toSorted();
 
 test("a member may talk alone with the shareable bots of the rooms they are in; a visitor with none", async (t) => {
   const kit = await privateKit();
@@ -50,17 +50,28 @@ test("the admin turns private chats off for a bot or for a room: new chats stop,
   assert.equal(await kit.chats.closedReason(chat), null);
   await kit.rules.setBot("alpha", true, { personId: "adm", name: "Bruno" });
   const closed = await kit.chats.closedReason(chat);
-  assert.deepEqual(closed && "off" in closed ? { why: closed.why, by: closed.off.by, scope: closed.off.scope } : closed, {
-    why: "off",
-    by: "Bruno",
-    scope: "bot",
-  });
-  assert.deepEqual(slugs((await kit.chats.home("ana", ORG_A, () => false))!.bots), [], "no new chat with a bot that is off");
+  assert.deepEqual(
+    closed && "off" in closed ? { why: closed.why, by: closed.off.by, scope: closed.off.scope } : closed,
+    {
+      why: "off",
+      by: "Bruno",
+      scope: "bot",
+    },
+  );
+  assert.deepEqual(
+    slugs((await kit.chats.home("ana", ORG_A, () => false))!.bots),
+    [],
+    "no new chat with a bot that is off",
+  );
   await assert.rejects(kit.chats.create({ personId: "ana", name: "Ana" }, ORG_A, "alpha", ""), { status: 404 });
   assert.ok(kit.chats.mayRun(chat), "the engine refuses a message to it too");
   // Read-only, not gone: the old messages are still there for her.
   assert.ok(await kit.chats.get(chat.id));
-  assert.equal(await kit.chats.closedReason(await kit.chatFor("bia", ORG_A, "alpha2")), null, "another bot is untouched");
+  assert.equal(
+    await kit.chats.closedReason(await kit.chatFor("bia", ORG_A, "alpha2")),
+    null,
+    "another bot is untouched",
+  );
   await kit.rules.setBot("alpha", false, { personId: "adm", name: "Bruno" });
   assert.equal(await kit.chats.closedReason(chat), null);
   // By room: alpha is reached only through roomA1.

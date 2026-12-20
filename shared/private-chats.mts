@@ -87,6 +87,13 @@ export type PrivateRefusal =
 /** `POST /api/dm`: `{ chat: PrivateChatSummary }`, 201. Naming a bot the person may not talk to alone is a 404. */
 export type PrivateChatCreated = { chat: PrivateChatSummary };
 
+/** `GET`/`PUT /api/organizations/:id/private-chats`: the switches, with the names of what they name. */
+export type PrivateRulesView = {
+  rules: PrivateRules;
+  bots: { slug: string; name: string }[];
+  rooms: { id: string; name: string }[];
+};
+
 /** The admin's switches (`GET`/`PUT /api/organizations/:id/private-chats`): what is turned off, and which rooms let Members approve. */
 export type PrivateRules = {
   /** Bots whose private chats are off, by slug. */

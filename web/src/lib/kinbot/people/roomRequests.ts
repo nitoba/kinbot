@@ -3,6 +3,7 @@
 // shared/room-people.mts. A request is named by its thread and its id together: the answer always carries `threadId`.
 import { create } from "zustand";
 import type { HomeView, RequestAnswer, RoomRequestView } from "../../../../../shared/room-people.mts";
+import { isPrivateId } from "./privateChats.ts";
 
 export type {
   HomeView,
@@ -21,7 +22,8 @@ export type QuestionAnswers = Record<string, string | string[]>;
 export type AnswerOutcome =
   { ok: true; answered: RequestAnswer | null } | { ok: false; code: string; answered: RequestAnswer | null };
 
-const path = (roomId: string) => `/api/rooms/${encodeURIComponent(roomId)}/requests`;
+/** A room's requests, or a private chat's (the person's own, under `/api/dm`: the same shapes and answers). */
+const path = (roomId: string) => `/api/${isPrivateId(roomId) ? "dm" : "rooms"}/${encodeURIComponent(roomId)}/requests`;
 
 const json = (body: unknown): RequestInit => ({
   method: "POST",

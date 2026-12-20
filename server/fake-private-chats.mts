@@ -45,9 +45,11 @@ export const PEOPLE: Held = {
 export const principalOf = (personId: string, held: Held = PEOPLE): Principal => ({
   kind: "person",
   personId,
-  memberships: Object.entries(held[personId] ?? {}).map(
-    ([orgId, row]): Membership => ({ orgId, role: row.role, rooms: row.rooms }),
-  ),
+  memberships: Object.entries(held[personId] ?? {}).map(([orgId, row]): Membership => ({
+    orgId,
+    role: row.role,
+    rooms: row.rooms,
+  })),
 });
 export const serverOwnerPrincipal: Principal = { kind: "server-owner", personId: "server-owner" };
 
@@ -59,7 +61,10 @@ export async function privateKit({
   const held: Held = JSON.parse(JSON.stringify(PEOPLE));
   const lived: string[] = [];
   const runtime = fakeRuntime();
-  const rules = createPrivateChatRules({ file: path.join(dir, "rules.json"), onChange: ({ rooms }) => void lived.push(...rooms) });
+  const rules = createPrivateChatRules({
+    file: path.join(dir, "rules.json"),
+    onChange: ({ rooms }) => void lived.push(...rooms),
+  });
   const roomStore = createRooms({ file: path.join(dir, "rooms.json") });
   /** Bots the world can't share with people: Codex. */
   const blocked = new Set(["cdx"]);
@@ -84,7 +89,10 @@ export async function privateKit({
   });
   await chats.start();
   const engineBots = new Map(
-    Object.keys(BOT_ORG).map((slug) => [slug, { ...FACE(slug), projectId: `project-${slug}`, mainThreadId: `main-${slug}` }]),
+    Object.keys(BOT_ORG).map((slug) => [
+      slug,
+      { ...FACE(slug), projectId: `project-${slug}`, mainThreadId: `main-${slug}` },
+    ]),
   );
   const pushed: any[] = [];
   const engine = createRoomEngine({
@@ -160,7 +168,11 @@ export async function privateKit({
   let principal: Principal = serverOwnerPrincipal;
   const gate = createGate({ resolve: async () => principal, world, log: () => {} });
   const names: Record<string, string> = { ana: "Ana Beatriz", bia: "Bia", adm: "Bruno", vis: "Vera", carl: "Carlos" };
-  const viewerFor = (id: string): Viewer => ({ personId: id, name: names[id] ?? id, serverOwner: id === "server-owner" });
+  const viewerFor = (id: string): Viewer => ({
+    personId: id,
+    name: names[id] ?? id,
+    serverOwner: id === "server-owner",
+  });
   let bodies: unknown[] = [];
   const deleted: string[] = [];
   const routes = createDmRoutes({
@@ -179,6 +191,12 @@ export async function privateKit({
     spend,
     world: worldOf,
     roleOf: (personId, orgId) => held[personId]?.[orgId]?.role ?? null,
+    named: async (orgId) => ({
+      bots: Object.keys(BOT_ORG)
+        .filter((slug) => BOT_ORG[slug] === orgId)
+        .map((slug) => ({ slug, name: slug.toUpperCase() })),
+      rooms: ROOMS.filter((room) => worldOf.roomOrg(room.id) === orgId).map((room) => ({ id: room.id, name: room.id })),
+    }),
     viewerOf: async () => viewerFor(principal.kind === "person" ? principal.personId : "server-owner"),
     sessionKey: () => "device",
     deleteChat: async (chat) => void deleted.push(chat.id),
@@ -203,7 +221,8 @@ export async function privateKit({
     address: string,
     body?: unknown,
   ): Promise<{ status: number; body: any } | { gate: 401 | 404 }> {
-    principal = typeof who === "string" ? (who === "server-owner" ? serverOwnerPrincipal : principalOf(who, held)) : who;
+    principal =
+      typeof who === "string" ? (who === "server-owner" ? serverOwnerPrincipal : principalOf(who, held)) : who;
     const { req, url } = request(method, address);
     const verdict = await gate.check(req as IncomingMessage, url);
     if (!verdict.allow) return { gate: verdict.status };
@@ -215,7 +234,9 @@ export async function privateKit({
   }
 
   /** Opens the live channel as `who` and says what it was told. */
-  async function openLive(who: string): Promise<{ gate: 401 | 404 } | { events: () => { type: string; data: any }[]; close: () => void }> {
+  async function openLive(
+    who: string,
+  ): Promise<{ gate: 401 | 404 } | { events: () => { type: string; data: any }[]; close: () => void }> {
     principal = who === "server-owner" ? serverOwnerPrincipal : principalOf(who, held);
     const { req, url } = request("GET", "/api/dm-live");
     (req as unknown as { on: () => void }).on = () => {};
@@ -281,7 +302,11 @@ export async function privateKit({
     /** A chat the person already has, with its thread, so a turn doesn't have to launch one. */
     async chatFor(personId: string, orgId: string, slug: string): Promise<Room> {
       const chat = await chats.create({ personId, name: names[personId] ?? personId }, orgId, slug, "");
-      await chats.store.setMember(chat.id, slug, { threadId: `thread-${chat.id}`, status: "ready", runtimeMode: "auto" });
+      await chats.store.setMember(chat.id, slug, {
+        threadId: `thread-${chat.id}`,
+        status: "ready",
+        runtimeMode: "auto",
+      });
       return (await chats.get(chat.id))!;
     },
     async done() {
@@ -292,4 +317,5 @@ export async function privateKit({
   };
 }
 export type PrivateKit = Awaited<ReturnType<typeof privateKit>>;
-export const isGate = (answer: unknown): answer is { gate: 401 | 404 } => !!answer && typeof answer === "object" && "gate" in answer;
+export const isGate = (answer: unknown): answer is { gate: 401 | 404 } =>
+  !!answer && typeof answer === "object" && "gate" in answer;

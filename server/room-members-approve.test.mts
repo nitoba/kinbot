@@ -16,7 +16,11 @@ import { testDir } from "./testdirs.mts";
 import path from "node:path";
 
 const ROLES: Record<string, OrgRole> = { ana: "member", bia: "member", carla: "admin", vic: "visitor" };
-const viewer = (personId: string, serverOwnerFlag = false): Viewer => ({ personId, name: personId, serverOwner: serverOwnerFlag });
+const viewer = (personId: string, serverOwnerFlag = false): Viewer => ({
+  personId,
+  name: personId,
+  serverOwner: serverOwnerFlag,
+});
 const turn = (author: string) => ({
   id: "t1",
   at: "2026-12-20T10:00:00.000Z",
@@ -28,7 +32,16 @@ const turn = (author: string) => ({
   author: { personId: author, name: author, serverOwner: false, role: ROLES[author] ?? null },
 });
 const room = (id: string, author: string, thread = `t-${id}`): Room =>
-  ({ id, name: id, description: "", section: null, settings: { mode: "panel", lead: "alpha" }, turns: [turn(author)], members: [{ slug: "alpha", threadId: thread }], formerMembers: [] }) as unknown as Room;
+  ({
+    id,
+    name: id,
+    description: "",
+    section: null,
+    settings: { mode: "panel", lead: "alpha" },
+    turns: [turn(author)],
+    members: [{ slug: "alpha", threadId: thread }],
+    formerMembers: [],
+  }) as unknown as Room;
 
 function kit(on: { value: Set<string> }) {
   const rooms = [room("r1", "ana"), room("r2", "ana")];
@@ -68,7 +81,11 @@ test("off, only admins approve; on, the room's Members do too, and only that roo
   assert.equal((await ask(k, viewer("bia"), "r2")).status, 403, "the room next door didn't turn it on");
   assert.equal((await ask(k, viewer("vic"), "r2")).status, 403);
   on.value.add("r2");
-  assert.equal(((await ask(k, viewer("vic"), "r2")).body as { code: string }).code, "visitors-read", "a Visitor never approves");
+  assert.equal(
+    ((await ask(k, viewer("vic"), "r2")).body as { code: string }).code,
+    "visitors-read",
+    "a Visitor never approves",
+  );
   assert.equal((await ask(k, viewer("carla"), "r2")).status, 200, "admins always");
 });
 
@@ -110,7 +127,9 @@ test("a card open when the admin moves the switch is told at once, as the person
     writableNeedDrain: false,
   } as unknown as ServerResponse;
   const principal = principalOf("bia", { bia: { [ORG_A]: { role: "member", rooms: ["r1"] } } });
-  const verdict = await gated(principal, "GET", "/api/room-live", { world: { ...(await import("./fake-gate.mts")).world, roomOrg: () => ORG_A } });
+  const verdict = await gated(principal, "GET", "/api/room-live", {
+    world: { ...(await import("./fake-gate.mts")).world, roomOrg: () => ORG_A },
+  });
   assert.ok(verdict.verdict.allow);
   const access = { scope: verdict.verdict.allow ? verdict.verdict.scope : null, viewer: viewer("bia") };
   const req = { on: () => {} } as unknown as IncomingMessage;
@@ -120,7 +139,9 @@ test("a card open when the admin moves the switch is told at once, as the person
       .join("")
       .split("\n\n")
       .filter((block) => block.startsWith("event: requests"))
-      .map((block) => JSON.parse(/^data: (.+)$/m.exec(block)![1]!).requests as { roomId?: string; mayAnswer: boolean }[]);
+      .map(
+        (block) => JSON.parse(/^data: (.+)$/m.exec(block)![1]!).requests as { roomId?: string; mayAnswer: boolean }[],
+      );
   live.poke("r1");
   await live.tick();
   assert.equal(requestsEvents().at(-1)?.[0]?.mayAnswer, false, "the card says only admins approve");

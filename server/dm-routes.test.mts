@@ -56,10 +56,20 @@ test("a person lists only their own chats and bots, an admin's list has none of 
     assert.ok(!isGate(answer), who);
     return answer.body.organizations as { orgId: string; bots: { slug: string }[]; chats: { id: string }[] }[];
   };
-  assert.deepEqual((await list("ana")).flatMap((org) => org.chats.map((chat) => chat.id)), [ana.id]);
-  assert.deepEqual((await list("adm")).flatMap((org) => org.chats.map((chat) => chat.id)), [adm.id], "an admin sees only their own");
-  assert.deepEqual((await list("server-owner")), [], "the server's owner has no private chats in the app");
-  assert.deepEqual((await list("carl")).map((org) => org.orgId), [ORG_B]);
+  assert.deepEqual(
+    (await list("ana")).flatMap((org) => org.chats.map((chat) => chat.id)),
+    [ana.id],
+  );
+  assert.deepEqual(
+    (await list("adm")).flatMap((org) => org.chats.map((chat) => chat.id)),
+    [adm.id],
+    "an admin sees only their own",
+  );
+  assert.deepEqual(await list("server-owner"), [], "the server's owner has no private chats in the app");
+  assert.deepEqual(
+    (await list("carl")).map((org) => org.orgId),
+    [ORG_B],
+  );
   assert.equal(code(await kit.call("vis", "GET", "/api/dm")), 404, "a visitor has no private chats at all");
   assert.equal(code(await kit.call("nobody", "GET", "/api/dm")), 404);
   assert.equal(code(await kit.call({ kind: "anonymous" }, "GET", "/api/dm")), 401);
@@ -112,7 +122,11 @@ test("a message goes to the bot as a private chat, is recorded as the person's, 
   assert.equal(read.body.chat.turns[0].replies[0].status, "done");
   // The same reduced view a room has: no thread, run or message id, no model, no prompt.
   assert.doesNotMatch(JSON.stringify(read.body), /thread-|run-|messageId|runId|threadId|Nobody else sees/);
-  assert.deepEqual(kit.pushed.map((push) => push.kind), ["finished"]);
+  await waitFor(() => kit.pushed.length > 0, "the push");
+  assert.deepEqual(
+    kit.pushed.map((push) => push.kind),
+    ["finished"],
+  );
 });
 
 test("a push of a private chat carries no word of it, and only its person hears a reply", async (t) => {
@@ -127,7 +141,7 @@ test("a push of a private chat carries no word of it, and only its person hears 
   assert.doesNotMatch(JSON.stringify(push), /segredo|confidencial|Ana/);
   assert.deepEqual([...to.audience.people], ["ana"]);
   assert.equal(to.audience.owner, false, "the server's owner isn't told either");
-  assert.equal(push.url, `/?dm=${chat.id}`);
+  assert.equal(push.url, `/?room=${chat.id}`);
 });
 
 test("a chat the admin turned off is read-only, with who turned it off; a message to it is refused", async (t) => {
@@ -212,7 +226,10 @@ test("the live channel tells a person a new message and a reply of theirs, and n
   kit.runtime.complete(`thread-${ana.id}`, "resposta para Ana");
   await kit.live.tick();
   await waitFor(
-    async () => (await kit.live.tick(), channel.events().some((event) => JSON.stringify(event).includes("resposta para Ana"))),
+    async () => (
+      await kit.live.tick(),
+      channel.events().some((event) => JSON.stringify(event).includes("resposta para Ana"))
+    ),
     "the reply",
   );
   const said = JSON.stringify(channel.events());

@@ -11,7 +11,9 @@ const gateway = readFileSync(path.join(here, "gateway.mts"), "utf8");
 
 test("the private chats are served before the rooms' routes, and the rooms' own list never holds one", () => {
   assert.ok(gateway.indexOf("dmRoutes.handle(req, res, url)") > 0);
-  assert.ok(gateway.indexOf("dmRoutes.handle(req, res, url)") < gateway.indexOf("roomFilesRoutes.handle(req, res, url)"));
+  assert.ok(
+    gateway.indexOf("dmRoutes.handle(req, res, url)") < gateway.indexOf("roomFilesRoutes.handle(req, res, url)"),
+  );
   // The stores are two: a room is never found in the chats' file, nor a chat in the rooms'.
   assert.match(gateway, /file: path\.join\(appDir, "private-chats\.json"\)/);
   assert.match(gateway, /rooms: privateChats\.store,\s+rpc: roomRpc/);

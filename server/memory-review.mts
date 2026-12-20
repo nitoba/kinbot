@@ -133,6 +133,7 @@ export function createMemoryReview({
   mask = (value) => value,
   restore = (value) => value,
   privateHold,
+  guestCheck,
 }: {
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
@@ -162,7 +163,14 @@ export function createMemoryReview({
   privateHold?: (
     slug: string,
     args: Record<string, unknown>,
-  ) => Promise<{ held: true; message: string } | { held: false }>;
+  ) => Promise<{ held: true; message: string; refused?: true } | { held: false }>;
+  /**
+   * (stage 3, security) The tool guard let this call through because a private chat may ask to remember (guest-turn-tools.mts
+   * `PRIVATE_CHAT_OK`). When the call was not held for a chat after all (its turn ended, it couldn't be told apart), the same guard is
+   * asked again as for any other tool, private chats counted: a Member's turn anywhere still may not have the bot write its memory.
+   * Says why not, or null.
+   */
+  guestCheck?: (slug: string) => Promise<string | null>;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
@@ -196,7 +204,9 @@ export function createMemoryReview({
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
         const held = await privateHold?.(bot.slug, args as Record<string, unknown>);
-        if (held?.held) return toolJson({ result: "pending", message: held.message });
+        if (held?.held) return toolJson({ result: held.refused ? "refused" : "pending", message: held.message });
+        const refusal = await guestCheck?.(bot.slug);
+        if (refusal) return toolError(refusal);
         const current = await settings.get(bot.slug);
         const result = await ledger.remember(
           bot,

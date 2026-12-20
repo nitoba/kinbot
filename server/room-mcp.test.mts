@@ -28,9 +28,11 @@ async function setup(
   {
     projection,
     guestBlockers,
+    privateRunning,
     ...options
   }: {
     hasPending?: () => Promise<boolean>;
+    privateRunning?: (slug: string) => Promise<boolean>;
     projection?: (threadId: string) => Promise<unknown>;
     guestBlockers?: (slug: string) => Promise<string[]>;
   } = {},
@@ -81,6 +83,7 @@ async function setup(
     roster: async () => bots,
     projection: projection ?? ((threadId) => rpc.call("orchestration.getThreadProjection", { threadId })),
     ...(guestBlockers ? { guestBlockers } : {}),
+    ...(privateRunning ? { privateRunning } : {}),
   });
   const call = async (name: string, args: Record<string, unknown>, auth: { botSlug: string } = BOT("alpha")) => {
     const result = (await tools.call(name, args, { botFor: async () => ({ slug: "x" }), auth })) as {
@@ -143,6 +146,31 @@ test("the Bot answering opens a discussion: a child room, its threads, and the u
     ],
   );
   assert.equal((await rooms.get(channel.id))?.members.length, 2, "the channel is untouched");
+});
+
+test("security: while a private chat of the bot runs, no discussion opens (its words would reach a room)", async (t) => {
+  let running = true;
+  const { call, channelAnswering, rooms, sent, launched } = await setup(t, {
+    privateRunning: async (slug) => running && slug === "alpha",
+  });
+  await channelAnswering("infra");
+  const opened = await call("room_discussion_open", { room: "#infra", title: "Leak", with: ["Beta"] });
+  assert.equal(opened.error, true);
+  assert.match(opened.text, /private conversation/);
+  assert.deepEqual([sent.length, launched.length, (await rooms.list()).length], [0, 0, 1], "no discussion, no thread");
+  running = false;
+  assert.equal((await call("room_discussion_open", { room: "#infra", title: "Fine", with: ["Beta"] })).error, false);
+});
+
+test("security: a private chat check that fails opens no discussion", async (t) => {
+  const { call, channelAnswering, sent } = await setup(t, {
+    privateRunning: async () => {
+      throw new Error("unreadable");
+    },
+  });
+  await channelAnswering("infra");
+  assert.equal((await call("room_discussion_open", { room: "#infra", title: "X", with: ["Beta"] })).error, true);
+  assert.equal(sent.length, 0);
 });
 
 const ANA: MessageAuthor = { personId: "ana-id", name: "Ana", serverOwner: false, role: "member" };

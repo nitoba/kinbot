@@ -115,6 +115,11 @@ export type EngineDeps = {
   /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
   mayRun?: (room: Room) => string | null;
   /**
+   * (stage 3, security) Asked again when a queued message's turn comes: what may have changed while it waited (a switch an admin
+   * turned off, a room the person left). A reason: the message doesn't run. One that can't be checked doesn't run either.
+   */
+  mayStart?: (room: Room) => Promise<string | null>;
+  /**
    * (stage 2.11) Why a bot can't run for a person (`shareBlockers`: Codex, Windows, macOS, not isolated, an adopted project,
    * another machine). Empty: it can. Asked for every member a person's message reaches, also those a bot brings in. Without
    * it no bot runs for a person: what can't be checked is not shared.
@@ -368,6 +373,7 @@ export function createRoomEngine({
   userName,
   router,
   mayRun,
+  mayStart,
   guestBlockers,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
@@ -910,6 +916,14 @@ export function createRoomEngine({
     const turn = room?.turns.find((candidate) => candidate.id === next.turnId);
     if (!turn || turn.status !== "queued") {
       if (active.get(roomId)?.turnId === next.turnId) active.delete(roomId);
+      void drain(roomId);
+      return;
+    }
+    const refused = mayStart ? await mayStart(room!).catch(() => "couldn't be checked") : null;
+    if (refused) {
+      log(`[rooms] a queued message didn't run: ${refused}`);
+      await rooms.patchTurn(roomId, turn.id, { status: "failed" }).catch(() => {});
+      if (active.get(roomId)?.turnId === turn.id) active.delete(roomId);
       void drain(roomId);
       return;
     }

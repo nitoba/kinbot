@@ -1696,6 +1696,11 @@ const roomMcpTools = createRoomMcpTools({
   projection: (threadId) =>
     withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
   guestBlockers: botGuestBlockers, // (stage 2.11) a person's turn opens a discussion only with bots that can work for them
+  // (stage 3, security) never while a private chat of the bot runs: the call can't be told apart from that chat's
+  privateRunning: async (slug) =>
+    ((await privateChatsRef.current?.list()) ?? []).some(
+      (chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"),
+    ),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -4377,9 +4382,49 @@ const memoryWire = createMemoryWire({
 // person. Where a memory came from is read from T3's own record of the bot's running threads, never from the bot's words.
 /** (stage 3) What a bot asks to remember in a private chat waits for that person's yes (private-memory.mts); made below, with the chats. */
 const privateMemoryRef: { current: ReturnType<typeof createPrivateMemory> | null } = { current: null };
+/** A bot's own threads that are running or finished a moment ago, running ones first (the memory's evidence; a private chat's memory). */
+async function botThreadsNow(slug: string) {
+  const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
+  if (!bot?.projectId) return [];
+  const all = (await shellThreads(false)) as (ApprovalShellThread & {
+    id: string;
+    title?: string | null;
+    updatedAt?: string | null;
+    status?: string;
+    activityRunStatus?: string | null;
+    tags?: string[];
+  })[];
+  const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
+  const roomThreads = new Set(
+    (await threadRooms()).flatMap((room) =>
+      room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
+    ),
+  );
+  const recent = Date.now() - EVIDENCE_WINDOW_MS;
+  return all
+    .filter(
+      (thread) =>
+        !thread.archivedAt &&
+        ownsThread(bot, thread as Parameters<typeof ownsThread>[1], {
+          roomThreads,
+          byId: (id) => byId.get(id) as never,
+          underRules: true,
+        }),
+    )
+    .map((thread) => ({
+      id: thread.id,
+      title: thread.title ?? null,
+      live: ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? ""),
+      at: Date.parse(thread.updatedAt ?? "") || 0,
+    }))
+    .filter((thread) => thread.live || thread.at > recent)
+    .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
+}
 const memoryReview = createMemoryReview({
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
+  // (security) Not held for a chat: the guard again without the private chat's exception, every person's running turn counted.
+  guestCheck: (slug) => guestToolGuard(slug, guestToolNeed("memory_remember")),
   sharedFile: path.join(appDir, "shared-memory.md"),
   sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug), // (#306) everyBot goes in the bot's organization's
   beforeWrite: checkKeys,
@@ -4388,45 +4433,7 @@ const memoryReview = createMemoryReview({
     return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
   },
   evidence: createEvidenceProvider({
-    threadsOf: async (slug) => {
-      const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
-      if (!bot?.projectId) return [];
-      const all = (await shellThreads(false)) as (ApprovalShellThread & {
-        id: string;
-        title?: string | null;
-        updatedAt?: string | null;
-        status?: string;
-        activityRunStatus?: string | null;
-        tags?: string[];
-      })[];
-      const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
-      const roomThreads = new Set(
-        (await threadRooms()).flatMap((room) =>
-          room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
-        ),
-      );
-      const recent = Date.now() - EVIDENCE_WINDOW_MS;
-      return all
-        .filter(
-          (thread) =>
-            !thread.archivedAt &&
-            ownsThread(bot, thread as Parameters<typeof ownsThread>[1], {
-              roomThreads,
-              byId: (id) => byId.get(id) as never,
-              underRules: true,
-            }),
-        )
-        .map((thread) => ({
-          id: thread.id,
-          title: thread.title ?? null,
-          live: ["running", "waiting", "starting", "preparing"].includes(
-            thread.activityRunStatus ?? thread.status ?? "",
-          ),
-          at: Date.parse(thread.updatedAt ?? "") || 0,
-        }))
-        .filter((thread) => thread.live || thread.at > recent)
-        .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
-    },
+    threadsOf: botThreadsNow,
     projection: async (threadId) =>
       (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
@@ -4990,6 +4997,11 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
+  // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
+  privateThread: async (threadId) =>
+    ((await privateChatsRef.current?.list()) ?? []).some((chat) =>
+      [...chat.members, ...chat.formerMembers].some((member) => member.threadId === threadId),
+    ),
 });
 // (#120) The skills store. The `skills` package runs in a worker of its own with a clean environment (skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
@@ -6690,12 +6702,15 @@ const spendAllows = await loadSpendGate((line) => console.warn(line));
 const privateChats = createPrivateChats({
   file: path.join(appDir, "private-chats.json"),
   people: {
+    ready: () => Boolean(peopleWire),
     membership: (personId, orgId) => {
       const held = peopleWire?.people.store.membership(personId, orgId);
       return held ? { role: held.role, rooms: held.rooms } : null;
     },
   },
   world: {
+    // (security) Null until the first placing went through: before it, every organization reads as missing, so the sweep waits.
+    ready: () => organizationsLink.store() !== null,
     orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
     botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
     roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
@@ -6766,6 +6781,8 @@ const privateEngine = createRoomEngine({
   defaults: launchDefaults,
   guestBlockers: botGuestBlockers, // a bot that can't be shared with people never runs for a person, alone or in a room
   mayRun: (room) => privateChats.mayRun(room),
+  // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
+  mayStart: async (room) => ((await privateChats.closedReason(room)) ? "the chat is closed" : null),
   notify: notifyPrivateChat,
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   log: (line) => console.log(line),
@@ -6780,6 +6797,16 @@ const privateLive = createRoomLive({
 const privateMemory = createPrivateMemory({
   file: path.join(appDir, "private-chat-memory.json"),
   chats: () => privateChats.list(),
+  // (security) The tool server isn't told which thread called: a call is the chat's only when the bot runs nothing else, by T3's
+  // active runs (a room's, its main thread, a routine, another chat) and the rooms' own running turns.
+  othersRunning: async (slug, chat) => {
+    const own = chat.members.find((member) => member.slug === slug)?.threadId ?? null;
+    const roomBusy = (await rooms.list()).some(
+      (room) =>
+        room.members.some((member) => member.slug === slug) && room.turns.some((turn) => turn.status === "running"),
+    );
+    return roomBusy || (await botThreadsNow(slug)).some((thread) => thread.live && thread.id !== own);
+  },
   remember: (slug, args, by) => memoryReview.rememberConfirmed(slug, args, by),
   onChange: (id) => privateLive.poke(id),
 });
@@ -6841,7 +6868,10 @@ const dmRoutes = createDmRoutes({
 await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
   console.warn("[private-chats] couldn't be read:", (error as Error).message),
 );
-/** The 30 days a person's private chats are kept once they lose their access (private-chats.mts `sweep`). */
+/**
+ * The 30 days a person's private chats are kept once they lose their access (private-chats.mts `sweep`). First run once the
+ * organizations were placed (below); every hour after, skipped by the sweep itself while the organizations or the people don't answer.
+ */
 const sweepPrivateChats = () =>
   void privateChats
     .sweep(deletePrivateChat)
@@ -8435,11 +8465,11 @@ else {
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));
 void privateEngine.recover().catch((err) => console.error("[private-chats]", (err as Error).message));
-sweepPrivateChats();
 // (#306) The first start makes the first organization and puts every bot and room in it (routines follow their bot); every
 // start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
 // of the start.
-void organizationsLink.place().then(() => {
+void organizationsLink.place().then((placed) => {
+  if (placed) sweepPrivateChats(); // (security) only now does "no such organization" mean one
   void connectionsLink.syncFallback();
   holdToOrganizations();
   sharedMemoryMaybeMoved();

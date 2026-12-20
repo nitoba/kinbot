@@ -371,7 +371,7 @@ export function createRoomRequests(deps: RequestsDeps) {
           roomName: "",
           slug: one.slug,
           botName: deps.botName(one.slug),
-          at: one.request.at,
+          at: null, // (security) when someone's private chat was active is theirs too
           threadId: one.request.threadId,
           requestId: one.request.requestId,
           what: one.request.what,

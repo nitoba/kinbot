@@ -1,5 +1,5 @@
 // (organizations stage 3) The link to the spend gate: found when its file is part of this version, "nothing is limited" when it isn't,
-// and a gate that breaks never stops a person's turn. Plus the join that names a private chat's runs by person, never by word.
+// and a gate that breaks refuses the turn (fails closed). Plus the join that names a private chat's runs by person, never by word.
 import assert from "node:assert/strict";
 import { promises as fs } from "node:fs";
 import path from "node:path";
@@ -27,7 +27,7 @@ test("with one, its answer is the turn's", async () => {
   assert.deepEqual(allows({ ...attribution, personId: "bia" }), { ok: true });
 });
 
-test("a gate that throws, or a module that has none, lets the turn through", async () => {
+test("security: a gate that throws refuses (it reaches the caller); a module that has none lets the turn through", async () => {
   const dir = testDir("gate-");
   const lines: string[] = [];
   await fs.writeFile(
@@ -35,8 +35,8 @@ test("a gate that throws, or a module that has none, lets the turn through", asy
     `export const spendGate = { allows: () => { throw new Error("db"); } };\n`,
   );
   const broken = await loadSpendGate((line) => lines.push(line), pathToFileURL(path.join(dir, "broken.mts")).href);
-  assert.deepEqual(broken(attribution), { ok: true });
-  broken(attribution);
+  assert.throws(() => broken(attribution), /db/);
+  assert.throws(() => broken(attribution), /db/);
   assert.equal(lines.length, 1, "said once");
   await fs.writeFile(path.join(dir, "other.mts"), `export const spendGate = 3;\n`);
   assert.deepEqual((await loadSpendGate(() => {}, pathToFileURL(path.join(dir, "other.mts")).href))(attribution), {

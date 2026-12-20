@@ -35,11 +35,15 @@ const isAdmin = (role: OrgRole | null) => role === "admin" || role === "owner";
 
 /** What the chats need to know of the people (the gateway hands in the people store). */
 export type PrivatePeople = {
+  /** Whether the people store answers now. False (a server with no people store, or one not read yet): nobody's access can be told. */
+  ready(): boolean;
   /** The person's membership in the organization right now; null when they have none. The server's owner has none here. */
   membership(personId: string, orgId: string): { role: OrgRole; rooms: string[] } | null;
 };
 
 export type PrivateWorld = {
+  /** Whether the organizations answer now. False before the first placing went through, or while it fails. */
+  ready(): boolean;
   orgExists(orgId: string): boolean;
   botOrg(slug: string): string | null;
   roomOrg(roomId: string): string | null;
@@ -189,14 +193,15 @@ export function createPrivateChats({
     };
   };
 
+  /**
+   * One person's chats in one organization. Whatever the reason they can't be reached (no membership, a Visitor now, the organization
+   * gone), the same 30 days run: nothing here deletes on one look, so a store that answered wrong once (a restart, a placing that
+   * failed) costs nobody their chats.
+   */
   async function sweepOne(key: string, chats: Room[], gone: Gone, deleteThreads: (chat: Room) => Promise<void>) {
     const [orgId, personId] = key.split("\n") as [string, string];
-    if (!world.orgExists(orgId)) {
-      for (const chat of chats) await dropChat(chat, deleteThreads);
-      delete gone[key];
-      return;
-    }
-    if (people.membership(personId, orgId)) {
+    const held = world.orgExists(orgId) ? people.membership(personId, orgId) : null;
+    if (held && mayTalkAlone(held.role)) {
       delete gone[key]; // they are back (or never left): everything is as it was
       return;
     }
@@ -314,11 +319,16 @@ export function createPrivateChats({
 
     /**
      * Keeps the 30 days: a person with no membership in an organization has their chats there marked, deleted once the mark is older
-     * than `RETENTION_MS`; one who has a membership again loses the mark (their chats were never gone). An organization that no longer
-     * exists has no chats. Safe to run often; nothing is deleted on the first look.
+     * than `RETENTION_MS`; one who has a membership again loses the mark (their chats were never gone). A Visitor (who can't talk alone)
+     * and an organization that no longer exists are marked the same way. Safe to run often; nothing is deleted on the first look.
+     * While the organizations or the people don't answer (the start, before the first placing; a placing that failed; no people
+     * store) the whole sweep is skipped: what can't be checked is never taken as gone.
      */
-    async sweep(deleteThreads: (chat: Room) => Promise<void>): Promise<{ marked: number; deleted: number }> {
+    async sweep(
+      deleteThreads: (chat: Room) => Promise<void>,
+    ): Promise<{ marked: number; deleted: number; skipped?: true }> {
       await started();
+      if (!world.ready() || !people.ready()) return { marked: 0, deleted: 0, skipped: true };
       const chats = await store.list();
       const groups = new Map<string, Room[]>();
       for (const chat of chats) {

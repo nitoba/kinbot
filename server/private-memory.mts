@@ -38,11 +38,20 @@ const clip = (value: unknown, max: number) =>
         .slice(0, max)
     : "";
 
-export type HeldAnswer = { held: true; message: string } | { held: false };
+/**
+ * `held: true`: the call stops here (kept for the person's yes, or `refused` when Kinbot can't tell whose chat it came from).
+ * `held: false`: no private chat of the bot is running, and the call goes on as before.
+ */
+export type HeldAnswer = { held: true; message: string; refused?: true } | { held: false };
+
+/** What the bot is told when its call can't be tied to one chat: nothing was kept, nowhere. */
+export const UNSURE_MESSAGE =
+  "Couldn't keep this right now: you are answering more than one conversation at once. Nothing was saved. Tell the person, and try again later.";
 
 export function createPrivateMemory({
   file,
   chats,
+  othersRunning,
   remember,
   now = () => Date.now(),
   onChange = () => {},
@@ -50,6 +59,11 @@ export function createPrivateMemory({
   file: string;
   /** Every private chat (private-chats.mts); a bot answering one of them is what makes a memory wait here. */
   chats: () => Promise<readonly Room[]>;
+  /**
+   * Whether the bot is doing anything else right now than answering this one chat: a room's turn, its main thread, a routine, another
+   * conversation (T3's active runs). A call is only ever tied to a chat when that chat is the one thing the bot is doing.
+   */
+  othersRunning: (slug: string, chat: Room) => Promise<boolean>;
   /** Saves a confirmed memory the way the bot's own call would have, from a source that is only the person's yes. */
   remember: (
     slug: string,
@@ -95,22 +109,31 @@ export function createPrivateMemory({
     return run;
   }
 
-  /** The chat whose turn is running for this bot now: the one a `memory_remember` call is for. Several: the newest. */
-  async function chatAnswering(slug: string): Promise<Room | null> {
-    const running = (await chats())
-      .filter((chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"))
-      .toSorted((a, b) => (b.turns.at(-1)?.at ?? "").localeCompare(a.turns.at(-1)?.at ?? ""));
-    return running[0] ?? null;
+  /**
+   * The chat a `memory_remember` call of this bot came from. The tool server isn't told which thread called, so a call is tied to a
+   * chat only when that chat is the one thing the bot is doing: exactly one private chat of it running, and no other turn of it
+   * anywhere. Null: no private chat of the bot runs. "unsure": one does, but so does something else; the call can't be placed.
+   */
+  async function chatAnswering(slug: string): Promise<Room | "unsure" | null> {
+    const running = (await chats()).filter(
+      (chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"),
+    );
+    if (running.length === 0) return null;
+    if (running.length > 1) return "unsure";
+    const busy = await othersRunning(slug, running[0]!).catch(() => true); // what can't be checked is not trusted
+    return busy ? "unsure" : running[0]!;
   }
 
   return {
     /**
      * The bot `slug` called `memory_remember` with `args`. When it is answering a private chat, the fact is kept here for the person's
-     * yes and the bot is told so; otherwise `{ held: false }` and the call goes on as before.
+     * yes and the bot is told so; when it may be, but can't be told apart from another turn, the call is refused and nothing is kept;
+     * otherwise `{ held: false }` and the call goes on as before.
      */
     async hold(slug: string, args: Record<string, unknown>): Promise<HeldAnswer> {
       const chat = await chatAnswering(slug);
       if (!chat) return { held: false };
+      if (chat === "unsure") return { held: true, refused: true, message: UNSURE_MESSAGE };
       const text = clip(args.text, TEXT_MAX);
       if (!text)
         return { held: true, message: "text is required: one short fact, in your own words. Nothing was kept." };

@@ -108,7 +108,8 @@ export function guestToolRefusal(need: GuestToolNeed | undefined, author: Messag
  */
 /**
  * (stage 3) What a bot may do for a person in a private chat that it may not in a room: ask to remember something. The call is held for
- * that person's yes (private-memory.mts), so a Member's private chat may make it, while a room turn of a Member still may not.
+ * that person's yes (private-memory.mts), so a Member's private chat may make it, while a room turn of a Member still may not. A call
+ * that isn't held for a chat after all is asked again without this exception (memory-review.mts `guestCheck`).
  */
 export const PRIVATE_CHAT_OK: ReadonlySet<string> = new Set(["memory_remember"]);
 

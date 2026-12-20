@@ -6,7 +6,7 @@ import { test } from "node:test";
 import { ORG_A, ORG_B, isGate, privateKit } from "./fake-private-chats.mts";
 import { waitFor } from "./fake-room-runtime.mts";
 import { createGuestToolGuard, guestToolNeed } from "./guest-turn-tools.mts";
-import { KEEP_MS } from "./private-memory.mts";
+import { KEEP_MS, UNSURE_MESSAGE } from "./private-memory.mts";
 
 const SECRET = "o fornecedor Acme trocou de CNPJ";
 type Saved = { slug: string; args: Record<string, unknown>; by: { name: string } };
@@ -51,6 +51,34 @@ test("a memory the bot asks to keep in a private chat waits for the person: noth
   const twice = await kit.call("ana", "POST", `/api/dm/${chat.id}/memory/${id}/keep`, {});
   assert.ok(!isGate(twice) && twice.status === 404, "a card is decided once");
   assert.equal(savedOf(kit).length, 1);
+});
+
+test("security: a memory call is never placed in another person's chat when two chats with the bot run at once", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const ana = await talking(kit, "ana", "alpha", "Ana's own words");
+  const adm = await talking(kit, "adm", "alpha", "Bruno's own words");
+  const held = await kit.memory.hold("alpha", { text: "Ana está negociando salário com outra empresa" });
+  assert.equal(held.held, true);
+  assert.equal((held as { refused?: true }).refused, true, "refused, not kept");
+  assert.deepEqual(await kit.memory.list(ana.id), []);
+  assert.deepEqual(await kit.memory.list(adm.id), [], "never in the other person's chat");
+  assert.deepEqual(kit.remembered, [], "nor in the bot's memory");
+});
+
+test("security: a memory call is refused while the bot also runs something else (a room, its main thread, a routine)", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const chat = await talking(kit, "ana", "alpha");
+  kit.busyElsewhere.add("alpha");
+  const held = await kit.memory.hold("alpha", { text: "Fato de outra conversa." });
+  assert.deepEqual(held, { held: true, refused: true, message: UNSURE_MESSAGE });
+  assert.deepEqual(await kit.memory.list(chat.id), []);
+  assert.deepEqual(kit.remembered, []);
+  // The bot doing nothing else: the call is the chat's again.
+  kit.busyElsewhere.delete("alpha");
+  assert.equal((await kit.memory.hold("alpha", { text: "Fato desta conversa." })).held, true);
+  assert.equal((await kit.memory.list(chat.id)).length, 1);
 });
 
 test("a memory the person declines, or never decides, is never kept", async (t) => {
@@ -135,7 +163,8 @@ test("an approval from a private chat reaches the admins without a word of it; t
   assert.equal(needs[0]!.askedBy?.name, "Ana Beatriz");
   assert.equal(needs[0]!.what, "command");
   assert.equal(needs[0]!.mayAnswer, true);
-  assert.doesNotMatch(JSON.stringify(needs), /Pague|Acme|R\$|a-sos/);
+  assert.equal(needs[0]!.at, null, "security: not even when the chat was active");
+  assert.doesNotMatch(JSON.stringify(needs), /Pague|Acme|R\$|a-sos|20\d\d-\d\d-\d\dT/);
   // Not for a member, another person, nor the server's owner (whose Needs you is T3's).
   assert.deepEqual(await kit.requests.privateNeeds({ personId: "bia", name: "Bia", serverOwner: false }), []);
   assert.deepEqual(await kit.requests.privateNeeds({ personId: "server-owner", name: "O", serverOwner: true }), []);

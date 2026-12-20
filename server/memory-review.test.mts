@@ -36,6 +36,7 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
 async function setup(
   initial = "# Atlas memory\n\n",
   privateHold?: Parameters<typeof createMemoryReview>[0]["privateHold"],
+  guestCheck?: Parameters<typeof createMemoryReview>[0]["guestCheck"],
 ) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
   const botDir = path.join(root, "bots", "atlas");
@@ -50,6 +51,7 @@ async function setup(
     botOf: async (slug) => (slug === "atlas" ? { slug, botDir } : null),
     evidence: async () => evidence,
     ...(privateHold ? { privateHold } : {}),
+    ...(guestCheck ? { guestCheck } : {}),
     emit: (event) => events.push(event),
     send,
     readBody: async (req: IncomingMessage) => {
@@ -338,6 +340,38 @@ test("a call that isn't a private chat's is judged as before", async () => {
     const answer = JSON.parse((await t.tool({ text: "Prefers tabs." })).content[0]!.text);
     assert.equal(answer.result, "saved");
     assert.match(t.file(), /Prefers tabs\./);
+  } finally {
+    await t.done();
+  }
+});
+
+test("security: a call not held for a private chat is checked again as any tool: a Member's turn doesn't write the memory", async () => {
+  // The guard let it through (a private chat may ask to remember), but the chat's turn ended before the call: nothing holds it.
+  const t = await setup(
+    "# Atlas memory\n\n",
+    async () => ({ held: false }),
+    async () => "only an admin of the organization may have you do this",
+  );
+  try {
+    const answer = await t.tool({ text: "Ana's private fact." });
+    assert.equal(answer.isError, true);
+    assert.match(answer.content[0]!.text, /an admin/);
+    assert.ok(!t.file().includes("Ana's private fact"), "not in the bot's memory");
+  } finally {
+    await t.done();
+  }
+});
+
+test("security: a call that can't be tied to one chat is refused and kept nowhere", async () => {
+  const t = await setup("# Atlas memory\n\n", async () => ({
+    held: true,
+    refused: true,
+    message: "Nothing was saved.",
+  }));
+  try {
+    const answer = JSON.parse((await t.tool({ text: "Whose fact?" })).content[0]!.text);
+    assert.equal(answer.result, "refused");
+    assert.ok(!t.file().includes("Whose fact"));
   } finally {
     await t.done();
   }

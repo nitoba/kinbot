@@ -33,6 +33,7 @@ export function createAccessRoutes({
   checkOrigin,
   changed = () => {},
   defaultLevel = async () => "auto-review",
+  privateThread = async () => false,
 }: {
   reconciler: AccessReconciler;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
@@ -43,6 +44,11 @@ export function createAccessRoutes({
   changed?: (slug: string) => void;
   /** The level a bot with none of its own runs at now (Settings › Permissions). */
   defaultLevel?: () => Promise<AccessLevel>;
+  /**
+   * (stage 3, security) Whether a thread is a person's private chat's (private-chats.mts). Such a thread is the private chats' engine's
+   * alone: no route here ensures, reopens or adopts it (404), so an admin's `chat.manage` never reaches one.
+   */
+  privateThread?: (threadId: string) => Promise<boolean>;
 }) {
   const noStore = { "cache-control": "no-store" };
 
@@ -55,6 +61,8 @@ export function createAccessRoutes({
   ) {
     if (req.method !== "POST") return false;
     if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+    if (threadId !== undefined && (await privateThread(threadId)))
+      return (send(res, 404, { error: "not found" }), true);
     if (threadId !== undefined) {
       if (action === "ensure") {
         const runtimeMode = await reconciler.ensureChat(slug, threadId);
@@ -73,6 +81,7 @@ export function createAccessRoutes({
     if (requested != null && typeof requested !== "string") {
       return (send(res, 400, { error: "threadId must be a string" }), true);
     }
+    if (requested && (await privateThread(requested))) return (send(res, 404, { error: "not found" }), true);
     try {
       return (
         send(
@@ -96,6 +105,7 @@ export function createAccessRoutes({
       const byId = THREAD_ENSURE_ROUTE.exec(url.pathname);
       if (byId && req.method === "POST") {
         if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        if (await privateThread(decodeURIComponent(byId[1]))) return (send(res, 404, { error: "not found" }), true);
         const runtimeMode = await reconciler.ensureThread(decodeURIComponent(byId[1]));
         return (send(res, 200, { ok: true, runtimeMode }, noStore), true);
       }

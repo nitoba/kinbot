@@ -69,6 +69,10 @@ export async function privateKit({
   /** Bots the world can't share with people: Codex. */
   const blocked = new Set(["cdx"]);
   const gone = new Set<string>();
+  /** A source of truth that doesn't answer now (the organizations before the first placing, no people store). */
+  const down = { orgs: false, people: false };
+  /** Bots running something besides a private chat now (a room's turn, their main thread, a routine). */
+  const busyElsewhere = new Set<string>();
   const worldOf = {
     orgExists: (id: string) => id === ORG_A || id === ORG_B,
     botOrg: (slug: string) => BOT_ORG[slug] ?? null,
@@ -76,10 +80,11 @@ export async function privateKit({
   };
   const chats = createPrivateChats({
     file: path.join(dir, "private-chats.json"),
-    people: { membership: (personId, orgId) => held[personId]?.[orgId] ?? null },
+    people: { ready: () => !down.people, membership: (personId, orgId) => held[personId]?.[orgId] ?? null },
     world: {
       ...worldOf,
-      orgExists: (id) => !gone.has(id) && worldOf.orgExists(id),
+      ready: () => !down.orgs,
+      orgExists: (id) => !down.orgs && !gone.has(id) && worldOf.orgExists(id),
       rooms: async () => ROOMS.map((room) => ({ ...room, parentId: null })),
       bots: async () => Object.keys(BOT_ORG).map(FACE),
       blockers: async (slug) => (blocked.has(slug) ? ["codex"] : []),
@@ -103,6 +108,7 @@ export async function privateKit({
     pollMs: 1,
     guestBlockers: async (slug) => (blocked.has(slug) ? ["codex"] : []),
     mayRun: (room) => chats.mayRun(room),
+    mayStart: async (room) => ((await chats.closedReason(room)) ? "closed" : null),
     notify: (payload) => {
       pushed.push(payload);
       void notifier(payload);
@@ -140,6 +146,7 @@ export async function privateKit({
     file: path.join(dir, "memory.json"),
     now: nowMs,
     chats: () => chats.list(),
+    othersRunning: async (slug) => busyElsewhere.has(slug),
     remember: async (slug, args, by) => {
       remembered.push({ slug, args, by });
       return { result: "saved", message: "ok" };
@@ -298,6 +305,8 @@ export async function privateKit({
     lived,
     blocked,
     gone,
+    down,
+    busyElsewhere,
     answers,
     /** A chat the person already has, with its thread, so a turn doesn't have to launch one. */
     async chatFor(personId: string, orgId: string, slug: string): Promise<Room> {

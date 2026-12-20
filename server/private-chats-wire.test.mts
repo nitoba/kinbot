@@ -42,8 +42,13 @@ test("the private chats' requests reach the admins only as needs, and a chat is 
   assert.doesNotMatch(gateway, /privateChats\.list\(\)[^\n]*threadClaimsOf/);
 });
 
-test("the sweeper runs at the start and every hour, and a private chat's engine recovers its turns", () => {
+test("security: the sweeper runs once the organizations were placed and every hour after, never before", () => {
   assert.match(gateway, /setInterval\(sweepPrivateChats, 60 \* 60_000\)/);
-  assert.match(gateway, /\nsweepPrivateChats\(\);/);
+  // Not at the start: until the first placing went through the organizations' store is null and every chat reads as orphaned.
+  assert.doesNotMatch(gateway, /\nsweepPrivateChats\(\);/);
+  assert.match(gateway, /organizationsLink\.place\(\)\.then\(\(placed\) => \{\n  if \(placed\) sweepPrivateChats\(\);/);
+  // And each tick is skipped by the sweep itself while the organizations or the people don't answer.
+  assert.match(gateway, /ready: \(\) => organizationsLink\.store\(\) !== null,/);
+  assert.match(gateway, /ready: \(\) => Boolean\(peopleWire\),/);
   assert.match(gateway, /privateEngine\.recover\(\)/);
 });

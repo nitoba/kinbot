@@ -181,6 +181,40 @@ test("a reached spending limit answers 429 spend-limit with the reason, and the 
   assert.equal(kit.runtime.dispatched.length, 0);
 });
 
+test("security: a spend gate that throws refuses the message (fails closed), and the turn does not run", async (t) => {
+  const kit = await privateKit({
+    spend: () => {
+      throw new Error("ledger unreadable");
+    },
+  });
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  const answer = await kit.call("ana", "POST", `/api/dm/${chat.id}/messages`, { text: "oi" });
+  assert.ok(!isGate(answer));
+  assert.equal(answer.status, 503);
+  assert.equal(answer.body.code, "spend-unchecked");
+  assert.doesNotMatch(JSON.stringify(answer.body), /ledger unreadable/, "the error's own words stay in the log");
+  assert.equal((await kit.chats.get(chat.id))!.turns.length, 0);
+  assert.equal(kit.runtime.dispatched.length, 0);
+});
+
+test("security: a message queued behind a running one doesn't run once the admin turned the room's private chats off", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  const first = await kit.call("ana", "POST", `/api/dm/${chat.id}/messages`, { text: "um" });
+  assert.ok(!isGate(first) && first.status === 202);
+  await waitFor(() => kit.runtime.dispatched.length === 1, "the first dispatch");
+  const second = await kit.call("ana", "POST", `/api/dm/${chat.id}/messages`, { text: "dois" });
+  assert.ok(!isGate(second) && second.status === 202 && second.body.queued === true, JSON.stringify(second));
+  // The admin closes the one room Ana reaches alpha through (not the bot's own switch).
+  await kit.rules.setRoom("roomA1", true, { personId: "adm", name: "Bruno" });
+  kit.runtime.complete(`thread-${chat.id}`, "feito");
+  await waitFor(async () => (await kit.chats.get(chat.id))!.turns[1]!.status !== "queued", "the queued turn's end");
+  assert.equal((await kit.chats.get(chat.id))!.turns[1]!.status, "failed");
+  assert.equal(kit.runtime.dispatched.length, 1, "the queued message never reached the bot");
+});
+
 test("a person deletes their own chat: its threads go too", async (t) => {
   const kit = await privateKit();
   t.after(kit.done);

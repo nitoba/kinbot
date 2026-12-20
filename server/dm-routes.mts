@@ -82,7 +82,7 @@ export type DmRoutesDeps = {
   ) => Promise<{ attachments: RoomAttachment[]; release(): Promise<void> }>;
   /** The files' routes (the rooms' own handler on this store, reached with the rooms' path). */
   files: { handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> };
-  /** The spend gate, when the usage-and-limits work is in (spend-gate-link.mts); without one nothing is limited. */
+  /** The spend gate, when the usage-and-limits work is in (spend-gate-link.mts); without one nothing is limited. One that throws refuses. */
   spend: (attribution: TurnAttribution) => SpendAnswer;
   world: {
     orgExists(orgId: string): boolean;
@@ -204,7 +204,24 @@ export function createDmRoutes(deps: DmRoutesDeps) {
       personId: principal.personId,
       privateChat: true,
     };
-    const spent = deps.spend(attribution);
+    let spent: SpendAnswer;
+    try {
+      spent = deps.spend(attribution);
+    } catch {
+      // (security) A limit that can't be checked is not passed: the turn doesn't run.
+      return (
+        send(
+          res,
+          503,
+          {
+            error: "Kinbot couldn't check the spending limits right now. Try again in a moment.",
+            code: "spend-unchecked",
+          },
+          NO_STORE,
+        ),
+        true
+      );
+    }
     if (!spent.ok)
       return (
         send(

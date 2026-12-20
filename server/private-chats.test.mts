@@ -133,17 +133,60 @@ test("the 30 days: a person who loses access keeps their chats for 30 days, then
   assert.equal(RETENTION_MS, 30 * DAY);
 });
 
-test("a deleted organization takes its private chats at once", async (t) => {
-  const kit = await privateKit();
+test("a deleted organization's private chats get the same 30 days, never deleted on one look", async (t) => {
+  let clock = Date.parse("2026-12-01T10:00:00Z");
+  const kit = await privateKit({ nowMs: () => clock });
   t.after(kit.done);
   const chat = await kit.chatFor("carl", ORG_B, "bravo");
   const mine = await kit.chatFor("ana", ORG_A, "alpha");
   kit.gone.add(ORG_B);
   const removed: string[] = [];
-  await kit.chats.sweep(async (one) => void removed.push(one.id));
+  const sweep = () => kit.chats.sweep(async (one) => void removed.push(one.id));
+  assert.deepEqual(await sweep(), { marked: 1, deleted: 0 }, "marked, not deleted");
+  assert.ok(await kit.chats.get(chat.id));
+  clock += 31 * DAY;
+  assert.deepEqual(await sweep(), { marked: 0, deleted: 1 });
   assert.equal(await kit.chats.get(chat.id), null);
   assert.ok(await kit.chats.get(mine.id));
   assert.deepEqual(removed, [chat.id]);
+});
+
+test("security: a sweep while the organizations or the people don't answer touches nothing (a restart deleted every chat)", async (t) => {
+  let clock = Date.parse("2026-12-01T10:00:00Z");
+  const kit = await privateKit({ nowMs: () => clock });
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  const removed: string[] = [];
+  const sweep = () => kit.chats.sweep(async (one) => void removed.push(one.id));
+  // The gateway's start: the organizations' store is null until the first placing went through.
+  kit.down.orgs = true;
+  assert.deepEqual(await sweep(), { marked: 0, deleted: 0, skipped: true });
+  // A server with no people store: every membership reads as none.
+  kit.down.orgs = false;
+  kit.down.people = true;
+  assert.deepEqual(await sweep(), { marked: 0, deleted: 0, skipped: true });
+  kit.down.people = false;
+  // A mark made while everything answered is not advanced by an outage either: an outage past the 30 days still deletes nothing.
+  delete kit.held.ana![ORG_A];
+  assert.deepEqual(await sweep(), { marked: 1, deleted: 0 });
+  clock += 31 * DAY;
+  kit.down.orgs = true;
+  assert.deepEqual(await sweep(), { marked: 0, deleted: 0, skipped: true });
+  assert.ok(await kit.chats.get(chat.id));
+  assert.deepEqual(removed, []);
+});
+
+test("security: a person demoted to Visitor starts the 30 days like one removed", async (t) => {
+  let clock = Date.parse("2026-12-01T10:00:00Z");
+  const kit = await privateKit({ nowMs: () => clock });
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  kit.held.ana![ORG_A] = { role: "visitor", rooms: ["roomA1"] };
+  const sweep = () => kit.chats.sweep(async () => {});
+  assert.deepEqual(await sweep(), { marked: 1, deleted: 0 });
+  clock += 31 * DAY;
+  assert.deepEqual(await sweep(), { marked: 0, deleted: 1 });
+  assert.equal(await kit.chats.get(chat.id), null);
 });
 
 test("a person has a bounded number of chats", async (t) => {

@@ -32,8 +32,7 @@ import {
   groupChats,
   hideMemory,
   loadPrivateChat,
-  monthOf,
-  resetDay,
+  limitDates,
   organizationOf,
   renamePrivate,
   sendPrivate,
@@ -207,7 +206,7 @@ function Conversation({
   const org = membership?.name ?? "";
   const bot = chat.members.find((member) => member.slug === chat.slug) ?? chat.members[0];
   const summaries = chatsWith(organizationOf(home, orgId)?.chats ?? [], chat.slug);
-  const [limit, setLimit] = useState<{ reason: string; resetsAt: string } | null>(null);
+  const [limit, setLimit] = useState<PrivateLimit | null>(null);
   const [asking, setAsking] = useState(false);
   const [listOpen, setListOpen] = useState(false);
   const scroller = useRef<HTMLDivElement>(null);
@@ -305,7 +304,7 @@ function Conversation({
         {chat.closed ? (
           <ClosedCard closed={chat.closed} chat={chat} botName={bot?.name ?? chat.slug} />
         ) : limit ? (
-          <LimitCard limit={limit} org={org} />
+          <LimitCard limit={limit} org={org} onRetry={() => setLimit(null)} />
         ) : writer ? (
           <PrivateComposer chat={chat} botName={bot?.name ?? chat.slug} running={running} onLimit={setLimit} />
         ) : null}
@@ -511,21 +510,34 @@ function ClosedCard({ closed, chat, botName }: { closed: PrivateClosed; chat: Pr
   );
 }
 
-function LimitCard({ limit, org }: { limit: { reason: string; resetsAt: string }; org: string }) {
-  const month = fmt.date(monthOf(limit.resetsAt), "monthLong", "UTC");
-  const ends = resetDay(limit.resetsAt);
+/** What a 429 `spend-limit` said: whose limit held the message (or that it couldn't be checked), and when the month turns, where. */
+type PrivateLimit = { reason: string; resetsAt: string; zone?: string };
+
+function LimitCard({ limit, org, onRetry }: { limit: PrivateLimit; org: string; onRetry: () => void }) {
+  // Not a limit: the gateway couldn't read the spend just now, so nothing ran. Nothing to wait for but a few minutes.
+  if (limit.reason === "not-checked")
+    return (
+      <div className="private-closed" role="status" data-testid="private-limit" data-limit="not-checked">
+        <LockIcon size={18} aria-hidden="true" />
+        <span>
+          <b>{t("private.limit.notChecked")}</b>
+          <i>{t("private.limit.notCheckedText")}</i>
+        </span>
+        <Pill variant="soft" onClick={onRetry}>
+          {t("words.tryAgain")}
+        </Pill>
+      </div>
+    );
+  const dates = limitDates(limit.resetsAt, limit.zone);
+  const month = dates?.month ?? "";
   const title =
-    limit.reason === "org-limit"
-      ? t("private.limit.org", { org, month })
-      : limit.reason === "room-limit"
-        ? t("private.limit.room", { month })
-        : t("private.limit.person", { month });
+    limit.reason === "org-limit" ? t("private.limit.org", { org, month }) : t("private.limit.person", { month });
   return (
-    <div className="private-closed" role="status" data-testid="private-limit">
+    <div className="private-closed" role="status" data-testid="private-limit" data-limit={limit.reason}>
       <LockIcon size={18} aria-hidden="true" />
       <span>
         <b>{title}</b>
-        <i>{t("private.limit.text", { date: ends ? fmt.date(ends, "dayMonthLong", "UTC") : "" })}</i>
+        <i>{t("private.limit.text", { date: dates?.day ?? "" })}</i>
       </span>
       <Pill variant="soft" onClick={() => openSettings("account")}>
         {t("private.limit.usage")}
@@ -545,7 +557,7 @@ function PrivateComposer({
   chat: PrivateChatView;
   botName: string;
   running: boolean;
-  onLimit: (limit: { reason: string; resetsAt: string }) => void;
+  onLimit: (limit: PrivateLimit) => void;
 }) {
   const [text, setText] = useState(() => readRoomDraft(chat.id).text);
   const [busy, setBusy] = useState(false);
@@ -575,7 +587,11 @@ function PrivateComposer({
       clearRoomDraft(chat.id);
     } catch (cause) {
       if (cause instanceof PrivateApiError && cause.code === "spend-limit")
-        onLimit({ reason: cause.detail.reason ?? "person-limit", resetsAt: cause.detail.resetsAt ?? "" });
+        onLimit({
+          reason: cause.detail.reason ?? "person-limit",
+          resetsAt: cause.detail.resetsAt ?? "",
+          ...(cause.detail.zone ? { zone: cause.detail.zone } : {}),
+        });
       else if (cause instanceof PrivateApiError && cause.code === "off")
         void loadPrivateChat(chat.id, true); // an admin just turned it off: the card says so
       else setError(t("private.sendFailed"));

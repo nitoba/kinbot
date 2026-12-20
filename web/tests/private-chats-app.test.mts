@@ -648,17 +648,9 @@ test("a chat an admin turned off is read-only: who turned it off, the old messag
   assert.ok(named("Open Financeiro"));
 });
 
-test("a limit that was reached is said where the composer was, with the month and the day the bots answer again", async () => {
-  sendReply = () =>
-    Response.json(
-      {
-        error: "A spending limit was reached.",
-        code: "spend-limit",
-        reason: "person-limit",
-        resetsAt: "2027-01-01T00:00:00.000Z",
-      },
-      { status: 429 },
-    );
+/** Writes in the composer and sends, answered by `answer` (a 429 of the gateway). */
+async function sendRefused(answer: Record<string, unknown>) {
+  sendReply = () => Response.json(answer, { status: 429 });
   await openChat();
   const box = document.querySelector<HTMLTextAreaElement>("textarea")!;
   await app.act(async () => {
@@ -668,11 +660,52 @@ test("a limit that was reached is said where the composer was, with the month an
     await flush();
   });
   await click(named("Send"));
+}
+
+test("a limit that was reached is said where the composer was, with the month and the day the bots answer again", async () => {
+  await sendRefused({
+    error: "You've reached your limit for this month.",
+    code: "spend-limit",
+    reason: "person-limit",
+    resetsAt: "2027-01-01T00:00:00.000Z",
+    zone: "UTC",
+  });
   const card = document.querySelector("[data-testid=private-limit]")!;
   assert.match(card.textContent!, /You reached your limit for December/);
   assert.match(card.textContent!, /The bots answer again on January 1, or when an admin raises the limit\./);
   assert.ok(named("See my usage"));
   assert.ok(!document.querySelector("textarea"), "no composer");
+});
+
+test("the day the bots answer again is the install's, in the zone the 429 names", async () => {
+  // Kiritimati is 14 hours ahead of UTC: its January starts on December 31 in UTC.
+  await sendRefused({
+    error: "The organization has reached its limit for this month.",
+    code: "spend-limit",
+    reason: "org-limit",
+    resetsAt: "2026-12-31T10:00:00.000Z",
+    zone: "Pacific/Kiritimati",
+  });
+  const card = document.querySelector("[data-testid=private-limit]")!;
+  assert.match(card.textContent!, /reached its limit for December/);
+  assert.match(card.textContent!, /answer again on January 1,/);
+});
+
+test("a limit that couldn't be checked says nothing was sent and lets them try again", async () => {
+  await sendRefused({
+    error: "Kinbot couldn't check the spend limits just now, so this didn't run. Try again in a few minutes.",
+    code: "spend-limit",
+    reason: "not-checked",
+    resetsAt: "",
+  });
+  const card = document.querySelector("[data-testid=private-limit]")!;
+  assert.match(card.textContent!, /Kinbot couldn't check the spending limits just now/);
+  assert.match(card.textContent!, /Nothing was sent\. Try again in a few minutes\./);
+  assert.doesNotMatch(card.textContent!, /reached/);
+  assert.ok(!document.querySelector("textarea"));
+  await click(named("Try again"));
+  assert.ok(document.querySelector("textarea"), "the composer is back");
+  assert.ok(!document.querySelector("[data-testid=private-limit]"));
 });
 
 test("a conversation that can't be read says so and offers Try again; one that isn't theirs is Not found", async () => {

@@ -4,6 +4,7 @@
 // the room kind whose id starts with `dm_` (so history, the address and the phone's back keep working); `dm_new-<bot>` is the first time
 // with a bot, before the first message makes the conversation.
 import { create } from "zustand";
+import { fmt } from "../../i18n.ts";
 import type { RoomRequestView } from "../../../../../shared/room-people.mts";
 import type {
   PendingMemoryView,
@@ -166,7 +167,7 @@ export class PrivateApiError extends Error {
     readonly status: number,
     readonly code: string,
     message: string,
-    readonly detail: { closed?: PrivateClosed; reason?: string; resetsAt?: string } = {},
+    readonly detail: { closed?: PrivateClosed; reason?: string; resetsAt?: string; zone?: string } = {},
   ) {
     super(message);
     this.name = "PrivateApiError";
@@ -192,6 +193,7 @@ async function answerOf<T>(response: Response | null): Promise<T> {
       ...(body?.closed ? { closed: body.closed as PrivateClosed } : {}),
       ...(typeof body?.reason === "string" ? { reason: body.reason } : {}),
       ...(typeof body?.resetsAt === "string" ? { resetsAt: body.resetsAt } : {}),
+      ...(typeof body?.zone === "string" && body.zone ? { zone: body.zone } : {}),
     },
   );
 }
@@ -349,18 +351,21 @@ export async function saveRules(orgId: string, change: RuleChange): Promise<Rule
 // ---------- the words of a closed chat and a reached limit ----------
 
 /**
- * The day a limit resets, from the instant the gateway says (the first moment of the new period, wherever the organization counts its
- * months): half a day is added so the day reads right in any zone, and it is read as a date, in UTC. Null when it isn't an instant.
+ * The month a limit is for and the day the bots answer again, from the instant the gateway says (the first moment of the new month)
+ * and the zone the install counts its months in, so the page says the install's day, not the browser's. Without a zone (an older
+ * gateway) half a day is added and the instant read in UTC, which is the right day in any zone. Null when it isn't an instant.
  */
-export function resetDay(resetsAt: string | undefined): Date | null {
+export function limitDates(resetsAt: string | undefined, zone?: string): { month: string; day: string } | null {
   const at = resetsAt ? Date.parse(resetsAt) : Number.NaN;
-  return Number.isFinite(at) ? new Date(at + 12 * 3600_000) : null;
-}
-
-/** The month a limit is for: the one that ended where it resets. `now` when the instant isn't known. */
-export function monthOf(resetsAt: string | undefined, now = new Date()): Date {
-  const day = resetDay(resetsAt);
-  return day ? new Date(day.getTime() - 24 * 3600_000) : now;
+  if (!Number.isFinite(at)) return null;
+  const read = (instant: number, style: "monthLong" | "dayMonthLong") => {
+    if (zone)
+      try {
+        return fmt.date(instant, style, zone);
+      } catch {} // a zone this browser doesn't know: read as below
+    return fmt.date(instant + 12 * 3600_000, style, "UTC");
+  };
+  return { month: read(at - (zone ? 1 : 24 * 3600_000), "monthLong"), day: read(at, "dayMonthLong") };
 }
 
 export const memoryOf = (chat: PrivateChatView | null): PendingMemoryView[] => chat?.memory ?? [];

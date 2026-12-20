@@ -1,0 +1,37 @@
+{
+  "important": true,
+  "date": "2026-12-20",
+  "items": [
+    {
+      "icon": "folder-lock",
+      "title": { "en": "Talk to a bot privately", "pt-BR": "Converse a sós com um bot" },
+      "text": {
+        "en": "People in your organizations can talk to the bots of their rooms in private. Nobody else sees it in the app, not even admins; what a bot wants to keep for everyone asks first.",
+        "pt-BR": "Quem está nas suas organizações pode falar a sós com os bots das salas dele. Ninguém mais vê no app, nem os admins; o que o bot quer guardar para todos pede confirmação."
+      }
+    },
+    {
+      "icon": "heart-pulse",
+      "title": { "en": "Team usage and limits", "pt-BR": "Uso da equipe e limites" },
+      "text": {
+        "en": "See what each room and person spent this month and set limits for the organization, a room or a person. Your own chats with your bots don't count.",
+        "pt-BR": "Veja quanto cada sala e cada pessoa gastou no mês e defina limites para a organização, uma sala ou uma pessoa. As suas conversas com os seus bots não contam."
+      },
+      "try": { "go": "settings/team-usage", "label": { "en": "See usage", "pt-BR": "Ver uso" } }
+    },
+    {
+      "icon": "shield-check",
+      "title": { "en": "Members can approve in a room", "pt-BR": "Membros aprovam numa sala" },
+      "text": {
+        "en": "Let the members of a room answer its bots' requests. Full access and approve-everything stay yours.",
+        "pt-BR": "Deixe os membros de uma sala responderem aos pedidos dos bots dela. Acesso total e aprovar tudo continuam só com você."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "People can attach files in their rooms and dismiss a failure in Needs you, with Undo.",
+      "pt-BR": "As pessoas podem anexar arquivos nas salas delas e dispensar uma falha em Precisa de você, com Desfazer."
+    }
+  ]
+}

@@ -32,6 +32,7 @@ import {
 import { toast } from "../../../store";
 import { Pill } from "../../ui";
 import { Select } from "../Select";
+import { Target } from "../SettingRows";
 import { BoneRows, Empty, ErrorNote, Note, Section } from "../finish";
 import { PersonBadge, roleName } from "./PeopleParts";
 
@@ -101,24 +102,27 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
     toast(t(limitUsd === null ? "teamUsage.cleared" : "teamUsage.saved", { name }));
   };
 
-  if (!view) {
-    if (failed)
-      return (
-        <ErrorNote
-          title={t("teamUsage.error.title")}
-          onRetry={() => void read()}
-          retry={t("teamUsage.retry")}
-          busy={refreshing}
-        >
-          {t("teamUsage.error.text")}
-        </ErrorNote>
-      );
+  if (!view)
     return (
-      <div aria-busy="true" aria-label={t("teamUsage.loading")}>
-        <BoneRows rows={4} lead="tile" end={3} />
-      </div>
+      <Frame
+        bar={
+          failed ? (
+            <ErrorNote
+              title={t("teamUsage.error.title")}
+              onRetry={() => void read()}
+              retry={t("teamUsage.retry")}
+              busy={refreshing}
+            >
+              {t("teamUsage.error.text")}
+            </ErrorNote>
+          ) : (
+            <div aria-busy="true" aria-label={t("teamUsage.loading")}>
+              <BoneRows rows={4} lead="tile" end={3} />
+            </div>
+          )
+        }
+      />
     );
-  }
 
   showMoneyIn(view.display);
   const live = view.current;
@@ -128,42 +132,44 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
   const roomsPeak = peakOf(view.rooms);
   const peoplePeak = peakOf(people);
 
-  return (
-    <div className="team-usage kf-enter" data-testid="team-usage">
-      <div className="team-usage-bar">
-        <label className="people-label" htmlFor="team-usage-month">
-          {t("teamUsage.month")}
-        </label>
-        <Select<string>
-          id="team-usage-month"
-          aria-label={t("teamUsage.month")}
-          value={view.month}
-          options={view.months.map((value) => ({
-            value,
-            text: monthLabel(value),
-            label:
-              value === view.months[0] && value === currentOf(view)
-                ? t("teamUsage.monthNow", { month: monthLabel(value) })
-                : monthLabel(value),
-          }))}
-          onChange={(value) => setMonth(value)}
-        />
-        <span className="people-quiet" data-testid="resets">
-          {live ? t("teamUsage.resets", { date: resetDay(view.resetsAt, view.zone) }) : t("teamUsage.pastMonth")}
+  const bar = (
+    <div className="team-usage-bar">
+      <label className="people-label" htmlFor="team-usage-month">
+        {t("teamUsage.month")}
+      </label>
+      <Select<string>
+        id="team-usage-month"
+        aria-label={t("teamUsage.month")}
+        value={view.month}
+        options={view.months.map((value) => ({
+          value,
+          text: monthLabel(value),
+          label:
+            value === view.months[0] && value === currentOf(view)
+              ? t("teamUsage.monthNow", { month: monthLabel(value) })
+              : monthLabel(value),
+        }))}
+        onChange={(value) => setMonth(value)}
+      />
+      <span className="people-quiet" data-testid="resets">
+        {live ? t("teamUsage.resets", { date: resetDay(view.resetsAt, view.zone) }) : t("teamUsage.pastMonth")}
+      </span>
+      {(refreshing || failed) && (
+        <span className="people-quiet" role="status">
+          {failed ? (
+            <button type="button" className="team-link" onClick={() => void read()}>
+              {t("teamUsage.retry")}
+            </button>
+          ) : (
+            t("teamUsage.updating")
+          )}
         </span>
-        {(refreshing || failed) && (
-          <span className="people-quiet" role="status">
-            {failed ? (
-              <button type="button" className="team-link" onClick={() => void read()}>
-                {t("teamUsage.retry")}
-              </button>
-            ) : (
-              t("teamUsage.updating")
-            )}
-          </span>
-        )}
-      </div>
+      )}
+    </div>
+  );
 
+  return (
+    <Frame bar={bar}>
       {live && needsAttention(view.org) && (
         <Note
           tone={view.org.state === "limit" ? "danger" : "warn"}
@@ -246,6 +252,18 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
         </>
       )}
       <p className="people-quiet team-foot">{t("teamUsage.footnote")}</p>
+    </Frame>
+  );
+}
+
+/** The two rows of this section the settings page knows (the month, and the limits); each state of the page keeps both in place. */
+function Frame({ bar, children }: { bar: ReactNode; children?: ReactNode }) {
+  return (
+    <div className="team-usage kf-enter" data-testid="team-usage">
+      <Target id="team-usage.month">{bar}</Target>
+      <Target id="team-usage.limits" className="team-usage-body">
+        {children}
+      </Target>
     </div>
   );
 }

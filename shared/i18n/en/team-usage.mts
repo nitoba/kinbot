@@ -39,8 +39,6 @@ export const EN_TEAM_USAGE = {
   "teamUsage.banner.limit":
     "{what} reached its limit. The bots stop answering until {date}, or until someone raises it.",
   "teamUsage.what.org": "The organization",
-  "teamUsage.what.room": "{name}",
-  "teamUsage.what.person": "{name}",
   "teamUsage.none.title": "No use this month yet",
   "teamUsage.none.text": "When someone talks to a bot, what it costs shows here, by room and by person.",
   "teamUsage.loading": "Reading the month…",

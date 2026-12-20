@@ -37,8 +37,6 @@ export const PT_TEAM_USAGE: Record<keyof typeof EN_TEAM_USAGE, string> = {
   "teamUsage.banner.warn": "{what} usou {percent}% do limite. Os admins foram avisados.",
   "teamUsage.banner.limit": "{what} chegou ao limite. Os bots param de responder até {date}, ou até alguém aumentar.",
   "teamUsage.what.org": "A organização",
-  "teamUsage.what.room": "{name}",
-  "teamUsage.what.person": "{name}",
   "teamUsage.none.title": "Ainda sem uso neste mês",
   "teamUsage.none.text": "Quando alguém conversar com um bot, o custo aparece aqui, por sala e por pessoa.",
   "teamUsage.loading": "Lendo o mês…",

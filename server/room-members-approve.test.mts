@@ -44,13 +44,15 @@ const room = (id: string, author: string, thread = `t-${id}`): Room =>
   }) as unknown as Room;
 
 function kit(on: { value: Set<string> }) {
-  const rooms = [room("r1", "ana"), room("r2", "ana")];
+  // d1 is a discussion of the channel r1: the channel's switch is its.
+  const rooms = [room("r1", "ana"), room("r2", "ana"), { ...room("d1", "ana"), parentId: "r1" } as Room];
   const sent: { threadId: string; input: AnswerInput }[] = [];
   const requests = createRoomRequests({
     rooms: async () => rooms,
     waiting: async () => [
       { threadId: "t-r1", requestId: "q1", what: "command", at: "2026-12-20T10:05:00.000Z" },
       { threadId: "t-r2", requestId: "q1", what: "command", at: "2026-12-20T10:05:00.000Z" },
+      { threadId: "t-d1", requestId: "q1", what: "command", at: "2026-12-20T10:05:00.000Z" },
     ],
     roomOrg: () => "orgA",
     botOrg: () => "orgA",
@@ -100,11 +102,34 @@ test("what a Member sees follows the switch: mayAnswer and why, and Needs you re
   assert.equal((await view(viewer("bia"))).why, undefined);
   assert.equal((await view(viewer("vic"))).mayAnswer, false);
   const needs = (await k.requests.home(viewer("ana"))).needs;
-  assert.equal(needs.length, 1, "on: it falls to whoever asked, a Member");
-  assert.equal(needs[0]!.mayAnswer, true);
+  assert.equal(needs.length, 2, "on: it falls to whoever asked, a Member (in r1 and its discussion d1, never r2)");
+  assert.ok(needs.every((one) => one.mayAnswer));
   assert.equal(answerRule("approval", "member", true).ok, true);
   assert.equal(answerRule("approval", "visitor", true).ok, false);
   assert.equal(answerRule("approval", "member").ok, false);
+});
+
+test("a channel's switch covers its discussions; a switch named on a discussion alone gives nothing", async () => {
+  const on = { value: new Set<string>(["d1"]) };
+  const k = kit(on);
+  const view = async (who: Viewer) => (await k.requests.list(who, "d1"))![0]!;
+  assert.equal(
+    (await ask(k, viewer("bia"), "d1")).status,
+    403,
+    "the discussion follows its channel (off), not its own id",
+  );
+  on.value = new Set(["r1"]);
+  assert.equal((await view(viewer("bia"))).mayAnswer, true, "on in the channel: the discussion's card is answerable");
+  assert.equal((await view(viewer("vic"))).mayAnswer, false, "never a Visitor");
+  assert.deepEqual(
+    [...k.requests.pushAudience({ roomId: "d1", kind: "waiting", author: turn("ana").author, ask: "approval" }).people],
+    ["ana"],
+    "the push reaches the Member who asked",
+  );
+  assert.equal((await ask(k, viewer("bia"), "d1")).status, 200, "a Member of the channel approves in its discussion");
+  assert.deepEqual(k.sent, [{ threadId: "t-d1", input: accept }], "only accept or decline, as anywhere");
+  on.value = new Set();
+  assert.equal((await view(viewer("bia"))).mayAnswer, false, "off again");
 });
 
 test("a card open when the admin moves the switch is told at once, as the person who sees it", async () => {

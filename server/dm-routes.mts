@@ -427,7 +427,9 @@ export function createDmRoutes(deps: DmRoutesDeps) {
           return false;
         if (method !== "GET" && method !== "HEAD") {
           if (!deps.checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
-          if (!(files && method === "POST")) deps.requireJson(req);
+          // A chat's delete asks whose it is first (a chat not theirs is 404 whatever is sent), then the JSON check, before anything goes.
+          const deleting = method === "DELETE" && chatRoute !== null && !chatRoute[2];
+          if (!(files && method === "POST") && !deleting) deps.requireJson(req);
         }
         if (path === DM_LIVE)
           return method === "GET" ? await live(req, res, url) : (send(res, 405, { error: "method not allowed" }), true);
@@ -473,6 +475,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
           return (send(res, 200, { chat: await viewOf(renamed) }, NO_STORE), true);
         }
         if (method === "DELETE") {
+          deps.requireJson(req);
           await engine.stop(id).catch(() => {});
           await chats.remove(id, deps.deleteChat);
           return (send(res, 200, { ok: true }, NO_STORE), true);

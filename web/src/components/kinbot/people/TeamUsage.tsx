@@ -174,6 +174,11 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
 
   return (
     <Frame bar={bar}>
+      {live && view.limitsUnknown && (
+        <Note tone="danger" title={t("teamUsage.unknown.title")} data-testid="limits-unknown">
+          {t("teamUsage.unknown.text")}
+        </Note>
+      )}
       {live && needsAttention(view.org) && (
         <Note
           tone={view.org.state === "limit" ? "danger" : "warn"}

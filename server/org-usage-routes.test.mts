@@ -71,6 +71,37 @@ test("an admin reads their organization's month by room and person, and the owne
   assert.ok(dani.id);
 });
 
+test("what the server owner's plan costs reaches only them: an admin and an organization's owner read money, never the plan", async (t) => {
+  const { kit, owner, bruno } = await setup(t);
+  const boss = await kit.person(
+    owner,
+    kit.first.id,
+    { name: "Olga", email: "olga@example.com", password: "olga has a password" },
+    "admin",
+  );
+  const promoted = await owner.patch(`/api/organizations/${kit.first.id}/people/${boss.id}`, { role: "owner" });
+  assert.equal(promoted.status, 200, JSON.stringify(promoted.body));
+  const usage = `/api/organizations/${kit.first.id}/usage`;
+  for (const [usdBrl, unit] of [
+    [5.5, "brl"],
+    [0, "usd"],
+  ] as const) {
+    kit.spendDisplay.value = { unit: "percent", usdBrl, planUsd: 200 };
+    for (const [who, page] of [
+      ["admin", bruno.page],
+      ["organization owner", boss.page],
+    ] as const) {
+      const read = (await page.get(usage)).body;
+      assert.deepEqual(read.display, { unit, usdBrl, planUsd: null }, `${who} reads the owner's plan`);
+      const saved = (await page.put(limits(kit), { scope: "org", limitUsd: 10 })).body;
+      assert.deepEqual(saved.display, { unit, usdBrl, planUsd: null }, `${who}'s save answers the owner's plan`);
+    }
+    assert.deepEqual((await owner.get(usage)).body.display, { unit: "percent", usdBrl, planUsd: 200 });
+  }
+  kit.spendDisplay.value = { unit: "brl", usdBrl: 5, planUsd: 120 };
+  assert.deepEqual((await bruno.page.get(usage)).body.display, { unit: "brl", usdBrl: 5, planUsd: null });
+});
+
 test("a member reads no organization's usage, and nobody reads another organization's", async (t) => {
   const { kit, dani, carla, bruno } = await setup(t);
   assert.equal((await dani.page.get(`/api/organizations/${kit.first.id}/usage`)).status, 403);

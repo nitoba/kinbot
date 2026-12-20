@@ -86,6 +86,7 @@ const view = (over: object = {}) => ({
   resetsAt: "2027-01-01T00:00:00.000Z",
   warnAt: 0.8,
   display: { unit: "usd", usdBrl: 5, planUsd: null },
+  limitsUnknown: false,
   org: limited(30, 100),
   other: { usd: 2, tokens: 2000, unpricedTokens: 0, estimate: false },
   rooms: [
@@ -298,6 +299,26 @@ test("near the limit and at it, the whole organization says so, with the day it 
   assert.match(row("org-banner").textContent!, /At the limit/);
   assert.match(row("org-banner").textContent!, /The bots stop answering until January 1, or until someone raises it/);
   assert.ok([...row("org-card").querySelectorAll("button")].some((b) => b.textContent === "Raise"));
+});
+
+test("limits that couldn't be read say so, and how to set them again; never on a past month", async () => {
+  seedOwner();
+  answer = usageRoute(() => view());
+  await env.mount(h(mod.TeamUsageSection));
+  await env.flush();
+  assert.ok(!row("limits-unknown"));
+  await env.unmount();
+  answer = usageRoute(() => view({ limitsUnknown: true }));
+  await env.mount(h(mod.TeamUsageSection));
+  await env.flush();
+  assert.match(row("limits-unknown").textContent!, /The limits couldn't be read/);
+  assert.match(row("limits-unknown").textContent!, /Set a limit below/);
+  await env.unmount();
+  answer = usageRoute(() => view({ limitsUnknown: true, current: false, month: "2026-11" }));
+  await env.mount(h(mod.TeamUsageSection));
+  await env.flush();
+  assert.ok(!row("limits-unknown"));
+  await env.unmount();
 });
 
 test("no use this month yet says so, with no list of zeros", async () => {

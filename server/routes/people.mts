@@ -72,6 +72,8 @@ export function actorOf(principal: Principal): Actor {
 }
 
 const asId = (value: string | undefined) => value!;
+/** What the server owner's plans cost is theirs: an admin or an organization's owner sees money as in their own use. */
+const ownerOf = (actor: Actor) => ({ serverOwner: actor.kind === "server-owner" });
 
 export function createPeopleRoutes({
   people,
@@ -252,7 +254,7 @@ export function createPeopleRoutes({
       route(async ({ res, actor, org, url }) => {
         people.store.managing(actor, org);
         await people.refreshRooms();
-        return send(res, 200, await spend.view(org, url.searchParams.get("month")), NO_STORE);
+        return send(res, 200, await spend.view(org, url.searchParams.get("month"), ownerOf(actor)), NO_STORE);
       }),
     );
 
@@ -279,7 +281,7 @@ export function createPeopleRoutes({
           if (error instanceof RangeError) throw new PeopleError("bad-limit");
           throw error;
         }
-        return send(res, 200, await spend.view(org, null), NO_STORE);
+        return send(res, 200, await spend.view(org, null, ownerOf(actor)), NO_STORE);
       }),
     );
 

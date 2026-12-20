@@ -57,6 +57,13 @@ type OrgSpendFile = {
   attributed: Record<string, TurnAttribution>;
   /** The warnings already sent, by month: `org:<org>`, `room:<org>:<room>`, `person:<org>:<person>`, each with `:limit` for the stop. */
   warned: Record<string, string[]>;
+  /**
+   * The file was found unreadable (kept aside as `broken`): what limits it held is unknown, so every person's turn is refused
+   * (`not-checked`) in the organizations there were then (`orgs`; absent: every organization, when they couldn't be told) but
+   * those in `known`, whose admin has saved a limit since (what they saved is the organization's limits now). Gone once each
+   * of `orgs` is known or gone, or when the owner puts a good file back with Kinbot stopped.
+   */
+  unknown?: { broken: string; known: string[]; orgs?: string[] };
 };
 
 /** What an admin is told, once a month for each limit that gets close and each that is reached. */
@@ -85,6 +92,8 @@ export type OrgSpendDeps = {
   display?: () => Promise<SpendDisplay>;
   /** The file couldn't be read as limits (kept aside as `name`): the server owner is told, not only the log. */
   broken?: (name: string) => void;
+  /** The organizations there are now (null: can't be told): those whose limits a damaged file may have held. */
+  organizations?: () => readonly string[] | null;
   /** The rooms of an organization (those the person may open are decided by the caller). */
   rooms: (orgId: string) => Promise<ReadonlyArray<{ id: string; name: string }>>;
   /** The people of an organization. The server owner is not listed: their turns are nobody's. */
@@ -148,6 +157,9 @@ export function nextMonthStart(zone: string, now: number): string {
 const validLimit = (value: unknown): value is number =>
   typeof value === "number" && Number.isFinite(value) && value > 0 && value <= MAX_ORG_LIMIT_USD;
 
+const strings = (list: unknown): string[] =>
+  Array.isArray(list) ? list.filter((id): id is string => typeof id === "string") : [];
+
 function readFile(raw: unknown): OrgSpendFile | null {
   if (!raw || typeof raw !== "object") return null;
   const file = raw as Partial<OrgSpendFile>;
@@ -175,8 +187,34 @@ function readFile(raw: unknown): OrgSpendFile | null {
   const warned: Record<string, string[]> = {};
   for (const [month, keys] of Object.entries(file.warned ?? {}))
     if (MONTH.test(month) && Array.isArray(keys)) warned[month] = keys.filter((key) => typeof key === "string");
-  return { version: 1, limits, attributed, warned };
+  const unknown = file.unknown as Partial<NonNullable<OrgSpendFile["unknown"]>> | undefined;
+  return {
+    version: 1,
+    limits,
+    attributed,
+    warned,
+    ...(unknown && typeof unknown === "object" && typeof unknown.broken === "string"
+      ? {
+          unknown: {
+            broken: unknown.broken,
+            known: strings(unknown.known),
+            ...(Array.isArray(unknown.orgs) ? { orgs: strings(unknown.orgs) } : {}),
+          },
+        }
+      : {}),
+  };
 }
+
+/** What a person is shown of how money is counted: the unit and the quote. What the owner's plans cost is the owner's, and "%
+ * of the plan" is a share of the owner's plan, not the person's: they count in money (reais when the install has a quote). */
+const personDisplay = (shown: SpendDisplay | null): SpendDisplay | null =>
+  shown
+    ? {
+        unit: shown.unit === "percent" ? (shown.usdBrl > 0 ? "brl" : "usd") : shown.unit,
+        usdBrl: shown.usdBrl,
+        planUsd: null,
+      }
+    : null;
 
 /** One line of the screen from what was spent and the limit it has. */
 const line = (acc: Acc | undefined, limit: number | undefined, warnAt: number): UsageLine => {
@@ -204,13 +242,20 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     return next;
   };
 
+  let loading: Promise<OrgSpendFile> | null = null;
   /**
-   * The file, read once. Missing: no limits yet. Not JSON or not an org-spend file: kept aside under a name of its own (never
-   * over an earlier one) and the owner is told, so a save can't drop the limits it held. Any other error (a disk that can't be
-   * read now) is thrown: nothing is decided on limits that couldn't be read, and the next call tries again.
+   * The file, read once (one read at a time). Missing: no limits yet. Not JSON or not an org-spend file: kept aside under a name
+   * of its own (never over an earlier one), the owner is told, and the limits are unknown (`unknown`, written at once so a
+   * restart keeps it): no person's turn runs until the owner puts the file back or an admin saves the organization's limits
+   * again. Any other error (a disk that can't be read now) is thrown: nothing is decided on limits that couldn't be read, and
+   * the next call tries again.
    */
-  async function load(): Promise<OrgSpendFile> {
-    if (state) return state;
+  function load(): Promise<OrgSpendFile> {
+    if (state) return Promise.resolve(state);
+    loading ??= readState().finally(() => (loading = null));
+    return loading;
+  }
+  async function readState(): Promise<OrgSpendFile> {
     let text: string;
     try {
       text = await fs.readFile(deps.file, "utf8");
@@ -226,9 +271,20 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       const name = `${path.basename(deps.file)}.broken-${new Date(now()).toISOString().replace(/[:.]/g, "-")}`;
       await fs.link(deps.file, path.join(path.dirname(deps.file), name)); // fails rather than replace one already there
       await fs.unlink(deps.file);
-      log(`org-spend: file unreadable; kept as ${name}`);
+      log(`org-spend: file unreadable; kept as ${name}; people's turns wait until the limits are set again`);
+      // Only the organizations there are now may have had limits in it: one made later has none, and isn't held.
+      const there = (() => {
+        try {
+          return deps.organizations?.() ?? null;
+        } catch {
+          return null;
+        }
+      })();
+      const unknown = { broken: name, known: [], ...(there ? { orgs: [...there] } : {}) };
+      state = { version: 1, limits: {}, attributed: {}, warned: {}, unknown };
       deps.broken?.(name);
-      return (state = { version: 1, limits: {}, attributed: {}, warned: {} });
+      await save().catch((error) => log(`org-spend: couldn't save: ${(error as Error).message}`));
+      return state;
     }
     return (state = saved);
   }
@@ -355,6 +411,13 @@ export function createOrgSpend(deps: OrgSpendDeps) {
   // ---- Limits ----
 
   const limitsOf = (s: OrgSpendFile, orgId: string): OrgLimits => s.limits[orgId] ?? { rooms: {}, people: {} };
+  /** The organization's limits were in a file that couldn't be read, and nobody has saved them since. */
+  const unknownFor = (s: OrgSpendFile, orgId: string): boolean =>
+    !!s.unknown && !s.unknown.known.includes(orgId) && (!s.unknown.orgs || s.unknown.orgs.includes(orgId));
+  /** Every organization the damaged file may have held is known again (or gone): the file is whole again. */
+  const settle = (s: OrgSpendFile) => {
+    if (s.unknown?.orgs && s.unknown.orgs.every((id) => s.unknown!.known.includes(id))) delete s.unknown;
+  };
 
   /** The month the counts are of, and when it ends. After a month turned and before the next refresh, nothing is spent yet. */
   function current(): { totals: Totals; resetsAt: string } | null {
@@ -376,7 +439,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
    */
   /** Whether any limit applies to this turn: with none, nothing needs the ledger. Limits that can't be read apply. */
   const limited = (attribution: TurnAttribution): boolean => {
-    if (!state) return true;
+    if (!state || unknownFor(state, attribution.orgId)) return true;
     const limits = state.limits[attribution.orgId];
     if (!limits) return false;
     return (
@@ -389,7 +452,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
   /** The decision on the last read, with `extraUsd` (what the turn running now used so far) added to each sum. */
   function decide(attribution: TurnAttribution, extraUsd: number): SpendDecision {
     if (attribution.personId === null || !limited(attribution)) return { ok: true };
-    if (!state) return SPEND_NOT_CHECKED;
+    if (!state || unknownFor(state, attribution.orgId)) return SPEND_NOT_CHECKED;
     const limits = state.limits[attribution.orgId]!;
     const standing = current();
     if (!standing || now() - snapshot!.at > STALE_MS) return SPEND_NOT_CHECKED;
@@ -460,6 +523,9 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       }
       if (limits.org === undefined && !Object.keys(limits.rooms).length && !Object.keys(limits.people).length)
         delete s.limits[orgId];
+      // An admin who saves a limit while the file's limits are unknown says what the organization's limits are now.
+      if (s.unknown && !s.unknown.known.includes(orgId)) s.unknown.known.push(orgId);
+      settle(s);
       // A changed limit is a new line: it warns again when it gets close.
       const mark = `${input.scope}:${orgId}${input.scope === "org" ? "" : `:${input.id}`}`;
       for (const [month, keys] of Object.entries(s.warned)) {
@@ -539,8 +605,15 @@ export function createOrgSpend(deps: OrgSpendDeps) {
   }
   const displayNow = async () => (await deps.display?.().catch(() => null)) ?? null;
 
-  /** An organization's month: for an admin or the owner of it. */
-  async function view(orgId: string, requested: string | null = null): Promise<OrgUsageView> {
+  /**
+   * An organization's month: for an admin or the owner of it. Only the server owner (`serverOwner`) sees the money unit as
+   * they chose it, with their plan's price; a person sees it as in their own use (`personDisplay`).
+   */
+  async function view(
+    orgId: string,
+    requested: string | null = null,
+    { serverOwner = false }: { serverOwner?: boolean } = {},
+  ): Promise<OrgUsageView> {
     await load();
     await refresh({ maxAgeMs: 10_000 });
     const s = await load();
@@ -589,7 +662,8 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       zone,
       resetsAt: nextMonthStart(zone, now()),
       warnAt,
-      display: await displayNow(),
+      display: serverOwner ? await displayNow() : personDisplay(await displayNow()),
+      limitsUnknown: unknownFor(s, orgId),
       org: line(totals.org.get(orgId), live ? limits.org : undefined, warnAt),
       other: { usd: other.usd, tokens: other.tokens, unpricedTokens: other.unpriced, estimate: other.estimate },
       rooms: rooms.toSorted((a, b) => b.usd - a.usd || a.name.localeCompare(b.name)),
@@ -625,17 +699,14 @@ export function createOrgSpend(deps: OrgSpendDeps) {
         blockedBy: decision.ok ? null : decision.reason,
       };
     });
-    // Only the unit and the quote: what the owner's plans cost is theirs. "% of the plan" is a share of the owner's plan, not
-    // the person's: they count in money (reais when the install has a quote).
-    const shown = await displayNow();
-    const display: SpendDisplay | null = shown
-      ? {
-          unit: shown.unit === "percent" ? (shown.usdBrl > 0 ? "brl" : "usd") : shown.unit,
-          usdBrl: shown.usdBrl,
-          planUsd: null,
-        }
-      : null;
-    return { month, zone, resetsAt: nextMonthStart(zone, now()), warnAt, display, orgs: out };
+    return {
+      month,
+      zone,
+      resetsAt: nextMonthStart(zone, now()),
+      warnAt,
+      display: personDisplay(await displayNow()),
+      orgs: out,
+    };
   }
 
   return {
@@ -653,6 +724,11 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       serial(async () => {
         const s = await load();
         delete s.limits[orgId];
+        if (s.unknown?.orgs) {
+          s.unknown.orgs = s.unknown.orgs.filter((id) => id !== orgId);
+          s.unknown.known = s.unknown.known.filter((id) => id !== orgId);
+          settle(s);
+        }
         for (const [entry, attribution] of Object.entries(s.attributed))
           if (attribution.orgId === orgId) delete s.attributed[entry];
         const its = (key: string) =>

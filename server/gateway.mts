@@ -6776,7 +6776,7 @@ function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
       personRoom(room, roster as ReadonlyMap<string, RosterFace>, await roomReplies.forRoom(room), {
         admin: ["admin", "owner"].includes(roleInRoom(principal, room.id) ?? ""),
         rules: {
-          membersApprove: privateRules.membersApprove(room.id),
+          membersApprove: privateRules.membersApprove(room.parentId ?? room.id), // a discussion is under its channel's switch
           privateChatsOff: privateRules.roomOff(room.id) !== null,
         },
       }),

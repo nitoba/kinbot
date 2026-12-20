@@ -44,7 +44,7 @@ async function harness(over: Partial<OrgSpendDeps> & { roomTurns?: any[]; parent
     turns: over.roomTurns ?? ([] as any[]),
     broken: [] as string[],
   };
-  const spend = createOrgSpend({
+  const deps: OrgSpendDeps = {
     file: path.join(dir, "org-spend.json"),
     entries: async () => world.entries,
     prices: async () => ({ priced: { input: 1, output: 5 } }),
@@ -68,10 +68,13 @@ async function harness(over: Partial<OrgSpendDeps> & { roomTurns?: any[]; parent
     now: () => world.now,
     broken: (name) => world.broken.push(name),
     ...over,
-  });
+  };
+  const spend = createOrgSpend(deps);
   return {
     dir,
     spend,
+    /** The same module over the same file, as after a restart. */
+    restart: () => createOrgSpend(deps),
     world,
     file: path.join(dir, "org-spend.json"),
     done: () => rm(dir, { recursive: true, force: true }),
@@ -441,6 +444,106 @@ test("P3: a file that isn't limits is kept aside under a new name each time and 
     assert.deepEqual(io.world.broken, []);
   } finally {
     await io.done();
+  }
+});
+
+// ---------- Final review P3-2: an unreadable file never fails open ----------
+
+const OTHER = "org_bbbbbbbbbbbb";
+const owners = (orgId: string, roomId: string | null = null): TurnAttribution => ({
+  orgId,
+  roomId,
+  personId: null,
+  privateChat: false,
+});
+const reason = (decision: SpendDecision) => (decision.ok ? "ok" : decision.reason);
+
+test("final P3-2: with the file unreadable, every person's turn is not-checked (the owner's never), across a restart", async () => {
+  const h = await harness();
+  try {
+    await h.spend.setLimit(ORG, { scope: "org", limitUsd: 500 });
+    await writeFile(h.file, "{ not json");
+    let spend = h.restart();
+    assert.equal(reason(await spend.gate.check(by(), 0)), "not-checked", "a person in a room");
+    assert.equal(
+      reason(await spend.gate.check({ ...by(null), privateChat: true }, 0)),
+      "not-checked",
+      "a private chat",
+    );
+    assert.equal(
+      reason(await spend.gate.check({ orgId: OTHER, roomId: null, personId: ANA, privateChat: false }, 0)),
+      "not-checked",
+      "an organization the file never named: what it held is unknown",
+    );
+    assert.equal(reason(spend.gate.allows(by())), "not-checked");
+    assert.equal(reason(await spend.gate.live(by(), [])), "not-checked", "a running turn stops too");
+    assert.equal(reason(await spend.gate.check(owners(ORG, "fin"), 0)), "ok", "the server owner still talks");
+    assert.equal((await spend.view(ORG)).limitsUnknown, true, "the admin's screen says so");
+    assert.equal(
+      (await spend.ownView(ANA, [{ orgId: ORG, name: "Acme" }])).orgs[0]!.blockedBy,
+      "not-checked",
+      "and the person's own",
+    );
+    const kept = (await readdir(h.dir)).filter((name) => name.startsWith("org-spend.json.broken-"));
+    assert.equal(kept.length, 1);
+    assert.equal(
+      await readFile(path.join(h.dir, kept[0]!), "utf8"),
+      "{ not json",
+      "the damaged bytes are kept as they were",
+    );
+    assert.equal(h.world.broken.length, 1, "the owner is told");
+
+    // A restart keeps it: it was written down, and nothing new is set aside or told.
+    spend = h.restart();
+    assert.equal(reason(await spend.gate.check(by(), 0)), "not-checked");
+    assert.equal((await readdir(h.dir)).filter((name) => name.startsWith("org-spend.json.broken-")).length, 1);
+    assert.equal(h.world.broken.length, 1);
+  } finally {
+    await h.done();
+  }
+});
+
+test("final P3-2: an admin's saved limit clears the unknown state for that organization only, and it lasts", async () => {
+  const h = await harness();
+  try {
+    await writeFile(h.file, "not an org-spend file at all");
+    let spend = h.restart();
+    const other = { orgId: OTHER, roomId: null, personId: ANA, privateChat: false };
+    // Removing a limit that isn't there is a save too: "this organization has no limits" is a statement.
+    await spend.setLimit(ORG, { scope: "person", id: ANA, limitUsd: null });
+    assert.equal(reason(await spend.gate.check(by(), 0)), "ok", "ORG's limits are known again (none)");
+    assert.equal((await spend.view(ORG)).limitsUnknown, false);
+    assert.equal(
+      reason(await spend.gate.check(other, 0)),
+      "not-checked",
+      "another organization still waits for its admin",
+    );
+    assert.equal((await spend.view(OTHER)).limitsUnknown, true);
+    spend = h.restart();
+    assert.equal(reason(await spend.gate.check(by(), 0)), "ok", "after a restart too");
+    assert.equal(reason(await spend.gate.check(other, 0)), "not-checked");
+    // The other organization's admin saves its limits: its people talk again.
+    await spend.setLimit(OTHER, { scope: "org", limitUsd: 1000 });
+    assert.equal(reason(await spend.gate.check(other, 0)), "ok");
+  } finally {
+    await h.done();
+  }
+});
+
+test("final P3-2: the owner putting a good file back (Kinbot stopped) ends the unknown state", async () => {
+  const h = await harness();
+  try {
+    await h.spend.setLimit(ORG, { scope: "org", limitUsd: 500 });
+    const good = await readFile(h.file, "utf8");
+    await writeFile(h.file, "{ not json");
+    assert.equal(reason(await h.restart().gate.check(by(), 0)), "not-checked");
+    await writeFile(h.file, good);
+    const spend = h.restart();
+    assert.equal(reason(await spend.gate.check(by(), 0)), "ok");
+    assert.equal((await spend.limits(ORG)).org, 500, "the limits it held are back");
+    assert.equal((await spend.view(ORG)).limitsUnknown, false);
+  } finally {
+    await h.done();
   }
 });
 

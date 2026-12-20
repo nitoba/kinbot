@@ -185,6 +185,21 @@ test("a person deletes their own chat: its threads go too", async (t) => {
   assert.equal(code(await kit.call("ana", "GET", `/api/dm/${chat.id}`)), 404);
 });
 
+test("a delete says whose the chat is before it looks at the content type: another's is 404 whatever is sent", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const chat = await kit.chatFor("ana", ORG_A, "alpha");
+  kit.notJson.value = true;
+  for (const address of [`/api/dm/${chat.id}`, "/api/dm/dm_0123456789"])
+    assert.equal(code(await kit.call("bia", "DELETE", address)), 404, `bia DELETE ${address}`);
+  const own = await kit.call("ana", "DELETE", `/api/dm/${chat.id}`);
+  assert.equal(code(own), 415, "the person's own delete still needs JSON");
+  assert.ok(await kit.chats.get(chat.id), "and nothing went");
+  assert.deepEqual(kit.deleted, []);
+  kit.notJson.value = false;
+  assert.equal(code(await kit.call("ana", "DELETE", `/api/dm/${chat.id}`)), OK);
+});
+
 test("what the live channel says is the person's own chats only; nobody else's, nor the server owner's, hears one", async (t) => {
   const kit = await privateKit();
   t.after(kit.done);

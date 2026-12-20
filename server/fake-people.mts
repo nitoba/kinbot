@@ -9,6 +9,7 @@ import { createAccount } from "./account.mts";
 import { ANA, browser } from "./account-testkit.mts";
 import type { AiAccount } from "./invite-reach.mts";
 import type { UsageEntry } from "./bot-usage.mts";
+import type { SpendDisplay } from "../shared/spend.mts";
 import { createOrgSpend } from "./org-spend.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { organizationLabel } from "./organization-routes.mts";
@@ -73,6 +74,8 @@ export async function peopleSetup(
   const roomTurns: Record<string, any[]> = {};
   /** Other places that know whose a turn was (the private chats'), asked before the rooms'. */
   const extraSources: AttributionSource[] = [];
+  /** How the server owner counts money (Settings › Usage and limits); null: not read. */
+  const spendDisplay: { value: SpendDisplay | null } = { value: null };
   const spend = createOrgSpend({
     file: `${keysDir}/org-spend.json`,
     entries: async () => ledger,
@@ -98,6 +101,7 @@ export async function peopleSetup(
         .roster(orgId)
         .map(({ personId, role }) => ({ personId, role, name: wire.people.store.nameOf(personId) })),
     personName: (personId) => wire.people.store.nameOf(personId),
+    display: async () => spendDisplay.value ?? Promise.reject(new Error("no display")),
     now,
   });
 
@@ -223,6 +227,7 @@ export async function peopleSetup(
     ledger,
     roomTurns,
     extraSources,
+    spendDisplay,
     spend,
     ended,
     forgotten,

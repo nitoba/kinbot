@@ -138,7 +138,18 @@ export function createRoomRequests(deps: RequestsDeps) {
   /** The role a viewer has in an organization: the server owner owns them all. */
   const roleIn = (viewer: Pick<Viewer, "personId" | "serverOwner">, orgId: string): OrgRole | null =>
     viewer.serverOwner ? "owner" : directory.roleOf(viewer.personId, orgId);
-  const membersApprove = (roomId: string) => deps.membersApprove?.(roomId) === true;
+  /** A discussion's channel, by the rooms last read here: a discussion is under its channel's switch. */
+  const channelOf = new Map<string, string>();
+  const roomsNow = async () => {
+    const rooms = await deps.rooms();
+    for (const room of rooms) if (room.parentId) channelOf.set(room.id, room.parentId);
+    return rooms;
+  };
+  /**
+   * Whether Members approve here: the room's own switch, or its channel's for a discussion (`parentId ?? id`). Still only
+   * "accept" or "decline" (`answerRule`), and never a private chat's (its instance has no `membersApprove`).
+   */
+  const membersApprove = (roomId: string) => deps.membersApprove?.(channelOf.get(roomId) ?? roomId) === true;
 
   /** Whether the viewer may open the room at all (a refusal reads as "not there"). */
   const mayOpen = (viewer: Viewer, room: Room): boolean => {
@@ -213,13 +224,13 @@ export function createRoomRequests(deps: RequestsDeps) {
 
     /** Whether the viewer may open the room (it is theirs to look at). */
     async canOpen(viewer: Viewer, roomId: string): Promise<boolean> {
-      const room = (await deps.rooms()).find((each) => each.id === roomId);
+      const room = (await roomsNow()).find((each) => each.id === roomId);
       return Boolean(room && mayOpen(viewer, room));
     },
 
     /** The requests of a room the viewer may see (waiting, and answered in the last ten minutes). Null: no such room for them. */
     async list(viewer: Viewer, roomId: string): Promise<RoomRequestView[] | null> {
-      const room = (await deps.rooms()).find((each) => each.id === roomId);
+      const room = (await roomsNow()).find((each) => each.id === roomId);
       if (!room || !mayOpen(viewer, room)) return null;
       const org = deps.roomOrg(roomId);
       const role = org ? roleIn(viewer, org) : viewer.serverOwner ? "owner" : null;
@@ -290,7 +301,7 @@ export function createRoomRequests(deps: RequestsDeps) {
       { threadId, requestId }: { threadId: string; requestId: string },
       input: AnswerInput,
     ): Promise<Outcome> {
-      const room = (await deps.rooms()).find((each) => each.id === roomId);
+      const room = (await roomsNow()).find((each) => each.id === roomId);
       if (!room || !mayOpen(viewer, room)) return { status: 404, body: { error: "not found" } };
       // A request id is a thread's own (two bots' threads may both have a "1"): the thread and the id name one request.
       const wanted = `${threadId}:${requestId}`;
@@ -358,7 +369,7 @@ export function createRoomRequests(deps: RequestsDeps) {
     async privateNeeds(viewer: Viewer): Promise<NeedView[]> {
       if (viewer.serverOwner) return []; // the server owner's own Needs you is what T3 holds
       const needs: NeedView[] = [];
-      for (const one of await open(await deps.rooms())) {
+      for (const one of await open(await roomsNow())) {
         if (one.kind !== "approval") continue;
         const asker = askerOf(one.room, one.slug);
         if (asker?.personId === viewer.personId) continue; // their own: it is in their own chat
@@ -386,7 +397,7 @@ export function createRoomRequests(deps: RequestsDeps) {
 
     /** The viewer's Needs you and the news of their rooms. */
     async home(viewer: Viewer): Promise<HomeView> {
-      const rooms = (await deps.rooms()).filter((room) => mayOpen(viewer, room));
+      const rooms = (await roomsNow()).filter((room) => mayOpen(viewer, room));
       const needs: NeedView[] = [];
       for (const one of await open(rooms)) {
         const asker = askerOf(one.room, one.slug);

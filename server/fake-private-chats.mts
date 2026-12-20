@@ -213,6 +213,8 @@ export async function privateKit({
   });
   const claimed: any[] = [];
   const sent: { status: number; body: any }[] = [];
+  /** Set: the next requests come without a JSON content type (the gateway's `requireJson` refuses them, 415). */
+  const notJson = { value: false };
   const world: GateWorld = {
     ...baseWorld,
     dmChat: (id) => {
@@ -265,7 +267,9 @@ export async function privateKit({
     roomsChanged: (ids) => void lived.push(...ids),
     send: (_res, status, body) => void sent.push({ status, body }),
     readBody: async () => bodies.shift(),
-    requireJson: () => {},
+    requireJson: () => {
+      if (notJson.value) throw Object.assign(new Error("content-type must be application/json"), { status: 415 });
+    },
     checkOrigin: () => true,
   });
 
@@ -344,6 +348,7 @@ export async function privateKit({
     routes,
     live,
     call,
+    notJson,
     pushed,
     waiting,
     responded,

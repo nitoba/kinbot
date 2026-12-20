@@ -63,6 +63,12 @@ export type OrgUsageView = {
   warnAt: number;
   /** How the person counts money in Settings › Usage and limits; null when it can't be read (dollars). */
   display: SpendDisplay | null;
+  /**
+   * The limits file couldn't be read and nobody has saved this organization's limits since: its people's turns are refused
+   * (`not-checked`) until an admin saves a limit here (that is the organization's limits from then on) or the owner restores
+   * the file.
+   */
+  limitsUnknown: boolean;
   org: UsageLine;
   /** What no person is behind: the server owner's own turns and the routines. Part of `org`. */
   other: Pick<UsageLine, "usd" | "tokens" | "unpricedTokens" | "estimate">;

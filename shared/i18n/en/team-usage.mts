@@ -38,6 +38,9 @@ export const EN_TEAM_USAGE = {
   "teamUsage.banner.warn": "{what} used {percent}% of its limit. The admins were told.",
   "teamUsage.banner.limit":
     "{what} reached its limit. The bots stop answering until {date}, or until someone raises it.",
+  "teamUsage.unknown.title": "The limits couldn't be read",
+  "teamUsage.unknown.text":
+    "The limits file was damaged, so nobody here can talk to the bots until the limits are set again. Set a limit below (or set one and remove it) to say what this organization's limits are now.",
   "teamUsage.what.org": "The organization",
   "teamUsage.none.title": "No use this month yet",
   "teamUsage.none.text": "When someone talks to a bot, what it costs shows here, by room and by person.",

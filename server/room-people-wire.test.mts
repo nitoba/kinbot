@@ -48,7 +48,7 @@ test("the approvals a person can answer have no other route than the one that ch
 test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {
   assert.match(
     gateway,
-    /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\)\)/,
+    /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name\)/,
   );
   assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
   assert.match(

@@ -8,6 +8,7 @@ import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import type { MessageAuthor } from "./room-author.mts";
+import type { TurnAttribution } from "../shared/room-people.mts";
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -146,7 +147,15 @@ export type RoomTurn = {
    * (Codex, Windows, macOS, not isolated, an adopted project, another machine). `reasons` are `shareBlockers` words.
    */
   skipped?: { slug: string; reasons: string[] }[];
+  /** (stage 3) Whose spend this turn is, when it is a private chat's: the organization, the person, never a room. */
+  attribution?: TurnAttribution;
 };
+
+/**
+ * (stage 3) What makes a record a person's private chat instead of a room: it lives in its own file (`private-chats.json`, never in
+ * the rooms' list), has one member, and names the organization and the one person it belongs to.
+ */
+export type PrivateChatMark = { orgId: string; personId: string; personName: string; slug: string };
 
 export type Room = {
   id: string;
@@ -169,6 +178,8 @@ export type Room = {
    * isolated: moving room settings and these lines out of a bot's reach is a follow-up, not something this field enforces.
    */
   routing?: Record<string, string>;
+  /** (stage 3) Set only on a private chat's record (private-chats.mts); a room never has it. */
+  privateChat?: PrivateChatMark;
 };
 
 /** What a route needs to validate a member list: the slug and the name the user will type. */
@@ -367,6 +378,8 @@ export type CreateRoomInput = {
   parentId?: string | null;
   /** A room moved from a profile is made with the id its record chose before (so a move that was cut finds it again). */
   id?: string;
+  /** (stage 3) A private chat's record: the store of private chats is the only caller that sets it. */
+  privateChat?: PrivateChatMark;
 };
 
 /**
@@ -530,6 +543,7 @@ export function createRooms({
             ? { routing: routingLines(input.routing, members) }
             : {}),
           ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // a discussion's room names its channel in the same write that creates it
+          ...(input.privateChat ? { privateChat: input.privateChat } : {}),
         };
         if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
           throw new RoomsError("a room with that name already exists", 409);

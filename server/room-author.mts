@@ -3,6 +3,7 @@
 // say it is somebody else's. The record is a snapshot (a name changed later does not rewrite what was said), and the bot's prompt
 // names the author as data: a display name is somebody's text, so it is cut down to a few safe characters before any bot reads it.
 // The web reads room-lines.mts, which reads this file: it imports nothing of the server's (principal.mts needs node's types).
+import type { TurnAttribution } from "../shared/room-people.mts";
 type OrgRole = "visitor" | "member" | "admin" | "owner";
 /** The part of `Principal` (principal.mts) an author is worked out from; the real one is assignable to it. */
 type Principal =
@@ -146,6 +147,35 @@ export function runAuthors(
       const author = readAuthor(turn.author);
       if (!author) continue;
       for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, author);
+    }
+  return byRun;
+}
+
+/**
+ * (stage 3) What each run of a private chat's turns is attributed to, by run id: the organization and the person, never a room. The
+ * spend ledger names a run, never a person or a word of the talk; this is the join that sums a person's private spend without reading
+ * any of it. A room's turns have no `attribution` (they are the room's and their author's: `runAuthors`).
+ */
+export function runAttributions(
+  chats: ReadonlyArray<{
+    turns: ReadonlyArray<{
+      attribution?: TurnAttribution;
+      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string }>;
+    }>;
+  }>,
+): ReadonlyMap<string, TurnAttribution> {
+  const byRun = new Map<string, TurnAttribution>();
+  for (const chat of chats)
+    for (const turn of chat.turns) {
+      const found = turn.attribution;
+      if (!found?.privateChat || typeof found.orgId !== "string" || typeof found.personId !== "string") continue;
+      const attribution: TurnAttribution = {
+        orgId: found.orgId,
+        roomId: null,
+        personId: found.personId,
+        privateChat: true,
+      };
+      for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, attribution);
     }
   return byRun;
 }

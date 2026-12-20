@@ -10,6 +10,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import type { PersonSeen } from "./person-seen.mts";
 import { cleanAnswers, type AnswerInput, type Viewer } from "./room-requests.mts";
+import type { NeedView } from "../shared/room-people.mts";
 import type { createRoomRequests } from "./room-requests.mts";
 
 const ROOM_REQUESTS = /^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/requests(?:\/([\w.:-]{1,200})\/(approve|deny|answer))?$/;
@@ -23,8 +24,11 @@ export function createRequestRoutes({
   readBody,
   requireJson,
   checkOrigin,
+  extraNeeds = async () => [],
 }: {
   requests: ReturnType<typeof createRoomRequests>;
+  /** (stage 3) More for Home's Needs you: what waits in other people's private chats and falls to this viewer (approvals only). */
+  extraNeeds?: (viewer: Viewer) => Promise<NeedView[]>;
   seen: PersonSeen;
   /** Who is asking, from the session; null when nobody a room's people can be told of (a bot, nobody). */
   viewerOf: (req: IncomingMessage) => Promise<Viewer | null>;
@@ -50,7 +54,17 @@ export function createRequestRoutes({
 
       if (path === "/api/home") {
         if (method !== "GET") return (send(res, 405, { error: "method not allowed" }), true);
-        return (send(res, 200, await requests.home(viewer), NO_STORE), true);
+        const home = await requests.home(viewer);
+        const more = await extraNeeds(viewer).catch(() => []);
+        return (
+          send(
+            res,
+            200,
+            more.length ? { ...home, needs: [...home.needs, ...more].toSorted((a, b) => (b.at ?? "").localeCompare(a.at ?? "")) } : home,
+            NO_STORE,
+          ),
+          true
+        );
       }
       if (path === "/api/home/seen") {
         if (method !== "POST") return (send(res, 405, { error: "method not allowed" }), true);

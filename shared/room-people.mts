@@ -70,6 +70,18 @@ export type RoomRequestView = {
   questions?: RoomQuestionView[];
 };
 
+/**
+ * (stage 3) Whose spend a bot's turn is: the organization, the room (null in a private chat), the person who asked (null for a program's
+ * or the owner's turn) and whether it was a private chat. The spend ledger names a run, never a person; this is the join that sums a
+ * person's spend without reading what was said.
+ */
+export type TurnAttribution = { orgId: string; roomId: string | null; personId: string | null; privateChat: boolean };
+
+/** What the spend gate answers before a person's turn runs (server/spend-gate.mts, optional: without it nothing is limited). */
+export type SpendAnswer =
+  | { ok: true }
+  | { ok: false; reason: "person-limit" | "room-limit" | "org-limit"; resetsAt: string };
+
 /** What is waiting for one person in Needs you (`GET /api/home`). */
 export type NeedView = {
   /** Stable: the request's `threadId:requestId`, or `failed:<roomId>:<turnId>`. */
@@ -86,6 +98,11 @@ export type NeedView = {
   askedBy?: RoomAuthorView | null;
   mayAnswer: boolean;
   why?: CannotAnswer;
+  /**
+   * (stage 3) The request comes from somebody's private chat: `roomId` is the chat's id (answer at `/api/dm-requests/<id>/…`), `roomName`
+   * is "" and nothing of the conversation is here, only who asked and what the bot wants to do.
+   */
+  private?: boolean;
 };
 
 /** One room of the person's, with whether it has news for them. */

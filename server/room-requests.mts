@@ -31,10 +31,17 @@ export const mayApprove = (role: OrgRole | null) => role === "admin" || role ===
 /** A member and above answer a bot's question; a visitor only reads. */
 export const mayAnswerQuestion = (role: OrgRole | null) => role === "member" || role === "admin" || role === "owner";
 
-/** Whether a role may answer a request of this kind, and why not. */
-export function answerRule(kind: RequestKind, role: OrgRole | null): { ok: true } | { ok: false; why: CannotAnswer } {
+/**
+ * Whether a role may answer a request of this kind, and why not. `membersApprove` (stage 3): the room lets its Members approve what
+ * its bots ask; a Visitor never does, and nobody gives a bot more freedom than "accept" or "decline" through here.
+ */
+export function answerRule(
+  kind: RequestKind,
+  role: OrgRole | null,
+  membersApprove = false,
+): { ok: true } | { ok: false; why: CannotAnswer } {
   if (kind === "approval") {
-    if (mayApprove(role)) return { ok: true };
+    if (mayApprove(role) || (membersApprove && role === "member")) return { ok: true };
     return { ok: false, why: role === "member" ? "admins-approve" : "visitors-read" };
   }
   return mayAnswerQuestion(role) ? { ok: true } : { ok: false, why: "visitors-read" };
@@ -115,6 +122,10 @@ export type RequestsDeps = {
   answers: AnswerStore;
   /** What a person dismissed from Needs you (failures of their own turns). */
   dismissed?: (personId: string) => Promise<Dismissed>;
+  /** (stage 3) Whether Members approve this room's requests (an admin's switch on the room). A private chat's never. */
+  membersApprove?: (roomId: string) => boolean;
+  /** (stage 3) Set for the private chats' instance: an approval reaches the organization's admins even when the asker may approve. */
+  approvalsToAdmins?: boolean;
   /** When a person last looked at each room (ISO), by room id. */
   seen?: (personId: string) => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
@@ -127,6 +138,7 @@ export function createRoomRequests(deps: RequestsDeps) {
   /** The role a viewer has in an organization: the server owner owns them all. */
   const roleIn = (viewer: Pick<Viewer, "personId" | "serverOwner">, orgId: string): OrgRole | null =>
     viewer.serverOwner ? "owner" : directory.roleOf(viewer.personId, orgId);
+  const membersApprove = (roomId: string) => deps.membersApprove?.(roomId) === true;
 
   /** Whether the viewer may open the room at all (a refusal reads as "not there"). */
   const mayOpen = (viewer: Viewer, room: Room): boolean => {
@@ -162,9 +174,13 @@ export function createRoomRequests(deps: RequestsDeps) {
       const direct =
         asker !== null &&
         directory.mayOpen(asker.personId, roomId, orgId) &&
-        (kind === "approval" ? mayApprove(askerRole) : mayAnswerQuestion(askerRole));
+        (kind === "approval"
+          ? mayApprove(askerRole) || (askerRole === "member" && membersApprove(roomId))
+          : mayAnswerQuestion(askerRole));
       if (direct) people.add(asker!.personId);
-      else for (const admin of directory.admins(orgId)) people.add(admin);
+      // (stage 3) A private chat's approval always reaches the admins too: nobody else was in the conversation to see it.
+      if (!direct || (kind === "approval" && deps.approvalsToAdmins === true))
+        for (const admin of directory.admins(orgId)) people.add(admin);
     }
     return { people, owner: true };
   }
@@ -212,7 +228,7 @@ export function createRoomRequests(deps: RequestsDeps) {
       for (const one of await open([room])) {
         const key = keyOf(one.request);
         seenKeys.add(key);
-        const rule = answerRule(one.kind, role);
+        const rule = answerRule(one.kind, role, membersApprove(roomId));
         const asker = askerOf(room, one.slug);
         const audience = audienceOf(one.kind, asker, org, roomId);
         const done = answerOf(await answers.get(key), one.request, now());
@@ -291,7 +307,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         return { status: 409, body: { error: "That request is not waiting any more.", code: "gone" } };
       }
       const role = org ? roleIn(viewer, org) : viewer.serverOwner ? "owner" : null;
-      const rule = answerRule(found.kind, role);
+      const rule = answerRule(found.kind, role, membersApprove(roomId));
       if (!rule.ok)
         return {
           status: 403,
@@ -334,6 +350,40 @@ export function createRoomRequests(deps: RequestsDeps) {
       return { status: 200, body: { ok: true, answered: stripRoom(record) } };
     },
 
+    /**
+     * (stage 3) What waits in other people's private chats that falls to this viewer: the admins' approvals, and nothing else. A line is
+     * who asked and what the bot wants to do (`what`), never a word of the conversation: no name of the chat, no turn, no time of a
+     * message. Meant for an instance whose rooms are private chats (private-chats.mts).
+     */
+    async privateNeeds(viewer: Viewer): Promise<NeedView[]> {
+      if (viewer.serverOwner) return []; // the server owner's own Needs you is what T3 holds
+      const needs: NeedView[] = [];
+      for (const one of await open(await deps.rooms())) {
+        if (one.kind !== "approval") continue;
+        const asker = askerOf(one.room, one.slug);
+        if (asker?.personId === viewer.personId) continue; // their own: it is in their own chat
+        if (!audienceOf(one.kind, asker, one.org, one.room.id).people.has(viewer.personId)) continue;
+        const rule = answerRule(one.kind, one.org ? roleIn(viewer, one.org) : null);
+        needs.push({
+          id: keyOf(one.request),
+          kind: one.kind,
+          roomId: one.room.id,
+          roomName: "",
+          slug: one.slug,
+          botName: deps.botName(one.slug),
+          at: one.request.at,
+          threadId: one.request.threadId,
+          requestId: one.request.requestId,
+          what: one.request.what,
+          askedBy: view(asker),
+          mayAnswer: rule.ok,
+          private: true,
+          ...(rule.ok ? {} : { why: rule.why }),
+        });
+      }
+      return needs;
+    },
+
     /** The viewer's Needs you and the news of their rooms. */
     async home(viewer: Viewer): Promise<HomeView> {
       const rooms = (await deps.rooms()).filter((room) => mayOpen(viewer, room));
@@ -343,7 +393,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         const audience = audienceOf(one.kind, asker, one.org, one.room.id);
         if (!viewer.serverOwner && !audience.people.has(viewer.personId)) continue;
         const role = one.org ? roleIn(viewer, one.org) : "owner";
-        const rule = answerRule(one.kind, role);
+        const rule = answerRule(one.kind, role, membersApprove(one.room.id));
         needs.push({
           id: keyOf(one.request),
           kind: one.kind,
@@ -432,3 +482,5 @@ export function news(room: Room, personId: string, seenAt: string | null): RoomN
     seenAt,
   };
 }
+
+export type RoomRequests = ReturnType<typeof createRoomRequests>;

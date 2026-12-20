@@ -132,6 +132,7 @@ export function createMemoryReview({
   log = () => {},
   mask = (value) => value,
   restore = (value) => value,
+  privateHold,
 }: {
   keysDir: string;
   /** `<botsRoot>/.botapp/shared-memory.md`, where a fact for every bot goes. */
@@ -154,6 +155,11 @@ export function createMemoryReview({
   mask?: <T>(value: T) => T;
   /** (#180) An edit sends back what the page was shown: each mark in it is put back as the value the memory holds there. */
   restore?: <T>(incoming: T, original: unknown) => T;
+  /**
+   * (stage 3) Asked before a `memory_remember` is judged: when the bot is answering a person in a private chat, the fact waits for
+   * that person's yes (private-memory.mts) and never reaches the ledger an admin reads. `held: false`: the call goes on as before.
+   */
+  privateHold?: (slug: string, args: Record<string, unknown>) => Promise<{ held: true; message: string } | { held: false }>;
 }) {
   const settings = createMemorySettingsStore({ file: path.join(keysDir, "memory-settings.json"), beforeWrite });
   const ledger = createMemoryLedger({
@@ -186,6 +192,8 @@ export function createMemoryReview({
       try {
         const bot = await botOf(auth.botSlug);
         if (!bot) return toolError("No such bot.");
+        const held = await privateHold?.(bot.slug, args as Record<string, unknown>);
+        if (held?.held) return toolJson({ result: "pending", message: held.message });
         const current = await settings.get(bot.slug);
         const result = await ledger.remember(
           bot,
@@ -243,6 +251,37 @@ export function createMemoryReview({
     settings,
     ledger,
     tools,
+
+    /**
+     * (stage 3) A memory a person confirmed in a private chat: saved as the bot's own call would have been, judged as a plain chat
+     * (the person said yes, which is the review), from a source that names them and says nothing of the conversation.
+     */
+    async rememberConfirmed(
+      slug: string,
+      args: Record<string, unknown>,
+      by: { name: string },
+    ): Promise<{ result: string; message: string }> {
+      const bot = await botOf(slug);
+      if (!bot) return { result: "refused", message: "No such bot." };
+      const current = await settings.get(bot.slug);
+      const done = await ledger.remember(bot, args as Parameters<typeof ledger.remember>[1], {
+        settings: current,
+        evidence: async () => ({
+          readable: true,
+          origin: {
+            kind: "chat",
+            label: `Confirmed by ${by.name} in a private chat`,
+            threadId: null,
+            messageId: null,
+            quote: null,
+            quoteAt: null,
+          },
+          outside: [],
+          runId: null,
+        }),
+      });
+      return { result: done.result, message: done.message };
+    },
 
     /** The watcher's tick for one bot: the file and the ledger agree again (a locked line put back, a new line judged). */
     async reconcile(bot: LedgerBot) {

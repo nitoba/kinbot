@@ -1,0 +1,187 @@
+// What a bot asks to remember in a private chat (organizations stage 3, front 1; proposal's "Memória do bot": "é da organização.
+// Algo de uma conversa a sós só entra se a pessoa confirmar"). The bot's `memory_remember` (memory-review.mts) asks here first: when the
+// bot is answering a person in a private chat, the fact is NOT written to the bot's memory (or the organization's shared memory) and is
+// NOT put in the memory ledger, where an admin reads the Memory tab. It waits in this file as a card in the person's own chat,
+// "Guardar isto para a Empresa?". Yes: the memory is saved as if the bot had saved it, from a source that names the person and the
+// chat's existence, never its words. No, or no answer: nothing is kept anywhere, and the proposal goes after `KEEP_MS`.
+import { randomBytes } from "node:crypto";
+import { promises as fs } from "node:fs";
+import path from "node:path";
+import { replaceFile } from "./safe-write.mts";
+import type { Room } from "./rooms.mts";
+import type { PendingMemoryView } from "../shared/private-chats.mts";
+
+/** An undecided proposal is forgotten after this long. */
+export const KEEP_MS = 7 * 24 * 3600_000;
+/** What waits at once in one chat, and in all of them. */
+export const MAX_PER_CHAT = 5;
+const MAX_ALL = 500;
+const TEXT_MAX = 300;
+
+export type Proposed = {
+  id: string;
+  text: string;
+  label?: string;
+  value?: string;
+  group?: string;
+  everyBot: boolean;
+  at: string;
+};
+type File = { version: 1; chats: Record<string, Proposed[]> };
+
+const clip = (value: unknown, max: number) =>
+  typeof value === "string" ? value.replace(/[\p{Cc}\p{Cf}]/gu, " ").replace(/\s+/g, " ").trim().slice(0, max) : "";
+
+export type HeldAnswer = { held: true; message: string } | { held: false };
+
+export function createPrivateMemory({
+  file,
+  chats,
+  remember,
+  now = () => Date.now(),
+  onChange = () => {},
+}: {
+  file: string;
+  /** Every private chat (private-chats.mts); a bot answering one of them is what makes a memory wait here. */
+  chats: () => Promise<readonly Room[]>;
+  /** Saves a confirmed memory the way the bot's own call would have, from a source that is only the person's yes. */
+  remember: (
+    slug: string,
+    args: Record<string, unknown>,
+    by: { personId: string; name: string },
+  ) => Promise<{ result: string; message: string }>;
+  now?: () => number;
+  /** A card appeared, or was decided: the person's channel looks now. */
+  onChange?: (chatId: string) => void;
+}) {
+  let state: File | null = null;
+  let queue: Promise<unknown> = Promise.resolve();
+
+  async function read(): Promise<File> {
+    if (state) return state;
+    const fresh: File = { version: 1, chats: {} };
+    try {
+      const raw = JSON.parse(await fs.readFile(file, "utf8")) as Partial<File>;
+      for (const [id, list] of Object.entries(raw.chats ?? {}))
+        if (Array.isArray(list))
+          fresh.chats[id] = list.filter(
+            (one): one is Proposed => !!one && typeof one.id === "string" && typeof one.text === "string",
+          );
+    } catch {
+      /* none yet */
+    }
+    return (state = fresh);
+  }
+  function write<T>(change: (draft: File) => T): Promise<T> {
+    const run = queue.then(async () => {
+      const draft: File = JSON.parse(JSON.stringify(await read()));
+      const out = change(draft);
+      for (const [id, list] of Object.entries(draft.chats)) {
+        draft.chats[id] = list.filter((one) => now() - Date.parse(one.at) < KEEP_MS);
+        if (draft.chats[id]!.length === 0) delete draft.chats[id];
+      }
+      await fs.mkdir(path.dirname(file), { recursive: true });
+      await replaceFile(file, `${JSON.stringify(draft, null, 2)}\n`, 0o600);
+      state = draft;
+      return out;
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
+
+  /** The chat whose turn is running for this bot now: the one a `memory_remember` call is for. Several: the newest. */
+  async function chatAnswering(slug: string): Promise<Room | null> {
+    const running = (await chats())
+      .filter((chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"))
+      .toSorted((a, b) => (b.turns.at(-1)?.at ?? "").localeCompare(a.turns.at(-1)?.at ?? ""));
+    return running[0] ?? null;
+  }
+
+  return {
+    /**
+     * The bot `slug` called `memory_remember` with `args`. When it is answering a private chat, the fact is kept here for the person's
+     * yes and the bot is told so; otherwise `{ held: false }` and the call goes on as before.
+     */
+    async hold(slug: string, args: Record<string, unknown>): Promise<HeldAnswer> {
+      const chat = await chatAnswering(slug);
+      if (!chat) return { held: false };
+      const text = clip(args.text, TEXT_MAX);
+      if (!text)
+        return { held: true, message: "text is required: one short fact, in your own words. Nothing was kept." };
+      const held = (await read()).chats[chat.id] ?? [];
+      if (held.some((one) => one.text.toLowerCase() === text.toLowerCase()))
+        return { held: true, message: "Already waiting for the person's yes in this chat." };
+      if (held.length >= MAX_PER_CHAT || Object.values((await read()).chats).flat().length >= MAX_ALL)
+        return {
+          held: true,
+          message: "Too many memories are waiting for the person's yes. Wait for them to answer before proposing more.",
+        };
+      const label = clip(args.label, 60);
+      const value = clip(args.value, 120);
+      const group = typeof args.group === "string" && ["you", "work", "people"].includes(args.group) ? args.group : "";
+      const proposal: Proposed = {
+        id: randomBytes(6).toString("hex"),
+        text,
+        ...(label ? { label } : {}),
+        ...(label && value ? { value } : {}),
+        ...(group ? { group } : {}),
+        everyBot: args.everyBot === true,
+        at: new Date(now()).toISOString(),
+      };
+      await write((draft) => {
+        draft.chats[chat.id] = [...(draft.chats[chat.id] ?? []), proposal];
+      });
+      onChange(chat.id);
+      return {
+        held: true,
+        message:
+          "This is a private chat, so it waits for the person's yes before it is saved. Tell them it is waiting; if they don't confirm, nothing is kept. Don't save it again.",
+      };
+    },
+
+    /** What waits in a chat, as the person's card shows it. */
+    async list(chatId: string): Promise<PendingMemoryView[]> {
+      return ((await read()).chats[chatId] ?? [])
+        .filter((one) => now() - Date.parse(one.at) < KEEP_MS)
+        .map((one) => ({ id: one.id, text: one.text, everyBot: one.everyBot, at: one.at }));
+    },
+
+    /** The person's yes or no. Null: it isn't waiting (already decided, or gone). */
+    async decide(
+      chat: Room,
+      id: string,
+      yes: boolean,
+      by: { personId: string; name: string },
+    ): Promise<{ result: string; message: string } | null> {
+      const proposal = ((await read()).chats[chat.id] ?? []).find((one) => one.id === id);
+      if (!proposal) return null;
+      const taken = await write((draft) => {
+        const list = draft.chats[chat.id] ?? [];
+        const found = list.some((one) => one.id === id);
+        draft.chats[chat.id] = list.filter((one) => one.id !== id);
+        return found;
+      });
+      if (!taken) return null;
+      onChange(chat.id);
+      if (!yes) return { result: "declined", message: "Not kept." };
+      const { text, label, value, group, everyBot } = proposal;
+      return remember(
+        chat.privateChat!.slug,
+        { text, ...(label ? { label } : {}), ...(value ? { value } : {}), ...(group ? { group } : {}), everyBot },
+        by,
+      );
+    },
+
+    /** A chat that was deleted takes its waiting proposals with it. */
+    forget(chatId: string): Promise<void> {
+      return read().then((current) =>
+        current.chats[chatId]
+          ? write((draft) => {
+              delete draft.chats[chatId];
+            })
+          : undefined,
+      );
+    },
+  };
+}
+export type PrivateMemory = ReturnType<typeof createPrivateMemory>;

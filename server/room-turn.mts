@@ -42,6 +42,8 @@ import {
   PERSON_MESSAGE,
   personAttached,
   personFilesOnly,
+  privateIntro,
+  privateWrote,
 } from "./room-preamble.mts";
 import {
   RoomsError,
@@ -55,6 +57,7 @@ import {
   type RoomsStore,
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
+import type { TurnAttribution } from "../shared/room-people.mts";
 import { isGuest, personLines, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
 
 export type RoomMessage = {
@@ -68,6 +71,8 @@ export type RoomMessage = {
   fromKey?: string;
   /** (stage 2.4) Who wrote it, as the gateway worked out from the session; the engine never reads it from a request. */
   author?: MessageAuthor;
+  /** (stage 3) A private chat's message is spend of its person (the gateway sets it; never read from a request). */
+  attribution?: TurnAttribution;
 };
 
 /** What a member stopped for, as the room's notice and the people it goes to need to know. */
@@ -244,6 +249,7 @@ export function promptFor({
     .map((candidate) => nameOf(candidate.slug));
   const header = roomHeader(room.name, others.join(", ") || "the user"); // The frame's wording is room-preamble.mts's
   const intro = roomIntro(nameOf(member.slug), others.join(", "));
+  const mine = room.privateChat;
   const about = [room.description, room.guidance].filter((part) => part && part.trim() !== "").join("\n");
   const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
   const body = lines.length > 0 ? `${RECENT_ROOM}\n${lines.join("\n")}` : "";
@@ -278,6 +284,23 @@ export function promptFor({
           ? personFilesOnly(who)
           : FILES_ONLY
       : "";
+  if (mine) {
+    // (stage 3) A private chat: the frame's header, then the private rules instead of the room's. The person is always a guest.
+    const label = who || `${mine.personName || "someone"} (Member)`;
+    return [
+      roomHeader("Private chat", label),
+      privateIntro(nameOf(member.slug), label),
+      guest ? personTurn(who) : "",
+      body,
+      quote,
+      attached,
+      guest ? privateWrote(who) : "",
+      asked,
+      turnLine(nameOf(member.slug)),
+    ]
+      .filter((part) => part !== "")
+      .join("\n\n");
+  }
   return [
     header,
     intro,
@@ -960,6 +983,7 @@ export function createRoomEngine({
         ...(message.answersCard ? { answersCard: message.answersCard } : {}),
         ...(message.fromKey ? { fromKey: message.fromKey } : {}),
         ...(author ? { author } : {}),
+        ...(room.privateChat && message.attribution ? { attribution: message.attribution } : {}), // (stage 3) only a private chat's
         ...(await skippedFor(room, clean)),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.

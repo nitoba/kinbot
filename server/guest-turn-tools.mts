@@ -66,6 +66,8 @@ const rankOf = (author: MessageAuthor) => (author.role ? RANK[author.role] : -1)
 
 type RoomsView = ReadonlyArray<{
   members: ReadonlyArray<{ slug: string }>;
+  /** (stage 3) Set on a private chat's record (private-chats.mts). */
+  privateChat?: unknown;
   turns: ReadonlyArray<{ status: string; author?: unknown; fromKey?: string }>;
 }>;
 
@@ -74,10 +76,15 @@ type RoomsView = ReadonlyArray<{
  * (a bot another brings in joins the turn later, so being in the room is enough). Of several, the one whose role allows least.
  * Null when every running turn of the bot's rooms is the server owner's or a program's.
  */
-export function guestAnswering(rooms: RoomsView, slug: string): MessageAuthor | null {
+export function guestAnswering(
+  rooms: RoomsView,
+  slug: string,
+  { ignorePrivate = false }: { ignorePrivate?: boolean } = {},
+): MessageAuthor | null {
   let least: MessageAuthor | null = null;
   for (const room of rooms) {
     if (!room.members.some((member) => member.slug === slug)) continue;
+    if (ignorePrivate && room.privateChat) continue;
     for (const turn of room.turns) {
       if (turn.status !== "running" || turn.fromKey) continue;
       const author = readAuthor(turn.author);
@@ -99,12 +106,18 @@ export function guestToolRefusal(need: GuestToolNeed | undefined, author: Messag
  * The check the tool servers ask before a call: the bot's least trusted person right now, and what the tool needs. `rooms` is
  * read fresh each call; a rooms file that can't be read refuses what needs a role (what can't be checked is not allowed).
  */
+/**
+ * (stage 3) What a bot may do for a person in a private chat that it may not in a room: ask to remember something. The call is held for
+ * that person's yes (private-memory.mts), so a Member's private chat may make it, while a room turn of a Member still may not.
+ */
+export const PRIVATE_CHAT_OK: ReadonlySet<string> = new Set(["memory_remember"]);
+
 export function createGuestToolGuard(rooms: () => Promise<RoomsView>) {
-  return async (slug: string, need: GuestToolNeed | undefined): Promise<string | null> => {
+  return async (slug: string, need: GuestToolNeed | undefined, tool?: string): Promise<string | null> => {
     if (!need) return null;
     let author: MessageAuthor | null;
     try {
-      author = guestAnswering(await rooms(), slug);
+      author = guestAnswering(await rooms(), slug, { ignorePrivate: tool !== undefined && PRIVATE_CHAT_OK.has(tool) });
     } catch {
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }

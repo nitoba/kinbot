@@ -530,6 +530,40 @@ test("final P3-2: an admin's saved limit clears the unknown state for that organ
   }
 });
 
+test("final P3-2: only the organizations there were are held; once each is saved again (or gone), the file is whole", async () => {
+  const LATER = "org_cccccccccccc";
+  const there = { value: [ORG, OTHER] as string[] | null };
+  const h = await harness({ organizations: () => there.value });
+  try {
+    await writeFile(h.file, "{ not json");
+    let spend = h.restart();
+    const at = (orgId: string) => ({ orgId, roomId: null, personId: ANA, privateChat: false });
+    assert.equal(reason(await spend.gate.check(at(ORG), 0)), "not-checked");
+    assert.equal(
+      reason(await spend.gate.check(at(LATER), 0)),
+      "ok",
+      "an organization made after it had no limits in it",
+    );
+    await spend.setLimit(ORG, { scope: "org", limitUsd: null });
+    assert.ok(JSON.parse(await readFile(h.file, "utf8")).unknown, "OTHER is still unknown");
+    await spend.forgetOrganization(OTHER);
+    assert.equal(
+      JSON.parse(await readFile(h.file, "utf8")).unknown,
+      undefined,
+      "every one is known or gone: whole again",
+    );
+    spend = h.restart();
+    assert.equal(reason(await spend.gate.check(at(ORG), 0)), "ok");
+    // Organizations that can't be told: every one is held.
+    there.value = null;
+    await writeFile(h.file, "{ not json");
+    spend = h.restart();
+    assert.equal(reason(await spend.gate.check(at(LATER), 0)), "not-checked");
+  } finally {
+    await h.done();
+  }
+});
+
 test("final P3-2: the owner putting a good file back (Kinbot stopped) ends the unknown state", async () => {
   const h = await harness();
   try {

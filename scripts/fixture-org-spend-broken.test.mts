@@ -47,6 +47,14 @@ test(
         assert.equal(answer.status, 200, JSON.stringify(answer.body));
         return page;
       };
+      /** After a start the gateway reads its rooms again: a post waits until the room opens for the person. */
+      const roomOpens = async (page: ReturnType<typeof browser>) => {
+        for (let waited = 0; waited < 30_000; waited += 100) {
+          if ((await page.get(`/api/rooms/${casa}`)).status === 200) return;
+          await new Promise((resolve) => setTimeout(resolve, 100));
+        }
+        assert.fail("the room never opened after the restart");
+      };
       const join = async (role: string, rooms: string[], who: typeof CARLA) => {
         const invite = await owner.post(`/api/organizations/${org}/invites`, {
           role,
@@ -80,6 +88,8 @@ test(
       carla = await signIn(CARLA);
       ada = await signIn(ADA);
       owner = await signIn(ANA);
+      await roomOpens(carla);
+      await roomOpens(owner);
       const refused = await post(carla, "after the damage");
       assert.equal(refused.status, 429, `a damaged limits file let a person through: ${JSON.stringify(refused.body)}`);
       assert.equal(refused.body.code, "spend-limit");
@@ -94,6 +104,7 @@ test(
       await fixture.restart();
       carla = await signIn(CARLA);
       ada = await signIn(ADA);
+      await roomOpens(carla);
       assert.equal((await post(carla, "after a second restart")).body.reason, "not-checked");
       assert.equal((await readdir(appDir)).filter((name) => name.startsWith("org-spend.json.broken-")).length, 1);
 
@@ -105,6 +116,7 @@ test(
       assert.equal((await post(carla, "limits saved again")).status, 202);
       await fixture.restart();
       carla = await signIn(CARLA);
+      await roomOpens(carla);
       assert.equal((await post(carla, "after the last restart")).status, 202);
 
       // P3-1: the owner's plan has a price; an admin (a person) reads the organization's usage without it, in money.

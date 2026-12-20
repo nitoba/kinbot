@@ -5357,6 +5357,12 @@ const orgSpend = createOrgSpend({
     (await rooms.list()).filter(
       (room) => !room.parentId && organizationsLink.store()?.roomOrganization(room.id) === orgId,
     ),
+  // A damaged file holds back only the organizations there are when it is found (null: not known yet, so all of them).
+  organizations: () =>
+    organizationsLink
+      .store()
+      ?.list()
+      .map((org) => org.id) ?? null,
   broken: (file) =>
     void pushStore
       .send(

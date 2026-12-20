@@ -88,7 +88,7 @@ import { RoomRemoved } from "./AccessNotices";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
 
-type Row =
+export type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
   | { kind: "reply"; id: string; at: string; member: MemberView | null; name: string; reply: TurnReply }
   | { kind: "answering"; id: string; at: string; members: MemberView[] }
@@ -347,7 +347,7 @@ function endedLine(reply: TurnReply, name: string): string | null {
   return key ? t(key, { name }) : null;
 }
 
-function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
+export function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
   const { reply } = row;
   const working = reply.status === "working";
   const ended = endedLine(reply, row.name);
@@ -391,7 +391,7 @@ function Reply({ row }: { row: Extract<Row, { kind: "reply" }> }) {
   );
 }
 
-function Answering({ members }: { members: MemberView[] }) {
+export function Answering({ members }: { members: MemberView[] }) {
   return (
     <p className="people-answering" role="status">
       <FaceStack
@@ -410,7 +410,7 @@ function Answering({ members }: { members: MemberView[] }) {
 }
 
 /** "Contas a pagar doesn't answer guests: it can't be shared yet." under a person's message, one line per bot. */
-function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
+export function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
   return (
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
@@ -476,7 +476,18 @@ function answeredLine(request: RoomRequestView, answered: RequestAnswer) {
  * Deny, a question's Dismiss), "only the admins approve" and who was told for a member, a receipt once answered. When someone
  * else was first (`409 already-answered`), the card says who.
  */
-function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string | null; onAnswered: () => void }) {
+export function Request({
+  card,
+  owner,
+  onAnswered,
+  scope = "room",
+}: {
+  card: RequestCard;
+  owner: string | null;
+  onAnswered: () => void;
+  /** `private`: a private chat's request: the admins were told, and see only it, never the conversation. */
+  scope?: "room" | "private";
+}) {
   const request = card.request;
   const [busy, setBusy] = useState<AnswerAction | null>(null);
   const [failed, setFailed] = useState<string | null>(null);
@@ -546,7 +557,8 @@ function Request({ card, owner, onAnswered }: { card: RequestCard; owner: string
         </b>
         <i>{whatOf(request)}</i>
         {request.askedBy && <i>{t("people.request.askedBy", { name: request.askedBy.name })}</i>}
-        {card.kind === "told" && (
+        {card.kind === "told" && scope === "private" && <i>{t("private.approval.told")}</i>}
+        {card.kind === "told" && scope === "room" && (
           <i>{owner ? t("people.approval.told", { owner }) : t("people.approval.toldNoOwner")}</i>
         )}
         {card.kind === "answer" && question && <i>{t("people.request.questionHint")}</i>}

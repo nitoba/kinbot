@@ -20,6 +20,14 @@ import { whatChanged, type PersonSession, type SessionMembership } from "../lib/
 import { currentMembership, personState, usePerson } from "../lib/kinbot/people/personStore";
 import { loadHome, fetchRoomRequests } from "../lib/kinbot/people/roomRequests";
 import { liveOpen, startRoomLive } from "../lib/kinbot/people/roomLive";
+import {
+  fetchPrivateRequests,
+  isPrivateId,
+  loadPrivate,
+  loadPrivateChat,
+  usePrivate,
+  viewPrivate,
+} from "../lib/kinbot/people/privateChats";
 import { applyLive, setRoomRequests } from "../lib/kinbot/people/roomLiveModel";
 import { get, rescope, set, storeShared } from "./context";
 import { startGatewayEvents } from "./events";
@@ -72,6 +80,7 @@ export function startPerson(person: Member) {
   set({ auth: "ready", settings: null, connection: "open", shellPending: false });
   void loadRooms().catch(() => {});
   void loadHome(); // Início's unread and Needs you, as the gateway counts them for this person
+  void loadPrivate(); // their private chats (a Visitor has none: the gateway says so and the list stays empty)
   startPersonEvents();
 }
 
@@ -80,12 +89,17 @@ let streaming = false;
 function readOpenRoom() {
   const id = get().selectedRoom;
   if (!id) return;
+  if (isPrivateId(id)) {
+    viewPrivate(id);
+    return;
+  }
   void loadRoom(id, true);
   void fetchRoomRequests(id).then((list) => setRoomRequests(id, list));
 }
 const resync = (reconnected: boolean) => {
   void refreshPerson();
   void loadHome();
+  void loadPrivate();
   // While the live channel is open it keeps the room in view: a rooms event is not a reason to read it again.
   if (reconnected || !liveOpen()) readOpenRoom();
 };
@@ -132,6 +146,65 @@ export function followPersonRoom(): () => void {
     onReconnect: readOpenRoom,
     onClosed: () => void refreshPerson(),
   });
+}
+
+/**
+ * Looks at a private chat: the channel of the person's own chats (`GET /api/dm-live`) is open for as long as the returned function isn't
+ * called. It keeps the conversation and what its bot waits on, as the room's does; a change of the chat itself (an admin's switch, a
+ * title) is read once.
+ */
+const openChat = () => usePrivate.getState().chatId;
+export function followPrivateChat(): () => void {
+  const open = openChat;
+  return startRoomLive(
+    {
+      onEvent: (event) => {
+        const id = open();
+        switch (event.type) {
+          case "turn":
+          case "reply": {
+            const view = usePrivate.getState().chat;
+            if (!view || view.id !== event.roomId) return;
+            const applied = applyLive(view, event);
+            usePrivate.setState({ chat: applied.room });
+            if (applied.resync && id) void loadPrivateChat(id, true);
+            // A turn that ended may have left a memory waiting for their yes (it is the chat's own, read with it).
+            if (event.type === "reply" && event.reply.status !== "working" && id === event.roomId)
+              void loadPrivateChat(id, true);
+            if (event.type === "turn" || event.reply.status !== "working") void loadPrivate();
+            return;
+          }
+          case "requests":
+            if (event.roomId === id) usePrivate.setState({ requests: event.requests });
+            void loadHome(); // what is Needs you's changed with it
+            // A memory the bot asked to keep comes with its turn: read the chat's own cards again.
+            if (id) void loadPrivateChat(id, true);
+            return;
+          case "room":
+            if (event.roomId !== id) return;
+            if (event.access === "lost") usePrivate.setState({ hidden: true, chat: null });
+            else void loadPrivateChat(id, true);
+            return;
+          case "resync":
+            if (event.roomId === id) {
+              void loadPrivateChat(id, true);
+              void fetchPrivateRequests(id).then((list) => usePrivate.setState({ requests: list }));
+            }
+            return;
+          case "end":
+            void refreshPerson();
+            return;
+          default:
+        }
+      },
+      onReconnect: () => {
+        const id = open();
+        if (id) viewPrivate(id);
+      },
+      onClosed: () => void refreshPerson(),
+    },
+    "/api/dm-live",
+  );
 }
 
 function startPersonEvents() {

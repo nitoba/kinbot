@@ -39,7 +39,10 @@ export function fileKey(roomId: string, attachmentId: string): string {
   return createHash("sha256").update(`kinbot-room-file\0${roomId}\0${attachmentId}`).digest("hex").slice(0, 32);
 }
 export const FILE_KEY = /^[0-9a-f]{32}$/;
-const fileUrl = (roomId: string, key: string) => `/api/rooms/${roomId}/files/${key}`;
+/** A private chat's id starts with `dm_` (private-chats.mts): its files are served under `/api/dm`, never under the rooms'. */
+export const PRIVATE_CHAT_ID = /^dm_[a-f0-9]{10}$/;
+const fileUrl = (roomId: string, key: string) =>
+  `/api/${PRIVATE_CHAT_ID.test(roomId) ? "dm" : "rooms"}/${roomId}/files/${key}`;
 
 /** A file name that is only a name: no folders, no control characters. */
 export function plainName(value: unknown): string {

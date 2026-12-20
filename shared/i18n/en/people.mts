@@ -148,7 +148,8 @@ export const EN_PEOPLE = {
   "people.menu.remove": "Remove from the organization",
   "people.menu.title": "Menu",
   "people.remove.title": "Remove {name}?",
-  "people.remove.text": "They lose access now, on every device. Their messages in the rooms stay.",
+  "people.remove.text":
+    "They lose access now, on every device. Their messages in the rooms stay. Their private conversations are deleted in 30 days; if you invite them again before then, they come back.",
   "people.remove.confirm": "Remove",
   "people.reset.title": "New password for {name}",
   "people.reset.making": "Making the link…",

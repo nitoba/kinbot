@@ -23,13 +23,21 @@ function memberOf(member: RoomMember, roster: ReadonlyMap<string, RosterFace>, r
 }
 
 /** What an admin of the room's organization also reads: how the room is told to work. */
-export type RoomManagement = { guidance: string; settings: Room["settings"]; routing?: Room["routing"] };
+export type RoomManagement = {
+  guidance: string;
+  settings: Room["settings"];
+  routing?: Room["routing"];
+  /** (stage 3) Members of the room approve what its bots ask (the admin's switch). */
+  membersApprove?: boolean;
+  /** (stage 3) Private chats with this room's bots are off (the admin's switch). */
+  privateChatsOff?: boolean;
+};
 
 export function personRoom(
   room: Room,
   roster: ReadonlyMap<string, RosterFace>,
   replies: ReadonlyMap<string, TurnReplyView[]> | null,
-  { admin = false }: { admin?: boolean } = {},
+  { admin = false, rules }: { admin?: boolean; rules?: { membersApprove: boolean; privateChatsOff: boolean } } = {},
 ): PersonRoomView & { management?: RoomManagement } {
   return {
     id: room.id,
@@ -49,6 +57,7 @@ export function personRoom(
             guidance: room.guidance,
             settings: room.settings,
             ...(room.routing ? { routing: room.routing } : {}),
+            ...(rules ? rules : {}),
           },
         }
       : {}),

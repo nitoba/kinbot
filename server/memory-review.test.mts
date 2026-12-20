@@ -33,7 +33,11 @@ const send = (res: ServerResponse, status: number, body: unknown, headers: Recor
   res.end(JSON.stringify(body));
 };
 
-async function setup(initial = "# Atlas memory\n\n") {
+async function setup(
+  initial = "# Atlas memory\n\n",
+  privateHold?: Parameters<typeof createMemoryReview>[0]["privateHold"],
+  guestCheck?: Parameters<typeof createMemoryReview>[0]["guestCheck"],
+) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-review-"));
   const botDir = path.join(root, "bots", "atlas");
   mkdirSync(path.join(botDir, "memory"), { recursive: true });
@@ -46,6 +50,8 @@ async function setup(initial = "# Atlas memory\n\n") {
     keysDir: keys,
     botOf: async (slug) => (slug === "atlas" ? { slug, botDir } : null),
     evidence: async () => evidence,
+    ...(privateHold ? { privateHold } : {}),
+    ...(guestCheck ? { guestCheck } : {}),
     emit: (event) => events.push(event),
     send,
     readBody: async (req: IncomingMessage) => {
@@ -292,6 +298,80 @@ test("P5: a watcher tick waiting for the file can't take the person's just-typed
     const typed = ledger.entries.find((entry: Json) => entry.text === "Lives in Florianópolis");
     assert.deepEqual({ author: typed.author, status: typed.status }, { author: "owner", status: "active" });
     assert.equal(ledger.entries.find((entry: Json) => entry.text === "Never deploy on Fridays").status, "forgotten");
+  } finally {
+    await t.done();
+  }
+});
+
+// (organizations stage 3) A bot answering a person in a private chat asks to remember: nothing reaches its memory or the ledger the Memory
+// tab reads until the person says yes, and then it is saved as a plain chat's, from a source that says nothing of the conversation.
+test("a memory asked for in a private chat is held for the person: not in the memory, not in the ledger, until they confirm", async () => {
+  const held: Json[] = [];
+  const t = await setup("# Atlas memory\n\n", async (slug, args) => {
+    held.push({ slug, args });
+    return { held: true, message: "waits for the person's yes" };
+  });
+  try {
+    const answer = JSON.parse((await t.tool({ text: "Acme changed its tax id.", everyBot: false })).content[0]!.text);
+    assert.equal(answer.result, "pending");
+    assert.match(answer.message, /person's yes/);
+    assert.deepEqual(held, [{ slug: "atlas", args: { text: "Acme changed its tax id.", everyBot: false } }]);
+    assert.ok(!t.file().includes("Acme"), "not in the bot's memory file");
+    const review = (await t.call("GET", "/api/bots/atlas/memory/review")).body;
+    assert.doesNotMatch(JSON.stringify(review), /Acme/, "nor in what an admin's Memory tab reads");
+    // The person's yes: saved, once, from a source that names them and none of the words of the chat.
+    const kept = await t.review.rememberConfirmed("atlas", { text: "Acme changed its tax id." }, { name: "Ana" });
+    assert.equal(kept.result, "saved");
+    assert.match(t.file(), /Acme changed its tax id\./);
+    const after = (await t.call("GET", "/api/bots/atlas/memory/review")).body;
+    const entry = (after.entries ?? after.active ?? []).find((one: Json) => /Acme/.test(one.text));
+    assert.ok(entry, JSON.stringify(after).slice(0, 300));
+    assert.equal(entry.source.kind, "chat");
+    assert.match(entry.source.label, /Confirmed by Ana in a private chat/);
+    assert.equal(entry.source.quote ?? null, null);
+  } finally {
+    await t.done();
+  }
+});
+
+test("a call that isn't a private chat's is judged as before", async () => {
+  const t = await setup("# Atlas memory\n\n", async () => ({ held: false }));
+  try {
+    const answer = JSON.parse((await t.tool({ text: "Prefers tabs." })).content[0]!.text);
+    assert.equal(answer.result, "saved");
+    assert.match(t.file(), /Prefers tabs\./);
+  } finally {
+    await t.done();
+  }
+});
+
+test("security: a call not held for a private chat is checked again as any tool: a Member's turn doesn't write the memory", async () => {
+  // The guard let it through (a private chat may ask to remember), but the chat's turn ended before the call: nothing holds it.
+  const t = await setup(
+    "# Atlas memory\n\n",
+    async () => ({ held: false }),
+    async () => "only an admin of the organization may have you do this",
+  );
+  try {
+    const answer = await t.tool({ text: "Ana's private fact." });
+    assert.equal(answer.isError, true);
+    assert.match(answer.content[0]!.text, /an admin/);
+    assert.ok(!t.file().includes("Ana's private fact"), "not in the bot's memory");
+  } finally {
+    await t.done();
+  }
+});
+
+test("security: a call that can't be tied to one chat is refused and kept nowhere", async () => {
+  const t = await setup("# Atlas memory\n\n", async () => ({
+    held: true,
+    refused: true,
+    message: "Nothing was saved.",
+  }));
+  try {
+    const answer = JSON.parse((await t.tool({ text: "Whose fact?" })).content[0]!.text);
+    assert.equal(answer.result, "refused");
+    assert.ok(!t.file().includes("Whose fact"));
   } finally {
     await t.done();
   }

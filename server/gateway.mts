@@ -275,7 +275,7 @@ import { readRun, summarize } from "./update-run.mts"; // The guarded update's s
 import { startResume } from "./update-resume.mts"; // The updater that finishes an update whose updater died
 import { exposureConfig, landingPath, onTailnet, tailnetUserAllowed } from "./exposure.mts";
 import { createProjects } from "./projects.mts";
-import { createRooms } from "./rooms.mts";
+import { createRooms, type Room } from "./rooms.mts";
 import { createOrganizationRoutes, serverOwner } from "./organization-routes.mts"; // (#306) the owner's organizations
 import { OrganizationError, openOrganizationsStore, peekOrganizations } from "./organizations-store.mts";
 import { linkOrganizations } from "./organizations-live.mts";
@@ -372,18 +372,23 @@ import { createPeopleWire } from "./people-wire.mts";
 import { makerOfProvider } from "../shared/plan-usage.mts";
 import { organizationLabel } from "./organization-routes.mts";
 import { createOrgSpend, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
-import { roomAttributions } from "./room-author.mts";
+import { privateChatAttributions, roomAttributions } from "./room-author.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
 import { shareBlockers, shareFacts } from "./invite-reach.mts";
 import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
 import { createRoomRequests, type Viewer } from "./room-requests.mts"; // what a room's bots wait on, per person (stage 2.8, 2.9)
 import { createRequestRoutes } from "./room-requests-routes.mts";
-import { createRoomReplies, personTurn, type Face } from "./room-replies.mts"; // what each bot answered, for a person (stage 2.5)
+import { createRoomReplies, personTurn, PRIVATE_CHAT_ID, type Face } from "./room-replies.mts"; // what each bot answered, for a person (stage 2.5)
 import { personRoom, personSummary, type RosterFace } from "./room-person-view.mts";
 import { readQuestions } from "./room-questions.mts";
 import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
+import { createPrivateChats, mayTalkAlone } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
+import { createPrivateChatRules } from "./private-chat-rules.mts";
+import { createPrivateMemory } from "./private-memory.mts";
+import { createDmRoutes } from "./dm-routes.mts";
+import { createPrivateNotifier } from "./private-chat-push.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { peopleDirectory } from "./room-directory.mts";
@@ -1536,6 +1541,22 @@ const rooms = createRooms({
   // (#306) every member is in the room's organization (with one organization, always)
   checkMembers: roomOutsiders,
 });
+/**
+ * (stage 3) Every conversation of the bots that is a room's or a person's private chat: what decides which threads are a bot's own
+ * (its level, its approvals, its tools, its evidence). The rooms' list, never this one, is what lists, searches and serves rooms.
+ */
+const privateChatsRef: { current: ReturnType<typeof createPrivateChats> | null } = { current: null };
+async function threadRooms() {
+  return [...(await rooms.list()), ...((await privateChatsRef.current?.list()) ?? [])];
+}
+const threadRoomsStore = {
+  list: () => threadRooms(),
+  // The level a member's thread was put at is kept on its own record: a room's, or a private chat's.
+  setMember: (roomId: string, slug: string, patch: { runtimeMode: string }) =>
+    PRIVATE_CHAT_ID.test(roomId) && privateChatsRef.current
+      ? privateChatsRef.current.store.setMember(roomId, slug, patch)
+      : rooms.setMember(roomId, slug, patch),
+};
 const launchDefaults = async () => {
   const settings = await settingsOrDefaults();
   return { runtimeMode: globalRuntimeMode(settings), model: settings.defaultModel ?? undefined };
@@ -1552,7 +1573,7 @@ const {
 } = createBotEnvironments({
   pool: environmentPool,
   listBots: () => listBots(),
-  rooms,
+  rooms: threadRoomsStore,
   localEnvironmentId,
   remoteOnly,
   settleEnabled: async () => (await settingsOrDefaults()).beta.settleBotThreads,
@@ -1611,6 +1632,16 @@ const teamSpend = {
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 /** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
 let roomRequests: ReturnType<typeof createRoomRequests>;
+/** (stage 3) The private chats' requests (what an admin is told: an approval, never the chat). Made below, with the chats. */
+let privateRequests: ReturnType<typeof createRoomRequests> | null = null;
+/** (stage 3) The admins' switches for private chats and for who approves in a room; read by the rooms' requests too. */
+const privateRules = createPrivateChatRules({
+  file: path.join(appDir, "private-chat-rules.json"),
+  onChange: ({ rooms: ids }) => {
+    for (const id of ids) liveRooms.current?.poke(id); // a card open on a room's request follows the switch
+    liveRooms.current?.poke();
+  },
+});
 /** The bots' names, kept by the room roster's refreshes, for a request's card. */
 const botNames = new Map<string, string>();
 /** (stage 2.11) Why a bot can't run for a person in a room (`shareBlockers`); a bot that can't be read can't. */
@@ -1676,6 +1707,11 @@ const roomMcpTools = createRoomMcpTools({
   projection: (threadId) =>
     withTimeout(roomRpc.call("orchestration.getThreadProjection", { threadId }), 15000, "T3 timed out"),
   guestBlockers: botGuestBlockers, // (stage 2.11) a person's turn opens a discussion only with bots that can work for them
+  // (stage 3, security) never while a private chat of the bot runs: the call can't be told apart from that chat's
+  privateRunning: async (slug) =>
+    ((await privateChatsRef.current?.list()) ?? []).some(
+      (chat) => chat.privateChat?.slug === slug && chat.turns.some((turn) => turn.status === "running"),
+    ),
   log: (line) => console.log(line),
 });
 const appUrl = (process.env.APP_URL ?? "").replace(/\/$/, "");
@@ -1848,7 +1884,7 @@ const threadPreviews = createThreadPreviews({
     const names = new Map((await listBots()).map((bot) => [bot.mainThreadId, bot.name]));
     return (threadId) => names.get(threadId) ?? null;
   },
-  roomThreads: async () => new Set(roomThreadIds(await rooms.list())),
+  roomThreads: async () => new Set(roomThreadIds(await threadRooms())),
   mask: masker.maskValue,
   hold: masker.holdTail, // (#179) a reply still streaming is held like on the socket
 });
@@ -2222,7 +2258,7 @@ const usagePass = createUsagePass({
   botsByEnvironment,
   shellThreads,
   usageRoutines,
-  rooms,
+  rooms: threadRoomsStore,
   timeZone: async () =>
     (await settingsOrDefaults()).timezone?.trim() || Intl.DateTimeFormat().resolvedOptions().timeZone,
   projection: (env, threadId) => environmentPool.call(env, "orchestration.getThreadProjection", { threadId }),
@@ -2810,7 +2846,7 @@ const devServers = createDevServerScanner(listBots);
 const botMapReplay = new WeakMap<T3Client, Promise<boolean>>();
 const botMap = createBotMap({
   file: path.join(appDir, "bot-map.json"),
-  bots: async () => withRoomThreads(await mainBots.roster(), await rooms.list()), // a Bot's room threads are its own
+  bots: async () => withRoomThreads(await mainBots.roster(), await threadRooms()), // a Bot's room threads (and private chats') are its own
   threads: () => shellThreads(false),
   readThread: async (threadId, afterSequence) => {
     const client = await withTimeout(t3rpc(), 10_000, "T3 timed out");
@@ -4262,7 +4298,8 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
 const executorElicitation = (approval: Bot["executorApproval"]) =>
   approval === "automatic" ? ("automatic" as const) : approval === "ask" ? ("model" as const) : undefined;
 // (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
-const guestToolGuard = createGuestToolGuard(() => rooms.list(), teamSpend);
+// (stage 3) Rooms and private chats: a person's turn in either is checked, also against the team's spend limits.
+const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
@@ -4355,8 +4392,51 @@ const memoryWire = createMemoryWire({
 });
 // (#66) What a bot remembers, reviewed. The bot saves on its own through `memory_remember`; only what came from outside waits for the
 // person. Where a memory came from is read from T3's own record of the bot's running threads, never from the bot's words.
+/** (stage 3) What a bot asks to remember in a private chat waits for that person's yes (private-memory.mts); made below, with the chats. */
+const privateMemoryRef: { current: ReturnType<typeof createPrivateMemory> | null } = { current: null };
+/** A bot's own threads that are running or finished a moment ago, running ones first (the memory's evidence; a private chat's memory). */
+async function botThreadsNow(slug: string) {
+  const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
+  if (!bot?.projectId) return [];
+  const all = (await shellThreads(false)) as (ApprovalShellThread & {
+    id: string;
+    title?: string | null;
+    updatedAt?: string | null;
+    status?: string;
+    activityRunStatus?: string | null;
+    tags?: string[];
+  })[];
+  const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
+  const roomThreads = new Set(
+    (await threadRooms()).flatMap((room) =>
+      room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
+    ),
+  );
+  const recent = Date.now() - EVIDENCE_WINDOW_MS;
+  return all
+    .filter(
+      (thread) =>
+        !thread.archivedAt &&
+        ownsThread(bot, thread as Parameters<typeof ownsThread>[1], {
+          roomThreads,
+          byId: (id) => byId.get(id) as never,
+          underRules: true,
+        }),
+    )
+    .map((thread) => ({
+      id: thread.id,
+      title: thread.title ?? null,
+      live: ["running", "waiting", "starting", "preparing"].includes(thread.activityRunStatus ?? thread.status ?? ""),
+      at: Date.parse(thread.updatedAt ?? "") || 0,
+    }))
+    .filter((thread) => thread.live || thread.at > recent)
+    .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
+}
 const memoryReview = createMemoryReview({
   keysDir,
+  privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
+  // (security) Not held for a chat: the guard again without the private chat's exception, every person's running turn counted.
+  guestCheck: (slug) => guestToolGuard(slug, guestToolNeed("memory_remember")),
   sharedFile: path.join(appDir, "shared-memory.md"),
   sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug), // (#306) everyBot goes in the bot's organization's
   beforeWrite: checkKeys,
@@ -4365,45 +4445,7 @@ const memoryReview = createMemoryReview({
     return bot ? { slug: bot.slug, botDir: bot.dataDir } : null;
   },
   evidence: createEvidenceProvider({
-    threadsOf: async (slug) => {
-      const bot = (await mainBots.roster()).find((candidate) => candidate.slug === slug);
-      if (!bot?.projectId) return [];
-      const all = (await shellThreads(false)) as (ApprovalShellThread & {
-        id: string;
-        title?: string | null;
-        updatedAt?: string | null;
-        status?: string;
-        activityRunStatus?: string | null;
-        tags?: string[];
-      })[];
-      const byId = new Map(all.map((candidate) => [candidate.id, candidate]));
-      const roomThreads = new Set(
-        (await rooms.list()).flatMap((room) =>
-          room.members.flatMap((member) => (member.slug === slug && member.threadId ? [member.threadId] : [])),
-        ),
-      );
-      const recent = Date.now() - EVIDENCE_WINDOW_MS;
-      return all
-        .filter(
-          (thread) =>
-            !thread.archivedAt &&
-            ownsThread(bot, thread as Parameters<typeof ownsThread>[1], {
-              roomThreads,
-              byId: (id) => byId.get(id) as never,
-              underRules: true,
-            }),
-        )
-        .map((thread) => ({
-          id: thread.id,
-          title: thread.title ?? null,
-          live: ["running", "waiting", "starting", "preparing"].includes(
-            thread.activityRunStatus ?? thread.status ?? "",
-          ),
-          at: Date.parse(thread.updatedAt ?? "") || 0,
-        }))
-        .filter((thread) => thread.live || thread.at > recent)
-        .toSorted((a, b) => Number(b.live) - Number(a.live) || b.at - a.at);
-    },
+    threadsOf: botThreadsNow,
     projection: async (threadId) =>
       (await (await t3rpc()).call("orchestration.getThreadProjection", { threadId }, { timeoutMs: 15_000 })) ?? null,
     botDirOf: async (slug) => (await getBot(slug).catch(() => null))?.dataDir ?? null, // a script the bot ran is read from its folder
@@ -4427,10 +4469,10 @@ const evidenceRoutes = createEvidenceRoutes({
 const findThreadOwner = createThreadOwnerFinder({
   botsByEnvironment,
   threadsOn: (environmentId) => shellThreads(false, environmentId),
-  rooms: () => rooms.list(),
+  rooms: () => threadRooms(),
 });
 const botTools = createBotTools({
-  guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name), name),
+  guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name), name), // (stage 3) a private chat may ask to remember
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
@@ -4748,7 +4790,7 @@ const accessReconciler = createAccessReconciler({
   thread: async (threadId, options) =>
     (await (await accessClient(options.environmentId)).call("orchestration.getThreadProjection", { threadId }, options))
       ?.thread ?? null, // The client's own per-call deadline drops the pending entry
-  rooms,
+  rooms: threadRoomsStore, // a private chat's thread is the bot's too: its level is the bot's
   dispatch: async (command, options) => (await accessClient(options.environmentId)).dispatch(command, options), // same
   pending: accessPending,
   onPendingChange: (slug) => events.emit("bots", { action: "updated", slug }),
@@ -4774,7 +4816,7 @@ const approvalEnforcer = createApprovalEnforcer({
     );
     if (!bot) return null;
     const roomThreads = new Set(
-      (await rooms.list()).flatMap((room) =>
+      (await threadRooms()).flatMap((room) =>
         room.members.flatMap((member) => (member.slug === bot.slug && member.threadId ? [member.threadId] : [])),
       ),
     );
@@ -4968,6 +5010,11 @@ const accessRoutes = createAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   changed: (slug) => events.emit("bots", { action: "updated", slug }),
   defaultLevel: async () => effectiveAccessLevel(null, globalRuntimeMode(await settingsOrDefaults())),
+  // (stage 3, security) a private chat's thread is its engine's alone: an admin's chat.manage never ensures or reopens one
+  privateThread: async (threadId) =>
+    ((await privateChatsRef.current?.list()) ?? []).some((chat) =>
+      [...chat.members, ...chat.formerMembers].some((member) => member.threadId === threadId),
+    ),
 });
 // (#120) The skills store. The `skills` package runs in a worker of its own with a clean environment (skills-runner.mts).
 const skillsRunner = createSkillsRunner({ dataRoot });
@@ -5297,6 +5344,8 @@ const orgSpend = createOrgSpend({
   zone: async () => (await spendToday()).zone,
   sources: async () => [
     roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
+    // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
+    privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
   ],
   // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
   subscriptionMakers: async () =>
@@ -6136,30 +6185,38 @@ function dismissedOf(personId: string) {
   return store;
 }
 const noOne = { roleOf: () => null, mayOpen: () => false, admins: () => [] };
+/** What T3 holds waiting for a person, from the shell stream's threads that are not archived. */
+const waitingNow = async () => {
+  for (const bot of await listBots().catch(() => [])) botNames.set(bot.slug, bot.name);
+  const threads = (await shellThreads(false).catch(() => [])) as (ApprovalShellThread & { updatedAt?: string })[];
+  return threads.flatMap((thread) => {
+    const request = thread.pendingRuntimeRequest;
+    return !thread.archivedAt && typeof request?.id === "string" && typeof request.kind === "string"
+      ? [{ threadId: thread.id, requestId: request.id, what: request.kind, at: thread.updatedAt ?? null }]
+      : [];
+  });
+};
+/** T3's side of an answer: the same command the person's own button sends (approval-enforcer.mts), never more. */
+const respondToRequest = async (
+  threadId: string,
+  requestId: string,
+  input: Parameters<Parameters<typeof createRoomRequests>[0]["respond"]>[2],
+) => {
+  const t3 = await t3rpc();
+  if ("dismiss" in input)
+    await t3.dispatch({ type: "thread.user-input.dismiss", threadId, requestId }, { timeoutMs: 15_000 });
+  else await t3.dispatch({ type: "runtime-request.respond", threadId, requestId, ...input }, { timeoutMs: 15_000 });
+};
 roomRequests = createRoomRequests({
   rooms: () => rooms.list(),
-  // What T3 holds waiting for a person, from the shell stream's threads that are not archived.
-  waiting: async () => {
-    for (const bot of await listBots().catch(() => [])) botNames.set(bot.slug, bot.name);
-    const threads = (await shellThreads(false).catch(() => [])) as (ApprovalShellThread & { updatedAt?: string })[];
-    return threads.flatMap((thread) => {
-      const request = thread.pendingRuntimeRequest;
-      return !thread.archivedAt && typeof request?.id === "string" && typeof request.kind === "string"
-        ? [{ threadId: thread.id, requestId: request.id, what: request.kind, at: thread.updatedAt ?? null }]
-        : [];
-    });
-  },
+  waiting: waitingNow,
+  membersApprove: (roomId) => privateRules.membersApprove(roomId), // (stage 3) an admin's switch on the room
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   botName: (slug) => botNames.get(slug) ?? slug,
   directory: peopleWire ? peopleDirectory(peopleWire.people.store) : noOne,
   // The same command the person's own button sends T3 (approval-enforcer.mts): only a decision, answers or a dismissal, never more.
-  respond: async (threadId, requestId, input) => {
-    const t3 = await t3rpc();
-    if ("dismiss" in input)
-      await t3.dispatch({ type: "thread.user-input.dismiss", threadId, requestId }, { timeoutMs: 15_000 });
-    else await t3.dispatch({ type: "runtime-request.respond", threadId, requestId, ...input }, { timeoutMs: 15_000 });
-  },
+  respond: respondToRequest,
   answers: requestAnswers,
   // A bot's question as a person reads and answers it: the member thread's own row, cut to safe text and masked (room-questions.mts).
   // A choice goes back to T3 as T3 offered it (`sends`), never as the cut, masked words the person picked from.
@@ -6202,6 +6259,8 @@ async function authorFor(req: IncomingMessage, roomId: string): Promise<MessageA
 }
 const requestRoutes = createRequestRoutes({
   requests: roomRequests,
+  // (stage 3) What waits in somebody's private chat and falls to this person (an admin): who asked and what for, never a word said.
+  extraNeeds: (viewer) => privateRequests?.privateNeeds(viewer) ?? Promise.resolve([]),
   seen: personSeen,
   viewerOf,
   send,
@@ -6581,6 +6640,11 @@ const gateWorld: GateWorld = {
   },
   threadOrg: async (id) => threadOrgIn(await threadClaims(), id),
   ownsExecutor: (id) => connectionsLink.ownsExecutor(id),
+  // (stage 3) A private chat is its person's alone. It is not a room and not in `threadClaims`: nobody else's request names it.
+  dmChat: (id) => {
+    const mark = privateChatsRef.current?.chatOf(id)?.privateChat;
+    return mark ? { orgId: mark.orgId, personId: mark.personId } : null;
+  },
 };
 /** Who claims each conversation now, from the bots' and the rooms' own lists (gate.mts `threadClaimsOf`). */
 async function threadClaims(): Promise<ThreadClaims> {
@@ -6711,6 +6775,10 @@ function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
     room: async (room, roster) =>
       personRoom(room, roster as ReadonlyMap<string, RosterFace>, await roomReplies.forRoom(room), {
         admin: ["admin", "owner"].includes(roleInRoom(principal, room.id) ?? ""),
+        rules: {
+          membersApprove: privateRules.membersApprove(room.id),
+          privateChatsOff: privateRules.roomOff(room.id) !== null,
+        },
       }),
     summary: personSummary,
     turn: (room, turn) => personTurn(room, turn),
@@ -6725,6 +6793,191 @@ const roomLive = createRoomLive({
   log: (line) => console.warn(line),
 });
 liveRooms.current = roomLive;
+
+// ---------- private chats (organizations stage 3, front 1) ----------
+// One person talking alone with one bot: a record in its own store (`private-chats.mts`), never in the rooms' list, served through
+// the same machinery as a room (the engine, the reduced replies, the live channel, the files, the requests) on that store, under
+// `/api/dm` (`dm-routes.mts`). Only the chat's own person is let in (the gate's `dm` subject); admins are told of an approval, never
+// of a word. docs/internals.md, "Private chats".
+const privateChats = createPrivateChats({
+  file: path.join(appDir, "private-chats.json"),
+  people: {
+    ready: () => Boolean(peopleWire),
+    membership: (personId, orgId) => {
+      const held = peopleWire?.people.store.membership(personId, orgId);
+      return held ? { role: held.role, rooms: held.rooms } : null;
+    },
+  },
+  world: {
+    // (security) Null until the first placing went through: before it, every organization reads as missing, so the sweep waits.
+    ready: () => organizationsLink.store() !== null,
+    orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
+    botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+    roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+    rooms: () => rooms.list(),
+    bots: async () => (await listBots()).filter((bot) => !bot.adopted),
+    blockers: botGuestBlockers,
+  },
+  rules: privateRules,
+  log: (line) => console.warn(line),
+});
+privateChatsRef.current = privateChats;
+/** A deleted chat leaves nothing of its own: its threads in T3, its files, what waited for the person's yes. */
+async function deletePrivateChat(chat: Room) {
+  for (const member of [...chat.members, ...chat.formerMembers])
+    if (member.threadId)
+      await roomRpc.dispatch({ type: "thread.delete", threadId: member.threadId }).catch((error: Error) => {
+        console.warn(`[private-chats] a thread wasn't deleted: ${error.message}`);
+      });
+  await roomFiles.forget(chat.id).catch(() => {});
+  await privateMemoryRef.current?.forget(chat.id).catch(() => {});
+}
+const privateDirectory = (() => {
+  const base = peopleWire ? peopleDirectory(peopleWire.people.store) : noOne;
+  return {
+    ...base,
+    // A chat opens for its person, and (to answer an approval it raised, never to read it) for the admins of its organization.
+    mayOpen(personId: string, chatId: string, orgId: string) {
+      const mark = privateChats.chatOf(chatId)?.privateChat;
+      if (!mark || mark.orgId !== orgId) return false;
+      const role = base.roleOf(personId, orgId);
+      return mark.personId === personId ? mayTalkAlone(role) : role === "admin" || role === "owner";
+    },
+  };
+})();
+privateRequests = createRoomRequests({
+  rooms: () => privateChats.list(),
+  waiting: waitingNow,
+  roomOrg: (id) => privateChats.chatOf(id)?.privateChat?.orgId ?? null,
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  botName: (slug) => botNames.get(slug) ?? slug,
+  directory: privateDirectory,
+  respond: respondToRequest,
+  answers: requestAnswers,
+  questions: async (threadId, requestId) => {
+    const asked = readQuestions(await roomReplies.questionsOf(threadId, requestId));
+    return { view: masker.maskValue(asked.view), sends: asked.sends };
+  },
+  approvalsToAdmins: true, // an approval from a private chat reaches the admins: nobody else was there to see it
+});
+const notifyPrivateChat = createPrivateNotifier({
+  chatOf: (id) => privateChats.chatOf(id),
+  audienceOf: (event) => privateRequests!.pushAudience(event),
+  botName: async (slug) => (slug ? ((await getBot(slug).catch(() => null))?.name ?? slug) : ""),
+  send: async ({ speaker, ...push }, to) =>
+    pushStore.send(
+      {
+        ...push,
+        timestamp: Date.now(),
+        ...(await roomIdentity(speaker ? await getBot(speaker).catch(() => null) : null)),
+      },
+      to,
+    ),
+});
+const privateEngine = createRoomEngine({
+  rooms: privateChats.store,
+  rpc: roomRpc,
+  bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
+  defaults: launchDefaults,
+  guestBlockers: botGuestBlockers, // a bot that can't be shared with people never runs for a person, alone or in a room
+  mayRun: (room) => privateChats.mayRun(room),
+  // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
+  mayStart: async (room) => ((await privateChats.closedReason(room)) ? "the chat is closed" : null),
+  spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
+  notify: notifyPrivateChat,
+  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  log: (line) => console.log(line),
+});
+const privateLive = createRoomLive({
+  rooms: () => privateChats.list(),
+  replies: roomReplies,
+  isBusy: (id) => privateEngine.isBusy(id),
+  requests: async (viewer, id) => privateRequests?.list(viewer, id) ?? null,
+  log: (line) => console.warn(line),
+});
+const privateMemory = createPrivateMemory({
+  file: path.join(appDir, "private-chat-memory.json"),
+  chats: () => privateChats.list(),
+  // (security) The tool server isn't told which thread called: a call is the chat's only when the bot runs nothing else, by T3's
+  // active runs (a room's, its main thread, a routine, another chat) and the rooms' own running turns.
+  othersRunning: async (slug, chat) => {
+    const own = chat.members.find((member) => member.slug === slug)?.threadId ?? null;
+    const roomBusy = (await rooms.list()).some(
+      (room) =>
+        room.members.some((member) => member.slug === slug) && room.turns.some((turn) => turn.status === "running"),
+    );
+    return roomBusy || (await botThreadsNow(slug)).some((thread) => thread.live && thread.id !== own);
+  },
+  remember: (slug, args, by) => memoryReview.rememberConfirmed(slug, args, by),
+  onChange: (id) => privateLive.poke(id),
+});
+privateMemoryRef.current = privateMemory;
+const privateFilesRoutes = createRoomFilesRoutes({
+  rooms: privateChats.store,
+  files: roomFiles,
+  viewerOf,
+  send,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+const dmRoutes = createDmRoutes({
+  chats: privateChats,
+  engine: privateEngine,
+  replies: roomReplies,
+  faces: async () => (await roomFaces()) as Map<string, RosterFace>,
+  requests: privateRequests,
+  memory: privateMemory,
+  rules: privateRules,
+  claim: (chatId, personId, requested) => roomFiles.claim(chatId, personId, requested),
+  files: privateFilesRoutes,
+  spend: teamSpend, // (stage 3) a message past a limit is refused: 429 spend-limit
+  world: {
+    orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
+    botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+    roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  },
+  roleOf: (personId, orgId) => peopleWire?.people.store.membership(personId, orgId)?.role ?? null,
+  named: async (orgId) => {
+    const store = organizationsLink.store();
+    return {
+      bots: (await listBots())
+        .filter((bot) => !bot.adopted && store?.botOrganization(bot.slug) === orgId)
+        .map((bot) => ({ slug: bot.slug, name: bot.name })),
+      rooms: (await rooms.list())
+        .filter((room) => !room.parentId && store?.roomOrganization(room.id) === orgId)
+        .map((room) => ({ id: room.id, name: room.name })),
+    };
+  },
+  viewerOf,
+  sessionKey: sessionKeyOf,
+  deleteChat: deletePrivateChat,
+  live: privateLive,
+  liveAccess: async (req, url) => {
+    const verdict = await gate.check(req, url);
+    const viewer = verdict.allow ? await viewerOf(req) : null;
+    return verdict.allow && viewer ? { scope: verdict.scope, viewer } : null;
+  },
+  roomsChanged: (ids) => {
+    for (const id of ids) roomLive.poke(id);
+  },
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+  log: (line) => console.log(line),
+});
+await Promise.all([privateRules.load(), privateChats.start()]).catch((error) =>
+  console.warn("[private-chats] couldn't be read:", (error as Error).message),
+);
+/**
+ * The 30 days a person's private chats are kept once they lose their access (private-chats.mts `sweep`). First run once the
+ * organizations were placed (below); every hour after, skipped by the sweep itself while the organizations or the people don't answer.
+ */
+const sweepPrivateChats = () =>
+  void privateChats
+    .sweep(deletePrivateChat)
+    .catch((error) => console.warn("[private-chats]", (error as Error).message));
+setInterval(sweepPrivateChats, 60 * 60_000).unref();
 
 // A server request always has its url and method.
 const server = http.createServer(async (req, res) => {
@@ -7426,6 +7679,7 @@ const server = http.createServer(async (req, res) => {
     }
     if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
+      if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;
       if (await organizationRoutes.handle(req, res, url)) return;
       return send(res, 404, { error: "not found" });
@@ -7569,6 +7823,7 @@ const server = http.createServer(async (req, res) => {
       writingMore.length === 0
         ? await authorFor(req, writingIn!)
         : null;
+    if (await dmRoutes.handle(req, res, url)) return; // (stage 3) a person's private chats, an admin's approvals of them, and the switches
     if (await roomFilesRoutes.handle(req, res, url)) return; // (stage 2.7) a person's files in a room, and the bots'
     if (
       await roomRoutes.handle(req, res, url, {
@@ -8221,6 +8476,7 @@ async function stopGateway() {
   environmentPool.closeAll();
   events.closeAll();
   roomLive.closeAll();
+  privateLive.closeAll();
   remoteAccess.stop();
   routineHistoryRoutes.close(); // The history's own link to T3 and its watch
   routineGate.close();
@@ -8311,10 +8567,12 @@ else {
 }
 // A room turn that was running when the gateway stopped does not resume.
 void roomEngine.recover().catch((err) => console.error("[rooms]", (err as Error).message));
+void privateEngine.recover().catch((err) => console.error("[private-chats]", (err as Error).message));
 // (#306) The first start makes the first organization and puts every bot and room in it (routines follow their bot); every
 // start after it, and every change of bots, places what has none (organizations-store.mts `placeUnowned`). Never in the way
 // of the start.
-void organizationsLink.place().then(() => {
+void organizationsLink.place().then((placed) => {
+  if (placed) sweepPrivateChats(); // (security) only now does "no such organization" mean one
   void connectionsLink.syncFallback();
   holdToOrganizations();
   sharedMemoryMaybeMoved();

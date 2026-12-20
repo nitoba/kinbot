@@ -30,6 +30,7 @@ import { BoneRows, Empty, ErrorNote, Loading, Note, SectionHead } from "../finis
 import { InviteSheet } from "./InviteSheet";
 import { Target } from "../SettingRows";
 import { OwnerMark, PersonBadge, roleName, useRoomNames } from "./PeopleParts";
+import { PrivateRulesSection } from "./PrivateRules";
 
 const FIRST = 6;
 
@@ -390,6 +391,7 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
       )}
 
       {reset && <PasswordLink orgId={orgId} person={reset} onClose={() => setReset(null)} />}
+      <PrivateRulesSection orgId={orgId} />
     </Target>
   );
 }

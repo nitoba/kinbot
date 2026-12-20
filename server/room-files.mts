@@ -285,6 +285,11 @@ export function createRoomFiles({
   }
 
   return {
+    /** (stage 3) A deleted private chat leaves no file of its own behind: every upload and every kept copy of the room's folder. */
+    async forget(roomId: string): Promise<void> {
+      if (!/^[A-Za-z0-9_-]{1,64}$/.test(roomId)) return;
+      await rm(roomDir(roomId), { recursive: true, force: true });
+    },
     /**
      * Takes a person's file for a room: checked (size, kind, first bytes), copied to T3 for the bots and kept in the room's folder.
      * The answer names it by the room's key, which a message's `attachments` then names.

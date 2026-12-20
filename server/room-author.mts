@@ -219,3 +219,37 @@ export function roomAttributions(
   return ({ run, thread }) =>
     (run ? byRun.get(run) : undefined) ?? (thread ? (byChild.get(thread) ?? byThread.get(thread)) : undefined) ?? null;
 }
+
+type AttributedChat = {
+  /** The chat's mark (private-chats.mts): its organization and its person. */
+  privateChat?: { orgId?: unknown; personId?: unknown } | null;
+  members: ReadonlyArray<{ threadId: string | null }>;
+  formerMembers: ReadonlyArray<{ threadId: string | null }>;
+};
+
+/**
+ * Whose each run of the private chats was (stage 3's spend by person): every turn in a chat's threads is its person's, in its
+ * organization, with no room. The ledger names a thread and a run, never a word of the talk; a chat's threads are only ever its
+ * own (made for it, deleted with it), so the run or the thread alone says whose it was, its chain's runs and its delegations'
+ * threads (`childThreadIds`) included. A record without a readable mark is nobody's here.
+ */
+export function privateChatAttributions(
+  chats: Iterable<AttributedChat & Pick<AttributedRoom, "turns">>,
+): AttributionSource {
+  const byRun = new Map<string, TurnAttribution>();
+  const byThread = new Map<string, TurnAttribution>();
+  for (const chat of chats) {
+    const orgId = chat.privateChat?.orgId;
+    const personId = chat.privateChat?.personId;
+    if (typeof orgId !== "string" || !orgId || typeof personId !== "string" || !personId) continue;
+    const attribution: TurnAttribution = { orgId, roomId: null, personId, privateChat: true };
+    for (const member of [...chat.members, ...chat.formerMembers])
+      if (member.threadId) byThread.set(member.threadId, attribution);
+    for (const turn of chat.turns)
+      for (const run of turn.runs) {
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, attribution);
+        for (const thread of run.childThreadIds ?? []) if (thread) byThread.set(thread, attribution);
+      }
+  }
+  return ({ run, thread }) => (run ? byRun.get(run) : undefined) ?? (thread ? byThread.get(thread) : undefined) ?? null;
+}

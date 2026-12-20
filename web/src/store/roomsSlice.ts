@@ -3,6 +3,7 @@ import { revokeAssetHandles } from "../lib/assetCopies";
 import { clearRoomDraft } from "../lib/roomDrafts";
 import { inPersonMode } from "../lib/kinbot/people/mode";
 import { markHomeSeen } from "../lib/kinbot/people/roomRequests";
+import { isPrivateId, viewPrivate } from "../lib/kinbot/people/privateChats";
 import {
   createRoom as createRoomApi,
   deleteRoom as deleteRoomApi,
@@ -258,8 +259,30 @@ async function hydrateRoom(id: string) {
   }));
 }
 
+/**
+ * (stage 3) Opens a private conversation, or the first time with a bot (`dm_new-<bot>`): a page of the room kind that asks nothing of
+ * the rooms' routes (a person's private chat is not a room, and `/api/rooms/dm_…` would only be a 404).
+ */
+function showPrivate(id: string) {
+  stopRoomPoll();
+  set({
+    selectedRoom: id,
+    roomView: null,
+    roomStale: false,
+    roomMissing: false,
+    roomGone: false,
+    roomError: null,
+    page: "room",
+    dialog: null,
+    projectItemId: null,
+    exchangeBotSlug: null,
+  });
+  viewPrivate(id);
+}
+
 /** Opens a room. Live updates arrive via /api/events SSE. */
 export function selectRoom(id: string | null) {
+  if (isPrivateId(id)) return showPrivate(id);
   stopRoomPoll();
   if (!id) {
     set({
@@ -292,6 +315,7 @@ export function selectRoom(id: string | null) {
 
 /** RoomView calls this after history restore put the room page back without `selectRoom`. */
 export function ensureRoom(id: string) {
+  if (isPrivateId(id)) return showPrivate(id);
   if (get().selectedRoom !== id) {
     if (get().roomView?.id === id) {
       set({ selectedRoom: id, page: "room", projectItemId: null, exchangeBotSlug: null });
@@ -316,6 +340,7 @@ export async function createRoom(input: CreateRoomInput) {
 
 /** Closes the open dialog and opens the room in one update. */
 export function showRoom(id: string) {
+  if (isPrivateId(id)) return showPrivate(id);
   stopRoomPoll();
   set({
     dialog: null,

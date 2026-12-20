@@ -42,6 +42,8 @@ import {
   PERSON_MESSAGE,
   personAttached,
   personFilesOnly,
+  privateIntro,
+  privateWrote,
 } from "./room-preamble.mts";
 import {
   RoomsError,
@@ -118,6 +120,11 @@ export type EngineDeps = {
   /** (#306) Why the room can't run now (a member outside its organization), or null. Asked before each message is taken. */
   mayRun?: (room: Room) => string | null;
   /**
+   * (stage 3, security) Asked again when a queued message's turn comes: what may have changed while it waited (a switch an admin
+   * turned off, a room the person left). A reason: the message doesn't run. One that can't be checked doesn't run either.
+   */
+  mayStart?: (room: Room) => Promise<string | null>;
+  /**
    * (stage 2.11) Why a bot can't run for a person (`shareBlockers`: Codex, Windows, macOS, not isolated, an adopted project,
    * another machine). Empty: it can. Asked for every member a person's message reaches, also those a bot brings in. Without
    * it no bot runs for a person: what can't be checked is not shared.
@@ -165,6 +172,21 @@ function askOf(items: readonly ReplyItem[]): RoomAsk {
 
 /** (stage 3) How often a person's running turn is weighed against the limits with T3's live figures. */
 const LIVE_CHECK_MS = 5_000;
+
+/**
+ * (stage 3) What a person's turn counts for, for the spend limits: a private chat's organization and person with no room (its
+ * mark), or the room's (a discussion's channel) in the room's organization. Null: a room in no organization, which has no limits.
+ */
+export function spendOf(
+  room: Pick<Room, "id" | "parentId" | "privateChat">,
+  personId: string,
+  orgOf: (roomId: string) => string | null,
+): TurnAttribution | null {
+  if (room.privateChat) return { orgId: room.privateChat.orgId, roomId: null, personId, privateChat: true };
+  const roomId = spendRoomOf(room);
+  const orgId = orgOf(roomId);
+  return orgId ? { orgId, roomId, personId, privateChat: false } : null;
+}
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
 /** The tag of a room's "waiting for you" notice; its "resolved" carries the same one. Room ids and slugs have no colon. */
@@ -265,6 +287,7 @@ export function promptFor({
     .map((candidate) => nameOf(candidate.slug));
   const header = roomHeader(room.name, others.join(", ") || "the user"); // The frame's wording is room-preamble.mts's
   const intro = roomIntro(nameOf(member.slug), others.join(", "));
+  const mine = room.privateChat;
   const about = [room.description, room.guidance].filter((part) => part && part.trim() !== "").join("\n");
   const mode = room.settings.mode === "roundtable" ? ROUNDTABLE_MODE : PANEL_MODE;
   const body = lines.length > 0 ? `${RECENT_ROOM}\n${lines.join("\n")}` : "";
@@ -299,6 +322,23 @@ export function promptFor({
           ? personFilesOnly(who)
           : FILES_ONLY
       : "";
+  if (mine) {
+    // (stage 3) A private chat: the frame's header, then the private rules instead of the room's. The person is always a guest.
+    const label = who || `${mine.personName || "someone"} (Member)`;
+    return [
+      roomHeader("Private chat", label),
+      privateIntro(nameOf(member.slug), label),
+      guest ? personTurn(who) : "",
+      body,
+      quote,
+      attached,
+      guest ? privateWrote(who) : "",
+      asked,
+      turnLine(nameOf(member.slug)),
+    ]
+      .filter((part) => part !== "")
+      .join("\n\n");
+  }
   return [
     header,
     intro,
@@ -366,6 +406,7 @@ export function createRoomEngine({
   userName,
   router,
   mayRun,
+  mayStart,
   guestBlockers,
   spend,
 }: EngineDeps) {
@@ -583,12 +624,10 @@ export function createRoomEngine({
     // (stage 2.11) A person's message reaches only the bots that can be shared with people; the server owner's own reach all.
     const author = readAuthor(message.author);
     const guest = isGuest(author) ? author : null;
-    // (stage 3) Whose spend a person's turn is: a discussion's counts for its channel, and the channel's limit holds it.
-    const spendOrg = guest && spend ? spend.orgOf(spendRoomOf(room)) : null;
+    // (stage 3) Whose spend a person's turn is: a discussion's counts for its channel, and the channel's limit holds it; a private
+    // chat's counts for its person in its organization, with no room.
     const spendAttribution: TurnAttribution | null =
-      guest && spendOrg
-        ? { orgId: spendOrg, roomId: spendRoomOf(room), personId: guest.personId, privateChat: false }
-        : null;
+      !guest || !spend ? null : spendOf(room, guest.personId, spend.orgOf);
     /** A limit one of this turn's runs crossed while it ran: the turn stops there. */
     let limitHit: SpendRefusalReason | null = null;
     const skipped = new Map((turn.skipped ?? []).map((one) => [one.slug, one.reasons]));
@@ -998,6 +1037,14 @@ export function createRoomEngine({
     const turn = room?.turns.find((candidate) => candidate.id === next.turnId);
     if (!turn || turn.status !== "queued") {
       if (active.get(roomId)?.turnId === next.turnId) active.delete(roomId);
+      void drain(roomId);
+      return;
+    }
+    const refused = mayStart ? await mayStart(room!).catch(() => "couldn't be checked") : null;
+    if (refused) {
+      log(`[rooms] a queued message didn't run: ${refused}`);
+      await rooms.patchTurn(roomId, turn.id, { status: "failed" }).catch(() => {});
+      if (active.get(roomId)?.turnId === turn.id) active.delete(roomId);
       void drain(roomId);
       return;
     }

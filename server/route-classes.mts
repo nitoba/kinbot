@@ -7,6 +7,7 @@
 // A row's key is the literal as the code writes it: the path of a string, the regex itself, or a template's text. A prefix
 // (`"/api/vault/"`) stands for the routes under it that its module matches by the rest of the path.
 import { PEOPLE_ROUTES, peopleAction } from "./people-route-classes.mts";
+import { PRIVATE_CHAT_ROUTES } from "./private-chat-route-classes.mts";
 import { PEOPLE_ACTIONS, type PeopleAction } from "./people-rules.mts";
 import type { OrgRole } from "./principal.mts";
 import { NAME, PROJECT } from "./routes/mcp.mts";
@@ -57,6 +58,11 @@ export type OrgAction =
   | "dashboard.manage"
   | "personal.use" // the person's own things: push, voice, themes, what's new
   | "app.manage" // the app's own settings
+  // (stage 3) Private chats: the person's own (a Member's, and only the chat's own person), an admin answering an approval of one, and
+  // the organization's switches for them. See private-chat-route-classes.mts.
+  | "dm.use"
+  | "dm.approve"
+  | "dm.manage"
   // People, roles and invites of the organization (people-rules.mts `PEOPLE_ACTIONS`). Who may change whose role, or remove
   // whom, is finer than a lowest role: the store checks it (an admin moves only visitors and members; only an owner, admins).
   | PeopleAction;
@@ -90,6 +96,9 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "dashboard.manage": "admin",
   "personal.use": "visitor",
   "app.manage": "admin",
+  "dm.use": "member",
+  "dm.approve": "admin",
+  "dm.manage": "admin",
   ...PEOPLE_ACTIONS,
 };
 
@@ -102,7 +111,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
 export type Subject =
   | { of: "unscoped" }
   | { of: "list" }
-  | { of: "bot" | "room" | "project" | "thread" | "vault-item" | "org"; from: "path" }
+  | { of: "bot" | "room" | "project" | "thread" | "vault-item" | "org" | "dm"; from: "path" }
   | { of: "bot" | "thread" | "org"; from: "query"; name: string }
   | { of: "org"; from: "header"; name: string };
 export type OrgRule = { action: OrgAction; about: Subject };
@@ -119,6 +128,7 @@ export const SUBJECT_SHAPES = {
   "vault-item": /^[\w-]{1,100}$/,
   org: /^org_[a-f0-9]{12}$/,
   thread: /^[\w:%.-]{1,900}$/,
+  dm: /^dm_[a-f0-9]{10}$/,
 } as const;
 /** Where a path names a thing: the segment after the route's own. */
 export const SUBJECT_PATHS = {
@@ -128,6 +138,7 @@ export const SUBJECT_PATHS = {
   "vault-item": /^\/api\/vault\/([^/]+)/,
   org: /^\/api\/organizations\/([^/]+)/,
   thread: /^\/api\/access\/threads\/([^/]+)/,
+  dm: /^\/api\/dm(?:-requests)?\/([^/]+)/,
 } as const;
 
 const unscoped = (action: OrgAction): OrgRule => ({ action, about: { of: "unscoped" } });
@@ -312,6 +323,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
+  // Private chats (private-chat-route-classes.mts).
+  ...PRIVATE_CHAT_ROUTES,
   // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
   ...PEOPLE_ROUTES.filter((route) => route.class === "org").map(
     (route) =>

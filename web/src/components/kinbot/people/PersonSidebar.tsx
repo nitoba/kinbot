@@ -17,12 +17,14 @@ import { PersonBadge, roleName } from "./PeopleParts";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import type { RoomSummary } from "../../../lib/rooms";
 import { homeUnread, useHome } from "../../../lib/kinbot/people/roomRequests";
+import { PrivateSection } from "./PrivateSection";
 
 /** How many things wait for the person in the rooms in view (`GET /api/home`'s Needs you). */
 export function useWaiting(): number {
   const needs = useHome((state) => state.home?.needs);
   const rooms = useApp((state) => state.rooms);
-  return needs?.filter((need) => rooms[need.roomId]).length ?? 0;
+  // A private chat's approval has no room here: it is the admin's to answer, and still waits for them.
+  return needs?.filter((need) => need.private || rooms[need.roomId]).length ?? 0;
 }
 
 export function PersonSidebar({ wide = false }: { wide?: boolean }) {
@@ -103,6 +105,7 @@ export function PersonSidebar({ wide = false }: { wide?: boolean }) {
             <p className="section-empty px-2.5 py-2 text-[13px] text-muted">{t("people.sidebar.noRooms")}</p>
           )}
         </div>
+        <PrivateSection large={wide} />
       </div>
       {person && (
         <button

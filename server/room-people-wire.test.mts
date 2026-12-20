@@ -46,7 +46,7 @@ test("the approvals a person can answer have no other route than the one that ch
 });
 
 test("(stage 3) the guard that holds a person's tools also holds the routines they start at a spend limit", () => {
-  assert.match(gateway, /createGuestToolGuard\(\(\) => rooms\.list\(\), teamSpend\)/);
+  assert.match(gateway, /createGuestToolGuard\(\(\) => threadRooms\(\), teamSpend\)/);
 });
 
 test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {

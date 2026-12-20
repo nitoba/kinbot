@@ -27,6 +27,8 @@ import { PeopleSection } from "./PeopleSettings";
 import { TeamUsageSection } from "./TeamUsage";
 import { NotFoundPage, PersonHome, PersonNeeds } from "./PersonPages";
 import { PersonRoom } from "./PersonRoom";
+import { PrivateChat } from "./PrivateChat";
+import { isPrivateId } from "../../../lib/kinbot/people/privateChats";
 import { PersonSidebar } from "./PersonSidebar";
 
 class Boundary extends Component<{ children: ReactNode }, { error: Error | null }> {
@@ -90,6 +92,8 @@ export function PersonShell({ narrow }: { narrow: boolean }) {
     </OrgSwitching>
   ) : page === "needs" ? (
     <PersonNeeds narrow={narrow} onBack={leave} />
+  ) : page === "room" && selectedRoom && isPrivateId(selectedRoom) ? (
+    <PrivateChat key={selectedRoom} id={selectedRoom} narrow={narrow} {...(back ? { onBack: back } : {})} />
   ) : page === "room" && selectedRoom ? (
     <PersonRoom key={selectedRoom} roomId={selectedRoom} narrow={narrow} {...(back ? { onBack: back } : {})} />
   ) : page === "settings" ? (

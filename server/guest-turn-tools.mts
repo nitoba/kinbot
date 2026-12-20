@@ -69,28 +69,56 @@ type RoomsView = ReadonlyArray<{
   id: string;
   parentId?: string | null;
   members: ReadonlyArray<{ slug: string }>;
+  /** (stage 3) Set on a private chat's record (private-chats.mts). */
+  privateChat?: unknown;
   turns: ReadonlyArray<{ status: string; author?: unknown; fromKey?: string }>;
 }>;
+
+/**
+ * Whose a running turn is, for the spend gate: the person, and the room it counts for, or (a private chat) the organization of the
+ * chat with no room.
+ */
+export type GuestTurn = { author: MessageAuthor; roomId: string | null; privateChat: boolean; orgId: string | null };
+const privateChatOrg = (mark: unknown): string | null => {
+  const orgId = (mark as { orgId?: unknown } | null | undefined)?.orgId;
+  return typeof orgId === "string" && orgId ? orgId : null;
+};
 
 /**
  * The person whose message the bot may be answering right now: a running turn they wrote in a room the bot is a member of
  * (a bot another brings in joins the turn later, so being in the room is enough). Of several, the one whose role allows least.
  * Null when every running turn of the bot's rooms is the server owner's or a program's.
  */
-export function guestAnswering(rooms: RoomsView, slug: string): MessageAuthor | null {
-  return guestTurn(rooms, slug)?.author ?? null;
+export function guestAnswering(
+  rooms: RoomsView,
+  slug: string,
+  options: { ignorePrivate?: boolean } = {},
+): MessageAuthor | null {
+  return guestTurn(rooms, slug, options)?.author ?? null;
 }
 
-/** `guestAnswering`, with the room the least trusted person's running turn counts for (stage 3's spend: a discussion's channel). */
-export function guestTurn(rooms: RoomsView, slug: string): { author: MessageAuthor; roomId: string } | null {
-  let least: { author: MessageAuthor; roomId: string } | null = null;
+/**
+ * `guestAnswering`, with what the least trusted person's running turn counts for (stage 3's spend): a room's (a discussion's
+ * channel), or a private chat's organization with no room. `ignorePrivate` leaves private chats out (`PRIVATE_CHAT_OK`).
+ */
+export function guestTurn(
+  rooms: RoomsView,
+  slug: string,
+  { ignorePrivate = false }: { ignorePrivate?: boolean } = {},
+): GuestTurn | null {
+  let least: GuestTurn | null = null;
   for (const room of rooms) {
     if (!room.members.some((member) => member.slug === slug)) continue;
+    if (ignorePrivate && room.privateChat) continue;
     for (const turn of room.turns) {
       if (turn.status !== "running" || turn.fromKey) continue;
       const author = readAuthor(turn.author);
-      if (isGuest(author) && (!least || rankOf(author) < rankOf(least.author)))
-        least = { author, roomId: spendRoomOf(room) };
+      if (!isGuest(author) || (least && rankOf(author) >= rankOf(least.author))) continue;
+      const chatOrg = privateChatOrg(room.privateChat);
+      // A private chat counts for its organization and its person, never a room (an unreadable mark counts for no one: refused below).
+      least = room.privateChat
+        ? { author, roomId: null, privateChat: true, orgId: chatOrg }
+        : { author, roomId: spendRoomOf(room), privateChat: false, orgId: null };
     }
   }
   return least;
@@ -103,6 +131,13 @@ export function guestToolRefusal(need: GuestToolNeed | undefined, author: Messag
   const who = need === "admin" ? "an admin of the organization" : "the server's owner";
   return `You are answering a person in a room right now, and only ${who} may have you do this. Tell them it needs someone who may, and carry on without it.`;
 }
+
+/**
+ * (stage 3) What a bot may do for a person in a private chat that it may not in a room: ask to remember something. The call is held for
+ * that person's yes (private-memory.mts), so a Member's private chat may make it, while a room turn of a Member still may not. A call
+ * that isn't held for a chat after all is asked again without this exception (memory-review.mts `guestCheck`).
+ */
+export const PRIVATE_CHAT_OK: ReadonlySet<string> = new Set(["memory_remember"]);
 
 /**
  * The check the tool servers ask before a call: the bot's least trusted person right now, and what the tool needs. `rooms` is
@@ -121,16 +156,18 @@ export function createGuestToolGuard(
     if (!need && !starts) return null;
     let turn: ReturnType<typeof guestTurn>;
     try {
-      turn = guestTurn(await rooms(), slug);
+      turn = guestTurn(await rooms(), slug, { ignorePrivate: tool !== undefined && PRIVATE_CHAT_OK.has(tool) });
     } catch {
       return "Kinbot couldn't check whose message you are answering. Try again in a few seconds.";
     }
     const refused = guestToolRefusal(need, turn?.author ?? null);
     if (refused || !starts || !turn) return refused;
-    const orgId = spend.orgOf(turn.roomId);
+    const orgId = turn.privateChat ? turn.orgId : turn.roomId ? spend.orgOf(turn.roomId) : null;
+    // A private chat whose organization can't be read is not checked: nothing starts. A room in no organization has no limits.
+    if (!orgId && turn.privateChat) return `${LIMIT_WORDS["not-checked"]} Tell them, and carry on without starting it.`;
     if (!orgId) return null;
     const decision = await spend
-      .check({ orgId, roomId: turn.roomId, personId: turn.author.personId, privateChat: false })
+      .check({ orgId, roomId: turn.roomId, personId: turn.author.personId, privateChat: turn.privateChat })
       .catch(() => SPEND_NOT_CHECKED);
     return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };

@@ -1,5 +1,6 @@
 // (organizations stage 3) The usage routes: an admin reads their own organization's month and sets its limits; a member reads
 // only their own use; nobody reads another organization's; and nothing of what was said, or of a private chat, is ever in an answer.
+import { privateChatAttributions } from "./room-author.mts";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UsageEntry } from "./bot-usage.mts";
@@ -169,9 +170,16 @@ test("the server owner's use is not a person's: their own list is empty, and the
 
 test("private-chat spend reaches the admin only as part of the person's total, never as a chat", async (t) => {
   const { kit, bruno, dani } = await setup(t);
-  // The private chats' own source (the other PR) says a turn is the person's, in no room.
-  kit.extraSources.push(({ thread }) =>
-    thread === "dm-secret-thread" ? { orgId: kit.first.id, roomId: null, personId: dani.id, privateChat: true } : null,
+  // The private chats' own source says a turn of Dani's chat is hers, in no room.
+  kit.extraSources.push(
+    privateChatAttributions([
+      {
+        privateChat: { orgId: kit.first.id, personId: dani.id },
+        members: [{ threadId: "dm-secret-thread" }],
+        formerMembers: [],
+        turns: [{ runs: [{ runId: "dm-run-1" }] }],
+      },
+    ]),
   );
   kit.ledger.push(turn(4, { run: "dm-run-1", thread: "dm-secret-thread" }), turn(1, { run: "run-dani" }));
   const answer = await bruno.page.get(`/api/organizations/${kit.first.id}/usage`);

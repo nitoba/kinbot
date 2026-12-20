@@ -86,6 +86,11 @@ export type NeedView = {
   askedBy?: RoomAuthorView | null;
   mayAnswer: boolean;
   why?: CannotAnswer;
+  /**
+   * (stage 3) The request comes from somebody's private chat: `roomId` is the chat's id (answer at `/api/dm-requests/<id>/…`), `roomName`
+   * is "" and nothing of the conversation is here, only who asked and what the bot wants to do.
+   */
+  private?: boolean;
 };
 
 /** One room of the person's, with whether it has news for them. */

@@ -111,6 +111,7 @@ export function createRoomMcpTools({
   roster,
   projection,
   guestBlockers,
+  privateRunning,
   log = () => {},
 }: {
   rooms: RoomsStore;
@@ -124,6 +125,11 @@ export function createRoomMcpTools({
    * brings in only bots that can be shared with people; without it, a person's turn opens none.
    */
   guestBlockers?: (slug: string) => Promise<string[]>;
+  /**
+   * (stage 3, security) Whether a private chat of this bot is running (private-chats.mts). The tool server isn't told which thread
+   * called, so while one is, no discussion opens: a person's private words would be carried into a room others read.
+   */
+  privateRunning?: (slug: string) => Promise<boolean>;
   log?: (line: string) => void;
 }): ExtraTools {
   const answeringIn = async (candidates: Room[], slug: string) =>
@@ -132,6 +138,10 @@ export function createRoomMcpTools({
     ).filter((room) => room !== null);
 
   async function open(slug: string, args: Record<string, unknown>): Promise<ToolResult> {
+    if (privateRunning && (await privateRunning(slug).catch(() => true)))
+      return toolError(
+        "You are answering a private conversation right now: a discussion can't be opened while it runs. Carry on without one.",
+      );
     const all = await rooms.list();
     const mine = all.filter((room) => room.members.some((member) => member.slug === slug));
     const wanted = typeof args.room === "string" && args.room.trim() ? args.room : null;

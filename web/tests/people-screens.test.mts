@@ -342,6 +342,11 @@ test("People: removing asks first, says what happens, and takes the person out o
   );
   assert.match(text(), /Remove Ana Beatriz\?/);
   assert.match(text(), /They lose access now, on every device\. Their messages in the rooms stay/);
+  // (stage 3) What becomes of their private conversations is said before it is done.
+  assert.match(
+    text(),
+    /Their private conversations are deleted in 30 days; if you invite them again before then, they come back\./,
+  );
   assert.ok(!calls.some((call) => call.method === "DELETE"), "nothing yet");
   await env.click(
     [...document.querySelectorAll<HTMLButtonElement>("[role=dialog] button")].find((b) => b.textContent === "Remove"),

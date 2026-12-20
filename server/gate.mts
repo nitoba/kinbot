@@ -49,6 +49,11 @@ export type GateWorld = {
    * shares it reaches the owner's Executor, which no person manages.
    */
   ownsExecutor(orgId: string): Maybe<boolean>;
+  /**
+   * (stage 3) The organization and the one person a private chat belongs to; null for a chat that isn't there. Without it no person
+   * reaches a private chat. A chat is the person's alone: the gate lets in only them for `dm.use`, whatever their role.
+   */
+  dmChat?(chatId: string): Maybe<{ orgId: string; personId: string } | null>;
 };
 
 /** What a person who got in may see: the organizations their role allows the route, and the rooms they may open. */
@@ -182,6 +187,8 @@ export function createGate({
     value: string,
   ): Promise<string | null> {
     switch (about.of) {
+      case "dm":
+        return (await world.dmChat?.(value))?.orgId ?? null;
       case "org":
         return (await world.orgExists(value)) ? value : null;
       case "bot":
@@ -238,6 +245,12 @@ export function createGate({
     if (!membership) return no(404, principal, `no role in the organization that may ${action}`);
     if (about.of === "room" && !(await mayOpenHere(membership, org, value)))
       return no(404, principal, "a room the person was not given");
+    // (stage 3) A private chat is its person's alone: not an admin's, not the organization's owner's. Answering an approval it raised
+    // (`dm.approve`) is the admins', and is the only thing here that is not.
+    if (about.of === "dm" && action !== "dm.approve") {
+      const chat = await world.dmChat?.(value);
+      if (!chat || chat.personId !== principal.personId) return no(404, principal, "a private chat that isn't theirs");
+    }
     if (action === "executor.manage" && !(await world.ownsExecutor(org)))
       return no(404, principal, "the server owner's Executor");
     SCOPES.set(req, scope);

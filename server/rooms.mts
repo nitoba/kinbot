@@ -8,7 +8,6 @@ import type { KinbotDb } from "./db.mts";
 import { randomBytes } from "node:crypto";
 import { replaceFile } from "./safe-write.mts"; // Never through a link a bot put at a fixed name
 import type { MessageAuthor } from "./room-author.mts";
-import type { TurnAttribution } from "../shared/room-people.mts";
 
 export const MIN_MEMBERS = 2;
 export const MAX_MEMBERS = 8;
@@ -95,6 +94,10 @@ export type RoomRun = {
   messageId?: string;
   /** The wake-up run that produced the published answer. */
   replyRunId?: string;
+  /** (stage 3) Every run of this member's chain (the dispatch and the wake-ups its delegations caused): whose spend they are. */
+  chainRunIds?: string[];
+  /** (stage 3) The threads this member's delegations opened: their spend is this turn's too. */
+  childThreadIds?: string[];
   /** The exact assistant item published, even if a device has only seen earlier rows. */
   replyItemId?: string;
   delegationTimedOut?: boolean;
@@ -147,8 +150,6 @@ export type RoomTurn = {
    * (Codex, Windows, macOS, not isolated, an adopted project, another machine). `reasons` are `shareBlockers` words.
    */
   skipped?: { slug: string; reasons: string[] }[];
-  /** (stage 3) Whose spend this turn is, when it is a private chat's: the organization, the person, never a room. */
-  attribution?: TurnAttribution;
 };
 
 /**

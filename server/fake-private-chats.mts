@@ -19,7 +19,11 @@ import { createRoomLive } from "./room-live.mts";
 import { createRoomRequests, type Directory, type Viewer } from "./room-requests.mts";
 import { createRoomReplies } from "./room-replies.mts";
 import { createRooms, type Room } from "./rooms.mts";
-import type { SpendAnswer, TurnAttribution } from "../shared/room-people.mts";
+import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
+import type { UsageEntry } from "./bot-usage.mts";
+import { createOrgSpend } from "./org-spend.mts";
+import { privateChatAttributions, roomAttributions } from "./room-author.mts";
+import type { LiveTurn } from "./spend-live.mts";
 
 export { ORG_A, ORG_B };
 
@@ -53,10 +57,16 @@ export const principalOf = (personId: string, held: Held = PEOPLE): Principal =>
 });
 export const serverOwnerPrincipal: Principal = { kind: "server-owner", personId: "server-owner" };
 
+/** What a test may put in place of the real spend gate (one that throws, one that counts its calls). */
+type SpendGateStandIn = {
+  check: (attribution: TurnAttribution) => Promise<SpendDecision>;
+  live?: (attribution: TurnAttribution, running: readonly LiveTurn[]) => Promise<SpendDecision>;
+};
+
 export async function privateKit({
-  spend = (): SpendAnswer => ({ ok: true }),
+  spendGate,
   nowMs = () => Date.now(),
-}: { spend?: (a: TurnAttribution) => SpendAnswer; nowMs?: () => number } = {}) {
+}: { spendGate?: SpendGateStandIn; nowMs?: () => number } = {}) {
   const dir = await mkdtemp(path.join(tmpdir(), "private-chats-"));
   const held: Held = JSON.parse(JSON.stringify(PEOPLE));
   const lived: string[] = [];
@@ -69,8 +79,8 @@ export async function privateKit({
   /** Bots the world can't share with people: Codex. */
   const blocked = new Set(["cdx"]);
   const gone = new Set<string>();
-  /** A source of truth that doesn't answer now (the organizations before the first placing, no people store). */
-  const down = { orgs: false, people: false };
+  /** A source of truth that doesn't answer now (the organizations before the first placing, no people store, the usage ledger). */
+  const down = { orgs: false, people: false, ledger: false };
   /** Bots running something besides a private chat now (a room's turn, their main thread, a routine). */
   const busyElsewhere = new Set<string>();
   const worldOf = {
@@ -93,6 +103,43 @@ export async function privateKit({
     now: nowMs,
   });
   await chats.start();
+  // The team's usage and limits (org-spend.mts), the real module over a ledger the test fills: one million input tokens cost $1.
+  const ledger: UsageEntry[] = [];
+  /** The rooms' turns the ledger may name (`roomTurns[roomId]`), for a room's spend next to a chat's. */
+  const roomTurns: Record<string, any[]> = {};
+  const spend = createOrgSpend({
+    file: path.join(dir, "org-spend.json"),
+    entries: async () => {
+      if (down.ledger) throw new Error("the usage ledger can't be read");
+      return ledger;
+    },
+    prices: async () => ({ priced: { input: 1, output: 5 } }),
+    zone: async () => "UTC",
+    sources: async () => [
+      roomAttributions(
+        ROOMS.map((room) => ({
+          id: room.id,
+          members: room.members.map((member) => ({ threadId: `th-${room.id}-${member.slug}` })),
+          formerMembers: [],
+          turns: roomTurns[room.id] ?? [],
+        })),
+        worldOf.roomOrg,
+      ),
+      privateChatAttributions(await chats.list()),
+    ],
+    rooms: async (orgId) =>
+      ROOMS.filter((room) => worldOf.roomOrg(room.id) === orgId).map(({ id }) => ({ id, name: id })),
+    people: (orgId) =>
+      Object.entries(held)
+        .filter(([, rows]) => rows[orgId])
+        .map(([personId, rows]) => ({ personId, name: personId, role: rows[orgId]!.role })),
+    now: nowMs,
+  });
+  const gateOfSpend: SpendGateStandIn & { orgOf: (roomId: string) => string | null } = {
+    check: spendGate?.check ?? ((attribution) => spend.gate.check(attribution)),
+    live: spendGate?.live ?? ((attribution, running) => spend.gate.live(attribution, running)),
+    orgOf: worldOf.roomOrg,
+  };
   const engineBots = new Map(
     Object.keys(BOT_ORG).map((slug) => [
       slug,
@@ -109,6 +156,7 @@ export async function privateKit({
     guestBlockers: async (slug) => (blocked.has(slug) ? ["codex"] : []),
     mayRun: (room) => chats.mayRun(room),
     mayStart: async (room) => ((await chats.closedReason(room)) ? "closed" : null),
+    spend: gateOfSpend,
     notify: (payload) => {
       pushed.push(payload);
       void notifier(payload);
@@ -195,7 +243,7 @@ export async function privateKit({
       return { attachments: [], release: async () => {} };
     },
     files: { handle: async () => false },
-    spend,
+    spend: gateOfSpend,
     world: worldOf,
     roleOf: (personId, orgId) => held[personId]?.[orgId]?.role ?? null,
     named: async (orgId) => ({
@@ -308,6 +356,9 @@ export async function privateKit({
     down,
     busyElsewhere,
     answers,
+    spend,
+    ledger,
+    roomTurns,
     /** A chat the person already has, with its thread, so a turn doesn't have to launch one. */
     async chatFor(personId: string, orgId: string, slug: string): Promise<Room> {
       const chat = await chats.create({ personId, name: names[personId] ?? personId }, orgId, slug, "");

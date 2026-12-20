@@ -137,7 +137,7 @@ export function runAuthors(
   rooms: ReadonlyArray<{
     turns: ReadonlyArray<{
       author?: MessageAuthor;
-      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string }>;
+      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string; chainRunIds?: readonly string[] }>;
     }>;
   }>,
 ): RunAuthors {
@@ -146,36 +146,110 @@ export function runAuthors(
     for (const turn of room.turns) {
       const author = readAuthor(turn.author);
       if (!author) continue;
-      for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, author);
+      for (const run of turn.runs)
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, author);
     }
   return byRun;
 }
 
+/** What the ledger says about a turn, to find whose it was: the run T3 gave it and the thread it ran in. */
+export type TurnKey = { run?: string; thread?: string };
 /**
- * (stage 3) What each run of a private chat's turns is attributed to, by run id: the organization and the person, never a room. The
- * spend ledger names a run, never a person or a word of the talk; this is the join that sums a person's private spend without reading
- * any of it. A room's turns have no `attribution` (they are the room's and their author's: `runAuthors`).
+ * Whose a turn was, or null when this source knows nothing of it. `org-spend.mts` asks each source in turn and keeps what one
+ * found, unless it is `provisional`: a guess from the thread alone (a room's member thread before the room recorded the run),
+ * used for the current read only, so a later read that knows the run can still say whose it was.
  */
-export function runAttributions(
-  chats: ReadonlyArray<{
-    turns: ReadonlyArray<{
-      attribution?: TurnAttribution;
-      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string }>;
+export type AttributionSource = (turn: TurnKey) => (TurnAttribution & { provisional?: boolean }) | null;
+
+type AttributedRoom = {
+  id: string;
+  /** A discussion's channel: its spend is the channel's, and the channel's limit holds it. */
+  parentId?: string | null;
+  members: ReadonlyArray<{ threadId: string | null }>;
+  formerMembers: ReadonlyArray<{ threadId: string | null }>;
+  turns: ReadonlyArray<{
+    author?: MessageAuthor;
+    runs: ReadonlyArray<{
+      runId: string | null;
+      replyRunId?: string;
+      chainRunIds?: readonly string[];
+      childThreadIds?: readonly string[];
     }>;
-  }>,
-): ReadonlyMap<string, TurnAttribution> {
+  }>;
+};
+
+/** The room a spend counts for: a discussion's is its channel's. */
+export const spendRoomOf = (room: { id: string; parentId?: string | null }) => room.parentId || room.id;
+
+/**
+ * Whose each turn of the rooms was (stage 3's spend by room and person). A run is the author's of the message that started it:
+ * the server owner's own are `personId: null`, so an organization's limits never reach them, and a turn with no author (a
+ * program's) is the room's alone. Every run of the member's chain (the wake-ups after a delegation, `chainRunIds`) and the
+ * threads its delegations opened (`childThreadIds`) are the same turn's, so they count for the same person. A member's thread
+ * alone says the room, with nobody behind it, only as a provisional guess for a run the room hasn't recorded yet.
+ */
+export function roomAttributions(
+  rooms: Iterable<AttributedRoom>,
+  orgOf: (roomId: string) => string | null,
+): AttributionSource {
   const byRun = new Map<string, TurnAttribution>();
-  for (const chat of chats)
-    for (const turn of chat.turns) {
-      const found = turn.attribution;
-      if (!found?.privateChat || typeof found.orgId !== "string" || typeof found.personId !== "string") continue;
+  const byChild = new Map<string, TurnAttribution>();
+  const byThread = new Map<string, TurnAttribution & { provisional: true }>();
+  for (const room of rooms) {
+    const roomId = spendRoomOf(room);
+    const orgId = orgOf(roomId);
+    if (!orgId) continue;
+    for (const member of [...room.members, ...room.formerMembers])
+      if (member.threadId)
+        byThread.set(member.threadId, { orgId, roomId, personId: null, privateChat: false, provisional: true });
+    for (const turn of room.turns) {
+      const author = readAuthor(turn.author);
       const attribution: TurnAttribution = {
-        orgId: found.orgId,
-        roomId: null,
-        personId: found.personId,
-        privateChat: true,
+        orgId,
+        roomId,
+        personId: author && !author.serverOwner ? author.personId : null,
+        privateChat: false,
       };
-      for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, attribution);
+      for (const run of turn.runs) {
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, attribution);
+        for (const thread of run.childThreadIds ?? []) if (thread) byChild.set(thread, attribution);
+      }
     }
-  return byRun;
+  }
+  return ({ run, thread }) =>
+    (run ? byRun.get(run) : undefined) ?? (thread ? (byChild.get(thread) ?? byThread.get(thread)) : undefined) ?? null;
+}
+
+type AttributedChat = {
+  /** The chat's mark (private-chats.mts): its organization and its person. */
+  privateChat?: { orgId?: unknown; personId?: unknown } | null;
+  members: ReadonlyArray<{ threadId: string | null }>;
+  formerMembers: ReadonlyArray<{ threadId: string | null }>;
+};
+
+/**
+ * Whose each run of the private chats was (stage 3's spend by person): every turn in a chat's threads is its person's, in its
+ * organization, with no room. The ledger names a thread and a run, never a word of the talk; a chat's threads are only ever its
+ * own (made for it, deleted with it), so the run or the thread alone says whose it was, its chain's runs and its delegations'
+ * threads (`childThreadIds`) included. A record without a readable mark is nobody's here.
+ */
+export function privateChatAttributions(
+  chats: Iterable<AttributedChat & Pick<AttributedRoom, "turns">>,
+): AttributionSource {
+  const byRun = new Map<string, TurnAttribution>();
+  const byThread = new Map<string, TurnAttribution>();
+  for (const chat of chats) {
+    const orgId = chat.privateChat?.orgId;
+    const personId = chat.privateChat?.personId;
+    if (typeof orgId !== "string" || !orgId || typeof personId !== "string" || !personId) continue;
+    const attribution: TurnAttribution = { orgId, roomId: null, personId, privateChat: true };
+    for (const member of [...chat.members, ...chat.formerMembers])
+      if (member.threadId) byThread.set(member.threadId, attribution);
+    for (const turn of chat.turns)
+      for (const run of turn.runs) {
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, attribution);
+        for (const thread of run.childThreadIds ?? []) if (thread) byThread.set(thread, attribution);
+      }
+  }
+  return ({ run, thread }) => (run ? byRun.get(run) : undefined) ?? (thread ? byThread.get(thread) : undefined) ?? null;
 }

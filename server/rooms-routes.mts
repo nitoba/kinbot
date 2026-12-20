@@ -37,7 +37,9 @@ import { lastAttentionAt } from "../shared/room-attention.mts";
 import { KeyWait } from "./access-keys.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { seedRouting } from "./room-router.mts";
-import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
+import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
+import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
+import { spendRefusal } from "./spend-refusal.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
 export type RoomBotView = BotIdentity & {
@@ -92,6 +94,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   discussions,
   discussionFlow,
   mask = (value) => value,
+  spend,
 }: {
   rooms: RoomsStore;
   engine: RoomEngine;
@@ -122,6 +125,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
    * description, guidance and the person's messages are theirs, and are edited from what the page holds: never masked.
    */
   mask?: <T>(value: T) => T;
+  /**
+   * (stage 3) The team's spend limits: a person's message in a room that is at a limit (theirs, the room's or the organization's)
+   * is not taken, and the answer is 429 `spend-limit`. The server owner's and an access key's messages are never asked.
+   */
+  spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null };
 }) {
   const bySlug = async (): Promise<Map<string, RoomBotView>> => new Map((await bots()).map((bot) => [bot.slug, bot]));
 
@@ -429,6 +437,21 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             ...(key ? { fromKey: key.name } : {}),
             ...(author ? { author } : {}),
           };
+          // (stage 3) A person's message past a limit doesn't run: the files they named are theirs again, and they are told when it turns.
+          if (spend && isGuest(author)) {
+            // A discussion's spend is its channel's, and the channel's limit holds it.
+            const spendRoom = spendRoomOf(room);
+            const orgId = spend.orgOf(spendRoom);
+            const decision: SpendDecision = orgId
+              ? await spend
+                  .check({ orgId, roomId: spendRoom, personId: author.personId, privateChat: false })
+                  .catch(() => SPEND_NOT_CHECKED)
+              : { ok: true };
+            if (!decision.ok) {
+              await claimed?.release();
+              return (send(res, 429, spendRefusal(decision), { "cache-control": "no-store" }), true);
+            }
+          }
           // A Bot @mentioned from outside joins the room first: a thing only the server's owner does by writing. A person adds
           // no bot (that is an admin's, in the room's settings), and a bot outside the room is simply not addressed.
           const deliver = () =>

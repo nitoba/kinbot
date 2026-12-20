@@ -57,8 +57,15 @@ import {
   type RoomsStore,
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
-import type { TurnAttribution } from "../shared/room-people.mts";
-import { isGuest, personLines, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
+import { isGuest, personLines, readAuthor, spendRoomOf, whoLabel, type MessageAuthor } from "./room-author.mts";
+import {
+  SPEND_NOT_CHECKED,
+  type SpendDecision,
+  type SpendRefusalReason,
+  type TurnAttribution,
+} from "../shared/room-people.mts";
+import { turnsFromProjection, type UsageProjection } from "./bot-usage.mts";
+import { liveRunFromProjection, type LiveProjection, type LiveTurn } from "./spend-live.mts";
 
 export type RoomMessage = {
   text: string;
@@ -71,8 +78,6 @@ export type RoomMessage = {
   fromKey?: string;
   /** (stage 2.4) Who wrote it, as the gateway worked out from the session; the engine never reads it from a request. */
   author?: MessageAuthor;
-  /** (stage 3) A private chat's message is spend of its person (the gateway sets it; never read from a request). */
-  attribution?: TurnAttribution;
 };
 
 /** What a member stopped for, as the room's notice and the people it goes to need to know. */
@@ -125,6 +130,17 @@ export type EngineDeps = {
    * it no bot runs for a person: what can't be checked is not shared.
    */
   guestBlockers?: (slug: string) => Promise<string[]>;
+  /**
+   * (stage 3) The team's spend limits. Asked before each bot runs for a person's message, also those a bot brings in, so a
+   * delegation never starts past a limit the person's own message was under. A bot it stops is skipped with the limit as the
+   * reason. The server owner's turns are never asked. Without it nothing is limited.
+   */
+  spend?: {
+    check: (attribution: TurnAttribution) => Promise<SpendDecision>;
+    orgOf: (roomId: string) => string | null;
+    /** `check` with what the person's running turn has used so far (T3's live figures): past a limit the run is stopped. */
+    live?: (attribution: TurnAttribution, running: readonly LiveTurn[]) => Promise<SpendDecision>;
+  };
 };
 
 type Projection = {
@@ -154,6 +170,23 @@ function askOf(items: readonly ReplyItem[]): RoomAsk {
   return "approval";
 }
 
+/** (stage 3) How often a person's running turn is weighed against the limits with T3's live figures. */
+const LIVE_CHECK_MS = 5_000;
+
+/**
+ * (stage 3) What a person's turn counts for, for the spend limits: a private chat's organization and person with no room (its
+ * mark), or the room's (a discussion's channel) in the room's organization. Null: a room in no organization, which has no limits.
+ */
+export function spendOf(
+  room: Pick<Room, "id" | "parentId" | "privateChat">,
+  personId: string,
+  orgOf: (roomId: string) => string | null,
+): TurnAttribution | null {
+  if (room.privateChat) return { orgId: room.privateChat.orgId, roomId: null, personId, privateChat: true };
+  const roomId = spendRoomOf(room);
+  const orgId = orgOf(roomId);
+  return orgId ? { orgId, roomId, personId, privateChat: false } : null;
+}
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 const nameOfSlug = (slug: string) => slug;
 /** The tag of a room's "waiting for you" notice; its "resolved" carries the same one. Room ids and slugs have no colon. */
@@ -375,6 +408,7 @@ export function createRoomEngine({
   mayRun,
   mayStart,
   guestBlockers,
+  spend,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
@@ -482,12 +516,17 @@ export function createRoomEngine({
       onWaiting?: (ask: RoomAsk) => void;
       onResumed?: () => void;
       onSent?: (attachments: unknown[]) => void;
+      /** (stage 3) Every run of the chain so far and the threads its delegations opened: whose spend they are. */
+      onChain?: (runIds: string[], childThreadIds: string[]) => void;
+      /** (stage 3) Whether a limit is crossed with what the chain's runs have used so far: a reason stops the run. */
+      overLimit?: (projection: NonNullable<Projection>, runIds: string[]) => Promise<SpendRefusalReason | null>;
     } = {},
   ): Promise<{
     status: string;
     runId: string | null;
     reply: { id: string; runId: string; text: string; at: string | null } | null;
     delegated: number;
+    limit?: SpendRefusalReason;
   }> {
     let runId: string | null = null;
     let waiting = false;
@@ -509,7 +548,20 @@ export function createRoomEngine({
       }
       const resolved =
         run && ROOM_RUN_OVER.has(run.status) ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null;
-      const activeRuns = resolved?.chain.runIds ?? (run ? [run.id] : []);
+      const chainNow = resolved ?? (run ? chainReply(items, runs, run.id, now, projection?.subagents ?? []) : null);
+      const activeRuns = chainNow?.chain.runIds ?? (run ? [run.id] : []);
+      if (chainNow)
+        hooks.onChain?.(
+          chainNow.chain.runIds,
+          chainNow.chain.children.map((child) => child.childThreadId).filter(Boolean),
+        );
+      if (run && projection && hooks.overLimit && !(resolved?.chain.settled ?? false)) {
+        const limit = await hooks.overLimit(projection, activeRuns).catch(() => null);
+        if (limit) {
+          await rpc.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: true }).catch(() => {});
+          return { status: "spend-limit", runId, reply: null, delegated, limit };
+        }
+      }
       const stopped = runs.some((candidate) => candidate.status === "waiting" && activeRuns.includes(candidate.id));
       if (!waiting && stopped) {
         waiting = true;
@@ -572,6 +624,12 @@ export function createRoomEngine({
     // (stage 2.11) A person's message reaches only the bots that can be shared with people; the server owner's own reach all.
     const author = readAuthor(message.author);
     const guest = isGuest(author) ? author : null;
+    // (stage 3) Whose spend a person's turn is: a discussion's counts for its channel, and the channel's limit holds it; a private
+    // chat's counts for its person in its organization, with no room.
+    const spendAttribution: TurnAttribution | null =
+      !guest || !spend ? null : spendOf(room, guest.personId, spend.orgOf);
+    /** A limit one of this turn's runs crossed while it ran: the turn stops there. */
+    let limitHit: SpendRefusalReason | null = null;
     const skipped = new Map((turn.skipped ?? []).map((one) => [one.slug, one.reasons]));
     const blockedFor = async (slug: string): Promise<string[]> => {
       if (!guest) return [];
@@ -615,9 +673,20 @@ export function createRoomEngine({
         await noteSkipped(candidate.slug, reasons);
         return;
       }
+      if (spendAttribution && spend) {
+        // A limit a run of this turn crossed stops the rest of it too; what can't be checked doesn't run (`not-checked`).
+        const decision: SpendDecision = limitHit
+          ? { ok: false, reason: limitHit, resetsAt: "" }
+          : await spend.check(spendAttribution).catch(() => SPEND_NOT_CHECKED);
+        if (!decision.ok) {
+          await noteSkipped(candidate.slug, [decision.reason]);
+          return;
+        }
+      }
       const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);
       const cut = () => state.abort || state.left.has(candidate.slug);
+      let lastLiveCheck = 0;
       try {
         const member = await ensureThread(room, candidate, roster, launchDefaults);
         if (!member.threadId) throw new Error("the member has no thread");
@@ -704,6 +773,51 @@ export function createRoomEngine({
               part.runId = runId;
               void rooms.setTurnRun(roomId, turn.id, { slug: member.slug, runId }).catch(() => {});
             },
+            onChain: (runIds, childThreadIds) => {
+              // Recorded as T3 names them, so the spend of a wake-up or a delegated thread is the person's from its first read.
+              const chained = runIds.filter((id) => id !== part.runId);
+              if (
+                chained.join() === (part.chainRunIds ?? []).join() &&
+                childThreadIds.join() === (part.childThreadIds ?? []).join()
+              )
+                return;
+              if (chained.length) part.chainRunIds = chained;
+              if (childThreadIds.length) part.childThreadIds = childThreadIds;
+              void rooms.setTurnRun(roomId, turn.id, { ...part }).catch(() => {});
+            },
+            ...(spendAttribution && spend?.live
+              ? {
+                  overLimit: async (projection: NonNullable<Projection>, runIds: string[]) => {
+                    // T3's live figures, at most every few seconds: a long, expensive run stops when the limit is crossed.
+                    if (nowMs() - lastLiveCheck < LIVE_CHECK_MS) return null;
+                    lastLiveCheck = nowMs();
+                    // The chain's finished turns (the ledger may not have them yet: `live` leaves out those it has) and its
+                    // running ones.
+                    const chained = new Set(runIds);
+                    const finished: LiveTurn[] = turnsFromProjection(projection as UsageProjection, {
+                      bot: member.slug,
+                    })
+                      .filter((entry) => entry.run && chained.has(entry.run))
+                      .map((entry) => ({
+                        key: entry.key,
+                        model: entry.model,
+                        tokens: {
+                          input: entry.input,
+                          cached: entry.cached,
+                          cacheWrite: entry.cacheWrite,
+                          output: entry.output,
+                        },
+                      }));
+                    const running = [
+                      ...finished,
+                      ...runIds.flatMap((id) => liveRunFromProjection(projection as LiveProjection, id)?.turns ?? []),
+                    ];
+                    if (!running.length) return null;
+                    const decision = await spend.live!(spendAttribution, running);
+                    return decision.ok ? null : decision.reason;
+                  },
+                }
+              : {}),
             onSent: (attachments) => {
               // T3 claimed a copy for this thread; keep it, which is what the room shows.
               const received = claimedAttachments(attachments);
@@ -735,6 +849,11 @@ export function createRoomEngine({
           },
         );
         closeAsk();
+        if (result.limit) {
+          limitHit = result.limit;
+          await noteSkipped(member.slug, [result.limit]);
+          log(`[rooms] ${room.name}: ${member.slug} stopped at a spend limit (${result.limit})`);
+        }
         part.runId = result.runId;
         if (result.reply) {
           if (result.reply.runId !== result.runId) part.replyRunId = result.reply.runId;
@@ -760,7 +879,9 @@ export function createRoomEngine({
                   : "no-reply"
               : result.status === "timeout"
                 ? "timeout"
-                : result.status === "stopped" || result.status === "interrupted" // T3's word for a run stopped from outside the turn, as Undo does
+                : result.status === "stopped" ||
+                    result.status === "interrupted" || // T3's word for a run stopped from outside the turn, as Undo does
+                    result.status === "spend-limit"
                   ? "stopped"
                   : "failed",
         });
@@ -997,7 +1118,6 @@ export function createRoomEngine({
         ...(message.answersCard ? { answersCard: message.answersCard } : {}),
         ...(message.fromKey ? { fromKey: message.fromKey } : {}),
         ...(author ? { author } : {}),
-        ...(room.privateChat && message.attribution ? { attribution: message.attribution } : {}), // (stage 3) only a private chat's
         ...(await skippedFor(room, clean)),
       };
       // Reserve before the first write: two sends in the same tick must not both start a turn.

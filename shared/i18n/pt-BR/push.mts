@@ -35,6 +35,14 @@ export const PT_PUSH: Record<keyof typeof EN_PUSH, string> = {
   "push.spend.resumedBody": "Seguiu além do limite.",
   "push.spend.routine": "Rotina",
   "push.spend.routineLower": "rotina",
+  "push.orgSpend.warn": "{what} está em {percent}% do limite do mês",
+  "push.orgSpend.warnBody": "{org}. Aumente o limite em Configurações › Uso da equipe se quiser que continue.",
+  "push.orgSpend.limit": "{what} chegou ao limite do mês",
+  "push.orgSpend.limitBody":
+    "{org}: os bots param de responder até o dia 1º, ou até você aumentar o limite em Configurações › Uso da equipe.",
+  "push.orgSpend.broken": "Não deu para ler os limites de gasto da equipe",
+  "push.orgSpend.brokenBody":
+    "O arquivo foi guardado como {file}. Defina os limites de novo em Configurações › Uso da equipe; até lá nenhuma organização tem limite.",
   "push.missed": "Perdeu a execução agendada.",
   "push.t3Lost": "A conexão com o T3 caiu. Seus bots esperam até ela voltar.",
   "push.t3Back": "Conectado ao T3 de novo. Seus bots voltaram ao trabalho.",

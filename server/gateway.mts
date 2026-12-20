@@ -369,6 +369,10 @@ import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
 import { createAuthRoutes } from "./routes/auth.mts";
 import { createAccount, profileSetupToken } from "./account.mts"; // the owner's account (#240)
 import { createPeopleWire } from "./people-wire.mts";
+import { makerOfProvider } from "../shared/plan-usage.mts";
+import { organizationLabel } from "./organization-routes.mts";
+import { createOrgSpend, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
+import { privateChatAttributions, roomAttributions } from "./room-author.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
 import { shareBlockers, shareFacts } from "./invite-reach.mts";
 import { authorOf, cleanName, type MessageAuthor } from "./room-author.mts"; // who wrote a room's message (organizations stage 2.4)
@@ -385,7 +389,6 @@ import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createDmRoutes } from "./dm-routes.mts";
 import { createPrivateNotifier } from "./private-chat-push.mts";
-import { loadSpendGate } from "./spend-gate-link.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { createPersonSeen } from "./person-seen.mts";
 import { peopleDirectory } from "./room-directory.mts";
@@ -1619,6 +1622,13 @@ const whatsappConfig = createWhatsAppConfig({
   keyFile: cfg.vaultKeyFile,
   beforeWrite: checkKeys,
 });
+// (stage 3) Team spend limits, asked before a person's turn runs (rooms, the bots' routine tools, private chats). `orgSpend` is made
+// below, once the usage ledger and the people are; a request reaches these only after it exists.
+const teamSpend = {
+  check: (attribution: Parameters<typeof orgSpend.gate.check>[0]) => orgSpend.gate.check(attribution),
+  live: (...args: Parameters<typeof orgSpend.gate.live>) => orgSpend.gate.live(...args),
+  orgOf: (roomId: string) => organizationsLink.store()?.roomOrganization(roomId) ?? null,
+};
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
 /** The room's requests and who hears them: made with the people (below), after the engine that pushes through it. */
 let roomRequests: ReturnType<typeof createRoomRequests>;
@@ -1645,6 +1655,7 @@ const roomEngine = createRoomEngine({
   mayRun: (room) => roomOutsiders(room, room.members), // (#306) and again on run: a room an older version wrote might hold anyone
   // (stage 2.11) A person's message runs only the bots that can be shared with people; the server owner's own run them all.
   guestBlockers: botGuestBlockers,
+  spend: teamSpend, // (stage 3) a person's message runs no bot past a limit
   rooms,
   rpc: roomRpc,
   bots: async () => new Map((await listBots()).filter((bot) => !bot.adopted).map((bot) => [bot.slug, bot])),
@@ -4287,7 +4298,8 @@ async function resolveMcpAuth(raw: string): Promise<McpAuth | null> {
 const executorElicitation = (approval: Bot["executorApproval"]) =>
   approval === "automatic" ? ("automatic" as const) : approval === "ask" ? ("model" as const) : undefined;
 // (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
-const guestToolGuard = createGuestToolGuard(() => threadRooms());
+// (stage 3) Rooms and private chats: a person's turn in either is checked, also against the team's spend limits.
+const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 const executorProxy = createExecutorProxy({
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
@@ -4313,7 +4325,7 @@ const t3Ownership = createT3Ownership({
 const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
-  guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name)),
+  guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
@@ -4526,6 +4538,7 @@ const organizationRoutes = createOrganizationRoutes({
   // (#306) A deleted organization's choices go back to the first, and its Executor's file (with its token) is removed.
   onDelete: async (id) => {
     peopleWire?.people.forgetOrganization(id); // its people go, and those with no organization left are signed out
+    await orgSpend.forgetOrganization(id).catch(() => {}); // (stage 3) its limits and marks go
     await forgetOrganizationFiles(id);
   },
   onChange: () => organizationsChanged(),
@@ -5261,6 +5274,7 @@ const spendGuard = createSpendGuard({
     if (entries.length) {
       await usagePass.ledger.add(entries);
       await usagePass.ledger.save();
+      void orgSpend.refresh({ fresh: true }).catch(() => {}); // (stage 3) a finished turn moves the team's sums too, never an older read
     }
   },
   live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
@@ -5321,6 +5335,85 @@ const spendGuard = createSpendGuard({
   },
   log: (line) => console.log(line),
 });
+// (stage 3) Team usage and limits: whose each turn was (the rooms' authors; private chats add their own source), the month's
+// spend per organization, room and person, and the limits the admins set. Judged on the same ledger the bot caps use.
+const orgSpend = createOrgSpend({
+  file: path.join(appDir, "org-spend.json"),
+  entries: () => usagePass.ledger.entries(),
+  prices: spendPrices,
+  zone: async () => (await spendToday()).zone,
+  sources: async () => [
+    roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
+    // A person's private chats: their person's spend in their organization, with no room (never a word or a chat id of them).
+    privateChatAttributions((await privateChatsRef.current?.list()) ?? []),
+  ],
+  // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
+  subscriptionMakers: async () =>
+    new Set(Object.keys((await planUsage.settings()).plans).map((id) => makerOfProvider(id, ""))),
+  warnAt: async () => (await planUsage.thresholds()).warn,
+  display: () => planUsage.display(),
+  // A discussion's spend is its channel's: only channels are lines of their own.
+  rooms: async (orgId) =>
+    (await rooms.list()).filter(
+      (room) => !room.parentId && organizationsLink.store()?.roomOrganization(room.id) === orgId,
+    ),
+  broken: (file) =>
+    void pushStore
+      .send(
+        {
+          title: tr("push.orgSpend.broken"),
+          body: tr("push.orgSpend.brokenBody", { file }),
+          tag: "org-spend:broken",
+          url: "/?page=settings&section=team-usage",
+          kind: "waiting" as const,
+          timestamp: Date.now(),
+        },
+        { audience: { people: new Set<string>(), owner: true } },
+      )
+      .catch(() => {}),
+  people: (orgId) =>
+    (peopleWire?.people.store.roster(orgId) ?? []).map(({ personId, role }) => ({
+      personId,
+      role,
+      name: peopleWire?.people.store.nameOf(personId) ?? "",
+    })),
+  personName: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
+  notify: async (notice: OrgSpendNotice) => {
+    const store = organizationsLink.store();
+    const row = store?.find(notice.orgId);
+    if (!row) return;
+    const label = organizationLabel(row);
+    const what =
+      notice.scope === "org"
+        ? label
+        : notice.scope === "room"
+          ? `#${(await rooms.get(notice.id!))?.name ?? ""}`
+          : (peopleWire?.people.store.nameOf(notice.id!) ?? "");
+    // The admins of that organization, and the server's owner: nobody else hears what a limit says.
+    const admins = (peopleWire?.people.store.roster(notice.orgId) ?? [])
+      .filter((one) => one.role === "admin" || one.role === "owner")
+      .map((one) => one.personId);
+    const percent = Math.min(100, Math.round((notice.usd / notice.limitUsd) * 100));
+    await pushStore.send(
+      {
+        title: tr(notice.level === "limit" ? "push.orgSpend.limit" : "push.orgSpend.warn", {
+          what,
+          percent: String(percent),
+        }),
+        body: tr(notice.level === "limit" ? "push.orgSpend.limitBody" : "push.orgSpend.warnBody", { org: label }),
+        tag: `org-spend:${notice.orgId}:${notice.scope}:${notice.id ?? ""}:${notice.level}`,
+        url: "/?page=settings&section=team-usage",
+        ...(notice.level === "limit" ? { kind: "waiting" as const } : {}),
+        timestamp: Date.now(),
+      },
+      { audience: { people: new Set(admins), owner: true } },
+    );
+  },
+  log: (line) => console.log(line),
+});
+// A turn that finished moves the sums: read the ledger now and then, and when the gateway starts.
+setInterval(() => void orgSpend.refresh().catch(() => {}), 2 * 60_000).unref();
+setTimeout(() => void orgSpend.refresh().catch(() => {}), 5_000).unref();
 // Your own themes are files in the keys' folder, out of a bot's reach (#118); a theme that is removed while in use falls back to its preset
 const themeStore = createThemeStore({ dir: path.join(keysDir, "themes"), beforeWrite: checkKeys });
 const themeRoutes = createThemeRoutes({
@@ -5794,6 +5887,7 @@ const roomRoutes = createRoomRoutes({
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   discussions: roomDiscussions,
   discussionFlow: roomDiscussionFlow,
+  spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -6014,6 +6108,13 @@ const peopleWire =
       );
       const usable = new Set(connectionsLink.view(org, { instances: all, servers: [] }).ai.ids);
       return (await providers.list()).filter((provider) => usable.has(provider.id));
+    },
+    usage: {
+      spend: orgSpend,
+      orgName: (orgId) => {
+        const row = organizationsLink.store()?.find(orgId);
+        return row ? organizationLabel(row) : null;
+      },
     },
     owner: who,
     botSlug: botOfBearer,
@@ -6698,7 +6799,6 @@ liveRooms.current = roomLive;
 // the same machinery as a room (the engine, the reduced replies, the live channel, the files, the requests) on that store, under
 // `/api/dm` (`dm-routes.mts`). Only the chat's own person is let in (the gate's `dm` subject); admins are told of an approval, never
 // of a word. docs/internals.md, "Private chats".
-const spendAllows = await loadSpendGate((line) => console.warn(line));
 const privateChats = createPrivateChats({
   file: path.join(appDir, "private-chats.json"),
   people: {
@@ -6783,6 +6883,7 @@ const privateEngine = createRoomEngine({
   mayRun: (room) => privateChats.mayRun(room),
   // (security) and again when a queued message's turn comes: a switch turned off while it waited stops it too
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? "the chat is closed" : null),
+  spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
   notify: notifyPrivateChat,
   withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
   log: (line) => console.log(line),
@@ -6829,7 +6930,7 @@ const dmRoutes = createDmRoutes({
   rules: privateRules,
   claim: (chatId, personId, requested) => roomFiles.claim(chatId, personId, requested),
   files: privateFilesRoutes,
-  spend: spendAllows,
+  spend: teamSpend, // (stage 3) a message past a limit is refused: 429 spend-limit
   world: {
     orgExists: (id) => Boolean(organizationsLink.store()?.find(id)),
     botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
@@ -6971,6 +7072,8 @@ const server = http.createServer(async (req, res) => {
         res.setHeader(PAGE_TICKET_LIFE_HEADER, String(ticket.lifeMs));
       }
     }
+    // A person's own use and limits (stage 3): the people's routes answer it, for the session that asks and nobody else.
+    if (p === "/api/account/usage" && peopleWire && (await peopleWire.peopleRoutes.handle(req, res, url))) return;
     if (p === "/api/account" || p.startsWith("/api/account/")) {
       if (!accountRoutes) return send(res, 503, { ...accountRefusal("account-unreadable"), status: "unreadable" });
       if (await accountRoutes.handle(req, res, url)) return;

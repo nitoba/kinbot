@@ -48,6 +48,16 @@ export const PEOPLE_ROUTES: readonly PeopleRoute[] = [
     class: "org",
     actions: { GET: "invite.reach" },
   },
+  {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage$/,
+    class: "org",
+    actions: { GET: "usage.read" },
+  },
+  {
+    pattern: /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage\/limits$/,
+    class: "org",
+    actions: { PUT: "usage.limits" },
+  },
   // Guarded by the invite's secret, which the request carries (a header for the info, the body for the accept).
   { pattern: "/api/invites/info", class: "public" },
   { pattern: "/api/invites/accept", class: "public" },

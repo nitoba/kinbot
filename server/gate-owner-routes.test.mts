@@ -132,6 +132,7 @@ test("an account's own session is anyone's signed in, for themselves; a bot's be
       "/api/account/two-steps",
       "/api/account/two-steps/codes",
       "/api/account/two-steps/confirm",
+      "/api/account/usage",
       `/api/account/devices/${UUID}`,
     ].toSorted(),
   );

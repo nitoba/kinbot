@@ -356,6 +356,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   // ---------- self: a signed-in account's own session ----------
   ["/api/account", "self"], // who is signed in (and, before anyone is, the sign-in it shows)
   ["/api/account/me", "self"],
+  ["/api/account/usage", "self"], // a person's own use in the organizations they are in, with their limits (stage 3)
   ["/api/account/password", "self"],
   ["/api/account/sign-out", "self"],
   ["/api/account/sign-out-others", "self"],

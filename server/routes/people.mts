@@ -12,8 +12,13 @@
 //   DELETE /api/organizations/<org>/invites/<invite>                -> { invite }
 //   POST   /api/organizations/<org>/invites/<invite>/renew          -> { invite, link }: a new secret, the same settings
 //   GET    /api/organizations/<org>/invite-reach?rooms=a,b          -> InviteReach: what the bots of those rooms reach
+//   GET    /api/organizations/<org>/usage?month=YYYY-MM             -> OrgUsageView: the month's use by room and person (stage 3)
+//   PUT    /api/organizations/<org>/usage/limits                    { scope, id?, limitUsd } -> OrgUsageView: a limit set or removed
+//   GET    /api/account/usage                                       -> OwnUsageView: the signed-in person's own use and limits
 import type { IncomingMessage } from "node:http";
 import type { InviteReach, InviteView, PersonView, PeopleErrorCode } from "../../shared/people.mts";
+import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
+import type { OrgSpend } from "../org-spend.mts";
 import type { People } from "../people.mts";
 import { PeopleError, type Actor } from "../people-store.mts";
 import type { InviteRow } from "../people-store.mts";
@@ -55,6 +60,7 @@ export const PEOPLE_MESSAGES: Record<PeopleErrorCode, string> = {
     "Open Kinbot over HTTPS (or on this computer) before making a link: this address would send it in the open.",
   "unlisted-address":
     "Open Kinbot by an address it is set up on (Tailscale, Cloudflare or this computer) to make a link.",
+  "bad-limit": "A limit is an amount above zero, for a room or a person of this organization.",
 };
 export const peopleRefusal = (code: PeopleErrorCode) => ({ error: PEOPLE_MESSAGES[code], code });
 
@@ -78,6 +84,7 @@ export function createPeopleRoutes({
   requireJson,
   send,
   origin = defaultOrigin,
+  usage,
 }: {
   people: People;
   principal: PrincipalResolver;
@@ -96,6 +103,12 @@ export function createPeopleRoutes({
    * request's own `Host` or `X-Forwarded-Proto` unchecked: a link carries a secret, and a forged host would send it elsewhere.
    */
   origin?: (req: IncomingMessage) => string | null | Promise<string | null>;
+  /** Team usage and limits (stage 3). Without it the usage routes answer as if there were none. */
+  usage?: {
+    spend: OrgSpend;
+    /** An organization's name, or null when there is none. */
+    orgName: (orgId: string) => string | null;
+  };
 }) {
   const router = createRouter();
 
@@ -227,6 +240,70 @@ export function createPeopleRoutes({
       return send(res, 200, await reach(org, [...new Set(asked)]), NO_STORE);
     }),
   );
+
+  // ---------- Team usage and limits (stage 3) ----------
+
+  if (usage) {
+    const { spend, orgName } = usage;
+    const LIMIT_SCOPES: readonly LimitScope[] = ["org", "room", "person"];
+
+    router.get(
+      /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage$/,
+      route(async ({ res, actor, org, url }) => {
+        people.store.managing(actor, org);
+        await people.refreshRooms();
+        return send(res, 200, await spend.view(org, url.searchParams.get("month")), NO_STORE);
+      }),
+    );
+
+    router.put(
+      /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage\/limits$/,
+      route(async ({ res, actor, org, body }) => {
+        people.store.managing(actor, org);
+        await people.refreshRooms();
+        const scope = body.scope as LimitScope;
+        const limitUsd = body.limitUsd;
+        const id = typeof body.id === "string" ? body.id : undefined;
+        if (!LIMIT_SCOPES.includes(scope) || (limitUsd !== null && typeof limitUsd !== "number"))
+          throw new PeopleError("bad-limit");
+        // The room is the organization's and the person has a row in it: a limit never names anything outside it. The
+        // server's owner has no row (their own turns are nobody's here), so no limit names them.
+        if (scope === "room" && !(id && people.roomIds(org).includes(id))) throw new PeopleError("bad-limit");
+        if (scope === "person" && !(id && people.store.roster(org).some((one) => one.personId === id)))
+          throw new PeopleError("bad-limit");
+        if (scope === "org" && id !== undefined) throw new PeopleError("bad-limit");
+        const input: LimitInput = { scope, ...(id ? { id } : {}), limitUsd };
+        try {
+          await spend.setLimit(org, input);
+        } catch (error) {
+          if (error instanceof RangeError) throw new PeopleError("bad-limit");
+          throw error;
+        }
+        return send(res, 200, await spend.view(org, null), NO_STORE);
+      }),
+    );
+
+    // The signed-in person's own use: theirs alone, by what the session says, never by an id in the request.
+    router.get("/api/account/usage", async ({ req, res }) => {
+      try {
+        const who = await principal(req);
+        if (who.kind === "anonymous") throw new PeopleError("signed-out");
+        if (who.kind === "bot") throw new PeopleError("forbidden");
+        // The server's owner has no organization limit; their own limits are the bot caps (Settings › Usage and limits).
+        const orgs =
+          who.kind === "person"
+            ? who.memberships.flatMap(({ orgId }) => {
+                const name = orgName(orgId);
+                return name === null ? [] : [{ orgId, name }];
+              })
+            : [];
+        return send(res, 200, await spend.ownView(who.personId, orgs), NO_STORE);
+      } catch (error) {
+        if (!(error instanceof PeopleError)) throw error;
+        return send(res, error.status, peopleRefusal(error.code), NO_STORE);
+      }
+    });
+  }
 
   return { handle: router.handle };
 }

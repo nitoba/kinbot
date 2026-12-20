@@ -38,7 +38,8 @@ import type { LiveAccess, RoomLive } from "./room-live.mts";
 import type { RoomEngine } from "./room-turn.mts";
 import { MAX_MESSAGE, RoomsError, validateAttachments, type Room, type RoomAttachment } from "./rooms.mts";
 import type { OrgRole } from "./principal.mts";
-import type { SpendAnswer, TurnAttribution } from "../shared/room-people.mts";
+import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
+import { spendRefusal } from "./spend-refusal.mts";
 import type { PrivateChatView, PrivateHome } from "../shared/private-chats.mts";
 
 const NO_STORE = { "cache-control": "no-store" };
@@ -82,8 +83,11 @@ export type DmRoutesDeps = {
   ) => Promise<{ attachments: RoomAttachment[]; release(): Promise<void> }>;
   /** The files' routes (the rooms' own handler on this store, reached with the rooms' path). */
   files: { handle(req: IncomingMessage, res: ServerResponse, url: URL): Promise<boolean> };
-  /** The spend gate, when the usage-and-limits work is in (spend-gate-link.mts); without one nothing is limited. One that throws refuses. */
-  spend: (attribution: TurnAttribution) => SpendAnswer;
+  /**
+   * The team's spend limits (org-spend.mts `gate.check`): a person's message past their limit or the organization's is refused,
+   * 429 `spend-limit`. A gate that throws refuses too (`not-checked`): a limit that can't be checked is not a limit that was passed.
+   */
+  spend: { check: (attribution: TurnAttribution) => Promise<SpendDecision> };
   world: {
     orgExists(orgId: string): boolean;
     botOrg(slug: string): string | null;
@@ -204,39 +208,8 @@ export function createDmRoutes(deps: DmRoutesDeps) {
       personId: principal.personId,
       privateChat: true,
     };
-    let spent: SpendAnswer;
-    try {
-      spent = deps.spend(attribution);
-    } catch {
-      // (security) A limit that can't be checked is not passed: the turn doesn't run.
-      return (
-        send(
-          res,
-          503,
-          {
-            error: "Kinbot couldn't check the spending limits right now. Try again in a moment.",
-            code: "spend-unchecked",
-          },
-          NO_STORE,
-        ),
-        true
-      );
-    }
-    if (!spent.ok)
-      return (
-        send(
-          res,
-          429,
-          {
-            error: "A spending limit was reached.",
-            code: "spend-limit",
-            reason: spent.reason,
-            resetsAt: spent.resetsAt,
-          },
-          NO_STORE,
-        ),
-        true
-      );
+    const decision = await deps.spend.check(attribution).catch(() => SPEND_NOT_CHECKED);
+    if (!decision.ok) return (send(res, 429, spendRefusal(decision), NO_STORE), true);
     const body = ((await deps.readBody(req)) ?? {}) as { text?: unknown; attachments?: unknown; replyTo?: unknown };
     const text = typeof body.text === "string" ? body.text : "";
     const claimed = await deps.claim(chat.id, principal.personId, body.attachments);
@@ -258,7 +231,6 @@ export function createDmRoutes(deps: DmRoutesDeps) {
           replyTo: typeof body.replyTo === "string" ? body.replyTo.slice(0, 256) : null,
           mentions: [],
           ...(author ? { author } : {}),
-          attribution,
         })
         .catch(async (error: unknown) => {
           await claimed.release(); // the message wasn't taken: the files are the person's again

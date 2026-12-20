@@ -136,6 +136,7 @@ test("in a private chat a member's bot may ask to remember (held for their yes),
   // The same person in a room: no exception.
   const inRoom = [
     {
+      id: "roomA1",
       members: [{ slug: "alpha" }],
       turns: [{ status: "running", author: { personId: "ana", name: "Ana", serverOwner: false, role: "member" } }],
     },

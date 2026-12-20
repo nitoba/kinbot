@@ -46,6 +46,9 @@ export const PEOPLE_ACTIONS = {
   "invite.cancel": "admin",
   "invite.renew": "admin",
   "invite.reach": "admin",
+  /** The organization's use this month, by room and person, and its limits (stage 3): admins and the owner, never content. */
+  "usage.read": "admin",
+  "usage.limits": "admin",
   /** Any role leaves by itself. */
   "organization.leave": "visitor",
 } as const satisfies Record<string, Role>;

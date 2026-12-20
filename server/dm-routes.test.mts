@@ -96,7 +96,7 @@ test("a person starts a chat with a bot of their rooms; a bot of another room, o
   assert.equal(code(await kit.call("ana", "POST", "/api/dm", { slug: "alpha" })), 404, "the organization is named");
 });
 
-test("a message goes to the bot as a private chat, is recorded as the person's, attributed to their spend, and answered", async (t) => {
+test("a message goes to the bot as a private chat, is recorded as the person's, and answered", async (t) => {
   const kit = await privateKit();
   t.after(kit.done);
   const chat = await kit.chatFor("ana", ORG_A, "alpha");
@@ -105,15 +105,12 @@ test("a message goes to the bot as a private chat, is recorded as the person's, 
   assert.equal(sent.body.turn.text, "Quanto falta pagar?");
   assert.equal(sent.body.turn.author.name, "Ana Beatriz");
   assert.equal(sent.body.turn.author.role, "member");
-  assert.equal(sent.body.turn.attribution, undefined, "what the spend ledger joins on is not the page's");
   await waitFor(() => kit.runtime.dispatched.length === 1, "the dispatch");
   const prompt: string = kit.runtime.dispatched[0].text;
   assert.match(prompt, /private chat with Ana Beatriz \(Member\)/);
   assert.match(prompt, /Nobody else sees this conversation/);
   assert.match(prompt, /person> Quanto falta pagar\?/);
   assert.doesNotMatch(prompt, /in this room|shared conversation|a person in this room/);
-  const stored = (await kit.chats.get(chat.id))!.turns[0]!;
-  assert.deepEqual(stored.attribution, { orgId: ORG_A, roomId: null, personId: "ana", privateChat: true });
   kit.runtime.complete(`thread-${chat.id}`, "Faltam R$ 8.430,00.");
   await waitFor(async () => (await kit.chats.get(chat.id))!.turns[0]!.status === "done", "the turn");
   const read = await kit.call("ana", "GET", `/api/dm/${chat.id}`);
@@ -158,44 +155,6 @@ test("a chat the admin turned off is read-only, with who turned it off; a messag
   const read = await kit.call("ana", "GET", `/api/dm/${chat.id}`);
   assert.ok(!isGate(read) && read.status === OK);
   assert.equal(read.body.chat.closed.why, "off");
-});
-
-test("a reached spending limit answers 429 spend-limit with the reason, and the turn does not run", async (t) => {
-  const seen: unknown[] = [];
-  const kit = await privateKit({
-    spend: (attribution) => {
-      seen.push(attribution);
-      return { ok: false, reason: "person-limit", resetsAt: "2027-01-01T00:00:00.000Z" };
-    },
-  });
-  t.after(kit.done);
-  const chat = await kit.chatFor("ana", ORG_A, "alpha");
-  const answer = await kit.call("ana", "POST", `/api/dm/${chat.id}/messages`, { text: "oi" });
-  assert.ok(!isGate(answer));
-  assert.equal(answer.status, 429);
-  assert.equal(answer.body.code, "spend-limit");
-  assert.equal(answer.body.reason, "person-limit");
-  assert.equal(answer.body.resetsAt, "2027-01-01T00:00:00.000Z");
-  assert.deepEqual(seen, [{ orgId: ORG_A, roomId: null, personId: "ana", privateChat: true }]);
-  assert.equal((await kit.chats.get(chat.id))!.turns.length, 0);
-  assert.equal(kit.runtime.dispatched.length, 0);
-});
-
-test("security: a spend gate that throws refuses the message (fails closed), and the turn does not run", async (t) => {
-  const kit = await privateKit({
-    spend: () => {
-      throw new Error("ledger unreadable");
-    },
-  });
-  t.after(kit.done);
-  const chat = await kit.chatFor("ana", ORG_A, "alpha");
-  const answer = await kit.call("ana", "POST", `/api/dm/${chat.id}/messages`, { text: "oi" });
-  assert.ok(!isGate(answer));
-  assert.equal(answer.status, 503);
-  assert.equal(answer.body.code, "spend-unchecked");
-  assert.doesNotMatch(JSON.stringify(answer.body), /ledger unreadable/, "the error's own words stay in the log");
-  assert.equal((await kit.chats.get(chat.id))!.turns.length, 0);
-  assert.equal(kit.runtime.dispatched.length, 0);
 });
 
 test("security: a message queued behind a running one doesn't run once the admin turned the room's private chats off", async (t) => {

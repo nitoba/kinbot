@@ -110,6 +110,8 @@ import { EN_PEOPLE } from "./en/people.mts";
 import { PT_PEOPLE } from "./pt-BR/people.mts";
 import { EN_PRIVATE } from "./en/private.mts";
 import { PT_PRIVATE } from "./pt-BR/private.mts";
+import { EN_TEAM_USAGE } from "./en/team-usage.mts";
+import { PT_TEAM_USAGE } from "./pt-BR/team-usage.mts";
 import { EN_ORGANIZATION_DATA } from "./en/organization-data.mts";
 import { PT_ORGANIZATION_DATA } from "./pt-BR/organization-data.mts";
 import { EN_REST_ROUTINES } from "./en/rest-routines.mts";
@@ -229,6 +231,7 @@ export const EN = {
   ...EN_ORGANIZATIONS,
   ...EN_PEOPLE,
   ...EN_PRIVATE,
+  ...EN_TEAM_USAGE,
   ...EN_ORGANIZATION_DATA,
   ...EN_DICTATION,
   ...EN_REPLY_VOICES,
@@ -309,6 +312,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_ORGANIZATIONS,
   ...PT_PEOPLE,
   ...PT_PRIVATE,
+  ...PT_TEAM_USAGE,
   ...PT_ORGANIZATION_DATA,
   ...PT_DICTATION,
   ...PT_REPLY_VOICES,

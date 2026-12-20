@@ -52,3 +52,17 @@ test("security: the sweeper runs once the organizations were placed and every ho
   assert.match(gateway, /ready: \(\) => Boolean\(peopleWire\),/);
   assert.match(gateway, /privateEngine\.recover\(\)/);
 });
+
+test("the team's spend limits hold a private chat: its message, its running turn, its bot's new work, and its spend counts", () => {
+  // The route refuses past a limit, and the chats' engine checks again when the turn starts and while it runs (`live`).
+  assert.match(gateway, /const dmRoutes = createDmRoutes\(\{[\s\S]*?\n  spend: teamSpend,[^\n]*\n[\s\S]*?\n\}\);/);
+  assert.match(
+    gateway,
+    /const privateEngine = createRoomEngine\(\{[\s\S]*?\n  spend: teamSpend,[^\n]*\n[\s\S]*?\n\}\);/,
+  );
+  // A delegation from a chat is held by the guard, which reads the chats too.
+  assert.match(gateway, /createGuestToolGuard\(\(\) => threadRooms\(\), teamSpend\)/);
+  // And the ledger learns whose a chat's turns were from the chats' own source.
+  assert.match(gateway, /privateChatAttributions\(\(await privateChatsRef\.current\?\.list\(\)\) \?\? \[\]\)/);
+  assert.doesNotMatch(gateway, /spend-gate-link|loadSpendGate/);
+});

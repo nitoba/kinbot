@@ -70,6 +70,8 @@ export const PT_TEAM_USAGE: Record<keyof typeof EN_TEAM_USAGE, string> = {
     "A organização chegou ao limite. Os bots voltam a responder em {date}, ou quando um admin aumentar.",
   "teamUsage.own.error": "Não deu para ler o seu uso agora.",
 
+  "teamUsage.room.unchecked.title": "O Kinbot não conseguiu conferir os limites agora",
+  "teamUsage.room.unchecked.text": "Sua mensagem não foi enviada. Tente de novo em alguns minutos.",
   "teamUsage.room.person.title": "Você chegou ao seu limite deste mês",
   "teamUsage.room.person.text":
     "Suas mensagens voltam a ser respondidas em {date}, ou quando um admin aumentar o seu limite.",

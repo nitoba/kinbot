@@ -37,8 +37,8 @@ import { lastAttentionAt } from "../shared/room-attention.mts";
 import { KeyWait } from "./access-keys.mts";
 import { roomThreadIds } from "./room-preamble.mts";
 import { seedRouting } from "./room-router.mts";
-import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
-import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
+import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
+import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { spendRefusal } from "./spend-refusal.mts";
 
 /** A Bot as the room routes need it: identity, the avatar profile, and where its threads live. */
@@ -439,10 +439,14 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           };
           // (stage 3) A person's message past a limit doesn't run: the files they named are theirs again, and they are told when it turns.
           if (spend && isGuest(author)) {
-            const orgId = spend.orgOf(id);
-            const decision = orgId
-              ? await spend.check({ orgId, roomId: id, personId: author.personId, privateChat: false })
-              : ({ ok: true } as const);
+            // A discussion's spend is its channel's, and the channel's limit holds it.
+            const spendRoom = spendRoomOf(room);
+            const orgId = spend.orgOf(spendRoom);
+            const decision: SpendDecision = orgId
+              ? await spend
+                  .check({ orgId, roomId: spendRoom, personId: author.personId, privateChat: false })
+                  .catch(() => SPEND_NOT_CHECKED)
+              : { ok: true };
             if (!decision.ok) {
               await claimed?.release();
               return (send(res, 429, spendRefusal(decision), { "cache-control": "no-store" }), true);

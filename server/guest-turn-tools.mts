@@ -6,8 +6,8 @@
 //
 // A bot that answers a person in a room and, at the same moment, its owner elsewhere is held to the person's role for both:
 // the tool server can't tell which conversation a call comes from, and the stricter answer is the safe one.
-import { isGuest, readAuthor, type MessageAuthor } from "./room-author.mts";
-import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
+import { isGuest, readAuthor, spendRoomOf, type MessageAuthor } from "./room-author.mts";
+import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 
 type OrgRole = NonNullable<MessageAuthor["role"]>;
 /** `admin`: an organization's admin or owner may; `server-owner`: no person may (the API's route is the server owner's). */
@@ -67,6 +67,7 @@ const rankOf = (author: MessageAuthor) => (author.role ? RANK[author.role] : -1)
 
 type RoomsView = ReadonlyArray<{
   id: string;
+  parentId?: string | null;
   members: ReadonlyArray<{ slug: string }>;
   turns: ReadonlyArray<{ status: string; author?: unknown; fromKey?: string }>;
 }>;
@@ -80,7 +81,7 @@ export function guestAnswering(rooms: RoomsView, slug: string): MessageAuthor | 
   return guestTurn(rooms, slug)?.author ?? null;
 }
 
-/** `guestAnswering`, with the room the least trusted person's running turn is in (stage 3's spend by room). */
+/** `guestAnswering`, with the room the least trusted person's running turn counts for (stage 3's spend: a discussion's channel). */
 export function guestTurn(rooms: RoomsView, slug: string): { author: MessageAuthor; roomId: string } | null {
   let least: { author: MessageAuthor; roomId: string } | null = null;
   for (const room of rooms) {
@@ -88,7 +89,8 @@ export function guestTurn(rooms: RoomsView, slug: string): { author: MessageAuth
     for (const turn of room.turns) {
       if (turn.status !== "running" || turn.fromKey) continue;
       const author = readAuthor(turn.author);
-      if (isGuest(author) && (!least || rankOf(author) < rankOf(least.author))) least = { author, roomId: room.id };
+      if (isGuest(author) && (!least || rankOf(author) < rankOf(least.author)))
+        least = { author, roomId: spendRoomOf(room) };
     }
   }
   return least;
@@ -108,7 +110,10 @@ export function guestToolRefusal(need: GuestToolNeed | undefined, author: Messag
  */
 export function createGuestToolGuard(
   rooms: () => Promise<RoomsView>,
-  /** (stage 3) The team's spend limits: a routine a person has a bot start is a turn that person started. */
+  /**
+   * (stage 3) The team's spend limits: a routine, a delegated task or a message to another thread that a person's turn has a
+   * bot start is work that person started. What can't be checked doesn't start (`not-checked`).
+   */
   spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null },
 ) {
   return async (slug: string, need: GuestToolNeed | undefined, tool?: string): Promise<string | null> => {
@@ -126,17 +131,29 @@ export function createGuestToolGuard(
     if (!orgId) return null;
     const decision = await spend
       .check({ orgId, roomId: turn.roomId, personId: turn.author.personId, privateChat: false })
-      .catch(() => ({ ok: true }) as const);
+      .catch(() => SPEND_NOT_CHECKED);
     return decision.ok ? null : `${LIMIT_WORDS[decision.reason]} Tell them, and carry on without starting it.`;
   };
 }
 
-/** The tools that start a bot's work now (a routine's run): past a limit they don't, for the person whose turn it is. */
-const STARTS_WORK: ReadonlySet<string> = new Set(["run_scheduled_task_now"]);
+/**
+ * The tools that start a bot's work now: a routine's run, a delegated task, a message that wakes another thread. Past a limit
+ * they don't, for the person whose turn it is. A delegated task's thread is the person's turn's (room-turn.mts records it).
+ */
+export const STARTS_WORK: ReadonlySet<string> = new Set([
+  "run_scheduled_task_now",
+  "delegate_task",
+  "t3_thread_send",
+  "t3_thread_launch",
+]);
 const LIMIT_WORDS = {
   "person-limit":
-    "You are answering a person who has reached their limit for this month, so no routine starts for them.",
-  "room-limit": "You are answering in a room that has reached its limit for this month, so no routine starts from it.",
-  "org-limit": "The organization has reached its limit for this month, so no routine starts for a person.",
+    "You are answering a person who has reached their limit for this month, so no new work (a routine, a task, another thread) starts for them.",
+  "room-limit":
+    "You are answering in a room that has reached its limit for this month, so no new work (a routine, a task, another thread) starts from it.",
+  "org-limit":
+    "The organization has reached its limit for this month, so no new work (a routine, a task, another thread) starts for a person.",
+  "not-checked":
+    "Kinbot couldn't check the spend limits of the person you are answering just now, so no new work (a routine, a task, another thread) starts for them.",
 } as const;
 export type GuestToolGuard = ReturnType<typeof createGuestToolGuard>;

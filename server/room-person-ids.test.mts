@@ -13,7 +13,8 @@ import { createRooms } from "./rooms.mts";
 import type { RoomEngine } from "./room-turn.mts";
 import { realT3 } from "../scripts/t3-methods.mts";
 
-const T3_KEYS = /^(threadId|threadIds|runId|replyRunId|messageId|replyItemId|itemId|requestId|projectId|mainThreadId)$/;
+const T3_KEYS =
+  /^(threadId|threadIds|runId|replyRunId|chainRunIds|childThreadIds|messageId|replyItemId|itemId|requestId|projectId|mainThreadId)$/;
 const T3_IDS = ["T3THREAD-", "T3RUN-", "T3MSG-", "T3ITEM-", "project-alpha", "main-alpha"];
 
 /** Every key and every string of a JSON value, however deep. */

@@ -50,12 +50,16 @@ export function uploadRoomFile(
   roomId: string,
   file: File,
   onProgress: (fraction: number) => void,
+  /** Aborts the upload (the X on its row, or leaving the room): the promise rejects with an `AbortError`. */
+  signal?: AbortSignal,
 ): Promise<RoomFileView> {
   const refused = precheck(file);
   if (refused) return Promise.reject(new AttachError(refused));
   const url = `/api/rooms/${encodeURIComponent(roomId)}/files?name=${encodeURIComponent(file.name)}`;
+  if (signal?.aborted) return Promise.reject(new DOMException("aborted", "AbortError"));
   return new Promise((resolve, reject) => {
     const request = new XMLHttpRequest();
+    signal?.addEventListener("abort", () => request.abort(), { once: true });
     request.open("POST", url);
     request.setRequestHeader("content-type", file.type || "application/octet-stream");
     for (const [name, value] of Object.entries(keyHeaders(url))) request.setRequestHeader(name, value);
@@ -75,7 +79,9 @@ export function uploadRoomFile(
         );
     });
     request.addEventListener("error", () => reject(new AttachError("network")));
-    request.addEventListener("abort", () => reject(new AttachError("network")));
+    request.addEventListener("abort", () =>
+      reject(signal?.aborted ? new DOMException("aborted", "AbortError") : new AttachError("network")),
+    );
     request.send(file);
   });
 }

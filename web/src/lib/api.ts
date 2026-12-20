@@ -63,6 +63,7 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
       // A team limit that stopped the turn (429 `spend-limit`): which one, and when the month turns.
       ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
       ...(typeof body.resetsAt === "string" ? { resetsAt: body.resetsAt } : {}),
+      ...(typeof body.zone === "string" ? { zone: body.zone } : {}), // the install's zone the month turns in
     });
   return body as T;
 }

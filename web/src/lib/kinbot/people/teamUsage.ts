@@ -91,26 +91,45 @@ export function raisedLimit(limitUsd: number, spentUsd: number): number {
 export const needsAttention = (line: Pick<UsageLine, "state">) => line.state === "warn" || line.state === "limit";
 
 /** What the page keeps of a 429 `spend-limit`: which limit held the message, and when the month turns. Null for any other error. */
-export type LimitHit = { reason: SpendRefusalReason; resetsAt: string };
+export type LimitHit = { reason: SpendRefusalReason; resetsAt: string; zone?: string };
 export function limitHitOf(error: unknown): LimitHit | null {
   if (!error || typeof error !== "object") return null;
-  const { code, reason, resetsAt } = error as { code?: unknown; reason?: unknown; resetsAt?: unknown };
+  const { code, reason, resetsAt, zone } = error as {
+    code?: unknown;
+    reason?: unknown;
+    resetsAt?: unknown;
+    zone?: unknown;
+  };
   if (code !== "spend-limit") return null;
-  if (reason !== "person-limit" && reason !== "room-limit" && reason !== "org-limit") return null;
-  return { reason, resetsAt: typeof resetsAt === "string" ? resetsAt : "" };
+  if (reason !== "person-limit" && reason !== "room-limit" && reason !== "org-limit" && reason !== "not-checked")
+    return null;
+  return {
+    reason,
+    resetsAt: typeof resetsAt === "string" ? resetsAt : "",
+    ...(typeof zone === "string" && zone ? { zone } : {}),
+  };
 }
 
 /** The words (their keys) of a limit that stopped a message, by whose limit it is. */
 export const HIT_WORDS: Record<
   SpendRefusalReason,
   {
-    title: "teamUsage.room.person.title" | "teamUsage.room.room.title" | "teamUsage.room.org.title";
-    text: "teamUsage.room.person.text" | "teamUsage.room.room.text" | "teamUsage.room.org.text";
+    title:
+      | "teamUsage.room.person.title"
+      | "teamUsage.room.room.title"
+      | "teamUsage.room.org.title"
+      | "teamUsage.room.unchecked.title";
+    text:
+      | "teamUsage.room.person.text"
+      | "teamUsage.room.room.text"
+      | "teamUsage.room.org.text"
+      | "teamUsage.room.unchecked.text";
   }
 > = {
   "person-limit": { title: "teamUsage.room.person.title", text: "teamUsage.room.person.text" },
   "room-limit": { title: "teamUsage.room.room.title", text: "teamUsage.room.room.text" },
   "org-limit": { title: "teamUsage.room.org.title", text: "teamUsage.room.org.text" },
+  "not-checked": { title: "teamUsage.room.unchecked.title", text: "teamUsage.room.unchecked.text" },
 };
 
 /** Whether a stored hit still holds: the month it was told about has not turned. */

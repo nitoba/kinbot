@@ -94,6 +94,10 @@ export type RoomRun = {
   messageId?: string;
   /** The wake-up run that produced the published answer. */
   replyRunId?: string;
+  /** (stage 3) Every run of this member's chain (the dispatch and the wake-ups its delegations caused): whose spend they are. */
+  chainRunIds?: string[];
+  /** (stage 3) The threads this member's delegations opened: their spend is this turn's too. */
+  childThreadIds?: string[];
   /** The exact assistant item published, even if a device has only seen earlier rows. */
   replyItemId?: string;
   delegationTimedOut?: boolean;

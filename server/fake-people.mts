@@ -91,7 +91,6 @@ export async function peopleSetup(
         (id) => orgs.roomOrganization(id),
       ),
     ],
-    botOrg: (slug) => orgs.botOrganization(slug),
     rooms: async (orgId) =>
       roomList.filter((room) => orgs.roomOrganization(room.id) === orgId).map(({ id, name }) => ({ id, name })),
     people: (orgId) =>

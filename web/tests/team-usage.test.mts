@@ -15,12 +15,14 @@ const env = await moduleEnv<{
   roomsState: (rooms: object[]) => object;
   team: Record<string, any>;
   createUndoQueue: (options: Record<string, unknown>) => any;
+  commitDismissal: (need: { id: string; at: string }, leaving?: boolean) => Promise<boolean>;
   setSpendDisplay: (display: object | null) => void;
 }>(
   "team-usage",
   (path) => `export { TeamUsageSection, OwnUsage } from ${path("components/kinbot/people/TeamUsage.tsx")};
              export * as team from ${path("lib/kinbot/people/teamUsage.ts")};
              export { createUndoQueue } from ${path("lib/kinbot/people/undoQueue.ts")};
+             export { commitDismissal } from ${path("lib/kinbot/people/needDismiss.ts")};
              export { setSpendDisplay } from ${path("lib/kinbot/spend.ts")};
              export { useApp } from ${path("store.ts")};
              export { roomsState } from ${path("store/context.ts")};
@@ -439,6 +441,84 @@ test("a past month shows what was used and no limits to change", async () => {
   assert.ok(calls.some((call) => call.url === `/api/organizations/${ORG}/usage?month=2026-11`));
   assert.match(text(), /A past month shows what was used/);
   assert.ok(![...document.querySelectorAll("button")].some((b) => /Limit|Set a limit|Raise/.test(b.textContent!)));
+});
+
+test("review: a limit saved while another month is on its way keeps the month it saved, and the selector with it", async () => {
+  seedOwner();
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  let limit = 100;
+  answer = (method, url) => {
+    if (method === "PUT") limit = 200;
+    if (method === "PUT") return Response.json(view({ org: limited(30, limit) }));
+    return usageRoute(() => view({ org: limited(30, limit) }))(method, url);
+  };
+  const plain = globalThis.fetch;
+  globalThis.fetch = (async (url: string, init: RequestInit = {}) => {
+    if (String(url).endsWith("?month=2026-11")) {
+      await held;
+      return Response.json(
+        view({ month: "2026-11", current: false, org: line({ usd: 40, tokens: 40000, state: "ok" }) }),
+      );
+    }
+    return plain(url, init);
+  }) as typeof fetch;
+  await env.mount(h(mod.TeamUsageSection));
+  await env.flush();
+  // November is asked for, and while it is on its way the admin saves the organization's limit of this month.
+  await env.click(document.querySelector<HTMLButtonElement>("#team-usage-month")!);
+  await env.click(
+    [...document.querySelectorAll<HTMLElement>("[role=option]")].find((el) => /November 2026/.test(el.textContent!)),
+  );
+  await env.click([...row("org-card").querySelectorAll("button")].find((b) => /Limit|Raise/.test(b.textContent!)));
+  await env.typeInto(row("limit-editor").querySelector("input"), "200");
+  await env.click(env.buttonNamed("Save limit", row("limit-editor")));
+  await env.flush();
+  release();
+  await env.flush();
+  await env.flush();
+  assert.doesNotMatch(text(), /A past month shows what was used/, "the saved month stays");
+  assert.match(row("org-card").textContent!, /\$200\.00/);
+  assert.match(document.querySelector("#team-usage-month")!.textContent!, /December 2026/);
+});
+
+test("review: a 429 says the zone the month turns in, and a limit that couldn't be checked is a refusal of its own", () => {
+  const { team } = mod;
+  const hit = team.limitHitOf(
+    Object.assign(new Error("x"), {
+      code: "spend-limit",
+      reason: "person-limit",
+      resetsAt: "2027-01-01T03:00:00.000Z",
+      zone: "America/Sao_Paulo",
+    }),
+  );
+  assert.equal(hit.zone, "America/Sao_Paulo");
+  // In the install's zone the month turns on January 1, whatever the browser's zone says of 03:00 UTC.
+  assert.equal(team.resetDay(hit.resetsAt, hit.zone), "January 1");
+  const unchecked = team.limitHitOf(
+    Object.assign(new Error("x"), { code: "spend-limit", reason: "not-checked", resetsAt: "" }),
+  );
+  assert.deepEqual(unchecked, { reason: "not-checked", resetsAt: "" });
+  assert.equal(team.HIT_WORDS["not-checked"].title, "teamUsage.room.unchecked.title");
+});
+
+test("review: leaving the page sends what waits with keepalive, so closing the tab doesn't cancel it", async () => {
+  const sent: { id: string; leaving: boolean | undefined }[] = [];
+  const queue = mod.createUndoQueue({
+    commit: async (item: { id: string }, leaving?: boolean) => (sent.push({ id: item.id, leaving }), true),
+    after: () => 0,
+    cancel: () => {},
+  });
+  queue.start({ id: "a" });
+  await queue.flush({ leaving: true });
+  assert.deepEqual(sent, [{ id: "a", leaving: true }]);
+  const requests: RequestInit[] = [];
+  globalThis.fetch = (async (_url: string, init: RequestInit = {}) => (
+    requests.push(init),
+    Response.json({ ok: true })
+  )) as typeof fetch;
+  assert.equal(await mod.commitDismissal({ id: "n1", at: "2026-12-20T10:00:00Z" }, true), true);
+  assert.equal(requests[0]!.keepalive, true);
 });
 
 test("a member has no Team usage: it is Not found, and nothing was asked", async () => {

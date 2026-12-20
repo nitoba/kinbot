@@ -171,6 +171,8 @@ const person = (memberships: object[]) => ({
 // The room's own upload route, by XMLHttpRequest (fetch can't say how far a body has gone). A test says what each file gets.
 type UploadAnswer = { status: number; body: object; held?: Promise<void>; progress?: number[] };
 const uploads: { url: string; name: string; type: string; size: number }[] = [];
+/** The uploads the page stopped (the X on a row on its way, or leaving the room). */
+let aborted: string[] = [];
 let uploadReply: (file: File) => UploadAnswer;
 const uploaded = (over: object = {}) => ({
   id: "f1".padEnd(32, "0"),
@@ -202,6 +204,10 @@ class FakeUpload {
   }
   setRequestHeader(name: string, value: string) {
     this.headers[name.toLowerCase()] = value;
+  }
+  abort() {
+    aborted.push(decodeURIComponent(/name=([^&]+)/.exec(this.url)![1]!));
+    this.emit("abort");
   }
   send(file: File) {
     uploads.push({
@@ -1394,6 +1400,32 @@ for (const [name, size, answer, words] of [
     assert.ok(!document.querySelector("[data-testid=attach-list]"), "nothing waits to be sent");
     assert.equal(uploads.length, answer ? 1 : 0, answer ? "the gateway judged it" : "too big or empty: never sent");
   });
+
+test("review: the X on a file still on its way stops its upload, and says nothing went wrong", async () => {
+  asMember("member");
+  aborted = [];
+  uploadReply = () => ({ status: 201, body: { file: uploaded() }, held: new Promise<void>(() => {}) });
+  await render();
+  await click(named(/Open room Financeiro/));
+  await attach(file("balanco.pdf", "application/pdf"));
+  await click(named("Remove balanco.pdf"));
+  assert.deepEqual(aborted, ["balanco.pdf"]);
+  assert.ok(!document.querySelector("[data-testid=attach-list]"));
+  assert.ok(!document.querySelector("[data-testid=attach-problems]"), "stopped by the person: no error");
+});
+
+test("review: no more than 10 files wait for a message, also when they are picked at once", async () => {
+  asMember("member");
+  uploadReply = (one) => ({
+    status: 201,
+    body: { file: uploaded({ id: `f-${one.name}`.padEnd(32, "0"), name: one.name }) },
+  });
+  await render();
+  await click(named(/Open room Financeiro/));
+  await attach(...Array.from({ length: 11 }, (_, at) => file(`f${at}.txt`, "text/plain")));
+  assert.equal(document.querySelectorAll("[data-testid=attach-list] li").length, 10);
+  assert.match(document.querySelector("[data-testid=attach-problems]")!.textContent!, /Too many files at once/);
+});
 
 test("a visitor has no paperclip: the room is read only", async () => {
   asMember("visitor");

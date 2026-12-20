@@ -1605,6 +1605,7 @@ const whatsappConfig = createWhatsAppConfig({
 // below, once the usage ledger and the people are; a request reaches these only after it exists.
 const teamSpend = {
   check: (attribution: Parameters<typeof orgSpend.gate.check>[0]) => orgSpend.gate.check(attribution),
+  live: (...args: Parameters<typeof orgSpend.gate.live>) => orgSpend.gate.live(...args),
   orgOf: (roomId: string) => organizationsLink.store()?.roomOrganization(roomId) ?? null,
 };
 const roomRouter = createRoomRouter({ store: routerStore, log: (line) => console.log(line) });
@@ -5226,7 +5227,7 @@ const spendGuard = createSpendGuard({
     if (entries.length) {
       await usagePass.ledger.add(entries);
       await usagePass.ledger.save();
-      void orgSpend.refresh().catch(() => {}); // (stage 3) a finished turn moves the team's sums too
+      void orgSpend.refresh({ fresh: true }).catch(() => {}); // (stage 3) a finished turn moves the team's sums too, never an older read
     }
   },
   live: async (threadId, runId) => liveRunFromProjection((await spendProjection(threadId)) as LiveProjection, runId),
@@ -5297,14 +5298,30 @@ const orgSpend = createOrgSpend({
   sources: async () => [
     roomAttributions(await rooms.list(), (id) => organizationsLink.store()?.roomOrganization(id) ?? null),
   ],
-  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   // A plan with a price is a subscription: what a turn on it "cost" is what the same use would cost by the API, so an estimate.
   subscriptionMakers: async () =>
     new Set(Object.keys((await planUsage.settings()).plans).map((id) => makerOfProvider(id, ""))),
   warnAt: async () => (await planUsage.thresholds()).warn,
   display: () => planUsage.display(),
+  // A discussion's spend is its channel's: only channels are lines of their own.
   rooms: async (orgId) =>
-    (await rooms.list()).filter((room) => organizationsLink.store()?.roomOrganization(room.id) === orgId),
+    (await rooms.list()).filter(
+      (room) => !room.parentId && organizationsLink.store()?.roomOrganization(room.id) === orgId,
+    ),
+  broken: (file) =>
+    void pushStore
+      .send(
+        {
+          title: tr("push.orgSpend.broken"),
+          body: tr("push.orgSpend.brokenBody", { file }),
+          tag: "org-spend:broken",
+          url: "/?page=settings&section=team-usage",
+          kind: "waiting" as const,
+          timestamp: Date.now(),
+        },
+        { audience: { people: new Set<string>(), owner: true } },
+      )
+      .catch(() => {}),
   people: (orgId) =>
     (peopleWire?.people.store.roster(orgId) ?? []).map(({ personId, role }) => ({
       personId,

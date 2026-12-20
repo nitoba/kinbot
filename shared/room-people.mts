@@ -274,11 +274,20 @@ export type RoomFileRefusal =
  */
 export type TurnAttribution = { orgId: string; roomId: string | null; personId: string | null; privateChat: boolean };
 
-/** Which limit stopped a turn: the person's own, the room's, or the organization's. */
-export type SpendRefusalReason = "person-limit" | "room-limit" | "org-limit";
+/**
+ * Which limit stopped a turn: the person's own, the room's, or the organization's; `not-checked` when a limit applies to them
+ * but the spend couldn't be read (a turn that can't be checked against a limit doesn't run).
+ */
+export type SpendRefusalReason = "person-limit" | "room-limit" | "org-limit" | "not-checked";
 
-/** `spendGate.allows(attribution)`: may this person-started turn run now. `resetsAt` is when the month turns (ISO). */
-export type SpendDecision = { ok: true } | { ok: false; reason: SpendRefusalReason; resetsAt: string };
+/**
+ * `spendGate.allows(attribution)`: may this person-started turn run now. `resetsAt` is when the month turns (ISO), and `zone`
+ * the install's time zone it turns in ("" for `not-checked`).
+ */
+export type SpendDecision = { ok: true } | { ok: false; reason: SpendRefusalReason; resetsAt: string; zone?: string };
+
+/** What a caller answers when the gate itself failed: nothing a person starts runs unchecked. */
+export const SPEND_NOT_CHECKED: SpendDecision = { ok: false, reason: "not-checked", resetsAt: "" };
 
 /** The body of a 429 `spend-limit` (a room post, a private chat's message). */
 export type SpendLimitRefusal = {
@@ -286,4 +295,6 @@ export type SpendLimitRefusal = {
   code: "spend-limit";
   reason: SpendRefusalReason;
   resetsAt: string;
+  /** The time zone the month turns in, for the date the page shows. */
+  zone?: string;
 };

@@ -678,7 +678,22 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
   const [text, setText] = useState(() => readRoomDraft(roomId).text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [files, setFiles] = useState<Pending[]>([]);
+  const [files, setFilesState] = useState<Pending[]>([]);
+  // The list as it is now, not as this render saw it: a file picked while others upload counts them all against the cap.
+  const filesNow = useRef<Pending[]>([]);
+  const setFiles = (change: (was: Pending[]) => Pending[]) => {
+    filesNow.current = change(filesNow.current);
+    setFilesState(filesNow.current);
+  };
+  /** The uploads under way, by row: the X stops one, leaving the room stops them all. */
+  const uploads = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = uploads.current;
+    return () => {
+      for (const upload of running.values()) upload.abort();
+      running.clear();
+    };
+  }, []);
   const [problems, setProblems] = useState<{ key: number; text: string }[]>([]);
   const [hit, setHit] = useState<LimitHit | null>(() => {
     const kept = limitHits.get(roomId);
@@ -709,8 +724,7 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
     setProblems([]);
     for (const file of Array.from(chosen)) {
       const key = String(++pendingKey);
-      const already = files.length + 1;
-      if (already > 10) {
+      if (filesNow.current.length + 1 > 10) {
         problem(t(attachWords("too-many"), { name: file.name }));
         continue;
       }
@@ -720,14 +734,23 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
         continue;
       }
       setFiles((was) => [...was, { key, name: file.name, progress: 0, file: null }]);
+      const upload = new AbortController();
+      uploads.current.set(key, upload);
       try {
-        const uploaded = await uploadRoomFile(roomId, file, (progress) =>
-          setFiles((was) => was.map((item) => (item.key === key ? { ...item, progress } : item))),
+        const uploaded = await uploadRoomFile(
+          roomId,
+          file,
+          (progress) => setFiles((was) => was.map((item) => (item.key === key ? { ...item, progress } : item))),
+          upload.signal,
         );
         setFiles((was) => was.map((item) => (item.key === key ? { ...item, progress: 1, file: uploaded } : item)));
       } catch (cause) {
         setFiles((was) => was.filter((item) => item.key !== key));
-        problem(t(attachWords(cause instanceof AttachError ? cause.code : "other"), { name: file.name }));
+        // Stopped with its X, or the room was left: nothing to tell.
+        if (!upload.signal.aborted)
+          problem(t(attachWords(cause instanceof AttachError ? cause.code : "other"), { name: file.name }));
+      } finally {
+        uploads.current.delete(key);
       }
     }
   };
@@ -741,7 +764,7 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
     try {
       await sendRoomMessage(roomId, words, [], null, attachmentsOf(ready) as Attachment[]);
       setText("");
-      setFiles([]);
+      setFiles(() => []);
       setProblems([]);
       limitHits.delete(roomId);
       clearRoomDraft(roomId);
@@ -766,7 +789,7 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
       {stopped && (
         <div className="team-hit" role="alert" data-testid="limit-hit">
           <b>{t(HIT_WORDS[hit.reason].title)}</b>
-          <i>{t(HIT_WORDS[hit.reason].text, { date: hit.resetsAt ? resetDay(hit.resetsAt) : "—" })}</i>
+          <i>{t(HIT_WORDS[hit.reason].text, { date: hit.resetsAt ? resetDay(hit.resetsAt, hit.zone) : "—" })}</i>
           <i>{t("teamUsage.room.draft")}</i>
           <Pill
             variant="soft"
@@ -819,7 +842,11 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
                 type="button"
                 className="people-attach-x"
                 aria-label={t("people.attach.remove", { name: item.name })}
-                onClick={() => setFiles((was) => was.filter((one) => one.key !== item.key))}
+                onClick={() => {
+                  // A file still on its way stops here. One already there stays the room's, unnamed: no message will claim it.
+                  uploads.current.get(item.key)?.abort();
+                  setFiles((was) => was.filter((one) => one.key !== item.key));
+                }}
               >
                 <XIcon size={12} aria-hidden="true" />
               </button>

@@ -8,9 +8,16 @@ const WORDS = {
   "room-limit": "This room has reached its limit for this month. It starts over on the 1st, or an admin can raise it.",
   "org-limit":
     "The organization has reached its limit for this month. It starts over on the 1st, or an admin can raise it.",
+  "not-checked": "Kinbot couldn't check the spend limits just now, so this didn't run. Try again in a few minutes.",
 } as const;
 
 /** The 429's body for a decision that said no. */
 export function spendRefusal(decision: Extract<SpendDecision, { ok: false }>): SpendLimitRefusal {
-  return { error: WORDS[decision.reason], code: "spend-limit", reason: decision.reason, resetsAt: decision.resetsAt };
+  return {
+    error: WORDS[decision.reason],
+    code: "spend-limit",
+    reason: decision.reason,
+    resetsAt: decision.resetsAt,
+    ...(decision.zone ? { zone: decision.zone } : {}),
+  };
 }

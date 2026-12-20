@@ -96,8 +96,12 @@ function TeamUsage({ orgId, orgName }: { orgId: string; orgName: string }) {
       ...("id" in target ? { id: target.id } : {}),
       limitUsd,
     });
+    // The answer is this month's: a read of another month still on its way must not replace it, and the selector follows it.
+    reading.current += 1;
     showMoneyIn(next.display);
     setView(next);
+    setRefreshing(false);
+    if (month !== null && month !== next.month) setMonth(next.current ? null : next.month);
     setEditing(null);
     toast(t(limitUsd === null ? "teamUsage.cleared" : "teamUsage.saved", { name }));
   };

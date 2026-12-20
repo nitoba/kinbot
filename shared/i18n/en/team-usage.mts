@@ -74,6 +74,8 @@ export const EN_TEAM_USAGE = {
   "teamUsage.own.error": "Couldn't read your use right now.",
 
   // ---------- In a room, when a limit stops the person ----------
+  "teamUsage.room.unchecked.title": "Kinbot couldn't check the limits just now",
+  "teamUsage.room.unchecked.text": "Your message wasn't sent. Try again in a few minutes.",
   "teamUsage.room.person.title": "You reached your limit for this month",
   "teamUsage.room.person.text": "Your messages are answered again on {date}, or when an admin raises your limit.",
   "teamUsage.room.room.title": "This room reached its limit for this month",

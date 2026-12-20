@@ -69,7 +69,6 @@ async function harness(options: { sources?: AttributionSource[]; subscription?: 
     prices: async () => PRICES,
     zone: async () => world.zone,
     sources: async () => options.sources ?? [roomAttributions(rooms, (id) => (id === "fin" ? ORG : null))],
-    botOrg: (slug) => (slug === "scout" ? ORG : slug === "other" ? OTHER_ORG : null),
     ...(options.subscription ? { subscriptionMakers: async () => new Set(["claude" as const]) } : {}),
     rooms: async (orgId) =>
       orgId === ORG
@@ -110,7 +109,7 @@ const by = (personId: string | null, roomId: string | null = "fin", privateChat 
   privateChat,
 });
 
-test("a turn is the author's of the run that started it, the room's by its thread, and the bot's organization otherwise", async () => {
+test("a turn is the author's of the run that started it, the room's by its thread, and the owner's own (no organization's) otherwise", async () => {
   const h = await harness();
   try {
     h.world.entries.push(
@@ -119,12 +118,12 @@ test("a turn is the author's of the run that started it, the room's by its threa
       turn(4, { run: "r2" }), // Bea
       turn(8, { run: "r3" }), // the owner's own
       turn(16, { run: "gone-from-index" }), // the room forgot the run: the thread is the room's
-      turn(32, { thread: "elsewhere", run: "x" }), // a routine of the bot: the organization's
+      turn(32, { thread: "elsewhere", run: "x" }), // the owner's chat with the bot, a routine: no organization's (owner's decision)
       turn(64, { bot: "stranger", thread: "elsewhere" }), // no organization: nobody counts it
-      turn(100, { bot: "other", thread: "elsewhere" }), // another organization
+      turn(100, { bot: "other", thread: "elsewhere" }), // another organization's bot, the owner's own chat: not counted
     );
     const view = await h.spend.view(ORG, null);
-    assert.equal(view.org.usd, 63);
+    assert.equal(view.org.usd, 31);
     const room = (id: string) => view.rooms.find((one) => one.roomId === id)!;
     assert.equal(room("fin").usd, 31); // 1 + 2 + 4 + 8 + 16
     assert.equal(room("ops").usd, 0);
@@ -132,9 +131,9 @@ test("a turn is the author's of the run that started it, the room's by its threa
     assert.equal(person(ANA).usd, 3);
     assert.equal(person(BEA).usd, 4);
     // The owner's turns and what nobody asked for are in the organization and the room, with no person.
-    assert.equal(view.other.usd, 8 + 16 + 32);
+    assert.equal(view.other.usd, 8 + 16);
     const other = await h.spend.view(OTHER_ORG, null);
-    assert.equal(other.org.usd, 100);
+    assert.equal(other.org.usd, 0);
   } finally {
     await h.cleanup();
   }
@@ -244,6 +243,8 @@ test("the month turns on the 1st in the install's zone: the counts start over an
     h.world.entries.push(turn(10, { run: "r1" }));
     await h.spend.setLimit(ORG, { scope: "person", id: ANA, limitUsd: 5 });
     assert.equal(h.spend.gate.allows(by(ANA)).ok, false);
+    h.world.now = Date.parse("2026-12-31T23:59:00Z");
+    await h.spend.refresh();
     // 2027-01-01 in UTC: nothing is spent in the new month, even before the ledger is read again.
     h.world.now = Date.parse("2027-01-01T00:00:01Z");
     assert.deepEqual(h.spend.gate.allows(by(ANA)), { ok: true });

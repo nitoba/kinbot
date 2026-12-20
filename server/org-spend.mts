@@ -9,9 +9,15 @@
 //     routine a person starts and a private chat all ask it; at a limit the turn does not run (429 `spend-limit`).
 //
 // Whose a turn was comes from `AttributionSource`s (room-author.mts `roomAttributions`, and the private chats' own). What a source
-// finds is kept (`attributed`, by ledger key), because a room's index keeps only its newest messages while a month is long. The
-// month turns on the 1st in the install's time zone, the same one the bot caps use. The spend counted is what turns finished:
-// a turn already running is never cut, and one that starts is judged on what the finished ones cost.
+// finds is kept (`attributed`, by ledger key), because a room's index keeps only its newest messages while a month is long; a
+// source's provisional guess (a member thread whose run the room hasn't recorded yet) is not. A turn no source knows is the
+// server owner's own (their conversations with their bots, a bot's helpers, a routine): no organization counts it, the owner's
+// "Usage and limits" does. The month turns on the 1st in the install's time zone, the same one the bot caps use.
+//
+// Limits are soft by a few seconds' worth of spend: a turn is judged before it starts on what the finished turns cost (`check`),
+// and while it runs on T3's live figures every few seconds (`live`, room-turn.mts), which stops it once a limit is crossed. A
+// limit that applies to the person but can't be checked (the ledger unread for minutes, the file unreadable) refuses
+// (`not-checked`); with no limit that applies, nothing is asked of the ledger.
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { Role } from "../shared/people.mts";
@@ -28,15 +34,20 @@ import {
   type RoomUsage,
   type UsageLine,
 } from "../shared/org-spend.mts";
-import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
+import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { EMPTY_PRICES, priceTokens, tokenTotal, type PriceBook, type SpendDisplay } from "../shared/spend.mts";
 import { dayIn, type UsageEntry } from "./bot-usage.mts";
 import type { AttributionSource } from "./room-author.mts";
+import type { LiveTurn } from "./spend-live.mts";
 import { replaceFile } from "./safe-write.mts";
 
 /** The default share of a limit at which it warns: Settings › Usage and limits' "Warn at". */
 export const DEFAULT_WARN_AT = 0.8;
 const MAX_MONTHS = 12;
+/** A read of the ledger older than this can't say a person is under a limit: their turn is `not-checked`. */
+export const STALE_MS = 5 * 60_000;
+/** How long new marks wait before they are written: one write for a burst of turns. */
+const SAVE_DELAY_MS = 5_000;
 
 type OrgLimits = { org?: number; rooms: Record<string, number>; people: Record<string, number> };
 type OrgSpendFile = {
@@ -67,13 +78,13 @@ export type OrgSpendDeps = {
   zone: () => Promise<string>;
   /** Whose a turn was: tried in order, and the first that knows wins. */
   sources: () => Promise<readonly AttributionSource[]>;
-  /** The organization of a bot, or null. A turn no source knows is the bot's organization's, with no room and nobody. */
-  botOrg: (slug: string) => string | null;
   /** The makers whose AI account is a subscription (a plan with a price): what they cost here is an estimate. */
   subscriptionMakers?: () => Promise<ReadonlySet<Maker>>;
   /** Where a limit warns, 0 to 1. */
   warnAt?: () => Promise<number>;
   display?: () => Promise<SpendDisplay>;
+  /** The file couldn't be read as limits (kept aside as `name`): the server owner is told, not only the log. */
+  broken?: (name: string) => void;
   /** The rooms of an organization (those the person may open are decided by the caller). */
   rooms: (orgId: string) => Promise<ReadonlyArray<{ id: string; name: string }>>;
   /** The people of an organization. The server owner is not listed: their turns are nobody's. */
@@ -167,8 +178,6 @@ function readFile(raw: unknown): OrgSpendFile | null {
   return { version: 1, limits, attributed, warned };
 }
 
-const reached = (limit: number | undefined, acc: Acc | undefined) => limit !== undefined && (acc?.usd ?? 0) >= limit;
-
 /** One line of the screen from what was spent and the limit it has. */
 const line = (acc: Acc | undefined, limit: number | undefined, warnAt: number): UsageLine => {
   const sum = acc ?? NONE;
@@ -195,33 +204,60 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     return next;
   };
 
+  /**
+   * The file, read once. Missing: no limits yet. Not JSON or not an org-spend file: kept aside under a name of its own (never
+   * over an earlier one) and the owner is told, so a save can't drop the limits it held. Any other error (a disk that can't be
+   * read now) is thrown: nothing is decided on limits that couldn't be read, and the next call tries again.
+   */
   async function load(): Promise<OrgSpendFile> {
     if (state) return state;
+    let text: string;
     try {
-      const saved = readFile(JSON.parse(await fs.readFile(deps.file, "utf8")));
-      if (!saved) throw new Error("not an org-spend file");
-      state = saved;
+      text = await fs.readFile(deps.file, "utf8");
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") {
-        // Never overwrite a file that could not be read: that would drop every limit on the next save.
-        await fs.rename(deps.file, `${deps.file}.broken`).catch(() => {});
-        log(`org-spend: file unreadable; kept as ${path.basename(deps.file)}.broken`);
-      }
-      state = { version: 1, limits: {}, attributed: {}, warned: {} };
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+      return (state = { version: 1, limits: {}, attributed: {}, warned: {} });
     }
-    return state;
+    let saved: OrgSpendFile | null = null;
+    try {
+      saved = readFile(JSON.parse(text));
+    } catch {}
+    if (!saved) {
+      const name = `${path.basename(deps.file)}.broken-${new Date(now()).toISOString().replace(/[:.]/g, "-")}`;
+      await fs.link(deps.file, path.join(path.dirname(deps.file), name)); // fails rather than replace one already there
+      await fs.unlink(deps.file);
+      log(`org-spend: file unreadable; kept as ${name}`);
+      deps.broken?.(name);
+      return (state = { version: 1, limits: {}, attributed: {}, warned: {} });
+    }
+    return (state = saved);
   }
+  let saveTimer: ReturnType<typeof setTimeout> | null = null;
   async function save() {
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = null;
     await fs.mkdir(path.dirname(deps.file), { recursive: true, mode: 0o700 });
     await replaceFile(deps.file, `${JSON.stringify(state)}\n`, 0o600);
+  }
+  /** New marks are written a few seconds later, once for a burst of turns; a limit or a warning is written at once. */
+  function saveSoon() {
+    if (saveTimer) return;
+    saveTimer = setTimeout(() => {
+      saveTimer = null;
+      void serial(save).catch((error) => log(`org-spend: couldn't save: ${(error as Error).message}`));
+    }, SAVE_DELAY_MS);
+    saveTimer.unref?.();
   }
 
   // ---- What the ledger holds, attributed ----
 
   let rows: Row[] = [];
+  /** The ledger keys the last read had: a live turn already among them isn't counted twice. */
+  let ledgerKeys = new Set<string>();
   /** The current month's sums as of the last refresh: what `allows` reads, so it never waits. */
   let snapshot: { month: string; zone: string; totals: Totals; at: number } | null = null;
   let refreshing: Promise<void> | null = null;
+  let again: Promise<void> | null = null;
 
   const warnAtNow = async () => {
     const value = await deps.warnAt?.().catch(() => null);
@@ -245,18 +281,23 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       let attribution: TurnAttribution | null = s.attributed[entry.key] ?? null;
       if (!attribution) {
         const key = { ...(entry.run ? { run: entry.run } : {}), ...(entry.thread ? { thread: entry.thread } : {}) };
+        let found: ReturnType<AttributionSource> = null;
         for (const source of sources) {
-          attribution = source(key);
-          if (attribution) break;
+          found = source(key);
+          if (found) break;
         }
-        if (attribution) {
+        // A turn no source knows is the server owner's own (their chats, a bot's helpers, a routine): no organization counts it.
+        if (!found) continue;
+        attribution = {
+          orgId: found.orgId,
+          roomId: found.roomId,
+          personId: found.personId,
+          privateChat: found.privateChat,
+        };
+        // A guess from the thread alone counts for this read only: the next one may know the run, and whose it was.
+        if (!found.provisional) {
           s.attributed[entry.key] = attribution;
           changed = true;
-        } else {
-          const orgId = deps.botOrg(entry.bot);
-          // A turn in no organization is the server owner's own: no organization counts it.
-          if (!orgId) continue;
-          attribution = { orgId, roomId: null, personId: null, privateChat: false };
         }
       }
       const tokens = { input: entry.input, cached: entry.cached, cacheWrite: entry.cacheWrite, output: entry.output };
@@ -283,20 +324,32 @@ export function createOrgSpend(deps: OrgSpendDeps) {
         }
     }
     rows = next;
+    ledgerKeys = live;
     const at = now();
     const month = dayIn(zone, at).slice(0, 7);
     snapshot = { month, zone, totals: totalsOf(rows, month), at };
-    if (changed) await save().catch((error) => log(`org-spend: couldn't save: ${(error as Error).message}`));
+    if (changed) saveSoon();
     await warnAdmins().catch((error) => log(`org-spend: ${(error as Error).message}`));
   }
 
-  /** Reads the ledger again unless a read newer than `maxAgeMs` is there. One read at a time, shared by whoever asks. */
-  function refresh({ maxAgeMs = 0 }: { maxAgeMs?: number } = {}): Promise<void> {
-    if (snapshot && now() - snapshot.at < maxAgeMs) return Promise.resolve();
-    refreshing ??= serial(refreshNow)
+  const start = () =>
+    (refreshing = serial(refreshNow)
       .catch((error) => log(`org-spend: ${(error as Error).message}`))
-      .finally(() => (refreshing = null));
-    return refreshing;
+      .finally(() => (refreshing = null)));
+  /**
+   * Reads the ledger again unless a read newer than `maxAgeMs` is there. One read at a time, shared by whoever asks. `fresh`
+   * (the ledger just took new turns) never reuses a read already under way, which may have started before them: it waits for
+   * that one and reads again.
+   */
+  function refresh({ maxAgeMs = 0, fresh = false }: { maxAgeMs?: number; fresh?: boolean } = {}): Promise<void> {
+    if (!fresh && snapshot && now() - snapshot.at < maxAgeMs) return Promise.resolve();
+    if (!refreshing) return start();
+    if (!fresh) return refreshing;
+    again ??= refreshing.then(() => {
+      again = null;
+      return refreshing ?? start();
+    });
+    return again;
   }
 
   // ---- Limits ----
@@ -321,27 +374,73 @@ export function createOrgSpend(deps: OrgSpendDeps) {
    * May a turn that a person started run. The server owner's own turns (`personId: null`) and a turn in no organization are never
    * stopped here: the owner's limits are the bot caps (spend.mts). The most specific limit that is reached is the reason.
    */
+  /** Whether any limit applies to this turn: with none, nothing needs the ledger. Limits that can't be read apply. */
+  const limited = (attribution: TurnAttribution): boolean => {
+    if (!state) return true;
+    const limits = state.limits[attribution.orgId];
+    if (!limits) return false;
+    return (
+      limits.org !== undefined ||
+      (attribution.personId !== null && limits.people[attribution.personId] !== undefined) ||
+      (attribution.roomId !== null && limits.rooms[attribution.roomId] !== undefined)
+    );
+  };
+
+  /** The decision on the last read, with `extraUsd` (what the turn running now used so far) added to each sum. */
+  function decide(attribution: TurnAttribution, extraUsd: number): SpendDecision {
+    if (attribution.personId === null || !limited(attribution)) return { ok: true };
+    if (!state) return SPEND_NOT_CHECKED;
+    const limits = state.limits[attribution.orgId]!;
+    const standing = current();
+    if (!standing || now() - snapshot!.at > STALE_MS) return SPEND_NOT_CHECKED;
+    const { totals, resetsAt } = standing;
+    const zone = snapshot!.zone;
+    const over = (limit: number | undefined, acc: Acc | undefined) =>
+      limit !== undefined && (acc?.usd ?? 0) + extraUsd >= limit;
+    if (over(limits.people[attribution.personId], totals.person.get(pairKey(attribution.orgId, attribution.personId))))
+      return { ok: false, reason: "person-limit", resetsAt, zone };
+    if (
+      attribution.roomId &&
+      over(limits.rooms[attribution.roomId], totals.room.get(pairKey(attribution.orgId, attribution.roomId)))
+    )
+      return { ok: false, reason: "room-limit", resetsAt, zone };
+    if (over(limits.org, totals.org.get(attribution.orgId))) return { ok: false, reason: "org-limit", resetsAt, zone };
+    return { ok: true };
+  }
+
   const gate = {
-    allows(attribution: TurnAttribution): SpendDecision {
-      if (!state || attribution.personId === null) return { ok: true };
-      const limits = state.limits[attribution.orgId];
-      const standing = current();
-      if (!limits || !standing) return { ok: true };
-      const { totals, resetsAt } = standing;
-      const person = limits.people[attribution.personId];
-      if (reached(person, totals.person.get(pairKey(attribution.orgId, attribution.personId))))
-        return { ok: false, reason: "person-limit", resetsAt };
-      const room = attribution.roomId ? limits.rooms[attribution.roomId] : undefined;
-      if (attribution.roomId && reached(room, totals.room.get(pairKey(attribution.orgId, attribution.roomId))))
-        return { ok: false, reason: "room-limit", resetsAt };
-      if (reached(limits.org, totals.org.get(attribution.orgId))) return { ok: false, reason: "org-limit", resetsAt };
-      return { ok: true };
-    },
-    /** `allows`, after the ledger was read again if it is older than `maxAgeMs` (default 10 s). */
+    /** On the last read, without waiting. A limit that applies but couldn't be checked lately refuses (`not-checked`). */
+    allows: (attribution: TurnAttribution): SpendDecision => decide(attribution, 0),
+    /** `allows`, after the ledger was read again if it is older than `maxAgeMs` (default 10 s). Never throws. */
     async check(attribution: TurnAttribution, maxAgeMs = 10_000): Promise<SpendDecision> {
-      await load();
-      await refresh({ maxAgeMs });
-      return gate.allows(attribution);
+      if (attribution.personId === null) return { ok: true };
+      try {
+        await load();
+        if (limited(attribution)) await refresh({ maxAgeMs });
+      } catch (error) {
+        log(`org-spend: couldn't check a turn: ${(error as Error).message}`);
+      }
+      return decide(attribution, 0);
+    },
+    /**
+     * `check` for a turn that is running: what its turns used so far (T3's live figures and its finished turns the ledger
+     * doesn't have yet) counts too, so a long, expensive turn is stopped when it crosses a limit, not after.
+     */
+    async live(attribution: TurnAttribution, running: readonly LiveTurn[]): Promise<SpendDecision> {
+      if (attribution.personId === null) return { ok: true };
+      try {
+        await load();
+        if (!limited(attribution)) return { ok: true };
+        await refresh({ maxAgeMs: 10_000 });
+        const prices = await deps.prices().catch(() => EMPTY_PRICES);
+        let usd = 0;
+        for (const turn of running)
+          if (!ledgerKeys.has(turn.key)) usd += priceTokens(turn.tokens, prices[turn.model]) ?? 0;
+        return decide(attribution, usd);
+      } catch (error) {
+        log(`org-spend: couldn't check a running turn: ${(error as Error).message}`);
+        return decide(attribution, 0);
+      }
     },
   };
 
@@ -418,13 +517,17 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       for (const [personId, limit] of Object.entries(limits.people))
         await consider(orgId, "person", personId, limit, standing.totals.person.get(pairKey(orgId, personId)));
     }
-    if (sent.length !== before) await save();
-    else if (!sent.length) delete s.warned[month];
+    let dirty = sent.length !== before;
+    if (!sent.length) delete s.warned[month];
     // Months long past are forgotten.
     for (const old of Object.keys(s.warned)
       .filter((name) => name < month)
-      .slice(0, -2))
+      .toSorted()
+      .slice(0, -2)) {
       delete s.warned[old];
+      dirty = true;
+    }
+    if (dirty) await save();
   }
 
   // ---- What the screens read ----
@@ -522,7 +625,17 @@ export function createOrgSpend(deps: OrgSpendDeps) {
         blockedBy: decision.ok ? null : decision.reason,
       };
     });
-    return { month, zone, resetsAt: nextMonthStart(zone, now()), warnAt, display: await displayNow(), orgs: out };
+    // Only the unit and the quote: what the owner's plans cost is theirs. "% of the plan" is a share of the owner's plan, not
+    // the person's: they count in money (reais when the install has a quote).
+    const shown = await displayNow();
+    const display: SpendDisplay | null = shown
+      ? {
+          unit: shown.unit === "percent" ? (shown.usdBrl > 0 ? "brl" : "usd") : shown.unit,
+          usdBrl: shown.usdBrl,
+          planUsd: null,
+        }
+      : null;
+    return { month, zone, resetsAt: nextMonthStart(zone, now()), warnAt, display, orgs: out };
   }
 
   return {
@@ -542,6 +655,15 @@ export function createOrgSpend(deps: OrgSpendDeps) {
         delete s.limits[orgId];
         for (const [entry, attribution] of Object.entries(s.attributed))
           if (attribution.orgId === orgId) delete s.attributed[entry];
+        const its = (key: string) =>
+          key === `org:${orgId}` ||
+          key === `org:${orgId}:limit` ||
+          key.startsWith(`room:${orgId}:`) ||
+          key.startsWith(`person:${orgId}:`);
+        for (const [month, keys] of Object.entries(s.warned)) {
+          s.warned[month] = keys.filter((key) => !its(key));
+          if (!s.warned[month]!.length) delete s.warned[month];
+        }
         await save();
       }),
   };

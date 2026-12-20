@@ -240,9 +240,9 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const queue = useRef<UndoQueue<NeedView> | null>(null);
   queue.current ??= createUndoQueue<NeedView>({
-    commit: async (need) => {
+    commit: async (need, leaving) => {
       setGone((was) => new Set(was).add(need.id));
-      const taken = await commitDismissal(need);
+      const taken = await commitDismissal(need, leaving);
       if (!taken)
         setGone((was) => {
           const next = new Set(was);
@@ -260,7 +260,7 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
       toast(t("needs.dismissFailed"));
       void loadHome();
     });
-    const leave = () => void own.flush();
+    const leave = () => void own.flush({ leaving: true }); // keepalive: the tab closing doesn't cancel it
     window.addEventListener("pagehide", leave);
     return () => {
       window.removeEventListener("pagehide", leave);

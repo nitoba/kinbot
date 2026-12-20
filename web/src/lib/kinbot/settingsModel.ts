@@ -9,6 +9,7 @@ export type SectionId =
   | "account"
   | "organization"
   | "people"
+  | "team-usage"
   | "general"
   | "appearance"
   | "notifications"
@@ -159,6 +160,17 @@ export const SECTIONS: readonly SettingsSection[] = [
     rows: [
       row("people.list", "people.settings.title", "people.settings.sub"),
       row("people.invite", "people.invite", "people.invite.sheet.lead"),
+    ],
+  }),
+  // (organizations stage 3) What the organization used this month, by room and person, and its limits: admins and the owner.
+  build({
+    id: "team-usage",
+    group: "you",
+    label: "teamUsage.title",
+    subtitle: "teamUsage.sub",
+    rows: [
+      row("team-usage.month", "teamUsage.title", "teamUsage.sub"),
+      row("team-usage.limits", "teamUsage.setLimit", "teamUsage.editor.usd"),
     ],
   }),
   build({

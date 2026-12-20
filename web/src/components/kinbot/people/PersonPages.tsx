@@ -1,7 +1,7 @@
 // The pages of someone invited that are not a room or Settings: Início (the welcome the first time, then their rooms),
 // Needs you (only what is theirs), and "Not found", which is all a person is told about anything that isn't theirs.
 import { clsx } from "clsx";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowLeftIcon } from "../../../icons";
 import { GroupAvatar } from "../../Avatar";
 import { fmt, t } from "../../../lib/i18n";
@@ -9,12 +9,14 @@ import { helloText } from "../../../lib/kinbot/account/accountModel";
 import { markWelcomed, welcomed, mayWrite } from "../../../lib/kinbot/people/model";
 import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
 import { roomUnread } from "../../../lib/kinbot/roomUnread";
-import { openHome, selectRoom, useApp } from "../../../store";
+import { openHome, selectRoom, toast, useApp } from "../../../store";
 import { Pill } from "../../ui";
 import { Empty } from "../finish";
 import { KinbotMark } from "../KinbotMark";
 import type { RoomSummary } from "../../../lib/rooms";
 import { homeUnread, loadHome, useHome, type NeedView } from "../../../lib/kinbot/people/roomRequests";
+import { commitDismissal } from "../../../lib/kinbot/people/needDismiss";
+import { createUndoQueue, type UndoQueue } from "../../../lib/kinbot/people/undoQueue";
 import { PersonBadge, roleName } from "./PeopleParts";
 
 function Head({ title, narrow, onBack }: { title: string; narrow: boolean; onBack?: () => void }) {
@@ -182,10 +184,10 @@ const NEED_TEXT = {
 } as const;
 
 /** One thing waiting for them: which room, which bot, and what (an approval they may answer, a question, a message nobody answered). */
-function Need({ need }: { need: NeedView }) {
+function Need({ need, onDismiss }: { need: NeedView; onDismiss?: (need: NeedView) => void }) {
   const at = need.at ? new Date(need.at) : null;
   return (
-    <li>
+    <li className={need.kind === "failed" && onDismiss ? "people-need-with-dismiss" : undefined}>
       <button type="button" className="people-room-card" data-need={need.kind} onClick={() => selectRoom(need.roomId)}>
         <span className="people-row-copy">
           <b>{t(NEED_TEXT[need.kind], { bot: need.botName ?? "", room: need.roomName })}</b>
@@ -196,6 +198,30 @@ function Need({ need }: { need: NeedView }) {
           </span>
         </span>
       </button>
+      {need.kind === "failed" && onDismiss && (
+        <Pill
+          variant="ghost"
+          className="people-need-dismiss"
+          aria-label={t("people.needs.dismiss.aria", { room: need.roomName })}
+          onClick={() => onDismiss(need)}
+        >
+          {t("people.needs.dismiss")}
+        </Pill>
+      )}
+    </li>
+  );
+}
+
+/** What stands where a failure was, for a few seconds: it was dismissed, and Undo takes it back. */
+function Dismissed({ need, onUndo }: { need: NeedView; onUndo: (id: string) => void }) {
+  return (
+    <li className="people-need-undone" role="status" data-testid="need-dismissed">
+      <span>
+        {t("people.needs.dismissed")} · #{need.roomName}
+      </span>
+      <Pill variant="ghost" onClick={() => onUndo(need.id)}>
+        {t("people.needs.undo")}
+      </Pill>
     </li>
   );
 }
@@ -208,6 +234,41 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
     void loadHome();
   }, []);
   const waiting = (needs ?? []).filter((need) => roomsById[need.roomId]);
+  // A failure they dismiss leaves the list at once and is sent only after a few seconds, so Undo is a real undo (undoQueue.ts).
+  const [undoing, setUndoing] = useState<readonly NeedView[]>([]);
+  // Sent, and not yet gone from what the gateway lists: it must not come back for a moment.
+  const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
+  const queue = useRef<UndoQueue<NeedView> | null>(null);
+  queue.current ??= createUndoQueue<NeedView>({
+    commit: async (need, leaving) => {
+      setGone((was) => new Set(was).add(need.id));
+      const taken = await commitDismissal(need, leaving);
+      if (!taken)
+        setGone((was) => {
+          const next = new Set(was);
+          next.delete(need.id);
+          return next;
+        });
+      else void loadHome();
+      return taken;
+    },
+    onChange: setUndoing,
+  });
+  useEffect(() => {
+    const own = queue.current!;
+    own.failed(() => {
+      toast(t("needs.dismissFailed"));
+      void loadHome();
+    });
+    const leave = () => void own.flush({ leaving: true }); // keepalive: the tab closing doesn't cancel it
+    window.addEventListener("pagehide", leave);
+    return () => {
+      window.removeEventListener("pagehide", leave);
+      void own.flush();
+    };
+  }, []);
+  const undone = new Set(undoing.map((need) => need.id));
+  const showing = waiting.filter((need) => !gone.has(need.id));
   return (
     <section aria-label={t("needs.title")} className="flex min-w-0 flex-1 flex-col bg-chat">
       <Head title={t("needs.title")} narrow={narrow} {...(onBack ? { onBack } : {})} />
@@ -220,15 +281,19 @@ export function PersonNeeds({ narrow, onBack }: { narrow: boolean; onBack?: () =
         >
           {!narrow && <h1 className="font-display text-[28px] leading-9 font-semibold">{t("needs.title")}</h1>}
           <p className="people-quiet">{t("people.needs.sub")}</p>
-          {waiting.length === 0 ? (
+          {showing.length === 0 ? (
             <Empty mood="happy" title={t("people.needs.none")}>
               {t("people.needs.noneText")}
             </Empty>
           ) : (
             <ul className="people-rooms-grid" data-testid="needs">
-              {waiting.map((need) => (
-                <Need key={need.id} need={need} />
-              ))}
+              {showing.map((need) =>
+                undone.has(need.id) ? (
+                  <Dismissed key={need.id} need={need} onUndo={(id) => queue.current!.undo(id)} />
+                ) : (
+                  <Need key={need.id} need={need} onDismiss={(one) => queue.current!.start(one)} />
+                ),
+              )}
             </ul>
           )}
         </div>

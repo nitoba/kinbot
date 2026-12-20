@@ -12,6 +12,7 @@ import type { OrganizationsStore } from "./organizations-store.mts";
 import { createPeople, createPrincipalResolver, type ResolverOptions } from "./people.mts";
 import { createInviteRoutes } from "./routes/invites.mts";
 import { createPeopleRoutes } from "./routes/people.mts";
+type ComponentProps<T extends (...args: never[]) => unknown> = Parameters<T>[0];
 import type { createAccountRoutes } from "./routes/account.mts";
 import type { SendFn } from "./routes/router.mts";
 
@@ -47,6 +48,8 @@ export type PeopleWireDeps = {
   send: SendFn;
   now?: () => number;
   implicitOwner?: boolean;
+  /** Team usage and limits (stage 3): the routes behind Settings › Team usage and a person's own use. */
+  usage?: ComponentProps<typeof createPeopleRoutes>["usage"];
   /** A person has no organization left: what is theirs outside the account goes with them (people.mts). */
   forgotten?: (personId: string) => void;
 };
@@ -147,6 +150,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     reach,
     ...(deps.insecure ? { insecure: deps.insecure } : {}),
     ...(deps.linkOrigin ? { origin: deps.linkOrigin } : {}),
+    ...(deps.usage ? { usage: deps.usage } : {}),
     ready: () => account.status() === "ready",
     readBody,
     requireJson,

@@ -15,7 +15,16 @@ import {
   type FormEvent,
   type KeyboardEvent,
 } from "react";
-import { AtSignIcon, ChevronLeftIcon, EyeIcon, HashIcon, SendIcon, ShieldCheckIcon } from "../../../icons";
+import {
+  AtSignIcon,
+  ChevronLeftIcon,
+  EyeIcon,
+  HashIcon,
+  PaperclipIcon,
+  SendIcon,
+  ShieldCheckIcon,
+  XIcon,
+} from "../../../icons";
 import type {
   ProgressKind,
   ReplyProgress,
@@ -33,6 +42,21 @@ import { fmt, t } from "../../../lib/i18n";
 import { startsDay, useLocalCalendar } from "../../../lib/messageTime";
 import { clearRoomDraft, readRoomDraft, writeRoomDraft } from "../../../lib/roomDrafts";
 import { mayWrite } from "../../../lib/kinbot/people/model";
+import {
+  AttachError,
+  attachWords,
+  attachmentsOf,
+  precheck,
+  uploadRoomFile,
+} from "../../../lib/kinbot/people/roomFiles";
+import {
+  HIT_WORDS,
+  hitHolds,
+  isLimitReason,
+  limitHitOf,
+  resetDay,
+  type LimitHit,
+} from "../../../lib/kinbot/people/teamUsage";
 import { useMembership, useMyRole } from "../../../lib/kinbot/people/personStore";
 import {
   replyShows,
@@ -53,7 +77,7 @@ import {
 } from "../../../lib/kinbot/people/roomRequests";
 import { newSinceIndex } from "../../../lib/kinbot/roomUnread";
 import type { MemberView, RoomTurn, RoomView } from "../../../lib/rooms";
-import { ensureRoom, sendRoomMessage, useApp } from "../../../store";
+import { ensureRoom, sendRoomMessage, useApp, type Attachment } from "../../../store";
 import { Empty } from "../finish";
 import { NewSinceDivider, RoomUserMessage } from "../RoomUserMessage";
 import { useRoomVisit } from "../useRoomVisit";
@@ -391,10 +415,16 @@ function Skipped({ bots }: { bots: { name: string; reasons: string[] }[] }) {
     <ul className="people-skipped" data-testid="skipped">
       {bots.map((bot) => (
         <li key={bot.name}>
-          {t("people.skipped.line", {
-            bot: bot.name,
-            reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
-          })}
+          {bot.reasons.every(isLimitReason)
+            ? // (stage 3) A team limit held it back: not that it can't be shared, but that the month's limit was reached.
+              t("teamUsage.skipped.line", {
+                bot: bot.name,
+                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+              })
+            : t("people.skipped.line", {
+                bot: bot.name,
+                reason: fmt.list(bot.reasons.map((reason) => skipReason(reason))),
+              })}
         </li>
       ))}
     </ul>
@@ -410,6 +440,9 @@ const SKIP_REASONS: Record<string, MessageKey> = {
   adopted: "people.skipped.reason.adopted",
   remote: "people.skipped.reason.remote",
   "not-checked": "people.skipped.reason.not-checked",
+  "person-limit": "teamUsage.skipped.person-limit",
+  "room-limit": "teamUsage.skipped.room-limit",
+  "org-limit": "teamUsage.skipped.org-limit",
 };
 const skipReason = (reason: string) => t(SKIP_REASONS[reason] ?? "people.skipped.reason.other");
 
@@ -633,12 +666,41 @@ function QuestionForm({
   );
 }
 
-/** The place to write: a sentence of its own, @ to call a bot, Enter to send. What was half written is kept for the room. */
+/** What a limit told each room it stopped a message, kept while the page is open: the composer shows it again on a return to the room. */
+const limitHits = new Map<string, LimitHit>();
+
+/** One file on its way to a message: the name, how much has gone, and the room's own file once it is there. */
+type Pending = { key: string; name: string; progress: number; file: RoomFileView | null };
+let pendingKey = 0;
+
+/** The place to write: a sentence of its own, @ to call a bot, Enter to send, a paperclip for files. What was half written is kept for the room. */
 function Composer({ roomId, name }: { roomId: string; name: string }) {
   const [text, setText] = useState(() => readRoomDraft(roomId).text);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [files, setFilesState] = useState<Pending[]>([]);
+  // The list as it is now, not as this render saw it: a file picked while others upload counts them all against the cap.
+  const filesNow = useRef<Pending[]>([]);
+  const setFiles = (change: (was: Pending[]) => Pending[]) => {
+    filesNow.current = change(filesNow.current);
+    setFilesState(filesNow.current);
+  };
+  /** The uploads under way, by row: the X stops one, leaving the room stops them all. */
+  const uploads = useRef(new Map<string, AbortController>());
+  useEffect(() => {
+    const running = uploads.current;
+    return () => {
+      for (const upload of running.values()) upload.abort();
+      running.clear();
+    };
+  }, []);
+  const [problems, setProblems] = useState<{ key: number; text: string }[]>([]);
+  const [hit, setHit] = useState<LimitHit | null>(() => {
+    const kept = limitHits.get(roomId);
+    return kept && hitHolds(kept) ? kept : null;
+  });
   const field = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
   const offline = useApp((state) => state.offline);
   useEffect(() => {
     writeRoomDraft(roomId, { text, attachments: [], uploading: [] });
@@ -651,18 +713,68 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
     // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- measured again whenever the words change
   }, [text]);
 
+  const ready = files.flatMap((item) => (item.file ? [item.file] : []));
+  const sending = files.some((item) => !item.file);
+  const stopped = hit !== null && hitHolds(hit);
+
+  const problem = (words: string) => setProblems((was) => [...was, { key: ++pendingKey, text: words }].slice(-4));
+
+  /** One file after the other: the gateway takes two a person at a time, and each says how far it is. */
+  const addFiles = async (chosen: FileList | File[]) => {
+    setProblems([]);
+    for (const file of Array.from(chosen)) {
+      const key = String(++pendingKey);
+      if (filesNow.current.length + 1 > 10) {
+        problem(t(attachWords("too-many"), { name: file.name }));
+        continue;
+      }
+      const refused = precheck(file);
+      if (refused) {
+        problem(t(attachWords(refused), { name: file.name }));
+        continue;
+      }
+      setFiles((was) => [...was, { key, name: file.name, progress: 0, file: null }]);
+      const upload = new AbortController();
+      uploads.current.set(key, upload);
+      try {
+        const uploaded = await uploadRoomFile(
+          roomId,
+          file,
+          (progress) => setFiles((was) => was.map((item) => (item.key === key ? { ...item, progress } : item))),
+          upload.signal,
+        );
+        setFiles((was) => was.map((item) => (item.key === key ? { ...item, progress: 1, file: uploaded } : item)));
+      } catch (cause) {
+        setFiles((was) => was.filter((item) => item.key !== key));
+        // Stopped with its X, or the room was left: nothing to tell.
+        if (!upload.signal.aborted)
+          problem(t(attachWords(cause instanceof AttachError ? cause.code : "other"), { name: file.name }));
+      } finally {
+        uploads.current.delete(key);
+      }
+    }
+  };
+
   const send = async (event?: FormEvent) => {
     event?.preventDefault();
     const words = text.trim();
-    if (!words || busy) return;
+    if ((!words && ready.length === 0) || busy || sending || stopped) return;
     setBusy(true);
     setError(null);
     try {
-      await sendRoomMessage(roomId, words, []);
+      await sendRoomMessage(roomId, words, [], null, attachmentsOf(ready) as Attachment[]);
       setText("");
+      setFiles(() => []);
+      setProblems([]);
+      limitHits.delete(roomId);
       clearRoomDraft(roomId);
     } catch (cause) {
-      setError(cause instanceof Error && cause.message ? cause.message : t("people.room.sendFailed"));
+      // (stage 3) A limit stopped it (429 `spend-limit`): what they wrote and attached stays, and the room says whose limit it is.
+      const stoppedBy = limitHitOf(cause);
+      if (stoppedBy) {
+        limitHits.set(roomId, stoppedBy);
+        setHit(stoppedBy);
+      } else setError(cause instanceof Error && cause.message ? cause.message : t("people.room.sendFailed"));
     } finally {
       setBusy(false);
     }
@@ -673,13 +785,98 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
     void send();
   };
   return (
-    <form className="people-composer" onSubmit={send}>
+    <form className="people-composer" onSubmit={send} data-limit={stopped ? hit.reason : undefined}>
+      {stopped && (
+        <div className="team-hit" role="alert" data-testid="limit-hit">
+          <b>{t(HIT_WORDS[hit.reason].title)}</b>
+          <i>{t(HIT_WORDS[hit.reason].text, { date: hit.resetsAt ? resetDay(hit.resetsAt, hit.zone) : "—" })}</i>
+          <i>{t("teamUsage.room.draft")}</i>
+          <Pill
+            variant="soft"
+            onClick={() => {
+              limitHits.delete(roomId);
+              setHit(null);
+            }}
+          >
+            {t("words.tryAgain")}
+          </Pill>
+        </div>
+      )}
       {error && (
         <p className="people-composer-error" role="alert">
           {error}
         </p>
       )}
+      {problems.length > 0 && (
+        <ul className="people-attach-problems" role="alert" data-testid="attach-problems">
+          {problems.map((one) => (
+            <li key={one.key}>{one.text}</li>
+          ))}
+        </ul>
+      )}
+      {files.length > 0 && (
+        <ul className="people-attach-list" data-testid="attach-list">
+          {files.map((item) => (
+            <li key={item.key} data-state={item.file ? "ready" : "sending"}>
+              <span className="people-attach-name" title={item.name}>
+                {item.file ? item.name : t("people.attach.sending", { name: item.name })}
+              </span>
+              {!item.file && (
+                <span
+                  className="kf-meter people-attach-meter"
+                  role="meter"
+                  aria-valuemin={0}
+                  aria-valuemax={100}
+                  aria-valuenow={Math.round(item.progress * 100)}
+                  aria-label={item.name}
+                >
+                  <span style={{ ["--value" as string]: Math.max(2, Math.round(item.progress * 100)) }} />
+                </span>
+              )}
+              {!item.file && (
+                <span className="people-attach-pct tabular">
+                  {t("people.attach.percent", { percent: Math.round(item.progress * 100) })}
+                </span>
+              )}
+              <button
+                type="button"
+                className="people-attach-x"
+                aria-label={t("people.attach.remove", { name: item.name })}
+                onClick={() => {
+                  // A file still on its way stops here. One already there stays the room's, unnamed: no message will claim it.
+                  uploads.current.get(item.key)?.abort();
+                  setFiles((was) => was.filter((one) => one.key !== item.key));
+                }}
+              >
+                <XIcon size={12} aria-hidden="true" />
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
       <div className="people-composer-box">
+        <input
+          ref={picker}
+          type="file"
+          multiple
+          hidden
+          data-testid="attach-input"
+          onChange={(event) => {
+            const chosen = event.target.files ? Array.from(event.target.files) : [];
+            event.target.value = "";
+            if (chosen.length) void addFiles(chosen);
+          }}
+        />
+        <IconButton
+          type="button"
+          className="people-composer-attach"
+          aria-label={t("people.attach")}
+          title={t("people.attach")}
+          disabled={busy || stopped}
+          onClick={() => picker.current?.click()}
+        >
+          <PaperclipIcon size={17} />
+        </IconButton>
         <textarea
           ref={field}
           rows={1}
@@ -707,7 +904,7 @@ function Composer({ roomId, name }: { roomId: string; name: string }) {
         <button
           type="submit"
           className="people-send"
-          disabled={!text.trim() || busy || offline}
+          disabled={(!text.trim() && ready.length === 0) || busy || sending || offline || stopped}
           aria-label={t("words.send")}
           title={t("words.send")}
         >

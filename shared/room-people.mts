@@ -264,3 +264,37 @@ export type RoomFileRefusal =
   | "room-full" // 507: the room's folder is at its limit
   | "unknown-file" // 404 on a message: a file it names is not the sender's, or was already sent
   | "t3-failed"; // 502: the bots' copy couldn't be made; nothing was kept, try again
+
+// ---------- Whose turn a bot's work was (organizations stage 3: team usage and limits) ----------
+
+/**
+ * Every bot turn is attributed to this key, and the spend ledger is summed by it (server/org-spend.mts). `personId` is null for the
+ * server owner's own turns and for work nobody asked for (a routine); a private chat (`privateChat`) names the person it is with and
+ * no room. The key never carries a message, a title or a chat id: only whose it was.
+ */
+export type TurnAttribution = { orgId: string; roomId: string | null; personId: string | null; privateChat: boolean };
+
+/**
+ * Which limit stopped a turn: the person's own, the room's, or the organization's; `not-checked` when a limit applies to them
+ * but the spend couldn't be read (a turn that can't be checked against a limit doesn't run).
+ */
+export type SpendRefusalReason = "person-limit" | "room-limit" | "org-limit" | "not-checked";
+
+/**
+ * `spendGate.allows(attribution)`: may this person-started turn run now. `resetsAt` is when the month turns (ISO), and `zone`
+ * the install's time zone it turns in ("" for `not-checked`).
+ */
+export type SpendDecision = { ok: true } | { ok: false; reason: SpendRefusalReason; resetsAt: string; zone?: string };
+
+/** What a caller answers when the gate itself failed: nothing a person starts runs unchecked. */
+export const SPEND_NOT_CHECKED: SpendDecision = { ok: false, reason: "not-checked", resetsAt: "" };
+
+/** The body of a 429 `spend-limit` (a room post, a private chat's message). */
+export type SpendLimitRefusal = {
+  error: string;
+  code: "spend-limit";
+  reason: SpendRefusalReason;
+  resetsAt: string;
+  /** The time zone the month turns in, for the date the page shows. */
+  zone?: string;
+};

@@ -54,6 +54,7 @@ import { AccessKeys } from "./AccessKeys";
 import { Badge } from "./SignIn";
 import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
 import { roleName } from "../people/PeopleParts";
+import { OwnUsage } from "../people/TeamUsage";
 
 type Dialog =
   | { kind: "password" }
@@ -224,6 +225,8 @@ function ReadyAccount({ narrow }: { narrow: boolean }) {
         onEnd={(device) => setDialog({ kind: "end", device })}
         onOthers={() => setDialog({ kind: "others" })}
       />
+      {/* (stage 3) What someone invited used this month and the limit they have: theirs alone. The server's owner has no organization limit. */}
+      {details.person.role !== "owner" && <OwnUsage />}
       {/* The access keys are the install owner's: someone invited has none to make. */}
       {details.person.role === "owner" && <AccessKeys password narrow={narrow} />}
       <SignOutCard />

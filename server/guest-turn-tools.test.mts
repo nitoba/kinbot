@@ -19,6 +19,7 @@ const person = (personId: string, role: MessageAuthor["role"]): MessageAuthor =>
 });
 const OWNER: MessageAuthor = { personId: "owner", name: "Bruno", serverOwner: true, role: null };
 const room = (slugs: string[], ...turns: { status: string; author?: unknown; fromKey?: string }[]) => ({
+  id: `room-${slugs.join("-")}`,
   members: slugs.map((slug) => ({ slug })),
   turns,
 });
@@ -117,4 +118,42 @@ test("the bots' tool server refuses a member's turn its Vault and self-changes, 
   assert.match((await call("vault_list")).content[0].text, /Sam/);
   rooms = [room(["ops"], { status: "done", author: person("mia", "member") })];
   assert.equal((await call("vault_list")).isError, undefined, "the person's turn is over: the owner's bot again");
+});
+
+test("(stage 3) a routine a bot starts for a person stops at a limit: their turn's, never the owner's or an unlimited one's", async () => {
+  const author = person("mia", "admin");
+  const asked: { orgId: string; roomId: string | null; personId: string | null }[] = [];
+  let stopped: "person-limit" | null = "person-limit";
+  const spend = {
+    orgOf: (roomId: string) => (roomId === "room-ops" ? "org_aaaaaaaaaaaa" : null),
+    check: async (attribution: {
+      orgId: string;
+      roomId: string | null;
+      personId: string | null;
+      privateChat: boolean;
+    }) => {
+      asked.push(attribution);
+      return stopped
+        ? { ok: false as const, reason: stopped, resetsAt: "2027-01-01T00:00:00.000Z" }
+        : { ok: true as const };
+    },
+  };
+  const guard = createGuestToolGuard(async () => [room(["ops"], { status: "running", author })], spend);
+  // The routine's start is a turn Mia started: refused with the limit's words, and it asked about her in that room.
+  const refusal = await guard("ops", guestToolNeed("run_scheduled_task_now"), "run_scheduled_task_now");
+  assert.match(refusal ?? "", /reached their limit/);
+  assert.deepEqual(asked, [{ orgId: "org_aaaaaaaaaaaa", roomId: "room-ops", personId: "mia", privateChat: false }]);
+  // Any other tool (a role's need only) asks nothing about money.
+  asked.length = 0;
+  assert.equal(await guard("ops", guestToolNeed("self_change_setting"), "self_change_setting"), null);
+  assert.deepEqual(asked, []);
+  // Under the limit the routine starts.
+  stopped = null;
+  assert.equal(await guard("ops", guestToolNeed("run_scheduled_task_now"), "run_scheduled_task_now"), null);
+  // The server owner's own turn asks nothing: the bot answers nobody but them.
+  asked.length = 0;
+  stopped = "person-limit";
+  const ownerGuard = createGuestToolGuard(async () => [room(["ops"], { status: "running", author: OWNER })], spend);
+  assert.equal(await ownerGuard("ops", guestToolNeed("run_scheduled_task_now"), "run_scheduled_task_now"), null);
+  assert.deepEqual(asked, []);
 });

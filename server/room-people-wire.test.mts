@@ -45,14 +45,18 @@ test("the approvals a person can answer have no other route than the one that ch
   assert.equal(sends, 2, "T3's answer is sent by the enforcer's rules and by the one route that checks the role");
 });
 
+test("(stage 3) the guard that holds a person's tools also holds the routines they start at a spend limit", () => {
+  assert.match(gateway, /createGuestToolGuard\(\(\) => rooms\.list\(\), teamSpend\)/);
+});
+
 test("(stage 2.11) every tool server a bot reaches asks the guest-turn guard", () => {
   assert.match(
     gateway,
-    /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\)\)/,
+    /createBotTools\(\{\s*guard: \(name, auth\) => guestToolGuard\(auth\.botSlug, guestToolNeed\(name\), name\)/,
   );
   assert.match(gateway, /createExecutorProxy\(\{[\s\S]{0,800}guard: \(slug\) => guestToolGuard\(slug, EXECUTOR_NEED\)/);
   assert.match(
     gateway,
-    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name\) => guestToolGuard\(slug, guestToolNeed\(name\)\)/,
+    /createT3ToolsProxy\(\{[\s\S]{0,200}guard: \(slug, name\) => guestToolGuard\(slug, guestToolNeed\(name\), name\)/,
   );
 });

@@ -232,6 +232,21 @@ test(
       ],
     );
     assert.equal((await bruno.get(`/api/organizations/${org}/invites`)).status, 200);
+    // (stage 3) Team usage through the real gateway: an admin reads their organization's month and their own use; the owner's own list is empty.
+    const month = await bruno.get(`/api/organizations/${org}/usage`);
+    assert.equal(month.status, 200, JSON.stringify(month.body));
+    assert.deepEqual([month.body.orgId, month.body.org.usd, month.body.org.limitUsd], [org, 0, null]);
+    const limit = await bruno.put(`/api/organizations/${org}/usage/limits`, { scope: "org", limitUsd: 25 });
+    assert.deepEqual([limit.status, limit.body.org.limitUsd], [200, 25], JSON.stringify(limit.body));
+    const own = await bruno.get("/api/account/usage");
+    assert.equal(own.status, 200, JSON.stringify(own.body));
+    assert.deepEqual(
+      own.body.orgs.map((one: { orgId: string; usd: number }) => [one.orgId, one.usd]),
+      [[org, 0]],
+    );
+    assert.equal((await owner.get("/api/account/usage")).body.orgs.length, 0);
+    assert.equal((await stranger.get("/api/account/usage")).status, 401);
+    assert.equal((await stranger.get(`/api/organizations/${org}/usage`)).status, 401);
     // The owner is the owner still; a person can't remove them.
     const ana = list.body.people[0].id;
     assert.equal((await bruno.delete(`/api/organizations/${org}/people/${ana}`)).body.code, "protected");

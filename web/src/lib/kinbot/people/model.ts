@@ -90,8 +90,8 @@ export const mayManagePeople = (role: Role | null | undefined) => atLeast(role, 
 /** The Settings sections a person has: their account and how the app looks, and the people of an organization they run. */
 export function personSettingsSections(
   role: Role | null | undefined,
-): readonly ("account" | "appearance" | "people")[] {
-  return mayManagePeople(role) ? ["account", "appearance", "people"] : ["account", "appearance"];
+): readonly ("account" | "appearance" | "people" | "team-usage")[] {
+  return mayManagePeople(role) ? ["account", "appearance", "people", "team-usage"] : ["account", "appearance"];
 }
 
 /** The pages a person's app has. Anything else, said at its address, is "Not found". */

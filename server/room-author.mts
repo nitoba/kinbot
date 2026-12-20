@@ -3,6 +3,7 @@
 // say it is somebody else's. The record is a snapshot (a name changed later does not rewrite what was said), and the bot's prompt
 // names the author as data: a display name is somebody's text, so it is cut down to a few safe characters before any bot reads it.
 // The web reads room-lines.mts, which reads this file: it imports nothing of the server's (principal.mts needs node's types).
+import type { TurnAttribution } from "../shared/room-people.mts";
 type OrgRole = "visitor" | "member" | "admin" | "owner";
 /** The part of `Principal` (principal.mts) an author is worked out from; the real one is assignable to it. */
 type Principal =
@@ -136,7 +137,7 @@ export function runAuthors(
   rooms: ReadonlyArray<{
     turns: ReadonlyArray<{
       author?: MessageAuthor;
-      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string }>;
+      runs: ReadonlyArray<{ runId: string | null; replyRunId?: string; chainRunIds?: readonly string[] }>;
     }>;
   }>,
 ): RunAuthors {
@@ -145,7 +146,76 @@ export function runAuthors(
     for (const turn of room.turns) {
       const author = readAuthor(turn.author);
       if (!author) continue;
-      for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, author);
+      for (const run of turn.runs)
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, author);
     }
   return byRun;
+}
+
+/** What the ledger says about a turn, to find whose it was: the run T3 gave it and the thread it ran in. */
+export type TurnKey = { run?: string; thread?: string };
+/**
+ * Whose a turn was, or null when this source knows nothing of it. `org-spend.mts` asks each source in turn and keeps what one
+ * found, unless it is `provisional`: a guess from the thread alone (a room's member thread before the room recorded the run),
+ * used for the current read only, so a later read that knows the run can still say whose it was.
+ */
+export type AttributionSource = (turn: TurnKey) => (TurnAttribution & { provisional?: boolean }) | null;
+
+type AttributedRoom = {
+  id: string;
+  /** A discussion's channel: its spend is the channel's, and the channel's limit holds it. */
+  parentId?: string | null;
+  members: ReadonlyArray<{ threadId: string | null }>;
+  formerMembers: ReadonlyArray<{ threadId: string | null }>;
+  turns: ReadonlyArray<{
+    author?: MessageAuthor;
+    runs: ReadonlyArray<{
+      runId: string | null;
+      replyRunId?: string;
+      chainRunIds?: readonly string[];
+      childThreadIds?: readonly string[];
+    }>;
+  }>;
+};
+
+/** The room a spend counts for: a discussion's is its channel's. */
+export const spendRoomOf = (room: { id: string; parentId?: string | null }) => room.parentId || room.id;
+
+/**
+ * Whose each turn of the rooms was (stage 3's spend by room and person). A run is the author's of the message that started it:
+ * the server owner's own are `personId: null`, so an organization's limits never reach them, and a turn with no author (a
+ * program's) is the room's alone. Every run of the member's chain (the wake-ups after a delegation, `chainRunIds`) and the
+ * threads its delegations opened (`childThreadIds`) are the same turn's, so they count for the same person. A member's thread
+ * alone says the room, with nobody behind it, only as a provisional guess for a run the room hasn't recorded yet.
+ */
+export function roomAttributions(
+  rooms: Iterable<AttributedRoom>,
+  orgOf: (roomId: string) => string | null,
+): AttributionSource {
+  const byRun = new Map<string, TurnAttribution>();
+  const byChild = new Map<string, TurnAttribution>();
+  const byThread = new Map<string, TurnAttribution & { provisional: true }>();
+  for (const room of rooms) {
+    const roomId = spendRoomOf(room);
+    const orgId = orgOf(roomId);
+    if (!orgId) continue;
+    for (const member of [...room.members, ...room.formerMembers])
+      if (member.threadId)
+        byThread.set(member.threadId, { orgId, roomId, personId: null, privateChat: false, provisional: true });
+    for (const turn of room.turns) {
+      const author = readAuthor(turn.author);
+      const attribution: TurnAttribution = {
+        orgId,
+        roomId,
+        personId: author && !author.serverOwner ? author.personId : null,
+        privateChat: false,
+      };
+      for (const run of turn.runs) {
+        for (const id of [run.runId, run.replyRunId, ...(run.chainRunIds ?? [])]) if (id) byRun.set(id, attribution);
+        for (const thread of run.childThreadIds ?? []) if (thread) byChild.set(thread, attribution);
+      }
+    }
+  }
+  return ({ run, thread }) =>
+    (run ? byRun.get(run) : undefined) ?? (thread ? (byChild.get(thread) ?? byThread.get(thread)) : undefined) ?? null;
 }

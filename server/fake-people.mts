@@ -8,7 +8,11 @@ import { type TestContext } from "node:test";
 import { createAccount } from "./account.mts";
 import { ANA, browser } from "./account-testkit.mts";
 import type { AiAccount } from "./invite-reach.mts";
+import type { UsageEntry } from "./bot-usage.mts";
+import { createOrgSpend } from "./org-spend.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
+import { organizationLabel } from "./organization-routes.mts";
+import { roomAttributions, type AttributionSource } from "./room-author.mts";
 import { createPeopleWire } from "./people-wire.mts";
 import { createAccountRoutes } from "./routes/account.mts";
 import { testDir } from "./testdirs.mts";
@@ -64,6 +68,39 @@ export async function peopleSetup(
     { id: "r-emp2", name: "Projetos", members: [{ slug: "emp" }] },
   ];
 
+  // Team usage (stage 3): a ledger and the rooms' turns the test fills, and the real module over them.
+  const ledger: UsageEntry[] = [];
+  const roomTurns: Record<string, any[]> = {};
+  /** Other places that know whose a turn was (the private chats'), asked before the rooms'. */
+  const extraSources: AttributionSource[] = [];
+  const spend = createOrgSpend({
+    file: `${keysDir}/org-spend.json`,
+    entries: async () => ledger,
+    // One million input tokens cost $1: a test says its dollars in tokens.
+    prices: async () => ({ priced: { input: 1, output: 5, cacheRead: 0.1, cacheWrite: 1.25 } }),
+    zone: async () => "UTC",
+    sources: async () => [
+      ...extraSources,
+      roomAttributions(
+        roomList.map((room) => ({
+          ...room,
+          members: room.members.map((member) => ({ threadId: `th-${room.id}-${member.slug}` })),
+          formerMembers: [],
+          turns: roomTurns[room.id] ?? [],
+        })),
+        (id) => orgs.roomOrganization(id),
+      ),
+    ],
+    rooms: async (orgId) =>
+      roomList.filter((room) => orgs.roomOrganization(room.id) === orgId).map(({ id, name }) => ({ id, name })),
+    people: (orgId) =>
+      wire.people.store
+        .roster(orgId)
+        .map(({ personId, role }) => ({ personId, role, name: wire.people.store.nameOf(personId) })),
+    personName: (personId) => wire.people.store.nameOf(personId),
+    now,
+  });
+
   const account = createAccount({
     keysDir,
     firstStart: true,
@@ -79,6 +116,13 @@ export async function peopleSetup(
     platform,
     isolated: async () => facts.isolated,
     forgotten: (personId) => forgotten.push(personId),
+    usage: {
+      spend,
+      orgName: (orgId) => {
+        const row = orgs.find(orgId);
+        return row ? organizationLabel(row) : null;
+      },
+    },
     apps: async (slug) => (slug === "emp" ? 4 : 2),
     vaultItems: async (slug) => (slug === "emp" ? 7 : 1),
     aiAccounts: async () => facts.aiAccounts,
@@ -142,11 +186,14 @@ export async function peopleSetup(
         res.writeHead(200, { "content-type": "application/json" }).end(JSON.stringify(principal));
       });
     }
-    const routes = url.pathname.startsWith("/api/account")
-      ? accountRoutes
-      : segment === "api" && url.pathname.split("/")[2] === "invites"
-        ? inviteRoutes
-        : wire.peopleRoutes;
+    const routes =
+      url.pathname === "/api/account/usage"
+        ? wire.peopleRoutes
+        : url.pathname.startsWith("/api/account")
+          ? accountRoutes
+          : segment === "api" && url.pathname.split("/")[2] === "invites"
+            ? inviteRoutes
+            : wire.peopleRoutes;
     routes.handle(req, res, url).then(
       (done) => done || res.writeHead(404).end(),
       (error) => res.writeHead(error.status ?? 500).end(String(error.stack)),
@@ -172,6 +219,11 @@ export async function peopleSetup(
     facts,
     keysDir,
     base,
+    /** Team usage: the ledger the test fills, the turns its rooms have by room id, and the module that reads them. */
+    ledger,
+    roomTurns,
+    extraSources,
+    spend,
     ended,
     forgotten,
     visit,

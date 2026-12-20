@@ -33,6 +33,14 @@ export const EN_PUSH = {
   "push.spend.resumedBody": "Continued past the limit.",
   "push.spend.routine": "Routine",
   "push.spend.routineLower": "routine",
+  "push.orgSpend.warn": "{what} is at {percent}% of its monthly limit",
+  "push.orgSpend.warnBody": "{org}. Raise the limit in Settings › Team usage if you want it to keep going.",
+  "push.orgSpend.limit": "{what} reached its monthly limit",
+  "push.orgSpend.limitBody":
+    "{org}: the bots stop answering until the 1st, or until you raise the limit in Settings › Team usage.",
+  "push.orgSpend.broken": "The team's spend limits couldn't be read",
+  "push.orgSpend.brokenBody":
+    "The file was kept aside as {file}. Set the limits again in Settings › Team usage; until then no organization has a limit.",
   "push.missed": "Missed its scheduled run.",
   "push.t3Lost": "Lost the connection to T3. Your bots wait until it is back.",
   "push.t3Back": "Connected to T3 again. Your bots are back to work.",

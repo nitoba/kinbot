@@ -24,6 +24,7 @@ import { TextSizeCard } from "../SettingsTextSize";
 import { PageHead, Row, Rows, Section } from "../finish";
 import { AccessNotices } from "./AccessNotices";
 import { PeopleSection } from "./PeopleSettings";
+import { TeamUsageSection } from "./TeamUsage";
 import { NotFoundPage, PersonHome, PersonNeeds } from "./PersonPages";
 import { PersonRoom } from "./PersonRoom";
 import { PersonSidebar } from "./PersonSidebar";
@@ -140,6 +141,7 @@ const PERSON_SECTIONS = (role: ReturnType<typeof useMyRole>) =>
 function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "account") return <AccountSection narrow={narrow} />;
   if (id === "people") return <PeopleSection />;
+  if (id === "team-usage") return <TeamUsageSection />;
   return <PersonAppearance />;
 }
 

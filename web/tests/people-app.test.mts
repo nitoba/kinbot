@@ -168,6 +168,61 @@ const person = (memberships: object[]) => ({
   memberships,
 });
 
+// The room's own upload route, by XMLHttpRequest (fetch can't say how far a body has gone). A test says what each file gets.
+type UploadAnswer = { status: number; body: object; held?: Promise<void>; progress?: number[] };
+const uploads: { url: string; name: string; type: string; size: number }[] = [];
+let uploadReply: (file: File) => UploadAnswer;
+const uploaded = (over: object = {}) => ({
+  id: "f1".padEnd(32, "0"),
+  type: "file",
+  name: "balanco.pdf",
+  mimeType: "application/pdf",
+  sizeBytes: 2048,
+  url: `/api/rooms/${"r-fin"}/files/${"f1".padEnd(32, "0")}`,
+  ...over,
+});
+class FakeUpload {
+  listeners = new Map<string, Array<(event: object) => void>>();
+  headers: Record<string, string> = {};
+  upload = { addEventListener: (type: string, fn: (event: object) => void) => this.on(type, fn) };
+  status = 0;
+  responseText = "";
+  url = "";
+  on(type: string, fn: (event: object) => void) {
+    this.listeners.set(type, [...(this.listeners.get(type) ?? []), fn]);
+  }
+  addEventListener(type: string, fn: (event: object) => void) {
+    this.on(type, fn);
+  }
+  emit(type: string, event: object = {}) {
+    for (const fn of this.listeners.get(type) ?? []) fn(event);
+  }
+  open(_method: string, url: string) {
+    this.url = url;
+  }
+  setRequestHeader(name: string, value: string) {
+    this.headers[name.toLowerCase()] = value;
+  }
+  send(file: File) {
+    uploads.push({
+      url: this.url,
+      name: decodeURIComponent(/name=([^&]+)/.exec(this.url)![1]!),
+      type: this.headers["content-type"]!,
+      size: file.size,
+    });
+    const reply = uploadReply(file);
+    void (async () => {
+      for (const loaded of reply.progress ?? [])
+        this.emit("progress", { lengthComputable: true, loaded, total: file.size });
+      await reply.held;
+      this.status = reply.status;
+      this.responseText = JSON.stringify(reply.body);
+      this.emit("load");
+    })();
+  }
+}
+(globalThis as { XMLHttpRequest?: unknown }).XMLHttpRequest = FakeUpload;
+
 let serial = 0;
 let app: any;
 let root: any;
@@ -179,6 +234,8 @@ let roomBodies: Record<string, object>;
 let requestBodies: Record<string, object[]>;
 let homeBody: { needs: object[]; rooms: object[] };
 let answerReply: (path: string, body: any) => Response;
+/** What the room's message route answers (a 202 unless a test says a limit stopped it). */
+let messageReply: (body: any) => Response;
 const posted: { path: string; body: any }[] = [];
 const answers = () => posted.filter((call) => call.path.includes("/requests/"));
 
@@ -220,6 +277,9 @@ beforeEach(async () => {
   requestBodies = {};
   homeBody = { needs: [], rooms: [] };
   answerReply = () => Response.json({ ok: true, answered: null });
+  messageReply = () => Response.json({ turn: { id: "t3" } }, { status: 202 });
+  uploads.length = 0;
+  uploadReply = () => ({ status: 201, body: { file: uploaded() } });
   posted.length = 0;
   sessionBody = () => ({ authenticated: true, passwordRequired: true, accessLogin: false, person: person([]) });
   // ONLY what the gatekeeper opens to a person. Anything else is a request a real browser would have answered with a 404.
@@ -234,7 +294,16 @@ beforeEach(async () => {
       return roomBodies[one[1]!]
         ? Response.json({ room: roomBodies[one[1]!] })
         : Response.json({ error: "not found" }, { status: 404 });
-    if (/^\/api\/rooms\/[^/]+\/messages$/.test(path)) return Response.json({ turn: { id: "t3" } }, { status: 202 });
+    if (/^\/api\/rooms\/[^/]+\/messages$/.test(path)) {
+      const body = JSON.parse(String(init.body));
+      posted.push({ path, body });
+      return messageReply(body);
+    }
+    // Needs you: a dismissal the person's own file keeps (the same route the owner's page uses, answered for the one who asks).
+    if (path === "/api/needs/dismissed" && init.method === "POST") {
+      posted.push({ path, body: JSON.parse(String(init.body)) });
+      return Response.json({ dismissed: {} });
+    }
     // People in rooms (#366): the room's requests and answering one, Início / Needs you, and "seen".
     const requests = /^\/api\/rooms\/([^/]+)\/requests$/.exec(path);
     if (requests && !init.method) return Response.json({ requests: requestBodies[requests[1]!] ?? [] });
@@ -567,14 +636,14 @@ test("Settings has their account and how it looks, and People only for an admin"
   );
 });
 
-test("an admin's Settings also has People", async () => {
+test("an admin's Settings also has People and Team usage", async () => {
   asMember("admin");
   window.happyDOM.setURL("https://kinbot.example/?page=settings");
   await render();
   const adminNav = document.querySelector("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     [...adminNav.querySelectorAll("button")].map((b) => b.textContent),
-    ["Your account", "Appearance", "People"],
+    ["Your account", "Appearance", "People", "Team usage"],
   );
 });
 
@@ -1131,4 +1200,280 @@ test("an answer the gateway refuses says so and keeps the form; a question it ca
   assert.match(text(), /Couldn't answer\. Try again\./);
   assert.ok(document.querySelector("[data-testid=question-form]"), "the form stays");
   assert.equal(named("Dismiss") !== undefined, true);
+});
+
+// ---------- (stage 3) a limit that stops a message, files in a room, and a failure that is dismissed ----------
+
+const fieldOf = () => document.querySelector<HTMLTextAreaElement>(".people-composer textarea")!;
+const typeIn = (value: string) =>
+  app.act(async () => {
+    Object.getOwnPropertyDescriptor(window.HTMLTextAreaElement.prototype, "value")!.set!.call(fieldOf(), value);
+    fieldOf().dispatchEvent(new window.Event("input", { bubbles: true }));
+    await flush();
+  });
+const file = (name: string, type: string, size = 2048) => {
+  const one = new window.File(["x"], name, { type });
+  Object.defineProperty(one, "size", { value: size });
+  return one as unknown as File;
+};
+const attach = (...files: File[]) =>
+  app.act(async () => {
+    const input = document.querySelector<HTMLInputElement>("[data-testid=attach-input]")!;
+    Object.defineProperty(input, "files", { configurable: true, value: files });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await flush();
+    await flush();
+  });
+const limitReply = (reason: string) => () =>
+  Response.json({ error: "stop", code: "spend-limit", reason, resetsAt: "2027-01-01T00:00:00.000Z" }, { status: 429 });
+
+for (const [reason, title, words] of [
+  [
+    "person-limit",
+    /You reached your limit for this month/,
+    /Your messages are answered again on .*, or when an admin raises your limit/,
+  ],
+  [
+    "room-limit",
+    /This room reached its limit for this month/,
+    /Its bots answer again on .*, or when an admin raises the room's limit/,
+  ],
+  [
+    "org-limit",
+    /The organization reached its limit for this month/,
+    /The bots answer again on .*, or when an admin raises the limit/,
+  ],
+] as const)
+  test(`a message the ${reason} stops stays in the composer, and the room says whose limit it is`, async () => {
+    asMember("member");
+    messageReply = limitReply(reason);
+    await render();
+    await click(named(/Open room Financeiro/));
+    await typeIn("Posso fechar amanhã?");
+    await click(document.querySelector(".people-send"));
+    const notice = document.querySelector("[data-testid=limit-hit]")!;
+    assert.ok(notice, "the room says so");
+    assert.match(notice.textContent!, title);
+    assert.match(notice.textContent!, words);
+    assert.match(notice.textContent!, /What you wrote is kept/);
+    assert.equal(fieldOf().value, "Posso fechar amanhã?", "what they wrote is still there");
+    assert.ok(
+      document.querySelector<HTMLButtonElement>(".people-send")!.disabled,
+      "nothing more is sent while it holds",
+    );
+    assert.ok(!document.querySelector(".people-composer-error"), "it is not told as an error");
+    // After an admin raises it, Try again opens the composer, and the same words go.
+    messageReply = () => Response.json({ turn: { id: "t4" } }, { status: 202 });
+    await click(named("Try again"));
+    assert.ok(!document.querySelector("[data-testid=limit-hit]"));
+    await click(document.querySelector(".people-send"));
+    assert.equal(posted.filter((call) => call.path.endsWith("/messages")).length, 2);
+    assert.equal(fieldOf().value, "", "sent");
+  });
+
+test("a bot a limit held back is said in the room as the limit, not as a bot that can't be shared", async () => {
+  asMember("member");
+  roomBodies[FIN] = roomView(FIN, {
+    turns: [
+      {
+        id: "t1",
+        at: "2026-12-18T20:00:00.000Z",
+        text: "@Alpha e @Beta",
+        mentions: [],
+        replyTo: null,
+        status: "done",
+        runs: [],
+        author: { personId: "p-ana", name: "Ana Beatriz", serverOwner: false, role: "member" },
+        skipped: [
+          { slug: "alpha", reasons: ["person-limit"] },
+          { slug: "beta", reasons: ["codex"] },
+        ],
+      },
+    ],
+  });
+  await render();
+  await click(named(/Open room Financeiro/));
+  const lines = [...document.querySelectorAll("[data-testid=skipped] li")].map((li) => li.textContent);
+  assert.deepEqual(lines, [
+    "alpha didn't answer: your limit for this month was reached",
+    "beta doesn't answer guests: it runs on Codex",
+  ]);
+});
+
+test("a member attaches files with the paperclip: each shows how far it went, and the message names them", async () => {
+  asMember("member");
+  let finish!: () => void;
+  uploadReply = (one) => ({
+    status: 201,
+    body: { file: uploaded({ id: `f-${one.name}`.padEnd(32, "0"), name: one.name }) },
+    progress: [512, 1024],
+    held: new Promise<void>((resolve) => (finish = resolve)),
+  });
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.ok(named("Attach a file"), "a member has the paperclip");
+  await attach(file("balanco.pdf", "application/pdf"));
+  const list = document.querySelector("[data-testid=attach-list]")!;
+  assert.match(list.textContent!, /Sending balanco\.pdf…/);
+  assert.match(list.textContent!, /50%/, "half way");
+  assert.equal(list.querySelector("[role=meter]")!.getAttribute("aria-valuenow"), "50");
+  assert.deepEqual(uploads, [
+    { url: "/api/rooms/r-fin/files?name=balanco.pdf", name: "balanco.pdf", type: "application/pdf", size: 2048 },
+  ]);
+  assert.ok(document.querySelector<HTMLButtonElement>(".people-send")!.disabled, "it waits for the file");
+  await app.act(async () => {
+    finish();
+    await flush();
+  });
+  assert.doesNotMatch(list.textContent!, /Sending/);
+  assert.match(list.textContent!, /balanco\.pdf/);
+  // A file alone is a message.
+  await click(document.querySelector(".people-send"));
+  const message = posted.find((call) => call.path === "/api/rooms/r-fin/messages")!.body;
+  assert.equal(message.text, "");
+  assert.deepEqual(
+    message.attachments.map((one: { name: string }) => one.name),
+    ["balanco.pdf"],
+  );
+  assert.ok(!("url" in message.attachments[0]), "the page's own address for a file isn't sent");
+  assert.ok(!document.querySelector("[data-testid=attach-list]"), "cleared once sent");
+});
+
+test("a file taken back out is not sent; a file refused says why for that file, and the others still go", async () => {
+  asMember("member");
+  uploadReply = (one) =>
+    one.name === "virus.exe"
+      ? { status: 415, body: { error: "x", code: "type-not-allowed" } }
+      : { status: 201, body: { file: uploaded({ id: `f-${one.name}`.padEnd(32, "0"), name: one.name }) } };
+  await render();
+  await click(named(/Open room Financeiro/));
+  await attach(
+    file("virus.exe", "application/octet-stream"),
+    file("nota.png", "image/png"),
+    file("outra.txt", "text/plain"),
+  );
+  const problems = document.querySelector("[data-testid=attach-problems]")!;
+  assert.match(problems.textContent!, /virus\.exe: this kind of file can't be sent/);
+  assert.match(document.querySelector("[data-testid=attach-list]")!.textContent!, /nota\.png/);
+  await click(named("Remove nota.png"));
+  await click(document.querySelector(".people-send"));
+  assert.deepEqual(
+    posted
+      .find((call) => call.path === "/api/rooms/r-fin/messages")!
+      .body.attachments.map((one: { name: string }) => one.name),
+    ["outra.txt"],
+  );
+});
+
+for (const [name, size, answer, words] of [
+  ["enorme.zip", 21 * 1024 * 1024, null, /enorme\.zip is larger than 20 MB/],
+  ["vazio.txt", 0, null, /vazio\.txt is empty/],
+  ["hoje.pdf", 2048, { status: 507, body: { code: "room-full" } }, /This room can't take more files today/],
+  [
+    "agora.pdf",
+    2048,
+    { status: 429, body: { code: "busy" } },
+    /Files are still going up\. Wait a moment and try agora\.pdf again/,
+  ],
+  ["muitos.pdf", 2048, { status: 429, body: { code: "too-many" } }, /Too many files at once/],
+  ["falhou.pdf", 2048, { status: 502, body: { code: "t3-failed" } }, /Couldn't send falhou\.pdf\. Try again/],
+  [
+    "torta.pdf",
+    2048,
+    { status: 415, body: { code: "not-what-it-says" } },
+    /torta\.pdf isn't the kind of file its name says/,
+  ],
+] as const)
+  test(`a file's refusal is told for that file: ${name}`, async () => {
+    asMember("member");
+    if (answer) uploadReply = () => answer as unknown as UploadAnswer;
+    await render();
+    await click(named(/Open room Financeiro/));
+    await attach(file(name, "application/octet-stream", size));
+    assert.match(document.querySelector("[data-testid=attach-problems]")!.textContent!, words);
+    assert.ok(!document.querySelector("[data-testid=attach-list]"), "nothing waits to be sent");
+    assert.equal(uploads.length, answer ? 1 : 0, answer ? "the gateway judged it" : "too big or empty: never sent");
+  });
+
+test("a visitor has no paperclip: the room is read only", async () => {
+  asMember("visitor");
+  await render();
+  await click(named(/Open room Financeiro/));
+  assert.ok(!named("Attach a file"));
+  assert.ok(!document.querySelector("[data-testid=attach-input]"));
+});
+
+const failedNeed = (roomId = FECH) => ({
+  id: `failed:${roomId}:t9`,
+  kind: "failed",
+  roomId,
+  roomName: names[roomId],
+  slug: null,
+  botName: null,
+  at: "2026-12-18T20:30:00.000Z",
+  mayAnswer: false,
+});
+
+test("dismissing a failure takes it off the list at once, with Undo; Undo sends nothing and brings it back", async () => {
+  asMember("member");
+  homeBody = { needs: [failedNeed()], rooms: [] };
+  await render();
+  await click(named("Needs you"));
+  assert.match(
+    document.querySelector("[data-testid=needs]")!.textContent!,
+    /Nobody could answer your message in #Fechamento mensal/,
+  );
+  await click(named("Dismiss the failure in Fechamento mensal"));
+  const strip = document.querySelector("[data-testid=need-dismissed]")!;
+  assert.match(strip.textContent!, /Failure dismissed/);
+  assert.doesNotMatch(document.querySelector("[data-testid=needs]")!.textContent!, /Nobody could answer/);
+  await click(named("Undo"));
+  assert.match(document.querySelector("[data-testid=needs]")!.textContent!, /Nobody could answer your message/);
+  assert.ok(!document.querySelector("[data-testid=need-dismissed]"));
+  assert.deepEqual(
+    posted.filter((call) => call.path === "/api/needs/dismissed"),
+    [],
+    "Undo sent nothing",
+  );
+});
+
+test("a dismissal is sent for that run when the page is left, and what they dismissed does not come back", async () => {
+  asMember("member");
+  homeBody = { needs: [failedNeed()], rooms: [] };
+  await render();
+  await click(named("Needs you"));
+  await click(named("Dismiss the failure in Fechamento mensal"));
+  homeBody = { needs: [], rooms: [] }; // the gateway no longer lists it once it has the dismissal
+  await app.act(async () => {
+    window.dispatchEvent(new window.Event("pagehide"));
+    await flush();
+    await flush();
+  });
+  assert.deepEqual(
+    posted.filter((call) => call.path === "/api/needs/dismissed"),
+    [{ path: "/api/needs/dismissed", body: { id: "failed:r-fech:t9", at: "2026-12-18T20:30:00.000Z" } }],
+  );
+  assert.doesNotMatch(document.querySelector("[data-testid=needs]")?.textContent ?? "", /Nobody could answer/);
+});
+
+test("only a failure can be dismissed here: an approval or a question has no Dismiss on the list", async () => {
+  asMember("member");
+  homeBody = {
+    needs: [
+      {
+        id: "th-contas:rq1",
+        kind: "question",
+        roomId: FIN,
+        roomName: "Financeiro",
+        slug: "contas",
+        botName: "Contas a pagar",
+        at: "2026-12-18T20:10:00.000Z",
+        mayAnswer: true,
+      },
+    ],
+    rooms: [],
+  };
+  await render();
+  await click(named("Needs you"));
+  assert.ok(!named(/Dismiss the failure/));
 });

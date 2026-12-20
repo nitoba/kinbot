@@ -3,6 +3,7 @@
 // say it is somebody else's. The record is a snapshot (a name changed later does not rewrite what was said), and the bot's prompt
 // names the author as data: a display name is somebody's text, so it is cut down to a few safe characters before any bot reads it.
 // The web reads room-lines.mts, which reads this file: it imports nothing of the server's (principal.mts needs node's types).
+import type { TurnAttribution } from "../shared/room-people.mts";
 type OrgRole = "visitor" | "member" | "admin" | "owner";
 /** The part of `Principal` (principal.mts) an author is worked out from; the real one is assignable to it. */
 type Principal =
@@ -148,4 +149,52 @@ export function runAuthors(
       for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, author);
     }
   return byRun;
+}
+
+/** What the ledger says about a turn, to find whose it was: the run T3 gave it and the thread it ran in. */
+export type TurnKey = { run?: string; thread?: string };
+/** Whose a turn was, or null when this source knows nothing of it. `org-spend.mts` asks each source in turn. */
+export type AttributionSource = (turn: TurnKey) => TurnAttribution | null;
+
+type AttributedRoom = {
+  id: string;
+  members: ReadonlyArray<{ threadId: string | null }>;
+  formerMembers: ReadonlyArray<{ threadId: string | null }>;
+  turns: ReadonlyArray<{
+    author?: MessageAuthor;
+    runs: ReadonlyArray<{ runId: string | null; replyRunId?: string }>;
+  }>;
+};
+
+/**
+ * Whose each turn of the rooms was (stage 3's spend by room and person). A run is the author's of the message that started it:
+ * the server owner's own are `personId: null`, so an organization's limits never reach them, and a turn with no author (a
+ * program's) is the room's alone. A bot another one brought in, or a wake-up that answered, runs under the same turn, so it
+ * counts for the same person. The thread says the room for a turn whose run the room no longer has (its index keeps the
+ * newest messages only); that turn is the room's, with nobody behind it.
+ */
+export function roomAttributions(
+  rooms: Iterable<AttributedRoom>,
+  orgOf: (roomId: string) => string | null,
+): AttributionSource {
+  const byRun = new Map<string, TurnAttribution>();
+  const byThread = new Map<string, TurnAttribution>();
+  for (const room of rooms) {
+    const orgId = orgOf(room.id);
+    if (!orgId) continue;
+    for (const member of [...room.members, ...room.formerMembers])
+      if (member.threadId)
+        byThread.set(member.threadId, { orgId, roomId: room.id, personId: null, privateChat: false });
+    for (const turn of room.turns) {
+      const author = readAuthor(turn.author);
+      const attribution: TurnAttribution = {
+        orgId,
+        roomId: room.id,
+        personId: author && !author.serverOwner ? author.personId : null,
+        privateChat: false,
+      };
+      for (const run of turn.runs) for (const id of [run.runId, run.replyRunId]) if (id) byRun.set(id, attribution);
+    }
+  }
+  return ({ run, thread }) => (run ? byRun.get(run) : undefined) ?? (thread ? byThread.get(thread) : undefined) ?? null;
 }

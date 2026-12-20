@@ -60,6 +60,9 @@ async function req<T>(path: string, init: RequestInit = {}): Promise<T> {
       ...(typeof body.command === "string" ? { command: body.command } : {}), // one the owner runs themself
       ...(typeof body.detail === "string" ? { detail: body.detail } : {}), // the English, when the gateway said it in the owner's language
       ...(typeof body.threadId === "string" ? { threadId: body.threadId } : {}),
+      // A team limit that stopped the turn (429 `spend-limit`): which one, and when the month turns.
+      ...(typeof body.reason === "string" ? { reason: body.reason } : {}),
+      ...(typeof body.resetsAt === "string" ? { resetsAt: body.resetsAt } : {}),
     });
   return body as T;
 }

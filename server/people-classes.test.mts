@@ -39,7 +39,9 @@ test("every route of the people is in the table, with its class and an action fo
       assert.ok(Object.keys(route.actions ?? {}).length > 0, `${path} has an action`);
       for (const [method, action] of Object.entries(route.actions!))
         assert.equal(peopleAction(method, path), action, `${method} ${path}`);
-      assert.equal(peopleAction("PUT", path), null); // a method it doesn't answer asks for nothing
+      // a method it doesn't answer asks for nothing
+      const unanswered = ["PUT", "PATCH", "DELETE", "POST", "GET"].find((method) => !(method in route.actions!))!;
+      assert.equal(peopleAction(unanswered, path), null);
     } else assert.equal(route.actions, undefined, "a public route has no role to ask for");
   }
   assert.equal(peopleAction("GET", "/api/rooms"), null);
@@ -170,6 +172,8 @@ test("the gatekeeper asks each people route's action of the person's role in the
     ["DELETE", `${a}/invites/${PERSON}`, "admin"],
     ["POST", `${a}/invites/${PERSON}/renew`, "admin"],
     ["GET", `${a}/invite-reach`, "admin"],
+    ["GET", `${a}/usage`, "admin"],
+    ["PUT", `${a}/usage/limits`, "admin"],
     ["POST", `${a}/leave`, "visitor"],
   ] as const)
     for (const role of ROLES)
@@ -178,4 +182,13 @@ test("the gatekeeper asks each people route's action of the person's role in the
   assert.equal(await allowedTo("owner", "PUT", `${a}/people`), false);
   assert.equal(await allowedTo("owner", "GET", `/api/organizations/${ORG_B}/people`), false);
   assert.equal(await allowedTo("owner", "POST", `/api/organizations/${ORG_B}/leave`), false);
+  // (stage 3) Usage: read it, not write it; set limits, not read them there; and another organization's is not there.
+  assert.equal(await allowedTo("owner", "PUT", `${a}/usage`), false);
+  assert.equal(await allowedTo("owner", "GET", `${a}/usage/limits`), false);
+  assert.equal(await allowedTo("owner", "GET", `/api/organizations/${ORG_B}/usage`), false);
+  assert.equal(await allowedTo("owner", "PUT", `/api/organizations/${ORG_B}/usage/limits`), false);
+});
+
+test("(stage 3) a person's own usage is theirs from any role, and a visitor reads it too", async () => {
+  for (const role of ROLES) assert.equal(await allowedTo(role, "GET", "/api/account/usage"), true, role);
 });

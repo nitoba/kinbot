@@ -2,6 +2,7 @@
 // "People, roles and invites", and the types in shared/people.mts. A refusal is `{ error, code }`: it becomes a `PeopleApiError`
 // whose `code` is what the page has words for (`people.error.<code>`). A request that never got an answer is `network`, and an
 // answer that is not the gateway's own JSON is `unknown`: neither is ever shown as a refusal of the person.
+import type { LimitInput, OrgUsageView, OwnUsageView } from "../../../../../shared/org-spend.mts";
 import {
   INVITE_HEADER,
   type InviteInfo,
@@ -60,6 +61,7 @@ const KNOWN: ReadonlySet<string> = new Set<PeopleFailure>([
   "needs-account",
   "insecure",
   "unlisted-address",
+  "bad-limit",
   "server-owner-only",
 ]);
 
@@ -107,6 +109,18 @@ export type Accepted = { signedIn: boolean; organization: string; role: Role; ro
 export type NewAccountInput = { secret: string; name: string; email: string; password: string; password2: string };
 
 export const peopleApi = {
+  /** Settings › Team usage: the organization's month (admins and the owner). `month` is `YYYY-MM`; none is the current one. */
+  usage: (orgId: string, month: string | null, signal?: AbortSignal) =>
+    call<OrgUsageView>(
+      `${org(orgId)}/usage${month ? `?month=${encodeURIComponent(month)}` : ""}`,
+      "GET",
+      undefined,
+      {},
+      signal,
+    ),
+  setLimit: (orgId: string, input: LimitInput) => call<OrgUsageView>(`${org(orgId)}/usage/limits`, "PUT", input),
+  /** A person's own use in each organization they are in. */
+  ownUsage: (signal?: AbortSignal) => call<OwnUsageView>("/api/account/usage", "GET", undefined, {}, signal),
   people: (orgId: string, signal?: AbortSignal) =>
     call<{ people: PersonView[] }>(`${org(orgId)}/people`, "GET", undefined, {}, signal).then((body) =>
       Array.isArray(body.people) ? body.people : [],

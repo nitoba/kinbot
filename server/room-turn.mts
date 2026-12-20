@@ -56,6 +56,7 @@ import {
 } from "./rooms.mts";
 import { forUser, mentionsUser } from "../shared/room-attention.mts"; // Bots talking to each other are not news
 import { isGuest, personLines, readAuthor, whoLabel, type MessageAuthor } from "./room-author.mts";
+import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
 
 export type RoomMessage = {
   text: string;
@@ -115,6 +116,12 @@ export type EngineDeps = {
    * it no bot runs for a person: what can't be checked is not shared.
    */
   guestBlockers?: (slug: string) => Promise<string[]>;
+  /**
+   * (stage 3) The team's spend limits. Asked before each bot runs for a person's message, also those a bot brings in, so a
+   * delegation never starts past a limit the person's own message was under. A bot it stops is skipped with the limit as the
+   * reason. The server owner's turns are never asked. Without it nothing is limited.
+   */
+  spend?: { check: (attribution: TurnAttribution) => Promise<SpendDecision>; orgOf: (roomId: string) => string | null };
 };
 
 type Projection = {
@@ -346,6 +353,7 @@ export function createRoomEngine({
   router,
   mayRun,
   guestBlockers,
+  spend,
 }: EngineDeps) {
   /** One entry per room with a turn in flight. */
   const active = new Map<string, ActiveTurn>();
@@ -585,6 +593,18 @@ export function createRoomEngine({
       if (reasons.length > 0) {
         await noteSkipped(candidate.slug, reasons);
         return;
+      }
+      if (guest && spend) {
+        const orgId = spend.orgOf(roomId);
+        const decision = orgId
+          ? await spend
+              .check({ orgId, roomId, personId: guest.personId, privateChat: false })
+              .catch(() => ({ ok: true }) as const)
+          : ({ ok: true } as const);
+        if (!decision.ok) {
+          await noteSkipped(candidate.slug, [decision.reason]);
+          return;
+        }
       }
       const part: RoomRun = { slug: candidate.slug, runId: null, ...(viaBot ? { viaBot: true } : {}) };
       parts.push(part);

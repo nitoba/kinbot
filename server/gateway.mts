@@ -374,7 +374,7 @@ import { createAccount, profileSetupToken } from "./account.mts"; // the owner's
 import { createPeopleWire } from "./people-wire.mts";
 import { makerOfProvider } from "../shared/plan-usage.mts";
 import { organizationLabel } from "./organization-routes.mts";
-import { createOrgSpend, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
+import { createOrgSpend, limitAudience, type OrgSpendNotice } from "./org-spend.mts"; // (stage 3) team usage and limits
 import { privateChatAttributions, roomAttributions } from "./room-author.mts";
 import { createPrincipalResolver } from "./people.mts"; // people, roles and invites (organizations stage 2)
 import { shareBlockers, shareFacts } from "./invite-reach.mts";
@@ -5464,9 +5464,7 @@ const orgSpend = createOrgSpend({
           ? `#${(await rooms.get(notice.id!))?.name ?? ""}`
           : (peopleWire?.people.store.nameOf(notice.id!) ?? "");
     // Who sees the organization's usage (its admins, or a role with it), and the server's owner: nobody else hears what a limit says.
-    const admins = (peopleWire?.people.store.roster(notice.orgId) ?? [])
-      .filter((one) => can(one, "org.usage"))
-      .map((one) => one.personId);
+    const admins = limitAudience(peopleWire?.people.store.roster(notice.orgId) ?? [], notice);
     const percent = Math.min(100, Math.round((notice.usd / notice.limitUsd) * 100));
     await pushStore.send(
       {

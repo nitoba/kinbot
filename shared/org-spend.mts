@@ -75,6 +75,13 @@ export type OrgUsageView = {
   /** What no person is behind: the server owner's own turns and the routines. Part of `org`. */
   other: Pick<UsageLine, "usd" | "tokens" | "unpricedTokens" | "estimate">;
   rooms: RoomUsage[];
+  /**
+   * (stage 4) For a role that reads only some rooms: the rest of the rooms' use, summed in one line with no name, id or count
+   * ("Other rooms"), so the totals stay right. Absent when it reads them all or they spent nothing.
+   */
+  otherRooms?: Pick<UsageLine, "usd" | "tokens" | "unpricedTokens" | "estimate">;
+  /** (stage 4) For a custom role: what it may set a limit on. Absent: everything (an admin, the owner). */
+  limitable?: { org: boolean; rooms: string[]; people: string[] };
   people: PersonUsage[];
 };
 

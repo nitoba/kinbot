@@ -25,6 +25,7 @@ export const EN_TEAM_USAGE = {
   "teamUsage.people.count": "{count} people",
   "teamUsage.rooms.count": "{count} rooms",
   "teamUsage.other": "No person behind it",
+  "teamUsage.otherRooms": "Other rooms",
   "teamUsage.other.text": "{amount} from the server owner's own messages and from routines.",
   "teamUsage.footnote":
     "A person's total includes their private chats. Only the amount shows here: never a message, a title or a chat.",

@@ -1032,6 +1032,11 @@ export function createPeopleStore(
         personId: String(row.person_id),
       })),
     roleOf,
+    /** Whether the actor may give, change or take away this person's role here (the ceiling); false for no such person. */
+    mayGiveTo(actor: Actor, orgId: string, target: string): boolean {
+      const row = memberRow(target, orgId);
+      return Boolean(row) && mayGive(heldBy(actor, orgId), toMembership(row!), botsIn);
+    },
     /** What the actor has, when it lets them do `perm` (managing people by default); a refusal otherwise (404 for no role at all). */
     managing,
     people,

@@ -24,10 +24,10 @@
 // Every change these routes make is written to that log (action-log.mts).
 import type { IncomingMessage } from "node:http";
 import type { InviteReach, InviteView, PersonView, PeopleErrorCode, RolesView } from "../../shared/people.mts";
-import { scopeHas } from "../../shared/permissions.mts";
+import { isAll, scopeHas } from "../../shared/permissions.mts";
 import { can } from "../permission-check.mts";
 import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
-import type { OrgSpend } from "../org-spend.mts";
+import { usageSeenBy, type OrgSpend } from "../org-spend.mts";
 import { isLogCategory, type LogRole } from "../../shared/action-log.mts";
 import { actorRef, logEvent, type ActionLog, type LogEvent } from "../action-log.mts";
 import type { People } from "../people.mts";
@@ -392,18 +392,39 @@ export function createPeopleRoutes({
     const { spend, orgName } = usage;
     const LIMIT_SCOPES: readonly LimitScope[] = ["org", "room", "person"];
 
+    /**
+     * (stage 4) What a custom role may limit: rooms it reads, people it could give their role to, the organization only when it
+     * reads every room. A built-in role (an admin, the owner) as before: everything.
+     */
+    const limitsOf = (actor: Actor, org: string, mine: Membership, rooms: readonly { roomId: string }[]) => {
+      const sets = can(mine, "org.usageLimits");
+      const reads = (id: string) => can(mine, "rooms.read", id);
+      return {
+        room: (id: string) => sets && reads(id),
+        org: sets && (isAll(mine.custom?.rooms.read ?? null) || rooms.every((room) => reads(room.roomId))),
+        person: (id: string) => sets && people.store.mayGiveTo(actor, org, id),
+      };
+    };
+    /** The month as the one asking may see it: a custom role, only the rooms it reads by name (org-spend.mts `usageSeenBy`). */
+    const monthFor = async (actor: Actor, org: string, mine: Membership, month: string | null) => {
+      const view = await spend.view(org, month, ownerOf(actor));
+      if (!mine.custom) return view;
+      const may = limitsOf(actor, org, mine, view.rooms);
+      return usageSeenBy(view, { room: (id) => can(mine, "rooms.read", id), limits: may });
+    };
+
     router.get(
       /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage$/,
       route(async ({ res, actor, org, url }) => {
-        people.store.managing(actor, org, "org.usage");
-        return send(res, 200, await spend.view(org, url.searchParams.get("month"), ownerOf(actor)), NO_STORE);
+        const mine = people.store.managing(actor, org, "org.usage");
+        return send(res, 200, await monthFor(actor, org, mine, url.searchParams.get("month")), NO_STORE);
       }),
     );
 
     router.put(
       /^\/api\/organizations\/(org_[a-f0-9]{12})\/usage\/limits$/,
       route(async ({ res, actor, org, body }) => {
-        people.store.managing(actor, org, "org.usageLimits");
+        const mine = people.store.managing(actor, org, "org.usageLimits");
         const scope = body.scope as LimitScope;
         const limitUsd = body.limitUsd;
         const id = typeof body.id === "string" ? body.id : undefined;
@@ -415,6 +436,13 @@ export function createPeopleRoutes({
         if (scope === "person" && !(id && people.store.roster(org).some((one) => one.personId === id)))
           throw new PeopleError("bad-limit");
         if (scope === "org" && id !== undefined) throw new PeopleError("bad-limit");
+        if (mine.custom) {
+          // A room it doesn't read is not there for it; a person or the whole organization beyond it is refused.
+          const may = limitsOf(actor, org, mine, (await spend.view(org, null, ownerOf(actor))).rooms);
+          if (scope === "room" && !may.room(id!)) throw new PeopleError("bad-limit");
+          if (scope === "person" && !may.person(id!)) throw new PeopleError("above-role");
+          if (scope === "org" && !may.org) throw new PeopleError("forbidden");
+        }
         const input: LimitInput = { scope, ...(id ? { id } : {}), limitUsd };
         let before: number | null;
         try {
@@ -429,7 +457,7 @@ export function createPeopleRoutes({
             subject: id ? { id, ...(scope === "room" ? { name: people.roomNames([id])[0] } : {}) } : null,
             details: { scope, from: before, to: limitUsd },
           });
-        return send(res, 200, await spend.view(org, null, ownerOf(actor)), NO_STORE);
+        return send(res, 200, await monthFor(actor, org, mine, null), NO_STORE);
       }),
     );
 

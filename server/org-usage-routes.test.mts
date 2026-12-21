@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import type { UsageEntry } from "./bot-usage.mts";
 import { BRUNO, CARLA, DANI, peopleSetup, type Kit } from "./fake-people.mts";
+import { noPermissions } from "../shared/permissions.mts";
 
 const FIN = "r-fin";
 const today = () => new Date().toISOString().slice(0, 10);
@@ -234,4 +235,77 @@ test("private-chat spend reaches the admin only as part of the person's total, n
     privateChat: true,
   });
   assert.equal(!stopped.ok && stopped.reason, "person-limit");
+});
+
+const EVA = { name: "Eva", email: "eva@example.com", password: "eva has a password" };
+
+test("a role that reads one room sees the rest as one unnamed line, and sets limits only where it reaches", async (t) => {
+  const { kit, owner, bruno, dani } = await setup(t);
+  const org = kit.first.id;
+  kit.ledger.push(
+    turn(3, { run: "run-dani" }),
+    turn(2, { run: "run-bruno" }),
+    turn(1.5, { bot: "ops", thread: "th-r-ops-ops" }), // Operações: a room the role doesn't read
+  );
+  const made = await owner.post(`/api/organizations/${org}/roles`, {
+    name: "Uso do Financeiro",
+    color: "teal",
+    permissions: { rooms: { read: { only: [FIN] } }, org: { usage: true, usageLimits: true, people: true } },
+  });
+  assert.equal(made.status, 201, JSON.stringify(made.body));
+  assert.equal(
+    (await owner.patch(`/api/organizations/${org}/people/${dani.id}`, { roleId: made.body.role.id })).status,
+    200,
+  );
+  const eva = await kit.person(owner, org, EVA, "visitor", [FIN]);
+  // Limits on Operações and on the organization were set by the owner: Dani sees neither by room.
+  assert.equal((await owner.put(limits(kit), { scope: "room", id: "r-ops", limitUsd: 40 })).status, 200);
+
+  const answer = await dani.page.get(`/api/organizations/${org}/usage`);
+  assert.equal(answer.status, 200, JSON.stringify(answer.body));
+  const view = answer.body;
+  assert.deepEqual(
+    view.rooms.map((one: any) => [one.roomId, one.name, one.usd]),
+    [[FIN, "Financeiro", 5]],
+  );
+  assert.deepEqual(view.otherRooms, { usd: 1.5, tokens: 1_500_000, unpricedTokens: 0, estimate: false });
+  assert.equal(view.org.usd, 6.5, "the total is still the organization's");
+  const said = JSON.stringify(view);
+  for (const hidden of ["r-ops", "Operações", '"limitUsd":40']) assert.ok(!said.includes(hidden), hidden);
+  assert.deepEqual(view.limitable, { org: false, rooms: [FIN], people: [dani.id, eva.id].toSorted() });
+
+  // Limits: only rooms it reads, people it could give their role to, and never the whole organization.
+  const set = (body: unknown) => dani.page.put(limits(kit), body);
+  const code = async (body: unknown) => {
+    const done = await set(body);
+    return [done.status, done.body.code];
+  };
+  assert.deepEqual(await code({ scope: "room", id: "r-ops", limitUsd: 5 }), [400, "bad-limit"]);
+  assert.deepEqual(await code({ scope: "org", limitUsd: 50 }), [403, "forbidden"]);
+  assert.deepEqual(await code({ scope: "person", id: bruno.id, limitUsd: 5 }), [403, "above-role"]);
+  const room = await set({ scope: "room", id: FIN, limitUsd: 8 });
+  assert.equal(room.status, 200, JSON.stringify(room.body));
+  assert.ok(!JSON.stringify(room.body).includes("Operações"), "the answer is scoped too");
+  assert.equal((await set({ scope: "person", id: eva.id, limitUsd: 2 })).status, 200);
+  assert.deepEqual(await kit.spend.limits(org), { rooms: { "r-ops": 40, [FIN]: 8 }, people: { [eva.id]: 2 } });
+
+  // An admin reads and sets as before.
+  const admin = (await bruno.page.get(`/api/organizations/${org}/usage`)).body;
+  assert.deepEqual([admin.rooms.length, admin.otherRooms, admin.limitable], [2, undefined, undefined]);
+  assert.equal((await bruno.page.put(limits(kit), { scope: "org", limitUsd: 99 })).status, 200);
+});
+
+test("a limit's warning about a room reaches only who reads that room", async () => {
+  const { limitAudience } = await import("./org-spend.mts");
+  const narrow = noPermissions();
+  narrow.rooms.read = { only: [FIN] };
+  narrow.org.usage = true;
+  const roster = [
+    { personId: "adm", orgId: "o", role: "admin" as const, rooms: [] },
+    { personId: "fin", orgId: "o", role: "visitor" as const, rooms: [], custom: narrow },
+    { personId: "mem", orgId: "o", role: "member" as const, rooms: [FIN] },
+  ];
+  assert.deepEqual(limitAudience(roster, { scope: "room", id: "r-ops" }), ["adm"]);
+  assert.deepEqual(limitAudience(roster, { scope: "room", id: FIN }), ["adm", "fin"]);
+  assert.deepEqual(limitAudience(roster, { scope: "org" }), ["adm", "fin"]);
 });

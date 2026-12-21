@@ -135,7 +135,18 @@ function TeamUsage({ orgId, orgName, mayLimit }: { orgId: string; orgName: strin
   const people = view.people;
   // Nothing spent by anyone: the organization, whatever the people are, has no use to show yet.
   const empty = view.org.tokens === 0;
-  const roomsPeak = peakOf(view.rooms);
+  // (stage 4) The rooms a custom role doesn't read are one line, with no name and no limit of its own.
+  const otherRooms: UsageLine | null = view.otherRooms
+    ? { ...view.otherRooms, limitUsd: null, ratio: null, state: view.otherRooms.usd > 0 ? "ok" : "none" }
+    : null;
+  const roomsPeak = peakOf(otherRooms ? [...view.rooms, otherRooms] : view.rooms);
+  /** Whether the one looking may set this limit: their role says so, and (a custom role) it reaches that room or person. */
+  const limitable = (target: Target) =>
+    mayLimit &&
+    (!view.limitable ||
+      (target.scope === "org"
+        ? view.limitable.org
+        : (target.scope === "room" ? view.limitable.rooms : view.limitable.people).includes(target.id)));
   const peoplePeak = peakOf(people);
 
   const bar = (
@@ -205,7 +216,7 @@ function TeamUsage({ orgId, orgName, mayLimit }: { orgId: string; orgName: strin
             name={orgName}
             line={view.org}
             live={live}
-            locked={!mayLimit}
+            locked={!limitable({ scope: "org" })}
             open={same(editing, { scope: "org" })}
             onOpen={(on) => setEditing(on ? { scope: "org" } : null)}
             onSave={(limit) => save({ scope: "org" }, orgName, limit)}
@@ -230,12 +241,25 @@ function TeamUsage({ orgId, orgName, mayLimit }: { orgId: string; orgName: strin
                   line={room}
                   peak={roomsPeak}
                   live={live}
-                  locked={!mayLimit}
+                  locked={!limitable({ scope: "room", id: room.roomId })}
                   open={same(editing, { scope: "room", id: room.roomId })}
                   onOpen={(on) => setEditing(on ? { scope: "room", id: room.roomId } : null)}
                   onSave={(limit) => save({ scope: "room", id: room.roomId }, room.name, limit)}
                 />
               ))}
+              {otherRooms && (
+                <UsageRow
+                  id="room-other"
+                  name={t("teamUsage.otherRooms")}
+                  line={otherRooms}
+                  peak={roomsPeak}
+                  live={live}
+                  locked
+                  open={false}
+                  onOpen={() => {}}
+                  onSave={async () => {}}
+                />
+              )}
             </div>
           </Section>
           <Section title={t("teamUsage.people")} hint={t("teamUsage.people.count", { count: people.length })}>
@@ -254,7 +278,7 @@ function TeamUsage({ orgId, orgName, mayLimit }: { orgId: string; orgName: strin
                   line={person}
                   peak={peoplePeak}
                   live={live && !person.removed}
-                  locked={!mayLimit}
+                  locked={!limitable({ scope: "person", id: person.personId })}
                   open={same(editing, { scope: "person", id: person.personId })}
                   onOpen={(on) => setEditing(on ? { scope: "person", id: person.personId } : null)}
                   onSave={(limit) => save({ scope: "person", id: person.personId }, person.name, limit)}

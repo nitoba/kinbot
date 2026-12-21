@@ -1,0 +1,352 @@
+// The organization's action log, "Registro" (organizations stage 4): who did what, and when. Its own file (`org-log.db`) in the
+// keys' folder, which isolated bots can't read or write, apart from the bots' audit (db.mts `audit_log`), which is about what a bot
+// did and keeps targets and conversations this one must never hold.
+//
+// - Append-only: an entry is written once and never changed (the database refuses an UPDATE). It leaves only when it is older than
+//   `RETENTION_DAYS`, when its organization has more than `MAX_PER_ORG` (the oldest go), or with its organization.
+// - Each write is one transaction.
+// - Nothing is kept but what `shared/action-log.mts` lists for the entry's kind, cut short and masked. No caller can put a message,
+//   a title, a command or a secret in it: there is no field for one.
+// - Writing never fails the action it records: a log that can't be written says so on the console.
+import { chmodSync, closeSync, lstatSync, openSync } from "node:fs";
+import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  isLogKind,
+  LOG_KINDS,
+  LOG_WHAT,
+  type LogActorView,
+  type LogCategory,
+  type LogDetails,
+  type LogEntryView,
+  type LogKind,
+  type LogPage,
+  type LogSubject,
+} from "../shared/action-log.mts";
+
+export const ACTION_LOG_DB = "org-log.db";
+export const RETENTION_DAYS = 365;
+/** Past this the oldest go, however new: the file stays small (about 10 MB an organization). */
+export const MAX_PER_ORG = 20_000;
+export const PAGE_SIZE = 50;
+const DAY_MS = 24 * 3600_000;
+const MAX_NAME = 80;
+const MAX_LIST = 10;
+
+/** Who did it: a person (or the server's owner), or a bot acting by itself. */
+export type ActorRef = { personId: string | null; serverOwner: boolean; bot?: string | null };
+
+/** Who a request is, as the log names them: a person (or the server's owner), or a bot. */
+export const actorRef = (who: { kind: string; personId?: string; slug?: string }): ActorRef => ({
+  personId: who.personId ?? null,
+  serverOwner: who.kind === "server-owner",
+  ...(who.kind === "bot" ? { bot: who.slug ?? null } : {}),
+});
+
+export type LogEvent = {
+  orgId: string;
+  actor: ActorRef;
+  kind: LogKind;
+  /** What it is about. A person's id is enough: their name is read when the entry is written. */
+  subject?: string | LogSubject | null;
+  details?: LogDetails;
+};
+
+export type LogFilters = {
+  person?: string | null;
+  category?: LogCategory | null;
+  /** Milliseconds: entries at or after `from`, and before `to`. */
+  from?: number | null;
+  to?: number | null;
+  cursor?: number | null;
+  limit?: number;
+};
+
+export type ActionLogDeps = {
+  keysDir: string;
+  /** A person's name and colour now; null for an id that is nobody's. */
+  person?: (id: string) => { name: string; color: string | null } | null;
+  /** The server owner's account id, and name when there is no account. */
+  owner?: () => { id: string | null; name: string };
+  botName?: (slug: string) => string | null;
+  /** Secrets out of every name, as everywhere (secret-mask.mts). */
+  mask?: (text: string) => string;
+  now?: () => number;
+  beforeWrite?: () => void;
+  retentionDays?: number;
+  maxPerOrg?: number;
+  log?: (line: string) => void;
+};
+
+type Row = {
+  id: number;
+  at: number;
+  actor_id: string | null;
+  actor_name: string;
+  actor_color: string | null;
+  server_owner: number;
+  kind: string;
+  subject_id: string | null;
+  subject_name: string | null;
+  details: string;
+};
+
+const SCHEMA = `
+  CREATE TABLE IF NOT EXISTS org_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    org_id TEXT NOT NULL,
+    at INTEGER NOT NULL,
+    actor_id TEXT,
+    actor_name TEXT NOT NULL,
+    actor_color TEXT,
+    server_owner INTEGER NOT NULL,
+    kind TEXT NOT NULL,
+    subject_id TEXT,
+    subject_name TEXT,
+    details TEXT NOT NULL
+  );
+  CREATE INDEX IF NOT EXISTS org_log_org ON org_log (org_id, id);
+  CREATE INDEX IF NOT EXISTS org_log_org_at ON org_log (org_id, at);
+  CREATE INDEX IF NOT EXISTS org_log_actor ON org_log (org_id, actor_id, id);
+  CREATE TRIGGER IF NOT EXISTS org_log_append_only BEFORE UPDATE ON org_log
+  BEGIN SELECT RAISE(ABORT, 'the action log is append-only'); END;
+`;
+
+const BOT = "bot:";
+
+/** A row as the app reads it. */
+const view = (row: Row): LogEntryView => {
+  let details: LogDetails = {};
+  try {
+    details = JSON.parse(row.details) as LogDetails;
+  } catch {
+    /* an unreadable row shows its fact alone */
+  }
+  const bot = row.actor_id?.startsWith(BOT) === true;
+  const actor: LogActorView = {
+    id: bot ? null : row.actor_id,
+    name: row.actor_name,
+    color: row.actor_color,
+    serverOwner: row.server_owner === 1,
+    bot,
+  };
+  return {
+    id: row.id,
+    at: new Date(row.at).toISOString(),
+    actor,
+    kind: row.kind as LogKind,
+    subject:
+      row.subject_id || row.subject_name
+        ? {
+            ...(row.subject_id ? { id: row.subject_id } : {}),
+            ...(row.subject_name ? { name: row.subject_name } : {}),
+          }
+        : null,
+    details,
+  };
+};
+
+export type ActionLog = ReturnType<typeof createActionLog>;
+
+export function createActionLog({
+  keysDir,
+  person = () => null,
+  owner = () => ({ id: null, name: "" }),
+  botName = () => null,
+  mask = (text) => text,
+  now = Date.now,
+  beforeWrite,
+  retentionDays = RETENTION_DAYS,
+  maxPerOrg = MAX_PER_ORG,
+  log = (line) => console.warn(line),
+}: ActionLogDeps) {
+  let db: DatabaseSync | null = null;
+  /** Opened at the first use: an install that never has people still has the file only once something is written or read. */
+  function open(): DatabaseSync {
+    if (db) return db;
+    beforeWrite?.();
+    const file = path.join(keysDir, ACTION_LOG_DB);
+    const stats = lstatSync(file, { throwIfNoEntry: false });
+    if (stats && !stats.isFile()) throw new Error(`${file} is not a regular file`);
+    // SQLite gives its -wal and -shm files the mode of this one.
+    if (!stats) closeSync(openSync(file, "a", 0o600));
+    if (process.platform !== "win32") chmodSync(file, 0o600);
+    const opened = new DatabaseSync(file);
+    try {
+      opened.exec("PRAGMA busy_timeout = 5000; PRAGMA journal_mode = WAL;");
+      opened.exec(SCHEMA);
+    } catch (error) {
+      opened.close();
+      throw error;
+    }
+    return (db = opened);
+  }
+
+  const oldest = () => now() - retentionDays * DAY_MS;
+
+  /** One line, masked, at most `MAX_NAME` characters; "" for anything that is not text. */
+  const text = (value: unknown): string =>
+    typeof value === "string" ? [...mask(value.replace(/\s+/g, " ").trim())].slice(0, MAX_NAME).join("") : "";
+
+  /** The details this kind keeps, each of its own shape: anything else is dropped. */
+  function clean(kind: LogKind, details: Record<string, unknown>): LogDetails {
+    const out: Record<string, unknown> = {};
+    for (const key of LOG_KINDS[kind].details) {
+      const value = details[key];
+      if (value === undefined) continue;
+      if (key === "rooms") {
+        if (Array.isArray(value)) out[key] = value.map(text).filter(Boolean).slice(0, MAX_LIST);
+      } else if (key === "what") out[key] = (LOG_WHAT as readonly unknown[]).includes(value) ? value : "other";
+      else if (key === "on" || key === "always" || key === "all") out[key] = value === true;
+      else if (key === "uses" || key === "count") {
+        if (Number.isSafeInteger(value)) out[key] = value;
+      } else if (key === "scope") {
+        if (value === "org" || value === "room" || value === "person") out[key] = value;
+      } else if (key === "field") {
+        if (value === "name" || value === "color" || value === "logo") out[key] = value;
+      } else if (key === "connection") {
+        if (value === "ai" || value === "mcp" || value === "executor" || value === "app") out[key] = value;
+      } else if ((key === "from" || key === "to") && (value === null || Number.isFinite(value))) out[key] = value;
+      else if (text(value)) out[key] = text(value);
+    }
+    return out as LogDetails;
+  }
+
+  function who(actor: ActorRef) {
+    if (actor.bot) return { id: `${BOT}${actor.bot}`, name: text(botName(actor.bot) ?? actor.bot), color: null };
+    const host = actor.serverOwner ? owner() : null;
+    const id = actor.personId ?? host?.id ?? (actor.serverOwner ? "server-owner" : null);
+    const found = id ? person(id) : null;
+    return { id, name: text(found?.name ?? host?.name ?? ""), color: found?.color ?? null };
+  }
+
+  function about(subject: LogEvent["subject"]) {
+    if (!subject) return { id: null, name: null };
+    const given = typeof subject === "string" ? { id: subject } : subject;
+    const id = typeof given.id === "string" ? given.id.slice(0, MAX_NAME) : null;
+    const name = text(given.name) || (id ? text(person(id)?.name) : "");
+    return { id, name: name || null };
+  }
+
+  function write(database: DatabaseSync, event: LogEvent) {
+    const actor = who(event.actor);
+    const subject = about(event.subject);
+    database
+      .prepare(
+        "INSERT INTO org_log (org_id, at, actor_id, actor_name, actor_color, server_owner, kind, subject_id, subject_name, details) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+      )
+      .run(
+        event.orgId,
+        now(),
+        actor.id,
+        actor.name,
+        actor.color,
+        event.actor.serverOwner && !event.actor.bot ? 1 : 0,
+        event.kind,
+        subject.id,
+        subject.name,
+        JSON.stringify(clean(event.kind, (event.details ?? {}) as Record<string, unknown>)),
+      );
+  }
+
+  function prune(database: DatabaseSync, orgId: string) {
+    database.prepare("DELETE FROM org_log WHERE org_id = ? AND at < ?").run(orgId, oldest());
+    database
+      .prepare(
+        "DELETE FROM org_log WHERE org_id = ? AND id <= (SELECT id FROM org_log WHERE org_id = ? ORDER BY id DESC LIMIT 1 OFFSET ?)",
+      )
+      .run(orgId, orgId, maxPerOrg);
+  }
+
+  return {
+    /** Writes one entry. False when it couldn't (said on the console): the action it records stands. */
+    record(event: LogEvent): boolean {
+      try {
+        if (!isLogKind(event.kind) || !event.orgId) throw new Error(`not an entry: ${String(event.kind)}`);
+        beforeWrite?.();
+        const database = open();
+        database.exec("BEGIN IMMEDIATE");
+        try {
+          write(database, event);
+          prune(database, event.orgId);
+          database.exec("COMMIT");
+        } catch (error) {
+          database.exec("ROLLBACK");
+          throw error;
+        }
+        return true;
+      } catch (error) {
+        log(`action-log: not written: ${(error as Error).message}`);
+        return false;
+      }
+    },
+
+    /** One page of an organization's entries, newest first. Throws when the log can't be read. */
+    page(orgId: string, filters: LogFilters = {}): LogPage {
+      const database = open();
+      const limit = Math.max(1, Math.min(100, Math.trunc(filters.limit ?? PAGE_SIZE)));
+      const where = ["org_id = ?", "at >= ?"];
+      const values: (string | number)[] = [orgId, Math.max(oldest(), filters.from ?? 0)];
+      if (filters.to != null) {
+        where.push("at < ?");
+        values.push(filters.to);
+      }
+      if (filters.person) {
+        where.push("actor_id = ?");
+        values.push(filters.person);
+      }
+      if (filters.category) {
+        const kinds = Object.entries(LOG_KINDS)
+          .filter(([, kind]) => kind.category === filters.category)
+          .map(([name]) => name);
+        where.push(`kind IN (${kinds.map(() => "?").join(", ")})`);
+        values.push(...kinds);
+      }
+      if (filters.cursor != null) {
+        where.push("id < ?");
+        values.push(filters.cursor);
+      }
+      const rows = database
+        .prepare(`SELECT * FROM org_log WHERE ${where.join(" AND ")} ORDER BY id DESC LIMIT ?`)
+        .all(...values, limit + 1) as unknown as Row[];
+      const shown = rows.slice(0, limit);
+      // A person's newest name: the filter lists them once.
+      const people = database
+        .prepare(
+          "SELECT actor_id AS id, actor_name AS name, MAX(id) AS last FROM org_log WHERE org_id = ? AND at >= ? AND actor_id IS NOT NULL AND actor_id NOT LIKE 'bot:%' GROUP BY actor_id ORDER BY name",
+        )
+        .all(orgId, oldest()) as { id: string; name: string }[];
+      return {
+        entries: shown.filter((row) => isLogKind(row.kind)).map(view),
+        next: rows.length > limit ? String(shown.at(-1)!.id) : null,
+        people: people.map(({ id, name }) => ({ id, name })),
+        retentionDays,
+      };
+    },
+
+    /** An organization was deleted: its entries go with it. */
+    forget(orgId: string) {
+      try {
+        beforeWrite?.();
+        open().prepare("DELETE FROM org_log WHERE org_id = ?").run(orgId);
+      } catch (error) {
+        log(`action-log: not removed: ${(error as Error).message}`);
+      }
+    },
+
+    close() {
+      db?.close();
+      db = null;
+    },
+  };
+}
+
+let installed: ActionLog | null = null;
+/** The gateway's log, for the modules that write an entry with `logEvent`. */
+export function installActionLog(actionLog: ActionLog | null) {
+  installed = actionLog;
+}
+/** Writes one entry in the running gateway's log; nothing without one. Never throws. */
+export function logEvent(event: LogEvent): void {
+  installed?.record(event);
+}

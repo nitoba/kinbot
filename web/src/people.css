@@ -1557,3 +1557,145 @@
     animation: none;
   }
 }
+
+/* ---- The action log (organizations stage 4; Pencil section 47): filters, then each day's lines in a card ---- */
+.org-log,
+.org-log-body,
+.org-log-days {
+  display: grid;
+  gap: 20px;
+  min-width: 0;
+}
+.org-log-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.org-log-filters .kin-select {
+  display: inline-flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  height: 36px;
+  min-width: 150px;
+  padding: 0 12px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface-control);
+  font-size: 13px;
+}
+.org-log-days {
+  transition: opacity var(--motion-fast) ease-out;
+}
+.org-log-days[aria-busy] {
+  opacity: 0.55;
+}
+.org-log-day {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.org-log-date {
+  margin: 0;
+  color: var(--fg-muted);
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.org-log-rows {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  overflow: clip;
+}
+.org-log-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  min-height: 52px;
+  padding: 11px 16px;
+  transition: background-color var(--motion-fast) ease-out;
+}
+.org-log-row + .org-log-row {
+  border-top: 1px solid var(--hairline);
+}
+.org-log-row:hover {
+  background: var(--surface-control);
+}
+.org-log-who {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+.org-log-tile {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  border-radius: 8px;
+  background: var(--surface-tile);
+  color: var(--fg-muted);
+  transition: transform var(--motion-in) var(--ease-spring, ease-out);
+}
+.org-log-row:hover .org-log-tile {
+  transform: scale(1.12) rotate(-6deg);
+}
+.org-log-words {
+  min-width: 0;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.org-log-time {
+  color: var(--fg-muted);
+  font-family: var(--font-mono, monospace);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.org-log-more {
+  display: flex;
+  justify-content: center;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .org-log-row {
+    animation: people-in var(--motion-base, 220ms) var(--ease-kin, ease-out) both;
+    animation-delay: calc(var(--i, 0) * 30ms);
+  }
+}
+/* A phone: the sentence takes the width and the time goes under it; the kind's picture is on the badge's corner. */
+@media (max-width: 640px) {
+  .org-log-filters > * {
+    flex: 1 1 140px;
+  }
+  .org-log-filters .kin-select {
+    width: 100%;
+    height: 44px;
+  }
+  .org-log-row {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+    column-gap: 14px;
+    row-gap: 2px;
+    padding: 12px 14px;
+  }
+  .org-log-who {
+    position: relative;
+    grid-row: 1 / span 2;
+  }
+  .org-log-tile {
+    position: absolute;
+    right: -8px;
+    bottom: -8px;
+    z-index: 1;
+    width: 18px;
+    height: 18px;
+    border-radius: 6px;
+    box-shadow: 0 0 0 2px var(--surface-raised);
+  }
+  .org-log-words,
+  .org-log-time {
+    grid-column: 2;
+  }
+}

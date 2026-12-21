@@ -2,6 +2,7 @@
 // "People, roles and invites", and the types in shared/people.mts. A refusal is `{ error, code }`: it becomes a `PeopleApiError`
 // whose `code` is what the page has words for (`people.error.<code>`). A request that never got an answer is `network`, and an
 // answer that is not the gateway's own JSON is `unknown`: neither is ever shown as a refusal of the person.
+import type { LogPage } from "../../../../../shared/action-log.mts";
 import type { LimitInput, OrgUsageView, OwnUsageView } from "../../../../../shared/org-spend.mts";
 import {
   INVITE_HEADER,
@@ -119,6 +120,9 @@ export const peopleApi = {
       signal,
     ),
   setLimit: (orgId: string, input: LimitInput) => call<OrgUsageView>(`${org(orgId)}/usage/limits`, "PUT", input),
+  /** Settings › Log (stage 4): the organization's action log; `query` is `logQuery`'s. */
+  log: (orgId: string, query: string, signal?: AbortSignal) =>
+    call<LogPage>(`${org(orgId)}/log${query}`, "GET", undefined, {}, signal),
   /** A person's own use in each organization they are in. */
   ownUsage: (signal?: AbortSignal) => call<OwnUsageView>("/api/account/usage", "GET", undefined, {}, signal),
   people: (orgId: string, signal?: AbortSignal) =>

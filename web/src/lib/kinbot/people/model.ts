@@ -87,11 +87,11 @@ export const mayApprove = (role: Role | null | undefined) => atLeast(role, "admi
 /** Settings › People, and the invite sheet: admins and owners. Anyone else sees "Not found" at its address. */
 export const mayManagePeople = (role: Role | null | undefined) => atLeast(role, "admin");
 
-/** The Settings sections a person has: their account and how the app looks, and the people of an organization they run. */
+/** The Settings sections a person has: their account and how the app looks, and the people, use and log of an organization they run. */
 export function personSettingsSections(
   role: Role | null | undefined,
-): readonly ("account" | "appearance" | "people" | "team-usage")[] {
-  return mayManagePeople(role) ? ["account", "appearance", "people", "team-usage"] : ["account", "appearance"];
+): readonly ("account" | "appearance" | "people" | "team-usage" | "log")[] {
+  return mayManagePeople(role) ? ["account", "appearance", "people", "team-usage", "log"] : ["account", "appearance"];
 }
 
 /** The pages a person's app has. Anything else, said at its address, is "Not found". */

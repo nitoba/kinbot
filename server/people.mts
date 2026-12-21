@@ -22,8 +22,8 @@ export function createPeople({
   account: Account;
   /** The organizations, or null while they can't be read. */
   organizations: () => OrganizationsStore | null;
-  /** Every room there is (ids), read when a route needs to know which rooms an organization has. */
-  rooms: () => Promise<ReadonlyArray<{ id: string }>>;
+  /** Every room there is (ids and names), read when a route needs to know which rooms an organization has. */
+  rooms: () => Promise<ReadonlyArray<{ id: string; name?: string; parentId?: string | null }>>;
   now?: () => number;
   /** Whether the install's owner owns every organization with no row. Always, today; a test turns it off to see the last owner. */
   implicitOwner?: boolean;
@@ -32,15 +32,20 @@ export function createPeople({
 }) {
   // The store works inside transactions, which can't wait for the rooms: a route reads them first (`refreshRooms`).
   let roomOrgs = new Map<string, string>();
+  let roomNames = new Map<string, string>();
   async function refreshRooms() {
     const store = organizations();
     const next = new Map<string, string>();
+    const names = new Map<string, string>();
     if (store)
       for (const room of await rooms()) {
         const org = store.roomOrganization(room.id);
         if (org) next.set(room.id, org);
+        // A discussion's name is a conversation's title: the action log, which these names are for, never holds one.
+        if (room.name && !room.parentId) names.set(room.id, room.name);
       }
     roomOrgs = next;
+    roomNames = names;
   }
 
   const store: PeopleStore = createPeopleStore(
@@ -65,6 +70,8 @@ export function createPeople({
   return {
     store,
     refreshRooms,
+    /** Channels by name, as of the last `refreshRooms` (a discussion is left out). */
+    roomNames: (ids: readonly string[]) => ids.flatMap((id) => roomNames.get(id) ?? []),
     /** The rooms an organization has, as of the last `refreshRooms`. */
     roomIds: (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id),
     /** A person leaves, or an admin or owner removes them. Their access ends now, in every browser that has it open. */

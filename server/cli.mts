@@ -94,6 +94,7 @@ import {
   settleKeys,
 } from "./keys-move.mts";
 import { ACCOUNT_DB, openAccountStore } from "./account-store.mts";
+import { createActionLog } from "./action-log.mts";
 import { createPeopleStore } from "./people-store.mts";
 import { keyCommand } from "./key-cli.mts";
 import { createIsolation, isolationEnabled } from "./isolation-control.mts";
@@ -1480,6 +1481,27 @@ async function setupLinkCommand(flags: Flags) {
   }
 }
 
+/** (stage 4) The link in the action log of each organization the person is in: made by the server owner, at the terminal. */
+function notePasswordLink(store: ReturnType<typeof openAccountStore>, orgs: { orgId: string }[], personId: string) {
+  const log = createActionLog({
+    keysDir: appKeysDir(homedir(), home),
+    person: (id) => store.user(id),
+    owner: () => ({ id: store.owner()?.id ?? null, name: store.owner()?.name ?? "" }),
+    beforeWrite: () => checkKeys(appKeysDir(homedir(), home)),
+  });
+  try {
+    for (const { orgId } of orgs)
+      log.record({
+        orgId,
+        actor: { personId: null, serverOwner: true },
+        kind: "person.password-link",
+        subject: { id: personId },
+      });
+  } finally {
+    log.close();
+  }
+}
+
 /** `kinbot password --person <email>`: a link for someone who came by an invite, who has lost their password. */
 async function personPasswordCommand(email: string, flags: Flags) {
   if (flags["reset-2fa"])
@@ -1493,8 +1515,10 @@ async function personPasswordCommand(email: string, flags: Flags) {
           ? `That is this ${PRODUCT_NAME}'s owner. Use \`${CLI_NAME} password\` for them.`
           : "No person has that e-mail.",
       );
-    const made = createPeopleStore(store, { exists: () => false, roomOrg: () => null }).createResetFor(person.id);
+    const people = createPeopleStore(store, { exists: () => false, roomOrg: () => null });
+    const made = people.createResetFor(person.id);
     if (!made) fail("No link could be made for that person.");
+    notePasswordLink(store, people.membershipsOf(person.id), person.id);
     explain(`Send this link to ${person.name}. It works once, for a day, and signs out every device of theirs.`);
     say(linkTo("password", made.secret));
   } finally {

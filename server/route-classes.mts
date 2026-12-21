@@ -46,7 +46,8 @@ export type OrgAction =
   | "room.manage" // make, change and delete rooms
   | "events.listen"
   | "bot.avatar"
-  | "bot.manage" // a bot's settings, access, export, token; making and deleting bots
+  | "bot.manage" // a bot's settings, access, export, token; making bots
+  | "bot.delete" // (stage 4) deleting a bot: its own permission, inside managing it
   | "chat.manage" // a bot's own chats and conversations
   | "memory.manage"
   | "skills.manage"
@@ -86,6 +87,7 @@ export const ACTION_ROLE: Record<OrgAction, OrgRole> = {
   "events.listen": "visitor",
   "bot.avatar": "visitor",
   "bot.manage": "admin",
+  "bot.delete": "admin",
   "chat.manage": "admin",
   "memory.manage": "admin",
   "skills.manage": "admin",
@@ -119,6 +121,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "events.listen": null,
   "bot.avatar": null,
   "bot.manage": ["bots.manage"],
+  "bot.delete": ["bots.delete"],
   "chat.manage": ["bots.manage"],
   "memory.manage": ["bots.manage"],
   "skills.manage": ["bots.manage"],
@@ -338,7 +341,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/watchdog", unscoped("app.manage")],
   ["/api/whats-new", unscoped("personal.use")],
   [/^\/api\/access\/threads\/([^/]+)\/ensure$/, ofThread("chat.manage")],
-  [/^\/api\/bots\/([^/]+)$/, ofBot("bot.manage")],
+  // A bot by its slug: deleting it asks its own permission (stage 4), the rest managing it.
+  [/^\/api\/bots\/([^/]+)$/, ({ method }) => ofBot(method === "DELETE" ? "bot.delete" : "bot.manage")],
   [/^\/api\/bots\/([^/]+)\/access$/, ofBot("bot.manage")],
   [/^\/api\/bots\/([^/]+)\/approval-rules(?:\/([^/]+))?$/, ofBot("approvals.manage")],
   [/^\/api\/bots\/([^/]+)\/chats(?:\/([^/]+)\/(reopen|ensure))?$/, ofBot("chat.manage")],

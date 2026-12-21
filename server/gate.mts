@@ -221,9 +221,11 @@ export function createGate({
       const rooms = (await world.botRooms?.(value)) ?? [];
       return rooms.some((room) => can(membership, "rooms.read", room)) ? null : "a bot outside the role";
     }
-    const ofBots = ACTION_PERMISSION[action]?.includes("bots.manage") || (action === "vault.manage" && of === "bot");
+    // Deleting a bot is held to the scope of `bots.delete`, the rest of a bot's actions to that of `bots.manage`.
+    const botPerm = ACTION_PERMISSION[action]?.includes("bots.delete") ? "bots.delete" : "bots.manage";
+    const ofBots = ACTION_PERMISSION[action]?.includes(botPerm) || (action === "vault.manage" && of === "bot");
     if (!ofBots) return null;
-    if (of === "bot") return can(membership, "bots.manage", value) ? null : "a bot outside the role";
+    if (of === "bot") return can(membership, botPerm, value) ? null : "a bot outside the role";
     if (isAll(effectivePermissions(membership).bots.manage)) return null;
     const slug = of === "thread" ? await world.threadBot?.(value) : null;
     return slug && can(membership, "bots.manage", slug) ? null : "not a bot of the role's";

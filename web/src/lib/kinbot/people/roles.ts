@@ -22,8 +22,15 @@ export const SCOPED = [
   { group: "rooms", key: "approve" },
   { group: "bots", key: "private" },
   { group: "bots", key: "manage" },
+  { group: "bots", key: "delete" },
 ] as const;
 export type ScopedKey = (typeof SCOPED)[number]["key"];
+/** A switch that stays inside another: talking and approving inside reading, deleting bots inside managing them. */
+export type ChildKey = "post" | "approve" | "delete";
+const PARENT: Record<ChildKey, "read" | "manage"> = { post: "read", approve: "read", delete: "manage" };
+export const parentOf = (key: ScopedKey): "read" | "manage" | null => (key in PARENT ? PARENT[key as ChildKey] : null);
+const childrenOf = (key: ScopedKey): ChildKey[] =>
+  (Object.keys(PARENT) as ChildKey[]).filter((child) => PARENT[child] === key);
 export const ORG_SWITCHES = [
   "usage",
   "usageLimits",
@@ -42,7 +49,7 @@ export type Names = { rooms: Readonly<Record<string, string>>; bots: Readonly<Re
 
 export type Draft = { name: string; color: string; permissions: Permissions };
 
-const groupOf = (key: ScopedKey) => (key === "private" || key === "manage" ? "bots" : "rooms");
+const groupOf = (key: ScopedKey) => (key === "private" || key === "manage" || key === "delete" ? "bots" : "rooms");
 export const scopeAt = (permissions: Permissions, key: ScopedKey): Scope | null =>
   (permissions[groupOf(key)] as Record<string, Scope | null>)[key] ?? null;
 function withScope(permissions: Permissions, key: ScopedKey, scope: Scope | null): Permissions {
@@ -51,9 +58,10 @@ function withScope(permissions: Permissions, key: ScopedKey, scope: Scope | null
 }
 const sameScope = (a: Scope | null, b: Scope | null) => scopeWithin(a, b) && scopeWithin(b, a) && !a === !b;
 
-/** "As mesmas que lê": talking or approving where it reads. */
-export const followsRead = (permissions: Permissions, key: "post" | "approve") =>
-  scopeAt(permissions, key) !== null && sameScope(scopeAt(permissions, key), permissions.rooms.read);
+/** "As mesmas que lê" / "Os mesmos que gerencia": talking or approving where it reads, deleting the bots it manages. */
+export const followsParent = (permissions: Permissions, key: ChildKey) =>
+  scopeAt(permissions, key) !== null && sameScope(scopeAt(permissions, key), scopeAt(permissions, PARENT[key]));
+export const followsRead = (permissions: Permissions, key: "post" | "approve") => followsParent(permissions, key);
 
 /** A scope kept inside another: what a list names that isn't there goes. */
 function clip(scope: Scope | null, within: Scope | null): Scope | null {
@@ -63,14 +71,17 @@ function clip(scope: Scope | null, within: Scope | null): Scope | null {
   return { only: scope.only.filter((id) => within.only.includes(id)) };
 }
 
-/** A new scope for a switch. Reading less takes talking and approving down with it; "the same as read" stays the same. */
+/**
+ * A new scope for a switch. Reading less takes talking and approving down with it, managing fewer bots deleting them; "the
+ * same as read" (or as managed) stays the same.
+ */
 export function setScope(permissions: Permissions, key: ScopedKey, scope: Scope | null): Permissions {
-  if (key === "post" || key === "approve") return withScope(permissions, key, clip(scope, permissions.rooms.read));
+  const parent = parentOf(key);
+  if (parent) return withScope(permissions, key, clip(scope, scopeAt(permissions, parent)));
   let next = withScope(permissions, key, scope);
-  if (key !== "read") return next;
-  for (const other of ["post", "approve"] as const) {
-    if (scopeAt(permissions, other) === null) continue;
-    next = withScope(next, other, followsRead(permissions, other) ? scope : clip(scopeAt(permissions, other), scope));
+  for (const child of childrenOf(key)) {
+    if (scopeAt(permissions, child) === null) continue;
+    next = withScope(next, child, followsParent(permissions, child) ? scope : clip(scopeAt(permissions, child), scope));
   }
   return next;
 }
@@ -81,10 +92,11 @@ export function setSwitch(permissions: Permissions, key: ScopedKey, on: boolean,
   const reach = scopeAt(mine, key);
   if (reach === null) return permissions;
   const fresh: Scope = { only: [] };
-  if (key !== "post" && key !== "approve") return setScope(permissions, key, fresh);
-  const read = permissions.rooms.read ?? fresh;
-  const base = permissions.rooms.read ? permissions : setScope(permissions, "read", fresh);
-  return withScope(base, key, clip(read, reach) ?? fresh);
+  const parent = parentOf(key);
+  if (!parent) return setScope(permissions, key, fresh);
+  const above = scopeAt(permissions, parent);
+  const base = above ? permissions : setScope(permissions, parent, fresh);
+  return withScope(base, key, clip(above ?? fresh, reach) ?? fresh);
 }
 
 export function setOrg(permissions: Permissions, key: OrgSwitch, on: boolean): Permissions {
@@ -106,7 +118,7 @@ export function draftFrom(role: RoleView | null, mine: Permissions, name: string
     const none: Scope = { only: [] };
     source = builtInPermissions(role.builtIn as BuiltInRole);
     source.rooms = { read: none, post: role.builtIn === "member" ? none : null, approve: null };
-    source.bots = { private: role.builtIn === "member" ? none : null, manage: null };
+    source.bots = { private: role.builtIn === "member" ? none : null, manage: null, delete: null };
   } else if (role) source = structuredClone(role.permissions);
   let next = noPermissions();
   for (const { key } of SCOPED) next = withScope(next, key, clip(scopeAt(source, key), scopeAt(mine, key)));
@@ -189,6 +201,7 @@ export function phrases(permissions: Permissions, names: Names): string[] {
   if (picked(rooms.approve)) out.push(t("roles.can.approve", room(rooms.approve)));
   if (picked(bots.private)) out.push(t("roles.can.private", bot(bots.private)));
   if (picked(bots.manage)) out.push(t("roles.can.manage", bot(bots.manage)));
+  if (picked(bots.delete)) out.push(t("roles.can.delete", bot(bots.delete)));
   for (const key of ORG_SWITCHES) if (org[key]) out.push(t(`roles.can.${key}` as "roles.can.usage"));
   return out;
 }

@@ -11,7 +11,8 @@ export type Scope = { all: true } | { only: string[] };
 export type Permissions = {
   /** `post` and `approve` are never wider than `read`. */
   rooms: { read: Scope | null; post: Scope | null; approve: Scope | null };
-  bots: { private: Scope | null; manage: Scope | null };
+  /** `delete` (deleting or releasing a bot) is never wider than `manage`; managing alone deletes nothing. */
+  bots: { private: Scope | null; manage: Scope | null; delete: Scope | null };
   org: {
     usage: boolean;
     usageLimits: boolean;
@@ -59,7 +60,14 @@ export const ORG_PERMS = [
   "deleteOrg",
   "manageAdmins",
 ] as const satisfies ReadonlyArray<keyof Permissions["org"]>;
-export const SCOPED_PERMS = ["rooms.read", "rooms.post", "rooms.approve", "bots.private", "bots.manage"] as const;
+export const SCOPED_PERMS = [
+  "rooms.read",
+  "rooms.post",
+  "rooms.approve",
+  "bots.private",
+  "bots.manage",
+  "bots.delete",
+] as const;
 export type ScopedPerm = (typeof SCOPED_PERMS)[number];
 export type Perm = ScopedPerm | `org.${(typeof ORG_PERMS)[number]}`;
 
@@ -78,21 +86,21 @@ const nothing = (): Permissions["org"] => ({
 });
 export const noPermissions = (): Permissions => ({
   rooms: { read: null, post: null, approve: null },
-  bots: { private: null, manage: null },
+  bots: { private: null, manage: null, delete: null },
   org: nothing(),
 });
 
 /**
  * A built-in role's permissions. A visitor's and a member's rooms are the ones given to each person (`rooms` here); a member
  * talks alone with the bots of those rooms only (private-chats.mts narrows the `all`). An admin and an owner have every room
- * and every bot; only an owner changes admins and deletes the organization.
+ * and every bot, and delete bots; only an owner changes admins and deletes the organization.
  */
 export function builtInPermissions(role: BuiltInRole, rooms: readonly string[] = []): Permissions {
   if (role === "visitor" || role === "member") {
     const given: Scope = { only: [...rooms] };
     return {
       rooms: { read: given, post: role === "member" ? given : null, approve: null },
-      bots: { private: role === "member" ? ALL : null, manage: null },
+      bots: { private: role === "member" ? ALL : null, manage: null, delete: null },
       org: nothing(),
     };
   }
@@ -101,7 +109,7 @@ export function builtInPermissions(role: BuiltInRole, rooms: readonly string[] =
     org.deleteOrg = false;
     org.manageAdmins = false;
   }
-  return { rooms: { read: ALL, post: ALL, approve: ALL }, bots: { private: ALL, manage: ALL }, org };
+  return { rooms: { read: ALL, post: ALL, approve: ALL }, bots: { private: ALL, manage: ALL, delete: ALL }, org };
 }
 
 /** A membership as far as permissions go: a built-in role with the rooms given to the person, or a custom role's set. */
@@ -193,7 +201,7 @@ function parseScope(value: unknown): Scope | null {
 
 /**
  * The permissions a request asks for, or why they are refused: a name that isn't a permission, a scope that is not one, talking
- * or approving in a room that isn't read, limits without seeing the usage. Whether the rooms and bots named are the
+ * or approving in a room that isn't read, deleting a bot that isn't managed, limits without seeing the usage. Whether the rooms and bots named are the
  * organization's is the store's to say.
  */
 export function parsePermissions(value: unknown): ParsedPermissions {
@@ -201,7 +209,7 @@ export function parsePermissions(value: unknown): ParsedPermissions {
     if (!value) throw new Refused();
     const top = section(value, ["rooms", "bots", "org"]);
     const rooms = section(top.rooms, ["read", "post", "approve"]);
-    const bots = section(top.bots, ["private", "manage"]);
+    const bots = section(top.bots, ["private", "manage", "delete"]);
     const org = section(top.org, ORG_PERMS);
     const permissions = noPermissions();
     permissions.rooms = {
@@ -209,13 +217,19 @@ export function parsePermissions(value: unknown): ParsedPermissions {
       post: parseScope(rooms.post),
       approve: parseScope(rooms.approve),
     };
-    permissions.bots = { private: parseScope(bots.private), manage: parseScope(bots.manage) };
+    // A role saved before deleting was its own permission has no `delete`: it reads as off.
+    permissions.bots = {
+      private: parseScope(bots.private),
+      manage: parseScope(bots.manage),
+      delete: parseScope(bots.delete),
+    };
     for (const key of ORG_PERMS) {
       if (org[key] !== undefined && typeof org[key] !== "boolean") throw new Refused();
       permissions.org[key] = org[key] === true;
     }
     if (!scopeWithin(permissions.rooms.post, permissions.rooms.read)) throw new Refused();
     if (!scopeWithin(permissions.rooms.approve, permissions.rooms.read)) throw new Refused();
+    if (!scopeWithin(permissions.bots.delete, permissions.bots.manage)) throw new Refused();
     if (permissions.org.usageLimits && !permissions.org.usage) throw new Refused();
     return { ok: true, permissions };
   } catch (error) {
@@ -244,7 +258,11 @@ export function pruneScopes(
       post: cut(permissions.rooms.post, keeps.room),
       approve: cut(permissions.rooms.approve, keeps.room),
     },
-    bots: { private: cut(permissions.bots.private, keeps.bot), manage: cut(permissions.bots.manage, keeps.bot) },
+    bots: {
+      private: cut(permissions.bots.private, keeps.bot),
+      manage: cut(permissions.bots.manage, keeps.bot),
+      delete: cut(permissions.bots.delete, keeps.bot),
+    },
     org: { ...permissions.org },
   };
 }

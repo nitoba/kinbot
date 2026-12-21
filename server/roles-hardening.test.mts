@@ -193,7 +193,7 @@ test("a people manager of one room is shown no other room's or bot's id, and can
     [shown.permissions.rooms, shown.permissions.bots, shown.partial, shown.editable],
     [
       { read: { only: ["r-emp1"] }, post: { only: [] }, approve: null },
-      { private: { only: [] }, manage: null },
+      { private: { only: [] }, manage: null, delete: null },
       true,
       false,
     ],

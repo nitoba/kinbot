@@ -215,3 +215,42 @@ test("a request's permissions are refused when they name what no role can have, 
     permissions: builtInPermissions("admin"),
   });
 });
+
+test("deleting a bot is its own permission, inside managing it: managing alone doesn't delete, and an old role can't", async () => {
+  const manages = custom((p) => {
+    p.bots.manage = { only: ["alpha", "alpha2"] };
+  });
+  assert.equal(await allowed(manages, "PUT", "/api/bots/alpha"), true);
+  assert.equal(await allowed(manages, "DELETE", "/api/bots/alpha"), false, "managing doesn't delete");
+  const deletes = custom((p) => {
+    p.bots.manage = { only: ["alpha", "alpha2"] };
+    p.bots.delete = { only: ["alpha"] };
+  });
+  assert.equal(await allowed(deletes, "DELETE", "/api/bots/alpha"), true);
+  assert.equal(await allowed(deletes, "DELETE", "/api/bots/alpha2"), false, "only in its scope");
+  assert.equal(await allowed(deletes, "DELETE", "/api/bots/bravo"), false, "never another organization's");
+  // The built-in roles as before: admins and owners delete, members and visitors don't.
+  for (const [role, may] of [
+    ["admin", true],
+    ["owner", true],
+    ["member", false],
+    ["visitor", false],
+  ] as const)
+    assert.equal(await allowed(membership(ORG_A, role), "DELETE", "/api/bots/alpha"), may, role);
+  // Off by default, held only inside managing, and a role saved before it existed reads as not allowed.
+  assert.equal(noPermissions().bots.delete, null);
+  assert.deepEqual(
+    [builtInPermissions("admin").bots.delete, builtInPermissions("owner").bots.delete],
+    [{ all: true }, { all: true }],
+  );
+  assert.equal(builtInPermissions("member").bots.delete, null);
+  const stored = parsePermissions({ bots: { manage: { all: true } } });
+  assert.ok(stored.ok);
+  assert.equal(can({ role: "visitor", custom: stored.permissions }, "bots.delete", "alpha"), false);
+  for (const outside of [
+    { bots: { delete: { all: true } } },
+    { bots: { manage: { only: ["alpha"] }, delete: { only: ["alpha2"] } } },
+    { bots: { manage: { only: ["alpha"] }, delete: { all: true } } },
+  ])
+    assert.deepEqual(parsePermissions(outside), { ok: false, code: "bad-permissions" }, JSON.stringify(outside));
+});

@@ -11,7 +11,7 @@ import { PeopleApiError, peopleApi, peopleErrorText } from "../../../lib/kinbot/
 import {
   draftOf,
   draftReady,
-  followsRead,
+  followsParent,
   hasSwitch,
   mergeDraft,
   ORG_SWITCHES,
@@ -26,6 +26,8 @@ import {
   setScope,
   setSwitch,
   type Draft,
+  parentOf,
+  type ChildKey,
   type Names,
   type ScopedKey,
 } from "../../../lib/kinbot/people/roles";
@@ -330,15 +332,16 @@ function ScopedRow({
       : undefined;
   const scope = scopeAt(permissions, permKey);
   const reach = scopeAt(mine, permKey);
-  const follows = permKey === "post" || permKey === "approve" ? permKey : null;
-  // Talking and approving only where it reads.
-  const within: Scope | null = follows ? permissions.rooms.read : null;
+  const parent = parentOf(permKey);
+  const follows = parent ? (permKey as ChildKey) : null;
+  // Talking and approving only where it reads; deleting only the bots it manages.
+  const within: Scope | null = parent ? scopeAt(permissions, parent) : null;
   const offered = items.filter(
     (item) =>
       (reach === null || "all" in reach || reach.only.includes(item.id)) &&
       (!within || "all" in within || within.only.includes(item.id)),
   );
-  const same = follows !== null && followsRead(permissions, follows);
+  const same = follows !== null && followsParent(permissions, follows);
   return (
     <div className="role-row">
       <span className="role-row-copy">
@@ -359,7 +362,8 @@ function ScopedRow({
               ? {
                   same: {
                     on: same,
-                    choose: () => onChange(setScope(permissions, permKey, permissions.rooms.read)),
+                    choose: () => onChange(setScope(permissions, permKey, within)),
+                    ...(parent === "manage" ? { label: t("roles.scope.sameManage") } : {}),
                   },
                 }
               : {})}

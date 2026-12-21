@@ -93,6 +93,24 @@ test("changes between two sets, and my unsaved changes kept over someone else's 
   );
 });
 
+test("deleting bots is a switch of its own, inside managing them: on with the bots managed, and down with them", () => {
+  let permissions = setSwitch(noPermissions(), "delete", true, mine);
+  assert.deepEqual([permissions.bots.manage, permissions.bots.delete], [{ only: [] }, { only: [] }]);
+  permissions = setScope(permissions, "manage", { only: ["contas", "notas"] });
+  assert.deepEqual(permissions.bots.delete, { only: ["contas", "notas"] }, "the same as managed follows it");
+  permissions = setScope(permissions, "delete", { only: ["contas"] });
+  permissions = setScope(permissions, "manage", { only: ["notas"] });
+  assert.deepEqual(permissions.bots.delete, { only: [] }, "what isn't managed isn't deleted");
+  permissions = setScope(permissions, "delete", { only: ["contas"] });
+  assert.deepEqual(permissions.bots.delete, { only: [] });
+  permissions = setScope(setScope(permissions, "manage", { only: ["contas"] }), "delete", { only: ["contas"] });
+  assert.deepEqual(phrases(permissions, names), ["manage Contas a pagar", "delete Contas a pagar"]);
+  assert.ok(parsePermissions(permissions).ok);
+  // Managing alone deletes nothing, and a ready-made Member gives no delete to copy.
+  assert.equal(setSwitch(noPermissions(), "manage", true, mine).bots.delete, null);
+  assert.equal(draftFrom({ builtIn: "member" } as never, mine, "").permissions.bots.delete, null);
+});
+
 type Store = { getState: () => Record<string, any>; setState: (patch: object) => void };
 const env = await moduleEnv<{
   RolesSection: unknown;
@@ -249,6 +267,40 @@ test("Roles: the organization's own and the ready-made ones in words, with how m
   const sent = calls.find((call) => call.method === "POST")!;
   assert.deepEqual(sent.body.permissions.rooms, { read: { only: ["fin"] }, post: { only: ["fin"] }, approve: null });
   assert.equal(sent.body.name, "Contador");
+});
+
+test("the editor's Bots group has Delete bots, which starts as the bots managed and is sent with the role", async () => {
+  seed();
+  routes((method) => (method === "PATCH" ? Response.json({ role: custom() }) : undefined));
+  await env.mount(h(mod.RolesSection));
+  await settle();
+  await env.click(
+    [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
+  );
+  const toggle = (label: string) =>
+    env.click(document.querySelector<HTMLButtonElement>(`button[role=switch][aria-label="${label}"]`)!);
+  assert.equal(document.querySelector('button[role=switch][aria-label="Delete bots"]') !== null, true);
+  await toggle("Manage bots");
+  await env.click(
+    [...document.querySelectorAll<HTMLButtonElement>("button.role-scope")].find((b) =>
+      b.getAttribute("aria-label")!.includes("Manage bots"),
+    ),
+  );
+  await env.click(document.querySelector<HTMLInputElement>(".role-scope-list input")!);
+  await toggle("Delete bots");
+  const scope = [...document.querySelectorAll<HTMLButtonElement>("button.role-scope")].find((b) =>
+    b.getAttribute("aria-label")!.includes("Delete bots"),
+  )!;
+  assert.match(scope.textContent!, /Same as managed/);
+  assert.match(text(), /manage Contas a pagar · delete Contas a pagar/);
+  await env.click(env.buttonNamed("Save role"));
+  await settle();
+  const sent = calls.find((call) => call.method === "PATCH")!;
+  assert.deepEqual(sent.body.permissions.bots, {
+    private: null,
+    manage: { only: ["contas"] },
+    delete: { only: ["contas"] },
+  });
 });
 
 test("a save over someone else's says who saved first, shows what changed and keeps my changes", async () => {

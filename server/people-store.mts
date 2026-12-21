@@ -217,7 +217,11 @@ function shownTo(mine: Permissions, permissions: Permissions): { permissions: Pe
       post: cut(permissions.rooms.post, reached.room),
       approve: cut(permissions.rooms.approve, reached.room),
     },
-    bots: { private: cut(permissions.bots.private, reached.bot), manage: cut(permissions.bots.manage, reached.bot) },
+    bots: {
+      private: cut(permissions.bots.private, reached.bot),
+      manage: cut(permissions.bots.manage, reached.bot),
+      delete: cut(permissions.bots.delete, reached.bot),
+    },
     org: { ...permissions.org },
   };
   return { permissions: shown, partial };
@@ -878,7 +882,7 @@ export function createPeopleStore(
     for (const scope of [rooms.read, rooms.post, rooms.approve])
       if (scope && "only" in scope && !scope.only.every((id) => facts.roomOrg(id) === orgId))
         throw new PeopleError("bad-rooms");
-    for (const scope of [bots.private, bots.manage])
+    for (const scope of [bots.private, bots.manage, bots.delete])
       if (scope && "only" in scope && !scope.only.every((slug) => facts.botOrg?.(slug) === orgId))
         throw new PeopleError("bad-permissions");
     return parsed.permissions;

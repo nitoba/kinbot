@@ -29,8 +29,11 @@ export function ScopePicker({
   items: readonly ScopeItem[];
   /** "All" is offered: the one editing reaches all, and (talking, approving) so does reading. */
   mayAll: boolean;
-  /** "The same as read": whether it is that now, and how to choose it. Absent for reading and for the bots. */
-  same?: { on: boolean; choose: () => void };
+  /**
+   * "The same as read" (or, deleting bots, "the same as managed"): whether it is that now, how to choose it, and its words.
+   * Absent for a switch that stays inside no other.
+   */
+  same?: { on: boolean; choose: () => void; label?: string };
   /** What a ready-made role's scope is, in words, when the list can't say it (the rooms given to each person). */
   fixed?: string;
   disabled?: boolean;
@@ -45,7 +48,7 @@ export function ScopePicker({
   const words = fixed
     ? fixed
     : same?.on
-      ? t("roles.scope.same")
+      ? (same.label ?? t("roles.scope.same"))
       : "all" in value
         ? t(kind === "rooms" ? "roles.scope.rooms.all" : "roles.scope.bots.all")
         : only.length === 0
@@ -95,7 +98,7 @@ export function ScopePicker({
                   setOpen(false);
                 }}
               >
-                {t("roles.scope.same")}
+                {same.label ?? t("roles.scope.same")}
               </button>
             )}
             {mayAll && (

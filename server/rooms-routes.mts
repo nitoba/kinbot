@@ -276,10 +276,12 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     await new Promise((resolve) => setTimeout(resolve, 300));
     // Read again: a member thread may have been launched while the stop settled.
     const threads = await deleteThreads((await rooms.get(id)) ?? room);
+    const children = (await rooms.list()).filter((one) => one.parentId === id).map((one) => one.id);
     await rooms.remove(id);
     removed(id);
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
     await discussions?.forget(id);
+    for (const child of children) if (!(await rooms.get(child))) removed(child); // what named a discussion stops too
     return threads;
   }
 

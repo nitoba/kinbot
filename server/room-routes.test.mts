@@ -46,6 +46,8 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
   const deleted: string[] = [];
   const stopped: string[] = [];
   const stoppedThreads: string[] = [];
+  /** Rooms the routes said are gone (what a custom role's scope forgets). */
+  const gone: string[] = [];
   let failSend = false;
   const launched: any[] = [];
   const sent: { roomId: string; message: any }[] = [];
@@ -114,6 +116,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
     log: () => {},
     discussions,
     discussionFlow: flow,
+    removed: (id) => void gone.push(id),
   });
   const discussionRoutes = createRoomDiscussionRoutes({
     rooms,
@@ -165,6 +168,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
     deleted,
     stopped,
     stoppedThreads,
+    gone,
     busy,
     call,
     channelWithDiscussion,
@@ -228,11 +232,12 @@ test("the channel list nests discussions under their channel and shows no discus
 });
 
 test("deleting a channel deletes its discussions: runs stopped, threads deleted, rooms and records gone", async (t) => {
-  const { call, rooms, discussions, deleted, stopped, file, channelWithDiscussion } = await setup(t);
+  const { call, rooms, discussions, deleted, stopped, file, gone, channelWithDiscussion } = await setup(t);
   const { channel, child } = await channelWithDiscussion();
   await discussions.addJoin(channel.id, "alpha", "t1");
   const removed = await call("DELETE", `/api/rooms/${channel.id}`);
   assert.equal(removed.status, 200, JSON.stringify(removed.body));
+  assert.deepEqual(gone.toSorted(), [channel.id, child.id].toSorted(), "no role's scope keeps naming either");
   assert.deepEqual(deleted.toSorted(), ["channel-alpha", "channel-beta", "child-alpha", "child-beta"]);
   assert.ok(stopped.includes(child.id), "the discussion's runs are stopped first");
   assert.deepEqual(await rooms.list(), []);

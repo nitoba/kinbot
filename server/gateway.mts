@@ -4372,10 +4372,10 @@ const t3Ownership = createT3Ownership({
   resolve: canonicalPath,
 });
 const t3Tools = createT3ToolsProxy({
-  routineChanged: actionLogWire.botRoutine, // (stage 4)
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
@@ -4522,8 +4522,8 @@ const findThreadOwner = createThreadOwnerFinder({
   rooms: () => threadRooms(),
 });
 const botTools = createBotTools({
-  saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name), name), // (stage 3) a private chat may ask to remember
+  saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.

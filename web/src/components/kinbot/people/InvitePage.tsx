@@ -165,7 +165,7 @@ function Invitation({ secret, info, onReload }: { secret: string; info: InviteIn
   const [mode, setMode] = useState<Mode>(info.signedInAs ? "other" : "create");
   const [joined, setJoined] = useState<string | null>(null);
   const [typed, setTyped] = useState("");
-  const visitorOnly = info.role === "visitor";
+  const visitorOnly = info.roleName === undefined ? info.role === "visitor" : info.writes === false;
   const shareable = info.reach.rooms.map((room) => ({ ...room, ...splitReach(room) }));
   const inviter = info.invitedBy;
   const single = info.reach.rooms.length === 1 ? info.reach.rooms[0]! : null;
@@ -185,7 +185,11 @@ function Invitation({ secret, info, onReload }: { secret: string; info: InviteIn
           <OrgMark org={{ ...info.organization, color: info.organization.color as never }} size={46} />
           <div className="people-invite-title">
             <h1 className="acc-card-title">{title}</h1>
-            <p className="acc-card-sub">{t(`people.invite.as.${info.role}` as "people.invite.as.member")}</p>
+            <p className="acc-card-sub">
+              {info.roleName === undefined
+                ? t(`people.invite.as.${info.role}` as "people.invite.as.member")
+                : t("people.invite.as.custom", { role: info.roleName })}
+            </p>
             {inviter && (
               <p className="people-invite-by">
                 {inviter.serverOwner && (

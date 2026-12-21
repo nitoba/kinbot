@@ -6,7 +6,7 @@ import { ArrowLeftIcon } from "../../../icons";
 import { GroupAvatar } from "../../Avatar";
 import { fmt, t } from "../../../lib/i18n";
 import { helloText } from "../../../lib/kinbot/account/accountModel";
-import { markWelcomed, welcomed, mayWrite } from "../../../lib/kinbot/people/model";
+import { markWelcomed, welcomed, permissionsOf } from "../../../lib/kinbot/people/model";
 import { useMembership, usePerson } from "../../../lib/kinbot/people/personStore";
 import { roomUnread } from "../../../lib/kinbot/roomUnread";
 import { openHome, selectRoom, toast, useApp } from "../../../store";
@@ -131,15 +131,20 @@ export function PersonHome({ narrow, onBack }: { narrow: boolean; onBack?: () =>
                 <h2>{t("people.welcome.title", { org: membership.name, name: person.name })}</h2>
                 <p>
                   {inviter
-                    ? t(mayWrite(membership.role) ? "people.welcome.text" : "people.welcome.textRead", {
+                    ? t(permissionsOf(membership).rooms.post ? "people.welcome.text" : "people.welcome.textRead", {
                         owner: inviter,
                         count: rooms.length,
                         rooms: names,
                       })
-                    : t(mayWrite(membership.role) ? "people.welcome.textNoOwner" : "people.welcome.textReadNoOwner", {
-                        count: rooms.length,
-                        rooms: names,
-                      })}
+                    : t(
+                        permissionsOf(membership).rooms.post
+                          ? "people.welcome.textNoOwner"
+                          : "people.welcome.textReadNoOwner",
+                        {
+                          count: rooms.length,
+                          rooms: names,
+                        },
+                      )}
                 </p>
               </div>
               <Pill
@@ -157,7 +162,7 @@ export function PersonHome({ narrow, onBack }: { narrow: boolean; onBack?: () =>
               <div>
                 <h1>{helloText(person.name)}</h1>
                 <p>
-                  {membership.name} · {roleName(membership.role)}
+                  {membership.name} · {membership.roleName ?? roleName(membership.role)}
                 </p>
               </div>
             </header>

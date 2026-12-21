@@ -9,6 +9,7 @@ import {
   mayManagePeople,
   mayRemove,
   orderPeople,
+  permissionsOf,
   roleLock,
   rolesOffered,
   roomsSummary,
@@ -17,10 +18,11 @@ import {
   type Role,
 } from "../../../lib/kinbot/people/model";
 import { PeopleApiError, peopleApi, peopleErrorText, type MadeInvite } from "../../../lib/kinbot/people/peopleApi";
-import { useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
+import { useMembership, useMyRole, usePerson } from "../../../lib/kinbot/people/personStore";
+import { roleLabel, type Names } from "../../../lib/kinbot/people/roles";
 import { useOrganizations } from "../../../lib/kinbot/organizations";
 import { agoText } from "../../../lib/kinbot/account/accountModel";
-import type { InviteView } from "../../../../../shared/people.mts";
+import type { InviteView, RolesView, RoleView } from "../../../../../shared/people.mts";
 import { toast } from "../../../store";
 import { Menu, Modal, Pill } from "../../ui";
 import { ModalFooter } from "../ModalFooter";
@@ -29,7 +31,7 @@ import { CommandBox } from "../account/AccountFields";
 import { BoneRows, Empty, ErrorNote, Loading, Note, SectionHead } from "../finish";
 import { InviteSheet } from "./InviteSheet";
 import { Target } from "../SettingRows";
-import { OwnerMark, PersonBadge, roleName, useRoomNames } from "./PeopleParts";
+import { OwnerMark, PersonBadge, RoleOption, roleName, useRoomNames } from "./PeopleParts";
 import { PrivateRulesSection } from "./PrivateRules";
 
 const FIRST = 6;
@@ -39,10 +41,14 @@ export function PeopleSection() {
   const list = useOrganizations((state) => state.list);
   const asPerson = usePerson((state) => state.person !== null);
   const personRole = useMyRole();
+  const membership = useMembership();
   const role: Role | null = asPerson ? personRole : "owner";
-  if (!orgId || !mayManagePeople(role)) return <NotAllowed />;
+  const may = asPerson ? !!membership && permissionsOf(membership).org.people : mayManagePeople(role);
+  if (!orgId || !may) return <NotAllowed />;
   const name = list?.find((org) => org.id === orgId)?.name ?? "";
-  return <People key={orgId} orgId={orgId} orgName={name} actor={role} />;
+  // The private chats' switches are the organization's settings, which a role that manages people may lack.
+  const privateRules = !asPerson || (!!membership && permissionsOf(membership).org.settings);
+  return <People key={orgId} orgId={orgId} orgName={name} actor={role} privateRules={privateRules} />;
 }
 
 /** Not an admin: the page is not there for them, as it is not for an address nobody has. */
@@ -52,10 +58,21 @@ function NotAllowed() {
 
 type Busy = { id: string; what: "role" | "remove" | "reset" | "cancel" | "renew" } | null;
 
-function People({ orgId, orgName, actor }: { orgId: string; orgName: string; actor: Role | null }) {
+function People({
+  orgId,
+  orgName,
+  actor,
+  privateRules,
+}: {
+  orgId: string;
+  orgName: string;
+  actor: Role | null;
+  privateRules: boolean;
+}) {
   const names = useRoomNames();
   const [people, setPeople] = useState<PersonView[] | null>(null);
   const [invites, setInvites] = useState<InviteView[] | null>(null);
+  const [roles, setRoles] = useState<RolesView | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(true);
   const [query, setQuery] = useState("");
@@ -74,10 +91,16 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
     async (live: () => boolean) => {
       const mine = ++reading.current;
       try {
-        const [next, pending] = await Promise.all([peopleApi.people(orgId), peopleApi.invites(orgId)]);
+        // Without the roles (a gateway from before them) the menus offer the built-in ones.
+        const [next, pending, found] = await Promise.all([
+          peopleApi.people(orgId),
+          peopleApi.invites(orgId),
+          peopleApi.roles(orgId).catch(() => null),
+        ]);
         if (mine !== reading.current || !live()) return;
         setPeople(next);
         setInvites(pending);
+        setRoles(found && Array.isArray(found.roles) ? found : null);
         setFailed(false);
       } catch {
         if (mine === reading.current && live()) setFailed(true);
@@ -119,12 +142,27 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
     } else setSaid(peopleErrorText(error));
   };
 
-  const change = async (person: PersonView, role: Role) => {
-    if (role === person.role) return;
+  const roleById = useMemo(() => new Map((roles?.roles ?? []).map((role) => [role.id, role])), [roles]);
+  const ruleNames = useMemo<Names>(
+    () => ({
+      rooms: { ...names, ...Object.fromEntries((roles?.rooms ?? []).map((room) => [room.id, room.name])) },
+      bots: Object.fromEntries((roles?.bots ?? []).map((bot) => [bot.slug, bot.name])),
+    }),
+    [names, roles],
+  );
+  /** A role's name in a list: its own for a custom one. */
+  const labelOfRole = (id: string | undefined, fallback: Role) => {
+    const found = id ? roleById.get(id) : undefined;
+    return found ? roleLabel(found) : roleName(fallback);
+  };
+
+  const change = async (person: PersonView, roleId: string) => {
+    if (roleId === (person.roleId ?? person.role)) return;
     setBusy({ id: person.id, what: "role" });
     setSaid(null);
     try {
-      const next = await peopleApi.changePerson(orgId, person.id, { role });
+      const builtIn = ["visitor", "member", "admin", "owner"].includes(roleId);
+      const next = await peopleApi.changePerson(orgId, person.id, builtIn ? { role: roleId as Role } : { roleId });
       setPeople((was) => was?.map((entry) => (entry.id === next.id ? next : entry)) ?? was);
       setChanged(t("people.changedNow", { name: person.name }));
     } catch (error) {
@@ -171,7 +209,8 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
     setSaid(null);
     try {
       const made = await peopleApi.renewInvite(orgId, invite.id);
-      setSheet({ made: { ...made, names: invite.role === "admin" ? [] : invite.rooms.map((id) => names[id] ?? id) } });
+      const everyRoom = invite.everyRoom ?? invite.role === "admin";
+      setSheet({ made: { ...made, names: everyRoom ? [] : invite.rooms.map((id) => names[id] ?? id) } });
       void read();
     } catch (error) {
       refused(error, t("people.invite.already.gone"));
@@ -258,8 +297,10 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
                       actor={actor}
                       people={people ?? []}
                       names={names}
+                      roles={roles?.roles ?? null}
+                      ruleNames={ruleNames}
                       busy={busy?.id === person.id ? busy.what : null}
-                      onRole={(role) => void change(person, role)}
+                      onRole={(roleId) => void change(person, roleId)}
                       onRemove={() => setRemoving(person)}
                       onReset={() => setReset(person)}
                     />
@@ -295,8 +336,8 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
                 </span>
                 <span className="people-row-copy">
                   <b>
-                    {roleName(invite.role)} ·{" "}
-                    {invite.role === "admin"
+                    {labelOfRole(invite.roleId, invite.role)} ·{" "}
+                    {(invite.everyRoom ?? invite.role === "admin")
                       ? t("people.allRooms")
                       : roomsSummary(invite.rooms, names, 99).names.join(", ") || t("people.noRoomsYet")}
                   </b>
@@ -342,6 +383,8 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
           orgId={orgId}
           orgName={orgName}
           actor={actor}
+          roles={roles?.roles ?? null}
+          ruleNames={ruleNames}
           {...(sheet.made ? { made: sheet.made } : {})}
           onClose={() => setSheet(false)}
           onChanged={() => void read()}
@@ -391,7 +434,7 @@ function People({ orgId, orgName, actor }: { orgId: string; orgName: string; act
       )}
 
       {reset && <PasswordLink orgId={orgId} person={reset} onClose={() => setReset(null)} />}
-      <PrivateRulesSection orgId={orgId} />
+      {privateRules && <PrivateRulesSection orgId={orgId} />}
     </Target>
   );
 }
@@ -401,6 +444,8 @@ function PersonRow({
   actor,
   people,
   names,
+  roles,
+  ruleNames,
   busy,
   onRole,
   onRemove,
@@ -410,22 +455,52 @@ function PersonRow({
   actor: Role | null;
   people: readonly PersonView[];
   names: Record<string, string>;
+  /** The organization's roles with what the one looking may give; null when the gateway has none to say. */
+  roles: readonly RoleView[] | null;
+  ruleNames: Names;
   busy: NonNullable<Busy>["what"] | null;
-  onRole: (role: Role) => void;
+  onRole: (roleId: string) => void;
   onRemove: () => void;
   onReset: () => void;
 }) {
   const [menu, setMenu] = useState<{ x: number; y: number } | null>(null);
-  const lock = roleLock(actor, person);
-  const offered = rolesOffered(actor, person);
+  const roleId = person.roleId ?? person.role;
+  const own = roles?.find((role) => role.id === roleId);
+  // With the roles known, what the one looking may give says it all; an admin's or owner's place is locked as before.
+  const lock = !roles
+    ? roleLock(actor, person)
+    : person.you
+      ? "you"
+      : person.serverOwner
+        ? "server-owner"
+        : own && !own.assignable
+          ? person.role === "admin" || person.role === "owner"
+            ? "admin"
+            : "above"
+          : null;
+  const offered = !roles
+    ? rolesOffered(actor, person).map((role) => ({ value: role as string, label: roleName(role) }))
+    : lock
+      ? []
+      : roles
+          .filter((role) => role.assignable)
+          .map((role) => ({
+            value: role.id,
+            label: <RoleOption role={role} names={ruleNames} />,
+            text: roleLabel(role),
+            ...(roles.some((each) => !each.builtIn)
+              ? { group: t(role.builtIn ? "roles.builtIn.title" : "roles.custom.title") }
+              : {}),
+          }));
   const last = lastOwner(people, person);
-  const everyRoom = person.role === "admin" || person.role === "owner";
+  const everyRoom = person.everyRoom ?? (person.role === "admin" || person.role === "owner");
+  const label = own ? roleLabel(own) : roleName(person.role);
   const rooms = roomsSummary(person.rooms, names);
   const why = lock ? t(`people.lock.${lock}` as "people.lock.you") : last ? t("people.lock.lastOwner") : null;
-  const canReset = !person.you && !person.serverOwner && roleLock(actor, person) !== "admin";
+  const canReset = !person.you && !person.serverOwner && lock !== "admin" && lock !== "above";
   const items = [
     ...(canReset ? [{ label: t("people.menu.reset"), icon: <KeyRoundIcon size={15} />, onSelect: onReset }] : []),
-    ...(mayRemove(actor, person) && !last
+    ...((roles ? !lock : mayRemove(actor, person)) && !last
       ? [{ label: t("people.menu.remove"), icon: <TrashIcon size={15} />, danger: true, onSelect: onRemove }]
       : []),
   ];
@@ -455,18 +530,16 @@ function PersonRow({
       <span className="people-row-role" title={why ?? undefined}>
         {offered.length > 0 && !last ? (
           <Select
-            value={person.role}
+            value={roleId}
             onChange={onRole}
             aria-label={t("people.role.of", { name: person.name })}
             disabled={busy === "role"}
-            options={offered.map((role) => ({ value: role, label: roleName(role) }))}
+            popupClassName="role-pick"
+            options={offered}
           />
         ) : (
-          <span
-            className="people-role-fixed"
-            aria-label={`${t("people.role.of", { name: person.name })}: ${roleName(person.role)}`}
-          >
-            {roleName(person.role)}
+          <span className="people-role-fixed" aria-label={`${t("people.role.of", { name: person.name })}: ${label}`}>
+            {label}
           </span>
         )}
       </span>

@@ -3,6 +3,7 @@
 // who may talk to which bot, when a chat is closed, who may approve. The page shows it and sends the click. A conversation is a page of
 // the room kind whose id starts with `dm_` (so history, the address and the phone's back keep working); `dm_new-<bot>` is the first time
 // with a bot, before the first message makes the conversation.
+import { permissionsOf } from "./model.ts";
 import { create } from "zustand";
 import { fmt } from "../../i18n.ts";
 import type { RoomRequestView } from "../../../../../shared/room-people.mts";
@@ -90,7 +91,7 @@ export function loadPrivate(): Promise<void> {
   if (listing) return listing;
   // Nothing is asked for a Visitor in every organization they are in (or before the session answered): it would only be a 404.
   const memberships = usePerson.getState().person?.memberships ?? [];
-  if (!memberships.some((membership) => membership.role !== "visitor")) return Promise.resolve();
+  if (!memberships.some((membership) => permissionsOf(membership).bots.private)) return Promise.resolve();
   listing = (async () => {
     const response = await fetch("/api/dm").catch(() => null);
     if (!response?.ok) return;

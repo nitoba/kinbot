@@ -658,7 +658,7 @@ test("an admin's Settings also has People and Team usage", async () => {
   const adminNav = document.querySelector("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     [...adminNav.querySelectorAll("button")].map((b) => b.textContent),
-    ["Your account", "Appearance", "People", "Team usage"],
+    ["Your account", "Appearance", "People", "Roles", "Team usage"],
   );
 });
 

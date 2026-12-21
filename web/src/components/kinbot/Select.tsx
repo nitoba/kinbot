@@ -18,6 +18,8 @@ export type SelectOption<V extends string = string> = {
   /** Plain text for the trigger and for typing ahead; defaults to `label` when that is a string. */
   text?: string;
   disabled?: boolean;
+  /** A heading over the first option of each group, when the list has groups. */
+  group?: string;
 };
 
 const textOf = (option: SelectOption) =>
@@ -228,7 +230,12 @@ export function Select<V extends string = string>({
             className="kin-select-list scroll-thin"
             onMouseDown={(event) => event.preventDefault()}
           >
-            {options.map((option, index) => (
+            {options.map((option, index) => [
+              option.group && option.group !== options[index - 1]?.group && (
+                <div key={`group:${option.group}`} role="presentation" className="kin-select-group">
+                  {option.group}
+                </div>
+              ),
               <div
                 key={option.value}
                 id={optionId(index)}
@@ -243,8 +250,8 @@ export function Select<V extends string = string>({
               >
                 <span className="min-w-0 flex-1 truncate">{option.label}</span>
                 {index === selected && <CheckIcon size={14} aria-hidden="true" className="kin-select-check shrink-0" />}
-              </div>
-            ))}
+              </div>,
+            ])}
           </div>
         </Popup>
       )}

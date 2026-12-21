@@ -7491,13 +7491,15 @@ const server = http.createServer(async (req, res) => {
       if (executorAppRoute[2] === "accounts" && req.method === "POST")
         return send(res, 200, await client.link(id, await readBody(req)));
       if (executorAppRoute[2] === "connections" && req.method === "POST") {
-        const connected = await client.connect(id, await readBody(req));
-        actionLogWire.note(req, requestOrganization(req), {
-          kind: "connection.connected",
-          subject: { id, name: id },
-          details: { connection: "app" },
-        }); // (stage 4)
-        return send(res, 200, connected);
+        const started = await client.connect(id, await readBody(req));
+        // (stage 4) in the action log once its sign-in is done
+        await actionLogWire.appConnection(
+          req,
+          started,
+          async (app) => (await client.app(app)).name,
+          requestOrganization(req),
+        );
+        return send(res, 200, started);
       }
     }
     const executorConnectionRoute = p.match(/^\/api\/executor\/connections\/([^/]+)$/);
@@ -7508,11 +7510,10 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { error: "Invalid connection identifier" });
       }
-      return send(
-        res,
-        200,
-        await executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!).connection(id),
-      );
+      const client = executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!);
+      const found = await client.connection(id);
+      await actionLogWire.appConnection(req, found, async (app) => (await client.app(app)).name); // (stage 4)
+      return send(res, 200, found);
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });

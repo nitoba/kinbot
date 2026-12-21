@@ -38,6 +38,7 @@ export type ActionLogWireDeps = {
 };
 
 const OWNER: ActorRef = { personId: null, serverOwner: true };
+const MAX_CONNECTING = 100;
 
 /** A routine made, changed or deleted: whose it is, never what it says. */
 function routineEntry(
@@ -64,6 +65,36 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
   /** An entry of what a request did. Nothing without an organization. */
   function note(req: IncomingMessage, orgId: string | null | undefined, event: Omit<LogEvent, "orgId" | "actor">) {
     if (orgId) logEvent({ orgId, actor: actorOf(req), ...event });
+  }
+
+  /** Apps whose connection was started here and waits for its sign-in, by Executor's id: who started it, and where. */
+  const connecting = new Map<string, { orgId: string; actor: ActorRef }>();
+  /**
+   * An app's connection as Executor answers it, when it is started (with `orgId`) and each time the page asks after it. The
+   * entry is written once, when the sign-in is done: a sign-in given up writes nothing.
+   */
+  async function appConnection(
+    req: IncomingMessage,
+    connection: { id: string; appId: string; status: string },
+    appName: (appId: string) => Promise<string>,
+    orgId?: string | null,
+  ) {
+    const started = orgId ? { orgId, actor: actorOf(req) } : connecting.get(connection.id);
+    if (!started) return;
+    if (connection.status === "pending") {
+      if (connecting.size >= MAX_CONNECTING) connecting.delete(connecting.keys().next().value!);
+      connecting.set(connection.id, started);
+      return;
+    }
+    connecting.delete(connection.id);
+    if (connection.status !== "completed") return;
+    const name = await appName(connection.appId).catch(() => connection.appId);
+    logEvent({
+      ...started,
+      kind: "connection.connected",
+      subject: { id: connection.appId, name },
+      details: { connection: "app" },
+    });
   }
 
   /** The bot a project is of, with its organization. */
@@ -160,5 +191,5 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
       details: count === undefined ? {} : { count },
     });
 
-  return { note, t3Watch, botRoutine, cardRoutine, asBot, botSaved, vaultNote };
+  return { note, t3Watch, botRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };
 }

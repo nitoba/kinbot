@@ -97,6 +97,11 @@ test("each change reads as a whole sentence, in Portuguese and in English", () =
   assert.equal(sentence(chat), "Maria Fernanda abriu uma conversa a sós com Contas a pagar");
   assert.equal(sentence(invite), "Maria Fernanda convidou alguém como Visitante para #Relatórios · link de 1 uso");
   mod.setLocale("en");
+  // The custom roles' routes say the new role alone.
+  assert.equal(
+    sentence(entry("role.assigned", { subject: { name: "Carlos" }, details: { role: "Financeiro júnior" } })),
+    "Maria Fernanda gave Carlos the role Financeiro júnior",
+  );
   assert.equal(sentence(role), "Maria Fernanda changed the role of Carlos Eduardo from Member to Financeiro júnior");
   assert.equal(sentence(approval), "Maria Fernanda approved a command from Contas a pagar in #Financeiro");
   assert.equal(

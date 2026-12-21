@@ -78,7 +78,7 @@ export function sentence(entry: LogEntryView): string {
       return say(details.from ? "orgLog.role.assigned" : "orgLog.role.given", {
         person,
         from: roleText(details.from),
-        to: roleText(details.to),
+        to: roleText(details.to ?? details.role),
       });
     case "role.created":
     case "role.changed":

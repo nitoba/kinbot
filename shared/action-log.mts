@@ -62,8 +62,8 @@ export const LOG_KINDS = {
   "person.left": { category: "people", details: [] },
   "person.rooms": { category: "people", details: ["rooms"] },
   "person.password-link": { category: "people", details: [] },
-  // A person's role changed (subject: the person). The custom roles' routes write this same kind.
-  "role.assigned": { category: "roles", details: ["from", "to"] },
+  // A person's role changed (subject: the person). The custom roles' routes write this same kind, with the new role alone.
+  "role.assigned": { category: "roles", details: ["from", "to", "role"] },
   "role.created": { category: "roles", details: [] },
   "role.changed": { category: "roles", details: [] },
   "role.deleted": { category: "roles", details: ["to"] },

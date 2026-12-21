@@ -120,6 +120,12 @@ function createEmpty(file: string) {
   if (process.platform !== "win32") chmodSync(file, 0o600);
 }
 
+const missingColumns = (db: DatabaseSync) =>
+  PEOPLE_COLUMNS.filter(
+    ({ table, column }) =>
+      !(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((row) => row.name === column),
+  );
+
 export type AccountStore = ReturnType<typeof openAccountStore>;
 
 /** Opens (and makes) the accounts of an install. Throws when they can't be read: the caller then opens nothing. */
@@ -154,15 +160,11 @@ export function openAccountStore(
   }
 
   function addColumns() {
-    const missing = () =>
-      PEOPLE_COLUMNS.filter(
-        ({ table, column }) =>
-          !(db.prepare(`PRAGMA table_info(${table})`).all() as { name: string }[]).some((row) => row.name === column),
-      );
-    if (!missing().length) return;
+    if (!missingColumns(db).length) return;
     transaction(() => {
       // Read again inside: the CLI and the gateway can both be the first.
-      for (const { table, column, type } of missing()) db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
+      for (const { table, column, type } of missingColumns(db))
+        db.exec(`ALTER TABLE ${table} ADD COLUMN ${column} ${type}`);
     });
   }
 

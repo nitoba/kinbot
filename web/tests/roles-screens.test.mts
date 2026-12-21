@@ -74,16 +74,16 @@ test("changes between two sets, and my unsaved changes kept over someone else's 
   const before = noPermissions();
   before.rooms.read = { only: ["fin", "fech"] };
   before.org.usage = true;
-  const after = noPermissions();
-  after.rooms.read = { only: ["fin"] };
-  after.org.vault = true;
-  assert.deepEqual(permissionChanges(before, after, names), {
+  const later = noPermissions();
+  later.rooms.read = { only: ["fin"] };
+  later.org.vault = true;
+  assert.deepEqual(permissionChanges(before, later, names), {
     gained: ["use the vault"],
     lost: ["read Fechamento", "see the team's use"],
   });
   const base = { name: "A", color: "teal", permissions: before };
   const edited = { name: "A", color: "pink", permissions: setOrg(before, "log", true) };
-  const theirs = { name: "B", color: "teal", permissions: after };
+  const theirs = { name: "B", color: "teal", permissions: later };
   const merged = mergeDraft(base, edited, theirs);
   assert.deepEqual([merged.name, merged.color], ["B", "pink"]);
   assert.deepEqual(merged.permissions.rooms.read, { only: ["fin"] });
@@ -314,41 +314,42 @@ test("People: the role menu lists the custom ones first, then the ready-made one
   assert.deepEqual(calls.find((call) => call.method === "PATCH")!.body, { roleId: JUNIOR });
 });
 
+/** A person with the custom role, as the session says them. */
+const personSession = (over: object) => ({
+  person: {
+    id: "p1",
+    name: "Bia",
+    email: "b@x",
+    color: null,
+    role: "person",
+    memberships: [
+      {
+        orgId: ORG,
+        name: "Empresa",
+        color: "teal",
+        logo: null,
+        role: "visitor",
+        roleId: JUNIOR,
+        roleName: "Financeiro júnior",
+        permissions: junior,
+        roomIds: ["fin"],
+        owner: null,
+        invitedBy: null,
+        ...over,
+      },
+    ],
+  },
+  access: null,
+});
 test("a person is told once what changed in their role, and not of a room given to a ready-made member", async () => {
   seed();
-  const session = (over: object) => ({
-    person: {
-      id: "p1",
-      name: "Bia",
-      email: "b@x",
-      color: null,
-      role: "person",
-      memberships: [
-        {
-          orgId: ORG,
-          name: "Empresa",
-          color: "teal",
-          logo: null,
-          role: "visitor",
-          roleId: JUNIOR,
-          roleName: "Financeiro júnior",
-          permissions: junior,
-          roomIds: ["fin"],
-          owner: null,
-          invitedBy: null,
-          ...over,
-        },
-      ],
-    },
-    access: null,
-  });
-  mod.usePerson.setState(session({}));
+  mod.usePerson.setState(personSession({}));
   await env.mount(h(mod.RoleChanged));
   await settle();
   assert.doesNotMatch(text(), /Your role changed/, "the first look only remembers");
   const lost = noPermissions();
   lost.org.usage = true;
-  await env.act(async () => mod.usePerson.setState(session({ permissions: lost, roomIds: [] })));
+  await env.act(async () => mod.usePerson.setState(personSession({ permissions: lost, roomIds: [] })));
   await settle();
   assert.match(text(), /Your role changed: Financeiro júnior/);
   assert.match(text(), /Now you can: see the team's use\./);
@@ -357,7 +358,7 @@ test("a person is told once what changed in their role, and not of a room given 
   assert.doesNotMatch(text(), /Your role changed/);
   // A built-in member given another room is not a change of role.
   const member = (roomIds: string[]) =>
-    session({
+    personSession({
       role: "member",
       roleId: "member",
       roleName: undefined,

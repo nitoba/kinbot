@@ -29,9 +29,11 @@ const writer = custom((p) => {
   p.rooms = { read: { only: ["r1"] }, post: { only: ["r1"] }, approve: null };
 });
 
+const at = (held: Membership, kind: "approval" | "question", membersApprove = false) =>
+  answerRuleFor(kind, held, { rooms: ["r1"], membersApprove });
+const who = (personId: string) => ({ personId, name: personId, serverOwner: false });
+
 test("a custom role approves where it says, whatever the room lets Members do, and answers questions where it writes", () => {
-  const at = (held: Membership, kind: "approval" | "question", membersApprove = false) =>
-    answerRuleFor(kind, held, { rooms: ["r1"], membersApprove });
   assert.deepEqual(at(approver, "approval"), { ok: true });
   assert.deepEqual(at(approver, "question"), { ok: false, why: "visitors-read" });
   assert.deepEqual(at(writer, "approval", true), { ok: false, why: "admins-approve" });
@@ -81,7 +83,6 @@ test("an approval nobody asking can give falls to those whose role approves in t
     [...requests.pushAudience({ roomId: "r1", kind: "waiting", author: null, ask: "approval" }).people],
     ["apr"],
   );
-  const who = (personId: string) => ({ personId, name: personId, serverOwner: false });
   const [listed] = (await requests.list(who("wri"), "r1"))!;
   assert.deepEqual([listed!.mayAnswer, listed!.why], [false, "admins-approve"]);
   const refused = await requests.answer(who("wri"), "r1", { threadId: "t1", requestId: "q" }, { decision: "accept" });

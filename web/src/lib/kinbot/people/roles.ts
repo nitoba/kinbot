@@ -131,12 +131,14 @@ export const draftReady = (draft: Draft) => draft.name.trim().length > 0 && unpi
 export const sameDraft = (a: Draft, b: Draft) =>
   a.name === b.name && a.color === b.color && JSON.stringify(a.permissions) === JSON.stringify(b.permissions);
 
+/** Of one field: what was saved meanwhile, unless I changed it from what I loaded. */
+const pick = <T>(was: T, set: T, saved: T) => (JSON.stringify(was) === JSON.stringify(set) ? saved : set);
+
 /**
  * My unsaved changes over what someone else saved since I loaded it (`base`): what I changed stays as I set it, the rest is
  * theirs, so saving doesn't undo their work. Talking and approving stay inside reading.
  */
 export function mergeDraft(base: Draft, mine: Draft, theirs: Draft): Draft {
-  const pick = <T>(was: T, set: T, saved: T) => (JSON.stringify(was) === JSON.stringify(set) ? saved : set);
   let permissions = noPermissions();
   for (const { key } of SCOPED) {
     const scope = pick(
@@ -200,23 +202,25 @@ export function summaryOf(role: Pick<RoleView, "builtIn" | "permissions">, names
   return parts.length ? upper(parts.join(" · ")) : t("roles.summary.nothing");
 }
 
+/** What `a` allows that `b` doesn't. */
+function minus(a: Permissions, b: Permissions): Permissions {
+  let next = noPermissions();
+  for (const { key } of SCOPED) {
+    const has = scopeAt(a, key);
+    const had = scopeAt(b, key);
+    let left: Scope | null = has;
+    if (has === null || (had !== null && "all" in had)) left = null;
+    else if ("only" in has && had !== null && "only" in had) {
+      const only = has.only.filter((id) => !had.only.includes(id));
+      left = only.length ? { only } : null;
+    }
+    next = withScope(next, key, left);
+  }
+  for (const key of ORG_PERMS) next.org[key] = a.org[key] && !b.org[key];
+  return next;
+}
+
 /** What `after` allows that `before` didn't, and what it doesn't any more: each as phrases. */
 export function permissionChanges(before: Permissions, after: Permissions, names: Names) {
-  const minus = (a: Permissions, b: Permissions): Permissions => {
-    let next = noPermissions();
-    for (const { key } of SCOPED) {
-      const has = scopeAt(a, key);
-      const had = scopeAt(b, key);
-      let left: Scope | null = has;
-      if (has === null || (had !== null && "all" in had)) left = null;
-      else if ("only" in has && had !== null && "only" in had) {
-        const only = has.only.filter((id) => !had.only.includes(id));
-        left = only.length ? { only } : null;
-      }
-      next = withScope(next, key, left);
-    }
-    for (const key of ORG_PERMS) next.org[key] = a.org[key] && !b.org[key];
-    return next;
-  };
   return { gained: phrases(minus(after, before), names), lost: phrases(minus(before, after), names) };
 }

@@ -40,7 +40,8 @@ export function RoleChanged() {
   const membership = useMembership();
   const roomNames = useRoomNames();
   const home = usePrivate((state) => state.home);
-  const [dismissed, setDismissed] = useState(0);
+  // Only to draw again once "Got it" has written what was seen.
+  const [, setDismissed] = useState(0);
   const key = person && membership ? `${person.id}:${membership.orgId}` : null;
   const names = useMemo<Names>(
     () => ({
@@ -58,8 +59,7 @@ export function RoleChanged() {
         : null,
     [membership, names],
   );
-  // oxlint-disable-next-line react/exhaustive-effect-dependencies, react-hooks/exhaustive-deps -- read again after "Got it"
-  const seen = useMemo(() => (key ? (read()[key] ?? null) : null), [key, membership, dismissed]);
+  const seen = key ? (read()[key] ?? null) : null;
   const changed = !!seen && !!membership && !sameRole(seen, membership);
   // Nothing seen yet, or nothing new: what is here now is what was seen, with the names known by then.
   useEffect(() => {

@@ -323,9 +323,9 @@ test(
     const stream = await listen(gateway.base, bruno);
     assert.equal(stream.status, 200);
     t.after(() => stream.close());
-    const one = { only: [FIN] };
+    const fin = { only: [FIN] };
     const saved = await owner.patch(`/api/organizations/${orgA}/roles/${roleId}`, {
-      permissions: { rooms: { read: one, post: null }, bots: {}, org: {} },
+      permissions: { rooms: { read: fin, post: null }, bots: {}, org: {} },
       version: 1,
     });
     assert.equal(saved.status, 200, JSON.stringify(saved.body));

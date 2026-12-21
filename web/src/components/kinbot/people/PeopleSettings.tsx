@@ -152,8 +152,8 @@ function People({
   );
   /** A role's name in a list: its own for a custom one. */
   const labelOfRole = (id: string | undefined, fallback: Role) => {
-    const found = id ? roleById.get(id) : undefined;
-    return found ? roleLabel(found) : roleName(fallback);
+    const known = id ? roleById.get(id) : undefined;
+    return known ? roleLabel(known) : roleName(fallback);
   };
 
   const change = async (person: PersonView, roleId: string) => {

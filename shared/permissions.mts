@@ -224,6 +224,12 @@ export function parsePermissions(value: unknown): ParsedPermissions {
   }
 }
 
+function cut(scope: Scope | null, there: (id: string) => boolean): Scope | null {
+  if (scope === null || "all" in scope) return scope;
+  const only = scope.only.filter(there);
+  return only.length ? { only } : null;
+}
+
 /**
  * The permissions with every room and bot that is not there any more taken out; a switch left with nothing is off. `keeps`
  * says whether an id is still the organization's.
@@ -232,11 +238,6 @@ export function pruneScopes(
   permissions: Permissions,
   keeps: { room: (id: string) => boolean; bot: (slug: string) => boolean },
 ): Permissions {
-  const cut = (value: Scope | null, there: (id: string) => boolean): Scope | null => {
-    if (value === null || "all" in value) return value;
-    const only = value.only.filter(there);
-    return only.length ? { only } : null;
-  };
   return {
     rooms: {
       read: cut(permissions.rooms.read, keeps.room),

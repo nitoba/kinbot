@@ -177,6 +177,21 @@ const toInvite = (row: Row): InviteRow => ({
 const hashOf = (token: string) => createHash("sha256").update(token).digest("hex");
 const newSecret = () => randomBytes(32).toString("base64url");
 
+/** What a membership of this role would hold, with these rooms. */
+const heldAs = (to: { builtIn: Role | null; row: RoleRow | null }, rooms: string[]): Held =>
+  to.builtIn ? { role: to.builtIn, rooms } : { role: "visitor", rooms: [], custom: to.row!.permissions };
+
+/** A link never makes an owner, by the role's name or by what it may do. */
+const linkable = (held: Held) => !(held.custom && (held.custom.org.manageAdmins || held.custom.org.deleteOrg));
+
+function colorFor(value: unknown): string {
+  if (!isRoleColor(value)) throw new PeopleError("role-color");
+  return value;
+}
+
+/** Who saved a role, as its row keeps it. */
+const savedBy = (actor: Actor) => (actor.kind === "server-owner" ? "server-owner" : actor.personId);
+
 export type PeopleStore = ReturnType<typeof createPeopleStore>;
 
 export function createPeopleStore(
@@ -349,9 +364,6 @@ export function createPeopleStore(
     if (read === null) return [];
     return isAll(read) ? (facts.orgRooms?.(orgId) ?? []) : [...(read as { only: string[] }).only];
   }
-  /** What a membership of this role would hold, with these rooms. */
-  const heldAs = (to: { builtIn: Role | null; row: RoleRow | null }, rooms: string[]): Held =>
-    to.builtIn ? { role: to.builtIn, rooms } : { role: "visitor", rooms: [], custom: to.row!.permissions };
 
   /**
    * A role and rooms for someone else. Nobody changes their own. `roleId` names a built-in or a custom role; a custom role's
@@ -456,8 +468,6 @@ export function createPeopleStore(
     const found = roleRows.find(invite.orgId, invite.roleId);
     return found ? { role: "visitor", rooms: [], custom: found.permissions } : null;
   }
-  /** A link never makes an owner, by the role's name or by what it may do. */
-  const linkable = (held: Held) => !(held.custom && (held.custom.org.manageAdmins || held.custom.org.deleteOrg));
   /**
    * Whether the one who made a link may still hand it out: the server's owner always; a person while their role here
    * allows it. A link whose maker was demoted or left is cancelled with it (`cancelLinksOf`); this is the same rule read
@@ -730,16 +740,16 @@ export function createPeopleStore(
   const BUILT_IN_COLOR = "gray";
   /** How many have each role, the server's owner counted as an owner, and the invites that still give it. */
   function counts(orgId: string) {
-    const people = new Map<string, number>();
+    const tally = new Map<string, number>();
     const first = serverOwnerId();
-    if (first && implicit(orgId)) people.set("owner", 1);
+    if (first && implicit(orgId)) tally.set("owner", 1);
     for (const row of all<Row>(
       "SELECT role, role_id FROM kinbot_membership WHERE org_id = ? AND person_id IS NOT ?",
       orgId,
       first,
     )) {
       const id = typeof row.role_id === "string" && row.role_id ? row.role_id : String(row.role);
-      people.set(id, (people.get(id) ?? 0) + 1);
+      tally.set(id, (tally.get(id) ?? 0) + 1);
     }
     const links = new Map<string, number>();
     for (const invite of all<Row>("SELECT * FROM kinbot_invite WHERE org_id = ?", orgId).map(toInvite)) {
@@ -747,7 +757,7 @@ export function createPeopleStore(
       const id = invite.roleId ?? invite.role;
       links.set(id, (links.get(id) ?? 0) + 1);
     }
-    return { people, links };
+    return { people: tally, links };
   }
 
   function roleViews(mine: Membership, orgId: string): RoleView[] {
@@ -821,11 +831,6 @@ export function createPeopleStore(
     if (roleRows.named(orgId, found.name, except)) throw new PeopleError("role-taken");
     return found.name;
   }
-  function colorFor(value: unknown): string {
-    if (!isRoleColor(value)) throw new PeopleError("role-color");
-    return value;
-  }
-  const by = (actor: Actor) => (actor.kind === "server-owner" ? "server-owner" : actor.personId);
   const holdersOf = (orgId: string, roleId: string): string[] =>
     all<Row>("SELECT person_id FROM kinbot_membership WHERE org_id = ? AND role_id = ?", orgId, roleId).map((row) =>
       String(row.person_id),
@@ -839,7 +844,7 @@ export function createPeopleStore(
       const permissions = permissionsFor(orgId, input.permissions);
       ceiling(mine, { role: "visitor", custom: permissions });
       if (roleRows.list(orgId).length >= MAX_ROLES) throw new PeopleError("too-many-roles");
-      return roleRows.insert(orgId, { name, color, permissions }, by(actor), now());
+      return roleRows.insert(orgId, { name, color, permissions }, savedBy(actor), now());
     });
   }
 
@@ -869,7 +874,7 @@ export function createPeopleStore(
         version: row.version + 1,
       };
       ceiling(mine, { role: "visitor", custom: next.permissions });
-      roleRows.save(next, by(actor), now());
+      roleRows.save(next, savedBy(actor), now());
       cancelLinksOf(null, orgId);
       return { role: next, holders: holdersOf(orgId, id) };
     });
@@ -950,7 +955,7 @@ export function createPeopleStore(
     membership,
     membershipsOf,
     /** The membership of a person here, the server's owner counted as an owner: what the rest of Kinbot asks `can` of. */
-    rights: (personId: string, orgId: string): Membership | null => heldBy({ kind: "person", personId }, orgId),
+    rights: (id: string, orgId: string): Membership | null => heldBy({ kind: "person", personId: id }, orgId),
     roles,
     roleView,
     /** A custom role's colour, or null. */

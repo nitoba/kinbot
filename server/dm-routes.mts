@@ -389,25 +389,26 @@ export function createDmRoutes(deps: DmRoutesDeps) {
 
   // ---------- live ----------
 
+  /** Only the person's own chats are ever in the channel: a scope that says so (room-live asks it of every chat, every tick). */
+  const ownChatsOnly = (access: LiveAccess): LiveAccess | null => {
+    const base: GateScope | null = access.scope;
+    if (!base) return null; // the server's owner has no private chats
+    return {
+      viewer: access.viewer,
+      scope: {
+        ...base,
+        mayOpenRoom: async (room) => {
+          const mark = chats.chatOf(room.id)?.privateChat;
+          return Boolean(mark && mark.personId === base.principal.personId && talksAlone(mark.personId, mark.orgId));
+        },
+      },
+    };
+  };
+
   async function live(req: IncomingMessage, res: ServerResponse, url: URL) {
     const first = await deps.liveAccess(req, url);
     if (!first) return (none(res), true);
-    // Only the person's own chats are ever in the channel: a scope that says so (room-live asks it of every chat, every tick).
-    const own = (access: LiveAccess): LiveAccess | null => {
-      const base: GateScope | null = access.scope;
-      if (!base) return null; // the server's owner has no private chats
-      return {
-        viewer: access.viewer,
-        scope: {
-          ...base,
-          mayOpenRoom: async (room) => {
-            const mark = chats.chatOf(room.id)?.privateChat;
-            return Boolean(mark && mark.personId === base.principal.personId && talksAlone(mark.personId, mark.orgId));
-          },
-        },
-      };
-    };
-    const opening = own(first);
+    const opening = ownChatsOnly(first);
     if (!opening) return (none(res), true);
     await deps.live.open(
       req,
@@ -415,7 +416,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
       opening,
       async () => {
         const again = await deps.liveAccess(req, url);
-        return again ? own(again) : null;
+        return again ? ownChatsOnly(again) : null;
       },
       { session: `dm:${first.viewer.personId}:${deps.sessionKey(req)}` },
     );

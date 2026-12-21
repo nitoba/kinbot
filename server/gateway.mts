@@ -487,6 +487,8 @@ import {
 import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createDashboard, createDashboardRoutes, refreshPrompt } from "./dashboard.mts"; // (#307) the dashboard of cards
 import { createDashboardTools } from "./dashboard-mcp.mts";
+import { createActionLog, installActionLog, logEvent } from "./action-log.mts"; // (stage 4) the organizations' action log
+import { createActionLogWire } from "./action-log-wire.mts";
 import { createSendFileTools } from "./executor-send-file.mts";
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
 import { createModelGuard, createPinStore, createRoutineModelRoutes } from "./model-guard.mts"; // (#71) The model a routine, a chat and a delegate runs on
@@ -1510,6 +1512,45 @@ for (const level of ["log", "info", "warn", "error", "debug"] as const) {
       }),
     );
 }
+// (stage 4) The organizations' action log, in the keys' folder, and what writes to it (action-log-wire.mts).
+const actionLog = createActionLog({
+  keysDir,
+  person: (id) => {
+    const user = account?.store.user(id);
+    return user ? { name: user.name, color: user.color } : null;
+  },
+  owner: () => {
+    const owner = account?.store.owner();
+    return { id: owner?.id ?? null, name: owner?.name ?? "" };
+  },
+  botName: (slug) => botNames.get(slug) ?? null,
+  mask: masker.mask,
+  beforeWrite: checkKeys,
+});
+installActionLog(actionLog);
+const actionLogWire = createActionLogWire({
+  principal: gatePrincipalOf,
+  botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
+  roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
+  vaultItemOrg: (id) => organizationsLink.store()?.vaultItemOrganization(id) ?? null,
+  currentOrg: () => organizationsLink.store()?.current()?.id ?? null,
+  bots: () => listBots(),
+  rooms: () => rooms.list(),
+  privateChatOf: async (threadId) => {
+    const chat = ((await privateChatsRef.current?.list()) ?? []).find((one) =>
+      [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
+    );
+    const mark = chat?.privateChat;
+    return chat ? { slug: mark?.slug ?? "", orgId: mark?.orgId ?? "" } : null; // a private chat, even unmarked, is never a room's
+  },
+  threadBot: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
+  waitingKind: async (environmentId, threadId, requestId) => {
+    const threads = (await shellThreads(false, environmentId ?? "local")) as ApprovalShellThread[];
+    const request = threads.find((thread) => thread.id === threadId)?.pendingRuntimeRequest;
+    return request?.id === requestId && typeof request.kind === "string" ? request.kind : null;
+  },
+  routine: (taskId) => routineTasks.find((task) => task.id === taskId) as { projectId: string } | undefined,
+});
 // (#175) SQLite follows a link at its files' names: while bots are isolated, none is opened through one.
 if (isolatedAtStart) await unlinkedDatabase(path.join(appDir, "kinbot.db"), { fix: databaseLinkFix }).catch(holdClosed);
 const db = createDatabase(path.join(appDir, "kinbot.db"), { auditMask: masker });
@@ -1791,13 +1832,18 @@ const dashboard = createDashboard({
       if (typeof id !== "string") throw new Error(tr("dash.noRoutine"));
       // Whose routine it is, for sure; and a card that updated is no news to be told about.
       await routinePrefs.set(id, { bot: bot.slug, alerts: { finished: false } }).catch(() => {});
+      await actionLogWire.cardRoutine(bot.slug, existing ? "changed" : "created", null).catch(() => {});
       return id;
     },
     setEnabled: async (id, enabled) => {
       await (await t3rpc()).call("scheduledTasks.setEnabled", { id, enabled }, { timeoutMs: 15_000 });
+      const bot = (await routinePrefs.get(id).catch(() => null))?.bot;
+      await actionLogWire.cardRoutine(bot, "changed", enabled).catch(() => {});
     },
     remove: async (id) => {
+      const bot = (await routinePrefs.get(id).catch(() => null))?.bot;
       await (await t3rpc()).call("scheduledTasks.delete", { id }, { timeoutMs: 15_000 });
+      await actionLogWire.cardRoutine(bot, "deleted", null).catch(() => {});
     },
     runNow: async (id) => {
       await (await t3rpc()).call("scheduledTasks.runNow", { id }, { timeoutMs: 15_000 });
@@ -4254,7 +4300,13 @@ const selfChangeTools = createSelfChangeTools({
   onChange: selfChangeUpdated,
   log: (line) => console.log(line),
 });
-const dashboardTools = createDashboardTools({ dashboard, log: (line) => console.log(line) });
+const dashboardToolSet = createDashboardTools({ dashboard, log: (line) => console.log(line) });
+const dashboardTools: typeof dashboardToolSet = {
+  ...dashboardToolSet,
+  // (stage 4) a routine a tool call makes is the bot's doing in the action log
+  call: (name, args, context) =>
+    actionLogWire.asBot(context.auth.botSlug, () => dashboardToolSet.call(name, args, context)),
+};
 const selfChangeRoutes = createSelfChangeRoutes({
   changes: selfChanges,
   bot: changingBot,
@@ -4326,6 +4378,7 @@ const t3Tools = createT3ToolsProxy({
   secret: t3ToolsSecret,
   ownership: t3Ownership,
   guard: (slug, name) => guestToolGuard(slug, guestToolNeed(name), name),
+  routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
     botSessions: canonicalPath(isolationPlan(isolationPaths).botSessions),
     secrets: path.join(isolationPaths.t3Userdata!, "secrets", "files"),
@@ -4473,6 +4526,7 @@ const findThreadOwner = createThreadOwnerFinder({
 });
 const botTools = createBotTools({
   guard: (name, auth) => guestToolGuard(auth.botSlug, guestToolNeed(name), name), // (stage 3) a private chat may ask to remember
+  saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
@@ -4517,7 +4571,14 @@ const botTools = createBotTools({
       memoryReview.tools,
     ), // the room_discussion_* tools, memory_search and memory_read while memory search is on this machine, and memory_remember (#66)
 });
-const vaultRoutes = createVaultRoutes({ vault, send, readBody, requireJson, organizations: vaultOrganizations });
+const vaultRoutes = createVaultRoutes({
+  vault,
+  send,
+  readBody,
+  requireJson,
+  organizations: vaultOrganizations,
+  note: actionLogWire.vaultNote, // (stage 4)
+});
 const organizationRoutes = createOrganizationRoutes({
   store: organizationsLink.store,
   send,
@@ -4539,6 +4600,7 @@ const organizationRoutes = createOrganizationRoutes({
   onDelete: async (id) => {
     peopleWire?.people.forgetOrganization(id); // its people go, and those with no organization left are signed out
     await orgSpend.forgetOrganization(id).catch(() => {}); // (stage 3) its limits and marks go
+    actionLog.forget(id); // (stage 4) its action log goes
     await forgetOrganizationFiles(id);
   },
   onChange: () => organizationsChanged(),
@@ -5829,12 +5891,19 @@ const vaultAccessRoutes = createVaultAccessRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   getBot: async (slug) => (await getBot(slug).catch(() => null)) ?? null,
   itemIds: async () => (await vaultStore.list()).map((item) => item.id),
-  audit: (botSlug, grant) =>
+  audit: (botSlug, grant, req) => {
     recordAudit({
       botSlug,
       action: "vault.access",
       target: grant === "all" ? "all" : `${grant.length} items`,
-    }),
+    });
+    // (stage 4) which bot, and how many items: never which
+    actionLogWire.note(req, organizationsLink.store()?.botOrganization(botSlug), {
+      kind: "vault.granted",
+      subject: { id: botSlug, name: botNames.get(botSlug) ?? botSlug },
+      details: grant === "all" ? { all: true } : { count: grant.length },
+    });
+  },
 });
 const containerAccessRoutes = createContainerAccessRoutes({
   access: containerAccess,
@@ -6115,6 +6184,7 @@ const peopleWire =
       const usable = new Set(connectionsLink.view(org, { instances: all, servers: [] }).ai.ids);
       return (await providers.list()).filter((provider) => usable.has(provider.id));
     },
+    actionLog, // (stage 4)
     usage: {
       spend: orgSpend,
       orgName: (orgId) => {
@@ -6217,6 +6287,7 @@ roomRequests = createRoomRequests({
   rooms: () => rooms.list(),
   waiting: waitingNow,
   membersApprove: (roomId) => privateRules.membersApprove(roomId), // (stage 3) an admin's switch on the room
+  logged: true, // (stage 4) a room's approvals go in the organization's action log
   roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
   botOrg: (slug) => organizationsLink.store()?.botOrganization(slug) ?? null,
   botName: (slug) => botNames.get(slug) ?? slug,
@@ -6488,6 +6559,12 @@ const mcpRoutes = () =>
     readBody,
     requireJson,
     scope: mcpScopeFor, // (#306) only the organization's servers
+    onConnection: (req, name, connected) =>
+      actionLogWire.note(req, requestOrganization(req), {
+        kind: connected ? "connection.connected" : "connection.disconnected",
+        subject: { name },
+        details: { connection: "mcp" },
+      }),
   }));
 // (#72) Signing in to an MCP server from the phone. Kinbot is the OAuth client, so the sign-in comes back to the address the person is on
 // (a configured Tailscale, Cloudflare or APP_URL origin, never a Host a client wrote) instead of T3's localhost page. See oauth-signin.mts.
@@ -6556,7 +6633,21 @@ const mcpImportRoutes = () =>
       const list = await mcpServers().list();
       return list.supported ? list.servers : {};
     },
-    save: (name, input) => mcpServers().save(name, input as never),
+    save: async (name, input, req) => {
+      const result = await mcpServers().save(name, input as never);
+      // (stage 4) an import adds servers; it works on this computer only, so it is the owner's doing, in the organization the
+      // request was for (as the editor's saves), not whichever is in view now
+      const orgId = requestOrganization(req);
+      if (orgId)
+        logEvent({
+          orgId,
+          actor: { personId: null, serverOwner: true },
+          kind: "connection.connected",
+          subject: { name },
+          details: { connection: "mcp" },
+        });
+      return result;
+    },
     remote: (req) => requestIsRemote(req) || onTailnet(req, exposure), // a device that is not this computer can't make it call an address
     changed: () => {
       events.emit("mcp", { action: "changed", scope: "environment" });
@@ -6865,6 +6956,7 @@ privateRequests = createRoomRequests({
     return { view: masker.maskValue(asked.view), sends: asked.sends };
   },
   approvalsToAdmins: true, // an approval from a private chat reaches the admins: nobody else was there to see it
+  logged: "private", // (stage 4) an admin's answer, as the fact alone
 });
 const notifyPrivateChat = createPrivateNotifier({
   chatOf: (id) => privateChats.chatOf(id),
@@ -7403,8 +7495,17 @@ const server = http.createServer(async (req, res) => {
       if (!executorAppRoute[2] && req.method === "GET") return send(res, 200, { app: await client.app(id) });
       if (executorAppRoute[2] === "accounts" && req.method === "POST")
         return send(res, 200, await client.link(id, await readBody(req)));
-      if (executorAppRoute[2] === "connections" && req.method === "POST")
-        return send(res, 200, await client.connect(id, await readBody(req)));
+      if (executorAppRoute[2] === "connections" && req.method === "POST") {
+        const started = await client.connect(id, await readBody(req));
+        // (stage 4) in the action log once its sign-in is done
+        await actionLogWire.appConnection(
+          req,
+          started,
+          async (app) => (await client.app(app)).name,
+          requestOrganization(req),
+        );
+        return send(res, 200, started);
+      }
     }
     const executorConnectionRoute = p.match(/^\/api\/executor\/connections\/([^/]+)$/);
     if (executorConnectionRoute && req.method === "GET") {
@@ -7414,11 +7515,10 @@ const server = http.createServer(async (req, res) => {
       } catch {
         return send(res, 400, { error: "Invalid connection identifier" });
       }
-      return send(
-        res,
-        200,
-        await executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!).connection(id),
-      );
+      const client = executorClient(url.searchParams.get("backend") ?? orgExecutor!.active, orgExecutor!);
+      const found = await client.connection(id);
+      await actionLogWire.appConnection(req, found, async (app) => (await client.app(app)).name); // (stage 4)
+      return send(res, 200, found);
     }
     if (p === "/api/system" && req.method === "GET") {
       const updates = await checkUpdates({ force: url.searchParams.get("check") === "1" });
@@ -7842,7 +7942,15 @@ const server = http.createServer(async (req, res) => {
     if (await accessRoutes.handle(req, res, url)) return;
     if (await skillsRoutes.handle(req, res, url)) return;
     if (await executorCopiesRoutes.handle(req, res, url)) return;
-    if (await executorSetupFor(req).handle(req, res, url)) return;
+    if (await executorSetupFor(req).handle(req, res, url)) {
+      // (stage 4) Executor connected or disconnected in this organization, when it was
+      if (url.pathname === "/api/executor/settings" && res.statusCode === 200 && req.method !== "GET")
+        actionLogWire.note(req, requestOrganization(req), {
+          kind: req.method === "DELETE" ? "connection.disconnected" : "connection.connected",
+          details: { connection: "executor" },
+        });
+      return;
+    }
     if (await connectorBotsRoutes.handle(req, res, url)) return;
     if (await routerRoutes.handle(req, res, url)) return;
     if (await voiceRoutes.handle(req, res, url)) return;
@@ -8096,6 +8204,7 @@ server.on("upgrade", async (req, socket, head) => {
     streams: previewStreams,
     sessionOf: sessionKeyOf,
     mask: masker,
+    watch: actionLogWire.t3Watch, // (stage 4) the owner's approvals and routines, for the action log
   });
 });
 

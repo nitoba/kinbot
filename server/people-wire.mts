@@ -52,6 +52,8 @@ export type PeopleWireDeps = {
   usage?: ComponentProps<typeof createPeopleRoutes>["usage"];
   /** A person has no organization left: what is theirs outside the account goes with them (people.mts). */
   forgotten?: (personId: string) => void;
+  /** The organizations' action log (stage 4), behind Settings › Log. */
+  actionLog?: ComponentProps<typeof createPeopleRoutes>["actionLog"];
 };
 
 export function createPeopleWire(deps: PeopleWireDeps) {
@@ -151,6 +153,7 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     ...(deps.insecure ? { insecure: deps.insecure } : {}),
     ...(deps.linkOrigin ? { origin: deps.linkOrigin } : {}),
     ...(deps.usage ? { usage: deps.usage } : {}),
+    ...(deps.actionLog ? { actionLog: deps.actionLog } : {}),
     ready: () => account.status() === "ready",
     readBody,
     requireJson,

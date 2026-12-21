@@ -982,6 +982,40 @@ test("Import is unavailable for a profile of its own: a plain message, nothing r
   assert.deepEqual(saved, []);
 });
 
+test("each server an import saves is saved with the request it came with: its entry goes to the organization the request was for", async (t) => {
+  const h = await home(t);
+  await h.put(".claude.json", CLAUDE_CODE);
+  const fp = await shown({ home: h.dir });
+  const saved: [string, unknown][] = [];
+  const server = http.createServer();
+  const routes = createMcpImportRoutes({
+    context: () => ({ home: h.dir }),
+    unavailable: () => null,
+    existing: async () => ({}),
+    save: async (name, _input, req) => void saved.push([name, req.headers["x-kinbot-organization"]]),
+    send: (res, status, body) => {
+      res.writeHead(status, { "content-type": "application/json" });
+      res.end(JSON.stringify(body));
+    },
+    readBody: async () => ({ items: [{ key: "claude-code||context7", fingerprint: fp["claude-code||context7"] }] }),
+    requireJson: () => {},
+    checkOrigin: () => true,
+  });
+  server.on("request", async (req, res) => {
+    if (!(await routes.handle(req, res, new URL(req.url!, "http://x")))) res.writeHead(404).end();
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  later(t, () => new Promise((resolve) => (server.closeAllConnections(), server.close(resolve))));
+  const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const post = await fetch(`${base}/api/mcp/import`, {
+    method: "POST",
+    headers: { "content-type": "application/json", "x-kinbot-organization": "org_bbbbbbbbbbbb" },
+    body: "{}",
+  });
+  assert.equal(post.status, 200);
+  assert.deepEqual(saved, [["context7", "org_bbbbbbbbbbbb"]]);
+});
+
 // ---------- security round 3 ----------
 
 const BARE_TOKEN = joined("tok", "en-0123456789abcdef");

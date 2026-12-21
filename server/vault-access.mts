@@ -187,7 +187,7 @@ export function createVaultAccessRoutes({
   getBot: (slug: string) => Promise<{ slug: string } | null>;
   /** Every Vault item's id. */
   itemIds?: () => Promise<readonly string[]>;
-  audit?: (slug: string, grant: VaultGrant) => void;
+  audit?: (slug: string, grant: VaultGrant, req: IncomingMessage) => void;
 }) {
   const noStore = { "cache-control": "no-store" };
   return {
@@ -205,7 +205,7 @@ export function createVaultAccessRoutes({
       if (!grant || shown === null || shown === "all")
         return (send(res, 400, { error: 'Send items: "all" or a list of Vault item ids.' }), true);
       const saved = await access.set(slug, grant, { ...(shown ? { shown } : {}), itemIds });
-      audit(slug, saved);
+      audit(slug, saved, req);
       return (send(res, 200, { items: saved }, noStore), true);
     },
   };

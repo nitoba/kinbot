@@ -11,13 +11,40 @@ const NO_ORGANIZATIONS: Pick<VaultOrganizations, "ownerScope" | "inScope" | "pla
   forget: () => {},
 };
 
+/** What the action log is told of the Vault: an item's id, a name shown in the list, a count. Never a value of an item. */
+export type VaultNote = (
+  kind: "vault.added" | "vault.changed" | "vault.removed" | "vault.imported" | "vault.exported",
+  about: {
+    req: IncomingMessage;
+    org: string | null;
+    itemId?: string;
+    name?: string;
+    contact?: boolean;
+    count?: number;
+  },
+) => void;
+
+/** A contact: its title is someone's name, which the log never keeps. */
+export const isContact = (item: unknown): boolean => (item as { type?: unknown } | null)?.type === "contact";
+
+/** The name an item goes by in the Vault's list: its title, else its site. Never its user name or a value, and none for a contact. */
+export const itemName = (item: unknown): string => {
+  if (isContact(item)) return "";
+  const { title, domain } = (item ?? {}) as { title?: unknown; domain?: unknown };
+  return typeof title === "string" && title ? title : typeof domain === "string" ? domain : "";
+};
+/** What the log is told an item is: its name, or that it is a contact. */
+const label = (item: unknown) => ({ name: itemName(item), contact: isContact(item) });
+
 export function createVaultRoutes({
   vault,
   send,
   readBody,
   requireJson,
   organizations = NO_ORGANIZATIONS,
+  note = () => {},
 }: {
+  note?: VaultNote;
   vault: Vault;
   send: SendFn;
   readBody: (req: IncomingMessage, limit?: number) => Promise<VaultInput>;
@@ -40,7 +67,9 @@ export function createVaultRoutes({
   router.post("/api/vault", async ({ req, res, url }) => {
     requireJson(req);
     const org = scopeOf(url);
-    return send(res, 200, await vault.create(await readBody(req), { place: placeIn(org) }));
+    const item = await vault.create(await readBody(req), { place: placeIn(org) });
+    note("vault.added", { req, org, itemId: item.id, ...label(item) });
+    return send(res, 200, item);
   });
   router.post("/api/vault/import", async ({ req, res, url }) => {
     requireJson(req);
@@ -51,13 +80,18 @@ export function createVaultRoutes({
       place: placeIn(org),
     });
     console.log(`vault: imported ${result.added} added, ${result.updated} updated, ${result.skipped} skipped`);
+    if (result.added + result.updated > 0) note("vault.imported", { req, org, count: result.added + result.updated });
     return send(res, 200, result);
   });
-  router.get("/api/vault/export.csv", async ({ res, url }) => {
+  router.get("/api/vault/export.csv", async ({ req, res, url }) => {
+    // The organization asked for (or the one in view), read once: what is exported and where the entry goes are the same.
+    const org = scopeOf(url);
     const type = url.searchParams.get("type") === "contact" ? "contact" : "login";
-    console.log(`vault: exported ${type}s as CSV`);
     const name = type === "contact" ? "bot-vault-contacts.csv" : "bot-vault-logins.csv";
-    return send(res, 200, await vault.exportCsv(type, { only: organizations.inScope(scopeOf(url)) }), {
+    const csv = await vault.exportCsv(type, { only: organizations.inScope(org) });
+    console.log(`vault: exported ${type}s as CSV`);
+    note("vault.exported", { req, org }); // only once there is a file to hand over
+    return send(res, 200, csv, {
       "content-type": "text/csv; charset=utf-8",
       "content-disposition": `attachment; filename="${name}"`,
       "cache-control": "no-store",
@@ -72,10 +106,14 @@ export function createVaultRoutes({
   });
   router.put(itemPath, async ({ req, res, match }) => {
     requireJson(req);
-    return send(res, 200, await vault.update(match![1], await readBody(req)));
+    const item = await vault.update(match![1], await readBody(req));
+    note("vault.changed", { req, org: null, itemId: match![1], ...label(item) });
+    return send(res, 200, item);
   });
-  router.delete(itemPath, async ({ res, match }) => {
+  router.delete(itemPath, async ({ req, res, match }) => {
+    const gone = label(await vault.get(match![1]).catch(() => null)); // read while it is still there
     const result = await vault.remove(match![1]);
+    note("vault.removed", { req, org: null, itemId: match![1], ...gone }); // its organization is known until `forget`
     organizations.forget(match![1]);
     return send(res, 200, result);
   });

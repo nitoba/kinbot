@@ -651,14 +651,14 @@ test("Settings has their account and how it looks, and People only for an admin"
   );
 });
 
-test("an admin's Settings also has People and Team usage", async () => {
+test("an admin's Settings also has People, Team usage and the Log", async () => {
   asMember("admin");
   window.happyDOM.setURL("https://kinbot.example/?page=settings");
   await render();
   const adminNav = document.querySelector("nav[aria-label='Settings sections']")!;
   assert.deepEqual(
     [...adminNav.querySelectorAll("button")].map((b) => b.textContent),
-    ["Your account", "Appearance", "People", "Team usage"],
+    ["Your account", "Appearance", "People", "Team usage", "Log"],
   );
 });
 

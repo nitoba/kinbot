@@ -4,6 +4,7 @@
 //                                            -> the same view. null: back to the default (everything for the first, nothing
 //                                            for another). 409 when an id is another organization's.
 import type { IncomingMessage } from "node:http";
+import { logEvent } from "./action-log.mts";
 import { can } from "./organizations.mts";
 import { ConnectionsError, parseChoice, type ConnectionsStore, type ListChoice } from "./organization-connections.mts";
 import type { ConnectionsLink } from "./organization-connections-live.mts";
@@ -53,6 +54,23 @@ export function createConnectionsRoutes({
     return store;
   };
   const view = async (id: string) => ({ ...link.view(id, await known()), first: link.layout().ids[0] === id });
+  type View = Awaited<ReturnType<typeof view>>;
+  /** (stage 4) What the organization gained or lost, one entry each, by id (an AI account's, a server's). */
+  const note = (orgId: string, before: View, after: View) => {
+    const entry = (connected: boolean, connection: "ai" | "mcp" | "executor", name?: string) =>
+      logEvent({
+        orgId,
+        actor: { personId: null, serverOwner: true },
+        kind: connected ? "connection.connected" : "connection.disconnected",
+        ...(name ? { subject: { name } } : {}),
+        details: { connection },
+      });
+    for (const kind of ["ai", "mcp"] as const) {
+      for (const id of after[kind].ids) if (!before[kind].ids.includes(id)) entry(true, kind, id);
+      for (const id of before[kind].ids) if (!after[kind].ids.includes(id)) entry(false, kind, id);
+    }
+    if (before.executor.kind !== after.executor.kind) entry(after.executor.kind !== "none", "executor");
+  };
 
   router.get(ROUTE, async ({ res, match }) => {
     if (!reach(res, match![1])) return;
@@ -65,6 +83,7 @@ export function createConnectionsRoutes({
     const id = match![1];
     if (!reach(res, id)) return;
     // What was saved before a part was refused still counts: the bots' switches follow it either way.
+    const before = await view(id);
     let saved = false;
     try {
       const layout = link.layout();
@@ -73,12 +92,17 @@ export function createConnectionsRoutes({
       if (typeof body.executorShared === "boolean")
         saved = !!(await connections.setExecutorShared(layout, id, body.executorShared)) || saved;
     } catch (error) {
-      if (saved) changed();
+      if (saved) {
+        changed();
+        note(id, before, await view(id));
+      }
       if (error instanceof ConnectionsError) return send(res, error.status, { error: error.message });
       throw error;
     }
     changed();
-    return send(res, 200, await view(id), NO_STORE);
+    const after = await view(id);
+    note(id, before, after);
+    return send(res, 200, after, NO_STORE);
   });
 
   return router;

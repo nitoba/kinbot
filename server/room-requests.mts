@@ -7,7 +7,9 @@
 //   the server owner gives a bot more freedom: only "accept" and "decline" are taken, never "always allow" or "for the session".
 // - A question goes to whoever asked. In a room the first answer wins and the others see who gave it. A visitor never answers.
 // - "Whoever asked" is the author of the newest turn that started the bot in that room (server/room-author.mts).
+import { logEvent } from "./action-log.mts";
 import { readAuthor, type MessageAuthor } from "./room-author.mts";
+import type { LogWhat } from "../shared/action-log.mts";
 import { checkAnswers, type AskedQuestions } from "./room-questions.mts";
 import type { OrgRole } from "./principal.mts";
 import type { AnswerRecord, AnswerStore } from "./request-answers.mts";
@@ -126,6 +128,12 @@ export type RequestsDeps = {
   membersApprove?: (roomId: string) => boolean;
   /** (stage 3) Set for the private chats' instance: an approval reaches the organization's admins even when the asker may approve. */
   approvalsToAdmins?: boolean;
+  /**
+   * (stage 4) `true` for the rooms' instance: an approval answered goes in the organization's action log. `"private"` for the
+   * private chats': (owner's decision) an admin's answer goes in as the fact alone, its kind and the bot, never whose chat it
+   * is, nor anything of it; the chat's own person answering writes nothing.
+   */
+  logged?: boolean | "private";
   /** When a person last looked at each room (ISO), by room id. */
   seen?: (personId: string) => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
@@ -357,6 +365,33 @@ export function createRoomRequests(deps: RequestsDeps) {
       } catch {
         await answers.release(key, viewer.personId);
         return { status: 502, body: { error: "T3 didn't take the answer. Try again.", code: "t3-failed" } };
+      }
+      // Who approved what, by its kind, the bot and the room: never what the request asked to run or read. A discussion is told
+      // by its channel's name: its own is a conversation's title.
+      if (deps.logged === "private" && org && "decision" in input) {
+        if (room.privateChat && room.privateChat.personId !== viewer.personId)
+          logEvent({
+            orgId: org,
+            actor: { personId: viewer.personId, serverOwner: viewer.serverOwner },
+            kind: "approval.private",
+            details: {
+              what: found.request.what as LogWhat,
+              bot: deps.botName(found.slug),
+              approved: input.decision === "accept",
+            },
+          });
+      } else if (deps.logged && org && "decision" in input) {
+        const channel = room.parentId ? (await roomsNow()).find((each) => each.id === room.parentId) : room;
+        logEvent({
+          orgId: org,
+          actor: { personId: viewer.personId, serverOwner: viewer.serverOwner },
+          kind: input.decision === "accept" ? "approval.approved" : "approval.denied",
+          details: {
+            what: found.request.what as LogWhat,
+            bot: deps.botName(found.slug),
+            ...(channel ? { room: channel.name } : {}),
+          },
+        });
       }
       return { status: 200, body: { ok: true, answered: stripRoom(record) } };
     },

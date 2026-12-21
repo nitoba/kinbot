@@ -24,6 +24,7 @@ import { TextSizeCard } from "../SettingsTextSize";
 import { PageHead, Row, Rows, Section } from "../finish";
 import { AccessNotices } from "./AccessNotices";
 import { PeopleSection } from "./PeopleSettings";
+import { OrgLogSection } from "./OrgLog";
 import { TeamUsageSection } from "./TeamUsage";
 import { NotFoundPage, PersonHome, PersonNeeds } from "./PersonPages";
 import { PersonRoom } from "./PersonRoom";
@@ -146,6 +147,7 @@ function SectionView({ id, narrow }: { id: SectionId; narrow: boolean }) {
   if (id === "account") return <AccountSection narrow={narrow} />;
   if (id === "people") return <PeopleSection />;
   if (id === "team-usage") return <TeamUsageSection />;
+  if (id === "log") return <OrgLogSection />;
   return <PersonAppearance />;
 }
 

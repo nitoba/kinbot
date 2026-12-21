@@ -27,6 +27,7 @@ import {
   type StreamRegistry,
 } from "./preview-gate.mts";
 import { PAGE_KEY_HEADER } from "./page-key.mts";
+import type { T3Watch } from "./action-log-t3.mts";
 
 /** (#67) What the gateway takes out of text on its way to a page (`createMasker`): a secret a bot printed. */
 export type TextMask = {
@@ -331,7 +332,10 @@ export async function upgradeT3(
     recheckMs = RECHECK_MS,
     sessionOf = () => "none",
     mask,
+    watch,
   }: {
+    /** (stage 4) Told what the page asks and what T3 answers, for the action log; one per connection. */
+    watch?: (environmentId: string | null) => T3Watch;
     /** (#67) Masks a secret in a frame T3 sends to the page. */
     mask?: TextMask;
     authed: (req: IncomingMessage) => Promise<boolean>;
@@ -386,6 +390,7 @@ export async function upgradeT3(
     target.searchParams.set("clientAppVersion", "bot-0.1.0");
     const upstream = new WebSocket(target, { headers: { authorization: `Bearer ${environment.token}` } });
     const queue = createPendingQueue<RawData | string>(MAX_UPSTREAM_BUFFERED_BYTES);
+    const watched = watch?.(route.environmentId);
     upstream.on("open", () => {
       for (const m of queue.drain()) sendWithin(upstream, m, MAX_UPSTREAM_BUFFERED_BYTES);
     });
@@ -418,16 +423,15 @@ export async function upgradeT3(
           );
         return;
       }
+      watched?.fromPage(asText);
       if (upstream.readyState === WebSocket.OPEN) sendWithin(upstream, msg, MAX_UPSTREAM_BUFFERED_BYTES);
       else if (upstream.readyState === WebSocket.CONNECTING && !queue.push(msg, messageBytes(msg))) client.terminate();
     });
-    upstream.on("message", (data, isBinary) =>
-      sendWithin(
-        client,
-        isBinary ? data : mask ? mask.maskJsonText(data.toString()) : data.toString(),
-        MAX_CLIENT_BUFFERED_BYTES,
-      ),
-    );
+    upstream.on("message", (data, isBinary) => {
+      const text = isBinary ? null : data.toString();
+      if (text !== null) watched?.fromT3(text);
+      sendWithin(client, text === null ? data : mask ? mask.maskJsonText(text) : text, MAX_CLIENT_BUFFERED_BYTES);
+    });
     const closeBoth = () => {
       try {
         client.close();

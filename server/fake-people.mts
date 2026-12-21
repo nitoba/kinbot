@@ -6,6 +6,7 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { type TestContext } from "node:test";
 import { createAccount } from "./account.mts";
+import { createActionLog, installActionLog } from "./action-log.mts";
 import { ANA, browser } from "./account-testkit.mts";
 import type { AiAccount } from "./invite-reach.mts";
 import type { UsageEntry } from "./bot-usage.mts";
@@ -111,7 +112,20 @@ export async function peopleSetup(
     now,
     onEnded: (list) => ended.push(...list.map((each) => each.id)),
   });
+  // The action log (stage 4), installed as the gateway installs it: every route's change writes to it.
+  const actionLog = createActionLog({
+    keysDir,
+    person: (id) => account.store.user(id),
+    owner: () => ({ id: account.store.owner()?.id ?? null, name: account.store.owner()?.name ?? "" }),
+    now,
+  });
+  installActionLog(actionLog);
+  t.after(() => {
+    installActionLog(null);
+    actionLog.close();
+  });
   const wire = createPeopleWire({
+    actionLog,
     account,
     organizations: () => orgs,
     logoDir: `${keysDir}/organization-logos`,
@@ -229,6 +243,12 @@ export async function peopleSetup(
     extraSources,
     spendDisplay,
     spend,
+    actionLog,
+    /** A discussion opened from a channel of the first organization. */
+    addDiscussion(id: string, parentId: string, name: string) {
+      orgs.placeRoom(id, first.id);
+      roomList.push({ id, name, parentId, members: [{ slug: "fin" }] } as never);
+    },
     ended,
     forgotten,
     visit,

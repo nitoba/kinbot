@@ -19,6 +19,7 @@ import { GeneralSection } from "./SettingsYou";
 import { AccountSection } from "./account/SettingsAccount";
 import { OrganizationSection } from "./OrganizationSettings";
 import { PeopleSection } from "./people/PeopleSettings";
+import { OrgLogSection } from "./people/OrgLog";
 import { TeamUsageSection } from "./people/TeamUsage";
 
 export function SectionBody({ id, settings, narrow }: { id: SectionId; settings: Settings; narrow?: boolean }) {
@@ -31,6 +32,8 @@ export function SectionBody({ id, settings, narrow }: { id: SectionId; settings:
       return <PeopleSection />;
     case "team-usage":
       return <TeamUsageSection />;
+    case "log":
+      return <OrgLogSection />;
     case "general":
       return <GeneralSection settings={settings} />;
     case "appearance":

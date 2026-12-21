@@ -15,6 +15,7 @@
 //   GET|PUT /api/organizations/:org/private-chats         the admins' switches
 //   GET    /api/dm-live                       server-sent events of the person's chats
 import type { IncomingMessage, ServerResponse } from "node:http";
+import { actorRef, logEvent } from "./action-log.mts";
 import { gatePrincipalOf, gateScopeOf, type GateScope } from "./gate.mts";
 import type { PrivateChats } from "./private-chats.mts";
 import { can } from "./permission-check.mts";
@@ -183,6 +184,13 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const title = typeof body.title === "string" ? body.title : "";
     try {
       const chat = await chats.create({ personId: principal.personId, name: viewer.name }, orgId, slug, title);
+      // (stage 4) The fact alone: with whom, never the chat's title or what is said in it.
+      logEvent({
+        orgId,
+        actor: actorRef(principal),
+        kind: "privacy.chat-opened",
+        subject: { id: slug, name: (await deps.faces()).get(slug)?.name ?? slug },
+      });
       return (send(res, 201, { chat: await chats.summary(chat, running) }, NO_STORE), true);
     } catch (error) {
       return answerError(res, error);
@@ -380,9 +388,28 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     )
       return (none(res), true);
     const by = { personId: principal.personId, name: cleanName(viewer.name) || "Someone" };
-    for (const [slug, closed] of Object.entries(bots)) await deps.rules.setBot(slug, closed, by);
-    for (const [room, closed] of Object.entries(rooms)) await deps.rules.setRoom(room, closed, by);
-    for (const [room, on] of Object.entries(approves)) await deps.rules.setMembersApprove(room, on);
+    const before = deps.rules.snapshot();
+    // (stage 4) Each switch that really changed, in the action log. `on`: private chats allowed, or Members approving.
+    const note = (
+      kind: "privacy.bot" | "privacy.room" | "privacy.members-approve",
+      id: string,
+      name: string | undefined,
+      on: boolean,
+    ) => logEvent({ orgId, actor: actorRef(principal), kind, subject: { id, name: name ?? id }, details: { on } });
+    const botName = (slug: string) => there.bots.find((bot) => bot.slug === slug)?.name;
+    const roomName = (id: string) => there.rooms.find((room) => room.id === id)?.name;
+    for (const [slug, closed] of Object.entries(bots)) {
+      await deps.rules.setBot(slug, closed, by);
+      if (Boolean(before.bots[slug]) !== closed) note("privacy.bot", slug, botName(slug), !closed);
+    }
+    for (const [room, closed] of Object.entries(rooms)) {
+      await deps.rules.setRoom(room, closed, by);
+      if (Boolean(before.rooms[room]) !== closed) note("privacy.room", room, roomName(room), !closed);
+    }
+    for (const [room, on] of Object.entries(approves)) {
+      await deps.rules.setMembersApprove(room, on);
+      if (before.membersApprove.includes(room) !== on) note("privacy.members-approve", room, roomName(room), on);
+    }
     deps.roomsChanged(Object.keys(approves));
     return (send(res, 200, await view(), NO_STORE), true);
   }

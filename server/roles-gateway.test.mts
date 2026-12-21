@@ -349,5 +349,23 @@ test(
     );
     for (const route of ["/api/bots", "/api/settings", `/api/organizations/${orgB}/roles`])
       assert.equal((await owner.get(route)).status, 200, route);
+
+    // The organization's log names the custom roles, also where a deleted one's people went.
+    const spare = await owner.post(`/api/organizations/${orgA}/roles`, {
+      name: "Temporário",
+      color: "blue",
+      permissions: {},
+    });
+    assert.equal(spare.status, 201, JSON.stringify(spare.body));
+    const emptied = await owner.delete(`/api/organizations/${orgA}/roles/${manager.body.role.id}`, {
+      replacement: spare.body.role.id,
+    });
+    assert.equal(emptied.status, 200, JSON.stringify(emptied.body));
+    const log = (await owner.get(`/api/organizations/${orgA}/log?kind=roles`)).body.entries;
+    assert.deepEqual(
+      log.slice(0, 1).map((entry: any) => [entry.kind, entry.subject.name, entry.details.to]),
+      [["role.deleted", "Gestora", { name: "Temporário" }]],
+    );
+    assert.ok(log.some((entry: any) => entry.kind === "role.deleted" && entry.details.to?.builtIn === "member"));
   },
 );

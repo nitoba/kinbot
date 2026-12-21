@@ -252,24 +252,56 @@ test("a change to a role, or to a person's role, is felt at once by what they ha
   assert.equal(kit.store.membership(bruno.id, org)!.custom!.rooms.read, null);
 });
 
-test("the log is told of roles made, changed, deleted and given, never anything of a conversation", async (t) => {
+test("the organization's log says roles made, changed, deleted and given, a custom one by its name", async (t) => {
   const kit = await peopleSetup(t);
   const owner = await kit.owner();
   const org = kit.company.id;
   const role = await makeRole(owner, org, "Leitor", {});
+  const other = await makeRole(owner, org, "Contador", {});
   const bruno = await kit.person(owner, org, BRUNO, "member", ["r-emp1"]);
   await owner.patch(`${people(org)}/${bruno.id}`, { roleId: role.id });
   await owner.patch(`${roles(org)}/${role.id}`, { name: "Leitora", version: 1 });
-  await owner.delete(`${roles(org)}/${role.id}`, { replacement: "visitor" });
+  await byRole(kit, owner, org, CARLA, role.id);
+  await owner.delete(`${roles(org)}/${role.id}`, { replacement: other.id });
+  await owner.delete(`${roles(org)}/${other.id}`, { replacement: "visitor" });
+  const entries = kit.actionLog.page(org).entries.toReversed();
   assert.deepEqual(
-    kit.logged.map((e) => [e.kind, e.orgId, e.actor, e.subject.type, e.subject.name]),
+    entries
+      .filter((entry) => entry.kind.startsWith("role."))
+      .map((entry) => [entry.kind, entry.actor.name, entry.subject?.name, entry.details]),
     [
-      ["role.created", org, { personId: null, serverOwner: true }, "role", "Leitor"],
-      ["role.assigned", org, { personId: null, serverOwner: true }, "person", "Bruno"],
-      ["role.changed", org, { personId: null, serverOwner: true }, "role", "Leitora"],
-      ["role.deleted", org, { personId: null, serverOwner: true }, "role", "Leitora"],
+      ["role.created", "Ana", "Leitor", {}],
+      ["role.created", "Ana", "Contador", {}],
+      ["role.assigned", "Ana", "Bruno", { from: { builtIn: "member" }, to: { name: "Leitor" } }],
+      ["role.changed", "Ana", "Leitora", {}],
+      ["role.deleted", "Ana", "Leitora", { to: { name: "Contador" } }],
+      ["role.deleted", "Ana", "Contador", { to: { builtIn: "visitor" } }],
     ],
   );
+  // An invite of a custom role is told by its name, when made and when used.
+  assert.deepEqual(
+    entries
+      .filter((entry) => entry.kind.startsWith("invite.") && entry.actor.name !== "Bruno")
+      .slice(-2)
+      .map((entry) => [entry.kind, entry.details.role]),
+    [
+      ["invite.created", { name: "Leitora" }],
+      ["invite.accepted", { name: "Leitora" }],
+    ],
+  );
+});
+
+test("the log is read by a custom role with its own permission, and by no other", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const auditor = await makeRole(owner, org, "Auditor", { org: { log: true } });
+  const gestora = await makeRole(owner, org, "Gestora", { org: { people: true } });
+  const bruno = await byRole(kit, owner, org, BRUNO, auditor.id);
+  const carla = await byRole(kit, owner, org, CARLA, gestora.id);
+  const log = `/api/organizations/${org}/log`;
+  assert.equal((await bruno.page.get(log)).status, 200);
+  assert.equal((await carla.page.get(log)).status, 403);
 });
 
 test("an account file from before custom roles gains the columns, and its people keep their built-in roles", () => {

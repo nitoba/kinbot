@@ -81,6 +81,8 @@ export interface BotToolsDeps {
    * before every call, the Vault's and the extra tools' alike (guest-turn-tools.mts).
    */
   guard?: (name: string, auth: McpAuth) => Promise<string | null>;
+  /** (stage 4) A bot saved an item, for the action log: its id and name, never a value. */
+  saved?: (slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) => void;
 }
 
 const PROTOCOL_VERSIONS = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
@@ -239,6 +241,7 @@ function toolJson(value: unknown): ToolResult {
  * or a function returning that or null, asked on every request, so a switched-off feature's tools are neither listed nor callable.
  */
 export function createBotTools({
+  saved: noteSaved = () => {},
   vault,
   access,
   findBotByThread,
@@ -457,6 +460,7 @@ export function createBotTools({
                 place: placeFor(auth.botSlug),
               });
               if (!saved.updated) await keepFor(auth.botSlug, saved.item.id);
+              noteSaved(auth.botSlug, saved.item, saved.updated);
             } catch (error) {
               log(`vault: didn't save a login for bot ${bot.slug}: ${(error as Error)?.message ?? error}`);
               return toolError(SAVE_FAILED);
@@ -518,6 +522,7 @@ export function createBotTools({
             return toolError("Give at least a name, email, phone or street.");
           const item = await vault.create({ ...fields, type: "contact" }, { place: placeFor(auth.botSlug) });
           await keepFor(auth.botSlug, item.id);
+          noteSaved(auth.botSlug, item, false);
           log(`vault: saved contact ${item.id}, bot ${bot.slug}`);
           return toolJson({ saved: true, contactId: item.id, title: item.title });
         }

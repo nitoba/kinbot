@@ -148,6 +148,7 @@ export const ACTION_PERMISSION: Record<OrgAction, readonly Perm[] | null> = {
   "roles.change": ["org.people"],
   "usage.read": ["org.usage"],
   "usage.limits": ["org.usageLimits"],
+  "log.read": ["org.log"],
   "organization.leave": null,
 };
 

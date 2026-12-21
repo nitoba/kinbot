@@ -467,3 +467,69 @@ test(
     assert.notEqual(await handshake(gateway.base, owner.cookie(), owner.key()), "404");
   },
 );
+
+test(
+  "the action log through the gateway: what the owner does is written, and only admins and the owner read it",
+  posix,
+  async (t) => {
+    const pc = await machine(t);
+    pc.rooms(room("r-fin", "Financeiro"));
+    const gateway = await pc.start();
+    const owner = gateway.page();
+    const setup = pc.cli("setup-link");
+    assert.equal(setup.status, 0, setup.stderr);
+    const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const org = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    const link = await owner.post(`/api/organizations/${org}/invites`, {
+      role: "member",
+      rooms: ["r-fin"],
+      validityMs: 3600_000,
+      uses: 1,
+    });
+    assert.equal(link.status, 201, JSON.stringify(link.body));
+    const bruno = gateway.page();
+    const secret = (link.body.link as string).split("#invite=")[1]!;
+    const joined = await bruno.post("/api/invites/accept", { secret, ...BRUNO, password2: BRUNO.password });
+    assert.equal(joined.status, 201, JSON.stringify(joined.body));
+    assert.equal((await owner.patch(`/api/organizations/${org}`, { name: "Empresa" })).status, 200);
+    const item = await owner.post(`/api/vault?org=${org}`, {
+      type: "login",
+      website: "https://banco.example",
+      username: "ana@example.com",
+      password: "CANARY-vault-password",
+      title: "Banco",
+    });
+    assert.equal(item.status, 200, JSON.stringify(item.body));
+
+    const address = `/api/organizations/${org}/log`;
+    assert.equal((await bruno.get(address)).status, 404, "a member doesn't see that it is there");
+    assert.equal((await gateway.page().get(address)).status, 401);
+    assert.equal((await owner.get("/api/organizations/org_000000000000/log")).status, 404);
+    // The password link at the terminal is the owner's doing too.
+    const reset = pc.cli("password", "--person", BRUNO.email);
+    assert.equal(reset.status, 0, reset.stderr);
+    const read = await owner.get(address);
+    assert.equal(read.status, 200, JSON.stringify(read.body));
+    assert.deepEqual(
+      read.body.entries.toReversed().map((entry: any) => [entry.actor.name, entry.kind, entry.subject?.name ?? null]),
+      [
+        ["Ana", "invite.created", null],
+        ["Bruno", "invite.accepted", null],
+        ["Ana", "org.changed", null],
+        ["Ana", "vault.added", "Banco"],
+        ["Ana", "person.password-link", "Bruno"],
+      ],
+    );
+    assert.doesNotMatch(JSON.stringify(read.body), /CANARY|ana@example\.com|#invite|#password/);
+    // Once Bruno is an admin, they read it, and the change of role is there.
+    const people = (await owner.get(`/api/organizations/${org}/people`)).body.people;
+    const id = people.find((one: any) => one.name === "Bruno").id;
+    assert.equal((await owner.patch(`/api/organizations/${org}/people/${id}`, { role: "admin" })).status, 200);
+    const again = gateway.page();
+    await again.post("/api/account/sign-in", { email: BRUNO.email, password: BRUNO.password });
+    const theirs = await again.get(address);
+    assert.equal(theirs.status, 200, JSON.stringify(theirs.body));
+    assert.equal(theirs.body.entries[0].kind, "role.assigned");
+  },
+);

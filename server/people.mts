@@ -22,9 +22,9 @@ export function createPeople({
   account: Account;
   /** The organizations, or null while they can't be read. */
   organizations: () => OrganizationsStore | null;
-  /** Every room there is, with its bots, read when a route needs to know which rooms an organization has. */
+  /** Every room there is (with its name and bots), read when a route needs to know which rooms an organization has. */
   rooms: () => Promise<
-    ReadonlyArray<{ id: string; parentId?: string | null; members?: ReadonlyArray<{ slug: string }> }>
+    ReadonlyArray<{ id: string; name?: string; parentId?: string | null; members?: ReadonlyArray<{ slug: string }> }>
   >;
   now?: () => number;
   /** Whether the install's owner owns every organization with no row. Always, today; a test turns it off to see the last owner. */
@@ -35,15 +35,19 @@ export function createPeople({
   // The store works inside transactions, which can't wait for the rooms: a route reads them first (`refreshRooms`).
   let roomOrgs = new Map<string, string>();
   let roomBots = new Map<string, string[]>();
+  let roomNames = new Map<string, string>();
   async function refreshRooms() {
     const store = organizations();
     const next = new Map<string, string>();
     const bots = new Map<string, string[]>();
+    const names = new Map<string, string>();
     if (store)
       for (const room of await rooms()) {
         const org = store.roomOrganization(room.id);
         if (!org) continue;
         next.set(room.id, org);
+        // A discussion's name is a conversation's title: the action log, which these names are for, never holds one.
+        if (room.name && !room.parentId) names.set(room.id, room.name);
         // A discussion opens with its channel, so its bots are within the channel's reach.
         const channel = room.parentId ?? room.id;
         const here = (room.members ?? [])
@@ -53,6 +57,7 @@ export function createPeople({
       }
     roomOrgs = next;
     roomBots = bots;
+    roomNames = names;
   }
   const roomIds = (orgId: string) => [...roomOrgs].filter(([, org]) => org === orgId).map(([id]) => id);
 
@@ -81,6 +86,8 @@ export function createPeople({
   return {
     store,
     refreshRooms,
+    /** Channels by name, as of the last `refreshRooms` (a discussion is left out). */
+    roomNames: (ids: readonly string[]) => ids.flatMap((id) => roomNames.get(id) ?? []),
     /** The rooms an organization has, as of the last `refreshRooms`. */
     roomIds,
     /** A person leaves, or an admin or owner removes them. Their access ends now, in every browser that has it open. */

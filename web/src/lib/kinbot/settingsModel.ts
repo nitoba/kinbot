@@ -11,6 +11,7 @@ export type SectionId =
   | "people"
   | "roles"
   | "team-usage"
+  | "log"
   | "general"
   | "appearance"
   | "notifications"
@@ -181,6 +182,14 @@ export const SECTIONS: readonly SettingsSection[] = [
       row("team-usage.month", "teamUsage.title", "teamUsage.sub"),
       row("team-usage.limits", "teamUsage.setLimit", "teamUsage.editor.usd"),
     ],
+  }),
+  // (organizations stage 4) The action log, "Registro": who did what, and when. Admins and the owner.
+  build({
+    id: "log",
+    group: "you",
+    label: "orgLog.title",
+    subtitle: "orgLog.sub",
+    rows: [row("log.list", "orgLog.title", "orgLog.sub")],
   }),
   build({
     id: "general",

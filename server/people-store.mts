@@ -958,6 +958,8 @@ export function createPeopleStore(
     rights: (id: string, orgId: string): Membership | null => heldBy({ kind: "person", personId: id }, orgId),
     roles,
     roleView,
+    /** A custom role's name, or null: where a deleted role's people went, for the action log. */
+    roleNameOf: (orgId: string, roleId: string) => roleRows.find(orgId, roleId)?.name ?? null,
     /** A custom role's colour, or null. */
     roleColorOf: (orgId: string, roleId: string) => roleRows.find(orgId, roleId)?.color ?? null,
     createRole,

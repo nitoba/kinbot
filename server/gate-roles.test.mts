@@ -113,6 +113,7 @@ test("each organization switch opens its own routes and no others", async () => 
     connectors: ["GET", "/api/executor", { "x-kinbot-organization": ORG_A }],
     vault: ["GET", `/api/vault?org=${ORG_A}`],
     settings: ["GET", `/api/organizations/${ORG_A}/private-chats`],
+    log: ["GET", `/api/organizations/${ORG_A}/log`],
   } as const;
   for (const [perm, [method, address, headers]] of Object.entries(routes)) {
     const one = custom((p) => {

@@ -82,6 +82,8 @@ export const PEOPLE_ACTIONS = {
   /** The organization's use this month, by room and person, and its limits (stage 3): admins and the owner, never content. */
   "usage.read": "admin",
   "usage.limits": "admin",
+  /** The action log (stage 4): admins and the owner; `permission-check.mts` says who holds `org.log`. */
+  "log.read": "admin",
   /** Any role leaves by itself. */
   "organization.leave": "visitor",
 } as const satisfies Record<string, Role>;

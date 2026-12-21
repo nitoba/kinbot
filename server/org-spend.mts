@@ -507,11 +507,19 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     },
   };
 
+  /** How money is shown to who asks: the server owner as they set it, a person without the plans' prices. */
+  const display = async (serverOwner: boolean) =>
+    serverOwner ? await displayNow() : personDisplay(await displayNow());
+
   async function setLimit(orgId: string, input: LimitInput) {
     return serial(async () => {
       const s = await load();
       if (input.limitUsd !== null && !validLimit(input.limitUsd)) throw new RangeError("bad-limit");
       const limits = (s.limits[orgId] ??= { rooms: {}, people: {} });
+      const before =
+        (input.scope === "org"
+          ? limits.org
+          : (input.scope === "room" ? limits.rooms : limits.people)[input.id ?? ""]) ?? null;
       if (input.scope === "org") {
         if (input.limitUsd === null) delete limits.org;
         else limits.org = input.limitUsd;
@@ -534,6 +542,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       }
       await save();
       await refreshNow().catch((error) => log(`org-spend: ${(error as Error).message}`));
+      return before; // what it was, for the action log
     });
   }
 
@@ -716,6 +725,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
     view,
     ownView,
     setLimit,
+    display,
     /** The limits of an organization as they stand (for tests and the routes' checks). */
     async limits(orgId: string): Promise<OrgLimits> {
       return structuredClone(limitsOf(await load(), orgId));

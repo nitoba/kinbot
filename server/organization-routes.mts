@@ -4,6 +4,7 @@ import { randomBytes } from "node:crypto";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import type { IncomingMessage } from "node:http";
 import path from "node:path";
+import { logEvent } from "./action-log.mts";
 import { can, type Actor } from "./organizations.mts";
 import {
   OrganizationError,
@@ -65,6 +66,10 @@ export type Contents = {
   /** The Vault items that exist: one left in an organization keeps it from being deleted. Undefined: the Vault can't be read. */
   vaultItems?: ReadonlyArray<{ id: string }>;
 };
+
+/** (stage 4) The server owner's change to an organization, in its action log. */
+const note = (orgId: string, kind: "org.created" | "org.changed", field?: "name" | "color" | "logo") =>
+  logEvent({ orgId, actor: { personId: null, serverOwner: true }, kind, details: field ? { field } : {} });
 
 export function createOrganizationRoutes({
   store,
@@ -140,6 +145,7 @@ export function createOrganizationRoutes({
       await beforeCreate?.();
       const made = organizations.create(body.name);
       if (body.color !== undefined) organizations.setColor(made.id, body.color);
+      note(made.id, "org.created");
       onChange?.();
       return send(res, 201, { organization: view(made, organizations) }, NO_STORE);
     } catch (error) {
@@ -159,9 +165,12 @@ export function createOrganizationRoutes({
     try {
       if (body.name === undefined && body.color === undefined)
         throw new OrganizationError("Give the organization a name.");
+      const before = { color: organizations.look(id).color, name: organizations.find(id)?.name };
       if (body.color !== undefined) organizations.setColor(id, body.color);
       const renamed = body.name === undefined ? organizations.find(id) : organizations.rename(id, body.name);
       if (!renamed) throw new OrganizationError("Organization not found.", 404);
+      if (organizations.look(id).color !== before.color) note(id, "org.changed", "color");
+      if (renamed.name !== before.name) note(id, "org.changed", "name");
       onChange?.();
       return send(res, 200, { organization: view(renamed, organizations) }, NO_STORE);
     } catch (error) {
@@ -247,6 +256,7 @@ export function createOrganizationRoutes({
       await rename(temporary, target);
       await dropLogos(logoDir, id, kind);
       organizations.setLogo(id, { kind, version: randomBytes(4).toString("hex") });
+      note(id, "org.changed", "logo");
       onChange?.();
       return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
     } catch (error) {
@@ -263,6 +273,7 @@ export function createOrganizationRoutes({
     try {
       organizations.setLogo(id, null);
       if (logoDir) await dropLogos(logoDir, id);
+      note(id, "org.changed", "logo");
       onChange?.();
       return send(res, 200, { organization: view(organizations.find(id)!, organizations) }, NO_STORE);
     } catch (error) {

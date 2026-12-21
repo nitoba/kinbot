@@ -6,7 +6,6 @@ import type { IncomingMessage } from "node:http";
 import path from "node:path";
 import type { InviteReach, SessionMembership } from "../shared/people.mts";
 import { allows, effectivePermissions, pruneScopes } from "../shared/permissions.mts";
-import { createActionLogLink, type LogEvent } from "./action-log-link.mts";
 import type { Account } from "./account.mts";
 import { reachOfRooms, subscriptionWarning, type AiAccount, type ReachFacts } from "./invite-reach.mts";
 import { organizationLabel } from "./organization-routes.mts";
@@ -32,8 +31,6 @@ export type PeopleWireDeps = {
   >;
   /** Every bot, by name, for what a role's scope may name (stage 4). Without it, the bots of the rooms. */
   bots?: () => Promise<ReadonlyArray<{ slug: string; name: string }>>;
-  /** What happened, for the organization's log. */
-  logEvent?: LogEvent;
   /** What is known of a bot, or null when there is none. */
   bot: (slug: string) => Promise<ReachFacts | null>;
   platform?: string;
@@ -60,6 +57,8 @@ export type PeopleWireDeps = {
   usage?: ComponentProps<typeof createPeopleRoutes>["usage"];
   /** A person has no organization left: what is theirs outside the account goes with them (people.mts). */
   forgotten?: (personId: string) => void;
+  /** The organizations' action log (stage 4), behind Settings › Log. */
+  actionLog?: ComponentProps<typeof createPeopleRoutes>["actionLog"];
 };
 
 export function createPeopleWire(deps: PeopleWireDeps) {
@@ -185,10 +184,10 @@ export function createPeopleWire(deps: PeopleWireDeps) {
     principal,
     reach,
     named,
-    logEvent: deps.logEvent ?? createActionLogLink(),
     ...(deps.insecure ? { insecure: deps.insecure } : {}),
     ...(deps.linkOrigin ? { origin: deps.linkOrigin } : {}),
     ...(deps.usage ? { usage: deps.usage } : {}),
+    ...(deps.actionLog ? { actionLog: deps.actionLog } : {}),
     ready: () => account.status() === "ready",
     readBody,
     requireJson,

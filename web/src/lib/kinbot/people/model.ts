@@ -111,7 +111,7 @@ export function mayWriteRoom(membership: SessionMembership | null, roomId: strin
   return allows(permissions, "rooms.post", roomId) || (!!parentId && allows(permissions, "rooms.post", parentId));
 }
 
-export type PersonSection = "account" | "appearance" | "people" | "roles" | "team-usage";
+export type PersonSection = "account" | "appearance" | "people" | "roles" | "team-usage" | "log";
 
 /** The Settings sections a person has: their account and how the app looks, and what their role runs in the organization. */
 export function personSettingsSections(of: Role | Permissions | null | undefined): readonly PersonSection[] {
@@ -121,6 +121,7 @@ export function personSettingsSections(of: Role | Permissions | null | undefined
     "appearance",
     ...(permissions?.org.people ? (["people", "roles"] as const) : []),
     ...(permissions?.org.usage ? (["team-usage"] as const) : []),
+    ...(permissions?.org.log ? (["log"] as const) : []),
   ];
 }
 

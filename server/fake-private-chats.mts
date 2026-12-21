@@ -188,6 +188,7 @@ export async function privateKit({
     respond: async (threadId, requestId, input) => void responded.push({ threadId, requestId, input }),
     answers,
     approvalsToAdmins: true,
+    logged: "private",
   });
   const remembered: any[] = [];
   const memory = createPrivateMemory({

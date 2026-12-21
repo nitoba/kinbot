@@ -17,8 +17,9 @@ import {
   type PeopleErrorCode,
 } from "../../shared/people.mts";
 import type { Account } from "../account.mts";
+import { actorRef, logEvent } from "../action-log.mts";
 import type { People } from "../people.mts";
-import { PeopleError } from "../people-store.mts";
+import { PeopleError, type Accepted } from "../people-store.mts";
 import { createRouter, type RouteContext, type SendFn } from "./router.mts";
 import { peopleRefusal } from "./people.mts";
 import { Refusal, type createAccountRoutes } from "./account.mts";
@@ -66,6 +67,21 @@ export function createInviteRoutes({
     typed,
   } = shared;
   const router = createRouter();
+
+  /** The log's entry of a link used: who came in, as what. */
+  const joined = (accepted: Accepted) => {
+    const custom = people.store.roleNameOf(accepted.orgId, accepted.roleId);
+    logEvent({
+      orgId: accepted.orgId,
+      actor: actorRef({ kind: "person", personId: accepted.personId }),
+      kind: "invite.accepted",
+      details: {
+        role: custom === null ? accepted.role : { name: custom },
+        rooms: people.roomNames(accepted.rooms),
+      },
+    });
+    return accepted;
+  };
 
   const peopleRefuse = (res: RouteContext["res"], code: PeopleErrorCode) =>
     send(res, new PeopleError(code).status, peopleRefusal(code), NO_STORE);
@@ -141,7 +157,7 @@ export function createInviteRoutes({
       // The account this browser is in.
       if (body.current === true) {
         if (!here) throw new PeopleError("signed-out");
-        const accepted = people.store.accept(secret, { personId: here.user.id });
+        const accepted = joined(people.store.accept(secret, { personId: here.user.id }));
         return send(res, 200, answer(accepted, true), NO_STORE);
       }
 
@@ -163,7 +179,7 @@ export function createInviteRoutes({
         if (store.userByEmail(email)) throw new PeopleError("email-taken");
         attempt.undo();
         const passwordHash = await auth.hash(password);
-        const accepted = people.store.accept(secret, { account: { name, email, color, passwordHash } });
+        const accepted = joined(people.store.accept(secret, { account: { name, email, color, passwordHash } }));
         const reply = await auth.signIn({ email, password, remember, jar: {} });
         return enter(req, res, reply, remember, 201, answer(accepted, true));
       }
@@ -183,7 +199,7 @@ export function createInviteRoutes({
       if (reply.result !== "in") throw new PeopleError("sign-in-first");
       const user = store.userByEmail(email);
       if (!user) throw new PeopleError("wrong");
-      const accepted = people.store.accept(secret, { personId: user.id });
+      const accepted = joined(people.store.accept(secret, { personId: user.id }));
       return enter(req, res, reply, remember, 200, answer(accepted, true));
     }),
   );

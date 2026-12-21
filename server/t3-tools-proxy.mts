@@ -116,14 +116,28 @@ const json = (res: ServerResponse, status: number, body: unknown) => {
   res.end(JSON.stringify(body));
 };
 
+/** Whether a tool call makes, changes or deletes a routine; null for anything else. Only the ids are read, never its words. */
+export function routineChange(
+  name: string,
+  args: Record<string, unknown>,
+): { change: "created" | "changed" | "deleted"; enabled: boolean | null } | null {
+  const enabled = typeof args.enabled === "boolean" ? args.enabled : null;
+  if (name === "schedule_task")
+    return { change: typeof args.scheduledTaskId === "string" ? "changed" : "created", enabled };
+  return name === "delete_scheduled_task" ? { change: "deleted", enabled: null } : null;
+}
+
 export function createT3ToolsProxy({
   secret,
   ownership,
   files,
   guard,
+  routineChanged,
   log = (line: string) => console.warn(line),
   now = Date.now,
 }: {
+  /** (stage 4) A bot made, changed or deleted a routine of its own (T3 said it did), for the action log. */
+  routineChanged?: (slug: string, change: "created" | "changed" | "deleted", enabled: boolean | null) => void;
   /** The relay's key, which only it and the gateway know. */
   secret: string;
   ownership: Pick<T3Ownership, "botOf" | "context">;
@@ -339,6 +353,14 @@ export function createT3ToolsProxy({
     }
     message.params.arguments = args;
     if (name === "request_secret") return send(undefined, () => secretTap(session));
+    const change = routineChange(name, args);
+    if (change && routineChanged)
+      // Written only when T3 says it did it: an error answer is nothing changed.
+      return send((result) => {
+        if ((result as { isError?: unknown } | null)?.isError !== true)
+          routineChanged(session.bot.slug, change.change, change.enabled);
+        return result;
+      });
     send(t3ResultFiltered(name) ? (result) => filterT3Result(name, result, context!) : undefined);
   }
 

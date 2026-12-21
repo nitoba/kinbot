@@ -32,8 +32,11 @@ export function createMcpRoutes({
   readBody,
   requireJson,
   onRemoved,
+  onConnection,
   scope = async () => null,
 }: {
+  /** (stage 4) A server was added or removed, for the action log. */
+  onConnection?: (req: IncomingMessage, name: string, connected: boolean) => void;
   mcp: McpServers;
   /** The request's limit: by the bot of `projectId` when there is one, else by the tab's organization. */
   scope?: (req: IncomingMessage, environmentId: string | undefined, projectId?: string) => Promise<McpOrgScope | null>;
@@ -127,7 +130,8 @@ export function createMcpRoutes({
       const limit = await scope(req, envOf(url));
       const input = await body(req);
       // A new name is this organization's; one that is there already and not its own is another's.
-      const fresh = !!limit && !(match![1] in (await mcp.list(envOf(url))).servers);
+      const added = onConnection || limit ? !(match![1] in (await mcp.list(envOf(url))).servers) : false;
+      const fresh = !!limit && added;
       if (limit && !fresh && !limit.allows(match![1])) throw otherOrg();
       let result;
       if (fresh) {
@@ -140,6 +144,7 @@ export function createMcpRoutes({
           else result = { ...result, keptOff: true };
         }
       } else result = await mcp.save(match![1], input, envOf(url));
+      if (added) onConnection?.(req, match![1], true);
       limit?.changed();
       changed("environment");
       return result;
@@ -149,8 +154,12 @@ export function createMcpRoutes({
     new RegExp(`^/api/mcp/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
       await mustAllow(req, url, match![1]);
+      // Asked before: a name that was no server is removed from nothing, and nothing is disconnected.
+      const before = onConnection ? await mcp.list(envOf(url)).catch(() => null) : null;
+      const existed = Boolean(before && match![1] in before.servers);
       const result = await mcp.save(match![1], null, envOf(url));
       onRemoved?.(match![1], envOf(url));
+      if (existed) onConnection?.(req, match![1], false);
       changed("environment");
       return result;
     }),

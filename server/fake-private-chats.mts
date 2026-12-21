@@ -21,6 +21,7 @@ import { createRoomReplies } from "./room-replies.mts";
 import { createRooms, type Room } from "./rooms.mts";
 import type { SpendDecision, TurnAttribution } from "../shared/room-people.mts";
 import type { UsageEntry } from "./bot-usage.mts";
+import type { Permissions } from "../shared/permissions.mts";
 import { createOrgSpend } from "./org-spend.mts";
 import { privateChatAttributions, roomAttributions } from "./room-author.mts";
 import type { LiveTurn } from "./spend-live.mts";
@@ -37,7 +38,8 @@ const BOT_ORG: Record<string, string> = { alpha: ORG_A, alpha2: ORG_A, cdx: ORG_
 const FACE = (slug: string) => ({ slug, name: slug.toUpperCase(), label: "", color: "gray", shape: "sphere" });
 
 /** Everyone, by id, with the role they hold in each organization. */
-export type Held = Record<string, Record<string, { role: OrgRole; rooms: string[] }>>;
+/** A built-in role with its rooms, or (stage 4) a custom role's permissions, with `role: "visitor"` and no rooms. */
+export type Held = Record<string, Record<string, { role: OrgRole; rooms: string[]; custom?: Permissions }>>;
 export const PEOPLE: Held = {
   ana: { [ORG_A]: { role: "member", rooms: ["roomA1"] } }, // alpha, and cdx (blocked)
   bia: { [ORG_A]: { role: "member", rooms: ["roomA2"] } }, // alpha2 only
@@ -53,6 +55,7 @@ export const principalOf = (personId: string, held: Held = PEOPLE): Principal =>
     orgId,
     role: row.role,
     rooms: row.rooms,
+    ...(row.custom ? { roleId: "custom", roleName: "Custom", custom: row.custom } : {}),
   })),
 });
 export const serverOwnerPrincipal: Principal = { kind: "server-owner", personId: "server-owner" };
@@ -249,6 +252,10 @@ export async function privateKit({
     spend: gateOfSpend,
     world: worldOf,
     roleOf: (personId, orgId) => held[personId]?.[orgId]?.role ?? null,
+    rights: (personId, orgId) => {
+      const row = held[personId]?.[orgId];
+      return row ? { orgId, ...row } : null;
+    },
     named: async (orgId) => ({
       bots: Object.keys(BOT_ORG)
         .filter((slug) => BOT_ORG[slug] === orgId)

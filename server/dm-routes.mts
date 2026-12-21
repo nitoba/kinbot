@@ -128,7 +128,14 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const role = deps.roleOf(personId, orgId);
     return role ? { orgId, role, rooms: [] } : null;
   };
-  const talksAlone = (personId: string, orgId: string) => can(held(personId, orgId), "bots.private");
+  /**
+   * Whether they may still talk alone in the organization; for a chat with `slug`, a custom role must still name that bot (its
+   * old chats with a bot it lost are not theirs to open). A built-in role keeps its chats as before.
+   */
+  const talksAlone = (personId: string, orgId: string, slug?: string) => {
+    const mine = held(personId, orgId);
+    return mine?.custom && slug !== undefined ? can(mine, "bots.private", slug) : can(mine, "bots.private");
+  };
 
   /** The chat a request is about, when it is the asker's own and they may still talk alone in its organization. Otherwise null. */
   async function ownChat(req: IncomingMessage, id: string) {
@@ -137,7 +144,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const chat = await chats.get(id);
     const mark = chat?.privateChat;
     if (!chat || !mark || mark.personId !== principal.personId) return null;
-    if (!talksAlone(principal.personId, mark.orgId)) return null;
+    if (!talksAlone(principal.personId, mark.orgId, mark.slug)) return null;
     const viewer = await deps.viewerOf(req);
     return viewer && viewer.personId === principal.personId ? { chat, mark, viewer, principal } : null;
   }
@@ -426,7 +433,9 @@ export function createDmRoutes(deps: DmRoutesDeps) {
         ...base,
         mayOpenRoom: async (room) => {
           const mark = chats.chatOf(room.id)?.privateChat;
-          return Boolean(mark && mark.personId === base.principal.personId && talksAlone(mark.personId, mark.orgId));
+          return Boolean(
+            mark && mark.personId === base.principal.personId && talksAlone(mark.personId, mark.orgId, mark.slug),
+          );
         },
       },
     };

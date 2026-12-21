@@ -259,8 +259,13 @@ export function createPrivateChats({
       await started();
       const reached = await reach(personId, orgId);
       if (!reached) return null;
+      // A custom role's old chats with a bot it no longer names are not listed (nor opened: dm-routes.mts `ownChat`).
+      const held = people.membership(personId, orgId);
       const chats = (await store.list()).filter(
-        (chat) => chat.privateChat?.personId === personId && chat.privateChat.orgId === orgId,
+        (chat) =>
+          chat.privateChat?.personId === personId &&
+          chat.privateChat.orgId === orgId &&
+          (!held?.custom || can(held, "bots.private", chat.privateChat.slug)),
       );
       const open: PrivateBotView[] = [];
       for (const bot of reached.bots) {

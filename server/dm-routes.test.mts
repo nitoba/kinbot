@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { ORG_A, ORG_B, isGate, privateKit, type PrivateKit } from "./fake-private-chats.mts";
 import { waitFor } from "./fake-room-runtime.mts";
+import { noPermissions } from "../shared/permissions.mts";
 
 const KEY = "0123456789abcdef0123456789abcdef";
 type Answer = Awaited<ReturnType<PrivateKit["call"]>>;
@@ -245,4 +246,31 @@ test("the live channel tells a person a new message and a reply of theirs, and n
   assert.match(said, /resposta para Ana/);
   assert.doesNotMatch(said, /Bia|segredo/);
   channel.close();
+});
+
+test("a custom role whose bots shrink keeps no way into the old chat with the bot that left; a built-in member as before", async (t) => {
+  const kit = await privateKit();
+  t.after(kit.done);
+  const both = noPermissions();
+  both.bots.private = { only: ["alpha", "alpha2"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: both } };
+  const kept = await kit.chatFor("ana", ORG_A, "alpha");
+  const left = await kit.chatFor("ana", ORG_A, "alpha2");
+  assert.equal(code(await kit.call("ana", "GET", `/api/dm/${left.id}`)), OK);
+  const one = noPermissions();
+  one.bots.private = { only: ["alpha"] };
+  kit.held.ana = { [ORG_A]: { role: "visitor", rooms: [], custom: one } };
+  for (const [method, address, body] of routesOf(left.id))
+    assert.equal(code(await kit.call("ana", method, address, body)), 404, `${method} ${address}`);
+  assert.equal(code(await kit.call("ana", "GET", `/api/dm/${kept.id}`)), OK);
+  const listed = await kit.call("ana", "GET", "/api/dm");
+  assert.ok(!isGate(listed));
+  assert.deepEqual(
+    (listed.body.organizations as { chats: { id: string }[] }[]).flatMap((org) => org.chats.map((chat) => chat.id)),
+    [kept.id],
+  );
+  // A built-in member's old chat stays theirs to read (closed, as before), whatever bots their rooms have now.
+  const bias = await kit.chatFor("bia", ORG_A, "alpha2");
+  kit.held.bia = { [ORG_A]: { role: "member", rooms: ["roomA1"] } };
+  assert.equal(code(await kit.call("bia", "GET", `/api/dm/${bias.id}`)), OK);
 });

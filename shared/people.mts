@@ -80,6 +80,8 @@ export type PersonView = {
   serverOwner: boolean;
   /** This is the person asking. */
   you: boolean;
+  /** Whether the one asking may change their role or rooms, remove them or give them a password link (the ceiling). */
+  manageable?: boolean;
   twoSteps: boolean;
   joinedAt: string | null;
 };
@@ -100,6 +102,8 @@ export type InviteView = {
   usesLeft: number;
   /** `pending` works; the others say why not. */
   state: "pending" | "expired" | "used-up" | "cancelled";
+  /** Whether the one asking may renew or cancel it (the ceiling). */
+  manageable?: boolean;
 };
 
 /** What reaches a person through one bot of a room: how many connected apps and Vault items it may use. */

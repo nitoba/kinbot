@@ -282,7 +282,9 @@ export function createPeopleStore(
     if (mayGive(actor, target, botsIn)) return;
     const mine = effectivePermissions(actor);
     // An admin's or owner's place is the business of who may change admins; anything else asks for more than they have.
-    throw new PeopleError(!mine.org.people || isAdminLevel(target) ? "forbidden" : "above-role");
+    throw new PeopleError(
+      !mine.org.people || (isAdminLevel(target) && !mine.org.manageAdmins) ? "forbidden" : "above-role",
+    );
   }
 
   /** Room ids as given, each in this organization. Admins and owners open every room, so they keep none. */
@@ -310,7 +312,7 @@ export function createPeopleStore(
 
   /** The people of an organization, as an admin sees them: the server's owner first, when it is theirs. */
   function people(actor: Actor, orgId: string): PersonView[] {
-    managing(actor, orgId);
+    const mine = managing(actor, orgId);
     const me = personId(actor);
     const view = (id: string, held: Membership, serverOwner: boolean, joined: number | null): PersonView | null => {
       const user = account.user(id);
@@ -325,6 +327,7 @@ export function createPeopleStore(
             ...roomsOf(held),
             serverOwner,
             you: id === me,
+            manageable: !serverOwner && id !== me && mayGive(mine, held, botsIn),
             twoSteps: user.twoSteps,
             joinedAt: joined === null ? null : iso(joined),
           }
@@ -994,8 +997,10 @@ export function createPeopleStore(
     /** The members' count of an organization, rows only. */
     count: (orgId: string) =>
       Number(get<{ n: number }>("SELECT COUNT(*) AS n FROM kinbot_membership WHERE org_id = ?", orgId)?.n ?? 0),
-    inviteView(invite: InviteRow, creator: string): InviteView {
+    /** An invite as a list shows it; with `viewer`, whether they may renew or cancel it (the ceiling). */
+    inviteView(invite: InviteRow, creator: string, viewer?: Actor): InviteView {
       const gives = inviteHeld(invite);
+      const mine = viewer ? heldBy(viewer, invite.orgId) : null;
       return {
         id: invite.id,
         role: invite.role,
@@ -1010,6 +1015,7 @@ export function createPeopleStore(
         uses: invite.uses,
         usesLeft: Math.max(0, invite.uses - invite.used),
         state: stateOf(invite),
+        ...(viewer ? { manageable: mayGive(mine, gives ?? { role: invite.role, rooms: invite.rooms }, botsIn) } : {}),
       };
     },
     /** A person's name for the list of invites. */

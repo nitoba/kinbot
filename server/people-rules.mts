@@ -35,14 +35,15 @@ export function reachOf(held: Held, botsIn?: (roomIds: readonly string[]) => str
 
 /**
  * Whether `actor` may give this role to someone, or change or take away a role someone has: they manage people, the role asks
- * for nothing they lack, and an admin's or owner's takes the right to change admins.
+ * for nothing they lack, and an admin's or owner's takes the right to change admins too. Changing admins is never a way past
+ * the ceiling: a role with it and one room gives no more than that room (an owner has everything, so gives anything).
  */
 export function mayGive(actor: Held | null, target: Held, botsIn?: (roomIds: readonly string[]) => string[]): boolean {
   if (!actor) return false;
   const mine = effectivePermissions(actor);
   if (!mine.org.people) return false;
-  if (mine.org.manageAdmins) return true;
-  return !isAdminLevel(target) && permissionsWithin(reachOf(target, botsIn), mine);
+  if (!permissionsWithin(reachOf(target, botsIn), mine)) return false;
+  return !isAdminLevel(target) || mine.org.manageAdmins;
 }
 
 const held = (role: Role): Held => ({ role, rooms: [] });

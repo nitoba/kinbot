@@ -314,6 +314,49 @@ test("People: the role menu lists the custom ones first, then the ready-made one
   assert.deepEqual(calls.find((call) => call.method === "PATCH")!.body, { roleId: JUNIOR });
 });
 
+test("People: someone the one looking can't manage, and a link above them, offer no menu and no action", async () => {
+  seed();
+  const link = (id: string, manageable: boolean) => ({
+    id,
+    role: "member",
+    roleId: "member",
+    rooms: ["fin"],
+    everyRoom: false,
+    createdBy: "Ana",
+    createdAt: "2026-12-01T00:00:00.000Z",
+    expiresAt: "2099-12-01T00:00:00.000Z",
+    validityMs: 86_400_000,
+    uses: 1,
+    usesLeft: 1,
+    state: "pending",
+    manageable,
+  });
+  routes((method, url) =>
+    method === "GET" && url === `/api/organizations/${ORG}/people`
+      ? Response.json({
+          people: [
+            { ...person("ana", "Ana Beatriz", "member"), manageable: false },
+            { ...person("caio", "Caio", "member"), manageable: true },
+          ],
+        })
+      : method === "GET" && url === `/api/organizations/${ORG}/invites`
+        ? Response.json({ invites: [link("i-above", false), link("i-mine", true)] })
+        : undefined,
+  );
+  await env.mount(h(mod.PeopleSection));
+  await settle();
+  const row = (name: string) =>
+    [...document.querySelectorAll(".people-row")].find((each) => each.textContent!.includes(name))!;
+  assert.equal(row("Ana Beatriz").querySelector("[role=combobox]") === null, true, "no role menu");
+  assert.equal(row("Ana Beatriz").querySelector(".people-more-btn") === null, true, "no remove or password link");
+  assert.equal(row("Caio").querySelector("[role=combobox]") !== null, true);
+  const invites = [...document.querySelectorAll(".people-invite-row")];
+  assert.deepEqual(
+    invites.map((each) => each.querySelector(".people-row-actions") !== null),
+    [false, true],
+  );
+});
+
 /** A person with the custom role, as the session says them. */
 const personSession = (over: object) => ({
   person: {

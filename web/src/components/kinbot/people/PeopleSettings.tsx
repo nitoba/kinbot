@@ -357,21 +357,24 @@ function People({
                     {t("people.pending.by", { name: invite.createdBy })}
                   </span>
                 </span>
-                <span className="people-row-actions">
-                  <Pill
-                    variant="soft"
-                    loading={busy?.id === invite.id && busy.what === "renew"}
-                    onClick={() => void renew(invite)}
-                    title={invite.state === "pending" ? t("people.pending.newLink.hint") : undefined}
-                  >
-                    {invite.state === "pending" ? t("people.pending.newLink") : t("people.pending.renew")}
-                  </Pill>
-                  {invite.state === "pending" && (
-                    <Pill variant="ghost" onClick={() => setCancel(invite)}>
-                      {t("people.pending.cancel")}
+                {/* A link that gives more than the one looking may give is theirs to look at, not to renew or cancel. */}
+                {invite.manageable !== false && (
+                  <span className="people-row-actions">
+                    <Pill
+                      variant="soft"
+                      loading={busy?.id === invite.id && busy.what === "renew"}
+                      onClick={() => void renew(invite)}
+                      title={invite.state === "pending" ? t("people.pending.newLink.hint") : undefined}
+                    >
+                      {invite.state === "pending" ? t("people.pending.newLink") : t("people.pending.renew")}
                     </Pill>
-                  )}
-                </span>
+                    {invite.state === "pending" && (
+                      <Pill variant="ghost" onClick={() => setCancel(invite)}>
+                        {t("people.pending.cancel")}
+                      </Pill>
+                    )}
+                  </span>
+                )}
               </li>
             ))}
           </ul>
@@ -473,7 +476,7 @@ function PersonRow({
       ? "you"
       : person.serverOwner
         ? "server-owner"
-        : own && !own.assignable
+        : (own && !own.assignable) || person.manageable === false
           ? person.role === "admin" || person.role === "owner"
             ? "admin"
             : "above"

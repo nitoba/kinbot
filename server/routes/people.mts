@@ -161,7 +161,8 @@ export function createPeopleRoutes({
       ? { role: invite.role, rooms: people.roomNames(invite.rooms) }
       : { role: { name: gives.roleName }, rooms: people.roomNames(gives.rooms) };
   };
-  const viewOf = (invite: InviteRow): InviteView => people.store.inviteView(invite, creatorName(invite.createdBy));
+  const viewOf = (invite: InviteRow, actor: Actor): InviteView =>
+    people.store.inviteView(invite, creatorName(invite.createdBy), actor);
   const linkTo = async (req: IncomingMessage, name: "invite" | "password", secret: string) => {
     const base = await origin(req);
     if (!base) throw new PeopleError("unlisted-address");
@@ -261,7 +262,7 @@ export function createPeopleRoutes({
   router.get(
     /^\/api\/organizations\/(org_[a-f0-9]{12})\/invites$/,
     route(async ({ res, actor, org }) =>
-      send(res, 200, { invites: people.store.invites(actor, org).map(viewOf) }, NO_STORE),
+      send(res, 200, { invites: people.store.invites(actor, org).map((invite) => viewOf(invite, actor)) }, NO_STORE),
     ),
   );
 
@@ -277,7 +278,12 @@ export function createPeopleRoutes({
         uses: body.uses,
       });
       note(actor, org, { kind: "invite.created", details: { ...invited(made.invite), uses: made.invite.uses } });
-      return send(res, 201, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(
+        res,
+        201,
+        { invite: viewOf(made.invite, actor), link: await linkTo(req, "invite", made.secret) },
+        NO_STORE,
+      );
     }),
   );
 
@@ -288,7 +294,7 @@ export function createPeopleRoutes({
       const pending = people.store.invites(actor, org).some((one) => one.id === id);
       const invite = people.store.cancelInvite(actor, org, id);
       if (pending) note(actor, org, { kind: "invite.cancelled", details: invited(invite) });
-      return send(res, 200, { invite: viewOf(invite) }, NO_STORE);
+      return send(res, 200, { invite: viewOf(invite, actor) }, NO_STORE);
     }),
   );
 
@@ -298,7 +304,12 @@ export function createPeopleRoutes({
       linkAllowed(req);
       const made = people.store.renewInvite(actor, org, asId(match![2]));
       note(actor, org, { kind: "invite.renewed", details: invited(made.invite) });
-      return send(res, 200, { invite: viewOf(made.invite), link: await linkTo(req, "invite", made.secret) }, NO_STORE);
+      return send(
+        res,
+        200,
+        { invite: viewOf(made.invite, actor), link: await linkTo(req, "invite", made.secret) },
+        NO_STORE,
+      );
     }),
   );
 

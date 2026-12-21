@@ -96,6 +96,8 @@ async function machine(t: TestContext) {
   });
   return {
     keys: appKeysDir(home, kinbotHome),
+    root,
+    bots,
     cli: (...args: string[]) =>
       spawnSync(process.execPath, [script("cli.mts"), ...args], {
         encoding: "utf8",
@@ -367,5 +369,77 @@ test(
       [["role.deleted", "Gestora", { name: "Temporário" }]],
     );
     assert.ok(log.some((entry: any) => entry.kind === "role.deleted" && entry.details.to?.builtIn === "member"));
+  },
+);
+
+test(
+  "a room deleted, a bot deleted and a bot released leave every custom role's scope, through the real gateway",
+  posix,
+  async (t) => {
+    const pc = await machine(t);
+    // An adopted bot: a project folder of its own, listed in the registry.
+    const project = path.join(pc.root, "project-app");
+    mkdirSync(path.join(project, ".bot"), { recursive: true });
+    writeFileSync(
+      path.join(project, ".bot/bot.json"),
+      JSON.stringify({ name: "App", createdAt: "2026-01-01T00:00:00Z" }),
+    );
+    writeFileSync(
+      path.join(pc.bots, ".botapp", "adopted.json"),
+      JSON.stringify({
+        bots: [
+          {
+            slug: "app",
+            path: path.resolve(project),
+            environmentId: "local",
+            projectId: "project-app",
+            adoptedAt: "2026-01-01T00:00:00Z",
+            git: null,
+            files: [],
+            createdDirs: [],
+            codexTrust: false,
+          },
+        ],
+      }),
+    );
+    const gateway = await pc.start();
+    const owner = gateway.page();
+    const setup = pc.cli("setup-link");
+    assert.equal(setup.status, 0, setup.stderr);
+    const made = await owner.post("/api/account", { ...ANA, token: new URL(setup.stdout.trim()).hash.split("=")[1] });
+    assert.equal(made.status, 201, JSON.stringify(made.body));
+    const orgA = (await owner.get("/api/organizations")).body.organizations[0].id as string;
+    for (let waited = 0; (await owner.get(`/api/organizations/${orgA}/roles`)).status !== 200; waited += 100) {
+      assert.ok(waited < 20_000, "the organizations are read");
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    const role = await owner.post(`/api/organizations/${orgA}/roles`, {
+      name: "Escopo",
+      color: "teal",
+      permissions: { rooms: { read: { only: [REL, FIN] } }, bots: { private: { only: ["rel", "app", "contas"] } } },
+    });
+    assert.equal(role.status, 201, JSON.stringify(role.body));
+    const stored = () => {
+      const db = new DatabaseSync(path.join(pc.keys, "account.db"), { readOnly: true });
+      try {
+        const row = db.prepare("SELECT permissions FROM kinbot_role WHERE id = ?").get(role.body.role.id) as {
+          permissions: string;
+        };
+        const permissions = JSON.parse(row.permissions);
+        return { rooms: permissions.rooms.read?.only ?? [], bots: permissions.bots.private?.only ?? [] };
+      } finally {
+        db.close();
+      }
+    };
+    assert.deepEqual(stored(), { rooms: [FIN, REL].toSorted(), bots: ["app", "contas", "rel"] });
+
+    assert.equal((await owner.delete(`/api/rooms/${REL}`, {})).status, 200);
+    assert.deepEqual(stored().rooms, [FIN], "a deleted room");
+    const deleted = await owner.delete("/api/bots/rel", {});
+    assert.equal(deleted.status, 200, JSON.stringify(deleted.body));
+    assert.deepEqual(stored().bots, ["app", "contas"], "a deleted bot");
+    const released = await owner.post("/api/bots/app/release", {});
+    assert.equal(released.status, 200, JSON.stringify(released.body));
+    assert.deepEqual(stored().bots, ["contas"], "a released bot");
   },
 );

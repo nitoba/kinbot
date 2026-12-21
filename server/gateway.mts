@@ -6421,6 +6421,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   void memoryWire.forget(slug);
   void memoryReview.forget(slug);
   organizationsLink.forgetBot(slug);
+  forgetInRoles({ bot: slug }); // (stage 4) a bot adopted later with this name is in no custom role's scope
   return { ...released, bots: await withLevels(released.bots, accessLevels, accessPending) };
 }
 let cachedBotRoutes: ReturnType<typeof createBotRoutes> | null = null;

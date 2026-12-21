@@ -502,6 +502,19 @@ test("a new bot never gets a model from a provider that can't run", async () => 
   assert.equal(defaultModel(), null, "nothing can run: no model, never the hard-coded one");
 });
 
+test("a new bot starts on Opus 5.6, and on 5.5 only where Claude doesn't list 5.6 yet", async () => {
+  const claudeWith = (...slugs: string[]) => {
+    const one = models("claudeAgent", "claudeAgent", "Claude", slugs[0]);
+    return { ...one, models: slugs.map((slug) => ({ ...one.models[0], slug })) };
+  };
+  const codex = models("codex", "codex", "Codex", "gpt-6.1-sol");
+  useApp.setState({ providers: [codex, claudeWith("claude-opus-5-5", "claude-opus-5-6")], settings: {} });
+  assert.equal(defaultModel().model, "claude-opus-5-6");
+  assert.deepEqual(defaultModel().options, [{ id: "effort", value: "medium" }]);
+  useApp.setState({ providers: [codex, claudeWith("claude-opus-5-5")] });
+  assert.equal(defaultModel().model, "claude-opus-5-5", "an older Claude keeps Claude, not another provider");
+});
+
 test("with no model in T3's list the hard-coded one only stands in for a provider that can run", async () => {
   useApp.setState({ providers: [], settings: {} });
   await env.act(async () => (setProviders([claude()]), await flush()));

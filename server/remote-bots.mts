@@ -8,6 +8,7 @@ import type { Machine } from "./machines.mts";
 import type { BotPatch } from "./main-bot.mts";
 import type { BotPlacement, BotPolicy } from "./bot-placement.mts";
 import { firstShellSnapshot } from "./t3-shell.mts";
+import { DEFAULT_BOT_MODEL as DEFAULT_MODEL } from "../shared/default-model.mts";
 
 /** The part of the environment pool this needs (EnvironmentPool satisfies it). */
 export type RemotePool = {
@@ -74,11 +75,6 @@ type ShellThread = {
 const ID = /^[\w:%.-]{1,300}$/;
 const LIST_TIMEOUT_MS = 10_000;
 const CALL_TIMEOUT_MS = 30_000;
-const DEFAULT_MODEL = {
-  instanceId: "claudeAgent",
-  model: "claude-opus-5-5",
-  options: [{ id: "effort", value: "medium" }],
-};
 
 const failure = (message: string, status = 409) => Object.assign(new Error(message), { status });
 const strip = (p: string) => p.replace(/\/+$/, "");

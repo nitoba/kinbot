@@ -11,17 +11,12 @@ import type { Bot, BotPatch } from "./main-bot.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../shared/access-level.mts";
 import type { WithThreadAccess } from "./access-levels.mts";
 import { isolatedModel } from "./isolation-control.mts";
+import { DEFAULT_BOT_MODEL as DEFAULT_MODEL } from "../shared/default-model.mts";
 
 /** A project as T3's /api/projects lists it; only the fields used here. */
 type T3Project = { id: string; workspaceRoot?: string; defaultModelSelection?: unknown; [key: string]: unknown };
 /** The global settings the provisioner reads. */
 type ProvisionerSettings = { defaultModel?: unknown; autoReview?: boolean; isolatedInstances?: string[] | null };
-
-const DEFAULT_MODEL = {
-  instanceId: "claudeAgent",
-  model: "claude-opus-5-5",
-  options: [{ id: "effort", value: "medium" }],
-};
 
 export type SeedDeps = {
   writeInstructions?: (bot: Bot, text: string) => Promise<unknown>;

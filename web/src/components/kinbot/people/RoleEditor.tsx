@@ -153,7 +153,7 @@ export function RoleEditor({
               type="button"
               role="radio"
               aria-checked={draft.color === color}
-              aria-label={t("roles.color.named", { name: color })}
+              aria-label={t("roles.color.named", { name: t(`avatarColor.${color === "amber" ? "yellow" : color}`) })}
               className="role-color"
               style={{ background: colorHex(color) }}
               onClick={() => setDraft((was) => ({ ...was, color }))}

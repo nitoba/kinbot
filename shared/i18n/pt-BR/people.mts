@@ -349,7 +349,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "roles.builtIn.title": "Prontos",
   "roles.builtIn.hint": "Não dá para mudar, só copiar para um cargo seu.",
   "roles.ready": "Pronto",
-  "roles.people": "{count, plural, one {# pessoa} other {# pessoas}}",
+  "roles.people": "{count, plural, =0 {Ninguém} one {# pessoa} other {# pessoas}}",
   "roles.locked":
     'Nenhum cargo recebe acesso total, "aprovar tudo" nem o que é só do dono do servidor (T3, máquinas, atualizações).',
   "roles.empty.title": "Só os quatro cargos prontos",

@@ -357,7 +357,7 @@ export const EN_PEOPLE = {
   "roles.builtIn.title": "Ready-made",
   "roles.builtIn.hint": "They can't be changed, only copied into a role of your own.",
   "roles.ready": "Ready-made",
-  "roles.people": "{count, plural, one {# person} other {# people}}",
+  "roles.people": "{count, plural, =0 {Nobody} one {# person} other {# people}}",
   "roles.locked":
     'No role gets full access, "approve everything" or anything only the server\'s owner has (T3, machines, updates).',
   "roles.empty.title": "Only the four ready-made roles",

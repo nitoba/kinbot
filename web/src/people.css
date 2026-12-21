@@ -1646,7 +1646,7 @@
   outline-offset: 2px;
 }
 .role-color[aria-checked="true"] {
-  outline: 2px solid var(--text);
+  outline: 2px solid var(--fg);
 }
 .role-diff {
   display: grid;

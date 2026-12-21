@@ -366,23 +366,27 @@ test("People: the role menu lists the custom ones first, then the ready-made one
   assert.deepEqual(calls.find((call) => call.method === "PATCH")!.body, { roleId: JUNIOR });
 });
 
+/** A pending link to Financeiro, as the list says it. */
+const link = (id: string, manageable: boolean) => ({
+  id,
+  role: "member",
+  roleId: "member",
+  rooms: ["fin"],
+  everyRoom: false,
+  createdBy: "Ana",
+  createdAt: "2026-12-01T00:00:00.000Z",
+  expiresAt: "2099-12-01T00:00:00.000Z",
+  validityMs: 86_400_000,
+  uses: 1,
+  usesLeft: 1,
+  state: "pending",
+  manageable,
+});
+const personRow = (name: string) =>
+  [...document.querySelectorAll(".people-row")].find((each) => each.textContent!.includes(name))!;
+
 test("People: someone the one looking can't manage, and a link above them, offer no menu and no action", async () => {
   seed();
-  const link = (id: string, manageable: boolean) => ({
-    id,
-    role: "member",
-    roleId: "member",
-    rooms: ["fin"],
-    everyRoom: false,
-    createdBy: "Ana",
-    createdAt: "2026-12-01T00:00:00.000Z",
-    expiresAt: "2099-12-01T00:00:00.000Z",
-    validityMs: 86_400_000,
-    uses: 1,
-    usesLeft: 1,
-    state: "pending",
-    manageable,
-  });
   routes((method, url) =>
     method === "GET" && url === `/api/organizations/${ORG}/people`
       ? Response.json({
@@ -397,11 +401,9 @@ test("People: someone the one looking can't manage, and a link above them, offer
   );
   await env.mount(h(mod.PeopleSection));
   await settle();
-  const row = (name: string) =>
-    [...document.querySelectorAll(".people-row")].find((each) => each.textContent!.includes(name))!;
-  assert.equal(row("Ana Beatriz").querySelector("[role=combobox]") === null, true, "no role menu");
-  assert.equal(row("Ana Beatriz").querySelector(".people-more-btn") === null, true, "no remove or password link");
-  assert.equal(row("Caio").querySelector("[role=combobox]") !== null, true);
+  assert.equal(personRow("Ana Beatriz").querySelector("[role=combobox]") === null, true, "no role menu");
+  assert.equal(personRow("Ana Beatriz").querySelector(".people-more-btn") === null, true, "no remove or password link");
+  assert.equal(personRow("Caio").querySelector("[role=combobox]") !== null, true);
   const invites = [...document.querySelectorAll(".people-invite-row")];
   assert.deepEqual(
     invites.map((each) => each.querySelector(".people-row-actions") !== null),

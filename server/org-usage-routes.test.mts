@@ -283,9 +283,9 @@ test("a role that reads one room sees the rest as one unnamed line, and sets lim
   assert.deepEqual(await code({ scope: "room", id: "r-ops", limitUsd: 5 }), [400, "bad-limit"]);
   assert.deepEqual(await code({ scope: "org", limitUsd: 50 }), [403, "forbidden"]);
   assert.deepEqual(await code({ scope: "person", id: bruno.id, limitUsd: 5 }), [403, "above-role"]);
-  const room = await set({ scope: "room", id: FIN, limitUsd: 8 });
-  assert.equal(room.status, 200, JSON.stringify(room.body));
-  assert.ok(!JSON.stringify(room.body).includes("Operações"), "the answer is scoped too");
+  const roomLimit = await set({ scope: "room", id: FIN, limitUsd: 8 });
+  assert.equal(roomLimit.status, 200, JSON.stringify(roomLimit.body));
+  assert.ok(!JSON.stringify(roomLimit.body).includes("Operações"), "the answer is scoped too");
   assert.equal((await set({ scope: "person", id: eva.id, limitUsd: 2 })).status, 200);
   assert.deepEqual(await kit.spend.limits(org), { rooms: { "r-ops": 40, [FIN]: 8 }, people: { [eva.id]: 2 } });
 

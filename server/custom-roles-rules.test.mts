@@ -93,6 +93,17 @@ test("an approval nobody asking can give falls to those whose role approves in t
   assert.equal(sent.length, 1);
 });
 
+/** A room (a discussion, with `parentId`) with alpha in it and nothing said. */
+const roomOf = (id: string, parentId?: string) =>
+  ({
+    id,
+    name: id,
+    ...(parentId ? { parentId } : {}),
+    members: [{ slug: "alpha", threadId: `t-${id}` }],
+    formerMembers: [],
+    turns: [],
+  }) as unknown as Room;
+
 test("a role that approves only in a channel is told of, and answers, an approval in that channel's discussions", async () => {
   const onlyChannel = custom((p) => {
     p.rooms = { read: { only: ["chan"] }, post: null, approve: { only: ["chan"] } };
@@ -110,18 +121,9 @@ test("a role that approves only in a channel is told of, and answers, an approva
   assert.equal(directory.mayOpen("mem", "disc", ORG, "chan"), false, "a built-in role reads as before");
   assert.deepEqual(directory.approvers!(ORG, "disc", "chan"), ["apr"]);
   assert.deepEqual(directory.approvers!(ORG, "disc"), []);
-  const room = (id: string, parentId?: string) =>
-    ({
-      id,
-      name: id,
-      ...(parentId ? { parentId } : {}),
-      members: [{ slug: "alpha", threadId: `t-${id}` }],
-      formerMembers: [],
-      turns: [],
-    }) as unknown as Room;
   const sent: unknown[] = [];
   const requests = createRoomRequests({
-    rooms: async () => [room("chan"), room("disc", "chan")],
+    rooms: async () => [roomOf("chan"), roomOf("disc", "chan")],
     waiting: async () => [{ threadId: "t-disc", requestId: "q", what: "command", at: null }],
     roomOrg: () => ORG,
     botOrg: () => ORG,

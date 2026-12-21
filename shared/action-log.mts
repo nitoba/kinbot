@@ -19,13 +19,19 @@ export const LOG_CATEGORIES = [
 ] as const;
 export type LogCategory = (typeof LOG_CATEGORIES)[number];
 
+export const BUILT_IN_ROLES = ["visitor", "member", "admin", "owner"] as const;
+/**
+ * A role as an entry keeps it: a built-in one by its id (the app says it in its language), a custom one by its name (shown as
+ * it is, never translated: a custom role called "admin" is not the built-in admin).
+ */
+export type LogRole = { builtIn: (typeof BUILT_IN_ROLES)[number] } | { name: string };
+
 /** What a detail of an entry may be: a name or a word (`text`), a list of names, a number, a yes or no. */
 export type LogDetails = {
-  /** A role: a built-in id (`visitor`, `member`, `admin`, `owner`) or a custom role's name. */
-  role?: string;
-  /** Before and after: roles (names), or limits in dollars (`null`: no limit). */
-  from?: string | number | null;
-  to?: string | number | null;
+  role?: LogRole;
+  /** Before and after: roles, or limits in dollars (`null`: no limit). */
+  from?: LogRole | number | null;
+  to?: LogRole | number | null;
   /** Rooms, by name. */
   rooms?: string[];
   room?: string;
@@ -35,6 +41,10 @@ export type LogDetails = {
   what?: LogWhat;
   /** An approval accepted for longer than this once. */
   always?: boolean;
+  /** An approval in a private chat: approved (true) or refused. */
+  approved?: boolean;
+  /** A Vault item that is a contact: it is never named, its title is someone's name. */
+  item?: "contact";
   /** A switch: on or off. */
   on?: boolean;
   uses?: number;
@@ -66,17 +76,20 @@ export const LOG_KINDS = {
   "role.assigned": { category: "roles", details: ["from", "to", "role"] },
   "role.created": { category: "roles", details: [] },
   "role.changed": { category: "roles", details: [] },
+  // `to`: where its people went. feat/org-roles sends it as `replacement` (a role's id), which the store reads the same.
   "role.deleted": { category: "roles", details: ["to"] },
   "approval.approved": { category: "approvals", details: ["what", "bot", "room", "always"] },
   "approval.denied": { category: "approvals", details: ["what", "bot", "room"] },
+  // (owner's decision) An approval answered in someone's private chat: the fact alone, never whose chat, what or when it asked.
+  "approval.private": { category: "approvals", details: ["what", "bot", "approved"] },
   "limit.set": { category: "limits", details: ["scope", "from", "to"] },
   "privacy.bot": { category: "privacy", details: ["on"] },
   "privacy.room": { category: "privacy", details: ["on"] },
   "privacy.members-approve": { category: "privacy", details: ["on"] },
   "privacy.chat-opened": { category: "privacy", details: [] },
-  "vault.added": { category: "vault", details: [] },
-  "vault.changed": { category: "vault", details: [] },
-  "vault.removed": { category: "vault", details: [] },
+  "vault.added": { category: "vault", details: ["item"] },
+  "vault.changed": { category: "vault", details: ["item"] },
+  "vault.removed": { category: "vault", details: ["item"] },
   "vault.imported": { category: "vault", details: ["count"] },
   "vault.exported": { category: "vault", details: [] },
   "vault.granted": { category: "vault", details: ["count", "all"] },
@@ -114,6 +127,8 @@ export type LogEntryView = {
   kind: LogKind;
   subject: LogSubject | null;
   details: LogDetails;
+  /** The same thing done again by the same person within a minute: one entry, done this many times (absent: once). */
+  count?: number;
 };
 
 /** `GET /api/organizations/<org>/log?person=&kind=&from=&to=&cursor=`: newest first. */

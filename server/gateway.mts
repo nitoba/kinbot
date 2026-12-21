@@ -1536,10 +1536,13 @@ const actionLogWire = createActionLogWire({
   currentOrg: () => organizationsLink.store()?.current()?.id ?? null,
   bots: () => listBots(),
   rooms: () => rooms.list(),
-  privateThread: async (threadId) =>
-    ((await privateChatsRef.current?.list()) ?? []).some((chat) =>
-      [...chat.members, ...chat.formerMembers].some((member) => member.threadId === threadId),
-    ),
+  privateChatOf: async (threadId) => {
+    const chat = ((await privateChatsRef.current?.list()) ?? []).find((one) =>
+      [...one.members, ...one.formerMembers].some((member) => member.threadId === threadId),
+    );
+    const mark = chat?.privateChat;
+    return chat ? { slug: mark?.slug ?? "", orgId: mark?.orgId ?? "" } : null; // a private chat, even unmarked, is never a room's
+  },
   threadBot: async (threadId) => (await findThreadOwner(threadId))?.bot.slug ?? null,
   waitingKind: async (environmentId, threadId, requestId) => {
     const threads = (await shellThreads(false, environmentId ?? "local")) as ApprovalShellThread[];
@@ -6630,10 +6633,11 @@ const mcpImportRoutes = () =>
       const list = await mcpServers().list();
       return list.supported ? list.servers : {};
     },
-    save: async (name, input) => {
+    save: async (name, input, req) => {
       const result = await mcpServers().save(name, input as never);
-      // (stage 4) an import adds servers; it works on this computer only, so it is the owner's doing
-      const orgId = organizationsLink.store()?.current()?.id;
+      // (stage 4) an import adds servers; it works on this computer only, so it is the owner's doing, in the organization the
+      // request was for (as the editor's saves), not whichever is in view now
+      const orgId = requestOrganization(req);
       if (orgId)
         logEvent({
           orgId,
@@ -6952,6 +6956,7 @@ privateRequests = createRoomRequests({
     return { view: masker.maskValue(asked.view), sends: asked.sends };
   },
   approvalsToAdmins: true, // an approval from a private chat reaches the admins: nobody else was there to see it
+  logged: "private", // (stage 4) an admin's answer, as the fact alone
 });
 const notifyPrivateChat = createPrivateNotifier({
   chatOf: (id) => privateChats.chatOf(id),

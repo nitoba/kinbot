@@ -154,9 +154,12 @@ export function createMcpRoutes({
     new RegExp(`^/api/mcp/servers/${NAME}$`),
     safe(async ({ req, url, match }) => {
       await mustAllow(req, url, match![1]);
+      // Asked before: a name that was no server is removed from nothing, and nothing is disconnected.
+      const before = onConnection ? await mcp.list(envOf(url)).catch(() => null) : null;
+      const existed = Boolean(before && match![1] in before.servers);
       const result = await mcp.save(match![1], null, envOf(url));
       onRemoved?.(match![1], envOf(url));
-      onConnection?.(req, match![1], false);
+      if (existed) onConnection?.(req, match![1], false);
       changed("environment");
       return result;
     }),

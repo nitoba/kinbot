@@ -31,7 +31,7 @@ function installed(t: TestContext) {
   return { log, bytes };
 }
 
-test("a private chat leaves one fact in the log, that it was opened: never its title, a message, an approval or a time", async (t) => {
+test("a private chat leaves only facts in the log, that it was opened and that an admin answered an approval: never whose, its title, a message or a time", async (t) => {
   const { log, bytes } = installed(t);
   const kit = await privateKit();
   t.after(kit.done);
@@ -47,11 +47,23 @@ test("a private chat leaves one fact in the log, that it was opened: never its t
   assert.ok(!isGate(approved) && approved.status === 200, JSON.stringify(approved));
   await kit.call("ana", "PATCH", `/api/dm/${chat}`, { title: `${CANARY} renamed` });
 
-  const entries = log.page(ORG_A).entries;
+  // A second request, refused by the admin; the chat's own person answering writes nothing.
+  kit.waiting.push({ threadId: `thread-${chat}`, requestId: "2", what: "file-read", at: new Date().toISOString() });
+  const denied = await kit.call("adm", "POST", `/api/dm-requests/${chat}/2/deny`, { threadId: `thread-${chat}` });
+  assert.ok(!isGate(denied) && denied.status === 200, JSON.stringify(denied));
+
+  const entries = log.page(ORG_A).entries.toReversed();
   assert.deepEqual(
     entries.map((entry) => [entry.actor.id, entry.kind, entry.subject, entry.details]),
-    [["ana", "privacy.chat-opened", { id: "alpha", name: "ALPHA" }, {}]],
+    [
+      ["ana", "privacy.chat-opened", { id: "alpha", name: "ALPHA" }, {}],
+      // (owner's decision) The fact alone: who answered, its kind and the bot. Not Ana, not the chat, not when it asked.
+      ["adm", "approval.private", null, { what: "command", bot: "ALPHA", approved: true }],
+      ["adm", "approval.private", null, { what: "file-read", bot: "ALPHA", approved: false }],
+    ],
   );
+  assert.ok(!bytes().includes(chat), "not the chat's id");
+  assert.ok(!bytes().includes(`thread-${chat}`), "not its conversation");
   assert.equal(log.page(ORG_B).entries.length, 0);
   assert.ok(!bytes().includes(CANARY));
 });

@@ -27,13 +27,17 @@ export const MAX_NAME = 60;
 /** What the bot is told of a name: letters, digits, spaces and a few marks. */
 const LABEL_MAX = 40;
 
-/** A name as it is stored and shown: one line, no control characters, no longer than `MAX_NAME`. Empty when nothing is left. */
-export function cleanName(value: unknown): string {
-  if (typeof value !== "string") return "";
-  const one = value
+/** Text on one line, with no control or format characters (no direction marks that turn a line around). */
+export const oneLine = (value: string): string =>
+  value
     .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, " ")
     .replace(/\s+/gu, " ")
     .trim();
+
+/** A name as it is stored and shown: one line, no control characters, no longer than `MAX_NAME`. Empty when nothing is left. */
+export function cleanName(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const one = oneLine(value);
   return one.length > MAX_NAME ? `${one.slice(0, MAX_NAME - 1).trimEnd()}…` : one;
 }
 

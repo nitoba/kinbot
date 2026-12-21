@@ -50,8 +50,16 @@ const messages = (frame: string): Record<string, any>[] => {
 const string = (value: unknown) => (typeof value === "string" && value ? value : null);
 
 /** One connection's watch. */
-export function createT3Watch(handlers: T3WatchHandlers): T3Watch {
+export function createT3Watch(handlers: T3WatchHandlers, warn: (line: string) => void = console.warn): T3Watch {
   const pending = new Map<string, Promise<(() => void) | null>>();
+  let warned = false;
+  /** Past `MAX_PENDING` unanswered requests nothing more is watched on this connection: said once, so a gap is known. */
+  const full = () => {
+    if (pending.size < MAX_PENDING) return false;
+    if (!warned) warn(`action-log: ${MAX_PENDING} requests wait on T3's answer; more on this connection go unrecorded`);
+    warned = true;
+    return true;
+  };
 
   function intent(tag: string, payload: Record<string, any>): Promise<(() => void) | null> | null {
     const action = ROUTINES[tag];
@@ -79,7 +87,7 @@ export function createT3Watch(handlers: T3WatchHandlers): T3Watch {
       try {
         for (const message of messages(frame)) {
           // oxlint-disable-next-line no-underscore-dangle -- T3's own RPC envelope
-          if (message._tag !== "Request" || !message.payload || pending.size >= MAX_PENDING) continue;
+          if (message._tag !== "Request" || !message.payload || full()) continue;
           const found = intent(String(message.tag), message.payload);
           if (found)
             pending.set(

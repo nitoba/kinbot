@@ -46,6 +46,8 @@ export const EN_ORG_LOG = {
   "orgLog.aBot": "a bot",
   "orgLog.aRoom": "a room",
   "orgLog.anItem": "an item",
+  "orgLog.aContact": "a contact",
+  "orgLog.repeats": " · {count} times",
   "orgLog.anApp": "an app",
 
   "orgLog.invite.created": "{actor} invited someone as {role} · link for {uses, plural, one {# use} other {# uses}}",
@@ -74,6 +76,8 @@ export const EN_ORG_LOG = {
   "orgLog.approval.alwaysRoom": "{actor} approved {what} from {bot} in #{room}, also for the next times",
   "orgLog.approval.denied": "{actor} declined {what} from {bot}",
   "orgLog.approval.deniedRoom": "{actor} declined {what} from {bot} in #{room}",
+  "orgLog.approval.privateApproved": "{actor} approved {what} in a private chat with {bot}",
+  "orgLog.approval.privateDenied": "{actor} declined {what} in a private chat with {bot}",
 
   "orgLog.limit.org": "of the organization",
   "orgLog.limit.person": "of {name}",

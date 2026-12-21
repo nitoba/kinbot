@@ -72,6 +72,180 @@ test("the file is private, and an entry is never changed", (t) => {
   const db = new DatabaseSync(path.join(keysDir, ACTION_LOG_DB));
   t.after(() => db.close());
   assert.throws(() => db.prepare("UPDATE org_log SET actor_name = 'x'").run(), /append-only/);
+  assert.throws(() => db.prepare("UPDATE org_log SET details = '{}'").run(), /append-only/);
+  assert.throws(() => db.prepare("UPDATE org_log SET repeats = 0").run(), /append-only/, "a count never goes down");
+});
+
+test("a file from before repeats were counted is read, and stays append-only", (t) => {
+  const keysDir = testDir("action-log-");
+  const old = new DatabaseSync(path.join(keysDir, ACTION_LOG_DB));
+  old.exec(`CREATE TABLE org_log (id INTEGER PRIMARY KEY AUTOINCREMENT, org_id TEXT NOT NULL, at INTEGER NOT NULL, actor_id TEXT,
+    actor_name TEXT NOT NULL, actor_color TEXT, server_owner INTEGER NOT NULL, kind TEXT NOT NULL, subject_id TEXT,
+    subject_name TEXT, details TEXT NOT NULL);
+    CREATE TRIGGER org_log_append_only BEFORE UPDATE ON org_log BEGIN SELECT RAISE(ABORT, 'the action log is append-only'); END;
+    INSERT INTO org_log (org_id, at, actor_name, server_owner, kind, details) VALUES ('${ORG}', ${Date.now()}, 'Ana', 1, 'org.created', '{}');`);
+  old.close();
+  const log = createActionLog({ keysDir });
+  t.after(() => log.close());
+  log.record({ orgId: ORG, actor: owner, kind: "vault.exported" });
+  log.record({ orgId: ORG, actor: owner, kind: "vault.exported" });
+  assert.deepEqual(
+    log.page(ORG).entries.map((entry) => [entry.kind, entry.count ?? 1]),
+    [
+      ["vault.exported", 2],
+      ["org.created", 1],
+    ],
+  );
+  const db = new DatabaseSync(path.join(keysDir, ACTION_LOG_DB));
+  t.after(() => db.close());
+  assert.throws(() => db.prepare("UPDATE org_log SET kind = 'x'").run(), /append-only/);
+});
+
+test("a flood of frequent entries never pushes out a rare one: they have their own bound, and repeats are counted", (t) => {
+  let now = Date.parse("2026-01-01T12:00:00Z");
+  const log = createActionLog({ keysDir: testDir("action-log-"), now: () => now, maxPerOrg: 50 });
+  t.after(() => log.close());
+  log.record({ orgId: ORG, actor: actor("p1"), kind: "vault.exported" });
+  log.record({ orgId: ORG, actor: actor("p1"), kind: "person.removed", subject: { id: "p2", name: "Dani" } });
+  // 60 different switches flipped, each its own line: more than the bound.
+  for (let index = 0; index < 60; index++) {
+    now += 1000;
+    log.record({
+      orgId: ORG,
+      actor: actor("p1"),
+      kind: "privacy.bot",
+      subject: { id: `bot-${index}`, name: `Bot ${index}` },
+      details: { on: index % 2 === 0 },
+    });
+  }
+  const all = log.page(ORG, { limit: 100 }).entries;
+  assert.ok(
+    all.some((entry) => entry.kind === "vault.exported"),
+    "the export is still there",
+  );
+  assert.ok(
+    all.some((entry) => entry.kind === "person.removed"),
+    "the removal is still there",
+  );
+  assert.equal(all.filter((entry) => entry.kind === "privacy.bot").length, 50, "the frequent ones, to their own bound");
+
+  // One switch flipped 400 times in a minute: two lines, on and off, each with how many times.
+  const flood = createActionLog({ keysDir: testDir("action-log-"), now: () => now, maxPerOrg: 50 });
+  t.after(() => flood.close());
+  flood.record({ orgId: ORG, actor: actor("p1"), kind: "vault.exported" });
+  for (let index = 0; index < 400; index++)
+    flood.record({
+      orgId: ORG,
+      actor: actor("p1"),
+      kind: "privacy.bot",
+      subject: "fin",
+      details: { on: index % 2 === 0 },
+    });
+  assert.deepEqual(
+    flood.page(ORG).entries.map((entry) => [entry.kind, entry.details.on ?? null, entry.count ?? 1]),
+    [
+      ["privacy.bot", false, 200],
+      ["privacy.bot", true, 200],
+      ["vault.exported", null, 1],
+    ],
+  );
+  // A minute later it is a new line; someone else doing it is their own line too.
+  now += 61_000;
+  flood.record({ orgId: ORG, actor: actor("p1"), kind: "privacy.bot", subject: "fin", details: { on: true } });
+  flood.record({ orgId: ORG, actor: actor("p2"), kind: "privacy.bot", subject: "fin", details: { on: true } });
+  assert.equal(flood.page(ORG).entries.length, 5);
+});
+
+test("a name can't forge a line: control, direction and line characters go, and a secret is masked before it is cut or joined", (t) => {
+  const keysDir = testDir("action-log-");
+  const SECRET = "sk-live ABCD\nEFGH";
+  const log = createActionLog({
+    keysDir,
+    mask: (text) => text.split(SECRET).join("••••").split("sk-live ABCD EFGH").join("••••"),
+    log: () => {},
+  });
+  t.after(() => log.close());
+  log.record({
+    orgId: ORG,
+    actor: owner,
+    kind: "vault.added",
+    subject: { id: "v1", name: "Login\u202E\u2066txe.exe\u200B\nBruno removed Ana\u2028ok\u0007" },
+  });
+  log.record({ orgId: ORG, actor: owner, kind: "connection.connected", subject: { name: `srv ${SECRET}` } });
+  log.record({
+    orgId: ORG,
+    actor: owner,
+    kind: "connection.connected",
+    subject: { name: `srv2  sk-live\tABCD \n EFGH` },
+  });
+  log.record({
+    orgId: ORG,
+    actor: owner,
+    kind: "connection.connected",
+    subject: { name: `${"a".repeat(70)}${SECRET}` },
+  });
+  const [cut, split, joined, forged] = log.page(ORG).entries.map((entry) => entry.subject?.name);
+  assert.equal(forged, "Login txe.exe Bruno removed Ana ok");
+  assert.doesNotMatch(forged!, /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u);
+  assert.equal(split, "srv2 ••••", "one with its spaces changed is masked once on one line");
+  assert.equal(joined, "srv ••••", "a secret with a line in it is masked as it was given");
+  assert.ok(cut!.startsWith("a".repeat(70)) && !/ABCD|EFGH/.test(cut!), String(cut));
+  assert.doesNotMatch(onDisk(keysDir), /ABCD|EFGH/);
+});
+
+test("a subject's id is kept only when it is one: anything else is dropped, never masked or cut", (t) => {
+  const log = createActionLog({ keysDir: testDir("action-log-"), log: () => {} });
+  t.after(() => log.close());
+  for (const id of [
+    "v1",
+    "dm_0123456789",
+    "8c5e3a3e-1f6b-4c47-9d0e-3b1c7e0f2a11",
+    "org:x.y-z",
+    "a".repeat(81),
+    "x secret",
+    "a/b",
+    "",
+  ])
+    log.record({ orgId: ORG, actor: owner, kind: "vault.removed", subject: { id, name: `Item ${id.length}` } });
+  assert.deepEqual(
+    log
+      .page(ORG)
+      .entries.toReversed()
+      .map((entry) => entry.subject?.id ?? null),
+    ["v1", "dm_0123456789", "8c5e3a3e-1f6b-4c47-9d0e-3b1c7e0f2a11", "org:x.y-z", null, null, null, null],
+  );
+});
+
+test("a role is kept as built-in or by its own name: a custom role called like a built-in one stays custom", (t) => {
+  const CUSTOM = "8c5e3a3e-1f6b-4c47-9d0e-3b1c7e0f2a11";
+  let now = 0;
+  const log = createActionLog({
+    keysDir: testDir("action-log-"),
+    now: () => (now += 61_000),
+    roleName: (orgId, id) => (orgId === ORG && id === CUSTOM ? "Leitor" : null),
+    log: () => {},
+  });
+  t.after(() => log.close());
+  const details = (input: LogEvent["details"], kind: LogEvent["kind"] = "role.assigned") => {
+    log.record({ orgId: ORG, actor: owner, kind, subject: { id: "p2", name: "Dani" }, details: input });
+    return log.page(ORG).entries[0]!.details;
+  };
+  assert.deepEqual(details({ from: "member", to: "admin" }), { from: { builtIn: "member" }, to: { builtIn: "admin" } });
+  // feat/org-roles: the custom role's name, with its id.
+  assert.deepEqual(details({ role: "admin", roleId: CUSTOM }), { role: { name: "admin" } });
+  assert.deepEqual(details({ role: "member", roleId: null }), { role: { builtIn: "member" } });
+  assert.deepEqual(details({ role: { builtIn: "nope" as never } }), {});
+  // A deleted role says where its people went, as feat/org-roles sends it (`replacement`) or as `to`.
+  assert.deepEqual(details({ replacement: "member" }, "role.deleted"), { to: { builtIn: "member" } });
+  assert.deepEqual(details({ replacement: CUSTOM }, "role.deleted"), { to: { name: "Leitor" } });
+  assert.deepEqual(details({ to: "visitor" }, "role.deleted"), { to: { builtIn: "visitor" } });
+  assert.deepEqual(
+    details({ replacement: "4c47e0f2-1f6b-4c47-9d0e-3b1c7e0f2a11" }, "role.deleted"),
+    {},
+    "a role that is gone",
+  );
+  // Limits stay amounts.
+  assert.deepEqual(details({ scope: "org", from: null, to: 5 }, "limit.set"), { scope: "org", from: null, to: 5 });
 });
 
 test("an entry is kept a year, and past the bound the oldest go, each organization by itself", (t) => {
@@ -87,7 +261,7 @@ test("an entry is kept a year, and past the bound the oldest go, each organizati
   log.record({ orgId: ORG, actor: owner, kind: "vault.exported" });
   assert.equal(log.page(ORG).retentionDays, 365);
   for (const field of ["name", "color", "logo", "name"] as const) {
-    now += 1000;
+    now += 61_000; // apart: none is a repeat of another
     log.record({ orgId: ORG, actor: owner, kind: "org.changed", details: { field } });
   }
   assert.deepEqual(
@@ -156,6 +330,16 @@ async function team(t: Parameters<typeof peopleSetup>[0]) {
   return { kit, boss, bruno, dani, carla };
 }
 
+test("someone's rooms given again in another order are no change, and write nothing", async (t) => {
+  const { kit, boss, bruno, dani } = await team(t);
+  const org = kit.first.id;
+  const rooms = (list: string[]) => bruno.page.patch(`/api/organizations/${org}/people/${dani.id}`, { rooms: list });
+  assert.equal((await rooms(["r-ops", "r-fin"])).status, 200);
+  assert.equal((await rooms(["r-ops", "r-fin"])).status, 200);
+  assert.equal((await rooms(["r-fin", "r-ops"])).status, 200);
+  assert.deepEqual(lines((await logOf(boss, org)).body), [["Bruno", "person.rooms", "Dani"]]);
+});
+
 test("invites, roles, rooms, password links, removals and limits are written, each with who did it", async (t) => {
   const { kit, boss, bruno, dani } = await team(t);
   const org = kit.first.id;
@@ -201,8 +385,8 @@ test("invites, roles, rooms, password links, removals and limits are written, ea
     ["Bruno", "person.removed", "Dani"],
   ]);
   const entries = answer.body.entries.toReversed();
-  assert.deepEqual(entries[0].details, { role: "visitor", rooms: ["Financeiro", "Operações"], uses: 2 });
-  assert.deepEqual(entries[3].details, { from: "member", to: "visitor" });
+  assert.deepEqual(entries[0].details, { role: { builtIn: "visitor" }, rooms: ["Financeiro", "Operações"], uses: 2 });
+  assert.deepEqual(entries[3].details, { from: { builtIn: "member" }, to: { builtIn: "visitor" } });
   assert.deepEqual(entries[4].details, { rooms: ["Operações"] });
   assert.deepEqual(entries[6].details, { from: null, to: 10, scope: "person" });
   assert.deepEqual(entries[7].details, { from: 10, to: 16, scope: "person" });
@@ -254,7 +438,7 @@ test("the log is the admins' and the owner's: nobody else reads it, nor another 
 test("the route takes the filters and the cursor, and refuses what isn't one", async (t) => {
   const { kit, boss, bruno } = await team(t);
   const org = kit.first.id;
-  for (let index = 0; index < 3; index++) await kit.invite(bruno.page, org);
+  for (let index = 0; index < 3; index++) await kit.invite(bruno.page, org, { uses: index + 1 }); // each its own line
   await kit.invite(boss, org);
   assert.equal((await logOf(boss, org, `?person=${bruno.id}`)).body.entries.length, 3);
   assert.equal((await logOf(boss, org, "?kind=invites")).body.entries.length, 4);

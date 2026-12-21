@@ -1,6 +1,12 @@
 // Settings › Log (organizations stage 4): an entry as a sentence, its days, and the filters as the gateway takes them. Nothing here
 // knows React.
-import { LOG_KINDS, type LogCategory, type LogEntryView, type LogPage } from "../../../../../shared/action-log.mts";
+import {
+  BUILT_IN_ROLES,
+  LOG_KINDS,
+  type LogCategory,
+  type LogEntryView,
+  type LogPage,
+} from "../../../../../shared/action-log.mts";
 import type { MessageKey, Params } from "../../../../../shared/i18n/index.mts";
 import { fmt, t } from "../../i18n.ts";
 import { formatUsd } from "../spend.ts";
@@ -30,11 +36,16 @@ export function logQuery(filter: LogFilter, now: Date, cursor?: string | null): 
   return query.size ? `?${query}` : "";
 }
 
-const BUILT_IN = new Set(["visitor", "member", "admin", "owner"]);
-/** A role as it is called: a built-in one in this language, a custom one by its own name. */
+const BUILT_IN = new Set<string>(BUILT_IN_ROLES);
+/**
+ * A role as it is called: a built-in one (kept as `{ builtIn }`) in this language, a custom one (`{ name }`) by its own name,
+ * never translated: a custom role called "admin" is not the built-in one.
+ */
 export function roleText(role: unknown): string {
-  if (typeof role !== "string" || !role) return t("orgLog.aRole");
-  return BUILT_IN.has(role) ? t(`people.role.${role}` as "people.role.member") : role;
+  if (!role || typeof role !== "object") return t("orgLog.aRole");
+  const { builtIn, name } = role as { builtIn?: unknown; name?: unknown };
+  if (typeof builtIn === "string" && BUILT_IN.has(builtIn)) return t(`people.role.${builtIn}` as "people.role.member");
+  return typeof name === "string" && name ? name : t("orgLog.aRole");
 }
 
 export const actorName = (entry: LogEntryView) =>
@@ -42,30 +53,69 @@ export const actorName = (entry: LogEntryView) =>
 
 const money = (value: unknown) => (typeof value === "number" ? formatUsd(value) : "");
 
-/** An entry as a sentence. */
-export function sentence(entry: LogEntryView): string {
+/** A piece of a line: the app's own words, or a name someone gave (shown isolated, so its direction can't turn the line). */
+export type SentencePart = string | { value: string };
+
+const OPEN = "\uE000";
+const CLOSE = "\uE001";
+const MARK = /\uE000(\d+)\uE001/u;
+
+/** An entry as a sentence, in pieces: what someone named (a person, a bot, a room, an item, a role) apart from the words around it. */
+export function sentence(entry: LogEntryView): SentencePart[] {
+  const values: string[] = [];
+  /** A name someone gave, as a mark the pieces are cut at. Never read as words: a mark in it is no mark. */
+  const given = (value: string) => {
+    values.push(value);
+    return `${OPEN}${values.length - 1}${CLOSE}`;
+  };
+  const words = line(entry, given);
+  const parts: SentencePart[] = [];
+  words.split(MARK).forEach((piece, index) => {
+    if (index % 2 === 0) {
+      if (piece) parts.push(piece);
+    } else parts.push({ value: values[Number(piece)] ?? "" });
+  });
+  if (entry.count && entry.count > 1) parts.push(t("orgLog.repeats", { count: entry.count }));
+  return parts;
+}
+
+/** An entry as plain text. */
+export const sentenceText = (entry: LogEntryView): string =>
+  sentence(entry)
+    .map((part) => (typeof part === "string" ? part : part.value))
+    .join("");
+
+function line(entry: LogEntryView, given: (value: string) => string): string {
   const { details, kind } = entry;
-  const actor = actorName(entry);
+  const actor = entry.actor.name ? given(entry.actor.name) : actorName(entry);
   const say = (key: MessageKey, params: Params = {}) => t(key, { actor, ...params });
-  const person = entry.subject?.name || t("orgLog.someone");
-  const bot = details.bot || t("orgLog.aBot");
+  const named = (value: string | undefined, otherwise: MessageKey) => (value ? given(value) : t(otherwise));
+  const person = named(entry.subject?.name, "orgLog.someone");
+  const bot = named(details.bot, "orgLog.aBot");
   const name = entry.subject?.name;
-  const rooms = fmt.list((details.rooms ?? []).map((room) => `#${room}`));
-  const role = roleText(details.role);
-  const channel = name || t("orgLog.aRoom");
+  const rooms = fmt.list((details.rooms ?? []).map((room) => given(`#${room}`)));
+  const role = (value: unknown) => {
+    const text = roleText(value);
+    return value && typeof value === "object" && "name" in value ? given(text) : text;
+  };
+  const channel = named(name, "orgLog.aRoom");
+  const item = named(name, details.item === "contact" ? "orgLog.aContact" : "orgLog.anItem");
+  const subjectBot = named(name, "orgLog.aBot");
+  /** A custom role's own name: the subject of a role's line is never a built-in one. */
+  const roleName = named(name, "orgLog.aRole");
   switch (kind) {
     case "invite.created":
       return say(rooms ? "orgLog.invite.createdRooms" : "orgLog.invite.created", {
-        role,
+        role: role(details.role),
         rooms,
         uses: details.uses ?? 1,
       });
     case "invite.cancelled":
-      return say("orgLog.invite.cancelled", { role });
+      return say("orgLog.invite.cancelled", { role: role(details.role) });
     case "invite.renewed":
-      return say("orgLog.invite.renewed", { role });
+      return say("orgLog.invite.renewed", { role: role(details.role) });
     case "invite.accepted":
-      return say("orgLog.invite.accepted", { role });
+      return say("orgLog.invite.accepted", { role: role(details.role) });
     case "person.removed":
       return say("orgLog.person.removed", { person });
     case "person.left":
@@ -77,16 +127,16 @@ export function sentence(entry: LogEntryView): string {
     case "role.assigned":
       return say(details.from ? "orgLog.role.assigned" : "orgLog.role.given", {
         person,
-        from: roleText(details.from),
-        to: roleText(details.to ?? details.role),
+        from: role(details.from),
+        to: role(details.to ?? details.role),
       });
     case "role.created":
     case "role.changed":
-      return say(kind === "role.created" ? "orgLog.role.created" : "orgLog.role.changed", { role: roleText(name) });
+      return say(kind === "role.created" ? "orgLog.role.created" : "orgLog.role.changed", { role: roleName });
     case "role.deleted":
       return say(details.to ? "orgLog.role.deletedMoved" : "orgLog.role.deleted", {
-        role: roleText(name),
-        to: roleText(details.to),
+        role: roleName,
+        to: role(details.to),
       });
     case "approval.approved":
     case "approval.denied": {
@@ -103,8 +153,17 @@ export function sentence(entry: LogEntryView): string {
             : room
               ? "orgLog.approval.approvedRoom"
               : "orgLog.approval.approved";
-      return say(key, { what: t("orgLog.what", { what: details.what ?? "other" }), bot, room: room ?? "" });
+      return say(key, {
+        what: t("orgLog.what", { what: details.what ?? "other" }),
+        bot,
+        room: room ? given(room) : "",
+      });
     }
+    case "approval.private":
+      return say(details.approved ? "orgLog.approval.privateApproved" : "orgLog.approval.privateDenied", {
+        what: t("orgLog.what", { what: details.what ?? "other" }),
+        bot,
+      });
     case "limit.set": {
       const target =
         details.scope === "org"
@@ -124,33 +183,33 @@ export function sentence(entry: LogEntryView): string {
       return say(key, { target, from: money(from), to: money(to) });
     }
     case "privacy.bot":
-      return say(details.on ? "orgLog.privacy.botOn" : "orgLog.privacy.botOff", { bot: name || t("orgLog.aBot") });
+      return say(details.on ? "orgLog.privacy.botOn" : "orgLog.privacy.botOff", { bot: subjectBot });
     case "privacy.room":
       return say(details.on ? "orgLog.privacy.roomOn" : "orgLog.privacy.roomOff", { room: channel });
     case "privacy.members-approve":
       return say(details.on ? "orgLog.privacy.approveOn" : "orgLog.privacy.approveOff", { room: channel });
     case "privacy.chat-opened":
-      return say("orgLog.privacy.opened", { bot: name || t("orgLog.aBot") });
+      return say("orgLog.privacy.opened", { bot: subjectBot });
     case "vault.added":
-      return say("orgLog.vault.added", { item: name || t("orgLog.anItem") });
+      return say("orgLog.vault.added", { item });
     case "vault.changed":
-      return say("orgLog.vault.changed", { item: name || t("orgLog.anItem") });
+      return say("orgLog.vault.changed", { item });
     case "vault.removed":
-      return say("orgLog.vault.removed", { item: name || t("orgLog.anItem") });
+      return say("orgLog.vault.removed", { item });
     case "vault.imported":
       return say("orgLog.vault.imported", { count: details.count ?? 0 });
     case "vault.exported":
       return say("orgLog.vault.exported");
     case "vault.granted":
       return details.all
-        ? say("orgLog.vault.grantedAll", { bot: name || t("orgLog.aBot") })
-        : say("orgLog.vault.granted", { bot: name || t("orgLog.aBot"), count: details.count ?? 0 });
+        ? say("orgLog.vault.grantedAll", { bot: subjectBot })
+        : say("orgLog.vault.granted", { bot: subjectBot, count: details.count ?? 0 });
     case "connection.connected":
     case "connection.disconnected": {
       const state = kind === "connection.connected" ? "On" : "Off";
       const connection = details.connection ?? "app";
       return say(`orgLog.connection.${connection}${state}` as "orgLog.connection.appOn", {
-        name: name || t("orgLog.anApp"),
+        name: named(name, "orgLog.anApp"),
       });
     }
     case "routine.created":

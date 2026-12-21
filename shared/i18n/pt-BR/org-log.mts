@@ -47,6 +47,8 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.aBot": "um bot",
   "orgLog.aRoom": "uma sala",
   "orgLog.anItem": "um item",
+  "orgLog.aContact": "um contato",
+  "orgLog.repeats": " · {count} vezes",
   "orgLog.anApp": "um app",
 
   "orgLog.invite.created": "{actor} convidou alguém como {role} · link de {uses, plural, one {# uso} other {# usos}}",
@@ -75,6 +77,8 @@ export const PT_ORG_LOG: Record<keyof typeof EN_ORG_LOG, string> = {
   "orgLog.approval.alwaysRoom": "{actor} aprovou {what} de {bot} em #{room} e deixou valer para as próximas vezes",
   "orgLog.approval.denied": "{actor} recusou {what} de {bot}",
   "orgLog.approval.deniedRoom": "{actor} recusou {what} de {bot} em #{room}",
+  "orgLog.approval.privateApproved": "{actor} aprovou {what} numa conversa a sós com {bot}",
+  "orgLog.approval.privateDenied": "{actor} recusou {what} numa conversa a sós com {bot}",
 
   "orgLog.limit.org": "da organização",
   "orgLog.limit.person": "de {name}",

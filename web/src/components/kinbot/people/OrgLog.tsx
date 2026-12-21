@@ -232,7 +232,10 @@ function Line({ entry, index }: { entry: LogEntryView; index: number }) {
           {createElement(iconOf(entry), { size: 14 })}
         </span>
       </span>
-      <span className="org-log-words">{sentence(entry)}</span>
+      <span className="org-log-words">
+        {/* A name someone gave sits in its own <bdi>: its direction marks can't turn the words around it. */}
+        {sentence(entry).map((part, piece) => (typeof part === "string" ? part : <bdi key={piece}>{part.value}</bdi>))}
+      </span>
       <time className="org-log-time" dateTime={entry.at} title={fmt.date(at, "dateTime")}>
         {timeLabel(at)}
       </time>

@@ -37,7 +37,7 @@ export function createMcpImportRoutes({
   /** The servers T3 already has, by name. */
   existing: () => Promise<Record<string, ExistingServer>>;
   /** The gateway's own save of one server (it words its errors and keeps secrets out of them). */
-  save: (name: string, input: Record<string, unknown>) => Promise<unknown>;
+  save: (name: string, input: Record<string, unknown>, req: IncomingMessage) => Promise<unknown>;
   /** Asks an address whether it needs an OAuth sign-in (a test gives its own). */
   probe?: (url: unknown) => Promise<Probe>;
   /** Whether the request comes from another device (a phone on the tailnet, a tunnel): it may not read this computer's other apps' files, copy their keys, or make it call an address. */
@@ -106,7 +106,7 @@ export function createMcpImportRoutes({
             copySecrets: item.copySecrets === true,
           })),
           context(),
-          { existing: servers, save },
+          { existing: servers, save: (name, input) => save(name, input, req) },
         );
         if (results.some((result) => result.ok)) changed();
         send(res, 200, { results }, noStore);

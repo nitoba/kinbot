@@ -5,7 +5,7 @@ import type { IncomingMessage } from "node:http";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { actorRef, logEvent, type ActorRef, type LogEvent } from "./action-log.mts";
 import { createT3Watch, type T3Watch } from "./action-log-t3.mts";
-import { itemName, type VaultNote } from "./routes/vault.mts";
+import { isContact, itemName, type VaultNote } from "./routes/vault.mts";
 import type { Principal } from "./principal.mts";
 import type { LogKind, LogWhat } from "../shared/action-log.mts";
 
@@ -27,8 +27,11 @@ export type ActionLogWireDeps = {
   currentOrg: () => string | null;
   bots: () => Promise<readonly Bot[]>;
   rooms: () => Promise<readonly Room[]>;
-  /** Whether a conversation is a person's private chat: nothing of those is logged but that they were opened. */
-  privateThread: (threadId: string) => Promise<boolean>;
+  /**
+   * The bot and organization of a person's private chat, when a conversation is one (an empty slug: one that can't be told); null
+   * for any other. Of those the log keeps that they were opened and, never whose chat it is, that an approval in one was answered.
+   */
+  privateChatOf: (threadId: string) => Promise<{ slug: string; orgId: string } | null>;
   /** The bot a conversation is one of, when it isn't a room's. */
   threadBot: (threadId: string) => Promise<string | null>;
   /** The kind of request a conversation waits on now (T3's `pendingRuntimeRequest`), or null. */
@@ -57,14 +60,16 @@ function routineEntry(
 }
 
 export function createActionLogWire(deps: ActionLogWireDeps) {
-  const actorOf = (req: IncomingMessage): ActorRef => {
+  /** Who the gatekeeper said asked; null when it said nobody (or wasn't asked): no entry names someone it can't tell. */
+  const actorOf = (req: IncomingMessage): ActorRef | null => {
     const who = deps.principal(req);
-    return who && who.kind !== "anonymous" ? actorRef(who) : OWNER;
+    return who && who.kind !== "anonymous" ? actorRef(who) : null;
   };
 
-  /** An entry of what a request did. Nothing without an organization. */
+  /** An entry of what a request did. Nothing without an organization, or without someone who did it. */
   function note(req: IncomingMessage, orgId: string | null | undefined, event: Omit<LogEvent, "orgId" | "actor">) {
-    if (orgId) logEvent({ orgId, actor: actorOf(req), ...event });
+    const actor = actorOf(req);
+    if (orgId && actor) logEvent({ orgId, actor, ...event });
   }
 
   /** Apps whose connection was started here and waits for its sign-in, by Executor's id: who started it, and where. */
@@ -79,7 +84,8 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
     appName: (appId: string) => Promise<string>,
     orgId?: string | null,
   ) {
-    const started = orgId ? { orgId, actor: actorOf(req) } : connecting.get(connection.id);
+    const actor = orgId ? actorOf(req) : null;
+    const started = orgId && actor ? { orgId, actor } : orgId ? undefined : connecting.get(connection.id);
     if (!started) return;
     if (connection.status === "pending") {
       if (connecting.size >= MAX_CONNECTING) connecting.delete(connecting.keys().next().value!);
@@ -118,9 +124,23 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
           });
       },
       async approval({ threadId, requestId, decision }) {
-        if (await deps.privateThread(threadId)) return null;
         // What is waiting, asked before T3 takes the answer.
         const what = await deps.waitingKind(environmentId, threadId, requestId).catch(() => null);
+        const accepted = decision.startsWith("accept");
+        const chat = await deps.privateChatOf(threadId);
+        if (chat) {
+          // (owner's decision) The fact alone: its kind and the bot. Never whose chat it is, a room, or anything it asked.
+          const { slug, orgId } = chat;
+          if (!slug || !orgId) return null;
+          const bot = (await deps.bots()).find((one) => one.slug === slug)?.name ?? slug;
+          return () =>
+            logEvent({
+              orgId,
+              actor: OWNER,
+              kind: "approval.private",
+              details: { what: (what ?? "other") as LogWhat, bot, approved: accepted },
+            });
+        }
         const room = (await deps.rooms()).find((each) => each.members.some((member) => member.threadId === threadId));
         const slug = room
           ? room.members.find((member) => member.threadId === threadId)!.slug
@@ -131,7 +151,6 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
         const bot = (await deps.bots()).find((one) => one.slug === slug)?.name ?? slug;
         // A discussion is told by its channel's name: its own is a conversation's title.
         const channel = room?.parentId ? (await deps.rooms()).find((each) => each.id === room.parentId) : room;
-        const accepted = decision.startsWith("accept");
         return () =>
           logEvent({
             orgId,
@@ -172,23 +191,34 @@ export function createActionLogWire(deps: ActionLogWireDeps) {
     if (bot && org) routineEntry(actor, bot, org, change, on);
   }
 
-  /** A bot saved a login or a contact in the Vault. */
-  function botSaved(slug: string, item: { id: string; title?: unknown; domain?: unknown }, updated: boolean) {
+  /** A bot saved a login or a contact in the Vault. A contact is only said to be one: its title is someone's name. */
+  function botSaved(
+    slug: string,
+    item: { id: string; type?: unknown; title?: unknown; domain?: unknown },
+    updated: boolean,
+  ) {
     const orgId = deps.vaultItemOrg(item.id) ?? deps.botOrg(slug);
+    const name = itemName(item);
     if (orgId)
       logEvent({
         orgId,
         actor: { personId: null, serverOwner: false, bot: slug },
         kind: updated ? "vault.changed" : "vault.added",
-        subject: { id: item.id, name: itemName(item) },
+        subject: { id: item.id, ...(name ? { name } : {}) },
+        details: isContact(item) ? { item: "contact" } : {},
       });
   }
 
-  const vaultNote: VaultNote = (kind, { req, org, itemId, name, count }) =>
+  /**
+   * The Vault's routes. An item's entry goes to the item's organization. One about no item (an import, an export) goes to the
+   * organization the request was scoped to (`ownerScope`: the one asked for, else the one in view); with none (one organization
+   * or none, where every item is in scope) to the one there is.
+   */
+  const vaultNote: VaultNote = (kind, { req, org, itemId, name, contact, count }) =>
     note(req, (itemId ? deps.vaultItemOrg(itemId) : org) ?? deps.currentOrg(), {
       kind,
       subject: itemId ? { id: itemId, ...(name ? { name } : {}) } : null,
-      details: count === undefined ? {} : { count },
+      details: { ...(count === undefined ? {} : { count }), ...(contact ? { item: "contact" as const } : {}) },
     });
 
   return { note, t3Watch, botRoutine, cardRoutine, asBot, botSaved, vaultNote, appConnection };

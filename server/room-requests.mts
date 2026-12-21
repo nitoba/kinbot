@@ -129,10 +129,11 @@ export type RequestsDeps = {
   /** (stage 3) Set for the private chats' instance: an approval reaches the organization's admins even when the asker may approve. */
   approvalsToAdmins?: boolean;
   /**
-   * (stage 4) Set for the rooms' instance: an approval answered goes in the organization's action log. A private chat's never:
-   * the log says of a private chat only that it was opened.
+   * (stage 4) `true` for the rooms' instance: an approval answered goes in the organization's action log. `"private"` for the
+   * private chats': (owner's decision) an admin's answer goes in as the fact alone, its kind and the bot, never whose chat it
+   * is, nor anything of it; the chat's own person answering writes nothing.
    */
-  logged?: boolean;
+  logged?: boolean | "private";
   /** When a person last looked at each room (ISO), by room id. */
   seen?: (personId: string) => Promise<Readonly<Record<string, string>>>;
   now?: () => number;
@@ -367,7 +368,19 @@ export function createRoomRequests(deps: RequestsDeps) {
       }
       // Who approved what, by its kind, the bot and the room: never what the request asked to run or read. A discussion is told
       // by its channel's name: its own is a conversation's title.
-      if (deps.logged && org && "decision" in input) {
+      if (deps.logged === "private" && org && "decision" in input) {
+        if (room.privateChat && room.privateChat.personId !== viewer.personId)
+          logEvent({
+            orgId: org,
+            actor: { personId: viewer.personId, serverOwner: viewer.serverOwner },
+            kind: "approval.private",
+            details: {
+              what: found.request.what as LogWhat,
+              bot: deps.botName(found.slug),
+              approved: input.decision === "accept",
+            },
+          });
+      } else if (deps.logged && org && "decision" in input) {
         const channel = room.parentId ? (await roomsNow()).find((each) => each.id === room.parentId) : room;
         logEvent({
           orgId: org,

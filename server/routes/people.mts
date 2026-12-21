@@ -178,7 +178,7 @@ export function createPeopleRoutes({
           subject: { id: target },
           details: { from: before.role, to: after.role },
         });
-      else if (before && before.rooms.toSorted().join() !== after.rooms.join())
+      else if (before && before.rooms.toSorted().join() !== after.rooms.toSorted().join())
         note(actor, org, {
           kind: "person.rooms",
           subject: { id: target },

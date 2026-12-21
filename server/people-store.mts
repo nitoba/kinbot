@@ -160,11 +160,21 @@ const parseRooms = (json: unknown): string[] => {
   }
 };
 const iso = (at: number) => new Date(at).toISOString();
+/**
+ * The custom role a row names, or null. This Kinbot writes a custom role's row as `visitor` with no rooms; one that says
+ * anything else was changed by an older Kinbot, which knows nothing of `role_id`, and is that version's built-in role.
+ */
+const customRoleOf = (row: Row): string | null =>
+  typeof row.role_id === "string" && row.role_id && row.role === "visitor" && parseRooms(row.rooms).length === 0
+    ? row.role_id
+    : null;
+/** Rows of one custom role, in SQL: the same rule as `customRoleOf`. */
+const OF_CUSTOM_ROLE = "role_id = ? AND role = 'visitor' AND rooms = '[]'";
 const toInvite = (row: Row): InviteRow => ({
   id: String(row.id),
   orgId: String(row.org_id),
   role: String(row.role) as InviteRole,
-  roleId: typeof row.role_id === "string" && row.role_id ? row.role_id : null,
+  roleId: customRoleOf(row),
   rooms: parseRooms(row.rooms),
   createdBy: String(row.created_by),
   createdAt: Number(row.created_at),
@@ -208,7 +218,7 @@ export function createPeopleStore(
 
   const toMembership = (row: Row): Membership => {
     const orgId = String(row.org_id);
-    const roleId = typeof row.role_id === "string" && row.role_id ? row.role_id : null;
+    const roleId = customRoleOf(row);
     if (!roleId) return { orgId, role: String(row.role) as Role, rooms: parseRooms(row.rooms) };
     // A custom role: `visitor` and no room for whatever only reads the built-in role; a role that is gone allows nothing.
     const found = roleRows.find(orgId, roleId);
@@ -747,11 +757,11 @@ export function createPeopleStore(
     const first = serverOwnerId();
     if (first && implicit(orgId)) tally.set("owner", 1);
     for (const row of all<Row>(
-      "SELECT role, role_id FROM kinbot_membership WHERE org_id = ? AND person_id IS NOT ?",
+      "SELECT role, role_id, rooms FROM kinbot_membership WHERE org_id = ? AND person_id IS NOT ?",
       orgId,
       first,
     )) {
-      const id = typeof row.role_id === "string" && row.role_id ? row.role_id : String(row.role);
+      const id = customRoleOf(row) ?? String(row.role);
       tally.set(id, (tally.get(id) ?? 0) + 1);
     }
     const links = new Map<string, number>();
@@ -835,8 +845,8 @@ export function createPeopleStore(
     return found.name;
   }
   const holdersOf = (orgId: string, roleId: string): string[] =>
-    all<Row>("SELECT person_id FROM kinbot_membership WHERE org_id = ? AND role_id = ?", orgId, roleId).map((row) =>
-      String(row.person_id),
+    all<Row>(`SELECT person_id FROM kinbot_membership WHERE org_id = ? AND ${OF_CUSTOM_ROLE}`, orgId, roleId).map(
+      (row) => String(row.person_id),
     );
 
   function createRole(actor: Actor, orgId: string, input: Partial<Record<keyof RoleInput, unknown>>): RoleRow {
@@ -902,7 +912,7 @@ export function createPeopleStore(
       if (mine.roleId === id) throw new PeopleError("self");
       const holders = holdersOf(orgId, id);
       const links = all<Row>(
-        "SELECT * FROM kinbot_invite WHERE org_id = ? AND role_id = ? AND cancelled_at IS NULL",
+        `SELECT * FROM kinbot_invite WHERE org_id = ? AND ${OF_CUSTOM_ROLE} AND cancelled_at IS NULL`,
         orgId,
         id,
       ).map(toInvite);
@@ -921,13 +931,13 @@ export function createPeopleStore(
         if (links.length && (next.builtIn === "owner" || !linkable(gives))) throw new PeopleError("bad-replacement");
         const values = [next.builtIn ?? "visitor", next.builtIn ? null : next.id, JSON.stringify(rooms)] as const;
         run(
-          "UPDATE kinbot_membership SET role = ?, role_id = ?, rooms = ? WHERE org_id = ? AND role_id = ?",
+          `UPDATE kinbot_membership SET role = ?, role_id = ?, rooms = ? WHERE org_id = ? AND ${OF_CUSTOM_ROLE}`,
           ...values,
           orgId,
           id,
         );
         run(
-          "UPDATE kinbot_invite SET role = ?, role_id = ?, rooms = ? WHERE org_id = ? AND role_id = ? AND cancelled_at IS NULL",
+          `UPDATE kinbot_invite SET role = ?, role_id = ?, rooms = ? WHERE org_id = ? AND ${OF_CUSTOM_ROLE} AND cancelled_at IS NULL`,
           ...values,
           orgId,
           id,

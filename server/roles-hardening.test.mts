@@ -107,3 +107,50 @@ test("a role that may change admins still gives nothing beyond itself: no all-po
   // The owner, the one with everything, is as before.
   assert.equal((await owner.patch(`${people(org)}/${carla.id}`, { role: "owner" })).status, 200);
 });
+
+test("a custom role's row that an older Kinbot changed is that version's built-in role, never the custom one again", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const wide = await makeRole(owner, org, "Amplo", {
+    rooms: { read: { all: true }, post: { all: true } },
+    bots: { private: { all: true } },
+    org: { usage: true },
+  });
+  const bruno = await kit.person(owner, org, BRUNO, "visitor", ["r-emp1"]);
+  const carla = await kit.person(owner, org, CARLA, "visitor", ["r-emp1"]);
+  for (const one of [bruno, carla])
+    assert.equal((await owner.patch(`${people(org)}/${one.id}`, { roleId: wide.id })).status, 200);
+  // An older Kinbot knows nothing of `role_id`: it made Bruno a member of one room, and gave Carla, still a visitor, one.
+  const db = kit.account.store.db;
+  db.prepare("UPDATE kinbot_membership SET role = 'member', rooms = ? WHERE person_id = ?").run('["r-emp2"]', bruno.id);
+  db.prepare("UPDATE kinbot_membership SET rooms = ? WHERE person_id = ?").run('["r-emp2"]', carla.id);
+
+  const brunoNow = kit.store.membership(bruno.id, org)!;
+  assert.deepEqual(
+    [brunoNow.role, brunoNow.rooms, brunoNow.roleId, brunoNow.custom],
+    ["member", ["r-emp2"], undefined, undefined],
+  );
+  const carlaNow = kit.store.membership(carla.id, org)!;
+  assert.deepEqual(
+    [carlaNow.role, carlaNow.rooms, carlaNow.roleId, carlaNow.custom],
+    ["visitor", ["r-emp2"], undefined, undefined],
+  );
+  // The lists say the same, nobody counts as having the custom role, and deleting it moves neither of them.
+  const listed = (await owner.get(people(org))).body.people as { id: string; roleId: string; rooms: string[] }[];
+  assert.deepEqual(
+    listed.filter((one) => one.id === bruno.id || one.id === carla.id).map((one) => [one.roleId, one.rooms]),
+    [
+      ["member", ["r-emp2"]],
+      ["visitor", ["r-emp2"]],
+    ],
+  );
+  const view = (await owner.get(roles(org))).body.roles as { id: string; people: number }[];
+  assert.equal(view.find((role) => role.id === wide.id)?.people, 0);
+  const gone = await owner.delete(`${roles(org)}/${wide.id}`, {});
+  assert.equal(gone.status, 200, JSON.stringify(gone.body));
+  assert.deepEqual(
+    [kit.store.membership(bruno.id, org)?.role, kit.store.membership(bruno.id, org)?.rooms],
+    ["member", ["r-emp2"]],
+  );
+});

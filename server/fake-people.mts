@@ -36,6 +36,8 @@ export async function peopleSetup(
   const at = { offset: 0 };
   const now = () => Date.now() + at.offset;
   const ended: string[] = [];
+  /** (stage 4) What the organization's log was told. */
+  const logged: import("./action-log-link.mts").ActionEvent[] = [];
   /** People who lost their last organization (the gateway forgets their push devices). */
   const forgotten: string[] = [];
   const facts = {
@@ -113,6 +115,7 @@ export async function peopleSetup(
   });
   const wire = createPeopleWire({
     account,
+    logEvent: (event) => logged.push(event),
     organizations: () => orgs,
     logoDir: `${keysDir}/organization-logos`,
     rooms: async () => roomList,
@@ -230,6 +233,7 @@ export async function peopleSetup(
     spendDisplay,
     spend,
     ended,
+    logged,
     forgotten,
     visit,
     later: (ms: number) => (at.offset += ms),

@@ -7,13 +7,14 @@
 // - self: an account's own session (sign-out, password, two steps, devices): anyone signed in, for themselves; never a bot.
 // - owner (and all of /t3): the server's owner only.
 // - org: the server's owner, as before; a person only when the organization the request is about is found and their role there
-//   allows the action (`ACTION_ROLE`); a route whose handler doesn't keep to an organization yet (`unscoped`) is refused to them.
+//   has the action's permission (`ACTION_PERMISSION`), for that room or bot when the permission has a scope; a route whose
+//   handler doesn't keep to an organization yet (`unscoped`) is refused to them.
 // - Nothing the table doesn't know is let through: an unclassified path is the server owner's, and the refusal is logged.
 //
 // Who asks is a `PrincipalResolver`, given in; what is where (which bot is in which organization) is a `GateWorld`, given in.
 import type { IncomingMessage } from "node:http";
 import {
-  ACTION_ROLE,
+  ACTION_PERMISSION,
   SELF_AUTHENTICATED,
   SUBJECT_PATHS,
   SUBJECT_SHAPES,
@@ -26,6 +27,8 @@ import {
   type Subject,
 } from "./route-classes.mts";
 import type { Membership, Principal, PrincipalResolver } from "./principal.mts";
+import { can } from "./permission-check.mts";
+import { effectivePermissions, isAll, type Perm } from "../shared/permissions.mts";
 
 type Maybe<T> = T | Promise<T>;
 
@@ -54,6 +57,12 @@ export type GateWorld = {
    * reaches a private chat. A chat is the person's alone: the gate lets in only them for `dm.use`, whatever their role.
    */
   dmChat?(chatId: string): Maybe<{ orgId: string; personId: string } | null>;
+  /**
+   * (stage 4) The rooms a bot is in, and the bot a conversation is one of: what a custom role whose scope names only some bots
+   * or rooms is held to. Without them such a role reaches neither.
+   */
+  botRooms?(slug: string): Maybe<readonly string[]>;
+  threadBot?(threadId: string): Maybe<string | null>;
 };
 
 /** What a person who got in may see: the organizations their role allows the route, and the rooms they may open. */
@@ -127,9 +136,11 @@ function named(about: Exclude<Subject, { of: "unscoped" | "list" }>, req: Incomi
   return value && SUBJECT_SHAPES[about.of].test(value) ? value : null;
 }
 
-/** The room ids the membership lets its person open; admins and owners open every room of the organization. */
-const opensAll = (membership: Membership) => membership.role === "admin" || membership.role === "owner";
-const mayOpen = (membership: Membership, roomId: string) => opensAll(membership) || membership.rooms.includes(roomId);
+/** Whether the membership's role has the action's permission at all, for some room or bot when it has a scope. */
+const mayDo = (membership: Membership, action: OrgAction) => {
+  const needs = ACTION_PERMISSION[action];
+  return needs === null || needs.some((perm) => can(membership, perm));
+};
 
 /**
  * The person's membership in an organization, when their role allows `action`. Held twice, the lower role counts: a person
@@ -139,7 +150,7 @@ function allowed(principal: Extract<Principal, { kind: "person" }>, orgId: strin
   const held = principal.memberships
     .filter((membership) => membership.orgId === orgId)
     .toSorted((a, b) => roleRank(a.role) - roleRank(b.role))[0];
-  return held && roleRank(held.role) >= roleRank(ACTION_ROLE[action]) ? held : undefined;
+  return held && mayDo(held, action) ? held : undefined;
 }
 
 export function createGate({
@@ -174,11 +185,48 @@ export function createGate({
     }
   }
 
-  /** Whether a membership may open a room: one it was given, or a discussion of one it was given (same organization). */
-  async function mayOpenHere(membership: Membership, orgId: string, roomId: string, parentId?: string | null) {
-    if (mayOpen(membership, roomId)) return true;
+  /** Whether the membership has `perm` in a room: for the room, or for the channel a discussion of it was opened from. */
+  async function inRoom(
+    membership: Membership,
+    perm: Perm,
+    orgId: string,
+    roomId: string,
+    parentId?: string | null,
+  ): Promise<boolean> {
+    if (can(membership, perm, roomId)) return true;
     const parent = parentId === undefined ? ((await world.roomParent?.(roomId)) ?? null) : parentId;
-    return Boolean(parent && (await world.roomOrg(parent)) === orgId && mayOpen(membership, parent));
+    return Boolean(parent && (await world.roomOrg(parent)) === orgId && can(membership, perm, parent));
+  }
+
+  /** Why a person with the action's permission still can't have this thing, outside their role's scope; null when they can. */
+  async function outOfScope(
+    membership: Membership,
+    action: OrgAction,
+    orgId: string,
+    of: Exclude<Subject, { of: "unscoped" | "list" }>["of"],
+    value: string,
+  ): Promise<string | null> {
+    if (of === "room") {
+      if (!(await inRoom(membership, "rooms.read", orgId, value))) return "a room the person was not given";
+      const needs = ACTION_PERMISSION[action] ?? [];
+      const ofRooms = needs.filter((perm) => perm.startsWith("rooms."));
+      for (const perm of ofRooms) if (await inRoom(membership, perm, orgId, value)) return null;
+      return ofRooms.length ? `a room where the role can't ${action}` : null;
+    }
+    // A built-in role's scope over bots is all of them or none, which the permission itself already said.
+    if (!membership.custom) return null;
+    if (action === "bot.avatar") {
+      // A face is seen wherever the bot is: in a room they read, or a bot they talk alone with or manage.
+      if (can(membership, "bots.private", value) || can(membership, "bots.manage", value)) return null;
+      const rooms = (await world.botRooms?.(value)) ?? [];
+      return rooms.some((room) => can(membership, "rooms.read", room)) ? null : "a bot outside the role";
+    }
+    const ofBots = ACTION_PERMISSION[action]?.includes("bots.manage") || (action === "vault.manage" && of === "bot");
+    if (!ofBots) return null;
+    if (of === "bot") return can(membership, "bots.manage", value) ? null : "a bot outside the role";
+    if (isAll(effectivePermissions(membership).bots.manage)) return null;
+    const slug = of === "thread" ? await world.threadBot?.(value) : null;
+    return slug && can(membership, "bots.manage", slug) ? null : "not a bot of the role's";
   }
 
   /** The organization a thing is in, or null when it is nowhere. */
@@ -227,7 +275,7 @@ export function createGate({
           org &&
           membership &&
           (await world.orgExists(org)) &&
-          (await mayOpenHere(membership, org, room.id, room.parentId)),
+          (await inRoom(membership, "rooms.read", org, room.id, room.parentId)),
         );
       },
     };
@@ -243,8 +291,12 @@ export function createGate({
     if (!org || !(await world.orgExists(org))) return no(404, principal, `${about.of} is nowhere`);
     const membership = orgs.get(org);
     if (!membership) return no(404, principal, `no role in the organization that may ${action}`);
-    if (about.of === "room" && !(await mayOpenHere(membership, org, value)))
-      return no(404, principal, "a room the person was not given");
+    if (about.of !== "dm") {
+      const beyond = await outOfScope(membership, action, org, about.of, value);
+      if (beyond) return no(404, principal, beyond);
+    } else if (action === "dm.approve" && !isAll(effectivePermissions(membership).rooms.approve))
+      // A private chat is in no room: only who approves everywhere answers what its bot asks.
+      return no(404, principal, "a role that doesn't approve everywhere");
     // (stage 3) A private chat is its person's alone: not an admin's, not the organization's owner's. Answering an approval it raised
     // (`dm.approve`) is the admins', and is the only thing here that is not.
     if (about.of === "dm" && action !== "dm.approve") {
@@ -349,12 +401,42 @@ export function threadOrgIn(claims: ThreadClaims, id: string): string | null {
   return found.length === 1 ? found[0]! : null;
 }
 
-/** Which chats a person's request may see: those of a conversation in an organization the gate's scope names. */
+/** Which bots claim each conversation, for a role that manages only some bots. */
+export function threadBotsOf({
+  bots,
+  rooms,
+}: {
+  bots: ReadonlyArray<{ slug: string; mainThreadId?: string | null }>;
+  rooms: ReadonlyArray<{ members: ReadonlyArray<{ slug?: string; threadId?: string | null }> }>;
+}): ReadonlyMap<string, ReadonlySet<string>> {
+  const claims = new Map<string, Set<string>>();
+  const claim = (threadId: string, slug: string) =>
+    claims.set(threadId, (claims.get(threadId) ?? new Set<string>()).add(slug));
+  for (const bot of bots) if (bot.mainThreadId) claim(bot.mainThreadId, bot.slug);
+  for (const room of rooms)
+    for (const member of room.members) if (member.threadId && member.slug) claim(member.threadId, member.slug);
+  return claims;
+}
+
+/** The one bot a conversation is of (named with or without its `%3A`), or null. */
+export function threadBotIn(claims: ReadonlyMap<string, ReadonlySet<string>>, id: string): string | null {
+  const found = [...new Set([id, decoded(id)])].flatMap((name) => [...(claims.get(name) ?? [])]);
+  return new Set(found).size === 1 ? found[0]! : null;
+}
+
+/**
+ * Which chats a person's request may see: those of a conversation in an organization the gate's scope names, and, for a role
+ * that manages only some bots, of one of them.
+ */
 export const chatsInScope =
-  (scope: GateScope, claims: ThreadClaims) =>
+  (scope: GateScope, claims: ThreadClaims, bots?: ReadonlyMap<string, ReadonlySet<string>>) =>
   (threadId: string): boolean => {
     const org = threadOrgIn(claims, threadId);
-    return org !== null && scope.orgs.has(org);
+    const membership = org === null ? undefined : scope.orgs.get(org);
+    if (!membership) return false;
+    if (!membership.custom || isAll(effectivePermissions(membership).bots.manage)) return true;
+    const slug = bots ? threadBotIn(bots, threadId) : null;
+    return slug !== null && can(membership, "bots.manage", slug);
   };
 
 /**

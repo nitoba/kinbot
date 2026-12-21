@@ -2,14 +2,16 @@
 // bot, Início e Precisa de você). Pure rules at the top, then the service the routes and the pushes ask. Nothing here talks to T3
 // or the accounts itself: what is waiting, who is who, and how an answer reaches T3 are handed in.
 //
-// - An approval a bot raises in a room goes to whoever asked, if they may approve (an admin or owner of the bot's organization); else
-//   to that organization's admins and owners. The server owner hears every one. A member or visitor never approves, and nobody but
-//   the server owner gives a bot more freedom: only "accept" and "decline" are taken, never "always allow" or "for the session".
+// - An approval a bot raises in a room goes to whoever asked, if they may approve there (stage 4: the role's `rooms.approve`, an
+//   admin or owner's included); else to those of the organization who may. The server owner hears every one. A visitor or member
+//   never approves (unless the room lets Members), and nobody but the server owner gives a bot more freedom: only "accept" and
+//   "decline" are taken, never "always allow" or "for the session".
 // - A question goes to whoever asked. In a room the first answer wins and the others see who gave it. A visitor never answers.
 // - "Whoever asked" is the author of the newest turn that started the bot in that room (server/room-author.mts).
 import { readAuthor, type MessageAuthor } from "./room-author.mts";
 import { checkAnswers, type AskedQuestions } from "./room-questions.mts";
-import type { OrgRole } from "./principal.mts";
+import type { Membership, OrgRole } from "./principal.mts";
+import { can } from "./permission-check.mts";
 import type { AnswerRecord, AnswerStore } from "./request-answers.mts";
 import type { Room } from "./rooms.mts";
 import { forUser } from "../shared/room-attention.mts";
@@ -47,6 +49,29 @@ export function answerRule(
   return mayAnswerQuestion(role) ? { ok: true } : { ok: false, why: "visitors-read" };
 }
 
+/**
+ * (stage 4) `answerRule` for a membership, built-in or custom, in one room (or its channel, for a discussion). A custom role
+ * approves where its `rooms.approve` says, whatever the room's switch: the switch is the built-in Member's. A private chat is
+ * in no room: whoever talks alone answers their own chat's question, and only who approves everywhere its approvals.
+ */
+export function answerRuleFor(
+  kind: RequestKind,
+  held: Membership | null,
+  {
+    rooms,
+    privateChat = false,
+    membersApprove = false,
+  }: { rooms: readonly string[]; privateChat?: boolean; membersApprove?: boolean },
+): { ok: true } | { ok: false; why: CannotAnswer } {
+  const writes = privateChat ? can(held, "bots.private") : rooms.some((room) => can(held, "rooms.post", room));
+  if (kind === "approval") {
+    const approves = rooms.some((room) => can(held, "rooms.approve", room));
+    if (approves || (membersApprove && held !== null && !held.custom && held.role === "member")) return { ok: true };
+    return { ok: false, why: writes ? "admins-approve" : "visitors-read" };
+  }
+  return writes ? { ok: true } : { ok: false, why: "visitors-read" };
+}
+
 /** What T3 asks of a person, as the shell stream names it. `user_input` is a question; the rest of the listed kinds are approvals. */
 const APPROVALS = new Set(["command", "file-change", "file-read", "permission", "mcp-elicitation"]);
 export const kindOfWhat = (what: string): RequestKind | null =>
@@ -59,6 +84,10 @@ export type Viewer = { personId: string; name: string; serverOwner: boolean };
 export type Directory = {
   /** The role a person has in an organization (a row); the server owner has none and is handled by the caller. */
   roleOf(personId: string, orgId: string): OrgRole | null;
+  /** (stage 4) The person's membership, for what a custom role allows. Without it, the built-in role's rules. */
+  rights?(personId: string, orgId: string): Membership | null;
+  /** (stage 4) Who of the organization may approve in this room. Without it, its admins and owners. */
+  approvers?(orgId: string, roomId: string): string[];
   /** Whether the person was given this room (or is an admin or owner of its organization). */
   mayOpen(personId: string, roomId: string, orgId: string): boolean;
   /** Everyone with an admin or owner row in the organization. */
@@ -79,7 +108,15 @@ export type Outcome = { status: number; body: unknown };
 const ANSWERED_KEPT_MS = 10 * 60_000;
 const FAILED_WINDOW_MS = 7 * 24 * 3600_000;
 const view = (author: MessageAuthor | null): RoomAuthorView | null =>
-  author ? { personId: author.personId, name: author.name, serverOwner: author.serverOwner, role: author.role } : null;
+  author
+    ? {
+        personId: author.personId,
+        name: author.name,
+        serverOwner: author.serverOwner,
+        role: author.role,
+        ...(author.roleName ? { roleName: author.roleName } : {}),
+      }
+    : null;
 
 /** The questions' answers T3 takes, cut to what they can be: a few short strings. Null for anything else. */
 export function cleanAnswers(value: unknown): Record<string, string | string[] | boolean | number> | null {
@@ -151,6 +188,29 @@ export function createRoomRequests(deps: RequestsDeps) {
    */
   const membersApprove = (roomId: string) => deps.membersApprove?.(channelOf.get(roomId) ?? roomId) === true;
 
+  /**
+   * Whether a viewer (or an asker) may answer a request of this kind in a room. The private chats' own instance is the one
+   * whose approvals reach the admins (`approvalsToAdmins`): its rooms are chats, in no room's scope.
+   */
+  const ruleFor = (
+    kind: RequestKind,
+    viewer: Pick<Viewer, "personId" | "serverOwner">,
+    orgId: string | null,
+    roomId: string,
+  ) => {
+    if (viewer.serverOwner) return answerRule(kind, "owner", membersApprove(roomId));
+    if (!orgId || !directory.rights) {
+      const role = orgId ? roleIn(viewer, orgId) : null;
+      return answerRule(kind, role, membersApprove(roomId));
+    }
+    const channel = channelOf.get(roomId);
+    return answerRuleFor(kind, directory.rights(viewer.personId, orgId), {
+      rooms: channel ? [roomId, channel] : [roomId],
+      privateChat: deps.approvalsToAdmins === true,
+      membersApprove: membersApprove(roomId),
+    });
+  };
+
   /** Whether the viewer may open the room at all (a refusal reads as "not there"). */
   const mayOpen = (viewer: Viewer, room: Room): boolean => {
     if (viewer.serverOwner) return true;
@@ -181,17 +241,14 @@ export function createRoomRequests(deps: RequestsDeps) {
   function audienceOf(kind: RequestKind, asker: MessageAuthor | null, orgId: string | null, roomId: string): Audience {
     const people = new Set<string>();
     if (orgId && !(asker?.serverOwner === true)) {
-      const askerRole = asker ? directory.roleOf(asker.personId, orgId) : null;
       const direct =
         asker !== null &&
         directory.mayOpen(asker.personId, roomId, orgId) &&
-        (kind === "approval"
-          ? mayApprove(askerRole) || (askerRole === "member" && membersApprove(roomId))
-          : mayAnswerQuestion(askerRole));
+        ruleFor(kind, { personId: asker.personId, serverOwner: false }, orgId, roomId).ok;
       if (direct) people.add(asker!.personId);
       // (stage 3) A private chat's approval always reaches the admins too: nobody else was in the conversation to see it.
       if (!direct || (kind === "approval" && deps.approvalsToAdmins === true))
-        for (const admin of directory.admins(orgId)) people.add(admin);
+        for (const admin of directory.approvers?.(orgId, roomId) ?? directory.admins(orgId)) people.add(admin);
     }
     return { people, owner: true };
   }
@@ -233,13 +290,12 @@ export function createRoomRequests(deps: RequestsDeps) {
       const room = (await roomsNow()).find((each) => each.id === roomId);
       if (!room || !mayOpen(viewer, room)) return null;
       const org = deps.roomOrg(roomId);
-      const role = org ? roleIn(viewer, org) : viewer.serverOwner ? "owner" : null;
       const list: RoomRequestView[] = [];
       const seenKeys = new Set<string>();
       for (const one of await open([room])) {
         const key = keyOf(one.request);
         seenKeys.add(key);
-        const rule = answerRule(one.kind, role, membersApprove(roomId));
+        const rule = ruleFor(one.kind, viewer, org, roomId);
         const asker = askerOf(room, one.slug);
         const audience = audienceOf(one.kind, asker, org, roomId);
         const done = answerOf(await answers.get(key), one.request, now());
@@ -317,8 +373,7 @@ export function createRoomRequests(deps: RequestsDeps) {
           };
         return { status: 409, body: { error: "That request is not waiting any more.", code: "gone" } };
       }
-      const role = org ? roleIn(viewer, org) : viewer.serverOwner ? "owner" : null;
-      const rule = answerRule(found.kind, role, membersApprove(roomId));
+      const rule = ruleFor(found.kind, viewer, org, roomId);
       if (!rule.ok)
         return {
           status: 403,
@@ -374,7 +429,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         const asker = askerOf(one.room, one.slug);
         if (asker?.personId === viewer.personId) continue; // their own: it is in their own chat
         if (!audienceOf(one.kind, asker, one.org, one.room.id).people.has(viewer.personId)) continue;
-        const rule = answerRule(one.kind, one.org ? roleIn(viewer, one.org) : null);
+        const rule = ruleFor(one.kind, viewer, one.org, one.room.id);
         needs.push({
           id: keyOf(one.request),
           kind: one.kind,
@@ -403,8 +458,7 @@ export function createRoomRequests(deps: RequestsDeps) {
         const asker = askerOf(one.room, one.slug);
         const audience = audienceOf(one.kind, asker, one.org, one.room.id);
         if (!viewer.serverOwner && !audience.people.has(viewer.personId)) continue;
-        const role = one.org ? roleIn(viewer, one.org) : "owner";
-        const rule = answerRule(one.kind, role, membersApprove(one.room.id));
+        const rule = one.org ? ruleFor(one.kind, viewer, one.org, one.room.id) : ({ ok: true } as const);
         needs.push({
           id: keyOf(one.request),
           kind: one.kind,

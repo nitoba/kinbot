@@ -14,6 +14,8 @@ import { randomBytes } from "node:crypto";
 import { promises as fs } from "node:fs";
 import path from "node:path";
 import type { OrgRole } from "./principal.mts";
+import { can } from "./permission-check.mts";
+import { effectivePermissions, scopeHas, type Held, type Permissions } from "../shared/permissions.mts";
 import { createRooms, RoomsError, type Room, type RoomsStore } from "./rooms.mts";
 import type { PrivateChatRules } from "./private-chat-rules.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -27,18 +29,18 @@ export const RETENTION_MS = 30 * 24 * 3600_000;
 export const MAX_CHATS = 100;
 const TITLE_MAX = 80;
 
-const RANK: Record<OrgRole, number> = { visitor: 0, member: 1, admin: 2, owner: 3 };
-/** A visitor only reads rooms: no private chat. A member, an admin and an owner may. */
+/** A visitor only reads rooms: no private chat. A member, an admin and an owner may (a custom role: its `bots.private`). */
 export const mayTalkAlone = (role: OrgRole | null): role is "member" | "admin" | "owner" =>
-  role !== null && RANK[role] >= RANK.member;
-const isAdmin = (role: OrgRole | null) => role === "admin" || role === "owner";
+  role !== null && can({ role }, "bots.private");
+const isAdmin = (held: { role: OrgRole; custom?: Permissions }) =>
+  !held.custom && (held.role === "admin" || held.role === "owner");
 
 /** What the chats need to know of the people (the gateway hands in the people store). */
 export type PrivatePeople = {
   /** Whether the people store answers now. False (a server with no people store, or one not read yet): nobody's access can be told. */
   ready(): boolean;
   /** The person's membership in the organization right now; null when they have none. The server's owner has none here. */
-  membership(personId: string, orgId: string): { role: OrgRole; rooms: string[] } | null;
+  membership(personId: string, orgId: string): (Held & { role: OrgRole; rooms: string[] }) | null;
 };
 
 export type PrivateWorld = {
@@ -116,13 +118,19 @@ export function createPrivateChats({
 
   // ---------- who may talk to which bot ----------
 
-  /** The bots of the organization a person's rooms hold (an admin's: every bot of it), with the rooms they are reached through. */
+  /**
+   * The bots of the organization a person's rooms hold (an admin's: every bot of it; a custom role's: the ones its scope names),
+   * with the rooms they are reached through.
+   */
   async function reach(personId: string, orgId: string) {
     const held = people.membership(personId, orgId);
-    if (!held || !mayTalkAlone(held.role) || !world.orgExists(orgId)) return null;
+    if (!held || !can(held, "bots.private") || !world.orgExists(orgId)) return null;
     const rooms = (await world.rooms()).filter((room) => world.roomOrg(room.id) === orgId);
+    const scope = effectivePermissions(held).bots.private;
+    // A custom role names its bots itself: every room of the organization counts for the rooms' switches.
     const mine = (room: (typeof rooms)[number]) =>
-      isAdmin(held.role) ||
+      Boolean(held.custom) ||
+      isAdmin(held) ||
       held.rooms.includes(room.id) ||
       (room.parentId
         ? held.rooms.includes(room.parentId) ||
@@ -130,10 +138,12 @@ export function createPrivateChats({
         : false);
     const via = new Map<string, string[]>();
     const bots = await world.bots();
-    if (isAdmin(held.role)) for (const bot of bots) if (world.botOrg(bot.slug) === orgId) via.set(bot.slug, []);
+    if (held.custom || isAdmin(held))
+      for (const bot of bots) if (world.botOrg(bot.slug) === orgId && scopeHas(scope, bot.slug)) via.set(bot.slug, []);
     for (const room of rooms.filter(mine))
       for (const member of room.members) {
         if (world.botOrg(member.slug) !== orgId || !bots.some((bot) => bot.slug === member.slug)) continue;
+        if (!scopeHas(scope, member.slug)) continue;
         via.set(member.slug, [...(via.get(member.slug) ?? []), room.id]);
       }
     return { role: held.role, via, bots };
@@ -168,7 +178,7 @@ export function createPrivateChats({
     const mark = room.privateChat;
     if (!mark) return "not a private chat";
     const held = people.membership(mark.personId, mark.orgId);
-    if (!held || !mayTalkAlone(held.role)) return "The person can't talk alone here any more.";
+    if (!can(held, "bots.private", mark.slug)) return "The person can't talk alone here any more.";
     if (rules.botOff(mark.slug)) return "Private chats with this bot are off.";
     return null;
   }
@@ -201,7 +211,7 @@ export function createPrivateChats({
   async function sweepOne(key: string, chats: Room[], gone: Gone, deleteThreads: (chat: Room) => Promise<void>) {
     const [orgId, personId] = key.split("\n") as [string, string];
     const held = world.orgExists(orgId) ? people.membership(personId, orgId) : null;
-    if (held && mayTalkAlone(held.role)) {
+    if (can(held, "bots.private")) {
       delete gone[key]; // they are back (or never left): everything is as it was
       return;
     }

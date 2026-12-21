@@ -2,21 +2,22 @@
 // at the moment of asking: a role or a removal counts from the next question, never from a copy.
 import type { Directory } from "./room-requests.mts";
 import type { PeopleStore } from "./people-store.mts";
+import { can } from "./permission-check.mts";
 
-export function peopleDirectory(store: Pick<PeopleStore, "roleOf" | "membership" | "roster">): Directory {
-  const roleOf = (personId: string, orgId: string) => store.roleOf({ kind: "person", personId }, orgId);
+export function peopleDirectory(store: Pick<PeopleStore, "roleOf" | "rights" | "roster">): Directory {
   return {
-    roleOf,
-    mayOpen(personId, roomId, orgId) {
-      const role = roleOf(personId, orgId);
-      if (!role) return false;
-      if (role === "admin" || role === "owner") return true;
-      return store.membership(personId, orgId)?.rooms.includes(roomId) === true;
-    },
+    roleOf: (personId, orgId) => store.roleOf({ kind: "person", personId }, orgId),
+    rights: (personId, orgId) => store.rights(personId, orgId),
+    mayOpen: (personId, roomId, orgId) => can(store.rights(personId, orgId), "rooms.read", roomId),
     admins: (orgId) =>
       store
         .roster(orgId)
-        .filter((row) => row.role === "admin" || row.role === "owner")
+        .filter((row) => !row.custom && (row.role === "admin" || row.role === "owner"))
+        .map((row) => row.personId),
+    approvers: (orgId, roomId) =>
+      store
+        .roster(orgId)
+        .filter((row) => can(row, "rooms.approve", roomId))
         .map((row) => row.personId),
   };
 }

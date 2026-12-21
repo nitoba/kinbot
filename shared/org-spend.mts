@@ -45,6 +45,8 @@ export type PersonUsage = UsageLine & {
   name: string;
   /** Null for someone who left but spent this month. */
   role: Role | null;
+  /** (stage 4) A custom role's name; `role` is then `visitor`. */
+  roleName?: string;
   removed: boolean;
 };
 

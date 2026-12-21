@@ -290,6 +290,8 @@ import {
   gatePrincipalOf,
   gateScopeOf,
   chatsInScope,
+  threadBotIn,
+  threadBotsOf,
   personRoomEvents,
   listedRoom,
   threadClaimsOf,
@@ -299,12 +301,13 @@ import {
   type ThreadClaims,
   type GateWorld,
 } from "./gate.mts"; // (#306) the one gatekeeper of every request and upgrade
-import type { OrgRole, Principal, PrincipalResolver } from "./principal.mts";
+import type { Principal, PrincipalResolver } from "./principal.mts";
 import { createRoomEngine } from "./room-turn.mts";
 import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./rooms-routes.mts"; // The Bot view type
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
+import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createGuestToolGuard, EXECUTOR_NEED, guestToolNeed } from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
@@ -384,7 +387,7 @@ import { readQuestions } from "./room-questions.mts";
 import { createRoomFiles } from "./room-files.mts"; // a person's files in a room, and the bots' (stage 2.7)
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { createRoomLive, type LiveAccess, type RoomLive } from "./room-live.mts"; // a person's live rooms (stage 2.6)
-import { createPrivateChats, mayTalkAlone } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
+import { createPrivateChats } from "./private-chats.mts"; // a person talking alone with a bot (stage 3)
 import { createPrivateChatRules } from "./private-chat-rules.mts";
 import { createPrivateMemory } from "./private-memory.mts";
 import { createDmRoutes } from "./dm-routes.mts";
@@ -4436,7 +4439,7 @@ const memoryReview = createMemoryReview({
   keysDir,
   privateHold: async (slug, args) => (await privateMemoryRef.current?.hold(slug, args)) ?? { held: false },
   // (security) Not held for a chat: the guard again without the private chat's exception, every person's running turn counted.
-  guestCheck: (slug) => guestToolGuard(slug, guestToolNeed("memory_remember")),
+  guestCheck: (slug) => guestToolGuard(slug, guestToolNeed("memory_remember"), undefined, "bots.manage"),
   sharedFile: path.join(appDir, "shared-memory.md"),
   sharedFileFor: (slug) => sharedMemoryPlaces.fileFor(slug), // (#306) everyBot goes in the bot's organization's
   beforeWrite: checkKeys,
@@ -5378,9 +5381,10 @@ const orgSpend = createOrgSpend({
       )
       .catch(() => {}),
   people: (orgId) =>
-    (peopleWire?.people.store.roster(orgId) ?? []).map(({ personId, role }) => ({
+    (peopleWire?.people.store.roster(orgId) ?? []).map(({ personId, role, roleName }) => ({
       personId,
       role,
+      ...(roleName ? { roleName } : {}),
       name: peopleWire?.people.store.nameOf(personId) ?? "",
     })),
   personName: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
@@ -5395,9 +5399,9 @@ const orgSpend = createOrgSpend({
         : notice.scope === "room"
           ? `#${(await rooms.get(notice.id!))?.name ?? ""}`
           : (peopleWire?.people.store.nameOf(notice.id!) ?? "");
-    // The admins of that organization, and the server's owner: nobody else hears what a limit says.
+    // Who sees the organization's usage (its admins, or a role with it), and the server's owner: nobody else hears what a limit says.
     const admins = (peopleWire?.people.store.roster(notice.orgId) ?? [])
-      .filter((one) => one.role === "admin" || one.role === "owner")
+      .filter((one) => can(one, "org.usage"))
       .map((one) => one.personId);
     const percent = Math.min(100, Math.round((notice.usd / notice.limitUsd) * 100));
     await pushStore.send(
@@ -5894,6 +5898,7 @@ const roomRoutes = createRoomRoutes({
   discussions: roomDiscussions,
   discussionFlow: roomDiscussionFlow,
   spend: teamSpend, // (stage 3) a person's message past a limit is refused: 429 spend-limit
+  removed: (id) => forgetInRoles({ room: id }),
 });
 // (#74) Chat channels: the owner talks to the bots from Telegram (WhatsApp next, docs/design/CHANNELS.md). The bridge runs
 // here, in the gateway; a bot never sees the token. Messages wait in the database while T3 or the network is away.
@@ -6086,6 +6091,7 @@ const peopleWire =
     organizations: organizationsLink.store,
     logoDir: path.join(keysDir, "organization-logos"),
     rooms: async () => await rooms.list(),
+    bots: async () => (await listBots()).filter((bot) => !bot.adopted).map(({ slug, name }) => ({ slug, name })),
     bot: async (slug) => {
       const bot = await getBot(slug).catch(() => null);
       return bot ? shareFacts(bot) : null;
@@ -6145,6 +6151,19 @@ const peopleWire =
     requireJson,
     send,
   });
+/** (stage 4) A deleted room or bot leaves every custom role's scope. */
+function forgetInRoles(gone: { room?: string; bot?: string }) {
+  try {
+    peopleWire?.people.forgetScoped(gone);
+  } catch (error) {
+    console.warn("[roles] couldn't forget what was deleted:", (error as Error).message);
+  }
+}
+// (stage 4) What a person holds now, for a bot's tools that need more than talking while it answers them.
+guestToolGuard.readsRights((personId, slug) => {
+  const org = organizationsLink.store()?.botOrganization(slug);
+  return org ? (peopleWire?.people.store.rights(personId, org) ?? null) : null;
+});
 const accountRoutes =
   account &&
   createAccountRoutes({
@@ -6261,6 +6280,7 @@ async function authorFor(req: IncomingMessage, roomId: string): Promise<MessageA
       const held = org ? person.memberships.find((membership) => membership.orgId === org) : undefined;
       return held?.role ?? null;
     },
+    roleNameIn: (person) => person.memberships.find((membership) => membership.orgId === org)?.roleName,
   });
 }
 const requestRoutes = createRequestRoutes({
@@ -6308,6 +6328,7 @@ async function removeBotWithLevel(slug: string) {
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
   void memoryReview.forget(slug); // (#66) Its review ledger and settings go with it
   organizationsLink.forgetBot(slug); // (#306) a bot made later with this name starts where it is made
+  forgetInRoles({ bot: slug }); // (stage 4) a bot made later with this name is in no custom role's scope
   // Upstream: the tools T3 holds for this Bot's project go with it.
   if (existing?.projectId) {
     void clearBotMcpViaT3({
@@ -6645,6 +6666,12 @@ const gateWorld: GateWorld = {
     return bot ? (organizationsLink.store()?.botOrganization(bot.slug) ?? null) : null;
   },
   threadOrg: async (id) => threadOrgIn(await threadClaims(), id),
+  // (stage 4) For a custom role that names only some bots. A discussion's bot is seen with its channel.
+  botRooms: async (slug) =>
+    (await rooms.list())
+      .filter((room) => room.members.some((member) => member.slug === slug))
+      .map((room) => room.parentId ?? room.id),
+  threadBot: async (id) => threadBotIn(await threadBots(), id),
   ownsExecutor: (id) => connectionsLink.ownsExecutor(id),
   // (stage 3) A private chat is its person's alone. It is not a room and not in `threadClaims`: nobody else's request names it.
   dmChat: (id) => {
@@ -6663,10 +6690,14 @@ async function threadClaims(): Promise<ThreadClaims> {
     roomOrg: (id) => store.roomOrganization(id),
   });
 }
+/** Which bots claim each conversation (gate.mts `threadBotsOf`), for a role that manages only some of them. */
+async function threadBots() {
+  return threadBotsOf({ bots: await listBots(), rooms: await rooms.list() });
+}
 /** (#306) The chats a person's request may see: those of the organizations the gate's scope names. Null for the server's owner. */
 async function visibleChats(req: IncomingMessage): Promise<((threadId: string) => boolean) | null> {
   const scope = gateScopeOf(req);
-  return scope ? chatsInScope(scope, await threadClaims()) : null;
+  return scope ? chatsInScope(scope, await threadClaims(), await threadBots()) : null;
 }
 // Who asks (people.mts `createPrincipalResolver`): a bot's bearer on this computer, the server's owner (the install's first
 // account, by `who`), a person with the memberships they have now, or nobody. Without a readable account there are no people.
@@ -6762,13 +6793,10 @@ const roomFilesRoutes = createRoomFilesRoutes({
   checkOrigin: (req) => sameOriginRequest(req, originPolicy),
   log: (line) => console.log(line),
 });
-/** The person's role in the organization a room is in (the lower, held twice), or null. */
-function roleInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: string): OrgRole | null {
+/** The person's membership in the organization a room is in, or null. */
+function membershipInRoom(principal: Extract<Principal, { kind: "person" }>, roomId: string) {
   const org = organizationsLink.store()?.roomOrganization(roomId) ?? null;
-  const held = principal.memberships
-    .filter((membership) => membership.orgId === org)
-    .map((membership) => membership.role);
-  return (["visitor", "member", "admin", "owner"] as const).find((role) => held.includes(role)) ?? null;
+  return principal.memberships.find((membership) => membership.orgId === org) ?? null;
 }
 /** (#306) A person's room list: only the rooms they may open, each with its parent as listed (a channel isn't looked up again). */
 const roomFilter = (scope: GateScope | null) =>
@@ -6780,7 +6808,7 @@ function personPresenterFor(req: IncomingMessage): PersonPresenter | null {
   return {
     room: async (room, roster) =>
       personRoom(room, roster as ReadonlyMap<string, RosterFace>, await roomReplies.forRoom(room), {
-        admin: ["admin", "owner"].includes(roleInRoom(principal, room.id) ?? ""),
+        admin: can(membershipInRoom(principal, room.id), "org.settings"),
         rules: {
           membersApprove: privateRules.membersApprove(room.parentId ?? room.id), // a discussion is under its channel's switch
           privateChatsOff: privateRules.roomOff(room.id) !== null,
@@ -6809,10 +6837,7 @@ const privateChats = createPrivateChats({
   file: path.join(appDir, "private-chats.json"),
   people: {
     ready: () => Boolean(peopleWire),
-    membership: (personId, orgId) => {
-      const held = peopleWire?.people.store.membership(personId, orgId);
-      return held ? { role: held.role, rooms: held.rooms } : null;
-    },
+    membership: (personId, orgId) => peopleWire?.people.store.membership(personId, orgId) ?? null,
   },
   world: {
     // (security) Null until the first placing went through: before it, every organization reads as missing, so the sweep waits.
@@ -6846,8 +6871,8 @@ const privateDirectory = (() => {
     mayOpen(personId: string, chatId: string, orgId: string) {
       const mark = privateChats.chatOf(chatId)?.privateChat;
       if (!mark || mark.orgId !== orgId) return false;
-      const role = base.roleOf(personId, orgId);
-      return mark.personId === personId ? mayTalkAlone(role) : role === "admin" || role === "owner";
+      const held = peopleWire?.people.store.rights(personId, orgId);
+      return mark.personId === personId ? can(held, "bots.private") : can(held, "rooms.approve", chatId);
     },
   };
 })();
@@ -6943,6 +6968,7 @@ const dmRoutes = createDmRoutes({
     roomOrg: (id) => organizationsLink.store()?.roomOrganization(id) ?? null,
   },
   roleOf: (personId, orgId) => peopleWire?.people.store.membership(personId, orgId)?.role ?? null,
+  rights: (personId, orgId) => peopleWire?.people.store.rights(personId, orgId) ?? null,
   named: async (orgId) => {
     const store = organizationsLink.store();
     return {

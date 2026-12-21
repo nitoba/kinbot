@@ -95,8 +95,11 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
   discussionFlow,
   mask = (value) => value,
   spend,
+  removed = () => {},
 }: {
   rooms: RoomsStore;
+  /** A room is gone: what named it (a custom role's scope) stops doing so. */
+  removed?: (roomId: string) => void;
   engine: RoomEngine;
   /** The same T3 client the engine uses. `dispatch` deletes a room's threads. */
   rpc: RoomRpc & { dispatch(command: object): Promise<unknown> };
@@ -274,6 +277,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
     // Read again: a member thread may have been launched while the stop settled.
     const threads = await deleteThreads((await rooms.get(id)) ?? room);
     await rooms.remove(id);
+    removed(id);
     await discussions?.removeAll(id, { stop: (childId) => engine.stop(childId), deleteThreads }); // Its discussions go with it, after the channel, so none can open under it meanwhile
     await discussions?.forget(id);
     return threads;

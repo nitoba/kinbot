@@ -17,7 +17,7 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import { gatePrincipalOf, gateScopeOf, type GateScope } from "./gate.mts";
 import type { PrivateChats } from "./private-chats.mts";
-import { mayTalkAlone } from "./private-chats.mts";
+import { can } from "./permission-check.mts";
 import type { PrivateChatRules } from "./private-chat-rules.mts";
 import type { PrivateMemory } from "./private-memory.mts";
 import {
@@ -37,7 +37,7 @@ import { cleanAnswers, type AnswerInput, type RoomRequests, type Viewer } from "
 import type { LiveAccess, RoomLive } from "./room-live.mts";
 import type { RoomEngine } from "./room-turn.mts";
 import { MAX_MESSAGE, RoomsError, validateAttachments, type Room, type RoomAttachment } from "./rooms.mts";
-import type { OrgRole } from "./principal.mts";
+import type { Membership, OrgRole } from "./principal.mts";
 import { SPEND_NOT_CHECKED, type SpendDecision, type TurnAttribution } from "../shared/room-people.mts";
 import { spendRefusal } from "./spend-refusal.mts";
 import type { PrivateChatView, PrivateHome } from "../shared/private-chats.mts";
@@ -52,6 +52,7 @@ const authorFor = (
   authorOf(principal, {
     name: viewer.name,
     roleIn: (person) => person.memberships.find((held) => held.orgId === orgId)?.role ?? null,
+    roleNameIn: (person) => person.memberships.find((held) => held.orgId === orgId)?.roleName,
   });
 
 const only = <T,>(table: Record<string, T>, ids: Set<string>) =>
@@ -95,6 +96,8 @@ export type DmRoutesDeps = {
   };
   /** The person's role in an organization right now; null when they have none. */
   roleOf: (personId: string, orgId: string) => OrgRole | null;
+  /** (stage 4) The person's membership, for what a custom role allows. Without it, the built-in role's rules. */
+  rights?: (personId: string, orgId: string) => Membership | null;
   /** What the admins' switches name: the organization's bots and top-level rooms, by name (a switch that is off still lists its bot). */
   named: (orgId: string) => Promise<{ bots: { slug: string; name: string }[]; rooms: { id: string; name: string }[] }>;
   viewerOf: (req: IncomingMessage) => Promise<Viewer | null>;
@@ -118,6 +121,13 @@ export function createDmRoutes(deps: DmRoutesDeps) {
   const log = deps.log ?? (() => {});
   const none = (res: ServerResponse) => send(res, 404, { error: "not found" }, NO_STORE);
   const running = (id: string) => engine.isBusy(id);
+  /** What the person holds in the organization now. */
+  const held = (personId: string, orgId: string) => {
+    if (deps.rights) return deps.rights(personId, orgId);
+    const role = deps.roleOf(personId, orgId);
+    return role ? { orgId, role, rooms: [] } : null;
+  };
+  const talksAlone = (personId: string, orgId: string) => can(held(personId, orgId), "bots.private");
 
   /** The chat a request is about, when it is the asker's own and they may still talk alone in its organization. Otherwise null. */
   async function ownChat(req: IncomingMessage, id: string) {
@@ -126,7 +136,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const chat = await chats.get(id);
     const mark = chat?.privateChat;
     if (!chat || !mark || mark.personId !== principal.personId) return null;
-    if (!mayTalkAlone(deps.roleOf(principal.personId, mark.orgId))) return null;
+    if (!talksAlone(principal.personId, mark.orgId)) return null;
     const viewer = await deps.viewerOf(req);
     return viewer && viewer.personId === principal.personId ? { chat, mark, viewer, principal } : null;
   }
@@ -325,11 +335,22 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     const viewer = await deps.viewerOf(req);
     if (!principal || !viewer || (principal.kind !== "server-owner" && principal.kind !== "person"))
       return (none(res), true);
-    const role = principal.kind === "server-owner" ? "owner" : deps.roleOf(principal.personId, orgId);
-    if ((role !== "admin" && role !== "owner") || !deps.world.orgExists(orgId)) return (none(res), true);
+    const mine =
+      principal.kind === "server-owner"
+        ? { orgId, role: "owner" as const, rooms: [] }
+        : held(principal.personId, orgId);
+    if (!can(mine, "org.settings") || !deps.world.orgExists(orgId)) return (none(res), true);
+    /** The rooms and bots the role reaches: a custom role's switches are those inside its scope. */
+    const reached = async () => {
+      const all = await deps.named(orgId);
+      return {
+        rooms: all.rooms.filter((room) => can(mine, "rooms.read", room.id)),
+        bots: all.bots.filter((bot) => can(mine, "bots.private", bot.slug) || can(mine, "bots.manage", bot.slug)),
+      };
+    };
     const view = async () => {
       const snapshot = deps.rules.snapshot();
-      const named = await deps.named(orgId);
+      const named = await reached();
       const botIds = new Set(named.bots.map((bot) => bot.slug));
       const roomIds = new Set(named.rooms.map((room) => room.id));
       return {
@@ -350,7 +371,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
     if (!bots || !rooms || !approves)
       return (send(res, 400, { error: "Send each switch as true or false." }, NO_STORE), true);
     // Only things this organization has: another's bot or room, or one that isn't there, is not found, and nothing is changed.
-    const there = await deps.named(orgId);
+    const there = await reached();
     const botIds = new Set(there.bots.map((bot) => bot.slug));
     const roomIds = new Set(there.rooms.map((room) => room.id));
     if (
@@ -381,9 +402,7 @@ export function createDmRoutes(deps: DmRoutesDeps) {
           ...base,
           mayOpenRoom: async (room) => {
             const mark = chats.chatOf(room.id)?.privateChat;
-            return Boolean(
-              mark && mark.personId === base.principal.personId && mayTalkAlone(deps.roleOf(mark.personId, mark.orgId)),
-            );
+            return Boolean(mark && mark.personId === base.principal.personId && talksAlone(mark.personId, mark.orgId));
           },
         },
       };

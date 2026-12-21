@@ -114,12 +114,13 @@ export function createInviteRoutes({
       const card = await organization(invite.orgId);
       if (!card) throw new PeopleError("invite-not-found");
       await people.refreshRooms();
-      // An admin's link opens every room of the organization.
-      const rooms = invite.role === "admin" ? people.roomIds(invite.orgId) : invite.rooms;
+      // An admin's link opens every room of the organization; a custom role's, those it reads.
+      const { rooms, ...gives } = people.store.inviteGives(invite);
       const info: InviteInfo = {
         organization: card,
         invitedBy: inviter,
         role: invite.role,
+        ...gives,
         reach: await reach(invite.orgId, rooms),
         expiresAt: new Date(invite.expiresAt).toISOString(),
         usesLeft: Math.max(0, invite.uses - invite.used),

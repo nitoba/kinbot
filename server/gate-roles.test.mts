@@ -1,0 +1,216 @@
+// (organizations stage 4) The gatekeeper with custom roles: the built-in roles answer as their rank did, a custom role is held
+// to its permissions and to the rooms and bots its scope names, on every kind of thing a request can name.
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { chatsInScope, threadBotsOf, type GateWorld } from "./gate.mts";
+import { gated, gateFor, membership, ORG_A, ORG_B, person, world } from "./fake-gate.mts";
+import { can } from "./permission-check.mts";
+import { ACTION_PERMISSION, ACTION_ROLE, roleRank, type OrgAction } from "./route-classes.mts";
+import type { Membership } from "./principal.mts";
+import { builtInPermissions, noPermissions, parsePermissions, type Permissions } from "../shared/permissions.mts";
+
+const custom = (change: (permissions: Permissions) => void, orgId = ORG_A): Membership => {
+  const permissions = noPermissions();
+  change(permissions);
+  return { orgId, role: "visitor", rooms: [], roleId: "r", roleName: "Custom", custom: permissions };
+};
+
+/** roomD1 is a discussion of roomA1. alpha is in roomA1, alpha2 in roomA2. */
+const custumWorld: GateWorld = {
+  ...world,
+  roomOrg: (id) => (id === "roomD1" ? ORG_A : world.roomOrg(id)),
+  roomParent: (id) => (id === "roomD1" ? "roomA1" : null),
+  botRooms: (slug) => ({ alpha: ["roomA1"], alpha2: ["roomA2"] })[slug] ?? [],
+  threadBot: (id) => ({ "thread:a": "alpha" })[decodeURIComponent(id)] ?? null,
+  dmChat: (id) => ({ orgId: ORG_A, personId: id === "dm_0000000001" ? "p1" : "p2" }),
+};
+
+const allowed = async (held: Membership, method: string, address: string, headers: Record<string, string> = {}) =>
+  (await gateFor(person(held), { world: custumWorld }).ask(method, address, headers)).allow;
+
+test("for the four built-in roles, the permission of each action says what the role's rank said", () => {
+  for (const role of ["visitor", "member", "admin", "owner"] as const)
+    for (const [action, least] of Object.entries(ACTION_ROLE) as [OrgAction, keyof typeof ACTION_ROLE | string][]) {
+      const needs = ACTION_PERMISSION[action];
+      const byPermission = needs === null || needs.some((perm) => can({ role, rooms: [] }, perm));
+      assert.equal(byPermission, roleRank(role) >= roleRank(least as never), `${role} ${action}`);
+    }
+});
+
+test("a custom role reads, posts and answers only where its scope says, a discussion with its channel", async () => {
+  const held = custom((p) => {
+    p.rooms = { read: { only: ["roomA1", "roomA2"] }, post: { only: ["roomA1"] }, approve: null };
+  });
+  assert.equal(await allowed(held, "GET", "/api/rooms/roomA1"), true);
+  assert.equal(await allowed(held, "GET", "/api/rooms/roomA2"), true);
+  assert.equal(await allowed(held, "GET", "/api/rooms/roomD1"), true);
+  assert.equal(await allowed(held, "GET", "/api/rooms/roomB1"), false);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/messages"), true);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomD1/messages"), true);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA2/messages"), false);
+  assert.equal(await allowed(held, "POST", `/api/rooms/roomA1/files`), true);
+  assert.equal(await allowed(held, "POST", `/api/rooms/roomA2/files`), false);
+  assert.equal(await allowed(held, "GET", `/api/rooms/roomA2/files/${"a".repeat(32)}`), true);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA2/requests/r1/answer"), false);
+  assert.equal(await allowed(held, "PATCH", "/api/rooms/roomA1"), false);
+  assert.equal(await allowed(held, "DELETE", "/api/rooms/roomA1"), false);
+  // The list is filtered by the same scope.
+  const { verdict } = await gated(person(held), "GET", "/api/rooms", { world: custumWorld });
+  assert.ok(verdict.allow && verdict.scope);
+  assert.equal(await verdict.scope.mayOpenRoom({ id: "roomA2" }), true);
+  assert.equal(await verdict.scope.mayOpenRoom({ id: "roomD1" }), true);
+  assert.equal(await verdict.scope.mayOpenRoom({ id: "roomB1" }), false);
+});
+
+test("a role that approves in a room answers what waits there even when it can't write", async () => {
+  const held = custom((p) => {
+    p.rooms = { read: { only: ["roomA1", "roomA2"] }, post: null, approve: { only: ["roomA1"] } };
+  });
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/requests/r1/approve"), true);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA2/requests/r1/approve"), false);
+  assert.equal(await allowed(held, "POST", "/api/rooms/roomA1/messages"), false);
+});
+
+test("a role that manages some bots reaches only those, their conversations included; their faces go with what it sees", async () => {
+  const held = custom((p) => {
+    p.bots.manage = { only: ["alpha"] };
+    p.org.vault = true;
+  });
+  for (const path of [
+    "/api/bots/alpha",
+    "/api/bots/alpha/chats",
+    "/api/bots/alpha/memory/notes",
+    "/api/bots/alpha/vault",
+  ])
+    assert.equal(await allowed(held, "GET", path), true, path);
+  for (const path of ["/api/bots/alpha2", "/api/bots/alpha2/chats", "/api/bots/alpha2/vault", "/api/bots/bravo"])
+    assert.equal(await allowed(held, "GET", path), false, path);
+  assert.equal(await allowed(held, "GET", "/api/audit?bot=alpha"), true);
+  assert.equal(await allowed(held, "GET", "/api/audit?bot=alpha2"), false);
+  assert.equal(await allowed(held, "GET", "/api/thread-meta?thread=thread%3Aa"), true);
+  assert.equal(await allowed(held, "GET", "/api/thread-meta?thread=thread%3Ab"), false);
+  assert.equal(await allowed(held, "GET", "/api/bots/alpha/avatar.png"), true);
+  assert.equal(await allowed(held, "GET", "/api/bots/alpha2/avatar.png"), false);
+  // In a room it reads: the face of the bot there.
+  const reader = custom((p) => {
+    p.rooms.read = { only: ["roomA2"] };
+  });
+  assert.equal(await allowed(reader, "GET", "/api/bots/alpha2/badge.png"), true);
+  assert.equal(await allowed(reader, "GET", "/api/bots/alpha/badge.png"), false);
+  // The vault's items are the organization's; a bot's vault list also needs the bot.
+  assert.equal(await allowed(held, "GET", "/api/vault/vaultA"), true);
+  assert.equal(await allowed(held, "GET", "/api/vault/vaultB"), false);
+  // Without the permission, nothing of it.
+  assert.equal(await allowed(reader, "GET", "/api/vault/vaultA"), false);
+  assert.equal(await allowed(reader, "GET", "/api/bots/alpha2"), false);
+});
+
+test("each organization switch opens its own routes and no others", async () => {
+  const routes = {
+    usage: ["GET", `/api/organizations/${ORG_A}/usage`],
+    usageLimits: ["PUT", `/api/organizations/${ORG_A}/usage/limits`],
+    people: ["GET", `/api/organizations/${ORG_A}/people`],
+    connectors: ["GET", "/api/executor", { "x-kinbot-organization": ORG_A }],
+    vault: ["GET", `/api/vault?org=${ORG_A}`],
+    settings: ["GET", `/api/organizations/${ORG_A}/private-chats`],
+  } as const;
+  for (const [perm, [method, address, headers]] of Object.entries(routes)) {
+    const one = custom((p) => {
+      p.org[perm as keyof typeof routes] = true;
+    });
+    for (const [other, [m, a, h]] of Object.entries(routes))
+      assert.equal(await allowed(one, m, a, h ?? {}), other === perm, `${perm} on ${other}`);
+    assert.equal(
+      await allowed(one, method, address.replace(ORG_A, ORG_B), headers ?? {}),
+      method === "GET" && perm === "connectors",
+    );
+  }
+  const manager = custom((p) => {
+    p.org.people = true;
+  });
+  assert.equal(await allowed(manager, "GET", `/api/organizations/${ORG_A}/roles`), true);
+  assert.equal(await allowed(manager, "POST", `/api/organizations/${ORG_A}/roles`), true);
+  assert.equal(await allowed(manager, "GET", `/api/organizations/${ORG_B}/roles`), false);
+  assert.equal(
+    await allowed(
+      custom(() => {}),
+      "GET",
+      `/api/organizations/${ORG_A}/roles`,
+    ),
+    false,
+  );
+  assert.equal(await allowed(membership(ORG_A, "member"), "GET", `/api/organizations/${ORG_A}/roles`), false);
+});
+
+test("private chats take the permission; answering another's approval takes approving everywhere", async () => {
+  const talker = custom((p) => {
+    p.bots.private = { only: ["alpha"] };
+  });
+  assert.equal(await allowed(talker, "GET", "/api/dm/dm_0000000001"), true);
+  assert.equal(await allowed(talker, "GET", "/api/dm/dm_0000000002"), false); // another's
+  assert.equal(
+    await allowed(
+      custom(() => {}),
+      "GET",
+      "/api/dm/dm_0000000001",
+    ),
+    false,
+  );
+  const approve = "/api/dm-requests/dm_0000000002/r1/approve";
+  const everywhere = custom((p) => {
+    p.rooms = { read: { all: true }, post: null, approve: { all: true } };
+  });
+  const somewhere = custom((p) => {
+    p.rooms = { read: { all: true }, post: null, approve: { only: ["roomA1"] } };
+  });
+  assert.equal(await allowed(everywhere, "POST", approve), true);
+  assert.equal(await allowed(somewhere, "POST", approve), false);
+});
+
+test("a role that manages some bots sees the links of their conversations only", async () => {
+  const held = custom((p) => {
+    p.bots.manage = { only: ["alpha"] };
+  });
+  const { verdict } = await gated(person(held), "GET", "/api/chat-links", { world: custumWorld });
+  assert.ok(verdict.allow && verdict.scope);
+  const claims = new Map([
+    ["t-alpha", [ORG_A]],
+    ["t-alpha2", [ORG_A]],
+    ["t-unknown", [ORG_A]],
+  ]);
+  const bots = threadBotsOf({
+    bots: [
+      { slug: "alpha", mainThreadId: "t-alpha" },
+      { slug: "alpha2", mainThreadId: "t-alpha2" },
+    ],
+    rooms: [],
+  });
+  const sees = chatsInScope(verdict.scope, claims, bots);
+  assert.deepEqual([sees("t-alpha"), sees("t-alpha2"), sees("t-unknown")], [true, false, false]);
+});
+
+test("a request's permissions are refused when they name what no role can have, or don't make sense", () => {
+  for (const [input, code] of [
+    [{ org: { fullAccess: true } }, "never-grantable"],
+    [{ t3: true }, "never-grantable"],
+    [{ org: { machines: true } }, "never-grantable"],
+    [{ org: { updates: true } }, "never-grantable"],
+    [{ serverOwner: true }, "never-grantable"],
+    [{ rooms: { approveAll: true } }, "never-grantable"],
+    [{ org: { everything: true } }, "bad-permissions"],
+    [{ org: { vault: "yes" } }, "bad-permissions"],
+    [{ rooms: { read: { only: [] } } }, "bad-permissions"],
+    [{ rooms: { read: { all: true, only: ["a"] } } }, "bad-permissions"],
+    [{ rooms: { read: { only: ["a"] }, post: { only: ["b"] } } }, "bad-permissions"],
+    [{ rooms: { post: { all: true } } }, "bad-permissions"],
+    [{ rooms: { approve: { all: true } } }, "bad-permissions"],
+    [{ org: { usageLimits: true } }, "bad-permissions"],
+    [null, "bad-permissions"],
+  ] as const)
+    assert.deepEqual(parsePermissions(input), { ok: false, code }, JSON.stringify(input));
+  assert.deepEqual(parsePermissions({}), { ok: true, permissions: noPermissions() });
+  assert.deepEqual(parsePermissions(builtInPermissions("admin")), {
+    ok: true,
+    permissions: builtInPermissions("admin"),
+  });
+});

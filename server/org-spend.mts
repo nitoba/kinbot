@@ -97,7 +97,7 @@ export type OrgSpendDeps = {
   /** The rooms of an organization (those the person may open are decided by the caller). */
   rooms: (orgId: string) => Promise<ReadonlyArray<{ id: string; name: string }>>;
   /** The people of an organization. The server owner is not listed: their turns are nobody's. */
-  people: (orgId: string) => ReadonlyArray<{ personId: string; name: string; role: Role }>;
+  people: (orgId: string) => ReadonlyArray<{ personId: string; name: string; role: Role; roleName?: string }>;
   /** A name, or "" when the account is gone. */
   personName?: (personId: string) => string;
   notify?: (notice: OrgSpendNotice) => Promise<void>;
@@ -636,6 +636,7 @@ export function createOrgSpend(deps: OrgSpendDeps) {
       personId: one.personId,
       name: one.name,
       role: one.role,
+      ...(one.roleName ? { roleName: one.roleName } : {}),
       removed: false,
       ...line(totals.person.get(pairKey(orgId, one.personId)), live ? limits.people[one.personId] : undefined, warnAt),
     }));

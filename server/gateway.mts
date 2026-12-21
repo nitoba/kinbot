@@ -1726,6 +1726,7 @@ const roomEngine = createRoomEngine({
           kind: payload.kind,
           author: author ?? null,
           ...(ask ? { ask } : {}),
+          parentId: (await rooms.get(payload.room).catch(() => null))?.parentId ?? null, // (stage 4) a discussion's channel
         }),
       },
     );

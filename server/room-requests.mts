@@ -88,10 +88,13 @@ export type Directory = {
   roleOf(personId: string, orgId: string): OrgRole | null;
   /** (stage 4) The person's membership, for what a custom role allows. Without it, the built-in role's rules. */
   rights?(personId: string, orgId: string): Membership | null;
-  /** (stage 4) Who of the organization may approve in this room. Without it, its admins and owners. */
-  approvers?(orgId: string, roomId: string): string[];
-  /** Whether the person was given this room (or is an admin or owner of its organization). */
-  mayOpen(personId: string, roomId: string, orgId: string): boolean;
+  /**
+   * (stage 4) Who of the organization may approve in this room (`channelId`: the channel a discussion was opened from). Without
+   * it, its admins and owners.
+   */
+  approvers?(orgId: string, roomId: string, channelId?: string): string[];
+  /** Whether the person was given this room (or is an admin or owner of its organization); `channelId` as above. */
+  mayOpen(personId: string, roomId: string, orgId: string, channelId?: string): boolean;
   /** Everyone with an admin or owner row in the organization. */
   admins(orgId: string): string[];
 };
@@ -223,7 +226,7 @@ export function createRoomRequests(deps: RequestsDeps) {
   const mayOpen = (viewer: Viewer, room: Room): boolean => {
     if (viewer.serverOwner) return true;
     const org = deps.roomOrg(room.id);
-    return org !== null && directory.mayOpen(viewer.personId, room.id, org);
+    return org !== null && directory.mayOpen(viewer.personId, room.id, org, room.parentId ?? undefined);
   };
 
   /** The rooms' waiting requests: each with its room, the bot, and the kind. A request of a bot that is not in the room's organization is none. */
@@ -248,15 +251,16 @@ export function createRoomRequests(deps: RequestsDeps) {
   /** Who a request falls to (see the file's header). */
   function audienceOf(kind: RequestKind, asker: MessageAuthor | null, orgId: string | null, roomId: string): Audience {
     const people = new Set<string>();
+    const channel = channelOf.get(roomId);
     if (orgId && !(asker?.serverOwner === true)) {
       const direct =
         asker !== null &&
-        directory.mayOpen(asker.personId, roomId, orgId) &&
+        directory.mayOpen(asker.personId, roomId, orgId, channel) &&
         ruleFor(kind, { personId: asker.personId, serverOwner: false }, orgId, roomId).ok;
       if (direct) people.add(asker!.personId);
       // (stage 3) A private chat's approval always reaches the admins too: nobody else was in the conversation to see it.
       if (!direct || (kind === "approval" && deps.approvalsToAdmins === true))
-        for (const admin of directory.approvers?.(orgId, roomId) ?? directory.admins(orgId)) people.add(admin);
+        for (const admin of directory.approvers?.(orgId, roomId, channel) ?? directory.admins(orgId)) people.add(admin);
     }
     return { people, owner: true };
   }
@@ -274,7 +278,10 @@ export function createRoomRequests(deps: RequestsDeps) {
       kind: "waiting" | "finished" | "resolved" | "failed";
       author: MessageAuthor | null;
       ask?: "approval" | "question" | "secret";
+      /** The channel a discussion was opened from: who approves or reads there is told. */
+      parentId?: string | null;
     }): Audience {
+      if (event.parentId) channelOf.set(event.roomId, event.parentId);
       const org = deps.roomOrg(event.roomId);
       const guest = event.author && !event.author.serverOwner ? event.author : null;
       let people = new Set<string>();
@@ -283,7 +290,10 @@ export function createRoomRequests(deps: RequestsDeps) {
       } else if (event.ask === "approval" || event.ask === "question") {
         people = new Set(audienceOf(event.ask, event.author, org, event.roomId).people);
       }
-      const hearing = new Set([...people].filter((id) => org !== null && directory.mayOpen(id, event.roomId, org)));
+      const channel = channelOf.get(event.roomId);
+      const hearing = new Set(
+        [...people].filter((id) => org !== null && directory.mayOpen(id, event.roomId, org, channel)),
+      );
       return { people: hearing, owner: event.kind !== "failed" };
     },
 

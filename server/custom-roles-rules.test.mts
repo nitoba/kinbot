@@ -11,6 +11,7 @@ import { createPrivateChatRules } from "./private-chat-rules.mts";
 import type { Membership } from "./principal.mts";
 import { createAnswerStore } from "./request-answers.mts";
 import { whoLabel } from "./room-author.mts";
+import { peopleDirectory } from "./room-directory.mts";
 import { answerRuleFor, createRoomRequests } from "./room-requests.mts";
 import type { Room } from "./rooms.mts";
 import { testDir } from "./testdirs.mts";
@@ -88,6 +89,63 @@ test("an approval nobody asking can give falls to those whose role approves in t
   const refused = await requests.answer(who("wri"), "r1", { threadId: "t1", requestId: "q" }, { decision: "accept" });
   assert.equal(refused.status, 403);
   const done = await requests.answer(who("apr"), "r1", { threadId: "t1", requestId: "q" }, { decision: "accept" });
+  assert.equal(done.status, 200, JSON.stringify(done.body));
+  assert.equal(sent.length, 1);
+});
+
+test("a role that approves only in a channel is told of, and answers, an approval in that channel's discussions", async () => {
+  const onlyChannel = custom((p) => {
+    p.rooms = { read: { only: ["chan"] }, post: null, approve: { only: ["chan"] } };
+  });
+  // A built-in member given the channel reads the discussions' requests as before: not through the directory.
+  const member: Membership = { orgId: ORG, role: "member", rooms: ["chan"] };
+  const held: Record<string, Membership> = { apr: onlyChannel, mem: member };
+  const store = {
+    roleOf: (actor: { kind: string; personId?: string }) => held[actor.personId ?? ""]?.role ?? null,
+    rights: (personId: string) => held[personId] ?? null,
+    roster: () => Object.entries(held).map(([personId, one]) => ({ ...one, personId })),
+  };
+  const directory = peopleDirectory(store as never);
+  assert.equal(directory.mayOpen("apr", "disc", ORG, "chan"), true);
+  assert.equal(directory.mayOpen("mem", "disc", ORG, "chan"), false, "a built-in role reads as before");
+  assert.deepEqual(directory.approvers!(ORG, "disc", "chan"), ["apr"]);
+  assert.deepEqual(directory.approvers!(ORG, "disc"), []);
+  const room = (id: string, parentId?: string) =>
+    ({
+      id,
+      name: id,
+      ...(parentId ? { parentId } : {}),
+      members: [{ slug: "alpha", threadId: `t-${id}` }],
+      formerMembers: [],
+      turns: [],
+    }) as unknown as Room;
+  const sent: unknown[] = [];
+  const requests = createRoomRequests({
+    rooms: async () => [room("chan"), room("disc", "chan")],
+    waiting: async () => [{ threadId: "t-disc", requestId: "q", what: "command", at: null }],
+    roomOrg: () => ORG,
+    botOrg: () => ORG,
+    botName: () => "Alpha",
+    directory,
+    respond: async (...args) => void sent.push(args),
+    answers: createAnswerStore({ file: path.join(testDir("roles-answers-"), "a.json") }),
+  });
+  const push = requests.pushAudience({
+    roomId: "disc",
+    kind: "waiting",
+    author: null,
+    ask: "approval",
+    parentId: "chan",
+  });
+  assert.deepEqual([...push.people], ["apr"]);
+  const [listed] = (await requests.list(who("apr"), "disc"))!;
+  assert.equal(listed!.mayAnswer, true);
+  const done = await requests.answer(
+    who("apr"),
+    "disc",
+    { threadId: "t-disc", requestId: "q" },
+    { decision: "accept" },
+  );
   assert.equal(done.status, 200, JSON.stringify(done.body));
   assert.equal(sent.length, 1);
 });

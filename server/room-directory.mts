@@ -8,16 +8,24 @@ export function peopleDirectory(store: Pick<PeopleStore, "roleOf" | "rights" | "
   return {
     roleOf: (personId, orgId) => store.roleOf({ kind: "person", personId }, orgId),
     rights: (personId, orgId) => store.rights(personId, orgId),
-    mayOpen: (personId, roomId, orgId) => can(store.rights(personId, orgId), "rooms.read", roomId),
+    // A custom role's scope names channels: a discussion is its channel's. A built-in role reads as before.
+    mayOpen(personId, roomId, orgId, channelId) {
+      const held = store.rights(personId, orgId);
+      return (
+        can(held, "rooms.read", roomId) || Boolean(held?.custom && channelId && can(held, "rooms.read", channelId))
+      );
+    },
     admins: (orgId) =>
       store
         .roster(orgId)
         .filter((row) => !row.custom && (row.role === "admin" || row.role === "owner"))
         .map((row) => row.personId),
-    approvers: (orgId, roomId) =>
+    approvers: (orgId, roomId, channelId) =>
       store
         .roster(orgId)
-        .filter((row) => can(row, "rooms.approve", roomId))
+        .filter(
+          (row) => can(row, "rooms.approve", roomId) || Boolean(channelId && can(row, "rooms.approve", channelId)),
+        )
         .map((row) => row.personId),
   };
 }

@@ -123,7 +123,7 @@ export const isGuest = (author: MessageAuthor | null | undefined): author is Mes
 
 /** `Ana Beatriz (Member)`, as a bot reads a person in the prompt and the history. */
 export const whoLabel = (author: Pick<MessageAuthor, "name" | "role" | "roleName">) =>
-  `${labelOf(author.name)} (${author.roleName ? labelOf(author.roleName) : roleWord(author.role)})`;
+  `${labelOf(author.name)} (${author.roleName ? `${labelOf(author.roleName)} · custom role` : roleWord(author.role)})`;
 
 /**
  * The person's lines in the room's history, every line marked: a message with a line break must not be able to write a line

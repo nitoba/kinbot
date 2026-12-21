@@ -204,23 +204,23 @@ async function through(
   assert.equal(await routes.handle(req, {} as ServerResponse, url), true);
 }
 
+const appName = async () => "Gmail";
+const appConnectionOf = (id: string, status: string) => ({ id, appId: "gmail", status });
 test("an app is in the log once its sign-in is done, by whoever started it, and never when it is given up", async (t) => {
   const { lines } = installed(t);
   let who: Principal = { kind: "person", personId: "bruno", memberships: [] };
   const wire = createActionLogWire(wireDeps({ principal: () => who }));
   const { req } = request("POST", "/api/executor/apps/gmail/connections");
-  const name = async () => "Gmail";
-  const connection = (id: string, status: string) => ({ id, appId: "gmail", status });
-  await wire.appConnection(req, connection("c1", "pending"), name, ORG);
-  await wire.appConnection(req, connection("c2", "pending"), name, ORG);
+  await wire.appConnection(req, appConnectionOf("c1", "pending"), appName, ORG);
+  await wire.appConnection(req, appConnectionOf("c2", "pending"), appName, ORG);
   assert.deepEqual(lines(), []);
   who = { kind: "server-owner", personId: "ana" }; // someone else's page asks how it is going
-  await wire.appConnection(req, connection("c1", "pending"), name);
-  await wire.appConnection(req, connection("c1", "completed"), name);
-  await wire.appConnection(req, connection("c1", "completed"), name); // asked again: written once
-  await wire.appConnection(req, connection("c2", "cancelled"), name);
-  await wire.appConnection(req, connection("c2", "completed"), name);
-  await wire.appConnection(req, connection("c3", "completed"), name); // never started here
+  await wire.appConnection(req, appConnectionOf("c1", "pending"), appName);
+  await wire.appConnection(req, appConnectionOf("c1", "completed"), appName);
+  await wire.appConnection(req, appConnectionOf("c1", "completed"), appName); // asked again: written once
+  await wire.appConnection(req, appConnectionOf("c2", "cancelled"), appName);
+  await wire.appConnection(req, appConnectionOf("c2", "completed"), appName);
+  await wire.appConnection(req, appConnectionOf("c3", "completed"), appName); // never started here
   assert.deepEqual(lines(), [["Bruno", "connection.connected", "Gmail", { connection: "app" }]]);
 });
 

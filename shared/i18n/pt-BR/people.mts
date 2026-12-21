@@ -374,6 +374,7 @@ export const PT_PEOPLE: Record<keyof typeof EN_PEOPLE, string> = {
   "roles.save.failed": "Não foi possível salvar o cargo",
   "roles.save.failedText": "Nada mudou para quem tem este cargo.",
   "roles.readOnly": "Este cargo pede mais do que o seu: só quem pode mais consegue mudá-lo.",
+  "roles.partial": "Também alcança salas ou bots que você não alcança, e eles não aparecem aqui.",
   "roles.incomplete": "Escolha as salas ou bots de cada chave ligada e dê um nome ao cargo.",
   "roles.group.rooms": "Salas",
   "roles.group.bots": "Bots",

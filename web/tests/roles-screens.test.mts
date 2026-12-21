@@ -357,6 +357,22 @@ test("People: someone the one looking can't manage, and a link above them, offer
   );
 });
 
+test("a role that reaches rooms the one looking doesn't is read-only and says some of it isn't shown", async () => {
+  seed();
+  routes((method, url) =>
+    method === "GET" && url === `/api/organizations/${ORG}/roles`
+      ? Response.json(rolesView([custom({ editable: false, partial: true }), builtIn("member")]))
+      : undefined,
+  );
+  await env.mount(h(mod.RolesSection));
+  await settle();
+  await env.click(
+    [...document.querySelectorAll<HTMLButtonElement>("button.kf-row")].find((b) => b.textContent!.includes("júnior"))!,
+  );
+  assert.match(text(), /only someone with more can change it\. It also reaches rooms or bots you don't/);
+  assert.equal(document.querySelector(".role-name-input") === null, true, "nothing to save over it");
+});
+
 /** A person with the custom role, as the session says them. */
 const personSession = (over: object) => ({
   person: {

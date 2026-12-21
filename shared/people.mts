@@ -181,6 +181,8 @@ export type RoleView = RoleDef & {
   editable: boolean;
   /** One the one asking may give to someone else. */
   assignable: boolean;
+  /** A custom role that names rooms or bots the one asking doesn't reach: those are left out of `permissions`. */
+  partial?: true;
   /** Goes up with each save: a save from an older one is refused (`role-changed`). 0 for a built-in role. */
   version: number;
 };

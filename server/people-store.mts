@@ -32,9 +32,11 @@ import {
   noPermissions,
   parsePermissions,
   pruneScopes,
+  scopeHas,
   type Held,
   type Perm,
   type Permissions,
+  type Scope,
 } from "../shared/permissions.mts";
 import type { AccountStore, Ended } from "./account-store.mts";
 import { atLeast, isInviteRole, isRole, mayGive, seesEveryRoom } from "./people-rules.mts";
@@ -191,6 +193,36 @@ const newSecret = () => randomBytes(32).toString("base64url");
 const heldAs = (to: { builtIn: Role | null; row: RoleRow | null }, rooms: string[]): Held =>
   to.builtIn ? { role: to.builtIn, rooms } : { role: "visitor", rooms: [], custom: to.row!.permissions };
 
+/** The ids someone who manages people is shown: the rooms they read, the bots they talk alone with or manage. */
+const reachedBy = (mine: Permissions) => ({
+  room: (id: string) => scopeHas(mine.rooms.read, id),
+  bot: (slug: string) => scopeHas(mine.bots.private, slug) || scopeHas(mine.bots.manage, slug),
+});
+/**
+ * A role's permissions as `mine` is shown them: every room and bot they don't reach left out (a list may end up empty), and
+ * whether anything was. What they were not shown can't be saved over: the ceiling refuses a role that names it.
+ */
+function shownTo(mine: Permissions, permissions: Permissions): { permissions: Permissions; partial: boolean } {
+  const reached = reachedBy(mine);
+  let partial = false;
+  const cut = (scope: Scope | null, there: (id: string) => boolean): Scope | null => {
+    if (scope === null || "all" in scope) return scope;
+    const only = scope.only.filter(there);
+    if (only.length < scope.only.length) partial = true;
+    return { only };
+  };
+  const shown: Permissions = {
+    rooms: {
+      read: cut(permissions.rooms.read, reached.room),
+      post: cut(permissions.rooms.post, reached.room),
+      approve: cut(permissions.rooms.approve, reached.room),
+    },
+    bots: { private: cut(permissions.bots.private, reached.bot), manage: cut(permissions.bots.manage, reached.bot) },
+    org: { ...permissions.org },
+  };
+  return { permissions: shown, partial };
+}
+
 /** A link never makes an owner, by the role's name or by what it may do. */
 const linkable = (held: Held) => !(held.custom && (held.custom.org.manageAdmins || held.custom.org.deleteOrg));
 
@@ -324,6 +356,12 @@ export function createPeopleStore(
   function people(actor: Actor, orgId: string): PersonView[] {
     const mine = managing(actor, orgId);
     const me = personId(actor);
+    const reached = reachedBy(effectivePermissions(mine));
+    /** Only the rooms the one asking reads are named to them. */
+    const shown = ({ rooms, everyRoom }: { rooms: string[]; everyRoom: boolean }) => ({
+      rooms: rooms.filter(reached.room),
+      everyRoom,
+    });
     const view = (id: string, held: Membership, serverOwner: boolean, joined: number | null): PersonView | null => {
       const user = account.user(id);
       return user
@@ -334,7 +372,7 @@ export function createPeopleStore(
             color: user.color,
             role: held.role,
             roleId: held.roleId ?? held.role,
-            ...roomsOf(held),
+            ...shown(roomsOf(held)),
             serverOwner,
             you: id === me,
             manageable: !serverOwner && id !== me && mayGive(mine, held, botsIn),
@@ -775,18 +813,25 @@ export function createPeopleStore(
 
   function roleViews(mine: Membership, orgId: string): RoleView[] {
     const { people: held, links } = counts(orgId);
+    const reach = effectivePermissions(mine);
     const view = (
       role: Pick<RoleView, "id" | "name" | "color" | "builtIn" | "permissions" | "version">,
       gives: Held,
-    ): RoleView => ({
-      ...role,
-      orgId,
-      people: held.get(role.id) ?? 0,
-      invites: links.get(role.id) ?? 0,
-      editable: role.builtIn === null && mayGive(mine, gives, botsIn),
-      // A built-in visitor or member is as much as its rooms: with none it can always be given by who manages people.
-      assignable: mayGive(mine, gives, botsIn),
-    });
+    ): RoleView => {
+      // A custom role names its rooms and bots: only those the one asking reaches are told.
+      const shown = role.builtIn === null ? shownTo(reach, role.permissions) : { ...role, partial: false };
+      return {
+        ...role,
+        permissions: shown.permissions,
+        ...(shown.partial ? { partial: true as const } : {}),
+        orgId,
+        people: held.get(role.id) ?? 0,
+        invites: links.get(role.id) ?? 0,
+        editable: role.builtIn === null && mayGive(mine, gives, botsIn),
+        // A built-in visitor or member is as much as its rooms: with none it can always be given by who manages people.
+        assignable: mayGive(mine, gives, botsIn),
+      };
+    };
     return [
       ...roleRows.list(orgId).map((row) =>
         view(
@@ -1011,13 +1056,17 @@ export function createPeopleStore(
     inviteView(invite: InviteRow, creator: string, viewer?: Actor): InviteView {
       const gives = inviteHeld(invite);
       const mine = viewer ? heldBy(viewer, invite.orgId) : null;
+      const opens = gives
+        ? roomsOf({ orgId: invite.orgId, ...gives, rooms: [...(gives.rooms ?? [])] })
+        : { rooms: [], everyRoom: false };
+      // Only the rooms the one asking reads are named to them.
+      const reached = mine ? reachedBy(effectivePermissions(mine)) : null;
       return {
         id: invite.id,
         role: invite.role,
         roleId: invite.roleId ?? invite.role,
-        ...(gives
-          ? roomsOf({ orgId: invite.orgId, ...gives, rooms: [...(gives.rooms ?? [])] })
-          : { rooms: [], everyRoom: false }),
+        ...opens,
+        ...(reached ? { rooms: opens.rooms.filter(reached.room) } : {}),
         createdBy: creator,
         createdAt: new Date(invite.createdAt).toISOString(),
         expiresAt: new Date(invite.expiresAt).toISOString(),

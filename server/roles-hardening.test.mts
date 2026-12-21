@@ -154,3 +154,70 @@ test("a custom role's row that an older Kinbot changed is that version's built-i
     ["member", ["r-emp2"]],
   );
 });
+
+test("a people manager of one room is shown no other room's or bot's id, and can't lose or widen the hidden ones", async (t) => {
+  const kit = await peopleSetup(t);
+  const owner = await kit.owner();
+  const org = kit.company.id;
+  const gestora = await makeRole(owner, org, "Gestora", {
+    rooms: { read: { only: ["r-emp1"] } },
+    org: { people: true },
+  });
+  const wide = await makeRole(owner, org, "Amplo", {
+    rooms: { read: { only: ["r-emp1", "r-emp2"] }, post: { only: ["r-emp2"] } },
+    bots: { private: { only: ["emp"] } },
+  });
+  const carla = await kit.person(owner, org, CARLA, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${carla.id}`, { roleId: gestora.id })).status, 200);
+  const bruno = await kit.person(owner, org, BRUNO, "member", ["r-emp1", "r-emp2"]);
+  const dani = await kit.person(owner, org, DANI, "visitor", ["r-emp1"]);
+  assert.equal((await owner.patch(`${people(org)}/${dani.id}`, { roleId: wide.id })).status, 200);
+  const link = await kit.invite(owner, org, { role: "visitor", rooms: ["r-emp1", "r-emp2"] });
+  assert.equal(link.status, 201);
+
+  // What she is shown.
+  const listed = (await carla.page.get(people(org))).body.people as { id: string; rooms: string[] }[];
+  assert.deepEqual(listed.find((one) => one.id === bruno.id)?.rooms, ["r-emp1"]);
+  assert.deepEqual(listed.find((one) => one.id === dani.id)?.rooms, ["r-emp1"]);
+  const invites = (await carla.page.get(`/api/organizations/${org}/invites`)).body.invites as {
+    id: string;
+    rooms: string[];
+    manageable: boolean;
+  }[];
+  assert.deepEqual(
+    invites.map((one) => [one.id, one.rooms, one.manageable]),
+    [[link.id, ["r-emp1"], false]],
+  );
+  const shown = ((await carla.page.get(roles(org))).body.roles as any[]).find((one) => one.id === wide.id);
+  assert.deepEqual(
+    [shown.permissions.rooms, shown.permissions.bots, shown.partial, shown.editable],
+    [
+      { read: { only: ["r-emp1"] }, post: { only: [] }, approve: null },
+      { private: { only: [] }, manage: null },
+      true,
+      false,
+    ],
+  );
+  // The owner sees it whole.
+  const whole = ((await owner.get(roles(org))).body.roles as any[]).find((one) => one.id === wide.id);
+  assert.deepEqual([whole.permissions.rooms.read, whole.partial], [{ only: ["r-emp1", "r-emp2"] }, undefined]);
+
+  // Saving what she was shown is refused, and nothing she couldn't see is lost or widened.
+  const saved = await carla.page.patch(`${roles(org)}/${wide.id}`, {
+    permissions: shown.permissions,
+    version: shown.version,
+  });
+  assert.deepEqual([saved.status, saved.body.code], [403, "above-role"]);
+  for (const patch of [{ rooms: ["r-emp1"] }, { role: "visitor" }]) {
+    const changed = await carla.page.patch(`${people(org)}/${bruno.id}`, patch);
+    assert.deepEqual([changed.status, changed.body.code], [403, "above-role"], JSON.stringify(patch));
+  }
+  for (const refused of [
+    await carla.page.delete(`/api/organizations/${org}/invites/${link.id}`, {}),
+    await carla.page.post(`/api/organizations/${org}/invites/${link.id}/renew`, {}),
+  ])
+    assert.deepEqual([refused.status, refused.body.code], [403, "above-role"]);
+  assert.deepEqual(kit.store.membership(bruno.id, org)?.rooms, ["r-emp1", "r-emp2"]);
+  const kept = ((await owner.get(roles(org))).body.roles as any[]).find((one) => one.id === wide.id);
+  assert.deepEqual([kept.version, kept.permissions], [whole.version, whole.permissions]);
+});

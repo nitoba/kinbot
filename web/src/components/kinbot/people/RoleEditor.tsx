@@ -170,6 +170,7 @@ export function RoleEditor({
           }
         >
           {role.builtIn ? t("roles.builtIn.hint") : t("roles.readOnly")}
+          {role.partial && ` ${t("roles.partial")}`}
         </Note>
       )}
 

@@ -382,6 +382,7 @@ export const EN_PEOPLE = {
   "roles.save.failed": "Couldn't save the role",
   "roles.save.failedText": "Nothing changed for who has this role.",
   "roles.readOnly": "This role asks for more than yours: only someone with more can change it.",
+  "roles.partial": "It also reaches rooms or bots you don't, which aren't shown here.",
   "roles.incomplete": "Pick the rooms or bots of each switch that is on, and give the role a name.",
   "roles.group.rooms": "Rooms",
   "roles.group.bots": "Bots",

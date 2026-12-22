@@ -1,0 +1,287 @@
+// What is above a bot's folder is read-only in every session of a bot, the owner's conversations too (docs/design/ISOLATION.md, "O que fica
+// acima da pasta de um bot"). Claude reads instructions, settings and MCP servers from every folder above the one it starts in, and git and
+// the package managers look up the same way: a `CLAUDE.md` a bot wrote in KINBOT_HOME was obeyed by every other bot, and an `.mcp.json`
+// there named like one of the gateway's servers ran outside the sandbox.
+//
+// The folders are held whole, whatever the name of the file: nothing can be made, changed or removed directly in one. What stays writable
+// under them is put back by the wrapper, and only that:
+//   - under a folder of Kinbot's or T3's (`whole`), what the wrapper mounts for the session by name (`isolation.mts`), and the worktrees of
+//     the projects bots were made from in a session of one of those;
+//   - under any other (`~/Documents/repos`, above a project a bot was made from), the folders that were there when the session started,
+//     but for the ones programs look for on the way up (a name with a dot, `node_modules`).
+// The home folder can't be held like that, since the caches and Claude's own state are in it: its files are, and `ABOVE_DIRS`.
+// The rules for the file tools (`aboveRules`) say the names again, for a session whose mounts something undid.
+import { existsSync, lstatSync, readdirSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+/** What Claude, the other agents, git, the package managers and the tool version managers look for in the folders above. */
+export const ABOVE_FILES = [
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  "AGENTS.md",
+  "AGENTS.override.md",
+  "GEMINI.md",
+  ".mcp.json",
+  "opencode.json",
+  "package.json",
+  "pnpm-workspace.yaml",
+  ".pnpmfile.cjs",
+  ".pnp.cjs",
+  ".pnp.loader.mjs",
+  "bunfig.toml",
+  ".npmrc",
+  ".yarnrc",
+  ".yarnrc.yml",
+  ".env",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".tool-versions",
+  ".gitattributes",
+  ".gitmodules",
+  ".worktreeinclude",
+  ".ripgreprc",
+  "pyproject.toml",
+  "uv.toml",
+  "Cargo.toml",
+  "go.work",
+];
+export const ABOVE_DIRS = [
+  ".agents",
+  ".codex",
+  ".pi",
+  ".kiro",
+  ".gemini",
+  ".opencode",
+  ".cursor",
+  ".vscode",
+  ".git",
+  ".hg",
+  ".jj",
+  ".husky",
+  "node_modules",
+];
+/** Claude's own file in the home folder, which it writes all the time: the wrapper gives a bot's session a copy, and no tool writes it. */
+const HOME_WRITTEN = ".claude.json*";
+
+const within = (root: string, file: string) => file === root || file.startsWith(root + path.sep);
+const quote = (value: string) => `'${value.replaceAll("'", `'\\''`)}'`;
+
+/** `dir`: held. `whole`: all that is under it too, but for what the wrapper mounts by name. */
+export type Above = { dir: string; whole: boolean };
+export type AboveTops = {
+  home: string;
+  /** Kinbot's data folder, and T3's worktrees. */
+  own: string[];
+  /** The other folders that hold a bot's: the bots' one, and each one a bot's project is in. */
+  tops: string[];
+};
+
+/** `tops` and what is above them, up to the home folder (or to the root, outside it), the outer ones first. */
+export function foldersAbove({ home, own, tops }: AboveTops): Above[] {
+  const found = new Set<string>();
+  for (const top of [...own, ...tops])
+    for (let dir = top; dir !== path.dirname(dir) && !within(dir, home); dir = path.dirname(dir)) found.add(dir);
+  const whole = (dir: string) =>
+    own.some((one) => within(one, dir)) ||
+    // `~/.t3`, `~/.kinbot`: a program's folder, not one anybody keeps projects in.
+    (within(home, dir) &&
+      path
+        .relative(home, dir)
+        .split(path.sep)
+        .some((part) => part.startsWith(".")));
+  return [...found]
+    .toSorted((a, b) => a.split(path.sep).length - b.split(path.sep).length || a.localeCompare(b))
+    .map((dir) => ({ dir, whole: whole(dir) }));
+}
+
+// ---- the wrapper (`renderWrapper`), each step one line of shell that puts its flags in front of `$@` --------------------------
+
+/** Every name in a folder, as `isolation.mts` lists them. */
+const every = (dir: string) => `"${dir}"/* "${dir}"/.[!.]* "${dir}"/..?*`;
+const DIR_NAMES = ABOVE_DIRS.join(" | ");
+
+/**
+ * `above`: whether the folder $1 is held in this session: a bot's, or one in a project a bot was made from (`xj`) that doesn't hold it. One
+ * the user can't write, or anybody can (`/tmp`), is left as it is. `readonly`: puts what the link $1 leads to in `xl`.
+ */
+export const aboveFunctions = `above() { [ -n "$k$q" ] && [ -d "$1" ] && [ -w "$1" ] && [ ! -k "$1" ] || return 1; [ -z "$xj" ] || [ -n "\${2:-}" ] || case "$1/" in "$xj"/*) return 1 ;; esac; }
+leads() { xo=$(readlink -f -- "$1") && [ -e "$xo" ] && ! holds "$xo" && case "$xo" in *"$N"*) ;; *) xl=$xl--ro-bind$N$xo$N$xo$N ;; esac; }`;
+/**
+ * An `.mcp.json` in the folder `word` reads empty in a bot's session: none of Kinbot's is above a bot's folder, and T3 runs Claude in a way
+ * that starts every server it finds in one. `project`: in one of a project too.
+ */
+const noServers = (word: string, project = false) =>
+  `f=${word}/.mcp.json; [ -n "$k${project ? "$q" : ""}" ] && [ -f "$f" ] && f=$(readlink -f -- "$f") && set -- --dev-bind /dev/null "$f" "$@";`;
+const splitInto = (list: string) => `set -f; IFS=$N; set -- ${list} "$@"; unset IFS; set +f;`;
+
+/** Whether `dir` is one of these, or in one held whole: for a step that would bind it writable again. */
+export const heldAbove = (all: readonly Above[], dir: string): string => {
+  const outer = all.find((one) => one.whole && within(one.dir, dir));
+  const by = outer ?? all.find((one) => one.dir === dir);
+  return by ? `above ${quote(by.dir)}${by.whole ? " 1" : ""}` : "";
+};
+/** The same for a folder only the session knows (`word`): sets `s`. */
+export const heldAboveStep = (all: readonly Above[], word: string) =>
+  all
+    .map(({ dir, whole }) =>
+      whole
+        ? `case ${word}/ in ${quote(dir)}/*) above ${quote(dir)} 1 && s=1 ;; esac;`
+        : `[ ${word} = ${quote(dir)} ] && above ${quote(dir)} && s=1;`,
+    )
+    .join(" ");
+
+/**
+ * The folders above, after the home folder is put back and before what the wrapper mounts in them. `projects`: the ones bots were made
+ * from; `worktrees`: the gateway's list, whose lines marked `mark` are theirs.
+ */
+export function aboveSteps(
+  all: readonly Above[],
+  { projects, worktrees, mark }: { projects: readonly string[]; worktrees: string; mark: string },
+): string[] {
+  const hold = ({ dir, whole }: Above) => {
+    const at = quote(dir);
+    const became = `[ -n "$k$q" ] && [ -L ${at} ] && fail ${quote(`${dir} became a link.`)};`;
+    if (whole) return `${became} above ${at} 1 && { ${noServers(at, true)} set -- --ro-bind ${at} ${at} "$@"; }`;
+    return (
+      `${became} above ${at} && { ${noServers(at)} xd=${at}; xe=; xl=; for f in ${every("$xd")}; do case "\${f##*/}" in *"$N"*) continue ;; .* | node_modules) xn=1 ;; *) xn= ;; esac; ` +
+      `if [ -L "$f" ]; then { [ -n "$xn" ] || [ -f "$f" ]; } && leads "$f"; elif [ -z "$xn" ] && [ -d "$f" ]; then xe=$xe--bind-try$N$f$N$f$N; fi; done; ` +
+      `${splitInto("$xe $xl")} set -- --ro-bind ${at} ${at} "$@"; }`
+    );
+  };
+  // A project in a folder held whole, or whose own name has a dot, isn't among the ones put back.
+  const hidden = (dir: string) =>
+    all.some((one) => one.whole && within(one.dir, dir)) || /^(\.|node_modules$)/.test(path.basename(dir));
+  const lines = [
+    ...all.map((one) => ({ dir: one.dir, line: hold(one) })),
+    ...projects.filter(hidden).map((dir) => ({
+      dir,
+      line: `[ -n "$q" ] && [ -d ${quote(dir)} ] && [ ! -L ${quote(dir)} ] && set -- --bind ${quote(dir)} ${quote(dir)} "$@"`,
+    })),
+  ].toSorted((a, b) => a.dir.split(path.sep).length - b.dir.split(path.sep).length);
+  const wholes = all.filter(({ whole }) => whole).map(({ dir }) => `${quote(dir)}/?*/?*`);
+  const trees = wholes.length
+    ? [
+        `if [ -n "$q" ]; then xe=; T=$(printf '\\t'); [ -f ${quote(worktrees)} ] && while IFS= read -r l || [ -n "$l" ]; do case "$l" in *"$T"${mark}) l=\${l%"$T"*}; [ -d "$l" ] && [ ! -L "$l" ] && xe=$xe--bind$N$l$N$l$N ;; esac; done < ${quote(worktrees)}; ` +
+          // One the gateway hasn't listed yet: this session's own.
+          `case "$xv" in ${wholes.join(" | ")}) case "$N$xe" in *"$N$xv$N"*) ;; *) xe=$xe--bind$N$xv$N$xv$N ;; esac ;; esac; ${splitInto("$xe")} fi`,
+      ]
+    : [];
+  return [...lines.map(({ line }) => line), ...trees];
+}
+
+/** Whether a name at the top of the home folder (`$f`) is put back read-only: every file but Claude's, and the folders looked for. */
+export const homeHeld = `case "\${f##*/}" in ${HOME_WRITTEN}) false ;; ${DIR_NAMES}) true ;; *) [ -f "$f" ] ;; esac`;
+/**
+ * The top of the home folder: what a link there leads to; and where the folder isn't emptied for the session (`HL`), its files too. In a
+ * project's session, what `~/.claude` lends every session besides what is held in all of them. After every folder held in place.
+ */
+export const homeFilesStep = (home: string, claudeDir: string) =>
+  `[ -n "$k$q" ] && xd=$(readlink -f -- ${quote(home)}) && { [ -z "$xj" ] || case "$xd/" in "$xj"/*) false ;; esac; } && { xe=; xl=; for f in ${every("$xd")}; do case "$f" in *"$N"*) continue ;; esac; ${homeHeld} || continue; if [ -L "$f" ]; then leads "$f"; elif [ -z "$HL" ] && [ -e "$f" ]; then xe=$xe--ro-bind-try$N$f$N$f$N; fi; done; ` +
+  `[ -n "$q" ] && for f in ${["rules", "output-styles", "workflows", "settings.local.json"].map((name) => quote(path.join(claudeDir, name))).join(" ")} ${quote(claudeDir)}/*.md; do [ -e "$f" ] && leads "$f"; done; ` +
+  `${noServers("$xd")} ${splitInto("$xe $xl")} }`;
+
+// ---- the rules for the file tools --------------------------------------------------------------------------------------------
+
+const names = (dir: string) => [
+  ...ABOVE_FILES.map((name) => path.join(dir, name)),
+  ...ABOVE_DIRS.map((name) => path.join(dir, name, "**")),
+];
+
+/** The paths no file tool writes above `botDir`, as globs for an `Edit` rule. `kept`: folders a session writes in, wherever they are. */
+export function aboveGlobs(tops: AboveTops, botDir: string, kept: readonly string[], claudeDir: string): string[] {
+  const { home, own } = tops;
+  const dotted = (dir: string) =>
+    [botDir, ...kept].some((one) => within(dir, one) && path.relative(dir, one).split(path.sep)[0]!.startsWith("."));
+  const held = foldersAbove(tops).flatMap(({ dir, whole }) => (!whole && within(botDir, dir) ? [] : [dir]));
+  // Each project's folder in T3's worktrees is above them too.
+  const inside = own.slice(1).map((dir) => path.join(dir, "*"));
+  return [
+    ...[...held, ...inside].flatMap((dir) => [
+      ...names(dir),
+      dotted(dir) ? path.join(dir, ".claude", "**") : path.join(dir, ".*"),
+    ]),
+    ...(within(botDir, home)
+      ? []
+      : [
+          ...names(home),
+          ...["*.md", "*.json", "rules/**", "output-styles/**", "workflows/**"].map((name) =>
+            path.join(claudeDir, name),
+          ),
+        ]),
+  ];
+}
+
+// ---- what is already there ---------------------------------------------------------------------------------------------------
+
+/** `obeyed`: text every session under it reads as instructions. `runs`: it starts a program, or changes how one runs. */
+export type FoundAbove = { file: string; does: "obeyed" | "runs" };
+const OBEYED = [
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  ".claude/CLAUDE.md",
+  ".claude/rules",
+  ".claude/skills",
+  ".claude/agents",
+  ".claude/commands",
+];
+const RUNS = [
+  ".mcp.json",
+  ".claude/settings.json",
+  ".claude/settings.local.json",
+  ".git",
+  "node_modules",
+  "package.json",
+  "bunfig.toml",
+  ".npmrc",
+  ".envrc",
+  ".mise.toml",
+  "mise.toml",
+  ".tool-versions",
+];
+const there = (file: string) => {
+  try {
+    const found = lstatSync(file);
+    if (found.isDirectory()) return readdirSync(file).length > 0;
+    // Kinbot keeps an empty `bunfig.toml` in its folder, so nobody else makes one.
+    if (path.basename(file) === "bunfig.toml" && found.isFile())
+      return readFileSync(file, "utf8")
+        .split("\n")
+        .some((line) => line.trim() && !line.trim().startsWith("#"));
+    return !found.isFile() || found.size > 0;
+  } catch {
+    return false;
+  }
+};
+const look = (dir: string): FoundAbove[] => [
+  ...OBEYED.map((name) => ({ file: path.join(dir, name), does: "obeyed" as const })),
+  ...RUNS.map((name) => ({ file: path.join(dir, name), does: "runs" as const })),
+];
+
+const foundIn = (dirs: string[]) => dirs.flatMap(look).filter(({ file }) => there(file));
+
+/**
+ * The files a session of a bot reads or runs from above, which Kinbot never puts there. `planted`: in Kinbot's and T3's folders, where
+ * nobody does. `yours`: in the home folder, or above a project, where they may be the owner's.
+ */
+export function findAbove(tops: AboveTops, claudeDir: string): { planted: FoundAbove[]; yours: FoundAbove[] } {
+  const all = foldersAbove(tops);
+  const projects = tops.own.slice(1).flatMap((dir) => {
+    try {
+      return readdirSync(dir, { withFileTypes: true })
+        .filter((entry) => entry.isDirectory() && !existsSync(path.join(dir, entry.name, ".git")))
+        .map((entry) => path.join(dir, entry.name));
+    } catch {
+      return [];
+    }
+  });
+  const ofClaude = (file: string) => within(claudeDir, file); // the owner's own Claude settings, which every session of theirs reads
+  return {
+    planted: foundIn([...all.filter(({ whole }) => whole).map(({ dir }) => dir), ...projects]),
+    yours: foundIn([...all.filter(({ whole }) => !whole).map(({ dir }) => dir), tops.home]).filter(
+      ({ file }) =>
+        !ofClaude(file) &&
+        (/\.(md|local\.md)$|\.mcp\.json$/.test(file) || file.includes(`${path.sep}.claude${path.sep}`)),
+    ),
+  };
+}

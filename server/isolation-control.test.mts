@@ -226,6 +226,13 @@ test("a T3 that hides an instance's secret environment values is not rewritten",
   assert.equal(t3.updates().length, 0);
 });
 
+test("turning it on writes what Claude reads in a conversation with people beside the wrapper", async (t) => {
+  const { make, wrapper } = setup(t);
+  await make(fakeT3({ claudeAgent: { driver: "claudeAgent" } })).enable();
+  const settings = JSON.parse(readFileSync(path.join(path.dirname(wrapper), "kinbot-people-settings.json"), "utf8"));
+  assert.match(JSON.stringify(settings.hooks.PreToolUse), /memory_remember/);
+});
+
 test("when T3 does not answer, enabling fails with its error and the status says the state is unknown", async (t) => {
   const { paths, make } = setup(t);
   const on = fakeT3({ claudeAgent: { driver: "claudeAgent" } });

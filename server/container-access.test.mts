@@ -31,6 +31,7 @@ import {
   writeBotWorktrees,
   writeContainerBots,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { later } from "./test-cleanup.mts";
 import { needsSandboxHost } from "./test-platform.mts";
 
@@ -75,6 +76,7 @@ function install(t: TestContext, { bin = (bwrap as { bwrap: string }).bwrap }: {
   for (const dir of [...plan.required, l.alpha, l.beta, l.project, l.own, path.dirname(l.engine)])
     mkdirSync(dir, { recursive: true });
   const fake = path.join(root, "fake-claude");
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),
     script: renderWrapper({ bwrap: bin, claude: fake, plan }),

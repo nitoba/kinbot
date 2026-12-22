@@ -2,6 +2,7 @@
 // session gets this address and a bearer of its own; T3's address and bearer for it come from the relay outside the sandbox
 // (`t3-tools-relay.mts`) and stay in this process's memory. What passes is what `t3-tools-rules.mts` lets through, for that bot.
 //   POST /mcp/t3/session   the relay opens a session, or says one is still there (its key only)
+//   POST /mcp/t3/whose     the wrapper asks whose a conversation is, before its session starts (the relay's key only)
 //   *    /mcp/t3           the session's T3 tools
 //   *    /mcp/t3/up/<name> one of the owner's MCP servers T3 serves that session itself: in a person's turn, as Executor's (`upGuard`)
 // A refusal is logged with the bot and the tool, never what was asked.
@@ -166,9 +167,12 @@ export function createT3ToolsProxy({
   boundTo = async () => undefined,
   routineChanged,
   routineCall,
+  ownersAlone,
   log = (line: string) => console.warn(line),
   now = Date.now,
 }: {
+  /** Whether a bot's conversation is the owner's alone (`people-lock.mts`). Without it, or when it can't be told, it counts as people's. */
+  ownersAlone?: (slug: string, threadId: string) => Promise<boolean>;
   /** (stage 4) A bot made, changed or deleted a routine of its own (T3 said it did), for the action log. */
   routineChanged?: (slug: string, change: "created" | "changed" | "deleted", enabled: boolean | null) => void;
   /**
@@ -253,6 +257,17 @@ export function createT3ToolsProxy({
       }),
     );
     return json(res, 200, { ok: true });
+  }
+
+  async function whose(req: IncomingMessage, res: ServerResponse, bearer: string | null) {
+    if (!tokenMatches(bearer, secret)) return json(res, 401, { error: "unauthorized" });
+    try {
+      const { cwd, threadId } = JSON.parse((await read(req, 64 << 10)).toString("utf8"));
+      const bot = await ownership.botOf(String(cwd), String(threadId));
+      return json(res, 200, { owner: !!bot && !!ownersAlone && (await ownersAlone(bot.slug, String(threadId))) });
+    } catch {
+      return json(res, 503, { error: "Kinbot can't tell now." });
+    }
   }
 
   /** One of T3's attachments that is in the thread's view, so the session reads it. */
@@ -407,6 +422,7 @@ export function createT3ToolsProxy({
     if (!localRequest(req)) return json(res, 403, { error: "T3's tools only accept local requests." });
     const bearer = bearerToken(req.headers.authorization);
     if (pathname === "/mcp/t3/session" && req.method === "POST") return openSession(req, res, bearer);
+    if (pathname === "/mcp/t3/whose" && req.method === "POST") return whose(req, res, bearer);
     const session = bearer ? sessions.get(bearer) : undefined;
     // Not a 401, which would send the client looking for a sign-in: the relay speaks for its session again within seconds of a restart.
     if (!session) return json(res, 503, { error: DOWN });

@@ -420,6 +420,7 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
 const toggle = () => document.querySelector('[role="switch"]')!;
 
 const switchOf = () => document.querySelector('[role="switch"][aria-label="No limits"]');
+const toasts = () => (mod.useApp as unknown as { getState: () => { toast: string | null } }).getState().toast ?? "";
 const noLimits = async () => (await access.view("atlas", false)).noLimits ?? null;
 
 test("No limits: off, it says what it is; on takes a yes to a question in plain words, and the levels show as kept", async () => {
@@ -455,9 +456,52 @@ test("No limits: off, it says what it is; on takes a yes to a question in plain 
   assert.ok(!text().includes("Executor's programs, where nothing can be checked, are off"));
   await env.click(switchOf() as Element);
   await until(() => !text().includes("No limits is on"), "off again");
+  await until(() => toasts().includes("Atlas has its limits again"), "what is back");
   assert.equal(await noLimits(), null);
   assert.ok(!text().includes("These levels are kept"));
   assert.ok(radios("Access to Gmail").every((one) => !(one as HTMLButtonElement).disabled));
+});
+
+const waiting = (id: string, slug: string, state: string, subject: object) => ({
+  id,
+  bot: { slug, name: slug },
+  state,
+  subject,
+});
+
+test("No limits off, a bot of before with no level picked isn't said to have limits; requests waiting are in the question", async () => {
+  const unlimited = createToolAccess({
+    store: createToolAccessStore({ file: join(folder, "before.json"), existingBots: async () => ["atlas"] }),
+    catalog,
+    executorOn: () => true,
+  });
+  answer.routes = createToolAccessRoutes({ access: unlimited, ...common, knowsBot: async () => true }).handle;
+  const tool = { kind: "tool", appId: "gmail" };
+  mod.useCallApprovals.setState({
+    requests: [
+      waiting("1", "atlas", "pending", tool),
+      waiting("2", "atlas", "pending", tool),
+      waiting("3", "atlas", "approved", tool),
+      waiting("4", "beta", "pending", tool),
+      waiting("5", "atlas", "pending", { kind: "tool", appId: "mcp:mail" }),
+      waiting("6", "atlas", "pending", { kind: "vault" }),
+    ],
+  });
+  try {
+    await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+    await until(() => switchOf() !== null, "the switch");
+    await env.click(switchOf() as Element);
+    await until(() => text().includes("2 requests of this bot are waiting for your approval"), "the requests");
+    assert.ok(!text().includes("T3"), "nobody has to know what that is");
+    await env.click(env.buttonNamed("Turn on “No limits”"));
+    await until(() => text().includes("No limits is on"), "on");
+    assert.ok(!text().includes("These levels are kept"), "none is");
+    await env.click(switchOf() as Element);
+    await until(() => toasts().includes("Atlas is back to how it was"), "what it is now");
+    assert.ok(!toasts().includes("Atlas has its limits again"));
+  } finally {
+    answer.routes = null;
+  }
 });
 
 test("No limits warns louder when other people or a chat app reach the bot; someone invited can only turn it off", async () => {
@@ -478,7 +522,7 @@ test("No limits warns louder when other people or a chat app reach the bot; some
     await until(() => switchOf() !== null, "the switch");
     await env.click(switchOf() as Element);
     await until(() => text().includes("Other people talk to this bot"), "the people");
-    assert.ok(text().includes("This bot takes messages from Telegram and WhatsApp"));
+    assert.ok(text().includes("This bot can take messages from Telegram and WhatsApp"));
     await env.unmount();
     seen.person = true;
     await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));

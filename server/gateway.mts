@@ -147,6 +147,7 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createHearsFrom } from "./hears-from.mts";
 import { createFineAccess, VAULT_MARK } from "./fine-access.mts";
 import { createCallOrigin } from "./call-origin.mts";
 import { carryAsks, createVaultAskStore } from "./vault-asks.mts";
@@ -2947,6 +2948,8 @@ const vaultAccess = createVaultAccess({
 });
 /** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
 async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
+  // ("Acesso fino") Nor with a "No limits" left by one that had its name: when that can't be taken away, no bot is made.
+  await fineAccess.startsLimited(slug);
   // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
   // an unreadable one gives no bot anything, and with none at all every bot still has every item, as before.
   await vaultAccess
@@ -2957,10 +2960,6 @@ async function startsWithNothing(slug: string, { project = false }: { project?: 
         error instanceof Error ? error.message : error,
       ),
     );
-  // ("Acesso fino") Nor "No limits". Levels that can't be read or written give no bot anything.
-  await fineAccess
-    .startsLimited(slug)
-    .catch((error: Error) => console.warn(`[tool-access] ${slug} is new, but:`, error.message));
   await connectorBots.newBot(slug, { mcp: !project });
 }
 /**
@@ -4611,14 +4610,12 @@ const fineAccess = createFineAccess({
     mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   }),
   rights: (personId, slug) => botRights(personId, slug),
-  hearsFrom: async (slug) => {
-    const own = (await threadRooms()).filter((room) => room.members.some((member) => member.slug === slug));
-    const people = await Promise.all(own.map(async (room) => room.privateChat || (await roomReaders(room))?.length));
-    const channels = (["telegram", "whatsapp"] as const).map(async (id) =>
-      (await channelHub.ownerBot(id))?.slug === slug ? [id] : [],
-    );
-    return { people: people.some(Boolean), channels: (await Promise.all(channels)).flat() };
-  },
+  hearsFrom: createHearsFrom({
+    onlyOwner,
+    rooms: () => threadRooms(),
+    readers: (room) => roomReaders(room),
+    reaches: (channel, slug) => channelHub.reaches(channel, slug),
+  }),
   organizationPeople: (slug) => {
     const org = organizationsLink.store()?.botOrganization(slug);
     return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];

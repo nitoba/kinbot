@@ -1126,6 +1126,10 @@ export function createChannelHub({
       const owner = adapters.get(id)?.identity.owner();
       return owner ? chatBotOf(id, owner.id, await bots()) : null;
     },
+    /** Whether the owner's chat on a channel can be with this bot: it is now, or `/use` or a reply there would make it so. */
+    async reaches(id: ChannelId, slug: string) {
+      return Boolean(adapters.get(id)?.identity.owner()) && (await bots()).some((bot) => bot.slug === slug);
+    },
     /** Where a one-time link goes, once (the `/go/<token>` route). */
     useLink: (token: string) => store.useLink(token, iso()),
     status(id: ChannelId) {

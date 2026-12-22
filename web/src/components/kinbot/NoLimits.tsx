@@ -119,7 +119,7 @@ export function NoLimitsConfirm({
           title={t("tools.free.ask.keeps")}
           items={[
             t("tools.free.ask.vault"),
-            t("tools.free.ask.t3"),
+            t("tools.free.ask.commands"),
             t("tools.free.ask.people"),
             ...(servers ? [t("tools.free.ask.servers")] : []),
           ]}

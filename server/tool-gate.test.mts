@@ -882,6 +882,20 @@ test("a new app limits no bot the owner took the limits off", async (t) => {
   assert.deepEqual(await access.wouldLimit("executor|org", ["bank"]), ["diario"]);
 });
 
+test("the first app of an empty Executor is said to come in free for a bot with No limits on, and can start limited", async (t) => {
+  const { apps, catalog, call, tool, access } = await setup(t, { old: ["notas"], holdMs: 10 });
+  const [gmail] = apps.splice(0);
+  await access.baseline(["notas"]);
+  await access.setNoLimits("notas", true, "Bruno");
+  assert.deepEqual(await access.wouldBeFree("executor|org"), ["notas"]);
+  await access.startEmpty("executor|org");
+  apps.push(gmail!);
+  catalog.invalidate();
+  assert.equal((await tool("notas", "execute", PROGRAM)).said, "ran", "while it is on");
+  await access.setNoLimits("notas", false, "");
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
+});
+
 test("No limits is for Executor's apps: an MCP server keeps the level it has", async (t) => {
   const { gate, access } = await setup(t, { holdMs: 10 });
   await access.setNoLimits("contas", true, "Bruno");

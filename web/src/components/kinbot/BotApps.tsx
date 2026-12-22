@@ -342,13 +342,17 @@ export function BotAppsPage({ slug }: { slug: string }) {
     };
   }, [load, slug]);
 
-  const save = (what: string, change: () => Promise<ToolAccessView>, said = t("tools.saved")) => {
+  const save = (
+    what: string,
+    change: () => Promise<ToolAccessView>,
+    said = (_next: ToolAccessView) => t("tools.saved"),
+  ) => {
     setBusy(what);
     const at = ++latest.current;
     change()
       .then((next) => {
         if (at === latest.current) setView(next);
-        toast(said);
+        toast(said(next));
       })
       .catch((cause: unknown) => {
         toast(cause instanceof Error && cause.message ? cause.message : t("tools.saveFailed"));
@@ -450,7 +454,15 @@ export function BotAppsPage({ slug }: { slug: string }) {
             mayTurnOn={!view.tightenOnly}
             busy={busy === "no-limits"}
             onChange={(on) =>
-              on ? setAskFree(true) : save("no-limits", () => setNoLimits(slug, false), t("tools.free.nowOff"))
+              on
+                ? setAskFree(true)
+                : save(
+                    "no-limits",
+                    () => setNoLimits(slug, false),
+                    (next) =>
+                      // A bot of before with no level picked has no limits to go back to.
+                      t(next.limited ? "tools.free.nowOff" : "tools.free.nowBack", { bot: bot?.name ?? slug }),
+                  )
             }
           />
         )}
@@ -521,7 +533,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
             </Empty>
           </Card>
         )}
-        {free && apps.length > 0 && (
+        {free && apps.some((app) => app.level !== null) && (
           <p className="kin-ta-parked kin-swap">
             <ZapIcon size={14} aria-hidden="true" /> {t("tools.free.parked")}
           </p>
@@ -567,7 +579,11 @@ export function BotAppsPage({ slug }: { slug: string }) {
           onClose={() => setAskFree(false)}
           onConfirm={() => {
             setAskFree(false);
-            save("no-limits", () => setNoLimits(slug, true), t("tools.free.nowOn", { bot: bot?.name ?? slug }));
+            save(
+              "no-limits",
+              () => setNoLimits(slug, true),
+              () => t("tools.free.nowOn", { bot: bot?.name ?? slug }),
+            );
           }}
         />
       )}

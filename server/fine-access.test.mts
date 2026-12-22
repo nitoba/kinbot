@@ -289,6 +289,73 @@ test("No limits on: what waited for Executor's apps waits no more; the Vault's a
   assert.equal((await send("approved@example.com")).ok, false);
 });
 
+test("a request born as No limits was turned on leaves no yes for after it is off", async (t) => {
+  const { access, page } = await setup(t, { apiUrl: await mailApp(t) });
+  const send = () => access.gate.decide("novo", [{ app: "mail", tool: "send_mail", input: { to: "a@example.com" } }]);
+  await send();
+  const [asked] = await access.approvals.recent();
+  await page("PUT", SWITCH, { noLimits: true });
+  // Read as one that asks before the switch, written down after it.
+  const { bot: of, hash, group, subject, from } = asked!;
+  const late = await access.approvals.ensure({ bot: of, hash, group, subject, from });
+  await access.approvals.decide(late.id, "approve", "Bruno");
+  await page("PUT", SWITCH, { noLimits: false });
+  assert.equal((await send()).ok, false);
+});
+
+/** Something the test says has happened. */
+function signal() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+test("off asked while on still waits for Executor's list comes after it", async (t) => {
+  const asked = signal();
+  const listing = signal();
+  const server = http.createServer(async (_req, res) => {
+    listing.resolve();
+    await asked.promise;
+    res.end("[]");
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => (server.closeAllConnections(), server.close()));
+  const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const { access, page, logged } = await setup(t, { apiUrl });
+  const on = page("PUT", SWITCH, { noLimits: true });
+  await listing.promise;
+  const off = page("PUT", SWITCH, { noLimits: false });
+  // The off has the time to overtake, if it could.
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  asked.resolve();
+  await Promise.all([on, off]);
+  assert.equal((await access.access.view("novo", false)).noLimits, null);
+  assert.deepEqual(logged, ["tool.no-limits novo true", "tool.no-limits novo false"]);
+});
+
+test("a bot isn't made over a No limits left by one with its name that can't be taken away", async (t) => {
+  let full = false;
+  const { access, page } = await setup(t, {
+    checkKeys: () => {
+      if (full) throw new Error("no space left");
+    },
+  });
+  await page("PUT", SWITCH, { noLimits: true });
+  full = true;
+  await assert.rejects(access.startsLimited("novo"), /no space left/);
+  await access.startsLimited("outro");
+  full = false;
+  await access.startsLimited("novo");
+  assert.equal((await access.access.view("novo", false)).noLimits, null);
+  const first = await setup(t, {
+    checkKeys: () => {
+      throw new Error("no space left");
+    },
+  });
+  await first.access.startsLimited("novo");
+});
+
 test("a call held for an answer goes on when No limits is turned on", async (t) => {
   const { access, page } = await setup(t, { apiUrl: await mailApp(t), holdMs: 30_000 });
   const held = access.gate.decide("novo", [{ app: "mail", tool: "send_mail", input: { to: "a@example.com" } }]);
@@ -307,6 +374,11 @@ test("who else a bot hears is told to the server's owner alone, and No limits do
   assert.deepEqual((await seen()).hears, { people: true, channels: ["telegram"] });
   state.who = person(membership(ORG_A, "admin"));
   assert.equal((await seen()).hears, undefined);
+  const broken = await setup(t, { hearsFrom: () => Promise.reject(new Error("no answer")) });
+  assert.deepEqual((await broken.access.access.view("novo", false)).hears, {
+    people: true,
+    channels: ["telegram", "whatsapp"],
+  });
   state.who = null;
   await page("PUT", SWITCH, { noLimits: true });
   await ask(access, "a@example.com");

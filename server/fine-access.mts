@@ -245,10 +245,11 @@ export function createFineAccess(deps: FineAccessDeps) {
       // Off is less than before: what runs for the bot in Executor stops, programs first of all.
       if (!on) deps.revoke(slug);
       deps.record(req, slug, "tool.no-limits", { on });
-      if (!on) return;
-      for (const { bot, appId } of approvals.blocked())
-        if (bot.slug === slug && ofExecutor(appId)) approvals.unblock(slug, appId);
-      // Nobody is asked about Executor's apps now. The Vault's requests and the MCP servers' keep waiting.
+      if (on)
+        for (const { bot, appId } of approvals.blocked())
+          if (bot.slug === slug && ofExecutor(appId)) approvals.unblock(slug, appId);
+      // On, nobody is asked about Executor's apps. Off, one asked as it was turned on, and its yes, are from then: neither may let a
+      // call through now. The Vault's requests and the MCP servers' keep waiting.
       await approvals
         .release(slug, ({ subject }) => subject.kind === "tool" && ofExecutor(subject.appId))
         .catch((error: Error) => log(`[approvals] couldn't save what stopped waiting: ${error.message}`));

@@ -254,6 +254,8 @@ test("the audit keeps a mark, never the secret, in what it stores and in what it
     // A row written before the mask existed is masked on the way out.
     raw.recordAudit({ action: "old", target: `token ${GH}` });
     assert.ok(!JSON.stringify(db.listAudit({})).includes(GH));
+    raw.close();
+    db.close(); // Windows doesn't delete an open file
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }

@@ -2,7 +2,16 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "./testdirs.mts"; // The real path: macOS's /var is a link
@@ -21,7 +30,7 @@ const post = (at: string, bearer: string, body: unknown) =>
   });
 
 test("the gateway serves a bot's session T3's tools, for the relay's key only, and without a login", async (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "t3-tools-gateway-"));
+  const root = realpathSync.native(mkdtempSync(path.join(tmpdir(), "t3-tools-gateway-"))); // whole: Windows' TEMP has a short name
   const botsRoot = path.join(root, "bots");
   const bot = path.join(botsRoot, "alpha");
   mkdirSync(path.join(bot, ".bot"), { recursive: true });
@@ -45,6 +54,7 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
     env: {
       PATH: path.dirname(process.execPath),
       HOME: home,
+      USERPROFILE: home, // os.homedir() on Windows
       KINBOT_HOME: dataRoot,
       CODEX_HOME: path.join(root, "codex"),
       HOST: "127.0.0.1",
@@ -79,7 +89,7 @@ test("the gateway serves a bot's session T3's tools, for the relay's key only, a
   });
   const info = path.join(appKeysDir(home, dataRoot), "t3-tools.json");
   assert.ok(existsSync(info), said);
-  assert.equal(statSync(info).mode & 0o077, 0, "nobody else reads the key");
+  if (process.platform !== "win32") assert.equal(statSync(info).mode & 0o077, 0, "nobody else reads the key");
   const { url, secret } = JSON.parse(readFileSync(info, "utf8"));
   const token = "c".repeat(64);
   const session = {

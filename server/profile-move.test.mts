@@ -29,6 +29,8 @@ import type { Profile } from "./profiles.mts";
 import { createRooms } from "./rooms.mts";
 import { createVault } from "./vault.mts";
 import { createVaultAccess } from "./vault-access.mts";
+import { later } from "./test-cleanup.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 const PROFILE: Profile = {
   id: "work",
@@ -68,9 +70,12 @@ const routine = (title: string): ArchivedRoutine => ({
   ownThread: false,
 });
 
+/** `copyBotFolder` refuses a system where a folder can't be read without following a link a bot swaps in: Windows. */
+const needsCopy = notOnWindows("a bot's folder isn't copied on Windows (COPY_UNSAFE)");
+
 async function setup(t: TestContext, options: { wasArchived?: boolean } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "profile-move-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const home = path.join(root, "kinbot");
   const osHome = path.join(root, "os");
   const botsRoot = path.join(home, "bots");
@@ -250,7 +255,7 @@ async function setup(t: TestContext, options: { wasArchived?: boolean } = {}) {
   await mkdir(path.join(botsRoot, "atlas", ".bot"), { recursive: true });
   await writeFile(path.join(botsRoot, "atlas", ".bot", "bot.json"), JSON.stringify({ name: "Atlas (personal)" }));
   const store: OrganizationsStore = openOrganizationsStore(keysDir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [{ slug: "atlas" }], rooms: [] });
   const home1 = store.list()[0]!.id;
   const vault = createVault({ file: path.join(home, "vault.enc"), keyFile: path.join(home, ".vault-key") });
@@ -440,108 +445,112 @@ test("the preview refuses a name taken, a Vault it can't open and says so; anoth
   await assert.rejects(s.move.preview("nobody"), /Profile not found/);
 });
 
-test("a move brings the bots, Vault, rooms, memory and routines into a new organization, and never writes the profile", async (t) => {
-  const s = await setup(t);
-  const before = snapshot(s.profileDir);
-  const started = await s.move.start("work");
-  assert.equal(started.state, "running");
-  await s.move.idle();
-  const journal = await readJournal(s.journalDir);
-  assert.equal(journal.state, "done", journal.error ?? "");
-  const org = journal.org.id!;
-  assert.equal(s.store.find(org)?.name, "Acme");
-  assert.equal(s.calls.filter((call) => call === "stop").length, 1, "its gateway was stopped (archived)");
+test(
+  "a move brings the bots, Vault, rooms, memory and routines into a new organization, and never writes the profile",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const before = snapshot(s.profileDir);
+    const started = await s.move.start("work");
+    assert.equal(started.state, "running");
+    await s.move.idle();
+    const journal = await readJournal(s.journalDir);
+    assert.equal(journal.state, "done", journal.error ?? "");
+    const org = journal.org.id!;
+    assert.equal(s.store.find(org)?.name, "Acme");
+    assert.equal(s.calls.filter((call) => call === "stop").length, 1, "its gateway was stopped (archived)");
 
-  // The bots: new places, the registry first, the folder whole.
-  assert.deepEqual(s.store.placements().bots, { atlas: s.home1, "atlas-2": org, beam: org });
-  const moved = path.join(s.botsRoot, "atlas-2");
-  assert.equal(
-    await readFile(path.join(moved, "memory", "MEMORY.md"), "utf8"),
-    "# atlas memory\n\nThe office code is 4711.\n",
-  );
-  assert.equal(await readFile(path.join(moved, "library", "notes.md"), "utf8"), "library note\n");
-  assert.ok(existsSync(path.join(moved, ".git", "HEAD")), "its git history");
-  assert.equal(readlinkSync(path.join(moved, "link-inside")), "library/notes.md");
-  assert.ok(!existsSync(path.join(moved, "link-outside")), "a link that reaches out isn't copied");
-  assert.ok(!existsSync(path.join(moved, ".mcp.json")), "what names the profile's gateway isn't copied");
-  const meta = JSON.parse(await readFile(path.join(moved, ".bot", "bot.json"), "utf8"));
-  assert.equal(meta.name, "Atlas");
-  assert.equal(meta.color, "amber");
-  assert.equal(meta.primary, false, "never a second main bot");
-  for (const key of ["projectId", "mainThreadId", "model", "createdBy", "brief"])
-    assert.ok(!(key in meta), `${key} stays behind`);
-  assert.equal(
-    JSON.parse(await readFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), "utf8")).createdBy,
-    undefined,
-  );
-  assert.equal(
-    await readFile(path.join(s.botsRoot, "atlas", ".bot", "bot.json"), "utf8"),
-    '{"name":"Atlas (personal)"}',
-    "this install's atlas is untouched",
-  );
-  assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")));
+    // The bots: new places, the registry first, the folder whole.
+    assert.deepEqual(s.store.placements().bots, { atlas: s.home1, "atlas-2": org, beam: org });
+    const moved = path.join(s.botsRoot, "atlas-2");
+    assert.equal(
+      await readFile(path.join(moved, "memory", "MEMORY.md"), "utf8"),
+      "# atlas memory\n\nThe office code is 4711.\n",
+    );
+    assert.equal(await readFile(path.join(moved, "library", "notes.md"), "utf8"), "library note\n");
+    assert.ok(existsSync(path.join(moved, ".git", "HEAD")), "its git history");
+    assert.equal(readlinkSync(path.join(moved, "link-inside")), "library/notes.md");
+    assert.ok(!existsSync(path.join(moved, "link-outside")), "a link that reaches out isn't copied");
+    assert.ok(!existsSync(path.join(moved, ".mcp.json")), "what names the profile's gateway isn't copied");
+    const meta = JSON.parse(await readFile(path.join(moved, ".bot", "bot.json"), "utf8"));
+    assert.equal(meta.name, "Atlas");
+    assert.equal(meta.color, "amber");
+    assert.equal(meta.primary, false, "never a second main bot");
+    for (const key of ["projectId", "mainThreadId", "model", "createdBy", "brief"])
+      assert.ok(!(key in meta), `${key} stays behind`);
+    assert.equal(
+      JSON.parse(await readFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), "utf8")).createdBy,
+      undefined,
+    );
+    assert.equal(
+      await readFile(path.join(s.botsRoot, "atlas", ".bot", "bot.json"), "utf8"),
+      '{"name":"Atlas (personal)"}',
+      "this install's atlas is untouched",
+    );
+    assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")));
 
-  // The Vault: the same items, sealed with this install's key, in the new organization; each bot's list is its own items.
-  const items = await s.vault.list();
-  assert.deepEqual(items.map((item) => item.id).toSorted(), [s.login.id, s.contact.id].toSorted());
-  assert.equal((await s.vault.get(s.login.id, { reveal: true }))?.password, "s3cret-pass");
-  assert.equal(s.store.vaultItemOrganization(s.login.id), org);
-  assert.equal(s.store.vaultItemOrganization(s.contact.id), org);
-  assert.deepEqual(await s.access.itemsFor("atlas-2"), [s.login.id]);
-  assert.deepEqual(
-    [...(await s.access.itemsFor("beam"))].toSorted(),
-    [s.login.id, s.contact.id].toSorted(),
-    '"all" becomes the items that moved',
-  );
+    // The Vault: the same items, sealed with this install's key, in the new organization; each bot's list is its own items.
+    const items = await s.vault.list();
+    assert.deepEqual(items.map((item) => item.id).toSorted(), [s.login.id, s.contact.id].toSorted());
+    assert.equal((await s.vault.get(s.login.id, { reveal: true }))?.password, "s3cret-pass");
+    assert.equal(s.store.vaultItemOrganization(s.login.id), org);
+    assert.equal(s.store.vaultItemOrganization(s.contact.id), org);
+    assert.deepEqual(await s.access.itemsFor("atlas-2"), [s.login.id]);
+    assert.deepEqual(
+      [...(await s.access.itemsFor("beam"))].toSorted(),
+      [s.login.id, s.contact.id].toSorted(),
+      '"all" becomes the items that moved',
+    );
 
-  // The rooms: in the new organization, its members' new slugs, every member in it; its history stays.
-  const [room] = (await s.rooms.list()).filter((candidate) => candidate.id === journal.rooms[0]!.id);
-  assert.equal(s.store.roomOrganization(room!.id), org);
-  assert.deepEqual(
-    room!.members.map((member) => member.slug),
-    ["atlas-2", "beam"],
-  );
-  assert.ok(
-    room!.members.every((member) => member.threadId === null),
-    "new conversations, not the profile's",
-  );
-  assert.equal(room!.settings.lead, "atlas-2");
-  assert.equal(room!.settings.model, "inherit");
-  assert.deepEqual(room!.routing, { "atlas-2": "research", beam: "builds" });
-  assert.equal(room!.turns.length, 0);
-  assert.equal(room!.name, "Standup (Acme)", "a room's name is unique here");
+    // The rooms: in the new organization, its members' new slugs, every member in it; its history stays.
+    const [room] = (await s.rooms.list()).filter((candidate) => candidate.id === journal.rooms[0]!.id);
+    assert.equal(s.store.roomOrganization(room!.id), org);
+    assert.deepEqual(
+      room!.members.map((member) => member.slug),
+      ["atlas-2", "beam"],
+    );
+    assert.ok(
+      room!.members.every((member) => member.threadId === null),
+      "new conversations, not the profile's",
+    );
+    assert.equal(room!.settings.lead, "atlas-2");
+    assert.equal(room!.settings.model, "inherit");
+    assert.deepEqual(room!.routing, { "atlas-2": "research", beam: "builds" });
+    assert.equal(room!.turns.length, 0);
+    assert.equal(room!.name, "Standup (Acme)", "a room's name is unique here");
 
-  // The shared memory of the organization.
-  assert.equal(
-    await readFile(path.join(s.appDir, "orgs", org, "shared-memory.md"), "utf8"),
-    "# Shared facts (all Bots)\n\nWe close at 18h.\n",
-  );
+    // The shared memory of the organization.
+    assert.equal(
+      await readFile(path.join(s.appDir, "orgs", org, "shared-memory.md"), "utf8"),
+      "# Shared facts (all Bots)\n\nWe close at 18h.\n",
+    );
 
-  // Routines wait for the organization's AI account, and are said to.
-  assert.ok(journal.notes.some((note) => note.code === "routines-waiting" && note.count === 2));
-  assert.equal(s.imported.length, 0);
+    // Routines wait for the organization's AI account, and are said to.
+    assert.ok(journal.notes.some((note) => note.code === "routines-waiting" && note.count === 2));
+    assert.equal(s.imported.length, 0);
 
-  // The profile was only read.
-  assert.equal(snapshot(s.profileDir), before);
-  const done = await s.move.status("work");
-  assert.equal(done.move?.state, "done");
-  assert.equal(done.move?.canUndo, true);
-  assert.equal(done.move?.canResume, true, "the routines can be tried again");
-  await assert.rejects(s.move.start("work"), /moved already/);
+    // The profile was only read.
+    assert.equal(snapshot(s.profileDir), before);
+    const done = await s.move.status("work");
+    assert.equal(done.move?.state, "done");
+    assert.equal(done.move?.canUndo, true);
+    assert.equal(done.move?.canResume, true, "the routines can be tried again");
+    await assert.rejects(s.move.start("work"), /moved already/);
 
-  // The account is connected: the routines come, paused (the importer's rule), once.
-  s.state.routinesReady = true;
-  await s.move.resume("work");
-  assert.deepEqual(
-    s.imported.map((one) => `${one.slug}:${one.title}`),
-    ["atlas-2:Morning brief", "atlas-2:Weekly sweep"],
-  );
-  assert.ok(!(await readJournal(s.journalDir)).notes.some((note) => note.code === "routines-waiting"));
-  assert.equal((await s.move.status("work")).move?.canResume, false);
-  await assert.rejects(s.move.resume("work"), /finished/);
-});
+    // The account is connected: the routines come, paused (the importer's rule), once.
+    s.state.routinesReady = true;
+    await s.move.resume("work");
+    assert.deepEqual(
+      s.imported.map((one) => `${one.slug}:${one.title}`),
+      ["atlas-2:Morning brief", "atlas-2:Weekly sweep"],
+    );
+    assert.ok(!(await readJournal(s.journalDir)).notes.some((note) => note.code === "routines-waiting"));
+    assert.equal((await s.move.status("work")).move?.canResume, false);
+    await assert.rejects(s.move.resume("work"), /finished/);
+  },
+);
 
-test("a move cut anywhere is finished, never doubled, and the profile is never half moved", async (t) => {
+test("a move cut anywhere is finished, never doubled, and the profile is never half moved", needsCopy, async (t) => {
   const s = await setup(t);
   // Cut in the middle of the bots: the first is in, the second isn't.
   s.state.failOn.add("prepare:beam");
@@ -595,68 +604,76 @@ test("a move cut anywhere is finished, never doubled, and the profile is never h
   assert.equal((await s.rooms.list()).length, roomsNow);
 });
 
-test("a gateway that stopped mid-move leaves a record that says so, and the move is finished or taken back from it", async (t) => {
-  const s = await setup(t);
-  await s.move.start("work");
-  await s.move.idle();
-  // As if the process died while it ran: the record says running, and nothing is running.
-  const file = path.join(s.journalDir, "work.json");
-  const journal = JSON.parse(await readFile(file, "utf8")) as MoveJournal;
-  journal.state = "running";
-  journal.step = "vault";
-  journal.vault.done = false;
-  journal.bots[0]!.granted = false;
-  // The first bot's folder was renamed in, and the record wasn't written before the cut: the folder is there, its row is.
-  journal.bots[0]!.state = "planned";
-  await writeFile(file, JSON.stringify(journal));
-  const inode = lstatSync(path.join(s.botsRoot, "atlas-2")).ino;
-  const shown = (await s.move.status("work")).move!;
-  assert.equal(shown.state, "interrupted");
-  assert.equal(shown.canResume, true);
-  assert.equal(shown.canUndo, true);
-  await s.move.resume("work");
-  await s.move.idle();
-  assert.equal((await readJournal(s.journalDir)).state, "done");
-  assert.equal((await s.vault.list()).length, 2, "the items that were in aren't doubled");
-  assert.equal(lstatSync(path.join(s.botsRoot, "atlas-2")).ino, inode, "a folder that is in isn't made again");
-  assert.equal(s.calls.filter((call) => call === "prepare:atlas-2").length, 1);
-});
+test(
+  "a gateway that stopped mid-move leaves a record that says so, and the move is finished or taken back from it",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    await s.move.start("work");
+    await s.move.idle();
+    // As if the process died while it ran: the record says running, and nothing is running.
+    const file = path.join(s.journalDir, "work.json");
+    const journal = JSON.parse(await readFile(file, "utf8")) as MoveJournal;
+    journal.state = "running";
+    journal.step = "vault";
+    journal.vault.done = false;
+    journal.bots[0]!.granted = false;
+    // The first bot's folder was renamed in, and the record wasn't written before the cut: the folder is there, its row is.
+    journal.bots[0]!.state = "planned";
+    await writeFile(file, JSON.stringify(journal));
+    const inode = lstatSync(path.join(s.botsRoot, "atlas-2")).ino;
+    const shown = (await s.move.status("work")).move!;
+    assert.equal(shown.state, "interrupted");
+    assert.equal(shown.canResume, true);
+    assert.equal(shown.canUndo, true);
+    await s.move.resume("work");
+    await s.move.idle();
+    assert.equal((await readJournal(s.journalDir)).state, "done");
+    assert.equal((await s.vault.list()).length, 2, "the items that were in aren't doubled");
+    assert.equal(lstatSync(path.join(s.botsRoot, "atlas-2")).ino, inode, "a folder that is in isn't made again");
+    assert.equal(s.calls.filter((call) => call === "prepare:atlas-2").length, 1);
+  },
+);
 
-test("taking a move back removes the copies, restores the profile, and leaves the profile as it was", async (t) => {
-  const s = await setup(t);
-  const before = snapshot(s.profileDir);
-  await s.move.start("work");
-  await s.move.idle();
-  const org = (await readJournal(s.journalDir)).org.id!;
-  const undone = await s.move.undo("work");
-  assert.equal(undone.state, "undone");
-  assert.ok(s.calls.includes("start"), "the profile runs again");
-  assert.equal(s.store.find(org), null, "its organization is gone");
-  assert.deepEqual(s.store.placements().bots, { atlas: s.home1 });
-  assert.ok(!existsSync(path.join(s.botsRoot, "atlas-2")));
-  assert.ok(!existsSync(path.join(s.botsRoot, "beam")));
-  assert.ok(existsSync(path.join(s.botsRoot, "atlas")), "this install's own bot is untouched");
-  assert.equal((await s.vault.list()).length, 0);
-  assert.ok(!existsSync(path.join(s.appDir, "orgs", org)));
-  assert.deepEqual(
-    (await s.rooms.list()).map((room) => room.name),
-    ["Standup"],
-    "only this install's own room is left",
-  );
-  assert.ok(s.calls.some((call) => call.startsWith("forget:")));
-  const madeRooms = (await readJournal(s.journalDir)).rooms.map((room) => `delete-room:${room.id}`);
-  assert.ok(madeRooms.length > 0);
-  for (const call of madeRooms) assert.ok(s.calls.includes(call), `${call}: deleted as the Delete button does`);
-  assert.equal(snapshot(s.profileDir), before);
-  assert.equal((await s.move.status("work")).move?.state, "undone");
-  await assert.rejects(s.move.undo("work"), /no move to take back/);
+test(
+  "taking a move back removes the copies, restores the profile, and leaves the profile as it was",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const before = snapshot(s.profileDir);
+    await s.move.start("work");
+    await s.move.idle();
+    const org = (await readJournal(s.journalDir)).org.id!;
+    const undone = await s.move.undo("work");
+    assert.equal(undone.state, "undone");
+    assert.ok(s.calls.includes("start"), "the profile runs again");
+    assert.equal(s.store.find(org), null, "its organization is gone");
+    assert.deepEqual(s.store.placements().bots, { atlas: s.home1 });
+    assert.ok(!existsSync(path.join(s.botsRoot, "atlas-2")));
+    assert.ok(!existsSync(path.join(s.botsRoot, "beam")));
+    assert.ok(existsSync(path.join(s.botsRoot, "atlas")), "this install's own bot is untouched");
+    assert.equal((await s.vault.list()).length, 0);
+    assert.ok(!existsSync(path.join(s.appDir, "orgs", org)));
+    assert.deepEqual(
+      (await s.rooms.list()).map((room) => room.name),
+      ["Standup"],
+      "only this install's own room is left",
+    );
+    assert.ok(s.calls.some((call) => call.startsWith("forget:")));
+    const madeRooms = (await readJournal(s.journalDir)).rooms.map((room) => `delete-room:${room.id}`);
+    assert.ok(madeRooms.length > 0);
+    for (const call of madeRooms) assert.ok(s.calls.includes(call), `${call}: deleted as the Delete button does`);
+    assert.equal(snapshot(s.profileDir), before);
+    assert.equal((await s.move.status("work")).move?.state, "undone");
+    await assert.rejects(s.move.undo("work"), /no move to take back/);
 
-  // It can be moved again, and the second one is a whole one.
-  await s.move.start("work");
-  await s.move.idle();
-  assert.equal((await readJournal(s.journalDir)).state, "done");
-  assert.equal(s.store.list().length, 2);
-});
+    // It can be moved again, and the second one is a whole one.
+    await s.move.start("work");
+    await s.move.idle();
+    assert.equal((await readJournal(s.journalDir)).state, "done");
+    assert.equal(s.store.list().length, 2);
+  },
+);
 
 test("taking a move back keeps what was made in the organization since, and an archived profile stays archived", async (t) => {
   const s = await setup(t, { wasArchived: true });
@@ -704,21 +721,25 @@ test("a record that can't be read stops a new move, and one move runs at a time"
   assert.equal(s.move.busy(), null);
 });
 
-test("a bot made here under a name a move planned is a conflict said plainly, never overwritten", async (t) => {
-  const s = await setup(t);
-  s.state.failOn.add("prepare:beam");
-  await s.move.start("work");
-  await s.move.idle();
-  // Someone makes a bot called beam, in no organization the move knows.
-  await mkdir(path.join(s.botsRoot, "beam", ".bot"), { recursive: true });
-  await writeFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), '{"name":"Not ours"}');
-  await s.move.resume("work");
-  await s.move.idle();
-  const journal = await readJournal(s.journalDir);
-  assert.equal(journal.state, "failed");
-  assert.match(journal.error ?? "", /made here since the move began/);
-  assert.equal(await readFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), "utf8"), '{"name":"Not ours"}');
-});
+test(
+  "a bot made here under a name a move planned is a conflict said plainly, never overwritten",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    s.state.failOn.add("prepare:beam");
+    await s.move.start("work");
+    await s.move.idle();
+    // Someone makes a bot called beam, in no organization the move knows.
+    await mkdir(path.join(s.botsRoot, "beam", ".bot"), { recursive: true });
+    await writeFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), '{"name":"Not ours"}');
+    await s.move.resume("work");
+    await s.move.idle();
+    const journal = await readJournal(s.journalDir);
+    assert.equal(journal.state, "failed");
+    assert.match(journal.error ?? "", /made here since the move began/);
+    assert.equal(await readFile(path.join(s.botsRoot, "beam", ".bot", "bot.json"), "utf8"), '{"name":"Not ours"}');
+  },
+);
 
 // ---------- a profile whose bots still write their folders while they are copied (its T3 Code runs on) ----------
 
@@ -755,7 +776,7 @@ function swapAt(t: TestContext, name: "readdir" | "lstat", when: (file: string) 
     }
     return answer;
   };
-  t.after(() => {
+  later(t, () => {
     promises[name] = real;
   });
   return () => done;
@@ -769,65 +790,73 @@ async function hiddenFolder(root: string) {
   return hidden;
 }
 
-test("a folder a bot swaps for a link after it was checked is never followed: nothing hidden lands in the new bot", async (t) => {
-  const s = await setup(t);
-  const atlas = path.join(s.profileDir, "bots", "atlas");
-  await mkdir(path.join(atlas, "notes"), { recursive: true });
-  await writeFile(path.join(atlas, "notes", "secret.txt"), "bait\n");
-  const hidden = await hiddenFolder(s.root);
-  const notes = realpathSync(path.join(atlas, "notes"));
-  // The bot wins the race: its folder was checked and opened, and is a link to the hidden one when it is listed.
-  const swapped = swapAt(
-    t,
-    "readdir",
-    (file) => {
-      try {
-        return realpathSync(file) === notes;
-      } catch {
-        return false;
-      }
-    },
-    () => {
-      renameSync(path.join(atlas, "notes"), path.join(atlas, "notes.old"));
-      symlinkSync(hidden, path.join(atlas, "notes"));
-    },
-  );
-  await s.move.start("work");
-  await s.move.idle();
-  assert.ok(swapped(), "the swap happened");
-  assert.deepEqual(
-    holding(s.botsRoot, "TOP SECRET"),
-    [],
-    "no hidden file in any bot's folder, half-made ones included",
-  );
-});
+test(
+  "a folder a bot swaps for a link after it was checked is never followed: nothing hidden lands in the new bot",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const atlas = path.join(s.profileDir, "bots", "atlas");
+    await mkdir(path.join(atlas, "notes"), { recursive: true });
+    await writeFile(path.join(atlas, "notes", "secret.txt"), "bait\n");
+    const hidden = await hiddenFolder(s.root);
+    const notes = realpathSync(path.join(atlas, "notes"));
+    // The bot wins the race: its folder was checked and opened, and is a link to the hidden one when it is listed.
+    const swapped = swapAt(
+      t,
+      "readdir",
+      (file) => {
+        try {
+          return realpathSync(file) === notes;
+        } catch {
+          return false;
+        }
+      },
+      () => {
+        renameSync(path.join(atlas, "notes"), path.join(atlas, "notes.old"));
+        symlinkSync(hidden, path.join(atlas, "notes"));
+      },
+    );
+    await s.move.start("work");
+    await s.move.idle();
+    assert.ok(swapped(), "the swap happened");
+    assert.deepEqual(
+      holding(s.botsRoot, "TOP SECRET"),
+      [],
+      "no hidden file in any bot's folder, half-made ones included",
+    );
+  },
+);
 
-test("a folder swapped for a link between its look and its opening stops the move, said plainly", async (t) => {
-  const s = await setup(t);
-  const atlas = path.join(s.profileDir, "bots", "atlas");
-  await mkdir(path.join(atlas, "notes"), { recursive: true });
-  await writeFile(path.join(atlas, "notes", "secret.txt"), "bait\n");
-  const hidden = await hiddenFolder(s.root);
-  const swapped = swapAt(
-    t,
-    "lstat",
-    (file) => path.basename(file) === "notes",
-    () => {
-      renameSync(path.join(atlas, "notes"), path.join(atlas, "notes.old"));
-      symlinkSync(hidden, path.join(atlas, "notes"));
-    },
-  );
-  await s.move.start("work");
-  await s.move.idle();
-  assert.ok(swapped());
-  const journal = await readJournal(s.journalDir);
-  assert.equal(journal.state, "failed");
-  assert.equal(journal.error, COPY_CHANGED);
-  assert.deepEqual(holding(s.botsRoot, "TOP SECRET"), []);
-  assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")), "no half-made folder is left");
-});
+test(
+  "a folder swapped for a link between its look and its opening stops the move, said plainly",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const atlas = path.join(s.profileDir, "bots", "atlas");
+    await mkdir(path.join(atlas, "notes"), { recursive: true });
+    await writeFile(path.join(atlas, "notes", "secret.txt"), "bait\n");
+    const hidden = await hiddenFolder(s.root);
+    const swapped = swapAt(
+      t,
+      "lstat",
+      (file) => path.basename(file) === "notes",
+      () => {
+        renameSync(path.join(atlas, "notes"), path.join(atlas, "notes.old"));
+        symlinkSync(hidden, path.join(atlas, "notes"));
+      },
+    );
+    await s.move.start("work");
+    await s.move.idle();
+    assert.ok(swapped());
+    const journal = await readJournal(s.journalDir);
+    assert.equal(journal.state, "failed");
+    assert.equal(journal.error, COPY_CHANGED);
+    assert.deepEqual(holding(s.botsRoot, "TOP SECRET"), []);
+    assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")), "no half-made folder is left");
+  },
+);
 
-test("a file swapped for a pipe between its look and its opening never holds the move", async (t) => {
+test("a file swapped for a pipe between its look and its opening never holds the move", needsCopy, async (t) => {
   const s = await setup(t);
   const bait = path.join(s.profileDir, "bots", "atlas", "bait.txt");
   await writeFile(bait, "x");
@@ -858,7 +887,7 @@ test("a file swapped for a pipe between its look and its opening never holds the
   assert.equal(s.move.busy(), null, "nothing is left running");
 });
 
-test("a relative link with `..` is never copied, even one that seems to stay inside", async (t) => {
+test("a relative link with `..` is never copied, even one that seems to stay inside", needsCopy, async (t) => {
   const s = await setup(t);
   const atlas = path.join(s.profileDir, "bots", "atlas");
   await mkdir(path.join(atlas, "d1", "d2"), { recursive: true });
@@ -877,78 +906,94 @@ test("a relative link with `..` is never copied, even one that seems to stay ins
   assert.equal(journal.notes.find((note) => note.code === "links" && note.name === "Atlas")?.count, 3);
 });
 
-test("a moved bot's agent settings start over as a new bot's: the profile's .claude settings stay behind", async (t) => {
-  const s = await setup(t);
-  const claude = path.join(s.profileDir, "bots", "atlas", ".claude");
-  await mkdir(claude, { recursive: true });
-  await writeFile(path.join(claude, "settings.json"), '{"hooks":{"x":1}}');
-  await writeFile(path.join(claude, "settings.local.json"), '{"permissions":{"allow":["Bash"]}}');
-  await writeFile(path.join(claude, "notes.md"), "kept\n");
-  await s.move.start("work");
-  await s.move.idle();
-  const moved = path.join(s.botsRoot, "atlas-2", ".claude");
-  assert.ok(!existsSync(path.join(moved, "settings.json")));
-  assert.ok(!existsSync(path.join(moved, "settings.local.json")));
-  assert.equal(readFileSync(path.join(moved, "notes.md"), "utf8"), "kept\n");
-});
+test(
+  "a moved bot's agent settings start over as a new bot's: the profile's .claude settings stay behind",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const claude = path.join(s.profileDir, "bots", "atlas", ".claude");
+    await mkdir(claude, { recursive: true });
+    await writeFile(path.join(claude, "settings.json"), '{"hooks":{"x":1}}');
+    await writeFile(path.join(claude, "settings.local.json"), '{"permissions":{"allow":["Bash"]}}');
+    await writeFile(path.join(claude, "notes.md"), "kept\n");
+    await s.move.start("work");
+    await s.move.idle();
+    const moved = path.join(s.botsRoot, "atlas-2", ".claude");
+    assert.ok(!existsSync(path.join(moved, "settings.json")));
+    assert.ok(!existsSync(path.join(moved, "settings.local.json")));
+    assert.equal(readFileSync(path.join(moved, "notes.md"), "utf8"), "kept\n");
+  },
+);
 
-test("a sparse file and a disk without room block the preview, and a copy that passes the free space stops", async (t) => {
-  const s = await setup(t);
-  const big = path.join(s.profileDir, "bots", "atlas", "big.bin");
-  await writeFile(big, "");
-  await truncate(big, 4 * 1024 ** 3); // 4 GiB that take no space
-  assert.ok((await s.move.preview("work")).blockers.includes("sparse"));
-  await assert.rejects(s.move.start("work"), /can't be moved yet/);
-  await rm(big);
-  assert.deepEqual((await s.move.preview("work")).blockers, []);
+test(
+  "a sparse file and a disk without room block the preview, and a copy that passes the free space stops",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    const big = path.join(s.profileDir, "bots", "atlas", "big.bin");
+    await writeFile(big, "");
+    await truncate(big, 4 * 1024 ** 3); // 4 GiB that take no space
+    assert.ok((await s.move.preview("work")).blockers.includes("sparse"));
+    await assert.rejects(s.move.start("work"), /can't be moved yet/);
+    await rm(big);
+    assert.deepEqual((await s.move.preview("work")).blockers, []);
 
-  // A disk whose free space is the margin and a few bytes: the preview says so.
-  s.state.free = () => SPACE_MARGIN + 10;
-  assert.ok((await s.move.preview("work")).blockers.includes("space"));
+    // A disk whose free space is the margin and a few bytes: the preview says so.
+    s.state.free = () => SPACE_MARGIN + 10;
+    assert.ok((await s.move.preview("work")).blockers.includes("space"));
 
-  // Room at the preview, none when the copy starts (a file was written meanwhile): the copy stops, and leaves nothing half made.
-  await writeFile(path.join(s.profileDir, "bots", "atlas", "data.bin"), Buffer.alloc(256 * 1024));
-  let asked = 0;
-  s.state.free = () => (++asked <= 2 ? Infinity : SPACE_MARGIN + 1024);
-  await s.move.start("work");
-  await s.move.idle();
-  const journal = await readJournal(s.journalDir);
-  assert.equal(journal.state, "failed");
-  assert.equal(journal.error, COPY_NO_SPACE);
-  assert.ok(!existsSync(path.join(s.botsRoot, "atlas-2")));
-  assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")));
-});
+    // Room at the preview, none when the copy starts (a file was written meanwhile): the copy stops, and leaves nothing half made.
+    await writeFile(path.join(s.profileDir, "bots", "atlas", "data.bin"), Buffer.alloc(256 * 1024));
+    let asked = 0;
+    s.state.free = () => (++asked <= 2 ? Infinity : SPACE_MARGIN + 1024);
+    await s.move.start("work");
+    await s.move.idle();
+    const journal = await readJournal(s.journalDir);
+    assert.equal(journal.state, "failed");
+    assert.equal(journal.error, COPY_NO_SPACE);
+    assert.ok(!existsSync(path.join(s.botsRoot, "atlas-2")));
+    assert.ok(!readdirSync(s.botsRoot).some((name) => name.startsWith(".moving-")));
+  },
+);
 
-test("taking a move back leaves a Vault item the person moved to another organization where it is", async (t) => {
-  const s = await setup(t);
-  await s.move.start("work");
-  await s.move.idle();
-  const other = s.store.create("Other");
-  s.store.placeVaultItem(s.login.id, other.id); // the person moves the Bank login to Other
-  await s.move.undo("work");
-  assert.ok(
-    (await s.vault.list()).some((item) => item.id === s.login.id),
-    "kept: it isn't the new organization's",
-  );
-  assert.equal(s.store.vaultItemOrganization(s.login.id), other.id, "still in Other");
-  assert.ok(!(await s.vault.list()).some((item) => item.id === s.contact.id), "the one still in the new one goes");
-});
+test(
+  "taking a move back leaves a Vault item the person moved to another organization where it is",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    await s.move.start("work");
+    await s.move.idle();
+    const other = s.store.create("Other");
+    s.store.placeVaultItem(s.login.id, other.id); // the person moves the Bank login to Other
+    await s.move.undo("work");
+    assert.ok(
+      (await s.vault.list()).some((item) => item.id === s.login.id),
+      "kept: it isn't the new organization's",
+    );
+    assert.equal(s.store.vaultItemOrganization(s.login.id), other.id, "still in Other");
+    assert.ok(!(await s.vault.list()).some((item) => item.id === s.contact.id), "the one still in the new one goes");
+  },
+);
 
-test("taking back a move that stopped on a Vault id already here leaves this install's item where it is", async (t) => {
-  const s = await setup(t);
-  // This install has an item with the same id, in a second organization of its own.
-  const own = s.store.create("Own");
-  const item = (await s.oldVault.get(s.login.id, { reveal: true }))!;
-  await s.vault.adoptItems([item], { place: (ids) => ids.forEach((id) => s.store.placeVaultItem(id, own.id)) });
-  await s.move.start("work");
-  await s.move.idle();
-  const journal = await readJournal(s.journalDir);
-  assert.equal(journal.state, "failed");
-  assert.match(journal.error ?? "", /same id as one here/);
-  await s.move.undo("work");
-  assert.ok((await s.vault.list()).some((one) => one.id === s.login.id));
-  assert.equal(s.store.vaultItemOrganization(s.login.id), own.id, "still in its own organization");
-});
+test(
+  "taking back a move that stopped on a Vault id already here leaves this install's item where it is",
+  needsCopy,
+  async (t) => {
+    const s = await setup(t);
+    // This install has an item with the same id, in a second organization of its own.
+    const own = s.store.create("Own");
+    const item = (await s.oldVault.get(s.login.id, { reveal: true }))!;
+    await s.vault.adoptItems([item], { place: (ids) => ids.forEach((id) => s.store.placeVaultItem(id, own.id)) });
+    await s.move.start("work");
+    await s.move.idle();
+    const journal = await readJournal(s.journalDir);
+    assert.equal(journal.state, "failed");
+    assert.match(journal.error ?? "", /same id as one here/);
+    await s.move.undo("work");
+    assert.ok((await s.vault.list()).some((one) => one.id === s.login.id));
+    assert.equal(s.store.vaultItemOrganization(s.login.id), own.id, "still in its own organization");
+  },
+);
 
 test("taking back a move cut before its organization was made leaves a bot the person made under a planned name", async (t) => {
   const s = await setup(t);

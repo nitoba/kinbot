@@ -84,7 +84,7 @@ test("the whole sign-in: the return address is the one Kinbot was reached on, an
   const kept = await readFile(file, "utf8");
   assert.match(kept, /fake-refresh-1/);
   assert.doesNotMatch(kept, /fake-access-1/);
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
   // And what the page is told carries no code, token or state (the sign-in link itself, which the browser opens, has its state in it).
   const told = JSON.stringify([{ ...started, authorizationUrl: null }, done.flow, await signin.status(started.id)]);
   for (const secret of [back.searchParams.get("code")!, back.searchParams.get("state")!, "fake-access", "fake-refresh"])

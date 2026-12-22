@@ -19,6 +19,7 @@ import {
 import { createRoomFilesRoutes } from "./room-files-routes.mts";
 import { fileOf, type RoomReplies } from "./room-replies.mts";
 import { DEFAULT_SETTINGS, type Room } from "./rooms.mts";
+import { tmpdir } from "node:os";
 
 const PNG = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), Buffer.alloc(40)]);
 const PDF = Buffer.from("%PDF-1.4\n%%EOF\n");
@@ -69,7 +70,7 @@ async function setup(
     dayBytes?: { person: number; room: number };
   } = {},
 ) {
-  const dir = over.dir ?? (await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-")));
+  const dir = over.dir ?? (await mkdtemp(path.join(tmpdir(), "room-files-")));
   if (!over.dir) t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const fake = fakeT3();
   let clock = over.clock ?? Date.now();
@@ -431,7 +432,7 @@ test("an upload that ends while another is being checked is counted once: never 
 });
 
 test("a day's bytes per person and per room are counted across the sweep and a restart, and come back the next day", async (t) => {
-  const dir = await mkdtemp(path.join(process.env.TMPDIR ?? "/var/tmp", "room-files-day-"));
+  const dir = await mkdtemp(path.join(tmpdir(), "room-files-day-"));
   t.after(() => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 25 }));
   const clock = Date.UTC(2026, 11, 18, 0, 30);
   const dayBytes = { person: PDF.length * 3, room: PDF.length * 5 };

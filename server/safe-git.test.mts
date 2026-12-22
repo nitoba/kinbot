@@ -13,6 +13,7 @@ import {
   openSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
@@ -52,11 +53,12 @@ function plainGit(cwd: string, ...args: string[]) {
 
 /** A bot repository with one commit, and a folder outside it standing for the owner's files. */
 function hostileRepo(t: TestContext) {
-  const root = mkdtempSync(path.join(tmpdir(), "safe-git-"));
+  // With `/`, on Windows too: git reads a backslash in its config as an escape, and so does sh in the scripts below.
+  const root = mkdtempSync(path.join(tmpdir(), "safe-git-")).replaceAll("\\", "/");
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const bot = path.join(root, "bot");
-  const owner = path.join(root, "owner");
-  const marks = path.join(root, "marks");
+  const owner = `${root}/owner`;
+  const marks = `${root}/marks`;
   mkdirSync(bot);
   mkdirSync(owner);
   mkdirSync(marks);
@@ -67,8 +69,8 @@ function hostileRepo(t: TestContext) {
   plainGit(bot, "commit", "-q", "-m", "first");
   // Everything a bot can write with the Write tool: a program for each way git could run one.
   const script = (name: string) => {
-    const file = path.join(root, `${name}.sh`);
-    writeFileSync(file, `#!/bin/sh\ntouch ${path.join(marks, name)}\ncat\n`);
+    const file = `${root}/${name}.sh`;
+    writeFileSync(file, `#!/bin/sh\ntouch ${marks}/${name}\ncat\n`);
     chmodSync(file, 0o755);
     return file;
   };
@@ -81,10 +83,10 @@ function hostileRepo(t: TestContext) {
     "reference-transaction",
     "pre-auto-gc",
   ])
-    writeFileSync(path.join(hooks, hook), `#!/bin/sh\ntouch ${path.join(marks, hook)}\n`, { mode: 0o755 });
-  const hooksPath = path.join(root, "hooks-elsewhere");
+    writeFileSync(path.join(hooks, hook), `#!/bin/sh\ntouch ${marks}/${hook}\n`, { mode: 0o755 });
+  const hooksPath = `${root}/hooks-elsewhere`;
   mkdirSync(hooksPath);
-  writeFileSync(path.join(hooksPath, "post-commit"), `#!/bin/sh\ntouch ${path.join(marks, "hooksPath")}\n`, {
+  writeFileSync(path.join(hooksPath, "post-commit"), `#!/bin/sh\ntouch ${marks}/hooksPath\n`, {
     mode: 0o755,
   });
   writeFileSync(
@@ -103,7 +105,7 @@ function hostileRepo(t: TestContext) {
   return { root, bot, owner, marks };
 }
 
-const marksMade = (marks: string) => spawnSync("ls", [marks], { encoding: "utf8" }).stdout.trim();
+const marksMade = (marks: string) => readdirSync(marks).join("\n");
 
 test("the gateway's git runs nothing a bot planted in its repository, and copies none of the owner's files", async (t) => {
   const { bot, marks } = hostileRepo(t);

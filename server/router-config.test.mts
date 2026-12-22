@@ -157,7 +157,7 @@ test("the setup is sealed on disk and the page can read everything but the key",
   const text = await readFile(file, "utf8");
   assert.ok(!text.includes(KEY) && !text.includes("abcdefghijklmnop"), "the key isn't on disk in the clear");
   assert.ok(text.includes("sk-or-…7f2a"), "the card keeps only the hint");
-  assert.equal(((await stat(file)).mode & 0o777).toString(8), "600");
+  if (process.platform !== "win32") assert.equal(((await stat(file)).mode & 0o777).toString(8), "600");
   const shown = store.shown();
   assert.equal(shown.provider?.label, "OpenRouter");
   assert.equal(shown.provider?.keyHint, "sk-or-…7f2a");

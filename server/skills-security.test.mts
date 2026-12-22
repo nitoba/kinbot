@@ -33,8 +33,9 @@ const SHA = "a".repeat(40);
 const isBun = "bun" in process.versions;
 
 function lab(t: TestContext, { fixture = true, env: more = {} as Record<string, string> } = {}) {
+  // A worker says it is done a moment before it exits, and Windows keeps the folder it runs in until then.
   const root = mkdtempSync(path.join(tmpdir(), "skills-sec-"));
-  later(t, () => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
   const base = path.join(root, "github");
   const dataRoot = path.join(root, "data");
   const env = {

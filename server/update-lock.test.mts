@@ -6,7 +6,6 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, utimesSync, writeFile
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import { acquireUpdateLock, UpdateBusy } from "./update-lock.mts";
 import { lockFile, runtimeDir } from "./update-paths.mts";
 import { processStart, psStart } from "./update-run.mts";
@@ -62,12 +61,11 @@ test("letting go never removes a lock another updater took over", () => {
 
 test("updaters that start at the same moment: exactly one gets the lock", async () => {
   const h = home();
-  const here = path.dirname(fileURLToPath(import.meta.url));
   // A real process each: written to a file, since `-e` and its flags differ between Node and Bun.
   const script = path.join(home(), "contender.mjs");
   writeFileSync(
     script,
-    `import { acquireUpdateLock } from ${JSON.stringify(path.join(here, "update-lock.mts"))};
+    `import { acquireUpdateLock } from ${JSON.stringify(new URL("./update-lock.mts", import.meta.url).href)};
 try { acquireUpdateLock(process.argv[2]); console.log("won"); setTimeout(() => {}, 1500); }
 catch (error) { console.log(error.name); }
 `,

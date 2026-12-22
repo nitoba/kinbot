@@ -32,6 +32,7 @@ async function start(root: string) {
     env: {
       PATH: process.env.PATH,
       HOME: root,
+      USERPROFILE: root, // os.homedir() on Windows
       CODEX_HOME: path.join(root, "codex"),
       HOST: "127.0.0.1",
       PORT: String(port),

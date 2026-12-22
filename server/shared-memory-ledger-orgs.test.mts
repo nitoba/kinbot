@@ -10,10 +10,11 @@ import { createMemoryReview } from "./memory-review.mts";
 import { readMemoryFiles, readSnapshot, saveMemoryFile } from "./memory.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { createSharedMemoryPlaces } from "./shared-memory-places.mts";
+import { later } from "./test-cleanup.mts";
 
 function setup(t: TestContext) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-shared-ledger-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const appDir = path.join(root, "bots", ".botapp");
   mkdirSync(appDir, { recursive: true });
   const firstFile = path.join(appDir, "shared-memory.md");
@@ -22,7 +23,7 @@ function setup(t: TestContext) {
   mkdirSync(keys, { recursive: true });
   let n = 0;
   const store = openOrganizationsStore(keys, { newId: () => `org_${String(++n).padStart(12, "0")}` });
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [{ slug: "atlas" }], rooms: [] });
   const work = store.create("Work");
   store.placeBot("dev", work.id, { fresh: true });

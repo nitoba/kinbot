@@ -18,6 +18,8 @@ import { buildAccessView, homeRelative, type IsolationFacts } from "./access-vie
 import { createAccessViewRoutes } from "./access-view-routes.mts";
 import { isolationPlan, type IsolationPaths } from "./isolation.mts";
 import { createSecretRoutes, REVEAL_LIMIT } from "./secret-routes.mts";
+import { needsSandboxHost } from "./test-platform.mts";
+import path from "node:path";
 
 const paths: IsolationPaths = {
   home: "/home/me",
@@ -34,7 +36,7 @@ const OFF: IsolationFacts = { supported: true, enabled: false, active: false, er
 const bot = { slug: "atlas", workspaceRoot: "/home/me/.kinbot/bots/atlas" };
 const base = { vault: { logins: 3, tokens: 1 }, executor: true, platform: "linux" };
 
-test("every path the plan hides lands in exactly one group of the Access tab", () => {
+test("every path the plan hides lands in exactly one group of the Access tab", needsSandboxHost, () => {
   const p = plan();
   const everything = [
     ...p.hideFiles,
@@ -93,7 +95,7 @@ test("every path the plan hides lands in exactly one group of the Access tab", (
   assert.ok(byId["kinbot-data"]!.includes("/home/me/kinbot-import-backup-*"));
 });
 
-test("a path added to the plan shows on the tab with no change to the tab", () => {
+test("a path added to the plan shows on the tab with no change to the tab", needsSandboxHost, () => {
   const p = plan();
   p.hideDirs.push("/home/me/.kinbot/new-secrets");
   p.hiddenGroups.find((group) => group.id === "kinbot-keys")!.paths.push("/home/me/.kinbot/new-secrets");
@@ -101,27 +103,31 @@ test("a path added to the plan shows on the tab with no change to the tab", () =
   assert.ok(view.hidden.find((group) => group.id === "kinbot-keys")!.paths.includes("~/.kinbot/new-secrets"));
 });
 
-test("isolation on: the bot's own folder, .botapp and T3's attachments, what is locked, and what is hidden", () => {
-  const view = buildAccessView({ plan: plan(), bot, isolation: ON, ...base }) as AccessView;
-  assert.equal(view.isolation.state, "on");
-  assert.equal(view.reach, "own-folders");
-  assert.deepEqual(view.folders, [
-    { path: "~/.kinbot/bots/atlas", mode: "write", kind: "bot" },
-    { path: "~/.kinbot/bots/.botapp/shared-memory.md", mode: "read", kind: "shared" },
-    { path: "~/.t3/userdata/attachments", mode: "read", kind: "attachments" },
-  ]);
-  assert.ok(
-    view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),
-  );
-  assert.equal(view.hidden.length, 11);
-  for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
-  assert.deepEqual(view.network, { mode: "open" });
-  assert.equal(view.conversations, "own");
-  assert.deepEqual(view.vault, { logins: 3, tokens: 1 });
-  assert.equal(view.executor, true);
-  // Nothing in the answer carries the user's login name.
-  assert.ok(!JSON.stringify(view).includes("/home/me"));
-});
+test(
+  "isolation on: the bot's own folder, .botapp and T3's attachments, what is locked, and what is hidden",
+  needsSandboxHost,
+  () => {
+    const view = buildAccessView({ plan: plan(), bot, isolation: ON, ...base }) as AccessView;
+    assert.equal(view.isolation.state, "on");
+    assert.equal(view.reach, "own-folders");
+    assert.deepEqual(view.folders, [
+      { path: "~/.kinbot/bots/atlas", mode: "write", kind: "bot" },
+      { path: "~/.kinbot/bots/.botapp/shared-memory.md", mode: "read", kind: "shared" },
+      { path: "~/.t3/userdata/attachments", mode: "read", kind: "attachments" },
+    ]);
+    assert.ok(
+      view.locked.count > 5 && view.locked.paths.includes("~/.config") && view.locked.paths.includes("~/.bashrc"),
+    );
+    assert.equal(view.hidden.length, 11);
+    for (const group of view.hidden) assert.equal(group.label, HIDDEN_LABEL[group.id]);
+    assert.deepEqual(view.network, { mode: "open" });
+    assert.equal(view.conversations, "own");
+    assert.deepEqual(view.vault, { logins: 3, tokens: 1 });
+    assert.equal(view.executor, true);
+    // Nothing in the answer carries the user's login name.
+    assert.ok(!JSON.stringify(view).includes("/home/me"));
+  },
+);
 
 test("a bot reaches only its own conversations where the sandbox is around it, and the tab says every one anywhere else", () => {
   for (const [who, isolation] of [
@@ -152,7 +158,7 @@ test("a bot on a provider the wrapper isn't around is answered as not isolated, 
   assert.equal(off.isolation.provider, undefined);
 });
 
-test("a bot made from a project: the project's folder is the one it works in", () => {
+test("a bot made from a project: the project's folder is the one it works in", needsSandboxHost, () => {
   const view = buildAccessView({
     plan: plan(),
     bot: { slug: "pj", workspaceRoot: "/home/me/Documents/financeiro-pj", adopted: true },
@@ -206,7 +212,7 @@ test("a computer that can't isolate says why (macOS)", () => {
 
 test("homeRelative shortens the home folder and leaves other paths", () => {
   assert.equal(homeRelative("/home/me", "/home/me"), "~");
-  assert.equal(homeRelative("/home/me/x/y", "/home/me"), "~/x/y");
+  assert.equal(homeRelative(path.join("/home/me", "x", "y"), path.join("/home/me")), path.join("~", "x", "y"));
   assert.equal(homeRelative("/home/meow/x", "/home/me"), "/home/meow/x");
   assert.equal(homeRelative("/run/user/1000/bus", "/home/me"), "/run/user/1000/bus");
 });
@@ -227,46 +233,50 @@ const send = (
   res.end(JSON.stringify(body));
 };
 
-test("GET /api/bots/:slug/access answers from the plan, says 'remote' for a bot on another computer, and 404s an unknown one", async () => {
-  const routes = createAccessViewRoutes({
-    send,
-    plan,
-    isolation: async () => ON,
-    getBot: async (slug) =>
-      slug === "atlas" || slug === "far" ? { slug, workspaceRoot: `/home/me/.kinbot/bots/${slug}` } : null,
-    isRemote: async (b) => b.slug === "far",
-    vault: async () => ({ logins: 2, tokens: 0 }),
-    executorFor: () => false,
-    since: () => null,
-    masking: () => ({ running: true, known: 2 }),
-  });
-  const server = http.createServer(
-    (req, res) =>
-      void routes.handle(req, res, new URL(req.url!, "http://x")).then((done) => done || send(res, 404, {})),
-  );
-  const port = await listen(server);
-  try {
-    const get = async (p: string) => {
-      const r = await fetch(`http://127.0.0.1:${port}${p}`);
-      return { status: r.status, body: (await r.json()) as any, cache: r.headers.get("cache-control") };
-    };
-    const local = await get("/api/bots/atlas/access");
-    assert.equal(local.status, 200);
-    assert.equal(local.body.isolation.state, "on");
-    assert.equal(local.body.folders[0].path, "~/.kinbot/bots/atlas");
-    assert.equal(local.body.executor, false);
-    assert.equal(local.cache, "no-store");
-    assert.deepEqual((await get("/api/bots/far/access")).body, { remote: true, slug: "far" });
-    assert.equal((await get("/api/bots/nobody/access")).status, 404);
-    const criteria = await get("/api/isolation/criteria");
-    assert.equal(criteria.body.total, 5);
-    assert.equal(criteria.body.defaultOn, false);
-    assert.equal((await fetch(`http://127.0.0.1:${port}/api/bots/atlas/access`, { method: "POST" })).status, 405);
-  } finally {
-    server.close();
-    server.closeAllConnections();
-  }
-});
+test(
+  "GET /api/bots/:slug/access answers from the plan, says 'remote' for a bot on another computer, and 404s an unknown one",
+  needsSandboxHost,
+  async () => {
+    const routes = createAccessViewRoutes({
+      send,
+      plan,
+      isolation: async () => ON,
+      getBot: async (slug) =>
+        slug === "atlas" || slug === "far" ? { slug, workspaceRoot: `/home/me/.kinbot/bots/${slug}` } : null,
+      isRemote: async (b) => b.slug === "far",
+      vault: async () => ({ logins: 2, tokens: 0 }),
+      executorFor: () => false,
+      since: () => null,
+      masking: () => ({ running: true, known: 2 }),
+    });
+    const server = http.createServer(
+      (req, res) =>
+        void routes.handle(req, res, new URL(req.url!, "http://x")).then((done) => done || send(res, 404, {})),
+    );
+    const port = await listen(server);
+    try {
+      const get = async (p: string) => {
+        const r = await fetch(`http://127.0.0.1:${port}${p}`);
+        return { status: r.status, body: (await r.json()) as any, cache: r.headers.get("cache-control") };
+      };
+      const local = await get("/api/bots/atlas/access");
+      assert.equal(local.status, 200);
+      assert.equal(local.body.isolation.state, "on");
+      assert.equal(local.body.folders[0].path, "~/.kinbot/bots/atlas");
+      assert.equal(local.body.executor, false);
+      assert.equal(local.cache, "no-store");
+      assert.deepEqual((await get("/api/bots/far/access")).body, { remote: true, slug: "far" });
+      assert.equal((await get("/api/bots/nobody/access")).status, 404);
+      const criteria = await get("/api/isolation/criteria");
+      assert.equal(criteria.body.total, 5);
+      assert.equal(criteria.body.defaultOn, false);
+      assert.equal((await fetch(`http://127.0.0.1:${port}/api/bots/atlas/access`, { method: "POST" })).status, 405);
+    } finally {
+      server.close();
+      server.closeAllConnections();
+    }
+  },
+);
 
 // ---- the criteria ----
 
@@ -337,7 +347,7 @@ const doc = readFileSync(new URL("../docs/design/ISOLATION.md", import.meta.url)
 function gapBullets(text: string): string[] {
   const out: string[] = [];
   let section = "";
-  for (const line of text.split("\n")) {
+  for (const line of text.split(/\r?\n/)) {
     if (line.startsWith("## ")) section = line;
     const match = /^(?:- |\d+\. )(.*)$/u.exec(line);
     if (match && /^## (Status|O que não está coberto|Próximas fatias)/u.test(section))

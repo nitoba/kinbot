@@ -16,6 +16,7 @@ import {
   requestAuthed,
   type AuthFacts,
 } from "./isolation-control.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 type Call = { tag: string; payload: any };
 
@@ -77,35 +78,39 @@ function setup(t: TestContext) {
   return { paths, claude, wrapper, make, stateFile: path.join(kinbotHome, "bin", "isolation-state.json") };
 }
 
-test("turning it on writes the wrapper and points T3's Claude instance at it with one upsert", async (t) => {
-  const { make, wrapper, claude } = setup(t);
-  const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" }, codex: { driver: "codex" } });
-  const isolation = make(t3);
-  const status = await isolation.enable();
-  assert.deepEqual(status, {
-    supported: true,
-    enabled: true,
-    active: true,
-    wrappers: [wrapper],
-    error: null,
-    fix: null,
-  });
-  assert.equal(t3.updates().length, 1);
-  assert.deepEqual(t3.updates()[0].payload, {
-    patch: {},
-    providerInstanceMutation: {
-      operation: "upsert",
-      instanceId: "claudeAgent",
-      instance: { driver: "claudeAgent", usageAccess: "allowed", config: { binaryPath: wrapper } },
-    },
-  });
-  assert.deepEqual(t3.providerInstances.codex, { driver: "codex" }, "Codex is left alone");
-  const script = readFileSync(wrapper, "utf8");
-  assert.match(script, new RegExp(`CLAUDE='${claude.replaceAll("/", "\\/")}'`));
-  assert.equal(statSync(wrapper).mode & 0o777, 0o755);
-});
+test(
+  "turning it on writes the wrapper and points T3's Claude instance at it with one upsert",
+  needsSandboxHost,
+  async (t) => {
+    const { make, wrapper, claude } = setup(t);
+    const t3 = fakeT3({ claudeAgent: { driver: "claudeAgent", usageAccess: "allowed" }, codex: { driver: "codex" } });
+    const isolation = make(t3);
+    const status = await isolation.enable();
+    assert.deepEqual(status, {
+      supported: true,
+      enabled: true,
+      active: true,
+      wrappers: [wrapper],
+      error: null,
+      fix: null,
+    });
+    assert.equal(t3.updates().length, 1);
+    assert.deepEqual(t3.updates()[0].payload, {
+      patch: {},
+      providerInstanceMutation: {
+        operation: "upsert",
+        instanceId: "claudeAgent",
+        instance: { driver: "claudeAgent", usageAccess: "allowed", config: { binaryPath: wrapper } },
+      },
+    });
+    assert.deepEqual(t3.providerInstances.codex, { driver: "codex" }, "Codex is left alone");
+    const script = readFileSync(wrapper, "utf8");
+    assert.match(script, new RegExp(`CLAUDE='${claude.replaceAll("/", "\\/")}'`));
+    assert.equal(statSync(wrapper).mode & 0o777, 0o755);
+  },
+);
 
-test("turning it off puts back the binary path T3 had, or none", async (t) => {
+test("turning it off puts back the binary path T3 had, or none", needsSandboxHost, async (t) => {
   const first = setup(t);
   const elsewhere = path.join(first.paths.home, "claude-elsewhere");
   writeFileSync(elsewhere, "#!/bin/sh\n");

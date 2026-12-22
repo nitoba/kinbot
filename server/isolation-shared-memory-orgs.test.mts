@@ -5,6 +5,7 @@ import { test } from "node:test";
 import { writableFolders } from "./access-view.mts";
 import { macProfile } from "./isolation-macos.mts";
 import { isolationPlan, renderWrapper, type IsolationPaths } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const paths = (apart: boolean): IsolationPaths => ({
   home: "/home/me",
@@ -15,7 +16,7 @@ const paths = (apart: boolean): IsolationPaths => ({
   sharedMemoryApart: () => apart,
 });
 
-test("one organization: the session reads the shared memory in `.botapp`, as before", () => {
+test("one organization: the session reads the shared memory in `.botapp`, as before", needsSandboxHost, () => {
   const plan = isolationPlan(paths(false));
   assert.deepEqual(plan.botAppFiles, [
     "/home/me/.kinbot/bots/.botapp/shared-memory.md",

@@ -26,6 +26,7 @@ import {
   sandboxExecStatus,
   SANDBOX_EXEC,
 } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
@@ -139,57 +140,64 @@ test("anyCase matches every spelling APFS finds for a name, and nothing else", (
     assert.ok(!whole(name).test(other), `${name}: ${other}`);
 });
 
-test("the Mac wrapper keeps a session out of the other worktrees' folders of its git folder, but for their reflog and lock", () => {
-  const plan = isolationPlan({
-    home: "/Users/me",
-    kinbotHome: "/Users/me/.kinbot",
-    botsRoot: "/Users/me/.kinbot/bots",
-    vaultFile: "/Users/me/.kinbot/.vault",
-    vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-  });
-  const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/true", plan, profile: "/p.sb" });
-  // The wrapper's lines, run as it runs them: a bot `alpha` whose session is in the worktree `own` of its repository.
-  const root = realpathSync(mkdtempSync(path.join(tmpdir(), "isolation-mac-wt-rx-")));
-  try {
-    mkdirSync(path.join(root, "alpha", ".git", "worktrees", "own"), { recursive: true });
-    mkdirSync(path.join(root, "own"));
-    writeFileSync(path.join(root, "own", ".git"), `gitdir: ${path.join(root, "alpha", ".git", "worktrees", "own")}\n`);
-    const lines = [`o=${root}/alpha`, `W=${root}/own`, "xg="];
-    for (const name of ["rx\\(\\)", "R", "ow", "WR", "WO"])
-      lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
-    lines.push('printf "%s\\n" "$WR" "$WO"');
-    const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], { encoding: "utf8" });
-    const [WR, WO] = out.stdout
-      .trim()
-      .split("\n")
-      .map((rx) => new RegExp(rx));
-    const denied = (file: string) => WR.test(file) && !WO.test(file);
-    const inGit = (rest: string) => `${root}/alpha/.git${rest}`;
-    for (const file of [
-      "/worktrees/other/HEAD",
-      "/worktrees/other/index",
-      "/worktrees/other/ORIG_HEAD",
-      "/worktrees/other/rebase-merge/git-rebase-todo",
-      "/WORKTREES/other/HEAD",
-      "/worKtreeſ/other/HEAD",
-      "/worktrees/owner/HEAD",
-    ])
-      assert.ok(denied(inGit(file)), file);
-    for (const file of [
-      "/worktrees/own/HEAD",
-      "/worktrees/own/index",
-      "/worktrees/own/logs/HEAD",
-      "/worktrees/other/logs/HEAD",
-      "/worktrees/other/logs/HEAD.lock",
-      "/worktrees/other/HEAD.lock",
-      "/HEAD",
-      "/refs/heads/x",
-    ])
-      assert.ok(!denied(inGit(file)), file);
-  } finally {
-    rmSync(root, { recursive: true, force: true });
-  }
-});
+test(
+  "the Mac wrapper keeps a session out of the other worktrees' folders of its git folder, but for their reflog and lock",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/Users/me",
+      kinbotHome: "/Users/me/.kinbot",
+      botsRoot: "/Users/me/.kinbot/bots",
+      vaultFile: "/Users/me/.kinbot/.vault",
+      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+    });
+    const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/true", plan, profile: "/p.sb" });
+    // The wrapper's lines, run as it runs them: a bot `alpha` whose session is in the worktree `own` of its repository.
+    const root = realpathSync(mkdtempSync(path.join(tmpdir(), "isolation-mac-wt-rx-")));
+    try {
+      mkdirSync(path.join(root, "alpha", ".git", "worktrees", "own"), { recursive: true });
+      mkdirSync(path.join(root, "own"));
+      writeFileSync(
+        path.join(root, "own", ".git"),
+        `gitdir: ${path.join(root, "alpha", ".git", "worktrees", "own")}\n`,
+      );
+      const lines = [`o=${root}/alpha`, `W=${root}/own`, "xg="];
+      for (const name of ["rx\\(\\)", "R", "ow", "WR", "WO"])
+        lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
+      lines.push('printf "%s\\n" "$WR" "$WO"');
+      const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], { encoding: "utf8" });
+      const [WR, WO] = out.stdout
+        .trim()
+        .split("\n")
+        .map((rx) => new RegExp(rx));
+      const denied = (file: string) => WR.test(file) && !WO.test(file);
+      const inGit = (rest: string) => `${root}/alpha/.git${rest}`;
+      for (const file of [
+        "/worktrees/other/HEAD",
+        "/worktrees/other/index",
+        "/worktrees/other/ORIG_HEAD",
+        "/worktrees/other/rebase-merge/git-rebase-todo",
+        "/WORKTREES/other/HEAD",
+        "/worKtreeſ/other/HEAD",
+        "/worktrees/owner/HEAD",
+      ])
+        assert.ok(denied(inGit(file)), file);
+      for (const file of [
+        "/worktrees/own/HEAD",
+        "/worktrees/own/index",
+        "/worktrees/own/logs/HEAD",
+        "/worktrees/other/logs/HEAD",
+        "/worktrees/other/logs/HEAD.lock",
+        "/worktrees/other/HEAD.lock",
+        "/HEAD",
+        "/refs/heads/x",
+      ])
+        assert.ok(!denied(inGit(file)), file);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  },
+);
 
 const MARK = (l: { root: string }) => path.join(l.root, "MARK");
 const config = (mark: string, tree: string) =>

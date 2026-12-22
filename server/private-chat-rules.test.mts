@@ -33,7 +33,7 @@ test("a switch is kept across a restart, with who set it and when", async () => 
   await second.setMembersApprove("roomA1", false);
   assert.deepEqual(second.snapshot().bots, {});
   assert.deepEqual(second.snapshot().membersApprove, []);
-  assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal((await fs.stat(file)).mode & 0o777, 0o600);
 });
 
 test("a file with nonsense in it keeps only what is a switch; a missing or unreadable one has none", async () => {

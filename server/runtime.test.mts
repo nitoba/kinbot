@@ -32,6 +32,7 @@ import {
 } from "./runtime.mts";
 import { installService, launchdPlist, serviceSpec, systemdUnit, windowsRunnerScript } from "./service.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { pathToFileURL } from "node:url";
 
 // The files below are what Linux writes (and Windows, for the .cmd); a Mac adds Homebrew's folder (macos.test.mts).
 const goldenPlatform: NodeJS.Platform = process.platform === "win32" ? "win32" : "linux";
@@ -107,7 +108,9 @@ test("a child started with the runtime's flags loads the preload, and --no-env-f
         (error, stdout) => (error ? reject(error) : resolve(stdout.trim())),
       ),
     );
-  const withPreload = [preloadFlag(name), path.join(dir, "preload.mjs")];
+  // Node takes an absolute Windows path only as a URL.
+  const preload = path.join(dir, "preload.mjs");
+  const withPreload = [preloadFlag(name), name === "node" ? pathToFileURL(preload).href : preload];
   // Node never reads .env files by itself; without the flag Bun does.
   assert.equal(await run(...runtimeArgs(name), ...withPreload), '["yes",null]');
   if (name === "bun") assert.equal(await run(...withPreload), '["yes","leaked"]');

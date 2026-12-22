@@ -21,6 +21,7 @@ import {
   sandboxExecStatus,
   SANDBOX_EXEC,
 } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = {
@@ -379,103 +380,107 @@ test("the Mac profile lets a shared session make no HEAD but its own git folders
 
 const own = (rest: string) => `/b/alpha/.git${rest}`;
 
-test("the Mac wrapper allows a HEAD only in the session's own git folders, and keeps the folders that hold one in place", () => {
-  const script = renderMacWrapper({
-    sandbox: SANDBOX_EXEC,
-    claude: "/bin/true",
-    plan: PLAN,
-    profile: "/p.sb",
-  });
-  // The wrapper's regexes, run as it runs them, with a bot `alpha` and no project.
-  const lines = ["o=/b/alpha", "W=/nonexistent/kinbot", "xg="];
-  for (const name of ["rx\\(\\)", "R", "D", "DF", "G", "HR", "KR", "NR"])
-    lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
-  lines.push('printf "%s\\n" "$G" "$HR" "$KR" "$NR"');
-  const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], {
-    encoding: "utf8",
-  });
-  const [G, HR, KR, NR] = out.stdout
-    .trim()
-    .split("\n")
-    .map((rx) => new RegExp(rx));
-  for (const file of [
-    "/HEAD",
-    "/logs/HEAD",
-    "/refs/remotes/origin/HEAD",
-    "/logs/refs/remotes/origin/HEAD",
-    "/worktrees/w/HEAD",
-  ])
-    assert.ok(HR.test(own(file)), file);
-  for (const file of [
-    "/b/alpha/HEAD",
-    "/b/alpha/x.git/HEAD",
-    own("/sequencer/head"),
-    own("/refs/heads/x/HEAD"),
-    "/b/beta/.git/HEAD",
-  ])
-    assert.ok(!HR.test(file), file);
-  for (const dir of [
-    "/logs",
-    "/refs",
-    "/refs/remotes",
-    "/refs/remotes/origin",
-    "/logs/refs/remotes/origin",
-    "/worktrees/w",
-    "/worktrees",
-    "/worktrees/w/logs",
-    "/logs/refs",
-    "/logs/refs/remotes",
-  ])
-    assert.ok(KR.test(own(dir)), dir);
-  // (#78 fifth review) In every spelling APFS finds for the name: another case, `ſ` for `s`, the Kelvin sign for `k`.
-  for (const dir of ["/LOGS", "/log\u017F", "/wor\u212Atrees", "/Refs/REMOTES", "/refs/remotes/origin".toUpperCase()])
-    assert.ok(KR.test(own(dir)), dir);
-  assert.ok(!KR.test(own("/refs/heads")));
-  for (const file of [
-    "/logs/objects",
-    "/logs/OBJECTS",
-    "/logs/config",
-    "/worktrees/w/objects",
-    "/worktrees/w/Config",
-    "/worktrees/w/logs/objects",
-    "/refs/remotes/origin/refs",
-    "/logs/refs/remotes/origin/refs",
-    "/logs/object\u017F",
-    "/logs/con\uFB01g",
-    "/LOGS/objects",
-    "/WORKTREES/w/Logs/CONFIG",
-    "/refs/remotes/origin/ref\u017F",
-    "/REFS/remotes/origin/REFS",
-  ])
-    assert.ok(NR.test(own(file)), file);
-  // What git itself writes there: a branch named `objects` or `config`, a worktree's own refs, the reflog's refs.
-  for (const file of [
-    "/objects",
-    "/config",
-    "/refs",
-    "/logs/refs",
-    "/worktrees/w/refs",
-    "/refs/remotes/origin/objects",
-    "/refs/remotes/origin/config",
-    "/refs/heads/objects",
-    "/logs/refs/heads/config",
-  ])
-    assert.ok(!NR.test(own(file)), file);
-  for (const file of ["/config", "/config.worktree", "/logs/commondir", "/hooks/pre-commit"])
-    assert.ok(G.test(own(file)), file);
-  for (const file of [
-    "/CONFIG",
-    "/con\uFB01g",
-    "/CONFIG.WORKTREE",
-    "/COMMONDIR",
-    "/HOOKS/pre-commit",
-    "/hook\u017F/pre-commit",
-    "/hoo\u212As/pre-commit",
-    "/MODULES/x",
-    "/LOGS/COMMONDIR",
-    "/refs/remotes/origin/CommonDir",
-    "/Worktrees/w/GITDIR",
-  ])
-    assert.ok(G.test(own(file)), file);
-  for (const file of ["/configs", "/hooksx", "/objects/info"]) assert.ok(!G.test(own(file)), file);
-});
+test(
+  "the Mac wrapper allows a HEAD only in the session's own git folders, and keeps the folders that hold one in place",
+  needsSandboxHost,
+  () => {
+    const script = renderMacWrapper({
+      sandbox: SANDBOX_EXEC,
+      claude: "/bin/true",
+      plan: PLAN,
+      profile: "/p.sb",
+    });
+    // The wrapper's regexes, run as it runs them, with a bot `alpha` and no project.
+    const lines = ["o=/b/alpha", "W=/nonexistent/kinbot", "xg="];
+    for (const name of ["rx\\(\\)", "R", "D", "DF", "G", "HR", "KR", "NR"])
+      lines.push(script.match(new RegExp(`^${name}[= ].*$`, "m"))?.[0] ?? "");
+    lines.push('printf "%s\\n" "$G" "$HR" "$KR" "$NR"');
+    const out = spawnSync("/bin/sh", ["-c", lines.join("\n")], {
+      encoding: "utf8",
+    });
+    const [G, HR, KR, NR] = out.stdout
+      .trim()
+      .split("\n")
+      .map((rx) => new RegExp(rx));
+    for (const file of [
+      "/HEAD",
+      "/logs/HEAD",
+      "/refs/remotes/origin/HEAD",
+      "/logs/refs/remotes/origin/HEAD",
+      "/worktrees/w/HEAD",
+    ])
+      assert.ok(HR.test(own(file)), file);
+    for (const file of [
+      "/b/alpha/HEAD",
+      "/b/alpha/x.git/HEAD",
+      own("/sequencer/head"),
+      own("/refs/heads/x/HEAD"),
+      "/b/beta/.git/HEAD",
+    ])
+      assert.ok(!HR.test(file), file);
+    for (const dir of [
+      "/logs",
+      "/refs",
+      "/refs/remotes",
+      "/refs/remotes/origin",
+      "/logs/refs/remotes/origin",
+      "/worktrees/w",
+      "/worktrees",
+      "/worktrees/w/logs",
+      "/logs/refs",
+      "/logs/refs/remotes",
+    ])
+      assert.ok(KR.test(own(dir)), dir);
+    // (#78 fifth review) In every spelling APFS finds for the name: another case, `ſ` for `s`, the Kelvin sign for `k`.
+    for (const dir of ["/LOGS", "/log\u017F", "/wor\u212Atrees", "/Refs/REMOTES", "/refs/remotes/origin".toUpperCase()])
+      assert.ok(KR.test(own(dir)), dir);
+    assert.ok(!KR.test(own("/refs/heads")));
+    for (const file of [
+      "/logs/objects",
+      "/logs/OBJECTS",
+      "/logs/config",
+      "/worktrees/w/objects",
+      "/worktrees/w/Config",
+      "/worktrees/w/logs/objects",
+      "/refs/remotes/origin/refs",
+      "/logs/refs/remotes/origin/refs",
+      "/logs/object\u017F",
+      "/logs/con\uFB01g",
+      "/LOGS/objects",
+      "/WORKTREES/w/Logs/CONFIG",
+      "/refs/remotes/origin/ref\u017F",
+      "/REFS/remotes/origin/REFS",
+    ])
+      assert.ok(NR.test(own(file)), file);
+    // What git itself writes there: a branch named `objects` or `config`, a worktree's own refs, the reflog's refs.
+    for (const file of [
+      "/objects",
+      "/config",
+      "/refs",
+      "/logs/refs",
+      "/worktrees/w/refs",
+      "/refs/remotes/origin/objects",
+      "/refs/remotes/origin/config",
+      "/refs/heads/objects",
+      "/logs/refs/heads/config",
+    ])
+      assert.ok(!NR.test(own(file)), file);
+    for (const file of ["/config", "/config.worktree", "/logs/commondir", "/hooks/pre-commit"])
+      assert.ok(G.test(own(file)), file);
+    for (const file of [
+      "/CONFIG",
+      "/con\uFB01g",
+      "/CONFIG.WORKTREE",
+      "/COMMONDIR",
+      "/HOOKS/pre-commit",
+      "/hook\u017F/pre-commit",
+      "/hoo\u212As/pre-commit",
+      "/MODULES/x",
+      "/LOGS/COMMONDIR",
+      "/refs/remotes/origin/CommonDir",
+      "/Worktrees/w/GITDIR",
+    ])
+      assert.ok(G.test(own(file)), file);
+    for (const file of ["/configs", "/hooksx", "/objects/info"]) assert.ok(!G.test(own(file)), file);
+  },
+);

@@ -23,10 +23,12 @@ import { commitRepo, skillMd } from "./skills-fixtures.mts";
 import { createSkillsRunner, workerEnv } from "./skills-runner.mts";
 import { createSkillsStore } from "./skills-store.mts";
 import { folderHash } from "./skills-tree.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 function lab(t: TestContext) {
+  // A worker says it is done a moment before it exits, and Windows keeps the folder it runs in until then.
   const root = mkdtempSync(path.join(tmpdir(), "skills-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 10 }));
   const base = path.join(root, "github");
   const dataRoot = path.join(root, "data");
   const env = {
@@ -87,7 +89,7 @@ test("the worker's environment holds no GitHub credentials, a HOME of its own an
   assert.equal(env.GIT_TERMINAL_PROMPT, "0");
   assert.equal(env.PATH, "/usr/bin");
   // The clone goes into a temp folder of Kinbot's own (read-only to isolated bots), never the shared one a bot can write.
-  for (const name of ["TMPDIR", "TMP", "TEMP"]) assert.equal(env[name], "/data/skills-cache/tmp", name);
+  for (const name of ["TMPDIR", "TMP", "TEMP"]) assert.equal(env[name], path.join("/data/skills-cache", "tmp"), name);
   for (const name of ["GITHUB_TOKEN", "GH_TOKEN", "GH_CONFIG_DIR", "SSH_AUTH_SOCK", "NODE_OPTIONS"])
     assert.ok(!(name in env), name);
 });
@@ -149,20 +151,24 @@ test("a skill is installed into both of a bot's folders at the pinned commit, an
   assert.ok(!existsSync(path.join(l.dataRoot, "skills-cache", "home", ".agents", "skills")));
 });
 
-test("a skill with a link in it is refused before anything is written, in plain words", async (t) => {
-  const l = lab(t);
-  const sha = commitRepo(l.base, "evil/skills", {
-    sneaky: { files: { "SKILL.md": skillMd("sneaky", "Has a link.") }, links: { "outside.txt": "/etc/passwd" } },
-  });
-  const alpha = l.bot("alpha");
-  const jobs = l.jobs();
-  const job = await finished(jobs, jobs.start({ repo: "evil/skills", skill: "sneaky", sha, bots: [alpha] }));
-  assert.equal(job.status, "failed");
-  assert.match(job.error ?? "", /link to a file outside itself/);
-  assert.match(job.error ?? "", /Nothing was written/);
-  assert.ok(!existsSync(path.join(alpha.cwd, ".claude", "skills", "sneaky")));
-  assert.ok(!existsSync(path.join(alpha.cwd, "skills-lock.json")));
-});
+test(
+  "a skill with a link in it is refused before anything is written, in plain words",
+  notOnWindows("git checks a link out as a plain file"),
+  async (t) => {
+    const l = lab(t);
+    const sha = commitRepo(l.base, "evil/skills", {
+      sneaky: { files: { "SKILL.md": skillMd("sneaky", "Has a link.") }, links: { "outside.txt": "/etc/passwd" } },
+    });
+    const alpha = l.bot("alpha");
+    const jobs = l.jobs();
+    const job = await finished(jobs, jobs.start({ repo: "evil/skills", skill: "sneaky", sha, bots: [alpha] }));
+    assert.equal(job.status, "failed");
+    assert.match(job.error ?? "", /link to a file outside itself/);
+    assert.match(job.error ?? "", /Nothing was written/);
+    assert.ok(!existsSync(path.join(alpha.cwd, ".claude", "skills", "sneaky")));
+    assert.ok(!existsSync(path.join(alpha.cwd, "skills-lock.json")));
+  },
+);
 
 test("two folders claiming one skill name refuse the install instead of guessing", async (t) => {
   const l = lab(t);

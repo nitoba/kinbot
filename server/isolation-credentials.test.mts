@@ -29,6 +29,7 @@ import {
   type IsolationPaths,
 } from "./isolation.mts";
 import { later } from "./test-cleanup.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -427,7 +428,7 @@ cd '${l.own}' && '${l.wrapper}' 2>&1; echo ------; cd '${l.alpha}' && '${l.wrapp
   },
 );
 
-test("which folders and files hold the owner's credentials", () => {
+test("which folders and files hold the owner's credentials", needsSandboxHost, () => {
   const usual = ["/h/.gnupg", "/h/.aws"];
   assert.deepEqual(ownerCredentials("/h", {}), { dirs: usual, files: [] });
   assert.deepEqual(
@@ -442,7 +443,7 @@ test("which folders and files hold the owner's credentials", () => {
     assert.deepEqual(ownerCredentials("/h", { GNUPGHOME }).dirs, usual, GNUPGHOME);
 });
 
-test("Claude's own sandbox and its tools are kept out of them too, and not out of ~/.ssh", () => {
+test("Claude's own sandbox and its tools are kept out of them too, and not out of ~/.ssh", needsSandboxHost, () => {
   const plan = isolationPlan({
     home: "/h",
     kinbotHome: "/h/.kb",

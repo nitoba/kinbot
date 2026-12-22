@@ -20,6 +20,7 @@ import {
 } from "./isolation.mts";
 import { readRecord, recordFile, writeRecord } from "./portless.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -93,18 +94,22 @@ function layout(t: TestContext, { fresh = false } = {}) {
   return { root, home, kinbotHome, paths, keysDir, fake: path.join(root, "fake-claude") };
 }
 
-test("the plan hides ~/.portless and makes ~/.local/share/kinbot read-only, beside the keys' folder it already hides", () => {
-  const plan = isolationPlan({
-    home: "/h",
-    kinbotHome: "/h/.kb",
-    botsRoot: "/data/bots",
-    vaultFile: "/h/.kb/v",
-    vaultKeyFile: "/h/.kb/k",
-  });
-  assert.ok(plan.hideDirs.includes("/h/.portless"), "the CA's key and the proxy's routes");
-  assert.ok(plan.hideDirs.includes("/h/.config/kinbot/keys"), "where address.json is");
-  assert.ok(plan.readOnlyDirs.includes("/h/.local/share/kinbot"), "the copy of portless the unit runs");
-});
+test(
+  "the plan hides ~/.portless and makes ~/.local/share/kinbot read-only, beside the keys' folder it already hides",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/h",
+      kinbotHome: "/h/.kb",
+      botsRoot: "/data/bots",
+      vaultFile: "/h/.kb/v",
+      vaultKeyFile: "/h/.kb/k",
+    });
+    assert.ok(plan.hideDirs.includes("/h/.portless"), "the CA's key and the proxy's routes");
+    assert.ok(plan.hideDirs.includes("/h/.config/kinbot/keys"), "where address.json is");
+    assert.ok(plan.readOnlyDirs.includes("/h/.local/share/kinbot"), "the copy of portless the unit runs");
+  },
+);
 
 test(
   "a bot can't read the CA's key or change the proxy's routes, can't change or move the proxy's program, and can't see the record",

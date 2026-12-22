@@ -17,6 +17,7 @@ import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import { createOrganizationRoutes } from "./organization-routes.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { createMcpRoutes, type McpOrgScope } from "./routes/mcp.mts";
+import { later } from "./test-cleanup.mts";
 
 const PERSONAL = { instanceId: "claudeAgent", model: "opus" };
 const COMPANY = { instanceId: "claudeAgent_kinbot-company", model: "sonnet" };
@@ -26,7 +27,7 @@ const settle = async () => {
 
 function tempDir(t: TestContext) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-org-accounts-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -34,7 +35,7 @@ function tempDir(t: TestContext) {
 function setup(t: TestContext, { organizations = 2 }: { organizations?: 1 | 2 } = {}) {
   const dir = tempDir(t);
   const store = openOrganizationsStore(dir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [{ slug: "ana" }], rooms: [] });
   const company = organizations === 2 ? store.create("Company").id : null;
   if (company) store.placeBot("bia", company, { fresh: true });
@@ -311,7 +312,7 @@ async function serve(
     if (!(await handle(req, res, url))) res.writeHead(404).end("{}");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return async (method: string, pathname: string, body?: unknown, org?: string) => {
     const response = await fetch(base + pathname, {

@@ -39,6 +39,7 @@ import {
 } from "./health.mts";
 import type { Provider } from "./providers.mts";
 import { launchdPlist, serviceSpec, systemdUnit } from "./service.mts";
+import { needsPosixService } from "./test-platform.mts";
 
 const roots: string[] = [];
 const temp = () => {
@@ -105,7 +106,7 @@ test("a provider's command outside the service's PATH is named, with its folder 
   const [row] = await providerChecks(deps({ home, providers: async () => [provider()] }));
   assert.equal(row.id, "provider:claudeAgent");
   assert.equal(row.state, "problem");
-  assert.match(row.message, /command \(claude\) is in ~\/\.bun\/bin/);
+  assert.match(row.message, /command \(claude\) is in ~[\\/]\.bun[\\/]bin/);
   assert.match(row.message, /background service can't see that folder/);
   assert.deepEqual(row.action, {
     id: "fix-path",
@@ -122,7 +123,7 @@ test("with the command on the service's PATH the same provider is fine", async (
   const home = temp();
   const bin = path.join(home, ".bun", "bin");
   plant(bin, "claude");
-  const [row] = await providerChecks(deps({ home, servicePath: () => `${bin}:/usr/bin` }));
+  const [row] = await providerChecks(deps({ home, servicePath: () => [bin, "/usr/bin"].join(path.delimiter) }));
   assert.equal(row.state, "ok");
   assert.equal(row.message, "Claude is ready, signed in as sample@example.invalid.");
   assert.equal(row.action, undefined);
@@ -146,7 +147,7 @@ test("a command installed through fnm is found in its real folder, never in the 
   )[0];
   assert.match(
     row.message,
-    /Codex's command \(codex\) is in ~\/\.local\/share\/fnm\/node-versions\/v22\.5\.0\/installation\/bin/,
+    /Codex's command \(codex\) is in ~[\\/]\.local[\\/]share[\\/]fnm[\\/]node-versions[\\/]v22\.5\.0[\\/]installation[\\/]bin/,
   );
 });
 
@@ -292,24 +293,28 @@ function control(home: string, over: Partial<ServiceControl> = {}, platform: Nod
 const fnmBin = (home: string) =>
   path.join(home, ".local", "share", "fnm", "node-versions", "v22.5.0", "installation", "bin");
 
-test("adding the folder rewrites the unit at the end of its PATH, keeps the old one, and the command is then found", async () => {
-  const home = temp();
-  const dir = fnmBin(home);
-  plant(dir, "claude");
-  const { service, unitFile } = control(home);
-  const before = readFileSync(unitFile, "utf8");
-  const result = await addFolderToService(dir, service);
-  assert.deepEqual(result, { changed: true, file: unitFile, target: unitFile, previous: before });
-  const after = readFileSync(unitFile, "utf8");
-  assert.notEqual(after, before);
-  const kept = readdirSync(path.join(home, "data", "runtime", "backups", "service"));
-  assert.equal(kept.length, 1, "the copy is kept under Kinbot's own folder, not the person's home");
-  assert.equal(readFileSync(path.join(home, "data", "runtime", "backups", "service", kept[0]), "utf8"), before);
-  // What the service will see after its restart: the PATH line of the new file.
-  const nextPath = /^Environment="?PATH=(.*?)"?$/m.exec(after)![1];
-  assert.equal(searchCommand("claude", { servicePath: nextPath, home, platform: "linux", env: {} }).kind, "on-path");
-  assert.equal((await addFolderToService(dir, service)).changed, false);
-});
+test(
+  "adding the folder rewrites the unit at the end of its PATH, keeps the old one, and the command is then found",
+  needsPosixService,
+  async () => {
+    const home = temp();
+    const dir = fnmBin(home);
+    plant(dir, "claude");
+    const { service, unitFile } = control(home);
+    const before = readFileSync(unitFile, "utf8");
+    const result = await addFolderToService(dir, service);
+    assert.deepEqual(result, { changed: true, file: unitFile, target: unitFile, previous: before });
+    const after = readFileSync(unitFile, "utf8");
+    assert.notEqual(after, before);
+    const kept = readdirSync(path.join(home, "data", "runtime", "backups", "service"));
+    assert.equal(kept.length, 1, "the copy is kept under Kinbot's own folder, not the person's home");
+    assert.equal(readFileSync(path.join(home, "data", "runtime", "backups", "service", kept[0]), "utf8"), before);
+    // What the service will see after its restart: the PATH line of the new file.
+    const nextPath = /^Environment="?PATH=(.*?)"?$/m.exec(after)![1];
+    assert.equal(searchCommand("claude", { servicePath: nextPath, home, platform: "linux", env: {} }).kind, "on-path");
+    assert.equal((await addFolderToService(dir, service)).changed, false);
+  },
+);
 
 test("the folders are looked for in the person's home, never in Kinbot's own folder", async () => {
   const home = temp();
@@ -359,21 +364,25 @@ test("no service on this computer: nothing is written", async () => {
   });
 });
 
-test("a service file that is a link is edited where it really is, and the link stays a link", async () => {
-  const home = temp();
-  const dir = path.join(home, ".bun", "bin");
-  plant(dir, "claude");
-  const { service, unitFile } = control(home);
-  const real = path.join(home, "dotfiles-kinbot.service");
-  writeFileSync(real, readFileSync(unitFile));
-  rmSync(unitFile);
-  symlinkSync(real, unitFile);
-  const edit = await addFolderToService(dir, service);
-  assert.equal(edit.changed, true);
-  assert.equal(edit.target, real);
-  assert.ok(lstatSync(unitFile).isSymbolicLink(), "the link was not replaced by a file");
-  assert.ok(readFileSync(real, "utf8").includes(dir), "the real file has the folder");
-});
+test(
+  "a service file that is a link is edited where it really is, and the link stays a link",
+  needsPosixService,
+  async () => {
+    const home = temp();
+    const dir = path.join(home, ".bun", "bin");
+    plant(dir, "claude");
+    const { service, unitFile } = control(home);
+    const real = path.join(home, "dotfiles-kinbot.service");
+    writeFileSync(real, readFileSync(unitFile));
+    rmSync(unitFile);
+    symlinkSync(real, unitFile);
+    const edit = await addFolderToService(dir, service);
+    assert.equal(edit.changed, true);
+    assert.equal(edit.target, real);
+    assert.ok(lstatSync(unitFile).isSymbolicLink(), "the link was not replaced by a file");
+    assert.ok(readFileSync(real, "utf8").includes(dir), "the real file has the folder");
+  },
+);
 
 test("a drop-in that sets PATH makes the edit refuse with the file's name, and touches nothing", async () => {
   const home = temp();
@@ -827,15 +836,19 @@ async function tryFix(over: Partial<ServiceControl>) {
   }
 }
 
-test("a PATH fix that works: reload, check what the service manager took, then schedule the restart; it says it is restarting, not 'added'", async () => {
-  const { response, body, calls, unitFile, before, dir } = await tryFix({});
-  assert.equal(response.status, 200);
-  assert.equal(body.restarting, true);
-  assert.ok(!/added/i.test(body.message), "nothing says 'added' until the new gateway sees the command");
-  assert.deepEqual(calls, ["reload", `verify:${dir}`, "restart"]);
-  assert.ok(readFileSync(unitFile, "utf8").includes(dir));
-  assert.notEqual(readFileSync(unitFile, "utf8"), before);
-});
+test(
+  "a PATH fix that works: reload, check what the service manager took, then schedule the restart; it says it is restarting, not 'added'",
+  needsPosixService,
+  async () => {
+    const { response, body, calls, unitFile, before, dir } = await tryFix({});
+    assert.equal(response.status, 200);
+    assert.equal(body.restarting, true);
+    assert.ok(!/added/i.test(body.message), "nothing says 'added' until the new gateway sees the command");
+    assert.deepEqual(calls, ["reload", `verify:${dir}`, "restart"]);
+    assert.ok(readFileSync(unitFile, "utf8").includes(dir));
+    assert.notEqual(readFileSync(unitFile, "utf8"), before);
+  },
+);
 
 test("when the reload fails the file is put back, the manager is told again, and the answer is an honest error", async () => {
   let first = true;
@@ -922,47 +935,51 @@ async function serveGateway(g: ReturnType<typeof createGatewayHealth>) {
   return { ...served, post };
 }
 
-test("through createGatewayHealth, with the person's home different from KINBOT_HOME, the PATH fix finds the folder and edits the unit", async () => {
-  const userHome = temp();
-  const dataRoot = temp(); // Kinbot's own folder: ~/.kinbot in production, a different place from the person's home
-  const dir = path.join(userHome, ".bun", "bin");
-  plant(dir, "claude");
-  const unitFile = path.join(userHome, "kinbot.service");
-  writeFileSync(
-    unitFile,
-    systemdUnit(
-      serviceSpec({ cli: "/c.mjs", home: dataRoot, bin: "/usr/bin/bun", pathEnv: "/usr/bin", platform: "linux" }),
-    ),
-  );
-  const ran: string[][] = [];
-  const g = gatewayHealth({
-    userHome,
-    dataRoot,
-    unitFile,
-    exec: async (command, args = []) => {
-      ran.push([command, ...args]);
-      return command === "systemctl" && args.includes("show") ? `Environment=PATH=/usr/bin:${dir}` : "";
-    },
-  });
-  const { close, post } = await serveGateway(g);
-  try {
-    const response = await post("fix-path", dir);
-    const body = await response.json();
-    assert.equal(response.status, 200, JSON.stringify(body));
-    assert.equal(body.restarting, true);
-    assert.ok(readFileSync(unitFile, "utf8").includes(dir), "the unit got the folder");
-    assert.ok(
-      existsSyncOf(path.join(dataRoot, "runtime", "backups", "service")),
-      "the old file is kept in Kinbot's folder",
+test(
+  "through createGatewayHealth, with the person's home different from KINBOT_HOME, the PATH fix finds the folder and edits the unit",
+  needsPosixService,
+  async () => {
+    const userHome = temp();
+    const dataRoot = temp(); // Kinbot's own folder: ~/.kinbot in production, a different place from the person's home
+    const dir = path.join(userHome, ".bun", "bin");
+    plant(dir, "claude");
+    const unitFile = path.join(userHome, "kinbot.service");
+    writeFileSync(
+      unitFile,
+      systemdUnit(
+        serviceSpec({ cli: "/c.mjs", home: dataRoot, bin: "/usr/bin/bun", pathEnv: "/usr/bin", platform: "linux" }),
+      ),
     );
-    assert.deepEqual(
-      ran.map((call) => call.slice(0, 3).join(" ")),
-      ["systemctl --user daemon-reload", "systemctl --user show", "systemd-run --user --on-active=2"],
-    );
-  } finally {
-    await close();
-  }
-});
+    const ran: string[][] = [];
+    const g = gatewayHealth({
+      userHome,
+      dataRoot,
+      unitFile,
+      exec: async (command, args = []) => {
+        ran.push([command, ...args]);
+        return command === "systemctl" && args.includes("show") ? `Environment=PATH=/usr/bin:${dir}` : "";
+      },
+    });
+    const { close, post } = await serveGateway(g);
+    try {
+      const response = await post("fix-path", dir);
+      const body = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(body));
+      assert.equal(body.restarting, true);
+      assert.ok(readFileSync(unitFile, "utf8").includes(dir), "the unit got the folder");
+      assert.ok(
+        existsSyncOf(path.join(dataRoot, "runtime", "backups", "service")),
+        "the old file is kept in Kinbot's folder",
+      );
+      assert.deepEqual(
+        ran.map((call) => call.slice(0, 3).join(" ")),
+        ["systemctl --user daemon-reload", "systemctl --user show", "systemd-run --user --on-active=2"],
+      );
+    } finally {
+      await close();
+    }
+  },
+);
 
 test("the provider row is built from the person's home too, so the folder it names is one the fix accepts", async () => {
   const userHome = temp();

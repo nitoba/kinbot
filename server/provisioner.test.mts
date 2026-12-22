@@ -1,19 +1,26 @@
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { after, test } from "node:test";
 import { deliverBrief, launchMain, MAIN_GONE_AFTER_MS, owesBrief, seedInstructions } from "./provisioner.mts";
 import type { Bot } from "./main-bot.mts";
 import { realT3, unknownT3Method } from "../scripts/t3-methods.mts";
 
+/** The bot's folder, there as a real one is: its picture is written into it, and a bot whose folder is gone is passed over. */
+const FOLDER = mkdtempSync(path.join(tmpdir(), "kinbot-provisioner-bot-"));
+after(() => rmSync(FOLDER, { recursive: true, force: true }));
+
 const bot = (extra: Partial<Bot> = {}) =>
   ({
     slug: "helper",
-    workspaceRoot: "/tmp/helper",
+    workspaceRoot: FOLDER,
     name: "Helper",
     label: "",
     shape: "sphere",
     color: "teal",
     environmentId: "local",
-    dataDir: "/tmp/helper",
+    dataDir: FOLDER,
     instructions: "## What this Bot does\n- Review code.\n",
     ...extra,
   }) as Bot;

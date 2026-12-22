@@ -21,6 +21,7 @@ import { createT3Watch } from "./action-log-t3.mts";
 import { upgradeT3 } from "./t3-proxy.mts";
 import { routineChange } from "./t3-tools-proxy.mts";
 import type { Principal } from "./principal.mts";
+import { later } from "./test-cleanup.mts";
 
 const ORG = "org_aaaaaaaaaaaa";
 const CANARY = "CANARY-91be";
@@ -34,7 +35,7 @@ function installed(t: TestContext) {
     botName: (slug) => (slug === "fin" ? "Fin" : null),
   });
   installActionLog(log);
-  t.after(() => {
+  later(t, () => {
     installActionLog(null);
     log.close();
     rmSync(dir, { recursive: true, force: true });
@@ -101,7 +102,7 @@ async function proxied(t: TestContext, wire: ReturnType<typeof createActionLogWi
   );
   const client = new WebSocket(`ws://127.0.0.1:${port}/t3/ws`);
   await new Promise((resolve) => client.on("open", resolve));
-  t.after(() => {
+  later(t, () => {
     client.terminate();
     upstream.close();
     gateway.closeAllConnections();
@@ -391,7 +392,7 @@ test("past the bound of requests waiting on T3, a connection says once that the 
 test("the owner's changes to an organization and to what it connects are written", async (t) => {
   const { log, dir } = installed(t);
   const store = openOrganizationsStore(dir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   const first = store.placeUnowned({ bots: [], rooms: [] }).organization.id;
   let body: Record<string, unknown> = {};
   const answers: number[] = [];

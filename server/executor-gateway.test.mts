@@ -183,6 +183,7 @@ async function gateway(
       env: {
         PATH: path.dirname(process.execPath),
         HOME: path.join(root, "home"),
+        USERPROFILE: path.join(root, "home"), // os.homedir() on Windows
         CODEX_HOME: path.join(root, "codex"),
         HOST: "127.0.0.1",
         PORT: "0",
@@ -204,7 +205,8 @@ async function gateway(
     stderr += chunk;
   });
   port = await new Promise<number>((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error(`Disposable gateway failed to start\n${stderr}`)), 5000);
+    // As in profiles.test.mts: a gateway started beside the rest of the suite can take more than 5 s with nothing wrong.
+    const timer = setTimeout(() => reject(new Error(`Disposable gateway failed to start\n${stderr}`)), 20_000);
     started.once("error", (error) => {
       clearTimeout(timer);
       reject(error);

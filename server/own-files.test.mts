@@ -31,6 +31,7 @@ import {
 } from "./isolation.mts";
 import { claudeFoldersOf } from "./isolation-control.mts";
 import { attachmentSegment, claudeFolder, seedClaudeConfig } from "./t3-tools-relay.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -395,17 +396,21 @@ test(
   },
 );
 
-test("a bot's tools are refused what Claude runs or obeys in every account, also where a link is", (t) => {
-  const l = install(t, { accounts: [".claude-two"] });
-  // An account counts once it looks like one, which `gateway.mts` finds out; here it is told.
-  const plan = { ...l.plan, botClaude: { ...l.plan.botClaude, others: [path.join(l.home, ".claude-two")] } };
-  const denied = (privacy: boolean): string[] =>
-    (applyClaudeHardening({}, { plan, botDir: l.at.alpha, privacy }).settings as any).permissions.deny;
-  for (const name of [".claude", ".claude-two"])
-    for (const rule of ["skills", "skills/**", "hooks/**", "rules/**", "CLAUDE.md", "settings.json"])
-      assert.ok(denied(true).includes(`Edit(/${path.join(l.home, name, rule)})`), `${name} ${rule}`);
-  assert.ok(!denied(false).some((rule) => rule.includes(".claude-two/skills")), "a project's is the owner's own");
-});
+test(
+  "a bot's tools are refused what Claude runs or obeys in every account, also where a link is",
+  needsSandboxHost,
+  (t) => {
+    const l = install(t, { accounts: [".claude-two"] });
+    // An account counts once it looks like one, which `gateway.mts` finds out; here it is told.
+    const plan = { ...l.plan, botClaude: { ...l.plan.botClaude, others: [path.join(l.home, ".claude-two")] } };
+    const denied = (privacy: boolean): string[] =>
+      (applyClaudeHardening({}, { plan, botDir: l.at.alpha, privacy }).settings as any).permissions.deny;
+    for (const name of [".claude", ".claude-two"])
+      for (const rule of ["skills", "skills/**", "hooks/**", "rules/**", "CLAUDE.md", "settings.json"])
+        assert.ok(denied(true).includes(`Edit(/${path.join(l.home, name, rule)})`), `${name} ${rule}`);
+    assert.ok(!denied(false).some((rule) => rule.includes(".claude-two/skills")), "a project's is the owner's own");
+  },
+);
 
 test(
   "the owner's own session makes nothing in an account's folder, and changes its own as before",
@@ -505,8 +510,8 @@ test("the accounts' folders: ~/.claude?* that look like one, and those T3 names"
     b: { environment: [{ name: "CLAUDE_CONFIG_DIR", value: "/b" }] },
   };
   assert.deepEqual(claudeFoldersOf({ ...told, c: {}, d: undefined, e: { config: { homePath: "x" } } }, "/h"), [
-    "/b",
-    "/h/.claude-a",
+    path.resolve("/b"),
+    path.resolve("/h/.claude-a"),
   ]);
 });
 

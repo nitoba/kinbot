@@ -1794,28 +1794,6 @@ test(
       gateway: "0.1.36",
       stranger: true,
     });
-
-    for (const [what, exit] of [
-      ["a raw TCP listener", 52],
-      ["an HTTP server that 404s", 22],
-    ] as const) {
-      test(
-        `another program holding Kinbot's port with no JSON health (${what}) stops the install before \`kinbot up\``,
-        posix,
-        (context) => {
-          const box = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off", listener: exit });
-          if (!box.hasNode || !real("bun")) return context.skip("needs node and bun on PATH");
-          const result = box.run();
-          assert.notEqual(result.status, 0, result.stdout);
-          assert.match(result.stderr + result.stdout, /port 3780 is already used by another program/);
-          assert.equal(
-            box.log().some((line) => line.startsWith("kinbot ")),
-            false,
-            "`kinbot up` never ran",
-          );
-        },
-      );
-    }
     if (!m.hasNode || !real("bun")) return t.skip("needs node and bun on PATH");
     const result = m.run();
     assert.notEqual(result.status, 0, result.stdout);
@@ -1828,3 +1806,25 @@ test(
     );
   },
 );
+
+for (const [what, exit] of [
+  ["a raw TCP listener", 52],
+  ["an HTTP server that 404s", 22],
+] as const) {
+  test(
+    `another program holding Kinbot's port with no JSON health (${what}) stops the install before \`kinbot up\``,
+    posix,
+    (context) => {
+      const box = machine({ bun: false, t3Running: false, t3Cli: false, loginctl: "off", listener: exit });
+      if (!box.hasNode || !real("bun")) return context.skip("needs node and bun on PATH");
+      const result = box.run();
+      assert.notEqual(result.status, 0, result.stdout);
+      assert.match(result.stderr + result.stdout, /port 3780 is already used by another program/);
+      assert.equal(
+        box.log().some((line) => line.startsWith("kinbot ")),
+        false,
+        "`kinbot up` never ran",
+      );
+    },
+  );
+}

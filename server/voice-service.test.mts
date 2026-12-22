@@ -151,7 +151,8 @@ test("Test & save calls the service, saves it, and the key is only ever in the s
       "the key is sealed",
     );
     assert.match(onDisk, /"keyLast4": "3f9a"/, "beside the seal only the last four");
-    assert.equal((await stat(s.file)).mode & 0o077, 0, "the file is private to the user");
+    if (process.platform !== "win32")
+      assert.equal((await stat(s.file)).mode & 0o077, 0, "the file is private to the user");
     // A fresh process reads it back and can still use it.
     const again = s.make();
     assert.equal(again.view().keyLast4, "3f9a");

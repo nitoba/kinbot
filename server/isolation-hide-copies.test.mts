@@ -9,6 +9,7 @@ import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { macProfile } from "./isolation-macos.mts";
 import { bwrapStatus, installWrapper, isolationPlan, renderWrapper, type IsolationPaths } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -152,21 +153,25 @@ test("a link named like an import's backup is left alone: a bot's session still 
   }
 });
 
-test("the macOS profile gives a project's session only the shared memory of `.botapp`, read-only", () => {
-  const plan = isolationPlan({
-    home: "/Users/me",
-    kinbotHome: "/Users/me/.kinbot",
-    botsRoot: "/Users/me/.kinbot/bots",
-    vaultFile: "/Users/me/.kinbot/vault.enc",
-    vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-    adoptedProjects: ["/Users/me/project"],
-  });
-  const profile = macProfile(plan);
-  const at = profile.indexOf(`(if (kind? "project") (begin`);
-  assert.ok(at > 0, "a project block");
-  const project = profile.slice(at, profile.indexOf("\n))", at));
-  assert.ok(project.includes(`(deny file-read* file-write*\n  (subpath "${plan.appDir}"))`), project);
-  assert.ok(project.includes(`(allow file-read-metadata\n  (literal "${plan.appDir}"))`), project);
-  for (const file of plan.botAppFiles) assert.ok(project.includes(`(literal "${file}")`), file);
-  assert.ok(!/allow file-write/.test(project));
-});
+test(
+  "the macOS profile gives a project's session only the shared memory of `.botapp`, read-only",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/Users/me",
+      kinbotHome: "/Users/me/.kinbot",
+      botsRoot: "/Users/me/.kinbot/bots",
+      vaultFile: "/Users/me/.kinbot/vault.enc",
+      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+      adoptedProjects: ["/Users/me/project"],
+    });
+    const profile = macProfile(plan);
+    const at = profile.indexOf(`(if (kind? "project") (begin`);
+    assert.ok(at > 0, "a project block");
+    const project = profile.slice(at, profile.indexOf("\n))", at));
+    assert.ok(project.includes(`(deny file-read* file-write*\n  (subpath "${plan.appDir}"))`), project);
+    assert.ok(project.includes(`(allow file-read-metadata\n  (literal "${plan.appDir}"))`), project);
+    for (const file of plan.botAppFiles) assert.ok(project.includes(`(literal "${file}")`), file);
+    assert.ok(!/allow file-write/.test(project));
+  },
+);

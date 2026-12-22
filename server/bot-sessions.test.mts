@@ -29,6 +29,7 @@ import {
 } from "./isolation.mts";
 import { testDir } from "./testdirs.mts";
 import { t3Sessions, type T3Session } from "./unsandboxed-sessions.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const UID = 1000;
 const BWRAP = "/usr/bin/bwrap";
@@ -90,29 +91,33 @@ const wrapped = (setup?: string) => [
 ];
 const claude = (id: string) => ({ name: "claude", exe: "/opt/claude", env: `T3CODE_THREAD_ID=${id}` });
 
-test("a session is read with its thread and the setup on the wrapper's bubblewrap, or none outside it", async () => {
-  const { root, add, read } = table();
-  add(100, { name: "t3code" });
-  const env = "T3CODE_THREAD_ID=t-alpha";
-  add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped("aaaa/bot/hidden"), env, cwd: "/bots/alpha" });
-  add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: wrapped("aaaa/bot/hidden") });
-  add(202, { ...claude("t-alpha"), ppid: 201, ns: "202\t2", cwd: "/bots/alpha" });
-  add(300, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped(), env: "T3CODE_THREAD_ID=t-old" }); // an older Kinbot's
-  add(301, { ...claude("t-old"), ppid: 300, ns: "301\t2" });
-  add(400, { ...claude("t-open"), ppid: 100 });
-  add(500, { name: "node", cmd: ["node", "/opt/node_modules/t3/dist/bin.mjs"], exe: "/usr/bin/node" });
-  add(501, { ...claude("t-headless"), ppid: 500 });
-  assert.deepEqual((await read()).map(({ pid, threadId, setup, cwd }) => [pid, threadId, setup, cwd]).toSorted(), [
-    [202, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
-    [301, "t-old", "", ""],
-    [400, "t-open", null, ""],
-    [501, "t-headless", null, ""],
-  ]);
-  await assert.rejects(
-    t3Sessions({ procRoot: path.join(root, "gone"), mark: SETUP_MARK }),
-    "a table that can't be read is not an empty one",
-  );
-});
+test(
+  "a session is read with its thread and the setup on the wrapper's bubblewrap, or none outside it",
+  needsSandboxHost,
+  async () => {
+    const { root, add, read } = table();
+    add(100, { name: "t3code" });
+    const env = "T3CODE_THREAD_ID=t-alpha";
+    add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped("aaaa/bot/hidden"), env, cwd: "/bots/alpha" });
+    add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: wrapped("aaaa/bot/hidden") });
+    add(202, { ...claude("t-alpha"), ppid: 201, ns: "202\t2", cwd: "/bots/alpha" });
+    add(300, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: wrapped(), env: "T3CODE_THREAD_ID=t-old" }); // an older Kinbot's
+    add(301, { ...claude("t-old"), ppid: 300, ns: "301\t2" });
+    add(400, { ...claude("t-open"), ppid: 100 });
+    add(500, { name: "node", cmd: ["node", "/opt/node_modules/t3/dist/bin.mjs"], exe: "/usr/bin/node" });
+    add(501, { ...claude("t-headless"), ppid: 500 });
+    assert.deepEqual((await read()).map(({ pid, threadId, setup, cwd }) => [pid, threadId, setup, cwd]).toSorted(), [
+      [202, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+      [301, "t-old", "", ""],
+      [400, "t-open", null, ""],
+      [501, "t-headless", null, ""],
+    ]);
+    await assert.rejects(
+      t3Sessions({ procRoot: path.join(root, "gone"), mark: SETUP_MARK }),
+      "a table that can't be read is not an empty one",
+    );
+  },
+);
 
 test("a bubblewrap that isn't Kinbot's own, or that runs inside the sandbox, is no proof of anything", async () => {
   const { add, read } = table();
@@ -131,27 +136,31 @@ test("a bubblewrap that isn't Kinbot's own, or that runs inside the sandbox, is 
   assert.deepEqual(new Set((await read()).map(({ setup }) => setup)), new Set([null]));
 });
 
-test("a program a bot started in the sandbox with another bot's thread is still a session of its own", async () => {
-  const { add, read } = table();
-  add(100, { name: "t3code" });
-  const outer = wrapped("aaaa/bot/hidden");
-  add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer, env: "T3CODE_THREAD_ID=t-alpha", cwd: "/bots/alpha" });
-  add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: outer });
-  add(202, { ...claude("t-beta"), ppid: 201, ns: "202\t9", cwd: "/bots/beta" });
-  add(210, { name: "t3code", ppid: 201, ns: "210\t10" }); // one that calls itself T3 too, deep under it
-  for (let pid = 211; pid < 240; pid++) add(pid, { name: "sleep", ppid: pid - 1, ns: `${pid}\t${pid - 200}` });
-  add(240, { ...claude("t-beta"), ppid: 210, ns: "240\t40" });
-  add(241, { name: "t3code", ppid: 239, ns: "241\t41" });
-  add(242, { ...claude("t-beta"), ppid: 241, ns: "242\t42" });
-  add(250, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer }); // T3 gave it no thread: what is inside doesn't choose one
-  add(251, { ...claude("t-beta"), ppid: 250, ns: "251\t2", cwd: "/bots/beta" });
-  assert.deepEqual((await read()).map(({ pid, threadId, setup, cwd }) => [pid, threadId, setup, cwd]).toSorted(), [
-    [202, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
-    [240, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
-    [242, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
-    [251, null, "aaaa/bot/hidden", ""],
-  ]);
-});
+test(
+  "a program a bot started in the sandbox with another bot's thread is still a session of its own",
+  needsSandboxHost,
+  async () => {
+    const { add, read } = table();
+    add(100, { name: "t3code" });
+    const outer = wrapped("aaaa/bot/hidden");
+    add(200, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer, env: "T3CODE_THREAD_ID=t-alpha", cwd: "/bots/alpha" });
+    add(201, { name: "bwrap", ppid: 200, exe: BWRAP, ns: "201\t1", cmd: outer });
+    add(202, { ...claude("t-beta"), ppid: 201, ns: "202\t9", cwd: "/bots/beta" });
+    add(210, { name: "t3code", ppid: 201, ns: "210\t10" }); // one that calls itself T3 too, deep under it
+    for (let pid = 211; pid < 240; pid++) add(pid, { name: "sleep", ppid: pid - 1, ns: `${pid}\t${pid - 200}` });
+    add(240, { ...claude("t-beta"), ppid: 210, ns: "240\t40" });
+    add(241, { name: "t3code", ppid: 239, ns: "241\t41" });
+    add(242, { ...claude("t-beta"), ppid: 241, ns: "242\t42" });
+    add(250, { name: "bwrap", ppid: 100, exe: BWRAP, cmd: outer }); // T3 gave it no thread: what is inside doesn't choose one
+    add(251, { ...claude("t-beta"), ppid: 250, ns: "251\t2", cwd: "/bots/beta" });
+    assert.deepEqual((await read()).map(({ pid, threadId, setup, cwd }) => [pid, threadId, setup, cwd]).toSorted(), [
+      [202, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+      [240, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+      [242, "t-alpha", "aaaa/bot/hidden", "/bots/alpha"],
+      [251, null, "aaaa/bot/hidden", ""],
+    ]);
+  },
+);
 
 test("a table that shows no T3 is one that couldn't be read, not one with nothing running", async () => {
   const { add, read } = table();

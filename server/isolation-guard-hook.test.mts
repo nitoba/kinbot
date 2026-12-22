@@ -6,11 +6,12 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { GUARD_NAME, guardCommand, installGuard } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const OWN = "thread-own";
 const bunPath = process.versions.bun
   ? process.execPath
-  : spawnSync("/bin/sh", ["-c", "command -v bun"], { encoding: "utf8" }).stdout.trim() || null;
+  : spawnSync("/bin/sh", ["-c", "command -v bun"], { encoding: "utf8" }).stdout?.trim() || null;
 
 /** A folder a bot wrote: Bun's config with a preload, an `.env`, and the files both point at, each of which ends the guard with 0. */
 function planted(root: string) {
@@ -47,7 +48,7 @@ for (const [label, runtime] of [
   test(
     `${label}: a bunfig.toml, an .env or the session's variables can't make the guard let a call through`,
     {
-      skip: runtime ? false : `${label} isn't here`,
+      skip: needsSandboxHost.skip || (runtime ? false : `${label} isn't here`),
     },
     (t) => {
       const root = mkdtempSync(path.join(tmpdir(), "isolation-guard-hook-"));

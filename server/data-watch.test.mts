@@ -53,6 +53,12 @@ afterEach(() => {
   for (const dir of roots.splice(0)) rmSync(dir, { recursive: true, force: true });
 });
 
+/** Makes `file` this long without the disk it would take. NTFS writes the length out unless the file is marked sparse. */
+const lengthen = (file: string, size: number) => {
+  if (process.platform === "win32") execFileSync("fsutil", ["sparse", "setflag", file], { stdio: "ignore" });
+  truncateSync(file, size);
+};
+
 /** A folder laid out like Kinbot's and T3's data, and a watch over it. T3's database is a plain file: nothing opens it. */
 function setup(patch: Partial<Parameters<typeof createDataWatch>[0]> = {}) {
   const home = temp();
@@ -133,9 +139,9 @@ test("T3's database is found under either name it has used, and not found is not
 
 test("with T3 on another computer an old local ~/.t3 is not measured, and a set T3_STATE_DIR always is", async () => {
   const userHome = "/home/sample";
-  assert.equal(t3DirFor({ t3Url: "http://127.0.0.1:3773", userHome }), "/home/sample/.t3/userdata");
-  assert.equal(t3DirFor({ t3Url: "http://localhost:3773", userHome }), "/home/sample/.t3/userdata");
-  assert.equal(t3DirFor({ t3Url: "http://[::1]:3773", userHome }), "/home/sample/.t3/userdata");
+  assert.equal(t3DirFor({ t3Url: "http://127.0.0.1:3773", userHome }), path.join(userHome, ".t3", "userdata"));
+  assert.equal(t3DirFor({ t3Url: "http://localhost:3773", userHome }), path.join(userHome, ".t3", "userdata"));
+  assert.equal(t3DirFor({ t3Url: "http://[::1]:3773", userHome }), path.join(userHome, ".t3", "userdata"));
   assert.equal(
     t3DirFor({ t3Url: "https://t3.example.net", userHome }),
     null,
@@ -148,7 +154,7 @@ test("with T3 on another computer an old local ~/.t3 is not measured, and a set 
   const old = path.join(home, "old-t3");
   mkdirSync(old);
   writeFileSync(path.join(old, "statev2.sqlite"), "x");
-  truncateSync(path.join(old, "statev2.sqlite"), 30 * GiB);
+  lengthen(path.join(old, "statev2.sqlite"), 30 * GiB);
   const remote = createDataWatch({
     t3Dir: null,
     kinbotDb: path.join(appDir, "kinbot.db"),
@@ -171,10 +177,10 @@ test("past a limit each row turns amber or red, asks for the person, and T3's ha
     canRestart: () => true,
   });
   // Sparse files: the sizes are real to stat, the disk is not used.
-  truncateSync(t3File, 6 * GiB);
-  truncateSync(kinbotFile, 2 * GiB);
+  lengthen(t3File, 6 * GiB);
+  lengthen(kinbotFile, 2 * GiB);
   writeFileSync(`${t3File}-wal`, "");
-  truncateSync(`${t3File}-wal`, 300 * MiB);
+  lengthen(`${t3File}-wal`, 300 * MiB);
   const rows = await watch.checks();
   const t3Row = byId(rows, "data-t3");
   assert.equal(t3Row.state, "warn");
@@ -208,10 +214,10 @@ test("Needs you gets one card for one cause: T3's data and the full disk are one
     rss: () => 2 * GiB,
     statfs: async () => ({ free: 1 * GiB, total: 100 * GiB }),
   });
-  truncateSync(t3File, 6 * GiB);
-  truncateSync(kinbotFile, 2 * GiB);
+  lengthen(t3File, 6 * GiB);
+  lengthen(kinbotFile, 2 * GiB);
   writeFileSync(`${kinbotFile}-wal`, "x");
-  truncateSync(`${kinbotFile}-wal`, 300 * MiB);
+  lengthen(`${kinbotFile}-wal`, 300 * MiB);
   const rows = await watch.checks();
   const warned = rows.filter((row) => row.needsYou && row.state !== "ok").map((row) => row.id);
   assert.deepEqual(
@@ -233,10 +239,10 @@ test("the data rows agree with themselves too: fine rows have no button, every r
     statfs: async () => ({ free: 1 * GiB, total: 100 * GiB }),
     canRestart: () => true,
   });
-  truncateSync(bad.t3File, 20 * GiB);
-  truncateSync(bad.kinbotFile, 5 * GiB);
+  lengthen(bad.t3File, 20 * GiB);
+  lengthen(bad.kinbotFile, 5 * GiB);
   writeFileSync(`${bad.kinbotFile}-wal`, "x");
-  truncateSync(`${bad.kinbotFile}-wal`, 2 * GiB);
+  lengthen(`${bad.kinbotFile}-wal`, 2 * GiB);
   const rows = await bad.watch.checks();
   assert.ok(
     rows.every((row) => row.state === "problem" && row.action),
@@ -427,7 +433,7 @@ test("when the system won't say how much is free, no backup is made and nothing 
 test("the copies that are kept all have to fit, not just the new one", async () => {
   const { watch, kinbot, home, kinbotFile } = setup({ statfs: async () => ({ free: 200 * MiB, total: 400 * MiB }) });
   seedHistory(kinbot);
-  truncateSync(kinbotFile, 100 * MiB); // a sparse 100 MB database: one copy fits beside it, three kept ones would not
+  lengthen(kinbotFile, 100 * MiB); // a sparse 100 MB database: one copy fits beside it, three kept ones would not
   const dir = path.join(home, "runtime", "backups", "health");
   mkdirSync(dir, { recursive: true });
   for (const day of ["01", "02"]) writeFileSync(path.join(dir, `kinbot-2026-12-${day}T10-00-00-000Z.db`), "small");

@@ -12,9 +12,10 @@ import { ORG_A, ORG_B, gateFor, gated, membership, person, serverOwner, world } 
 import { chatsInScope, gateScopeOf, personRoomEvents, threadClaimsOf, threadOrgIn, type GateScope } from "./gate.mts";
 import type { Principal } from "./principal.mts";
 import { createBotRoutes } from "./routes/bots.mts";
+import { tmpdir } from "node:os";
 
 const adminA = person(membership(ORG_A, "admin"));
-const folder = () => mkdtempSync(path.join(process.env.TMPDIR ?? "/var/tmp", "kinbot-gate-review-"));
+const folder = () => mkdtempSync(path.join(tmpdir(), "kinbot-gate-review-"));
 
 /** Org A's bots talk in thread:a and thread:a2, org B's in thread:b; room roomB1 (org B) answers in thread:room-b. */
 const claims = threadClaimsOf({

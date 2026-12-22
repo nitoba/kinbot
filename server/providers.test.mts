@@ -2,7 +2,7 @@
 // fake CLIs. No real T3, no real `claude` or `codex`, nothing outside a temp folder.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
@@ -10,11 +10,13 @@ import { startFakeT3 } from "../scripts/fixture-t3.mts";
 import { cliEnv, startCli } from "./providers-cli.mts";
 import { createProviders, ProviderError, toProvider, type ProviderEvent } from "./providers.mts";
 import { T3Client } from "./t3rpc.mts";
+import { fakeCli } from "./fake-cli.mts";
 
 // A killed process whose parent hasn't reaped it yet (a helper handed to init or a subreaper) is a zombie: gone.
 const alive = (pid: number) => {
   try {
     process.kill(pid, 0);
+    if (process.platform === "win32") return true; // no zombies there
     if (process.platform === "linux") return !/^\d+ \(.*\) Z /.test(readFileSync(`/proc/${pid}/stat`, "utf8"));
     return !execFileSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" }).startsWith("Z");
   } catch {
@@ -61,18 +63,20 @@ async function setup(t: TestContext, options: { ttlMs?: number; retainMs?: numbe
     await providers.close();
     client.close();
     await fake.close();
-    rmSync(root, { recursive: true, force: true });
+    // Windows has no process groups: once a CLI has ended by itself, nothing ties what it left to it, and that holds this folder.
+    const helper = path.join(root, "helper");
+    if (process.platform === "win32" && existsSync(helper)) {
+      const pid = Number(readFileSync(helper, "utf8"));
+      if (alive(pid)) process.kill(pid);
+    }
+    rmSync(root, { recursive: true, force: true, maxRetries: 10 });
   });
-  const script = (name: string, body: string) => {
-    const file = path.join(bin, name);
-    writeFileSync(file, `#!/bin/sh\n${body}\n`);
-    chmodSync(file, 0o755);
-  };
+  const script = (name: string, body: string) => void fakeCli(bin, name, body);
   /** A `claude` that prints a link, waits for the pasted code and records what it did. */
   const fakeClaude = (after = "echo done") =>
     script(
       "claude",
-      `echo $$ >> "${root}/starts"\nsleep 300 &\necho $! > "${root}/helper"\nprintf 'visit:\\nhttps://claude.ai/oauth/authorize?fake=1\\nPaste code here > '\nread code\necho "$code" > "${root}/code"\n${after}`,
+      `pid $$ >> "${root}/starts"\nhelper &\npid $! > "${root}/helper"\nprintf 'visit:\\nhttps://claude.ai/oauth/authorize?fake=1\\nPaste code here > '\nread code\necho "$code" > "${root}/code"\n${after}`,
     );
   const calls = (tag: string) => fake.providers!.calls.filter((call) => call.tag === tag);
   return { root, fake, providers, events, spawned, script, fakeClaude, calls };
@@ -260,11 +264,9 @@ test("a CLI sign-in gives the link, takes the pasted code and ends when the CLI 
   const end = events.findLast((event) => event.type === "task") as Extract<ProviderEvent, { type: "task" }>;
   assert.equal(end.task?.phase, "succeeded");
   assert.equal(calls("server.refreshProviders").length, 1);
-  assert.equal(
-    alive(Number(readFileSync(path.join(root, "helper"), "utf8"))),
-    false,
-    "nothing the CLI started stays running",
-  );
+  const helper = Number(readFileSync(path.join(root, "helper"), "utf8"));
+  if (process.platform === "win32") return; // see `setup`
+  assert.equal(alive(helper), false, "nothing the CLI started stays running");
 });
 
 test("two clicks on Sign in open one process", async (t) => {
@@ -357,7 +359,7 @@ test("Codex signs in with a device code when the request isn't from this machine
   // Records how it was called, prints what `codex login --device-auth` prints, and stays up.
   script(
     "codex",
-    `echo "$*" >> "${root}/codex-args"\nprintf 'Open\\n   https://auth.openai.com/codex/device\\n\\n2. Enter this one-time code\\n   NHQ5-UIKOX\\n\\nbye\\n'\nsleep 300`,
+    `echo "$*" >> "${root}/codex-args"\nprintf 'Open\\n   https://auth.openai.com/codex/device\\n\\n2. Enter this one-time code\\n   NHQ5-UIKOX\\n\\nbye\\n'\nhelper`,
   );
   const args = () => readFileSync(path.join(root, "codex-args"), "utf8").trim().split("\n");
   const remote = await providers.signIn("codex", {}, { remote: true });

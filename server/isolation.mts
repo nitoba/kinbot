@@ -725,7 +725,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       home: p.home,
       own: [p.kinbotHome, path.join(path.dirname(userdata), "worktrees")],
       tops: [p.botsRoot, ...(p.adoptedProjects ?? []).map((dir) => path.dirname(dir))],
-      claude: { accounts: [claudeDir, ...botClaude.others], locked: claudeLockedPaths(botClaude).dirs },
+      claude: claudeOf([claudeDir, ...botClaude.others]),
     },
     containers,
     botLockedDirs,
@@ -1251,12 +1251,17 @@ const profilesStep = (configDirs: string[]) =>
   `for fb in "$H" "$H"/.var/app/*; do [ -d "$fb" ] && [ ! -L "$fb" ] || continue; for f in "$fb"/.[!.]*/profiles.ini "$fb"/..?*/profiles.ini "$fb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; fa=\${f%/profiles.ini}; [ ! -L "$fa" ] && ! holds "$fa" && XP=$XP$fa$N && set -- --tmpfs "$fa" "$@"; done; done; ` +
   `for fb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do fb=$(readlink -f -- "$fb") && [ -d "$fb" ] || continue; for fa in "$fb"/*/ "$fb"/*/*/; do fa=\${fa%/}; [ -d "$fa" ] && [ ! -L "$fa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$fa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$fa" || { XP=$XP$fa$N; set -- --tmpfs "$fa" "$@"; }; done; done;`;
 
+const claudeOf = ([dir, ...others]: string[]): AboveTops["claude"] => {
+  const { dirs, files } = claudeLockedPaths({ dir: dir!, config: "", others });
+  // One may be a link (`~/.claude/skills`), with a project where it leads.
+  return { accounts: [dir!, ...others], dirs: [...new Set([...dirs, ...real(dirs)])], files };
+};
 /** The folders above, as they resolve: above where a project really is, which is where Claude looks. */
 const canonicalAbove = (plan: IsolationPlan): AboveTops => ({
   home: canonicalPath(plan.home),
   own: real(plan.above.own),
   tops: [canonicalPath(plan.botsRoot), ...real(plan.adoptedProjects).map((dir) => path.dirname(dir))],
-  claude: { accounts: real(plan.above.claude.accounts), locked: real(plan.above.claude.locked) },
+  claude: claudeOf(plan.above.claude.accounts.map(canonicalPath)),
 });
 
 /** The plan with every path as the wrapper sees it: resolved where it is fixed now, as given where it is resolved when a session starts. */
@@ -2058,7 +2063,10 @@ function nestedInstructions(botDir: string): string[] {
   const dirs = [...new Set([botDir, canonicalPath(botDir)])];
   return dirs.flatMap((dir) => {
     const root = dir.replaceAll(path.sep, "/").replace(/[[\](){}!*?+@|\\]/g, "\\$&");
-    return ["CLAUDE.md", "CLAUDE.local.md", ".claude/**"].map((name) => `${root}/!(.claude)/**/${name}`);
+    // `*(*/)` for any folders between: `**` stops at a line break in a name. And `!(.claude)` leaves out every name that begins so.
+    return ["CLAUDE.md", "CLAUDE.local.md", ".claude/*(*/)*"].flatMap((name) =>
+      ["!(.claude)", ".claude?*"].map((folder) => `${root}/${folder}/*(*/)${name}`),
+    );
   });
 }
 
@@ -2066,8 +2074,8 @@ function nestedInstructions(botDir: string): string[] {
 function aboveRules(plan: IsolationPlan, botDir: string): string[] {
   const written = [plan.botsRoot, ...plan.above.own, ...plan.adoptedProjects];
   const globs = [
-    ...aboveGlobs(plan.above, botDir, written, plan.botClaude.dir),
-    ...aboveGlobs(canonicalAbove(plan), canonicalPath(botDir), real(written), canonicalPath(plan.botClaude.dir)),
+    ...aboveGlobs(plan.above, botDir, written),
+    ...aboveGlobs(canonicalAbove(plan), canonicalPath(botDir), real(written)),
   ];
   return [...new Set(globs)].map((glob) => `Edit(${ruleAbsolute(glob)})`);
 }

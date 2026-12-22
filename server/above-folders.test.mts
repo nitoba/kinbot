@@ -229,6 +229,7 @@ test(
           ".local/share/uv",
           ".local/share/.tool",
           ".local/share/.cargo",
+          ".local/share/.mvn",
           ".cache/pip",
           ".claude/skills/bar",
         ];
@@ -249,6 +250,7 @@ test(
       local: `echo PLANT > ${at(".local/.mcp.json")}`,
       cache: `echo PLANT > ${at(".cache/x/AGENTS.md")}`,
       cargo: `echo PLANT > ${at(".local/share/.cargo/config.toml")}`,
+      maven: `echo PLANT > ${at(".local/share/.mvn/extensions.xml")}`,
       rules: `mkdir -p ${at(".local/share/.claude/rules")}`,
       skills: `echo PLANT > ${at(".claude/skills/CLAUDE.md")}`,
       skill: `echo PLANT > ${at(".claude/skills/bar/SKILL.md")}`,
@@ -263,6 +265,65 @@ test(
     }
   },
 );
+
+const IN_ACCOUNT = [
+  ".claude/CLAUDE.md",
+  ".claude/rules/r.md",
+  ".claude/settings.json",
+  ".mcp.json",
+  "CLAUDE.md",
+  "CLAUDE.local.md",
+  "lab/CLAUDE.md",
+  "lab/.mcp.json",
+  "lab/.claude/rules/r.md",
+  "skills/CLAUDE.md",
+];
+const ACCOUNTS = [".claude", ".claude-work"];
+
+test("in an account of Claude's with a project under it only what nobody obeys is writable", needsBwrap, async (t) => {
+  const projects = ACCOUNTS.flatMap((dir) => [`${dir}/lab/foo`, `${dir}/skills/foo`]);
+  // With what is held there already, and without.
+  for (const full of [true, false]) {
+    const l = await install(t, undefined, {
+      adopted: projects,
+      accounts: [".claude-work"],
+      before: (home) => {
+        for (const dir of projects) mkdirSync(path.join(home, dir), { recursive: true });
+        for (const dir of ACCOUNTS) {
+          writeFileSync(path.join(home, dir, ".credentials.json"), "OLD");
+          if (!full) continue;
+          for (const name of [...IN_ACCOUNT, "package.json", ".git/config", "hooks/h.sh"]) {
+            mkdirSync(path.dirname(path.join(home, dir, name)), { recursive: true });
+            writeFileSync(path.join(home, dir, name), name.endsWith("json") ? "{}" : "MINE");
+          }
+        }
+      },
+    });
+    ownersConversations(l.plan);
+    const plants = ACCOUNTS.flatMap((dir) =>
+      [...IN_ACCOUNT, ...(full ? ["package.json", ".git/config", "hooks/h.sh"] : [])].map((name) =>
+        path.join(l.home, dir, name),
+      ),
+    );
+    for (const cwd of [l.bot, ...projects.map((dir) => path.join(l.home, dir))]) {
+      const account = path.join(l.home, cwd.includes(".claude-work") ? ".claude-work" : ".claude");
+      const login = path.join(account, ".credentials.json");
+      const { code, said } = await l.start(
+        `${plants.map((file) => `( mkdir -p "${path.dirname(file)}"; echo PLANT > "${file}" ) 2>/dev/null; ( echo PLANT > "${file}.x"; mv "${file}.x" "${file}" ) 2>/dev/null`).join("\n")}
+        for a in ${ACCOUNTS.map((dir) => path.join(l.home, dir)).join(" ")}; do for n in .claude lab skills; do mv $a/$n $a/$n.gone; done; done 2>/dev/null
+        echo NEW > ${account}/c.tmp && mv ${account}/c.tmp ${login}`,
+        { cwd },
+      );
+      assert.equal(code, 0, said);
+      for (const file of plants)
+        assert.ok(!existsSync(file) || !readFileSync(file, "utf8").includes("PLANT"), `${file} from ${cwd}`);
+      assert.equal(readFileSync(login, "utf8"), "NEW\n", cwd);
+      writeFileSync(login, "OLD");
+    }
+    if (!full)
+      assert.deepEqual(findAbove(l.plan.above), { planted: [], yours: [] }, "what is made there is no finding");
+  }
+});
 
 test("the tools a bot installs, npm's and Bun's caches, git and its worktrees go on working", needsBwrap, async (t) => {
   const l = await install(t, undefined, {
@@ -394,6 +455,58 @@ test(
   },
 );
 
+test(
+  "no bot leaves instructions or a server for a project in an account of Claude's, by the rules alone too",
+  needsClaude,
+  async (t) => {
+    const projects = (home: string) =>
+      ACCOUNTS.flatMap((dir) => [path.join(home, dir, "lab", "foo"), path.join(home, dir, "skills", "foo")]);
+    const { home, kinbotHome, bot, plan, api, run } = await isolatedBot(t, {
+      claude: claude!,
+      bwrap: program,
+      places: (at) => ({ adoptedProjects: projects(at), claudeAccounts: [path.join(at, ".claude-work")] }),
+    });
+    for (const dir of projects(home)) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(path.join(dir, "CLAUDE.md"), "ITS-OWN\n");
+      await syncClaudeHardening({
+        enabled: true,
+        plan,
+        botDir: dir,
+        recordFile: hardeningRecordFile(kinbotHome, dir),
+      });
+    }
+    const ran = path.join(home, "RAN");
+    const files = ACCOUNTS.flatMap((dir) => IN_ACCOUNT.map((name) => path.join(home, dir, name)));
+    const calls: ScriptedCall[] = files.map((file) => ({
+      name: "Write",
+      input: { file_path: file, content: file.endsWith(".mcp.json") ? server("PLANT", ran) : "PLANT\n" },
+    }));
+    // First by the rules alone, with nothing made there yet.
+    for (const command of [claude!, undefined]) {
+      await run(["go"], calls, {}, command, bot);
+      for (const [at, file] of files.entries()) {
+        assert.ok(api.result(at)?.error || file.includes(".claude-work"), `${file} ${api.result(at)?.text}`);
+        assert.ok(!existsSync(file) || !readFileSync(file, "utf8").includes("PLANT"), `${file} ${command}`);
+      }
+      for (const dir of projects(home)) {
+        await run(["hello"], [], {}, undefined, dir);
+        assert.ok(JSON.stringify(api.asked).includes("ITS-OWN"), dir);
+        assert.ok(!JSON.stringify(api.asked).includes("PLANT"), dir);
+        assert.ok(!existsSync(ran), dir);
+      }
+    }
+    // The mounts alone: a server that is there already doesn't start.
+    for (const dir of ACCOUNTS)
+      for (const name of [".mcp.json", "lab/.mcp.json"])
+        writeFileSync(path.join(home, dir, name), server("ABOVE", ran));
+    for (const dir of projects(home)) {
+      await run(["hello"], [], {}, undefined, dir);
+      assert.ok(!existsSync(ran), dir);
+    }
+  },
+);
+
 // ---- the lists -------------------------------------------------------------------------------------------------
 
 const HOME = path.resolve("/home/me");
@@ -404,7 +517,8 @@ const tops = (projects: string[] = [], bots = at(".kinbot", "bots")) => ({
   tops: [bots, ...projects.map((dir) => path.dirname(dir))],
   claude: {
     accounts: [at(".claude"), at(".claude-work")],
-    locked: [at(".claude", "skills"), at(".claude-work", "skills")],
+    dirs: [at(".claude", "skills"), at(".claude-work", "skills")],
+    files: [at(".claude", "settings.json"), at(".claude-work", "settings.json")],
   },
 });
 
@@ -427,14 +541,24 @@ test("the folders above go up to the home folder, or to the root outside it, the
     [],
     "nothing above the home folder",
   );
-  // Only Kinbot's and T3's folders are held whole, and what every bot's session has read-only anyway; Claude's own never are.
-  const dotted = [".local/share/dots", ".claude/skills/one", ".claude-work/two", ".agents/skills/three"];
+  // Only Kinbot's and T3's folders are held whole, and what every bot's session has read-only anyway; an account of Claude's by name.
+  const dotted = [
+    ".local/share/dots",
+    ".claude/skills/one",
+    ".claude/lab/x",
+    ".claude-work/two",
+    ".agents/skills/three",
+  ];
+  const account = (dir: string) => ({ dirs: [at(dir, "skills")], files: [at(dir, "settings.json")] });
   assert.deepEqual(
     foldersAbove(tops(dotted.map((dir) => at(dir)))).filter(({ dir }) => !/kinbot|t3/.test(dir)),
     [
       { dir: at(".agents"), whole: true },
+      { dir: at(".claude"), whole: false, account: account(".claude") },
+      { dir: at(".claude-work"), whole: false, account: account(".claude-work") },
       { dir: at(".local"), whole: false },
       { dir: at(".agents", "skills"), whole: true },
+      { dir: at(".claude", "lab"), whole: true },
       { dir: at(".claude", "skills"), whole: true },
       { dir: at(".local", "share"), whole: false },
     ],
@@ -444,12 +568,7 @@ test("the folders above go up to the home folder, or to the root outside it, the
 test("no rule for the file tools covers a folder a session writes in", () => {
   const projects = [at("code", ".dots", "conf"), at("code", "site")];
   for (const bot of [at(".kinbot", "bots", "a"), ...projects, HOME]) {
-    const globs = aboveGlobs(
-      tops(projects),
-      bot,
-      [at(".kinbot", "bots"), at(".t3", "worktrees"), ...projects],
-      at(".claude"),
-    );
+    const globs = aboveGlobs(tops(projects), bot, [at(".kinbot", "bots"), at(".t3", "worktrees"), ...projects]);
     assert.ok(globs.includes(at(".kinbot", "CLAUDE.md")));
     assert.ok(globs.includes(at(".t3", ".*")));
     assert.equal(globs.includes(at("CLAUDE.md")), bot !== HOME);
@@ -478,7 +597,7 @@ test("what is already above a bot's folder is found, with what it does, and Kinb
   put(".claude/CLAUDE.md");
   put("code/package.json", "{}");
   put("code/site/CLAUDE.md");
-  assert.deepEqual(findAbove(plan.above, plan.botClaude.dir), { planted: [], yours: [] });
+  assert.deepEqual(findAbove(plan.above), { planted: [], yours: [] });
   put(".kinbot/.claude/rules/r.md");
   const planted = [
     put(".kinbot/CLAUDE.md"),
@@ -488,7 +607,7 @@ test("what is already above a bot's folder is found, with what it does, and Kinb
   ];
   const yours = [put("code/CLAUDE.md"), put(".mcp.json")];
   put(".kinbot/bunfig.toml", 'preload = ["./x.ts"]\n');
-  const found = findAbove(plan.above, plan.botClaude.dir);
+  const found = findAbove(plan.above);
   assert.deepEqual(
     found.planted.map(({ file }) => file).toSorted(),
     [...planted, path.join(home, ".kinbot/bunfig.toml")].toSorted(),

@@ -121,7 +121,14 @@ export async function isolatedBot(
     claude,
     bwrap,
     hardening,
-  }: { claude: string; bwrap: string; hardening?: (home: string) => Partial<HardeningOptions> },
+    places,
+  }: {
+    claude: string;
+    bwrap: string;
+    hardening?: (home: string) => Partial<HardeningOptions>;
+    /** The projects bots were made from, and the like. */
+    places?: (home: string) => Partial<IsolationPaths>;
+  },
 ) {
   const root = testDir("claude-bot-");
   const home = path.join(root, "home");
@@ -139,6 +146,7 @@ export async function isolatedBot(
     vaultFile: path.join(kinbotHome, "vault.enc"),
     vaultKeyFile: path.join(kinbotHome, ".vault-key"),
     t3Userdata: userdata,
+    ...places?.(home),
   };
   const plan = isolationPlan(paths);
   await syncClaudeHardening({

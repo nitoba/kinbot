@@ -4189,8 +4189,7 @@ async function syncAdoptedProjects() {
 }
 /** What is above the bots' folders that Kinbot didn't put there, which their sessions read or run. Health says it; nothing is deleted. */
 function filesAbove() {
-  const { above, botClaude } = isolationPlan(isolationPaths);
-  return findAbove(above, botClaude.dir);
+  return findAbove(isolationPlan(isolationPaths).above);
 }
 /** After a bot was made from a project or released. Not awaited: a caller may be in the bots' own queue. */
 function adoptedProjectsChanged() {

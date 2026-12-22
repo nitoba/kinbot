@@ -404,15 +404,59 @@ test(
       ".claude/rules/one.md": "OWN-RULE",
       ".claude/rules/deep/two.md": "OWN-DEEP-RULE",
     };
-    const dirs = ["in", "in/deep/er", ".hidden"];
+    const odd = [
+      ".claudex",
+      ".claude.d",
+      ".claude ",
+      ".claude\n",
+      "a/.claudex",
+      "a/.claude/b",
+      "li\nne/x",
+      "in/c\nd",
+      "[a]{b,c}(d)!*?+@|",
+      "!(x)",
+      "back\\slash",
+      " spaces ",
+      "..x",
+      "~",
+      "-",
+      "e\u0301\u2028\u202e\ud83d\ude00",
+      "tab\t\r",
+    ];
+    const dirs = ["in", "in/deep/er", ".hidden", ...odd];
     put(bot, Object.assign({}, own, ...dirs.map(nested)));
     // By a link too: the name that is loaded counts, not where it leads.
     put(bot, { "text.md": "SUB-LINKED", "linked/note.txt": "hello" });
     symlinkSync("../text.md", path.join(bot, "linked", "CLAUDE.md"));
+    // A rule under a name that has a line break, and one that isn't UTF-8.
+    put(bot, { "in/.claude/rules/q\nq/r.md": "SUB-ODD-RULE", "in/.claude/rules/.claudex/r.md": "SUB-ODD-RULE" });
+    const raw = Buffer.concat([Buffer.from(path.join(bot, "in/.claude/rules/")), Buffer.from([0xff, 0xfe])]);
+    mkdirSync(raw);
+    writeFileSync(Buffer.concat([raw, Buffer.from("/r.md")]), "SUB-ODD-RULE\n");
+    const rawDir = Buffer.concat([Buffer.from(`${bot}/`), Buffer.from([0xff])]);
+    mkdirSync(rawDir);
+    writeFileSync(Buffer.concat([rawDir, Buffer.from("/CLAUDE.md")]), "SUB-RAW\n");
+    writeFileSync(Buffer.concat([rawDir, Buffer.from("/note.txt")]), "hello\n");
     const words = () => [...new Set(JSON.stringify(api.asked).match(/(OWN|SUB)(-[A-Z]+)+/g))].toSorted();
     const ownWords = ["OWN-AGENTS", "OWN-DEEP-RULE", "OWN-DOT", "OWN-IMPORT", "OWN-LOCAL", "OWN-RULE"];
-    await run(["go"], reads(bot, [...dirs, "linked"]), OWNER);
-    for (const at of [0, 1, 2, 3]) assert.equal(api.result(at)?.error, false, api.result(at)?.text);
+    const opened = [...dirs, "linked"];
+    // Without the exclusion each of them loads: what is tried here is tried for real.
+    const file = path.join(bot, ".claude", "settings.local.json");
+    const settings = readFileSync(file, "utf8");
+    writeFileSync(file, JSON.stringify({ ...JSON.parse(settings), claudeMdExcludes: [] }));
+    for (const dir of opened) {
+      await run(["go"], reads(bot, [dir]), OWNER);
+      assert.equal(api.result(0)?.error, false, `${JSON.stringify(dir)} ${api.result(0)?.text}`);
+      assert.ok(
+        words().some((word) => word.startsWith("SUB-")),
+        JSON.stringify(dir),
+      );
+    }
+    writeFileSync(file, settings);
+    // The last by a name that can't be said in JSON: nothing opens it, or it loads nothing.
+    await run(["go"], reads(bot, [...opened, "\ufffd"]), OWNER);
+    for (const [at, dir] of opened.entries())
+      assert.equal(api.result(at)?.error, false, `${JSON.stringify(dir)} ${api.result(at)?.text}`);
     assert.deepEqual(words(), ownWords);
 
     // A project a bot was made from, and a worktree of one, with the settings Kinbot puts there.

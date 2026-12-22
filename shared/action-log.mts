@@ -35,7 +35,7 @@ export type LogDetails = {
   /** Rooms, by name. `""`: one (or more) the asker doesn't read. */
   rooms?: string[];
   room?: string;
-  /** A bot, by name. */
+  /** A bot, by name. `""`: one the asker doesn't reach. */
   bot?: string;
   /** An approval's kind (`LOG_WHAT`), never what it asked to run or read. */
   what?: LogWhat;

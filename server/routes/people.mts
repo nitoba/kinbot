@@ -29,7 +29,15 @@ import { can } from "../permission-check.mts";
 import type { LimitInput, LimitScope } from "../../shared/org-spend.mts";
 import { usageSeenBy, type OrgSpend } from "../org-spend.mts";
 import { isLogCategory, type LogRole } from "../../shared/action-log.mts";
-import { actorRef, logEvent, withoutRooms, type ActionLog, type LogEvent } from "../action-log.mts";
+import {
+  actorRef,
+  logEvent,
+  withoutBots,
+  withoutRooms,
+  withoutVault,
+  type ActionLog,
+  type LogEvent,
+} from "../action-log.mts";
 import type { People } from "../people.mts";
 import { PeopleError, type Actor } from "../people-store.mts";
 import type { InviteRow } from "../people-store.mts";
@@ -503,6 +511,14 @@ export function createPeopleRoutes({
           const names = new Set(people.roomNames(people.roomIds(org).filter(reads)));
           page.entries = page.entries.map((entry) => withoutRooms(entry, { reads, names }));
         }
+        // Nor of a bot it can't talk alone with or manage, nor of what is in a Vault it doesn't open.
+        const held = effectivePermissions(mine);
+        if (!isAll(held.bots.private) && !isAll(held.bots.manage)) {
+          const reaches = (slug: string) => can(mine, "bots.private", slug) || can(mine, "bots.manage", slug);
+          const names = new Set((await scopeChoices(org, held)).bots.map((bot) => bot.name));
+          page.entries = page.entries.map((entry) => withoutBots(entry, { reaches, names }));
+        }
+        if (!held.org.vault) page.entries = page.entries.map(withoutVault);
         return send(res, 200, { ...page, display }, NO_STORE);
       }),
     );

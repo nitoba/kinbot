@@ -198,6 +198,32 @@ export function withoutRooms(
   return out;
 }
 
+/** The kinds whose subject is a bot, by name and slug. */
+const BOT_SUBJECT = new Set<LogKind>(["privacy.bot", "privacy.chat-opened", "vault.granted"]);
+/** The kinds whose subject is a Vault item. */
+const VAULT_SUBJECT = new Set<LogKind>(["vault.added", "vault.changed", "vault.removed"]);
+/**
+ * An entry as someone who doesn't reach every bot is shown it: a bot that isn't theirs to talk alone with or manage has no name or
+ * slug, as who did it, as what it is about, or in the words (the app says "a bot"). Told by the names those bots have now: one with an
+ * older name is "a bot" too.
+ */
+export function withoutBots(
+  entry: LogEntryView,
+  { reaches, names }: { reaches: (slug: string) => boolean; names: ReadonlySet<string> },
+): LogEntryView {
+  const out: LogEntryView = { ...entry, details: { ...entry.details } };
+  if (entry.actor.bot && !names.has(entry.actor.name)) out.actor = { ...entry.actor, name: "" };
+  if (entry.details.bot !== undefined && !names.has(entry.details.bot)) out.details.bot = "";
+  if (BOT_SUBJECT.has(entry.kind)) {
+    const known = entry.subject?.id !== undefined ? reaches(entry.subject.id) : names.has(entry.subject?.name ?? "");
+    if (!known) out.subject = null;
+  }
+  return out;
+}
+/** An entry as someone without the Vault is shown it: what changed there has no name or id (the app says "a login"). */
+export const withoutVault = (entry: LogEntryView): LogEntryView =>
+  VAULT_SUBJECT.has(entry.kind) ? { ...entry, subject: null } : entry;
+
 /** A row as the app reads it. */
 const view = (row: Row): LogEntryView => {
   let details: LogDetails = {};

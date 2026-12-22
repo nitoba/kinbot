@@ -98,6 +98,30 @@ test("a room the reader's role doesn't read is just a room, in both languages", 
   ]);
 });
 
+test("a bot or a login the reader's role doesn't reach is just that, in both languages", () => {
+  const bot = { id: null, name: "", color: null, serverOwner: false, bot: true };
+  const lines = [
+    entry("routine.created", { details: { bot: "" } }),
+    entry("routine.deleted", { actor: bot, details: { bot: "" } }),
+    entry("vault.granted", { details: { all: true } }),
+    entry("vault.added", {}),
+    entry("vault.added", { details: { item: "contact" } }),
+  ];
+  const say = () => lines.map((line) => mod.orgLog.sentenceText(line));
+  assert.deepEqual(say(), [
+    "Maria Fernanda created a routine of a bot",
+    "A bot deleted one of its routines",
+    "Maria Fernanda let a bot use every Vault item",
+    "Maria Fernanda saved a login in the Vault",
+    "Maria Fernanda saved a contact in the Vault",
+  ]);
+  mod.setLocale("pt-BR");
+  const words = say();
+  assert.match(words[0]!, / um bot$/);
+  assert.match(words[1]!, /^Um bot /);
+  assert.match(words[3]!, / um login /);
+});
+
 test("each change reads as a whole sentence, in Portuguese and in English", () => {
   const sentence = mod.orgLog.sentenceText;
   const role = entry("role.assigned", {

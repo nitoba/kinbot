@@ -1,0 +1,467 @@
+// "Acesso fino": what a bot may do in each app is checked where its calls go through. The real proxy, store, gate and approvals
+// run against a little Executor that records every call it gets: what matters is what reaches it, and what never does.
+import assert from "node:assert/strict";
+import { promises as fs } from "node:fs";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { test, type TestContext } from "node:test";
+import { createCallApprovals } from "./call-approvals.mts";
+import { executorConfiguration } from "./executor-config.mts";
+import { createExecutorProxy } from "./executor-proxy.mts";
+import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
+import { createToolGate, parseToolPath } from "./tool-gate.mts";
+import { classifyTool, loosens, signature, withLevel, type ToolFacts } from "../shared/tool-access.mts";
+
+const TOOLS: ToolFacts[] = [
+  { name: "messages.list", description: "List e-mails", readOnly: true },
+  { name: "drafts.create", description: "Create a draft" },
+  { name: "messages.send", description: "Sends an e-mail" },
+  { name: "messages.delete", description: "Delete an e-mail" },
+];
+
+/** A little Executor: the MCP endpoint, recording what reaches it. */
+async function fakeExecutor(t: TestContext) {
+  const calls: { url: string; name: string; args: any }[] = [];
+  let paused = 0;
+  const state = { pause: false };
+  const server = http.createServer(async (req, res) => {
+    const chunks: Buffer[] = [];
+    for await (const chunk of req) chunks.push(chunk as Buffer);
+    const message = JSON.parse(Buffer.concat(chunks).toString() || "{}");
+    if (message.method !== "tools/call") {
+      res.writeHead(200, { "content-type": "application/json" });
+      return void res.end(JSON.stringify({ jsonrpc: "2.0", id: message.id ?? null, result: {} }));
+    }
+    calls.push({ url: req.url!, name: message.params.name, args: message.params.arguments });
+    const structuredContent = state.pause
+      ? {
+          status: "approval-required",
+          requestId: `apr_${String(++paused).padStart(8, "0")}-0000-0000-0000-000000000000`,
+        }
+      : { status: "completed" };
+    res.writeHead(200, { "content-type": "text/event-stream" });
+    res.end(
+      `event: message\ndata: ${JSON.stringify({ jsonrpc: "2.0", id: message.id, result: { content: [{ type: "text", text: "ran" }], structuredContent } })}\n\n`,
+    );
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  return { origin: `http://127.0.0.1:${(server.address() as AddressInfo).port}`, calls, state };
+}
+
+type Options = {
+  /** Bots there were before this existed. */
+  old?: string[];
+  holdMs?: number;
+  ttlMs?: number;
+  dir?: string;
+};
+
+async function setup(t: TestContext, options: Options = {}) {
+  let dir = options.dir;
+  if (!dir) {
+    const made = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-"));
+    t.after(() => fs.rm(made, { recursive: true, force: true }));
+    dir = made;
+  }
+  const executor = await fakeExecutor(t);
+  const apps = [{ id: "app_1", slug: "gmail", name: "Gmail", status: "connected" }];
+  const tools = new Map<string, ToolFacts[]>([["app_1", [...TOOLS]]]);
+  const catalog = createToolCatalog({
+    source: () => ({
+      key: "executor|org",
+      apps: async () => apps,
+      tools: async (id) => tools.get(id) ?? [],
+    }),
+  });
+  const accessFile = path.join(dir, "tool-access.json");
+  const access = createToolAccess({
+    store: createToolAccessStore({ file: accessFile, existingBots: async () => options.old ?? [] }),
+    catalog,
+    executorOn: () => true,
+  });
+  const asked: string[] = [];
+  const approvals = createCallApprovals({
+    file: path.join(dir, "call-approvals.json"),
+    ...(options.ttlMs ? { ttlMs: options.ttlMs } : {}),
+    onAsked: (request) => asked.push(request.id),
+  });
+  const gate = createToolGate({ access, approvals, botName: async (slug) => slug, holdMs: options.holdMs ?? 50 });
+  const profile = executorConfiguration({
+    EXECUTOR_URL: executor.origin,
+    EXECUTOR_ORG: "org",
+    EXECUTOR_TOKEN: "real-token",
+  }).profile;
+  const proxy = createExecutorProxy({
+    resolveAuth: async (raw) => ({ botSlug: raw }),
+    profile: () => profile,
+    allowed: () => true,
+    approval: async () => undefined,
+    gate,
+  });
+  const server = http.createServer((req, res) => void proxy.handle(req, res));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => {
+    server.closeAllConnections();
+    server.close();
+  });
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/mcp/executor`;
+  let next = 0;
+  async function send(bot: string, body: unknown) {
+    const response = await fetch(url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${bot}`,
+        "content-type": "application/json",
+        accept: "application/json, text/event-stream",
+      },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+    const text = await response.text();
+    const data = /^data: (.*)$/m.exec(text)?.[1] ?? text;
+    const answer = data ? JSON.parse(data) : null;
+    return {
+      status: response.status,
+      answer,
+      said: String(answer?.result?.content?.[0]?.text ?? answer?.error?.message ?? answer?.error ?? ""),
+    };
+  }
+  const tool = (bot: string, name: string, args: unknown) =>
+    send(bot, { jsonrpc: "2.0", id: ++next, method: "tools/call", params: { name, arguments: args } });
+  const call = (bot: string, toolPath: string, input: unknown = {}) =>
+    tool(bot, "call", { calls: { path: toolPath, input } });
+  const waiting = async () => (await approvals.recent()).filter((request) => request.state === "pending");
+  /** Waits for the request to be there (no fixed pause: it is asked as soon as the call is read). */
+  async function asksFor(count = 1) {
+    const until = Date.now() + 20_000;
+    for (;;) {
+      const found = await waiting();
+      if (found.length >= count) return found;
+      assert.ok(Date.now() < until, "no approval was asked");
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  }
+  return {
+    dir,
+    executor,
+    apps,
+    tools,
+    catalog,
+    access,
+    accessFile,
+    approvals,
+    gate,
+    proxy,
+    send,
+    tool,
+    call,
+    asked,
+    waiting,
+    asksFor,
+  };
+}
+
+const input = { to: "ana@example.com", subject: "Hi" };
+
+test("a bot of before with nothing picked keeps everything it had, programs included, on the same address", async (t) => {
+  const { executor, tool, call } = await setup(t, { old: ["notas"] });
+  assert.equal((await tool("notas", "execute", { code: "await tools.gmail.messages.send({})" })).said, "ran");
+  assert.equal((await call("notas", "tools.gmail.messages.delete", input)).said, "ran");
+  assert.equal(executor.calls.length, 2);
+  assert.ok(
+    executor.calls.every((one) => !one.url.includes("tool_mode")),
+    "nothing about its connection changes",
+  );
+});
+
+test("a new bot reads, is held at what sends, and never runs a program", async (t) => {
+  const { executor, tool, call, send, waiting } = await setup(t, { holdMs: 20 });
+  assert.equal((await call("contas", "tools.gmail.messages.list", {})).said, "ran");
+  assert.match((await tool("contas", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.match((await call("contas", "tools.gmail.messages.send", input)).said, /Waiting for a person to approve/);
+  assert.equal((await waiting()).length, 1);
+  // Anything not named by the gate doesn't pass: a tool of Executor's it doesn't know, a resource, an event subscription.
+  assert.match((await tool("contas", "gmail", { operation: "messages.send", input })).said, /limited access/);
+  for (const method of ["resources/read", "events/subscribe", "tasks/create"])
+    assert.match((await send("contas", { jsonrpc: "2.0", id: 9, method, params: {} })).said, /limited access/);
+  assert.equal(executor.calls.length, 1, "only the read reached Executor");
+  assert.match(executor.calls[0]!.url, /tool_mode=legacy/);
+});
+
+test("an approval is for that exact call, once", async (t) => {
+  const { executor, call, approvals, asksFor } = await setup(t, { holdMs: 30_000 });
+  const first = call("contas", "tools.gmail.messages.send", input);
+  const [request] = await asksFor();
+  await approvals.decide(request!.id, "approve", "Bruno");
+  assert.equal((await first).said, "ran");
+  assert.deepEqual(executor.calls[0]!.args.calls.input, input);
+
+  // The same again asks again: the approval was used.
+  const again = call("contas", "tools.gmail.messages.send", input);
+  const [second] = await asksFor();
+  assert.notEqual(second!.id, request!.id);
+  await approvals.decide(second!.id, "deny", "Bruno");
+  assert.match((await again).said, /refused/);
+  assert.match((await call("contas", "tools.gmail.messages.send", input)).said, /refused/, "a refusal stands");
+  assert.equal(executor.calls.length, 1);
+});
+
+test("a changed value is another call: what was approved doesn't cover it, and the old request is gone", async (t) => {
+  const { executor, call, approvals, asksFor } = await setup(t, { holdMs: 40 });
+  await call("contas", "tools.gmail.messages.send", input);
+  const [request] = await asksFor();
+  await approvals.decide(request!.id, "approve", "Bruno");
+  const changed = await call("contas", "tools.gmail.messages.send", { ...input, to: "other@example.com" });
+  assert.match(changed.said, /Waiting/);
+  assert.equal(executor.calls.length, 0);
+  // Keys in another order are the same call.
+  assert.equal(
+    (await call("contas", 'tools["gmail"].messages.send', { subject: "Hi", to: "ana@example.com" })).said,
+    "Waiting for a person to approve this exact call in Kinbot. Nothing ran. Call it again with exactly the same arguments to go on; any changed value asks again.",
+  );
+});
+
+test("two calls at once can't both use one approval, and a request is answered once", async (t) => {
+  const { executor, call, approvals, asksFor } = await setup(t, { holdMs: 20 });
+  await call("contas", "tools.gmail.messages.send", input);
+  const [request] = await asksFor();
+  const results = await Promise.allSettled([
+    approvals.decide(request!.id, "approve", "Bruno"),
+    approvals.decide(request!.id, "deny", "Ana"),
+  ]);
+  assert.deepEqual(
+    results.map((one) => one.status),
+    ["fulfilled", "rejected"],
+  );
+  const both = await Promise.all([
+    call("contas", "tools.gmail.messages.send", input),
+    call("contas", "tools.gmail.messages.send", input),
+  ]);
+  assert.equal(both.filter((one) => one.said === "ran").length, 1);
+  assert.equal(executor.calls.length, 1);
+});
+
+test("nobody answers: it counts as refused, and a late yes is no yes", async (t) => {
+  const { executor, call, approvals } = await setup(t, { holdMs: 20_000, ttlMs: 150 });
+  assert.match((await call("contas", "tools.gmail.messages.send", input)).said, /Nobody answered in time/);
+  const [request] = await approvals.recent();
+  await assert.rejects(approvals.decide(request!.id, "approve", "Bruno"), { status: 409 });
+  assert.equal(executor.calls.length, 0);
+});
+
+test("a waiting request and an unused approval survive a restart", async (t) => {
+  const before = await setup(t, { holdMs: 20 });
+  await before.call("contas", "tools.gmail.messages.send", input);
+  const [request] = await before.asksFor();
+  const after = await setup(t, { holdMs: 20, dir: before.dir });
+  await after.approvals.decide(request!.id, "approve", "Bruno");
+  assert.equal((await after.call("contas", "tools.gmail.messages.send", input)).said, "ran");
+  const third = await setup(t, { holdMs: 20, dir: before.dir });
+  assert.match((await third.call("contas", "tools.gmail.messages.send", input)).said, /Waiting/, "used is used");
+});
+
+test("a level changed while a call waited is the one that counts", async (t) => {
+  const { executor, call, access, approvals, asksFor } = await setup(t, { holdMs: 30_000 });
+  const held = call("contas", "tools.gmail.messages.send", input);
+  const [request] = await asksFor();
+  await access.set("contas", "gmail", { level: "none" });
+  await approvals.decide(request!.id, "approve", "Bruno");
+  assert.match((await held).said, /No access/);
+  assert.equal(executor.calls.length, 0);
+});
+
+test("levels: read only, none, one tool at a time; a refused call leaves a note for who manages the bot", async (t) => {
+  const { executor, call, access, approvals } = await setup(t, { old: ["notas"] });
+  await access.set("notas", "gmail", { level: "read" });
+  assert.equal((await call("notas", "tools.gmail.messages.list", {})).said, "ran");
+  assert.match((await call("notas", "tools.gmail.drafts.create", {})).said, /No access/);
+  assert.deepEqual(
+    approvals.blocked().map((one) => one.tool),
+    ["drafts.create"],
+  );
+  await access.set("notas", "gmail", { tool: "drafts.create", level: "yes" });
+  assert.equal((await call("notas", "gmail.drafts.create", {})).said, "ran");
+  await access.set("notas", "gmail", { level: "none" });
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /No access/);
+  // One call that may not run takes the whole list with it.
+  await access.set("notas", "gmail", { level: "read" });
+  const both = await call("notas", "tools.gmail.messages.list", {});
+  assert.equal(both.said, "ran");
+  const mixed = executor.calls.length;
+  assert.equal(
+    (await access.view("notas", false)).apps[0]!.tools!.find((tool) => tool.name === "messages.send")!.level,
+    "no",
+  );
+  assert.equal(executor.calls.length, mixed);
+});
+
+test("a tool that appears later, or grows, starts at no", async (t) => {
+  const { executor, tools, catalog, call, access } = await setup(t, { old: ["notas"] });
+  await access.set("notas", "gmail", { level: "write" });
+  tools.set("app_1", [...TOOLS, { name: "messages.archive", description: "Archive" }]);
+  catalog.invalidate();
+  assert.match((await call("notas", "tools.gmail.messages.archive", {})).said, /No access/);
+  const view = await access.view("notas", false);
+  assert.equal(view.apps[0]!.tools!.find((tool) => tool.name === "messages.archive")!.isNew, true);
+  // A tool that only read and now says it writes is new again.
+  tools.set("app_1", [
+    { name: "messages.list", description: "List e-mails", annotations: { readOnlyHint: false, idempotentHint: false } },
+  ]);
+  catalog.invalidate();
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /No access/);
+  assert.equal(executor.calls.length, 0);
+});
+
+test("an app connected later limits a bot of before: the new app asks, its programs go off", async (t) => {
+  const { apps, tools, catalog, executor, tool, call, access } = await setup(t, { old: ["notas"] });
+  await access.baseline(["notas"]);
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay", description: "Pays a bill" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran", "the old app is as it was");
+  assert.match((await call("notas", "tools.bank.boleto.pay", {})).said, /Waiting/);
+  assert.equal(executor.calls.length, 1);
+});
+
+test("a path or a body written to slip past the check doesn't run", async (t) => {
+  const { executor, tool, send, call } = await setup(t, { holdMs: 10 });
+  for (const path of [
+    "tools.gmail.messages.list; await tools.gmail.messages.send({})",
+    "tools.gmail.messages.list.then(x)",
+    "tools['gmail'].messages.send",
+    "executor.apps.create",
+  ])
+    assert.doesNotMatch((await call("contas", path, {})).said, /^ran$/);
+  assert.match((await tool("contas", "call", { calls: [], code: "x" })).said, /exact path/);
+  assert.match(
+    (await tool("contas", "call", { calls: { path: "gmail.messages.list", input: {}, code: "x" } })).said,
+    /exact path/,
+  );
+  // A key written twice means one thing here and at Executor: what was read is what is sent.
+  const twice = `{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"execute","name":"search","arguments":{"query":"x"}}}`;
+  await send("contas", twice);
+  assert.deepEqual(
+    executor.calls.map((one) => one.name),
+    ["search"],
+  );
+  // A batch of calls can't hide one behind another.
+  const batch = [1, 2].map((id) => ({
+    jsonrpc: "2.0",
+    id,
+    method: "tools/call",
+    params: { name: "search", arguments: {} },
+  }));
+  assert.equal((await send("contas", batch)).status, 403);
+});
+
+test("paths are read as Executor reads them", () => {
+  assert.deepEqual(parseToolPath('tools["google-drive"].api.files.update'), {
+    app: "google-drive",
+    tool: "api.files.update",
+  });
+  assert.deepEqual(parseToolPath('tools.gmail["%constructor"]'), { app: "gmail", tool: "constructor" });
+  assert.equal(parseToolPath("tools.gmail"), null);
+  assert.equal(parseToolPath("tools.gmail.a b"), null);
+});
+
+test("resume continues only what a checked call left waiting, and nothing that asks without its approval", async (t) => {
+  const { executor, tool, call, access } = await setup(t, { old: ["notas"] });
+  await access.set("notas", "gmail", { level: "write" });
+  const resume = (requestId: string, action = "accept") =>
+    tool("notas", "resume", { requestId, response: { action, content: {} } });
+  assert.match((await resume("apr_99999999-0000-0000-0000-000000000000")).said, /can't tell which call/);
+  executor.state.pause = true;
+  await call("notas", "tools.gmail.drafts.create", {});
+  executor.state.pause = false;
+  const id = "apr_00000001-0000-0000-0000-000000000000";
+  assert.equal((await resume(id)).said, "ran");
+  await access.set("notas", "gmail", { level: "read" });
+  assert.match((await resume(id)).said, /No access/);
+  assert.equal((await resume(id, "decline")).said, "ran", "saying no runs nothing");
+});
+
+test("settings that can't be read refuse every limited path, and starting over is safe", async (t) => {
+  const { executor, call, tool, access, accessFile } = await setup(t, { old: ["notas"] });
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran");
+  await fs.writeFile(accessFile, "{ not json");
+  assert.match((await call("notas", "tools.gmail.messages.list", {})).said, /can't read/);
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.equal((await access.view("notas", false)).unreadable, true);
+  await assert.rejects(access.set("notas", "gmail", { level: "write" }), { status: 409 });
+  await access.reset();
+  assert.equal((await call("notas", "tools.gmail.messages.list", {})).said, "ran");
+  assert.match((await call("notas", "tools.gmail.messages.send", input)).said, /Waiting/);
+  assert.equal(executor.calls.length, 2);
+});
+
+test("the gateway's own calls (executor_send_file) are held by the same levels", async (t) => {
+  const { executor, proxy, access } = await setup(t, { old: ["notas"] });
+  await access.set("notas", "gmail", { level: "none" });
+  const { response, done } = await proxy.request("notas", {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "tools/call",
+      params: { name: "call", arguments: { calls: { path: "tools.gmail.messages.send", input: {} } } },
+    }),
+  });
+  assert.match(await response.text(), /No access/);
+  done();
+  assert.equal(executor.calls.length, 0);
+});
+
+test("one of the owner's MCP servers, through the gateway: same levels", async (t) => {
+  const { gate, access, approvals } = await setup(t, { old: ["notas"] });
+  await access.baselineServers(["pay"]);
+  const list = async (): Promise<ToolFacts[]> => [
+    { name: "pix_send" },
+    { name: "balance_get", annotations: { readOnlyHint: true } },
+  ];
+  const send = (bot: string, name: string) =>
+    gate.server(
+      bot,
+      "pay",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name, arguments: { value: 1 } } },
+      list,
+    );
+  assert.equal(await send("notas", "pix_send"), null, "there before: as it was");
+  assert.equal(await send("contas", "balance_get"), null);
+  assert.match(JSON.stringify(await send("contas", "pix_send")), /Waiting for a person/);
+  assert.equal((await approvals.recent()).length, 1);
+  assert.match(
+    JSON.stringify(await gate.server("contas", "pay", { jsonrpc: "2.0", id: 2, method: "sampling/x" }, list)),
+    /limited access/,
+  );
+});
+
+test("classification: the tool's own word first, else its name, and writing when in doubt", () => {
+  const sig = (name: string, extra: Partial<ToolFacts> = {}) => signature(classifyTool({ name, ...extra }));
+  assert.equal(sig("messages.list"), "r");
+  assert.equal(sig("get_post"), "r");
+  assert.equal(sig("messages.send", { readOnly: true }), "w:sends", "a name that sends is not a read");
+  assert.equal(sig("createPayment"), "w:pays");
+  assert.equal(sig("search_and_delete"), "w:deletes");
+  assert.equal(sig("archive", { annotations: { destructiveHint: true } }), "w:deletes");
+  assert.equal(sig("balance", { annotations: { readOnlyHint: true } }), "r");
+  assert.equal(sig("balance"), "w", "nothing says it only reads");
+  assert.equal(sig("get_report", { annotations: { readOnlyHint: false, idempotentHint: false } }), "w");
+});
+
+test("someone invited only takes away", () => {
+  const read = withLevel("unchanged", "read", TOOLS, "t");
+  const write = withLevel("unchanged", "write", TOOLS, "t");
+  const none = withLevel("unchanged", "none", TOOLS, "t");
+  assert.equal(loosens("unchanged", write, TOOLS), false);
+  assert.equal(loosens(write, read, TOOLS), false);
+  assert.equal(loosens(read, write, TOOLS), true);
+  assert.equal(loosens(none, read, TOOLS), true);
+  assert.equal(loosens(read, "unchanged", TOOLS), true);
+  assert.equal(loosens(read, write, []), true, "with nothing listed, what was known is judged");
+});

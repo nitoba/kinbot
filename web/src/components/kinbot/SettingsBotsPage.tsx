@@ -18,7 +18,7 @@ import { addSection, deleteSection, moveBot, moveSection } from "../../lib/kinbo
 import { botChats } from "../../lib/kinbot/chats";
 import { availableSections } from "../../lib/sections";
 import type { Bot } from "../../lib/types";
-import { archivedInT3, openDialog, toast, unarchiveBotProject, useApp } from "../../store";
+import { archivedInT3, openBotApps, openDialog, toast, unarchiveBotProject, useApp } from "../../store";
 import { Avatar } from "../Avatar";
 import { BotImportPreview } from "../BotArchive";
 import { SkillsDialog } from "../SkillsDialog";
@@ -97,6 +97,7 @@ function BotRow({
 }) {
   const role = botRole(bot);
   const items: MenuItem[] = [
+    { label: t("tools.open"), onSelect: () => openBotApps(bot.slug) },
     ...sections.map((name) => ({
       label: t("botsPage.moveTo", { section: name }),
       checked: bot.section === name,

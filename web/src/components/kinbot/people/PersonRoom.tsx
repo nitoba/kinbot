@@ -87,6 +87,8 @@ import { NotFoundPage } from "./PersonPages";
 import { RoomRemoved } from "./AccessNotices";
 import { usePerson } from "../../../lib/kinbot/people/personStore";
 import { followPersonRoom, refreshPerson } from "../../../store/personSlice";
+import { loadCallApprovals } from "../../../lib/kinbot/callApprovals";
+import { CallRequests } from "../CallApprovalCard";
 
 export type Row =
   | { kind: "user"; id: string; at: string; turn: RoomTurn }
@@ -174,6 +176,11 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
   // The live channel is open while the room is looked at: it keeps the room, and what its bots wait on, after one reading each.
   useEffect(() => followPersonRoom(), []);
   const requests = useRoomRequests((state) => state.byRoom[roomId]) ?? NONE;
+  // ("Acesso fino") The calls waiting aren't the room's: asked for on their own while the room is open.
+  useEffect(() => {
+    const timer = window.setInterval(() => document.visibilityState !== "hidden" && void loadCallApprovals(), 10_000);
+    return () => window.clearInterval(timer);
+  }, []);
   useEffect(() => {
     let live = true;
     void fetchRoomRequests(roomId).then((list) => live && setRoomRequests(roomId, list));
@@ -271,6 +278,11 @@ export function PersonRoom({ roomId, narrow, onBack }: { roomId: string; narrow:
             </Fragment>
           ))}
         </div>
+      </div>
+
+      {/* ("Acesso fino") A call of these bots' this person may approve. */}
+      <div className="kin-chat-calls">
+        <CallRequests bots={room.members.map((member) => member.slug)} />
       </div>
 
       {writer ? (

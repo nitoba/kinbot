@@ -162,6 +162,14 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         room: room ? roomNamed(details.room) : "",
       });
     }
+    case "tool.approved":
+    case "tool.denied":
+    case "tool.level": {
+      const about = { app: details.app ?? "", tool: details.tool ?? "", bot };
+      if (kind === "tool.level") return say(details.tool ? "orgLog.tool.levelTool" : "orgLog.tool.level", about);
+      if (kind === "tool.denied") return say("orgLog.tool.denied", about);
+      return say(details.always ? "orgLog.tool.always" : "orgLog.tool.approved", about);
+    }
     case "approval.private":
       return say(details.approved ? "orgLog.approval.privateApproved" : "orgLog.approval.privateDenied", {
         what: t("orgLog.what", { what: details.what ?? "other" }),

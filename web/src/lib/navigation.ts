@@ -17,7 +17,7 @@ export type Navigation =
   | { view: "routines" }
   | { view: "memory"; slug: string } // (#66) What a bot knows about you
   | { view: "home" } // Home
-  | { view: "settings"; section: SectionId | null } // Settings, on one section or on none
+  | { view: "settings"; section: SectionId | null; bot?: string } // Settings, on one section or on none; a bot's apps page
   | { view: "room"; roomId: string }
   | { view: "overlay"; slug: string | null; threadId: string | null; details: boolean; dialog: Dialog };
 
@@ -44,6 +44,7 @@ type RouteState = {
   projectItemId?: string | null;
   selectedRoom?: string | null;
   settingsSection?: string | null;
+  settingsBot?: string | null;
 };
 
 export function navigationFor(state: RouteState, narrow: boolean): Navigation {
@@ -68,7 +69,14 @@ export function navigationFor(state: RouteState, narrow: boolean): Navigation {
   if (state.page === "routines") return { view: "routines" };
   if (state.page === "memory" && state.selected) return { view: "memory", slug: state.selected };
   if (state.page === "home") return { view: "home" };
-  if (state.page === "settings") return { view: "settings", section: sectionForPane(state.settingsSection) };
+  if (state.page === "settings") {
+    const section = sectionForPane(state.settingsSection);
+    return {
+      view: "settings",
+      section,
+      ...(section === "bots" && state.settingsBot ? { bot: state.settingsBot } : {}),
+    };
+  }
   if (state.page === "projects") return { view: "projects", itemId: state.projectItemId ?? null };
   if (!state.selected) return { view: "list" };
   return state.exchangeBotSlug
@@ -82,6 +90,7 @@ export function navigationUrl(route: Navigation, pathname: string) {
   else if (route.view === "settings") {
     query.set("page", "settings");
     if (route.section) query.set("section", route.section);
+    if (route.bot) query.set("bot", route.bot);
   } else if (route.view === "memory") {
     query.set("page", "memory");
     query.set("bot", route.slug);
@@ -154,7 +163,11 @@ export function readNavigation(value: unknown): Navigation | null {
     return "slug" in value && typeof value.slug === "string" ? { view: "memory", slug: value.slug } : null;
   if (value.view === "home") return { view: "home" };
   if (value.view === "settings")
-    return { view: "settings", section: "section" in value && isSectionId(value.section) ? value.section : null };
+    return {
+      view: "settings",
+      section: "section" in value && isSectionId(value.section) ? value.section : null,
+      ...("bot" in value && typeof value.bot === "string" ? { bot: value.bot } : {}),
+    };
   if (value.view === "projects")
     return "itemId" in value &&
       (value.itemId === null || (typeof value.itemId === "string" && /^[a-z0-9]{4,24}$/.test(value.itemId)))
@@ -238,6 +251,8 @@ export function restoreNavigation(route: Navigation, bots: Record<string, Bot>) 
     return {
       page: "settings" as const,
       settingsSection: route.section,
+      // Under Bots an entry says which page it was: a bot's apps, or the list.
+      ...(route.section === "bots" ? { settingsBot: route.bot && bots[route.bot] ? route.bot : null } : {}),
       projectItemId: null,
       exchangeBotSlug: null,
       dialog: null,

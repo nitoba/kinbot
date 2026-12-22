@@ -56,6 +56,11 @@ export type LogDetails = {
   field?: "name" | "color" | "logo";
   /** What was connected. */
   connection?: "ai" | "mcp" | "executor" | "app";
+  /** ("Acesso fino") An app, one of its tools and the level it was given; a Vault login's site. */
+  app?: string;
+  tool?: string;
+  level?: "none" | "read" | "write" | "custom" | "no" | "ask" | "yes" | "before";
+  site?: string;
 };
 export type LogDetailKey = keyof LogDetails;
 
@@ -82,6 +87,10 @@ export const LOG_KINDS = {
   "approval.denied": { category: "approvals", details: ["what", "bot", "room"] },
   // (owner's decision) An approval answered in someone's private chat: the fact alone, never whose chat, what or when it asked.
   "approval.private": { category: "approvals", details: ["what", "bot", "approved"] },
+  // ("Acesso fino") One exact call answered, and a level changed. Never the arguments.
+  "tool.approved": { category: "approvals", details: ["bot", "app", "tool", "always"] },
+  "tool.denied": { category: "approvals", details: ["bot", "app", "tool"] },
+  "tool.level": { category: "approvals", details: ["bot", "app", "tool", "level"] },
   "limit.set": { category: "limits", details: ["scope", "from", "to"] },
   "privacy.bot": { category: "privacy", details: ["on"] },
   "privacy.room": { category: "privacy", details: ["on"] },

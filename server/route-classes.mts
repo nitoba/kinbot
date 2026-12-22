@@ -260,6 +260,9 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/bots/changes", unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", unscoped("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access$/u, ofBot("bot.manage")], // ("Acesso fino") what a bot may do in each app
+  // A call waiting for a person: the handler shows and takes only what the one asking may approve.
+  ["/api/call-approvals", mine],
   // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.
   ["/api/chat-links", reads({ action: "chat.manage", about: { of: "list" } })],
   ["/api/chat-titles", reads({ action: "chat.manage", about: { of: "list" } })],
@@ -368,7 +371,9 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/dashboard\/tabs\/(tab_[a-z0-9]{8,16})$/, unscoped("dashboard.manage")],
   [/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/, inTab("executor.manage")],
   [/^\/api\/executor\/connections\/([^/]+)$/, inTab("executor.manage")],
+  [/^\/api\/call-approvals\/([0-9a-f-]{36})$/u, mine],
   [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
+  ["/api/tool-access/reset", unscoped("app.manage")],
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/, roomFiles],

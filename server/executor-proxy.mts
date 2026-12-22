@@ -10,9 +10,10 @@
 // (never taken from the request), the credential, and `elicitation_mode` (the bot's own approval mode, applied on every request).
 // Nothing is logged here and no upstream message is repeated: an answer that carried the token must not reach a bot or a log.
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { Readable } from "node:stream";
+import { Readable, Transform } from "node:stream";
 import { unquietAll } from "../shared/prompt-words.mts";
 import { executorMcpDefinition, type ExecutorElicitationMode, type ExecutorProfile } from "./executor-config.mts";
+import type { ToolGate } from "./tool-gate.mts";
 import type { McpAuth } from "./vault-mcp.mts";
 
 /** What a client may send on to Executor: the protocol's own headers and the content negotiation. Nothing else crosses. */
@@ -55,6 +56,11 @@ export type ExecutorProxyDeps = {
    * Asked for every request that calls a tool; listing them and the session's own messages go through.
    */
   guard?: (slug: string) => Promise<string | null>;
+  /**
+   * ("Acesso fino") What a bot limited tool by tool may send on (tool-gate.mts). Asked for the bot's own requests and the
+   * gateway's alike, so there is one way to an app.
+   */
+  gate?: Pick<ToolGate, "limited" | "executor">;
   fetch?: typeof globalThis.fetch;
   /** Limits, for tests. */
   bodyTimeoutMs?: number;
@@ -138,6 +144,28 @@ function toolCallsIn(body: Buffer): { id?: unknown } | null {
 
 const refuse = (status: number, message: string) => Object.assign(new Error(message), { status });
 
+/** With only Executor's own six tools listed (no router or one-per-app tools), which the gate knows how to read. */
+function plainTools(url: string): string {
+  const parsed = new URL(url);
+  parsed.searchParams.set("tool_mode", "legacy");
+  return parsed.href.replace(/\/$/, "");
+}
+
+/** Hands each chunk on as it comes, and tells `watch` of it. */
+function watched(watch: (chunk: string, ended: boolean) => void): Transform {
+  const decoder = new TextDecoder();
+  return new Transform({
+    transform(chunk: Buffer, _encoding, done) {
+      watch(decoder.decode(chunk, { stream: true }), false);
+      done(null, chunk);
+    },
+    flush(done) {
+      watch(decoder.decode(), true);
+      done();
+    },
+  });
+}
+
 export function createExecutorProxy({
   resolveAuth,
   retired,
@@ -145,6 +173,7 @@ export function createExecutorProxy({
   allowed,
   approval,
   guard,
+  gate,
   fetch = globalThis.fetch,
   bodyTimeoutMs = BODY_TIMEOUT_MS,
   maxOpenPerBot = MAX_OPEN_PER_BOT,
@@ -245,6 +274,29 @@ export function createExecutorProxy({
           : sendJson(403, { error: refused });
       }
     }
+    // ("Acesso fino") The bot's own level, tool by tool. A call that asks a person is held here for the answer.
+    let limited = false;
+    let watch: ((chunk: string, ended: boolean) => void) | undefined;
+    if (gate) {
+      limited = await gate.limited(slug).catch(() => true);
+      if (limited && body) {
+        const verdict = await gate
+          .executor(slug, body, controller.signal)
+          .catch(() => ({ status: 503, reply: { error: "Kinbot couldn't check this call." } }));
+        if ("reply" in verdict) {
+          release();
+          return sendJson(verdict.status, verdict.reply);
+        }
+        body = verdict.body;
+        watch = verdict.watch;
+        // Whose turn it is may have changed while a person was deciding.
+        const late = calls && guard ? await guard(slug).catch(() => "Kinbot couldn't check that again.") : null;
+        if (late) {
+          release();
+          return sendJson(403, { error: late });
+        }
+      }
+    }
     // The setup as it is now that the body is in: a revoke since the request was let in, or a bot taken off the list, refuses it.
     if (controller.signal.aborted || generationOf(slug) !== admitted) {
       release();
@@ -276,7 +328,7 @@ export function createExecutorProxy({
     const headersTimer = setTimeout(() => controller.abort(), HEADERS_TIMEOUT_MS);
     let upstream: Response;
     try {
-      upstream = await fetch(target.url, {
+      upstream = await fetch(limited ? plainTools(target.url) : target.url, {
         method: req.method,
         headers,
         body: body ? new Uint8Array(body) : undefined,
@@ -328,7 +380,7 @@ export function createExecutorProxy({
     const stream = Readable.fromWeb(upstream.body as never);
     stream.on("error", () => res.destroy());
     stream.on("close", release);
-    stream.pipe(res);
+    (watch ? stream.pipe(watched(watch)) : stream).pipe(res);
   }
 
   /** Cuts the requests of the bots `which` picks, and turns away the ones they have reading a body. */
@@ -401,6 +453,26 @@ export function createExecutorProxy({
       controller.abort();
       open.delete(controller);
     };
+    let limited = false;
+    let watch: ((chunk: string, ended: boolean) => void) | undefined;
+    if (gate) {
+      limited = await gate.limited(slug).catch(() => true);
+      if (limited && body !== undefined) {
+        const verdict = await gate.executor(slug, Buffer.from(body), controller.signal);
+        if ("reply" in verdict) {
+          done();
+          return {
+            response: new Response(JSON.stringify(verdict.reply), {
+              status: verdict.status,
+              headers: { "content-type": "application/json" },
+            }),
+            done: () => {},
+          };
+        }
+        body = verdict.body.toString("utf8");
+        watch = verdict.watch;
+      }
+    }
     let target: ReturnType<typeof executorMcpDefinition>;
     try {
       target = executorMcpDefinition(profile(slug), {
@@ -416,7 +488,7 @@ export function createExecutorProxy({
     const headersTimer = setTimeout(() => controller.abort(), timeoutMs);
     let response: Response;
     try {
-      response = await fetch(target.url, {
+      response = await fetch(limited ? plainTools(target.url) : target.url, {
         method,
         headers: { ...given, ...target.headers },
         body,
@@ -439,6 +511,21 @@ export function createExecutorProxy({
     if (response.status === 401) {
       done();
       throw refuse(502, "Executor rejected Kinbot's token. Connect Executor again in Settings.");
+    }
+    if (watch && response.body) {
+      const note = watch;
+      const decoder = new TextDecoder();
+      const tap = new TransformStream<Uint8Array, Uint8Array>({
+        transform(chunk, out) {
+          note(decoder.decode(chunk, { stream: true }), false);
+          out.enqueue(chunk);
+        },
+        flush() {
+          note(decoder.decode(), true);
+        },
+      });
+      const { status, headers } = response;
+      response = new Response(response.body.pipeThrough(tap), { status, headers });
     }
     return { response, done };
   }

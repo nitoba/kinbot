@@ -69,6 +69,8 @@ import {
 import "../mobile-chat.css";
 import { t } from "../lib/i18n";
 import { lostWriter } from "../lib/kinbot/people/model";
+import { CallRequests } from "./kinbot/CallApprovalCard";
+import { openBotApps } from "../store";
 
 type Reply = RoomLine;
 type EventRow = { kind: "event"; id: string; at: string; text: string; tone?: "danger" };
@@ -592,6 +594,9 @@ export function RoomView({ roomId, onBack }: { roomId: string; onBack?: () => vo
           {actionError}
         </p>
       )}
+      <div className="kin-chat-calls">
+        <CallRequests bots={room.members.map((member) => member.slug)} onOpenAccess={openBotApps} />
+      </div>
       <RoomComposer
         roomId={room.id}
         roomName={room.name}

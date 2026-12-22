@@ -146,6 +146,7 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createFineAccess } from "./fine-access.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
 import { createT3ToolsProxy } from "./t3-tools-proxy.mts";
@@ -504,7 +505,7 @@ import {
 import { createToRead, createToReadRoutes, resultKeeper } from "./to-read.mts"; // (#292) Home's "To read"
 import { createDashboard, createDashboardRoutes, refreshPrompt } from "./dashboard.mts"; // (#307) the dashboard of cards
 import { createDashboardTools } from "./dashboard-mcp.mts";
-import { createActionLog, installActionLog, logEvent } from "./action-log.mts"; // (stage 4) the organizations' action log
+import { actorRef, createActionLog, installActionLog, logEvent } from "./action-log.mts"; // (stage 4) the organizations' action log
 import { createActionLogWire } from "./action-log-wire.mts";
 import { createSendFileTools } from "./executor-send-file.mts";
 import { createChatLinksRoutes, createChatLinksStore } from "./chat-links.mts"; // (#65) Which chat was continued in which
@@ -4500,7 +4501,69 @@ const executorElicitation = (approval: Bot["executorApproval"]) =>
 // (stage 2.11) What a bot's own tools may do while it answers a person in a room: their role's, read from the rooms file.
 // (stage 3) Rooms and private chats: a person's turn in either is checked, also against the team's spend limits.
 const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
+// ("Acesso fino") What each bot may do in each app, the calls that wait for a person, and who may answer them.
+const fineAccess = createFineAccess({
+  keysDir,
+  checkKeys,
+  // Every bot there is, one whose bot.json can't be read or whose disk isn't mounted included (as the Vault's lists do).
+  existingBots: async () => {
+    const homes = await mainBotHomes.all().catch(() => new Map<string, unknown>());
+    return [...new Set([...(await botFolders()).map(({ slug }) => slug), ...homes.keys()])];
+  },
+  executorProfile: (slug) => connectionsLink.executorFor(slug).profile,
+  executorOn: (slug) => connectorBots.executorFor(slug),
+  mcpServers: async (slug) => {
+    const list = await mcpServers().list();
+    const own =
+      (list.projects as Record<string, Record<string, { enabled?: boolean }>>)[(await botProject(slug)) ?? ""] ?? {};
+    const all = list.servers as Record<string, { enabled?: boolean }>;
+    return [...new Set([...Object.keys(all), ...Object.keys(own)])]
+      .filter((name) => (own[name] ?? all[name])?.enabled === true)
+      .toSorted()
+      .map((name) => ({ name }));
+  },
+  bot: async (slug) => getBot(slug),
+  guestRooms: async (slug) => [
+    ...new Set((await guestToolGuard.working(slug)).flatMap((turn) => (turn.roomId ? [turn.roomId] : []))),
+  ],
+  rights: (personId, slug) => botRights(personId, slug),
+  organizationPeople: (slug) => {
+    const org = organizationsLink.store()?.botOrganization(slug);
+    return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];
+  },
+  personName: (personId) => peopleWire?.people.store.nameOf(personId) ?? "",
+  ownerName: async () => (await settingsOrDefaults()).userName ?? "",
+  mask: (text) => masker.maskNotice(text),
+  push: (payload, audience) => {
+    // To the chat apps where the owner turned it on, as a T3 approval is: a note with a link, never a button.
+    void channelHub.needsYou(payload as Parameters<typeof channelHub.needsYou>[0]).catch(() => {});
+    return pushStore.send(payload as Parameters<typeof pushStore.send>[0], { audience });
+  },
+  tellBot: async (slug, text) => {
+    const bot = await getBot(slug);
+    if (!bot?.mainThreadId) return console.log(`[approvals] ${slug} has no conversation to tell`);
+    await (botPoster ??= makeAlertPost())(bot.mainThreadId, text);
+  },
+  emit: (event, data) => events.emit(event, data),
+  record(req, slug, kind, details, subject) {
+    const principal = gatePrincipalOf(req);
+    const orgId = organizationsLink.store()?.botOrganization(slug) ?? organizationsLink.store()?.current()?.id;
+    if (!orgId) return;
+    logEvent({
+      orgId,
+      actor: principal && principal.kind !== "anonymous" ? actorRef(principal) : { personId: null, serverOwner: true },
+      kind,
+      details: { ...details, bot: botNames.get(slug) ?? slug },
+      ...(subject ? { subject } : {}),
+    });
+  },
+  send,
+  readBody,
+  requireJson,
+  checkOrigin: (req) => sameOriginRequest(req, originPolicy),
+});
 const executorProxy = createExecutorProxy({
+  gate: fineAccess.gate,
   resolveAuth: resolveMcpAuth,
   retired: explainRetired,
   profile: (slug) => connectionsLink.executorFor(slug).profile, // (#306) the bot's organization's
@@ -4544,6 +4607,7 @@ const t3Tools = createT3ToolsProxy({
   guard: (slug, name, turns) =>
     guestToolGuard(slug, guestToolNeed(name), name, undefined, undefined, async () => turns),
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
+  upGate: fineAccess.upGate,
   reader: guestReads,
   boundTo: routineBoundTo,
   routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
@@ -6571,6 +6635,7 @@ async function removeBotWithLevel(slug: string) {
     accessPending,
   );
   void connectorBots.forget(slug).catch(() => {}); // a bot made later with this name must not inherit its exclusion
+  void fineAccess.forget(slug).catch(() => {}); // nor its tool levels
   void vaultAccess.forget(slug).catch(() => {}); // nor its Vault items (#306)
   executorProxy.revoke(slug);
   void memoryWire.forget(slug); // (#112) Its key stops working and its copy in memory search goes; the Markdown files are not touched
@@ -6591,6 +6656,7 @@ async function releaseAdoptedWithLevel(slug: string) {
   await containerAccess.forget(slug);
   const released = await accessReconciler.removeBot(slug, () => releaseAdopted(slug));
   void connectorBots.forget(slug).catch(() => {});
+  void fineAccess.forget(slug).catch(() => {});
   void vaultAccess.forget(slug).catch(() => {});
   executorProxy.revoke(slug);
   void memoryWire.forget(slug);
@@ -6749,6 +6815,21 @@ const mcpServers = () =>
     mcpTool: (tool, args) => t3Mcp.call(tool, args),
     directMachines: async () => (await machines.list()).machines,
   }));
+// ("Acesso fino") What is there now is what stays as it was: the bots, the apps connected and the MCP servers. In the
+// background: a T3 or an Executor that is down is asked again at the first use.
+setImmediate(() => {
+  void fineAccess
+    .seed(async () => {
+      const list = await mcpServers().list();
+      return [
+        ...new Set([
+          ...Object.keys(list.servers),
+          ...Object.values(list.projects as Record<string, object>).flatMap((own) => Object.keys(own)),
+        ]),
+      ];
+    })
+    .catch((error: Error) => console.warn("[tool-access] couldn't write down the bots:", error.message));
+});
 const mcpRoutes = () =>
   (cachedMcpRoutes ??= createMcpRoutes({
     mcp: mcpServers(),
@@ -7728,6 +7809,8 @@ const server = http.createServer(async (req, res) => {
       return send(res, 200, { ok: true, revoked: 1 }, { "cache-control": "no-store" });
     }
     // (#306) The Executor of the organization the page is in.
+    // ("Acesso fino") Before anything is connected or changed in Executor, what is connected now is written down.
+    if (p.startsWith("/api/executor") && req.method !== "GET") await fineAccess.baseline();
     const orgExecutor = p.startsWith("/api/executor") ? connectionsLink.executorOfOrg(requestOrganization(req)) : null;
     if (p === "/api/executor" && req.method === "GET") return send(res, 200, await executorStatus(orgExecutor!));
     if (p === "/api/executor/catalog" && req.method === "GET")
@@ -8242,6 +8325,7 @@ const server = http.createServer(async (req, res) => {
     if (await chatTitlesRoutes.handle(req, res, url)) return;
     if (await routineModelRoutes.handle(req, res, url)) return; // (#71) /api/routine-models
     if (await approvalRuleRoutes.handle(req, res, url)) return;
+    if (await fineAccess.handle(req, res, url)) return; // ("Acesso fino") tool levels and the calls waiting
     if (await rotationRoutes.handle(req, res, url)) return; // before /api/isolation's own, which matches only its exact path
     if (await isolationRoutes.handle(req, res, url)) return;
     if (await botSessionRoutes.handle(req, res, url)) return; // (#160) /api/isolation/sessions

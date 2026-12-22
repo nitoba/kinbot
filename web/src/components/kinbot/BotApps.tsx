@@ -1,0 +1,442 @@
+// A bot's Apps and tools ("Acesso fino", section 48 of the design): each app with None, Read only, Read and write or Custom;
+// in Custom, each tool with No, Ask first or Yes. What the gateway enforces is what is drawn here.
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import type { AppLevel, AppView, ToolAccessView, ToolLevel, ToolView } from "../../../../shared/tool-access.mts";
+import {
+  ChevronDownIcon,
+  ChevronLeftIcon,
+  CircleAlertIcon,
+  LockIcon,
+  ShieldAlertIcon,
+  SparklesIcon,
+  UnplugIcon,
+} from "../../icons";
+import { t } from "../../lib/i18n";
+import type { MessageKey } from "../../../../shared/i18n/index.mts";
+import {
+  getToolAccess,
+  onToolAccessChange,
+  resetToolAccess,
+  setAppLevel,
+  setToolLevel,
+} from "../../lib/kinbot/toolAccess";
+import { openSettings, toast, useApp } from "../../store";
+import { AppIcon } from "../AppIcon";
+import { Pill } from "../ui";
+import { BoneRows, Card, Chip, Empty, ErrorNote, Loading, Note } from "./finish";
+import { Segmented } from "./SettingsKit";
+
+const LEVELS: readonly AppLevel[] = ["none", "read", "write", "custom"];
+const levelName = (level: AppLevel) => t(`tools.level.${level}` as MessageKey);
+
+/** "Custom · 5 of 6 tools": what an app's row says under its name. */
+function summaryOf(app: AppView) {
+  if (!app.limitable) return t("tools.notHere");
+  if (!app.connected) return t("tools.summary.disconnected");
+  if (app.level === null) return t("tools.asBefore");
+  if (app.level !== "custom") return t(`tools.summary.${app.level}` as MessageKey);
+  const tools = app.tools ?? [];
+  return t("tools.summary.custom", { on: tools.filter((tool) => tool.level !== "no").length, count: tools.length });
+}
+
+function ToolRow({
+  app,
+  tool,
+  disabled,
+  onSet,
+}: {
+  app: AppView;
+  tool: ToolView;
+  disabled: boolean;
+  onSet: (tool: ToolView, level: ToolLevel) => void;
+}) {
+  const options: readonly (readonly [ToolLevel, string])[] =
+    tool.kind === "read"
+      ? [
+          ["no", t("tools.no")],
+          ["yes", t("tools.yes")],
+        ]
+      : [
+          ["no", t("tools.no")],
+          ["ask", t("tools.ask")],
+          ["yes", t("tools.yes")],
+        ];
+  return (
+    <li className="kin-ta-tool" data-tool={`${app.id}/${tool.name}`} data-new={tool.isNew || undefined}>
+      <div className="kin-ta-tool-copy">
+        <span className="kin-ta-tool-title">
+          {tool.title}
+          {tool.marks.map((mark) => (
+            <Chip key={mark} tone="warn" className="kin-ta-mark">
+              {t(`tools.mark.${mark}` as MessageKey)}
+            </Chip>
+          ))}
+          {tool.isNew && (
+            <Chip tone="bot" className="kin-ta-mark">
+              {t("tools.new")}
+            </Chip>
+          )}
+        </span>
+        {tool.description && tool.description !== tool.title && (
+          <span className="kin-ta-tool-about">{tool.description}</span>
+        )}
+      </div>
+      <Segmented
+        label={t("tools.toolLabel", { tool: tool.title })}
+        value={tool.level}
+        options={options}
+        disabled={disabled}
+        onChange={(level) => onSet(tool, level)}
+      />
+    </li>
+  );
+}
+
+function Tools({
+  app,
+  disabled,
+  onSet,
+}: {
+  app: AppView;
+  disabled: boolean;
+  onSet: (tool: ToolView, level: ToolLevel) => void;
+}) {
+  if (!app.tools) return <p className="kin-ta-quiet">{t("tools.unlisted")}</p>;
+  if (!app.tools.length) return <p className="kin-ta-quiet">{t("tools.noTools")}</p>;
+  const groups = [
+    ["read", t("tools.group.read")],
+    ["write", t("tools.group.write")],
+  ] as const;
+  return (
+    <>
+      {groups.map(([kind, label]) => {
+        const tools = app.tools!.filter((tool) => tool.kind === kind);
+        if (!tools.length) return null;
+        return (
+          <section key={kind} className="kin-ta-group" aria-label={label}>
+            <h3>{label}</h3>
+            <ul>
+              {tools.map((tool) => (
+                <ToolRow key={tool.name} app={app} tool={tool} disabled={disabled} onSet={onSet} />
+              ))}
+            </ul>
+          </section>
+        );
+      })}
+    </>
+  );
+}
+
+function AppCard({
+  app,
+  open,
+  busy,
+  onOpen,
+  onLevel,
+  onTool,
+}: {
+  app: AppView;
+  open: boolean;
+  busy: boolean;
+  onOpen: (open: boolean) => void;
+  onLevel: (level: AppLevel | null) => void;
+  onTool: (tool: ToolView, level: ToolLevel) => void;
+}) {
+  const bodyId = `tools-of-${app.id.replace(/[^\w-]/g, "-")}`;
+  return (
+    <section className="kin-ta-app" data-app={app.id} data-open={open || undefined} aria-label={app.name}>
+      <div className="kin-ta-head">
+        <AppIcon name={app.name} src={app.icon} domain={app.domain} size={44} />
+        <div className="kin-ta-name">
+          <h2>{app.name}</h2>
+          <p>{summaryOf(app)}</p>
+        </div>
+        {app.limitable && (
+          <>
+            <div className="kin-ta-levels">
+              <Segmented
+                label={t("tools.level.label", { app: app.name })}
+                value={(app.level ?? "") as AppLevel}
+                options={LEVELS.map((level) => [level, levelName(level)] as const)}
+                disabled={busy}
+                onChange={(level) => {
+                  onLevel(level);
+                  if (level === "custom") onOpen(true);
+                }}
+              />
+            </div>
+            <button
+              type="button"
+              className="kf-icon-btn kin-ta-chevron"
+              aria-expanded={open}
+              aria-controls={bodyId}
+              aria-label={t(open ? "tools.collapse" : "tools.expand", { app: app.name })}
+              onClick={() => onOpen(!open)}
+            >
+              <ChevronDownIcon size={18} aria-hidden="true" />
+            </button>
+          </>
+        )}
+      </div>
+      {!app.limitable && <p className="kin-ta-quiet">{t("tools.notHereText")}</p>}
+      {app.limitable && open && (
+        <div id={bodyId} className="kin-ta-body kin-swap">
+          {app.id.startsWith("mcp:") && <p className="kin-ta-quiet">{t("tools.serverWhere")}</p>}
+          <Tools app={app} disabled={busy} onSet={onTool} />
+          {app.wasHere && app.level !== null && (
+            <div className="kin-ta-restore">
+              <Pill variant="ghost" disabled={busy} onClick={() => onLevel(null)}>
+                {t("tools.restore")}
+              </Pill>
+            </div>
+          )}
+        </div>
+      )}
+    </section>
+  );
+}
+
+/** A state that needs a word and, maybe, one way out. */
+function State({
+  icon,
+  tone,
+  title,
+  children,
+  action,
+}: {
+  icon: ReactNode;
+  tone?: "warn" | "danger";
+  title: string;
+  children: ReactNode;
+  action?: ReactNode;
+}) {
+  return (
+    <Card tone={tone} pad className="kin-ta-state" role={tone === "danger" ? "alert" : "status"}>
+      <span aria-hidden="true" className="kin-ta-state-icon">
+        {icon}
+      </span>
+      <h2>{title}</h2>
+      <p>{children}</p>
+      {action}
+    </Card>
+  );
+}
+
+export function BotAppsPage({ slug }: { slug: string }) {
+  const bot = useApp((state) => state.bots[slug]);
+  const [view, setView] = useState<ToolAccessView | null>(null);
+  const [error, setError] = useState<{ locked: boolean } | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [open, setOpen] = useState<Record<string, boolean>>({});
+  const [confirm, setConfirm] = useState(false);
+  const latest = useRef(0);
+  const load = useCallback(() => {
+    const at = ++latest.current;
+    getToolAccess(slug).then(
+      (next) => {
+        if (at !== latest.current) return;
+        setError(null);
+        setView(next);
+      },
+      (cause: unknown) => at === latest.current && setError({ locked: (cause as { status?: number }).status === 403 }),
+    );
+  }, [slug]);
+  useEffect(() => {
+    load();
+    const off = onToolAccessChange((changed) => (changed === null || changed === slug) && load());
+    window.addEventListener("focus", load);
+    return () => {
+      off();
+      window.removeEventListener("focus", load);
+    };
+  }, [load, slug]);
+
+  const save = (app: AppView, change: () => Promise<ToolAccessView>) => {
+    setBusy(app.id);
+    const at = ++latest.current;
+    change()
+      .then((next) => {
+        if (at === latest.current) setView(next);
+        toast(t("tools.saved"));
+      })
+      .catch((cause: unknown) => {
+        toast(cause instanceof Error && cause.message ? cause.message : t("tools.saveFailed"));
+        load();
+      })
+      .finally(() => setBusy(null));
+  };
+
+  const isOpen = (app: AppView) => open[app.id] ?? (app.level === "custom" && app.connected);
+  const decide = (app: AppView) => {
+    setOpen((now) => ({ ...now, [app.id]: true }));
+    const first = app.tools?.find((tool) => tool.isNew);
+    requestAnimationFrame(() => {
+      const row = document.querySelector<HTMLElement>(`[data-tool="${CSS.escape(`${app.id}/${first?.name ?? ""}`)}"]`);
+      row?.scrollIntoView?.({ block: "center" });
+      row?.querySelector<HTMLElement>('[role="radio"]')?.focus({ preventScroll: true });
+    });
+  };
+
+  const apps = view?.apps.filter((app) => !app.id.startsWith("mcp:")) ?? [];
+  const servers = view?.apps.filter((app) => app.id.startsWith("mcp:")) ?? [];
+  const card = (app: AppView) => (
+    <AppCard
+      key={app.id}
+      app={app}
+      open={isOpen(app)}
+      busy={busy === app.id}
+      onOpen={(next) => setOpen((now) => ({ ...now, [app.id]: next }))}
+      onLevel={(level) => save(app, () => setAppLevel(slug, app.id, level))}
+      onTool={(tool, level) => save(app, () => setToolLevel(slug, app.id, tool.name, level))}
+    />
+  );
+
+  let body: ReactNode;
+  if (error?.locked)
+    body = (
+      <State icon={<LockIcon size={20} />} title={t("tools.locked.title")}>
+        {t("tools.locked.text")}
+      </State>
+    );
+  else if (error && !view) body = <ErrorNote onRetry={load}>{t("tools.error")}</ErrorNote>;
+  else if (!view) body = null;
+  else if (view.unreadable)
+    body = (
+      <State
+        tone="danger"
+        icon={<ShieldAlertIcon size={20} />}
+        title={t("tools.unreadable.title")}
+        action={
+          view.tightenOnly ? undefined : confirm ? (
+            <>
+              <p>{t("tools.unreadable.confirm")}</p>
+              <Pill
+                variant="danger"
+                onClick={() =>
+                  resetToolAccess()
+                    .then(() => {
+                      setConfirm(false);
+                      load();
+                    })
+                    .catch(() => toast(t("tools.saveFailed")))
+                }
+              >
+                {t("tools.unreadable.reset")}
+              </Pill>
+            </>
+          ) : (
+            <Pill variant="soft" onClick={() => setConfirm(true)}>
+              {t("tools.unreadable.reset")}
+            </Pill>
+          )
+        }
+      >
+        {t("tools.unreadable.text")}
+      </State>
+    );
+  else
+    body = (
+      <>
+        {view.tightenOnly && (
+          <Note tone="info" icon={<LockIcon size={16} />}>
+            {t("tools.tightenOnly")}
+          </Note>
+        )}
+        {apps.some((app) => app.level === null && app.wasHere) && <Note tone="info">{t("tools.asBeforeNote")}</Note>}
+        {apps
+          .filter((app) => !app.connected)
+          .map((app) => (
+            <State
+              key={app.id}
+              tone="danger"
+              icon={<UnplugIcon size={20} />}
+              title={t("tools.disconnected", { app: app.name })}
+              action={
+                <Pill variant="primary" onClick={() => openSettings("connectors")}>
+                  {t("tools.reconnect")}
+                </Pill>
+              }
+            >
+              {t("tools.disconnectedText")}
+            </State>
+          ))}
+        {view.apps
+          .filter((app) => app.limitable && app.tools?.some((tool) => tool.isNew))
+          .map((app) => {
+            const fresh = app.tools!.filter((tool) => tool.isNew);
+            return (
+              <State
+                key={app.id}
+                icon={<SparklesIcon size={20} />}
+                title={
+                  fresh.length === 1
+                    ? t("tools.newTitle", { app: app.name, tool: fresh[0]!.title })
+                    : t("tools.newTitleMany", { app: app.name, count: fresh.length })
+                }
+                action={
+                  <Pill variant="soft" onClick={() => decide(app)}>
+                    {t("tools.decide")}
+                  </Pill>
+                }
+              >
+                {t("tools.newText")}
+              </State>
+            );
+          })}
+        {view.executor === "unreachable" && (
+          <ErrorNote onRetry={load} retry={t("tools.retry")}>
+            {t("tools.unreachable")}
+          </ErrorNote>
+        )}
+        {view.executor === "off" && (
+          <Note tone="info" title={t("tools.off.title")}>
+            {t("tools.off.text")}
+          </Note>
+        )}
+        {view.executor === "ok" && !apps.length && (
+          <Card>
+            <Empty
+              title={t("tools.empty.title")}
+              action={
+                <Pill variant="primary" onClick={() => openSettings("connectors")}>
+                  {t("tools.empty.action")}
+                </Pill>
+              }
+            >
+              {t("tools.empty.text")}
+            </Empty>
+          </Card>
+        )}
+        {apps.length > 0 && <div className="kin-ta-apps">{apps.map(card)}</div>}
+        {view.limited && apps.length > 0 && (
+          <p className="kin-ta-quiet kin-ta-programs">
+            <CircleAlertIcon size={14} aria-hidden="true" /> {t("tools.programsOff")}
+          </p>
+        )}
+        {servers.length > 0 && (
+          <>
+            <h2 className="kin-ta-section">{t("tools.servers")}</h2>
+            <div className="kin-ta-apps">{servers.map(card)}</div>
+          </>
+        )}
+      </>
+    );
+
+  return (
+    <div className="kin-ta" data-kin-trusted="">
+      <nav aria-label={t("tools.breadcrumb")} className="kin-ta-crumbs">
+        <button type="button" onClick={() => openSettings("bots")}>
+          <ChevronLeftIcon size={15} aria-hidden="true" />
+          {t("tools.bots")}
+        </button>
+        <span aria-hidden="true">›</span>
+        <span>{bot?.name ?? slug}</span>
+      </nav>
+      <h1 className="kin-ta-title">{t("tools.title")}</h1>
+      <p className="kin-ta-sub">{t("tools.sub")}</p>
+      <Loading loading={!view && !error} skeleton={<BoneRows rows={4} />} label={t("tools.loading")}>
+        <div className="kin-ta-content">{body}</div>
+      </Loading>
+    </div>
+  );
+}

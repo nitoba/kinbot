@@ -1,0 +1,415 @@
+// Where the levels of "Acesso fino" are enforced (shared/tool-access.mts): every message of a limited bot on its way to
+// Executor (`executor-proxy.mts`, the bot's own and `executor_send_file`'s) and to one of the owner's MCP servers that T3 serves
+// through the gateway (`t3-tools-proxy.mts` `/up/`). What can't be checked doesn't pass.
+//
+// Executor's own tools: `skills`, `search` and `describe` only read what there is. `call` names each app tool it calls, so each is
+// checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
+// doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
+import { callHash, type CallApprovals, type CallRequest, type NewRequest } from "./call-approvals.mts";
+import { details, plain } from "./call-subject.mts";
+import type { ToolAccess } from "./tool-access.mts";
+import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
+
+/** How long a call is held for the person before the bot is told to ask again: under what MCP clients wait for a tool. */
+export const HOLD_MS = 45_000;
+const MAX_TRACKED = 1_000;
+const MAX_WATCHED = 2 << 20;
+
+type Json = Record<string, unknown>;
+const record = (value: unknown): value is Json => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** Protocol messages that reach no app. */
+const OPEN_METHODS = new Set([
+  "initialize",
+  "ping",
+  "logging/setLevel",
+  "tools/list",
+  "resources/list",
+  "resources/templates/list",
+  "prompts/list",
+]);
+const DISCOVERY = new Set(["skills", "search", "describe"]);
+
+const toolResult = (id: unknown, text: string) => ({
+  jsonrpc: "2.0",
+  id: id ?? null,
+  result: { content: [{ type: "text", text }], isError: true },
+});
+
+/** `tools.gmail.api.send`, `tools["gmail"].send` or `gmail.send` as its app and tool; null for anything else (Executor's `canonical`). */
+export function parseToolPath(path: unknown): { app: string; tool: string } | null {
+  if (typeof path !== "string" || path.length > 600) return null;
+  const trimmed = path.trim();
+  let segments: string[] = [];
+  if (trimmed.startsWith("tools.") || trimmed.startsWith("tools[")) {
+    const member = /^(?:\.([A-Za-z0-9_$][\w$-]*)|\[("(?:[^"\\]|\\(?:["\\/bfnrt]|u[0-9a-fA-F]{4}))*")\])/;
+    for (let rest = trimmed.slice(5); rest !== "";) {
+      const found = member.exec(rest);
+      if (!found) return null;
+      segments.push(found[1] ?? String(JSON.parse(found[2]!)));
+      rest = rest.slice(found[0].length);
+    }
+    segments = segments.join(".").split(".");
+  } else if (/^[A-Za-z0-9_$%-]+(\.[A-Za-z0-9_$%-]+)+$/.test(trimmed)) segments = trimmed.split(".");
+  if (segments.length < 2 || !/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(segments[0]!)) return null;
+  // Executor writes its reserved names and "%" escaped in a path (`toolPath`); the app's tool is by its own name.
+  const reserved = ["__proto__", "prototype", "constructor"];
+  const tool = segments
+    .slice(1)
+    .map((part) =>
+      part === "%00"
+        ? ""
+        : part.startsWith("%") && reserved.includes(part.slice(1))
+          ? part.slice(1)
+          : part.replaceAll("%25", "%"),
+    )
+    .join(".");
+  return tool ? { app: segments[0]!, tool } : null;
+}
+
+export type GateCall = { app: string; tool: string; input: unknown };
+export type GateVerdict = { ok: true; approved: boolean } | { ok: false; text: string };
+
+export type ToolGateDeps = {
+  access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
+  approvals: Pick<CallApprovals, "ensure" | "previous" | "take" | "wait" | "get" | "block">;
+  botName: (slug: string) => Promise<string>;
+  /** The rooms of the people whose turn the bot is answering: who may approve there may approve this call. */
+  rooms?: (slug: string) => Promise<string[]>;
+  /** Which Executor this bot's calls go to: part of what is approved. */
+  executorKey?: (slug: string) => string | null;
+  /** What the card shows of a call (call-subject.mts); PR by PR it grows. */
+  mask?: (text: string) => string;
+  subject?: (input: unknown, base: SubjectBase, before: CallRequest | null) => NewRequest["subject"];
+  /** A limited "Always" that covers this call. */
+  allowedByRule?: (slug: string, app: string, tool: string, input: unknown) => Promise<boolean>;
+  /** Whether a new request of this tool asks the same thing again with other values. */
+  sameThing?: (before: CallRequest, subject: NewRequest["subject"]) => boolean;
+  holdMs?: number;
+  log?: (line: string) => void;
+};
+export type SubjectBase = {
+  appId: string;
+  appName: string;
+  tool: string;
+  toolTitle: string;
+  marks: ToolMark[];
+};
+
+const WHY = {
+  unreadable:
+    "Kinbot can't read this bot's tool settings, so no app tool runs. Tell the person to open this bot's Apps and tools page.",
+  "unknown-app": "That app isn't connected, or you have no access to it.",
+  "unknown-tool": "That tool isn't one the app has. Use search for the exact path.",
+  unlisted: "Kinbot couldn't list the app's tools to check this call. Try again in a moment.",
+} as const;
+
+export function createToolGate({
+  access,
+  approvals,
+  botName,
+  rooms = async () => [],
+  executorKey = () => null,
+  mask = (text) => text,
+  subject,
+  allowedByRule = async () => false,
+  sameThing = () => true,
+  holdMs = HOLD_MS,
+  log = () => {},
+}: ToolGateDeps) {
+  /** A program Executor paused, by its request id: the checked calls that left it waiting. */
+  const paused = new Map<string, { slug: string; calls: { app: string; tool: string }[]; approved: boolean }>();
+
+  const build: NonNullable<ToolGateDeps["subject"]> =
+    subject ??
+    ((input, base) => ({
+      kind: "tool",
+      ...base,
+      fields: [],
+      details: details(input, mask),
+      changed: [],
+      limit: null,
+    }));
+
+  /**
+   * Whether these calls may run now: all or none. A call that asks is held for the person's answer; an approval is used once, by
+   * the exact call it was given for, and what the owner set is read again at that moment.
+   */
+  async function decide(slug: string, calls: readonly GateCall[], signal?: AbortSignal): Promise<GateVerdict> {
+    let waiting: CallRequest[] = [];
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const asks: { call: GateCall; hash: string; base: SubjectBase }[] = [];
+      for (const call of calls) {
+        const found = await access.check(slug, call.app, call.tool);
+        if (!found.ok) return { ok: false, text: WHY[found.why] };
+        const base: SubjectBase = {
+          appId: call.app,
+          appName: plain(found.app.name).slice(0, 80),
+          tool: plain(call.tool).slice(0, 200),
+          toolTitle: plain(toolTitle(found.tool) || call.tool).slice(0, 120),
+          marks: found.marks,
+        };
+        if (found.level === "no") {
+          approvals.block({ bot: { slug, name: await botName(slug) }, ...base });
+          log(`[tool-access] ${slug}: no access to ${call.app}.${call.tool}`);
+          return {
+            ok: false,
+            text: `No access: the owner hasn't let you use "${base.toolTitle}" in ${base.appName}. Nothing ran. Say so in the conversation and don't try another way to do it.`,
+          };
+        }
+        if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input)))
+          asks.push({
+            call,
+            hash: callHash({ on: executorKey(slug), app: call.app, tool: call.tool, input: call.input }),
+            base,
+          });
+      }
+      if (!asks.length) return { ok: true, approved: false };
+      if (
+        await approvals.take(
+          slug,
+          asks.map((one) => one.hash),
+        )
+      )
+        return { ok: true, approved: true };
+      if (attempt) break;
+      waiting = [];
+      const bot = { slug, name: await botName(slug) };
+      const people = await rooms(slug).catch(() => []);
+      for (const { call, hash, base } of asks) {
+        const group = `tool:${call.app}.${call.tool}`;
+        const before = await approvals.previous(slug, group);
+        const about = build(call.input, base, before && before.hash !== hash ? before : null);
+        waiting.push(
+          await approvals.ensure({ bot, hash, group, subject: about, rooms: people }, (old) => sameThing(old, about)),
+        );
+      }
+      if (waiting.some((one) => one.state === "denied"))
+        return { ok: false, text: "The person refused this call. Nothing ran. Don't try another way; tell them." };
+      await approvals.wait(
+        waiting.filter((one) => one.state === "pending").map((one) => one.id),
+        holdMs,
+        signal,
+      );
+    }
+    const states = await Promise.all(waiting.map(async (one) => (await approvals.get(one.id))?.state));
+    if (states.includes("denied"))
+      return { ok: false, text: "The person refused this call. Nothing ran. Don't try another way; tell them." };
+    if (states.includes("expired"))
+      return { ok: false, text: "Nobody answered in time, so it counts as refused. Nothing ran." };
+    return {
+      ok: false,
+      text: "Waiting for a person to approve this exact call in Kinbot. Nothing ran. Call it again with exactly the same arguments to go on; any changed value asks again.",
+    };
+  }
+
+  /** The calls a `call` names, or null when it can't be read as Executor reads it. */
+  function callsIn(args: unknown): GateCall[] | null {
+    if (!record(args) || Object.keys(args).some((key) => key !== "calls")) return null;
+    const list = Array.isArray(args.calls) ? args.calls : [args.calls];
+    if (!list.length || list.length > 20) return null;
+    const out: GateCall[] = [];
+    for (const one of list) {
+      if (!record(one) || Object.keys(one).some((key) => key !== "path" && key !== "input")) return null;
+      const path = parseToolPath(one.path);
+      if (!path) return null;
+      out.push({ ...path, input: one.input ?? null });
+    }
+    return out;
+  }
+
+  /** Remembers the program a checked call left waiting, from the answer Executor gave it. */
+  function watcher(slug: string, calls: readonly GateCall[], approved: boolean) {
+    let text = "";
+    const bind = (message: unknown) => {
+      if (!record(message) || !record(message.result)) return;
+      const result = message.result;
+      let body: unknown = result.structuredContent;
+      if (!record(body) && Array.isArray(result.content))
+        try {
+          body = JSON.parse(String((result.content[0] as Json | undefined)?.text ?? ""));
+        } catch {}
+      if (!record(body) || (body.status !== "approval-required" && body.status !== "input-required")) return;
+      if (typeof body.requestId !== "string" || body.requestId.length > 100) return;
+      paused.delete(body.requestId);
+      paused.set(body.requestId, { slug, calls: calls.map(({ app, tool }) => ({ app, tool })), approved });
+      if (paused.size > MAX_TRACKED) paused.delete(paused.keys().next().value!);
+    };
+    const tryParse = (part: string) => {
+      try {
+        bind(JSON.parse(part));
+      } catch {}
+    };
+    return (chunk: string, ended: boolean) => {
+      if (text.length < MAX_WATCHED) text += chunk;
+      const events = text.split(/\r?\n\r?\n/);
+      const rest = ended ? "" : events.pop()!;
+      for (const event of events) {
+        const data = event
+          .split(/\r?\n/)
+          .filter((line) => line.startsWith("data:"))
+          .map((line) => line.slice(5).replace(/^ /, ""))
+          .join("\n");
+        tryParse(data || event);
+      }
+      text = rest;
+    };
+  }
+
+  async function resume(slug: string, args: unknown): Promise<GateVerdict> {
+    const gone = {
+      ok: false as const,
+      text: "Kinbot can't tell which call that request belongs to, so it doesn't continue it. Make the call again.",
+    };
+    if (!record(args) || typeof args.requestId !== "string") return gone;
+    const response = record(args.response) ? args.response : null;
+    if (!response) return gone;
+    // Saying no runs nothing.
+    if (response.action === "decline" || response.action === "cancel") return { ok: true, approved: false };
+    if (response.action !== "accept" || Object.keys(args).some((key) => key !== "requestId" && key !== "response"))
+      return gone;
+    const entry = paused.get(args.requestId);
+    if (!entry || entry.slug !== slug) return gone;
+    const filled = record(response.content) && Object.keys(response.content).length > 0;
+    for (const call of entry.calls) {
+      const found = await access.check(slug, call.app, call.tool);
+      if (!found.ok) return { ok: false, text: WHY[found.why] };
+      if (found.level === "no") return { ok: false, text: "No access to that tool any more. Nothing more ran." };
+      if (found.level === "ask") {
+        if (!entry.approved)
+          return { ok: false, text: "That tool asks a person now. Make the call again so it can be approved." };
+        // Answers typed into the program would be values nobody approved.
+        if (filled)
+          return {
+            ok: false,
+            text: "That call was approved with its arguments as they were; it can't take new values.",
+          };
+      }
+    }
+    return { ok: true, approved: entry.approved };
+  }
+
+  type Passed = { body: Buffer; watch?: (chunk: string, ended: boolean) => void };
+  type Refused = { status: number; reply: unknown };
+
+  /**
+   * A limited bot's POST to Executor: the body to send on (rewritten from what was read here, so a key written twice can't mean
+   * one thing to each), or the answer in Executor's place.
+   */
+  async function executor(slug: string, body: Buffer, signal?: AbortSignal): Promise<Passed | Refused> {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(body.toString("utf8"));
+    } catch {
+      return { status: 400, reply: { error: "Bad request body." } };
+    }
+    const batch = Array.isArray(parsed);
+    const messages = batch ? (parsed as unknown[]) : [parsed];
+    // One tool call a request: a batch would run some while others wait.
+    if (batch && messages.some((one) => record(one) && one.method === "tools/call"))
+      return { status: 403, reply: { error: "Send one tool call at a time." } };
+    let watch: Passed["watch"];
+    for (const message of messages) {
+      if (!record(message)) return { status: 400, reply: { error: "Bad request body." } };
+      const method = message.method;
+      if (method === undefined) continue; // The client's answer to something Executor asked
+      if (typeof method === "string" && (OPEN_METHODS.has(method) || method.startsWith("notifications/"))) continue;
+      if (method !== "tools/call")
+        return {
+          status: batch ? 403 : 200,
+          reply: {
+            jsonrpc: "2.0",
+            id: message.id ?? null,
+            error: { code: -32601, message: "Not available for a bot with limited access." },
+          },
+        };
+      const params = record(message.params) ? message.params : {};
+      const name = String(params.name ?? "");
+      if (DISCOVERY.has(name)) continue;
+      const refuse = (text: string): Refused => ({ status: 200, reply: toolResult(message.id, text) });
+      if (name === "call") {
+        const calls = callsIn(params.arguments);
+        if (!calls)
+          return refuse(
+            'Send call as {"calls": {"path": "tools.<app>.<tool>", "input": {…}}}, with the exact path from search.',
+          );
+        const verdict = await decide(slug, calls, signal);
+        if (!verdict.ok) return refuse(verdict.text);
+        watch = watcher(slug, calls, verdict.approved);
+        continue;
+      }
+      if (name === "resume") {
+        const verdict = await resume(slug, params.arguments);
+        if (!verdict.ok) return refuse(verdict.text);
+        const args = params.arguments as { requestId: string };
+        const entry = paused.get(args.requestId);
+        if (entry)
+          watch = watcher(
+            slug,
+            entry.calls.map((call) => ({ ...call, input: null })),
+            entry.approved,
+          );
+        continue;
+      }
+      return refuse(
+        `You have limited access to apps, so "${plain(name).slice(0, 80)}" is off: programs can't be checked. Call the app's tools one by one, or several independent ones, with call.`,
+      );
+    }
+    return { body: Buffer.from(JSON.stringify(parsed)), ...(watch ? { watch } : {}) };
+  }
+
+  /**
+   * What a bot sends one of the owner's MCP servers through the gateway: the answer in the server's place, or null to send it on.
+   * A server that was there before and that nobody limited passes as it is. `list` asks the server what tools it has.
+   */
+  async function server(
+    slug: string,
+    name: string,
+    sent: unknown,
+    list: () => Promise<ToolFacts[]>,
+    signal?: AbortSignal,
+  ): Promise<Refused | null> {
+    const found = await access.server(slug, name);
+    if (found.state === "unchanged") return null;
+    const batch = Array.isArray(sent);
+    const messages = batch ? (sent as unknown[]) : [sent];
+    const id = (message: unknown) => (record(message) ? (message.id ?? null) : null);
+    const answer = (message: unknown, text: string): Refused =>
+      batch ? { status: 403, reply: { error: text } } : { status: 200, reply: toolResult(id(message), text) };
+    if (batch && messages.some((one) => record(one) && one.method === "tools/call"))
+      return { status: 403, reply: { error: "Send one tool call at a time." } };
+    for (const message of messages) {
+      if (!record(message)) return { status: 400, reply: { error: "Bad request body." } };
+      const method = message.method;
+      if (method === undefined) continue;
+      if (typeof method === "string" && (OPEN_METHODS.has(method) || method.startsWith("notifications/"))) continue;
+      if (found.state === "unreadable") return answer(message, WHY.unreadable);
+      // What reads without a tool's name is the server's as a whole: only where it may at least all be read.
+      const reads = method === "resources/read" || method === "prompts/get" || method === "completion/complete";
+      if (reads && (found.state === "default" || found.state.level === "read" || found.state.level === "write"))
+        continue;
+      if (method !== "tools/call")
+        return {
+          status: batch ? 403 : 200,
+          reply: {
+            jsonrpc: "2.0",
+            id: id(message),
+            error: { code: -32601, message: "Not available for a bot with limited access." },
+          },
+        };
+      const params = record(message.params) ? message.params : {};
+      if (typeof params.name !== "string" || !params.name) return answer(message, WHY["unknown-tool"]);
+      if (!found.listed) await list().then((tools) => access.sawServer(slug, name, tools));
+      const verdict = await decide(
+        slug,
+        [{ app: `mcp:${name}`, tool: params.name, input: params.arguments ?? null }],
+        signal,
+      );
+      if (!verdict.ok) return answer(message, verdict.text);
+    }
+    return null;
+  }
+
+  return { limited: (slug: string) => access.limited(slug), executor, server, decide };
+}
+export type ToolGate = ReturnType<typeof createToolGate>;

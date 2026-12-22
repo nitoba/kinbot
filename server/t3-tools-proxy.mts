@@ -20,6 +20,7 @@ import { wholePage } from "./t3-tools-page.mts";
 import type { RelaySession } from "./t3-tools-relay.mts";
 import type { GuestReader } from "./guest-reads.mts";
 import type { GuestTurn } from "./guest-turn-tools.mts";
+import type { ToolFacts } from "../shared/tool-access.mts";
 import {
   checkT3Call,
   filterT3Tools,
@@ -149,6 +150,7 @@ export function createT3ToolsProxy({
   working = async () => [],
   guard,
   upGuard,
+  upGate,
   reader,
   boundTo = async () => undefined,
   routineChanged,
@@ -182,6 +184,20 @@ export function createT3ToolsProxy({
   guard?: (slug: string, name: string, turns: readonly GuestTurn[]) => Promise<string | null>;
   /** Why this bot may not use one of the owner's MCP servers now, or null: what a connector's account needs. */
   upGuard?: (slug: string) => Promise<string | null>;
+  /**
+   * ("Acesso fino") The bot's level for one of the owner's MCP servers (tool-gate.mts `server`): the answer in its place, or
+   * null to send the message on. `saw` is told what tools the server listed.
+   */
+  upGate?: {
+    server: (
+      slug: string,
+      name: string,
+      sent: unknown,
+      list: () => Promise<ToolFacts[]>,
+      signal?: AbortSignal,
+    ) => Promise<{ status: number; reply: unknown } | null>;
+    saw: (slug: string, name: string, tools: ToolFacts[]) => Promise<void>;
+  };
   /** What the person it works for may read, asked from this conversation (`guest-reads.mts`); null in the server owner's turn. */
   reader?: (slug: string, threadId: string | null, turns: readonly GuestTurn[]) => Promise<GuestReader | null>;
   /** The conversation a routine posts to, null when it posts to none, undefined when it isn't known. */
@@ -342,6 +358,32 @@ export function createT3ToolsProxy({
     upstream.end(body);
   }
 
+  /** What an MCP server's `tools/list` result names. */
+  const toolsOf = (result: unknown): ToolFacts[] =>
+    (((result as { tools?: unknown } | null)?.tools ?? []) as ToolFacts[]).filter(
+      (tool) => typeof tool?.name === "string",
+    );
+
+  /** Asks the server, on the session's own behalf, what tools it has (a restart forgot the list the session read). */
+  async function listTools(req: IncomingMessage, session: Session, target: URL): Promise<ToolFacts[]> {
+    const headers: Record<string, string> = { authorization: session.authorization };
+    for (const name of FORWARDED_REQUEST) if (typeof req.headers[name] === "string") headers[name] = req.headers[name];
+    const response = await fetch(target, {
+      method: "POST",
+      headers,
+      body: JSON.stringify({ jsonrpc: "2.0", id: "kinbot-tools", method: "tools/list" }),
+      signal: AbortSignal.timeout(20_000),
+      redirect: "error",
+    });
+    if (!response.ok) throw new Error("The server didn't list its tools.");
+    let tools: ToolFacts[] = [];
+    await changeResults(await response.text(), response.headers.get("content-type") ?? "", (result) => {
+      tools = toolsOf(result);
+      return result;
+    });
+    return tools;
+  }
+
   async function handle(req: IncomingMessage, res: ServerResponse, pathname: string): Promise<void> {
     if (!localRequest(req)) return json(res, 403, { error: "T3's tools only accept local requests." });
     const bearer = bearerToken(req.headers.authorization);
@@ -364,6 +406,7 @@ export function createT3ToolsProxy({
       if (!session.up.has(up)) return json(res, 404, { error: "not found" });
       const target = new URL(`${base}/up/${up}`);
       if (!body || OWN_UP.has(up)) return forward(req, res, session, target, body);
+      const slug = session.bot.slug;
       let sent: UpMessage | UpMessage[] | null;
       try {
         sent = unquietAll(JSON.parse(body.toString("utf8")));
@@ -382,7 +425,38 @@ export function createT3ToolsProxy({
             : json(res, 200, { jsonrpc: "2.0", id: sent?.id ?? null, result: t3Refusal(refused) });
         }
       }
-      return forward(req, res, session, target, Buffer.from(JSON.stringify(sent)));
+      if (upGate) {
+        const cut = new AbortController();
+        res.on("close", () => cut.abort());
+        const held = await upGate
+          .server(slug, up, sent, () => listTools(req, session, target), cut.signal)
+          .catch(() => ({
+            status: 200,
+            reply: {
+              jsonrpc: "2.0",
+              id: [sent].flat()[0]?.id ?? null,
+              result: t3Refusal("Kinbot couldn't check this call."),
+            },
+          }));
+        if (held) {
+          log(`[t3-tools] ${slug}: ${up} held by the bot's level`);
+          return json(res, held.status, held.reply);
+        }
+      }
+      const lists = upGate && [sent].flat().some((one) => one?.method === "tools/list");
+      return forward(
+        req,
+        res,
+        session,
+        target,
+        Buffer.from(JSON.stringify(sent)),
+        lists
+          ? async (result) => {
+              await upGate!.saw(slug, up, toolsOf(result)).catch(() => {});
+              return result;
+            }
+          : undefined,
+      );
     }
     if (pathname !== "/mcp/t3") return json(res, 404, { error: "not found" });
     const target = new URL(base);

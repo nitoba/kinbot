@@ -77,6 +77,8 @@ import { EN_CHANGES } from "./en/self-changes.mts";
 import { PT_CHANGES } from "./pt-BR/self-changes.mts";
 import { PT_UI } from "./pt-BR/ui.mts";
 import { EN_CHATS } from "./en/chats.mts";
+import { EN_FINE_ACCESS } from "./en/fine-access.mts";
+import { PT_FINE_ACCESS } from "./pt-BR/fine-access.mts";
 import { PT_CHATS } from "./pt-BR/chats.mts";
 import { EN_CONVERSATION } from "./en/conversation.mts";
 import { PT_CONVERSATION } from "./pt-BR/conversation.mts";
@@ -201,6 +203,7 @@ export const EN = {
   ...EN_UI,
   ...EN_CHANGES,
   ...EN_CHATS,
+  ...EN_FINE_ACCESS,
   ...EN_CONVERSATION,
   ...EN_ROOMS,
   ...EN_APP,
@@ -283,6 +286,7 @@ const PT: Record<MessageKey, string> = {
   ...PT_UI,
   ...PT_CHANGES,
   ...PT_CHATS,
+  ...PT_FINE_ACCESS,
   ...PT_CONVERSATION,
   ...PT_ROOMS,
   ...PT_APP,

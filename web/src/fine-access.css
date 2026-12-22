@@ -331,6 +331,25 @@
   .kin-call-btn:disabled {
     opacity: 0.5;
   }
+  .kin-call-warnings {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .kin-call-warnings li {
+    display: grid;
+    grid-template-columns: 15px 1fr;
+    gap: 8px;
+  }
+  .kin-call-warnings svg {
+    margin-top: 2px;
+  }
   .kin-call-times {
     font-size: 13.5px;
     font-weight: 600;

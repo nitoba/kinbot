@@ -221,15 +221,20 @@ export function createToolGate({
       const batch = new Set<string>();
       for (const { call, hash, base, times } of asks) {
         const group = `tool:${call.app}.${call.tool}`;
-        const { subject, rule } = toolSubject(call.input, base, mask);
+        const { subject, rule, prints } = await toolSubject(call.input, base, mask);
         if (times > 1) subject.times = times;
         const before = await changedFrom(slug, group, subject, batch);
         if (before && before.hash !== hash) {
-          subject.changed = changes(before.subject, subject);
+          const { list, more } = changes(before, { subject, prints });
+          // The hash says it is another call: with nothing to point at, that much is said.
+          subject.changed = list.length
+            ? list
+            : [{ kind: "other", path: "…", before: null, after: null, unseen: true }];
+          if (more) subject.changedMore = more;
           subject.before = before.state === "approved" ? "approved" : "asked";
         }
         const request = await approvals.ensure(
-          { bot, hash, group, subject, from, ...(rule ? { rule } : {}) },
+          { bot, hash, group, subject, from, prints, ...(rule ? { rule } : {}) },
           // A request nobody is waiting on any more, for the same destination with other values, is the old one.
           (old) =>
             !batch.has(old.id) &&

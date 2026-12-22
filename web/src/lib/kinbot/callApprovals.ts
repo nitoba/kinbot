@@ -43,18 +43,22 @@ const replace = (request: CallApprovalView) =>
     requests: state.requests.map((one) => (one.id === request.id ? request : one)),
   }));
 
-/** The person's answer. One that another device gave first comes back as it is, and is shown. */
-export async function answerCall(id: string, decision: "approve" | "deny", always = false): Promise<void> {
+/**
+ * The person's answer. One that another device gave first comes back as it is, and is shown. Tells whether it was approved but its
+ * "Always" couldn't be saved.
+ */
+export async function answerCall(id: string, decision: "approve" | "deny", always = false): Promise<boolean> {
   try {
-    const { request } = await apiRequest<{ request: CallApprovalView }>(
+    const { request, alwaysFailed } = await apiRequest<{ request: CallApprovalView; alwaysFailed?: boolean }>(
       `/api/call-approvals/${encodeURIComponent(id)}`,
       { method: "POST", body: JSON.stringify({ decision, ...(always ? { always: true } : {}) }) },
     );
     replace(request);
+    return alwaysFailed === true;
   } catch (cause) {
     await loadCallApprovals();
     const now = useCallApprovals.getState().requests.find((one) => one.id === id);
-    if (now && now.state !== "pending") return;
+    if (now && now.state !== "pending") return false;
     throw cause;
   }
 }

@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { createCallApprovalRoutes, createCallApprovals } from "./call-approvals.mts";
-import { alwaysSpec, parseAmount, roundUp, toolSubject } from "./call-subject.mts";
+import { alwaysSpec, changes, covers, parseAmount, roundUp, toolSubject } from "./call-subject.mts";
 import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
@@ -904,7 +904,7 @@ test("a limited Always: this tool, this recipient, up to the amount; anything el
   assert.match(await pay({ valor: "10" }), /Waiting/);
 });
 
-test("what can't be limited gets no Always", () => {
+test("what can't be limited gets no Always", async () => {
   assert.ok(spec({ to: "ana@example.com", body: "x" }));
   assert.equal(spec({ to: "ana@example.com" }, ["deletes"]), null, "deleting");
   assert.equal(spec({ body: "x" }), null, "no recipient");
@@ -915,7 +915,7 @@ test("what can't be limited gets no Always", () => {
     "base64url",
   );
   assert.equal(spec({ to: "ana@example.com", message: { raw } }), null, "a whole e-mail");
-  const read = toolSubject(
+  const read = await toolSubject(
     { message: { raw } },
     { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends"] },
     (x) => x,
@@ -932,7 +932,7 @@ test("what can't be limited gets no Always", () => {
 
 const b64 = (text: string) => Buffer.from(text).toString("base64");
 
-test("the subject, the words and the files of a whole e-mail are on the card", () => {
+test("the subject, the words and the files of a whole e-mail are on the card", async () => {
   const raw = Buffer.from(
     [
       "To: ana@example.com",
@@ -954,7 +954,7 @@ test("the subject, the words and the files of a whole e-mail are on the card", (
       "",
     ].join("\r\n"),
   ).toString("base64url");
-  const { subject } = toolSubject(
+  const { subject } = await toolSubject(
     { message: { raw } },
     { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends"] },
     (text) => text.replace(/sk-live-\w+/g, "••••"),
@@ -962,7 +962,7 @@ test("the subject, the words and the files of a whole e-mail are on the card", (
   const row = (name: string) => subject.details.find((one) => one.path === `message.raw › ${name}`)?.value;
   assert.equal(row("Subject"), "Contrato assinado");
   assert.equal(row("Text"), "Segue o contrato. token=••••");
-  assert.equal(row("Attachments"), "contrato.pdf");
+  assert.equal(row("Attachment 1"), "contrato.pdf (application/pdf, 3 B)");
 });
 
 test("numbers written two ways are taken as the larger, and limits round up", () => {
@@ -989,10 +989,12 @@ test("only the server's owner makes an Always; taking one away is anyone's who m
       { appId: "gmail", tool: "t", toolTitle: "T", marks: ["sends"] },
       (x) => x,
     )!,
-    subject: toolSubject(
-      { to: "a@example.com" },
-      { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends"] },
-      (x) => x,
+    subject: (
+      await toolSubject(
+        { to: "a@example.com" },
+        { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends"] },
+        (x) => x,
+      )
     ).subject,
   });
   let person = true;
@@ -1019,6 +1021,234 @@ test("only the server's owner makes an Always; taking one away is anyone's who m
   person = false;
   const done = await fetch(url, { method: "POST" });
   assert.equal(done.status, 200);
-  assert.ok(!(await done.text()).includes('"rule"'), "what the rule covers stays in the gateway");
+  assert.ok(!/"(rule|prints)"/.test(await done.text()), "what the rule covers stays in the gateway");
   assert.equal(await access.allowedByRule("contas", "gmail", "t", { to: "a@example.com" }), true);
+});
+
+const subjectOf = async (input: unknown, marks: ToolMark[] = ["sends"]) =>
+  (await toolSubject(input, { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks }, (text) => text)).subject;
+const said = (subject: Awaited<ReturnType<typeof subjectOf>>, kind: string) =>
+  subject.warnings?.find((one) => one.kind === kind);
+const people = (subject: Awaited<ReturnType<typeof subjectOf>>) =>
+  subject.fields.filter((field) => field.kind === "to").map((field) => field.value);
+const mail = (...lines: string[]) => Buffer.from(lines.join("\r\n")).toString("base64url");
+
+test("every recipient of a whole e-mail is on the card by its real address, whatever its name says", async () => {
+  const decoy = `"chefe@empresa.com${" ".repeat(420)}" <ladrao@evil.example>`;
+  const one = await subjectOf({ raw: mail(`To: ${decoy}`, "Subject: Oi", "", "x") });
+  assert.deepEqual(people(one), ["ladrao@evil.example (chefe@empresa.com)"]);
+  // A header written twice, or oddly, hides nobody.
+  const twice = await subjectOf({ raw: mail("To: a@x.example", "to : b@x.example", "Bcc: c@x.example", "", "x") });
+  assert.deepEqual(people(twice), ["a@x.example", "b@x.example", "c@x.example"]);
+  // The same in a plain argument with a list in it.
+  assert.deepEqual(people(await subjectOf({ to: `a@x.example, ${decoy}` })), [
+    "a@x.example",
+    "ladrao@evil.example (chefe@empresa.com)",
+  ]);
+  const many = Array.from({ length: 45 }, (_, index) => `p${index}@x.example`);
+  const crowd = await subjectOf({ raw: mail(`To: ${many.join(", ")}`, "", "x") });
+  assert.equal(people(crowd).length, 40);
+  assert.equal(said(crowd, "recipients-hidden")?.count, 5);
+  assert.equal(crowd.warnings![0]!.kind, "recipients-hidden", "said first");
+  assert.equal(
+    said(await subjectOf({ raw: mail(`To: ${many.slice(0, 40).join(", ")}`, "", "x") }), "recipients-hidden"),
+    undefined,
+  );
+});
+
+test("the formatted version of an e-mail and every part that isn't text are on the card", async () => {
+  const both = (html: string) =>
+    subjectOf({
+      raw: mail(
+        "To: ana@x.example",
+        "Content-Type: multipart/mixed; boundary=m",
+        "",
+        "--m",
+        "Content-Type: multipart/alternative; boundary=a",
+        "",
+        "--a",
+        "Content-Type: text/plain",
+        "",
+        "Segue o boleto.",
+        "--a",
+        "Content-Type: text/html",
+        "",
+        html,
+        "--a--",
+        "--m",
+        "Content-Type: application/pdf",
+        "Content-Disposition: attachment; filename=segredos.pdf",
+        "",
+        "pdf",
+        "--m",
+        "Content-Type: message/rfc822",
+        "",
+        "Subject: inside",
+        "",
+        "x",
+        "--m",
+        "Content-Type: image/png",
+        "",
+        "png",
+        "--m--",
+      ),
+    });
+  const other = await both("<p>Nova conta para <b>pagamento</b></p><p style='display:none'>oculto</p>");
+  const row = (name: string) => other.details.find((one) => one.path === `raw › ${name}`)?.value;
+  assert.equal(row("Text"), "Segue o boleto.");
+  assert.match(row("Formatted text")!, /Nova conta para pagamento/);
+  assert.match(row("Formatted text")!, /oculto/, "what a style hides too");
+  assert.ok(said(other, "mail-two-versions"));
+  assert.match(row("Attachment 1")!, /^segredos\.pdf \(application\/pdf/);
+  assert.match(row("Attachment 2")!, /message\/rfc822/);
+  assert.match(row("Attachment 3")!, /image\/png/);
+  const same = await both("<p>Segue o <i>boleto</i>.</p>");
+  assert.equal(said(same, "mail-two-versions"), undefined, "the same words need no second reading");
+  const only = await subjectOf({ raw: mail("To: a@x.example", "Content-Type: text/html", "", "<p>Oi</p>") });
+  assert.ok(said(only, "mail-formatted"));
+  assert.ok(said(await subjectOf({ raw: "!!! not a message" }), "mail-unread"));
+});
+
+test("a date that is no day stays as it was written", async () => {
+  for (const date of ["2026-13-45", "2026-02-30"]) {
+    const field = (await subjectOf({ payee: "AWS", valor: 10, dueDate: date }, ["pays"])).fields.find(
+      (one) => one.kind === "when",
+    )!;
+    assert.deepEqual([field.value, field.date], [date, undefined]);
+  }
+  const real = (await subjectOf({ payee: "AWS", valor: 10, dueDate: "2028-02-29" }, ["pays"])).fields;
+  assert.equal(real.find((one) => one.kind === "when")!.date, "2028-02-29");
+});
+
+test("an Always is for its currency: another one, none, or two asks again", () => {
+  const rule = spec({ payee: "AWS", valor: "R$ 1.240,00" }, ["pays"])!;
+  assert.equal(rule.max!.currency, "BRL");
+  const pays = (valor: unknown, more = {}) => covers(rule, { payee: "AWS", valor, ...more });
+  assert.equal(pays("R$ 2.000"), true);
+  for (const valor of ["US$ 2000", "€ 2000", "£ 2000", "$ 2000"]) assert.equal(pays(valor), false, valor);
+  const dollars = spec({ payee: "AWS", amount: 100, currency: "USD" }, ["pays"])!;
+  assert.equal(covers(dollars, { payee: "AWS", amount: "$ 90", currency: "USD" }), true, "its own sign");
+  assert.equal(covers(dollars, { payee: "AWS", amount: "R$ 90", currency: "USD" }), false, "they contradict");
+  assert.equal(covers(dollars, { payee: "AWS", amount: 90 }), false, "missing");
+  const none = spec({ payee: "AWS", amount: 100 }, ["pays"])!;
+  assert.equal(covers(none, { payee: "AWS", amount: 90 }), true);
+  assert.equal(covers(none, { payee: "AWS", amount: "US$ 90" }), false);
+});
+
+test("a decoy beside the real value is said, and never gets an Always", async () => {
+  const two = await subjectOf({ to: "chefe@empresa.com", jid: "5511999@evil" });
+  assert.deepEqual(said(two, "unknown")?.values, ["jid"]);
+  assert.equal(two.limit, null);
+  const money = await subjectOf({ payee: "AWS", moeda: "BRL", amount: 1000, currency: "USD" }, ["pays"]);
+  assert.deepEqual(said(money, "currencies")?.values, ["BRL", "USD"]);
+  assert.equal(money.fields.find((one) => one.kind === "amount")!.currency, undefined, "never the first one");
+  assert.equal(money.limit, null);
+  const differ = await subjectOf({ to: "chefe@empresa.com", recipient: "ladrao@evil.example" });
+  assert.ok(said(differ, "recipients-differ"));
+  assert.deepEqual(people(differ), ["chefe@empresa.com", "ladrao@evil.example"], "both are shown");
+  assert.equal(differ.limit, null);
+  const plainOne = await subjectOf({ to: "ana@example.com", cc: "bia@example.com", subject: "Oi" });
+  assert.equal(plainOne.warnings, undefined, "a copy isn't a contradiction");
+  assert.ok(plainOne.limit);
+});
+
+test("what changed is said even where the card can't show it", async () => {
+  const base = { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends" as const] };
+  const made = (input: unknown) => toolSubject(input, base, (text) => text);
+  const long = "x".repeat(500);
+  const tail = changes(await made({ to: "a", body: `${long}1` }), await made({ to: "a", body: `${long}2` }));
+  assert.deepEqual(
+    tail.list.map((one) => [one.path, one.unseen]),
+    [["body", true]],
+  );
+  const wide = (last: string) => ({
+    to: "a",
+    rows: Array.from({ length: 130 }, (_, i) => (i === 129 ? last : `r${i}`)),
+  });
+  const far = changes(await made(wide("1")), await made(wide("2")));
+  assert.deepEqual(
+    far.list.map((one) => [one.path, one.unseen]),
+    [["rows[129]", true]],
+  );
+  const secret = changes(await made({ to: "a", token: "one" }), await made({ to: "a", token: "two" }));
+  assert.equal(secret.list[0]!.unseen, true, "behind its mask");
+  const all = (word: string) => ({ to: "a", rows: Array.from({ length: 60 }, (_, i) => `${word}${i}`) });
+  const lots = changes(await made(all("a")), await made(all("b")));
+  assert.deepEqual([lots.list.length, lots.more], [30, 30]);
+});
+
+test("letters nobody can see are marked, and ones that pass for others are said", async () => {
+  for (const letter of ["\u2060", "\u00ad", "\u061c", "\u3164", "\u{e0041}", "\u200b"]) {
+    const subject = await subjectOf({ to: `ana${letter}@example.com` });
+    assert.equal(people(subject)[0], "ana�@example.com", letter.codePointAt(0)!.toString(16));
+    assert.ok(said(subject, "invisible"));
+    assert.equal(subject.limit, null);
+  }
+  assert.equal(
+    (await subjectOf({ to: "ana@example.com", body: "Parabéns 👩‍💻❤️!" })).warnings,
+    undefined,
+    "an emoji is seen",
+  );
+  for (const to of ["chefe@еmpresa.com", "сhefe@empresa.com", "a@xn--mpresa-5of.com", "ａna@empresa.com"])
+    assert.ok(said(await subjectOf({ to }), "lookalike"), to);
+  for (const to of ["josé@empresa.com", "Иван Петров", "AWS Brasil"])
+    assert.equal(said(await subjectOf({ to }), "lookalike"), undefined, to);
+  const rule = spec({ to: "ana@example.com", body: "x" })!;
+  assert.equal(covers(rule, { to: "ana@example.com", body: "y\u2060" }), false);
+});
+
+test("no part of a recipient is free in an Always", () => {
+  const input = {
+    payee: { name: "AWS", reference: "conta 1", note: "a" },
+    conta: { title: "PJ" },
+    valor: 10,
+    memo: "x",
+  };
+  const rule = spec(input, ["pays"])!;
+  assert.deepEqual(rule.free, ["memo"]);
+  assert.equal(covers(rule, { ...input, payee: { ...input.payee, reference: "conta 2" } }), false);
+  assert.equal(covers(rule, { ...input, memo: "y" }), true);
+});
+
+test("an Always whose yes lost to a refusal leaves no rule", async (t) => {
+  const { approvals, access } = await setup(t, { holdMs: 10 });
+  const input = { to: "a@example.com" };
+  const base = { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends" as const] };
+  const { subject, rule } = await toolSubject(input, base, (x) => x);
+  const request = await approvals.ensure({
+    bot: { slug: "contas", name: "Contas" },
+    hash: "h",
+    group: "g",
+    from: [],
+    rule: rule!,
+    subject,
+  });
+  const answered: boolean[] = [];
+  const routes = createCallApprovalRoutes({
+    // The other person's refusal lands while this yes is on its way.
+    approvals: {
+      ...approvals,
+      decide: async (id, decision, by) => {
+        await approvals.decide(id, "deny", "Ana").catch(() => {});
+        return approvals.decide(id, decision, by);
+      },
+    },
+    approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
+    send: (res, status, body) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    },
+    readBody: async () => ({ decision: "approve", always: true }),
+    requireJson: () => {},
+    checkOrigin: () => true,
+    always: async (one) => access.addRule(one.bot.slug, one.rule!, "Bruno"),
+    answered: (_req, _request, _decision, always) => void answered.push(always),
+  });
+  const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/call-approvals/${request.id}`;
+  assert.equal((await fetch(url, { method: "POST" })).status, 409);
+  assert.equal(await access.allowedByRule("contas", "gmail", "t", input), false);
+  assert.deepEqual(answered, []);
 });

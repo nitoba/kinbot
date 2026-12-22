@@ -336,10 +336,11 @@ const toolSubjectFor = (input: object) =>
     { appId: "bank", appName: "Banco", tool: "pix.send", toolTitle: "Send Pix", marks: ["pays"] },
     (x) => x,
   );
-const askPayment = (hash: string, input: object, earlier?: object) => {
-  const { subject, rule } = toolSubjectFor(input);
+const askPayment = async (hash: string, input: object, earlier?: object) => {
+  const made = await toolSubjectFor(input);
+  const { subject, rule } = made;
   if (earlier) {
-    subject.changed = changes(toolSubjectFor(earlier).subject, subject);
+    subject.changed = changes(await toolSubjectFor(earlier), made).list;
     subject.before = "approved";
   }
   return approvals.ensure({
@@ -348,7 +349,7 @@ const askPayment = (hash: string, input: object, earlier?: object) => {
     group: `g:${hash}`,
     from: [],
     subject,
-    rule: rule!,
+    ...(rule ? { rule } : {}),
   });
 };
 
@@ -377,7 +378,7 @@ test("a changed amount is the card's headline, with the values in words and a li
 test("the Always of a bot is listed on its page and can be removed", async () => {
   await access.addRule(
     "atlas",
-    { ...toolSubjectFor({ payee: "AWS Brasil", valor: 10 }).rule!, appId: "gmail" },
+    { ...(await toolSubjectFor({ payee: "AWS Brasil", valor: 10 })).rule!, appId: "gmail" },
     "Bruno",
   );
   await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
@@ -386,4 +387,78 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
   await env.click(env.buttonNamed("Remove"));
   await until(() => !text().includes("Always allowed"), "removed");
   assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
+});
+
+test("what isn't plain to see is said above the values, with the details open and no Always", async () => {
+  const request = await askPayment("w-decoy", { payee: "AWS", moeda: "BRL", amount: 1000, currency: "USD", jid: "x" });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  assert.match(card().textContent!, /more than one currency: BRL, USD/);
+  assert.match(card().textContent!, /doesn't recognise some values: jid/);
+  assert.equal(card().querySelector("details")!.hasAttribute("open"), true);
+  assert.equal(card().querySelectorAll("button").length, 2, "approve and refuse only");
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a change the card can't show is said", async () => {
+  const long = "x".repeat(500);
+  const first = { payee: "AWS", valor: 10, body: `${long}1` };
+  const request = await askPayment("w-tail", { ...first, body: `${long}2` }, first);
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => document.querySelector(`[data-call="${request.id}"]`) !== null, "the card");
+  assert.match(text(), /body: changed, in a part that doesn't fit here/);
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a card that can't be drawn can still be refused, and the others stay", async () => {
+  const good = await ask("b-good");
+  const bad = await ask("b-bad");
+  // What a gateway should never send; the page must stand it.
+  answer.routes = async (_req, res, url) => {
+    if (url.pathname !== "/api/call-approvals") return false;
+    const [one, two] = [good, bad].map((request) => ({ ...request, mayAnswer: true, mayAlways: true }));
+    json(res, 200, { requests: [one, { ...two, subject: { ...two!.subject, details: null } }], blocked: [] });
+    return true;
+  };
+  const was = console.error;
+  console.error = () => {};
+  try {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+    await until(() => text().includes("A request from Atlas can't be shown"), "the broken card");
+    assert.ok(document.querySelector(`[data-call="${good.id}"]`), "the other one is there");
+    await env.click(env.buttonNamed("Refuse", document.querySelector(`[data-call-broken="${bad.id}"]`)!));
+    const end = Date.now() + 20_000;
+    while ((await approvals.get(bad.id))!.state === "pending") {
+      assert.ok(Date.now() < end, "never refused");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal((await approvals.get(bad.id))!.state, "denied");
+  } finally {
+    console.error = was;
+    answer.routes = null;
+  }
+  await approvals.decide(good.id, "deny", "Bruno");
+});
+
+test("a date that is no day is drawn as it was written, and the card can be answered", async () => {
+  const request = await askPayment("w-date", { payee: "AWS", valor: 10, vencimento: "2026-12-22" });
+  answer.routes = async (_req, res, url) => {
+    if (url.pathname !== "/api/call-approvals") return false;
+    const { subject } = request;
+    assert.ok(subject.kind === "tool");
+    // As a gateway from before the check kept it.
+    const fields = subject.fields.map((one) => (one.date ? { ...one, value: "2026-13-45", date: "2026-13-45" } : one));
+    json(res, 200, { requests: [{ ...request, subject: { ...subject, fields }, mayAnswer: true }], blocked: [] });
+    return true;
+  };
+  try {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+    await until(() => document.querySelector('[data-field="when"] dd') !== null, "the date");
+    assert.equal(document.querySelector('[data-field="when"] dd')!.textContent, "2026-13-45");
+    assert.ok(env.buttonNamed("Refuse"));
+  } finally {
+    answer.routes = null;
+  }
+  await approvals.decide(request.id, "deny", "Bruno");
 });

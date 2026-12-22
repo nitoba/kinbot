@@ -152,7 +152,8 @@ export function createCallApprovals({
         void load().then((list) => {
           if (sweep(list)) {
             onChange();
-            return save();
+            // Nobody waits for this save: a disk that fails is logged by `save`, never an unhandled rejection.
+            return save().catch(() => {});
           }
         });
       },

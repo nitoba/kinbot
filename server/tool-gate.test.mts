@@ -254,6 +254,34 @@ test("nobody answers: it counts as refused, and a late yes is no yes", async (t)
   assert.equal(executor.calls.length, 0);
 });
 
+test("an expiry whose save fails is logged, and doesn't take the gateway down", async (t) => {
+  const dir = await fs.mkdtemp(path.join(tmpdir(), "kinbot-gate-save-"));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  const said: string[] = [];
+  let broken = false;
+  const approvals = createCallApprovals({
+    file: path.join(dir, "call-approvals.json"),
+    ttlMs: 30,
+    beforeWrite: () => {
+      if (broken) throw new Error("the folder isn't the real one");
+    },
+    log: (line) => said.push(line),
+  });
+  await approvals.ensure({
+    bot: { slug: "a", name: "A" },
+    hash: "h",
+    group: "g",
+    rooms: [],
+    subject: { kind: "vault", itemId: "1", title: "T", site: "s", use: "sign-in" },
+  });
+  broken = true;
+  const until = Date.now() + 20_000;
+  while (!said.some((line) => line.includes("couldn't save"))) {
+    assert.ok(Date.now() < until, "the failed save was not seen");
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  }
+});
+
 test("a waiting request and an unused approval survive a restart", async (t) => {
   const before = await setup(t, { holdMs: 20 });
   await before.call("contas", "tools.gmail.messages.send", input);

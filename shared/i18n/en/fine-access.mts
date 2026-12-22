@@ -150,6 +150,7 @@ export const EN_FINE_ACCESS = {
   "call.more": "See {count} more",
   "call.less": "See less",
   "call.wholeText": "See the whole text",
+  "call.above": "The whole text is above.",
   "call.whatFits": "See the part that fits here",
   "call.cutHere": "The end of this text doesn't fit here.",
   "call.code": "E-mail code",

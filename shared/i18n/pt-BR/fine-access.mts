@@ -151,6 +151,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.more": "Ver mais {count}",
   "call.less": "Ver menos",
   "call.wholeText": "Ver o texto todo",
+  "call.above": "O texto todo está acima.",
   "call.whatFits": "Ver a parte que cabe aqui",
   "call.cutHere": "O fim deste texto não cabe aqui.",
   "call.code": "Código do e-mail",

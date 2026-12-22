@@ -66,7 +66,13 @@ export type CallSubject =
       times?: number;
       fields: CallField[];
       /** Every argument, secrets masked, as text. */
-      details: { path: string; value: string; cut?: true }[];
+      details: {
+        path: string;
+        value: string;
+        cut?: true;
+        /** Only its start: the whole of it is in `fields`. */
+        above?: true;
+      }[];
       /** The code of the whole e-mails in it, whose words are in `fields`: only for who wants to see it. */
       code?: { path: string; value: string }[];
       /** What must be said before anyone answers. */

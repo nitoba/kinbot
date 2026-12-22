@@ -327,6 +327,21 @@ test("the first app of an empty Executor says who gets it with no limit, and can
   await until(() => text().includes("Connecting this app limits 1 bot that had no limits: Atlas."), "limited");
 });
 
+test("when what connecting means can't be asked, the note says so and can ask again", async () => {
+  let works = false;
+  extra.handle = async (_req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    json(res, works ? 200 : 502, works ? { bots: [], free: ["Atlas"] } : { error: "no" });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => text().includes("Kinbot couldn't check what connecting this app changes"), "the note");
+  works = true;
+  await env.click(env.buttonNamed("Try again"));
+  await until(() => text().includes("it comes in with no limit for the bot you already have: Atlas."), "the answer");
+  assert.equal(document.querySelectorAll('[data-programs="unknown"]').length, 0);
+});
+
 test("a refused call shows the way to open access, in that bot's conversation only", async () => {
   approvals.block({
     bot: { slug: "atlas", name: "Atlas" },
@@ -412,7 +427,7 @@ test("what isn't plain to see is said above the values, with the details open an
 });
 
 test("a change the card can't show is said", async () => {
-  const long = "x".repeat(2_500);
+  const long = "palavra ".repeat(15_000);
   const first = { payee: "AWS", valor: 10, body: `${long}1` };
   const request = await askPayment("w-tail", { ...first, body: `${long}2` }, first);
   await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
@@ -543,4 +558,29 @@ test("a long list shows the first five, how many there are, and the rest at a pr
   await env.click(env.buttonNamed("See the whole text", card()));
   assert.ok(!card().querySelector("blockquote")!.textContent!.endsWith("…"));
   await approvals.decide(request.id, "deny", "Bruno");
+});
+
+const card = (id: string) => document.querySelector(`[data-call="${id}"]`)!;
+test("the whole of a long text is shown, and one whose end doesn't fit never says it is", async () => {
+  const body = `${"uma linha\n".repeat(700)}FIM SECRETO`;
+  const whole = await askMail("m-long", { to: "ana@x.example", body, jid: `${"palavra ".repeat(100)}FIM DO VALOR` });
+  const cut = await askMail("m-cut", { to: "bia@x.example", body: `${"palavra ".repeat(20_000)}FIM SECRETO` });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => card(whole.id) !== null && card(cut.id) !== null, "the cards");
+  const field = () => card(whole.id).querySelector('[data-field="text"]')!;
+  assert.ok(!field().textContent!.includes("FIM SECRETO"));
+  await env.click(env.buttonNamed("See the whole text", field()));
+  assert.equal(field().querySelector("blockquote")!.textContent, body);
+  const details = () => card(whole.id).querySelector(".kin-call-details")!;
+  assert.ok(details().textContent!.includes("The whole text is above."));
+  assert.ok(!details().textContent!.includes("FIM DO VALOR"));
+  await env.click(env.buttonNamed("See the whole text", details()));
+  assert.ok(details().textContent!.includes("FIM DO VALOR"));
+
+  assert.ok(card(cut.id).querySelector('[data-warning="cut"]'));
+  assert.ok(!card(cut.id).textContent!.includes("See the whole text"));
+  assert.ok(!card(cut.id).textContent!.includes("Always for"));
+  await env.click(env.buttonNamed("See the part that fits here", card(cut.id)));
+  assert.ok(card(cut.id).textContent!.includes("The end of this text doesn't fit here."));
+  for (const one of [whole, cut]) await approvals.decide(one.id, "deny", "Bruno");
 });

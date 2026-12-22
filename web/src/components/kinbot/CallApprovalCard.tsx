@@ -199,8 +199,7 @@ const LONG_TEXT = 400;
 function Value({ value, cut, words = false }: { value: string; cut?: true; words?: boolean }) {
   const [all, setAll] = useState(false);
   const lines = words ? value.replaceAll(" ⏎ ", "\n") : value;
-  // A little past it is a value whose size is told already ("… (7 KB)").
-  const long = lines.length > LONG_TEXT + 20;
+  const long = lines.length > LONG_TEXT;
   const said = long && !all ? `${lines.slice(0, LONG_TEXT).trimEnd()}…` : lines;
   return (
     <dd className={words ? "kin-call-words" : "kin-call-value"}>
@@ -225,7 +224,13 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
         {subject.details.map((row) => (
           <div key={row.path}>
             <dt>{row.path}</dt>
-            <Value value={row.value} cut={row.cut} />
+            {row.above ? (
+              <dd>
+                {row.value} <em>{t("call.above")}</em>
+              </dd>
+            ) : (
+              <Value value={row.value} cut={row.cut} />
+            )}
           </div>
         ))}
       </dl>

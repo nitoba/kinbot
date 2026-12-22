@@ -474,7 +474,8 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     const text = writtenIn(flat);
     const row: ToolSubject["details"][number] = { path, value: cutAt(text, MAX_VALUE) };
     // What is above is whole there; anything else is whole here.
-    if (text.length > MAX_VALUE && !above.has(flat.path)) rows.push({ row: row as Line, text });
+    if (text.length > MAX_VALUE && above.has(flat.path)) row.above = true;
+    else if (text.length > MAX_VALUE) rows.push({ row: row as Line, text });
     return [row];
   });
   if (fit(rows)) add(warnings, "cut");

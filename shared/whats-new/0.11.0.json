@@ -9,8 +9,8 @@
         "pt-BR": "Mais seguro quando outras pessoas usam seus bots"
       },
       "text": {
-        "en": "A bot only shows someone the conversations that person can open, never yours. What they schedule runs with what they may do. If you share your bots with anyone, update, then restart the bots' open sessions.",
-        "pt-BR": "O bot só mostra a alguém as conversas que a pessoa pode abrir, nunca as suas. O que ela agenda roda só com o que ela pode fazer. Se você divide seus bots, atualize e reinicie as sessões abertas deles."
+        "en": "A bot no longer opens your chats with it for someone else, though what it remembers may still come up. What people schedule from now on runs with what they may do: check older routines. Restart the bots' open sessions after updating.",
+        "pt-BR": "O bot não abre mais para alguém as suas conversas com ele, mas o que ele lembra ainda pode aparecer. O que as pessoas agendarem de agora em diante roda só com o que elas podem fazer: confira as rotinas antigas. Reinicie as sessões abertas dos bots."
       }
     },
     {
@@ -50,8 +50,8 @@
       "pt-BR": "Só o dono do servidor escolhe o modelo de IA de uma sala."
     },
     {
-      "en": "On Windows, signing in to Claude and Codex, Git in the bots' folders and the rules that block files work again.",
-      "pt-BR": "No Windows, voltaram a funcionar a entrada no Claude e no Codex, o Git nas pastas dos bots e as regras que bloqueiam arquivos."
+      "en": "On Windows, signing in to Claude and Codex, Git in the bots' folders and the rules that block files now work.",
+      "pt-BR": "No Windows, agora funcionam a entrada no Claude e no Codex, o Git nas pastas dos bots e as regras que bloqueiam arquivos."
     },
     {
       "en": "Closing Kinbot during its very first start can no longer leave an unusable Vault key.",

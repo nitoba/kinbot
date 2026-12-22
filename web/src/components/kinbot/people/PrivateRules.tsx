@@ -62,6 +62,7 @@ export function PrivateRulesSection({ orgId }: { orgId: string }) {
         <>
           <h3>{t("private.rules.talk")}</h3>
           <p className="private-quiet">{t("private.rules.talk.text")}</p>
+          <p className="private-quiet">{t("memory.shown.any")}</p>
           <ul className="private-rules-list" aria-label={t("private.rules.bots")}>
             {named.bots.map((bot) => {
               const off = rules.bots[bot.slug];

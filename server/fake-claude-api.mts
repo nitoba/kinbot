@@ -112,7 +112,11 @@ export async function fakeClaudeApi() {
  */
 export async function isolatedBot(
   t: TestContext,
-  { claude, bwrap, hardening }: { claude: string; bwrap: string; hardening?: (home: string) => Partial<HardeningOptions> },
+  {
+    claude,
+    bwrap,
+    hardening,
+  }: { claude: string; bwrap: string; hardening?: (home: string) => Partial<HardeningOptions> },
 ) {
   const root = testDir("claude-bot-");
   const home = path.join(root, "home");

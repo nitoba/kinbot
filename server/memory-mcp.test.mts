@@ -178,6 +178,12 @@ test("the page's own title line leaves the snippet, unless the match is in it or
   assert.equal(plainOf("sem titulo <mark>aqui</mark>"), "sem titulo aqui");
 });
 
+const fromTheRoom = (body: string) =>
+  body
+    .split("\n")
+    .filter((line) => line.includes("from the room"))
+    .join("\n");
+
 test("in a person's turn the work log isn't there, and the rest is only what they may be given", async () => {
   const pages: Record<string, string> = {
     "memory/log.md": "- pix secret, said to the owner",
@@ -197,12 +203,7 @@ test("in a person's turn the work log isn't there, and the rest is only what the
       ({ scope, path, title: "Pix secret", body: pages[path as string] }) as never,
   });
   let person = true;
-  const only = (body: string) =>
-    body
-      .split("\n")
-      .filter((line) => line.includes("from the room"))
-      .join("\n");
-  const tools = createMemoryMcpTools({ search, guest: async () => (person ? only : null) });
+  const tools = createMemoryMcpTools({ search, guest: async () => (person ? fromTheRoom : null) });
   const found: any = await tools.call("memory_search", { query: "PIX" }, context());
   assert.doesNotMatch(found.content[0].text, /secret/i);
   assert.deepEqual(

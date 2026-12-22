@@ -272,6 +272,7 @@ const rows = () => [...host.querySelectorAll("li.kin-mr-swipe")];
 test("the page says what the bot knows, asks about the one thing from outside, and lists what it saved by day", async () => {
   await render();
   assert.equal(host.querySelector("h2")?.textContent, "What Alpha knows about you");
+  assert.match(host.textContent ?? "", /What this bot remembers can show up for whoever talks to it\./u);
   assert.match(host.querySelector(".kin-mr-hero")?.textContent ?? "", /3\s*remembered/u);
   assert.match(host.querySelector(".kin-mr-hero")?.textContent ?? "", /1\s*written by you/u);
   assert.match(host.querySelector(".kin-mr-hero")?.textContent ?? "", /Saves on its own/u);

@@ -88,7 +88,9 @@ export function claudeConversationRules({ dir, others }: ClaudePaths, realPath: 
   return {
     hidden: [...projects, ...KEPT.flatMap(at)],
     unread: [
-      ...projects.flatMap((one) => ["*.jsonl*", "memory/**", "session-memory/**"].map((inside) => `${one}/**/${inside}`)),
+      ...projects.flatMap((one) =>
+        ["*.jsonl*", "memory/**", "session-memory/**"].map((inside) => `${one}/**/${inside}`),
+      ),
       ...KEPT.filter((name) => name !== "plans").flatMap((name) => at(name).map((one) => `${one}/**`)),
     ],
     unwritten: projects.map((one) => `${one}/**`),

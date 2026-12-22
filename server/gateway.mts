@@ -314,7 +314,13 @@ import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
 import { createGuestReads, guestReadRefusal } from "./guest-reads.mts"; // which conversations a bot reads for a person
-import { createGuestToolGuard, EXECUTOR_NEED, OUTSIDE_NEED, guestToolNeed, managesEveryBot } from "./guest-turn-tools.mts";
+import {
+  createGuestToolGuard,
+  EXECUTOR_NEED,
+  OUTSIDE_NEED,
+  guestToolNeed,
+  managesEveryBot,
+} from "./guest-turn-tools.mts";
 import { PROJECT_TOOLS, createProjectTools } from "./projects-mcp.mts";
 import { ROUTINE_PROGRESS_TOOLS, createRoutineProgressTools } from "./routine-progress-mcp.mts";
 import { createHelperBotTools } from "./helper-bot-mcp.mts"; // helper bots are made by the gateway

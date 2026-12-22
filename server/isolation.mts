@@ -1993,7 +1993,16 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
     ];
     return { values: { disableAllHooks: true }, lists: { ...memory, "permissions.deny": deny } };
   }
-  const { plan, botDir, allowWrite = [], guard, outsideGuard, autoAllowBash = true, privacy = true, containers = false } = options;
+  const {
+    plan,
+    botDir,
+    allowWrite = [],
+    guard,
+    outsideGuard,
+    autoAllowBash = true,
+    privacy = true,
+    containers = false,
+  } = options;
   const memory = privacy
     ? { ...memoryDenied(), "permissions.deny": [...memoryDenied()["permissions.deny"], ...gitDenied(plan, botDir)] }
     : { deniedMcpServers: [], "permissions.deny": [] };

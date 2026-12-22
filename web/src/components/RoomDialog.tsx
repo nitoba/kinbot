@@ -276,6 +276,7 @@ function RoomForm({ initial, onClose }: { initial: RoomView | null; onClose: () 
           >
             {t("roomDialog.count", { count: members.length })}
           </span>
+          <p className="dlg-hint mt-1">{t("memory.shown.any")}</p>
         </Field>
 
         <div>

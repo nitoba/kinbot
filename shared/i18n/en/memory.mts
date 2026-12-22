@@ -197,6 +197,8 @@ export const EN_MEMORY = {
   "memSearchLib.unavailable": "Search isn't available right now. Your bots still read their memory files as before.",
   "memSearchLib.stopped": "Search stopped for now. Your bots still read their memory files as before.",
 
+  "memory.shown.one": "What this bot remembers can show up for whoever talks to it.",
+  "memory.shown.any": "What a bot remembers can show up for whoever talks to it.",
   "memory.secret":
     "Not saved: this looks like a password or an access key: “{found}”. Nothing was lost, what you wrote is still here. Keep it in the Vault and take it out of the text to save.",
 } as const;

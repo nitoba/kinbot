@@ -522,6 +522,26 @@ A cópia é da pasta em si (o número dela no disco e quando foi feita), não s�
 
 **Um arquivo do bot para um app, pelo gateway (#338).** `executor_send_file` (no servidor `bot`, `server/executor-send-file.mts`) lê, fora do sandbox, só o que a sessão do bot já lê: um arquivo da pasta dele (o caminho real, depois de resolver os links, tem de estar dentro dela; o último nome é aberto sem seguir link e o lugar do arquivo aberto é conferido de novo, então uma pasta trocada por um link no meio é pega; um arquivo com mais de um nome, um hard link que poderia ser um de fora, é recusado; `.git`, `.bot`, `.codex`, `.pi`, `.claude` e `.mcp.json` não saem) ou um anexo de uma conversa dele (o nome do anexo começa com o id da conversa e o T3 diz que a conversa é do projeto dele), até 5 MB (a chamada com o arquivo cabe nos 8 MB do proxy; dois envios por bot de cada vez). A chamada ao Executor passa pelo mesmo proxy de `/mcp/executor` (`request`): o token do Executor, a lista de bots, o limite de requisições abertas, o modo de aprovação do bot (pergunta quando não há um) e os cortes valem igual; uma aprovação volta ao bot e é respondida na mesma sessão, que um corte invalida e esquece. Uma regra "Nunca permitir" no Executor (ou na ferramenta, ou no servidor `bot`) barra a ferramenta no próprio gateway, e um "Sempre permitir" no `bot` não a cobre. O conteúdo do arquivo nunca volta ao bot na resposta do Executor (vira `<file: …>`). Vale igual com o isolamento ligado ou desligado. Testes: `server/executor-send-file.test.mts`.
 
+### As outras conversas do próprio bot
+
+O wrapper deixa numa sessão as transcrições da pasta dela, que são as de **todas** as conversas do bot, a do dono entre elas. Quem fala com o bot podia pedir ao shell dele que as lesse. As regras no `settings.local.json` de cada bot em `<botsRoot>` (`claudeConversationRules`, `server/own-files.mts`) fecham isso, em toda conta e também pelo alvo de um link:
+
+| Regra | O que cobre |
+|---|---|
+| `sandbox.filesystem.denyRead` | `projects` inteira e as pastas do que o Claude guarda (`file-history`, `plans`, `paste-cache`, `uploads`...): nenhum comando lê |
+| `Read(...)` negado | em `projects`, só `*.jsonl*`, `memory/` e `session-memory/`; as outras pastas inteiras, menos `plans` |
+| `Edit(...)` negado | `projects` inteira: uma linha posta numa transcrição voltaria como algo que foi dito |
+| `Grep` e `Glob` negados | uma busca acharia o que ficou em `tool-results` |
+| `autoMemoryEnabled: false` | as notas automáticas do Claude, que passavam de uma conversa para outra |
+
+Verificado com o Claude 2.1.346, numa HOME de rascunho e com uma API de mentira (`server/claude-conversations.test.mts`): `cat`, Python, um link, `ls`, `grep -r`, Read, Edit e um arquivo citado com `@` não chegam à transcrição; ler de volta uma saída longa do próprio bot, `--resume`, `/compact`, editar arquivos e gravar um plano continuam. O Claude lê os arquivos dele fora do sandbox, por isso funciona.
+
+**O que fica.** Read ainda abre um arquivo de `tool-results` ou de `plans` de outra conversa se o bot souber o caminho exato: negar `tool-results` quebra a leitura das saídas longas, e negar `plans` impede o modo de plano de gravar. Listar as pastas é negado, então ele precisaria do nome por outro meio. Um bot que já existe recebe as regras quando o Kinbot grava o arquivo dele de novo (ao subir, por exemplo); se uma sessão já aberta passa a obedecê-las sem reiniciar não foi medido. Um bot feito de um projeto não recebe: o arquivo é do projeto, as sessões do dono o leem, e esse bot não atende pessoas.
+
+### Os servidores MCP do dono no turno de uma pessoa
+
+Os servidores de `~/.claude.json` e os conectores da conta claude.ai sobem na sessão do bot sem passar pelo Kinbot. Um hook `PreToolUse` cobre toda ferramenta MCP que não seja de `bot`, `executor` ou `t3-code`, e a leitura de recursos: o guarda (`isolation-guard.mts --outside`) pergunta ao gateway se o bot trabalha para uma pessoa agora, e só passa no turno do dono do servidor. Sem resposta, nega. Os que o T3 entrega em `/up/<nome>` são checados no próprio caminho, com a mesma exigência do Executor. As ferramentas continuam aparecendo na lista do bot; o que é negado é a chamada. Se o dono e uma pessoa usam o mesmo bot ao mesmo tempo, vale a resposta mais restrita. Provas: `server/outside-servers.test.mts` (o Claude de verdade) e `scripts/fixture-shared-bot-leaks.test.mts` (o gateway de verdade).
+
 ## Reiniciar as sessões que ficaram (#160)
 
 Uma sessão guarda as montagens com que começou. Embaixo da opção, e na aba Acesso de cada bot, o Kinbot lista as que não têm o isolamento de agora e as reinicia por um botão (`server/bot-sessions.mts`).

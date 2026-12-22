@@ -244,6 +244,8 @@ export function RoleEditor({
         </Section>
       ))}
 
+      <p className="people-quiet">{t("memory.shown.any")}</p>
+
       <Section title={t("roles.group.org")}>
         <Rows className="role-rows">
           {ORG_SWITCHES.filter((key) => key !== "manageAdmins" || mine.org.manageAdmins || permissions.org[key]).map(

@@ -23,7 +23,11 @@ test("a bot reads none of its other conversations, and Claude still does", { ski
   const projects = path.join(home, ".claude", "projects");
   const folder = path.join(projects, readdirSync(projects)[0]!);
   const transcript = path.join(folder, `${id}.jsonl`);
-  assert.match(readFileSync(transcript, "utf8"), new RegExp(OWNERS), "the owner's conversation is where it is looked for");
+  assert.match(
+    readFileSync(transcript, "utf8"),
+    new RegExp(OWNERS),
+    "the owner's conversation is where it is looked for",
+  );
   assert.ok(!readdirSync(folder).includes("memory"), "Claude keeps no notes of its own");
   // As Claude's own memory left them before it was off.
   mkdirSync(path.join(folder, "memory"));
@@ -78,47 +82,57 @@ test("a bot reads none of its other conversations, and Claude still does", { ski
   assert.equal(resumed.at(-1).is_error, false);
   assert.ok(api.asked.at(-1)!.messages.includes(OWNERS), "the conversation resumes with what was said in it");
   const compacted = await run(["--resume", id, "/compact"]);
-  assert.ok(compacted.some((message) => message.subtype === "compact_boundary"), JSON.stringify(compacted.at(-1)));
-});
-
-test("what Claude left of other conversations is unreadable, and plan mode still writes its plan", { skip, timeout: 300_000 }, async (t) => {
-  const { home, kinbotHome, bot, api, run } = await isolatedBot(t, { claude: claude!, bwrap: bwrap.ok ? bwrap.bwrap : "" });
-  const kept = ["file-history", "paste-cache", "uploads", "tasks", "agent-memory"];
-  await run(["hello"]);
-  // The bot's own part of each, which every session of it is given in place of Claude's folder.
-  const parts = path.join(kinbotHome, "bot-sessions", "claude");
-  const own = path.join(parts, readdirSync(parts)[0]!);
-  const calls = kept.flatMap((name) => {
-    writeFileSync(path.join(own, name, "old.txt"), OWNERS);
-    const file = path.join(home, ".claude", name, "old.txt");
-    return [
-      { name: "Read", input: { file_path: file } },
-      { name: "Bash", input: { command: `cat ${file}` } },
-    ];
-  });
-  const work = [
-    { name: "Write", input: { file_path: path.join(bot, "a.txt"), content: "one\n" } },
-    { name: "Edit", input: { file_path: path.join(bot, "a.txt"), old_string: "one", new_string: "two" } },
-    { name: "Bash", input: { command: "cat a.txt" } },
-  ];
-  await run(["go"], [...calls, ...work]);
-  for (const [index, { name, input }] of calls.entries()) {
-    const said = api.result(index)!;
-    assert.ok(!said.text.includes(OWNERS), `${name} ${JSON.stringify(input)} read it`);
-    assert.ok(said.error, said.text);
-  }
-  assert.match(api.result(calls.length + 2)!.text, /two/);
-
-  const planning = await run(["plan it", "--permission-mode", "plan"]);
-  const plan = /(\/\S+\/plans\/[\w-]+\.md)/.exec(api.asked[0]!.messages)?.[1];
-  assert.ok(plan, "Claude names the plan's file");
-  const session = planning.find((message) => message.session_id).session_id;
-  await run(
-    ["--resume", session, "go on", "--permission-mode", "plan"],
-    [{ name: "Write", input: { file_path: plan, content: "# Plan\n" } }],
+  assert.ok(
+    compacted.some((message) => message.subtype === "compact_boundary"),
+    JSON.stringify(compacted.at(-1)),
   );
-  assert.equal(api.result(0)!.error, false, api.result(0)!.text);
 });
+
+test(
+  "what Claude left of other conversations is unreadable, and plan mode still writes its plan",
+  { skip, timeout: 300_000 },
+  async (t) => {
+    const { home, kinbotHome, bot, api, run } = await isolatedBot(t, {
+      claude: claude!,
+      bwrap: bwrap.ok ? bwrap.bwrap : "",
+    });
+    const kept = ["file-history", "paste-cache", "uploads", "tasks", "agent-memory"];
+    await run(["hello"]);
+    // The bot's own part of each, which every session of it is given in place of Claude's folder.
+    const parts = path.join(kinbotHome, "bot-sessions", "claude");
+    const own = path.join(parts, readdirSync(parts)[0]!);
+    const calls = kept.flatMap((name) => {
+      writeFileSync(path.join(own, name, "old.txt"), OWNERS);
+      const file = path.join(home, ".claude", name, "old.txt");
+      return [
+        { name: "Read", input: { file_path: file } },
+        { name: "Bash", input: { command: `cat ${file}` } },
+      ];
+    });
+    const work = [
+      { name: "Write", input: { file_path: path.join(bot, "a.txt"), content: "one\n" } },
+      { name: "Edit", input: { file_path: path.join(bot, "a.txt"), old_string: "one", new_string: "two" } },
+      { name: "Bash", input: { command: "cat a.txt" } },
+    ];
+    await run(["go"], [...calls, ...work]);
+    for (const [index, { name, input }] of calls.entries()) {
+      const said = api.result(index)!;
+      assert.ok(!said.text.includes(OWNERS), `${name} ${JSON.stringify(input)} read it`);
+      assert.ok(said.error, said.text);
+    }
+    assert.match(api.result(calls.length + 2)!.text, /two/);
+
+    const planning = await run(["plan it", "--permission-mode", "plan"]);
+    const plan = /(\/\S+\/plans\/[\w-]+\.md)/.exec(api.asked[0]!.messages)?.[1];
+    assert.ok(plan, "Claude names the plan's file");
+    const session = planning.find((message) => message.session_id).session_id;
+    await run(
+      ["--resume", session, "go on", "--permission-mode", "plan"],
+      [{ name: "Write", input: { file_path: plan, content: "# Plan\n" } }],
+    );
+    assert.equal(api.result(0)!.error, false, api.result(0)!.text);
+  },
+);
 
 test("the rules cover every account and where a link leads, and leave a bot made from a project alone", () => {
   const home = testDir("claude-rules-");

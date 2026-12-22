@@ -41,6 +41,19 @@ const OWNERS = "thread-alpha";
 const SHARED = "thread-routine-digest";
 const CALLER = "thread-routine-sweep";
 
+/** A line of the review ledger, from this conversation. */
+const entry = (id: string, text: string, threadId: string) => ({
+  id,
+  text,
+  status: "removed",
+  author: "bot",
+  scope: null,
+  source: { kind: "chat", label: "x", threadId },
+  createdAt: "2026-12-01T00:00:00Z",
+  updatedAt: "2026-12-01T00:00:00Z",
+  runId: null,
+});
+
 test("a person's turn gets neither the owner's servers nor the owner's notes", { skip, timeout: 300_000 }, async () => {
   Object.assign(process.env, { FIXTURE_ACCOUNT: "setup", FIXTURE_MEMORY: "1" });
   const fixture = await createFixture({ scenario: "routines" }).finally(() => {
@@ -63,7 +76,13 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const home = path.join(fixture.root, "home");
     const { port } = new URL(fixture.url);
     const link = spawnSync(process.execPath, [cli, "setup-link"], {
-      env: { PATH: process.env.PATH!, HOME: home, BOTS_ROOT: bots, PORT: port, TMPDIR: process.env.TMPDIR ?? "/var/tmp" },
+      env: {
+        PATH: process.env.PATH!,
+        HOME: home,
+        BOTS_ROOT: bots,
+        PORT: port,
+        TMPDIR: process.env.TMPDIR ?? "/var/tmp",
+      },
       encoding: "utf8",
     });
     assert.equal(link.status, 0, link.stderr);
@@ -113,20 +132,12 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     writeFileSync(path.join(memory, "log.md"), "# Work log\n\n- pelican: sold the company\n");
     const lines = { room: "The pelican delivery is on Fridays.", owner: "The pelican deal closes in March." };
     writeFileSync(path.join(memory, "notes", "Deal.md"), `- ${lines.room}\n- ${lines.owner}\n`);
-    const entry = (id: string, text: string, threadId: string) => ({
-      id,
-      text,
-      status: "removed",
-      author: "bot",
-      scope: null,
-      source: { kind: "chat", label: "x", threadId },
-      createdAt: "2026-12-01T00:00:00Z",
-      updatedAt: "2026-12-01T00:00:00Z",
-      runId: null,
-    });
     const entries = [entry("mem_1", lines.room, SHARED), entry("mem_2", lines.owner, OWNERS)];
     const keyFile = (name: string) =>
-      path.join(home, readdirSync(home, { recursive: true, encoding: "utf8" }).find((one) => one.endsWith(name))!);
+      path.join(
+        home,
+        readdirSync(home, { recursive: true, encoding: "utf8" }).find((one) => one.endsWith(name))!,
+      );
     const ledgers = path.join(path.dirname(keyFile("t3-tools.json")), "memory-ledger");
     mkdirSync(ledgers, { recursive: true });
     writeFileSync(
@@ -154,7 +165,10 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
       );
       await fixture.restart();
       relay = JSON.parse(readFileSync(keyFile("t3-tools.json"), "utf8"));
-      await until(async () => (await post(`${relay.url}/session`, relay.secret, session)).status === 200, "the session");
+      await until(
+        async () => (await post(`${relay.url}/session`, relay.secret, session)).status === 200,
+        "the session",
+      );
       await until(async () => (await owner.get(roles)).status === 200, "the organizations again");
       await until(async () => {
         const { body } = await owner.get("/api/memory/status");
@@ -164,7 +178,8 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const rpc = async (method: string, params: object) =>
       ((await (await post(`${fixture.url}/mcp/bot`, alpha, { jsonrpc: "2.0", id: 1, method, params })).json()) as any)
         .result;
-    const call = async (name: string, args: object) => JSON.stringify(await rpc("tools/call", { name, arguments: args }));
+    const call = async (name: string, args: object) =>
+      JSON.stringify(await rpc("tools/call", { name, arguments: args }));
     const outside = async (server: string) => (await rpc(OUTSIDE_METHOD, { server, threadId: CALLER })).refused;
     const notes = async () =>
       JSON.stringify(

@@ -731,13 +731,21 @@ test("one of the owner's servers behind T3 needs in a person's turn what Executo
     assert.deepEqual([id, result.isError], [3, true], method);
     assert.match(result.content[0].text, /only an admin/);
   }
-  assert.equal((await ask("notes", [{ jsonrpc: "2.0", id: 1, method: "ping" }, read])).status, 403, "nor hidden in a batch");
+  assert.equal(
+    (await ask("notes", [{ jsonrpc: "2.0", id: 1, method: "ping" }, read])).status,
+    403,
+    "nor hidden in a batch",
+  );
   assert.equal((await ask("notes", "{nope")).status, 400);
   assert.equal(s.seen.length, reached, "T3 never got one");
   assert.deepEqual([...new Set(s.logged)], ["[t3-tools] alpha: notes refused"]);
   for (const method of ["initialize", "notifications/initialized", "tools/list"])
     assert.equal((await ask("notes", { jsonrpc: "2.0", id: 1, method })).status, 200, method);
-  assert.deepEqual((await (await ask("bot", read)).json()).result, { ok: true }, "the gateway checks it where it lands");
+  assert.deepEqual(
+    (await (await ask("bot", read)).json()).result,
+    { ok: true },
+    "the gateway checks it where it lands",
+  );
   refusal = null;
   assert.deepEqual((await (await ask("notes", read)).json()).result, { ok: true });
 

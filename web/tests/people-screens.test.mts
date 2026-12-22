@@ -471,6 +471,7 @@ test("the invite sheet: a room whose only bot can't be shared is off, with the r
   await env.flush();
   const rooms = [...document.querySelectorAll(".people-rooms li")];
   assert.equal(rooms.length, 2);
+  assert.match(text(), /What a bot remembers can show up for whoever talks to it\./);
   const [fin, pesq] = rooms as HTMLElement[];
   assert.match(pesq!.textContent!, /Pesquisador runs on Codex, without isolation: it can't be shared yet/);
   assert.ok(pesq!.querySelector<HTMLInputElement>("input")!.disabled);

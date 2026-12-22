@@ -284,6 +284,7 @@ test("the editor's Bots group has Delete bots, which starts as the bots managed 
   const toggle = (label: string) =>
     env.click(document.querySelector<HTMLButtonElement>(`button[role=switch][aria-label="${label}"]`)!);
   assert.equal(document.querySelector('button[role=switch][aria-label="Delete bots"]') !== null, true);
+  assert.match(text(), /What a bot remembers can show up for whoever talks to it\./);
   await toggle("Manage bots");
   await env.click(
     [...document.querySelectorAll<HTMLButtonElement>("button.role-scope")].find((b) =>

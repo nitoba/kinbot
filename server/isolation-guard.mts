@@ -275,7 +275,8 @@ export function serverOf(event: HookEvent): string {
 }
 
 const ASK_MS = 5_000;
-const NOT_ASKED = "Kinbot didn't say whether this tool may run now. Carry on without it, or try again in a few seconds.";
+const NOT_ASKED =
+  "Kinbot didn't say whether this tool may run now. Carry on without it, or try again in a few seconds.";
 /** Why the gateway keeps this call out, or null. A gateway that is restarting is asked again for a while. */
 async function askGateway(configFile: string, event: HookEvent, threadId: string): Promise<string | null> {
   const server = serverOf(event);

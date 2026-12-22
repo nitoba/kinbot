@@ -30,83 +30,87 @@ require("node:readline").createInterface({ input: process.stdin }).on("line", (l
   say(id, {});
 });`;
 
-test("the owner's own MCP server answers in the owner's turns and not in a person's", { skip, timeout: 300_000 }, async (t) => {
-  let person = false;
-  let served: string[] = [];
-  const asked: string[] = [];
-  const tools = createBotTools({
-    vault: {} as never,
-    access: { itemsFor: async () => "all" as const, add: async () => {} },
-    findBotByThread: async () => null,
-    listTabs: async () => [],
-    typeIntoTab: async () => {},
-    outside: async (slug, server, threadId) => {
-      asked.push(`${slug}:${server}:${threadId}`);
-      return person && !served.includes(server) ? "Only the server's owner may have you do this." : null;
-    },
-  });
-  const gateway = http.createServer((req, res) => {
-    void handleMcpHttp(req, res, {
-      tools,
-      resolveAuth: async (token) => (token === "fiscal-key" ? { botSlug: "fiscal" } : null),
-      readBody: async (from) => {
-        let text = "";
-        for await (const chunk of from) text += chunk;
-        return JSON.parse(text);
+test(
+  "the owner's own MCP server answers in the owner's turns and not in a person's",
+  { skip, timeout: 300_000 },
+  async (t) => {
+    let person = false;
+    let served: string[] = [];
+    const asked: string[] = [];
+    const tools = createBotTools({
+      vault: {} as never,
+      access: { itemsFor: async () => "all" as const, add: async () => {} },
+      findBotByThread: async () => null,
+      listTabs: async () => [],
+      typeIntoTab: async () => {},
+      outside: async (slug, server, threadId) => {
+        asked.push(`${slug}:${server}:${threadId}`);
+        return person && !served.includes(server) ? "Only the server's owner may have you do this." : null;
       },
     });
-  });
-  await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
-  const close = () => {
-    gateway.closeAllConnections();
-    gateway.close();
-  };
-  t.after(close);
+    const gateway = http.createServer((req, res) => {
+      void handleMcpHttp(req, res, {
+        tools,
+        resolveAuth: async (token) => (token === "fiscal-key" ? { botSlug: "fiscal" } : null),
+        readBody: async (from) => {
+          let text = "";
+          for await (const chunk of from) text += chunk;
+          return JSON.parse(text);
+        },
+      });
+    });
+    await new Promise<void>((resolve) => gateway.listen(0, "127.0.0.1", resolve));
+    const close = () => {
+      gateway.closeAllConnections();
+      gateway.close();
+    };
+    t.after(close);
 
-  const { home, kinbotHome, bot, api, run } = await isolatedBot(t, {
-    claude: claude!,
-    bwrap: bwrap.ok ? bwrap.bwrap : "",
-    hardening: (home) => {
-      const kinbot = path.join(home, ".kinbot");
-      return {
-        guard: guardCommand(process.execPath, kinbot),
-        outsideGuard: guardCommand(process.execPath, kinbot, path.join(kinbot, "bots", "fiscal")),
-      };
-    },
-  });
-  installGuard(path.join(kinbotHome, "bin"));
-  const url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/mcp/bot`;
-  const headers = { Authorization: "Bearer fiscal-key" };
-  writeFileSync(path.join(bot, ".mcp.json"), JSON.stringify({ mcpServers: { bot: { type: "http", url, headers } } }));
-  writeFileSync(
-    path.join(home, ".claude.json"),
-    JSON.stringify({ mcpServers: { notes: { type: "stdio", command: process.execPath, args: ["-e", NOTES] } } }),
-  );
-  const calls = [
-    { name: "ToolSearch", input: { query: "select:mcp__notes__get,ListMcpResourcesTool,ReadMcpResourceTool" } },
-    { name: "mcp__notes__get", input: {} },
-    { name: "ListMcpResourcesTool", input: {} },
-    { name: "ReadMcpResourceTool", input: { server: "notes", uri: "note://a" } },
-  ];
-  /** Which of the three calls brought the owner's words back. */
-  const reaches = async () => {
-    await run(["go"], calls, { T3CODE_THREAD_ID: "thread-1" });
-    return [1, 2, 3].map((index) => api.result(index)!.text.includes("OWNER-NOTE"));
-  };
+    const { home, kinbotHome, bot, api, run } = await isolatedBot(t, {
+      claude: claude!,
+      bwrap: bwrap.ok ? bwrap.bwrap : "",
+      hardening: (dir) => {
+        const kinbot = path.join(dir, ".kinbot");
+        return {
+          guard: guardCommand(process.execPath, kinbot),
+          outsideGuard: guardCommand(process.execPath, kinbot, path.join(kinbot, "bots", "fiscal")),
+        };
+      },
+    });
+    installGuard(path.join(kinbotHome, "bin"));
+    const url = `http://127.0.0.1:${(gateway.address() as AddressInfo).port}/mcp/bot`;
+    const headers = { Authorization: "Bearer fiscal-key" };
+    writeFileSync(path.join(bot, ".mcp.json"), JSON.stringify({ mcpServers: { bot: { type: "http", url, headers } } }));
+    writeFileSync(
+      path.join(home, ".claude.json"),
+      JSON.stringify({ mcpServers: { notes: { type: "stdio", command: process.execPath, args: ["-e", NOTES] } } }),
+    );
+    const calls = [
+      { name: "ToolSearch", input: { query: "select:mcp__notes__get,ListMcpResourcesTool,ReadMcpResourceTool" } },
+      { name: "mcp__notes__get", input: {} },
+      { name: "ListMcpResourcesTool", input: {} },
+      { name: "ReadMcpResourceTool", input: { server: "notes", uri: "note://a" } },
+    ];
+    /** Which of the three calls brought the owner's words back. */
+    const reaches = async () => {
+      await run(["go"], calls, { T3CODE_THREAD_ID: "thread-1" });
+      return [1, 2, 3].map((index) => api.result(index)!.text.includes("OWNER-NOTE"));
+    };
 
-  assert.deepEqual(await reaches(), [true, true, true], "the owner loses nothing");
-  assert.deepEqual(asked, ["fiscal:notes:thread-1", "fiscal::thread-1", "fiscal:notes:thread-1"]);
-  person = true;
-  assert.deepEqual(await reaches(), [false, false, false]);
-  assert.match(api.result(1)!.text, /Only the server's owner/, "and the bot is told why");
-  served = ["notes"];
-  assert.deepEqual(await reaches(), [true, false, true], "one that goes through the gateway is checked there");
-  person = false;
-  writeFileSync(path.join(bot, ".mcp.json"), JSON.stringify({ mcpServers: { bot: { type: "http", url } } }));
-  assert.deepEqual(await reaches(), [false, false, false], "a gateway that doesn't know who asks says nothing");
-  close();
-  assert.deepEqual(await reaches(), [false, false, false], "nor does one that isn't there");
-});
+    assert.deepEqual(await reaches(), [true, true, true], "the owner loses nothing");
+    assert.deepEqual(asked, ["fiscal:notes:thread-1", "fiscal::thread-1", "fiscal:notes:thread-1"]);
+    person = true;
+    assert.deepEqual(await reaches(), [false, false, false]);
+    assert.match(api.result(1)!.text, /Only the server's owner/, "and the bot is told why");
+    served = ["notes"];
+    assert.deepEqual(await reaches(), [true, false, true], "one that goes through the gateway is checked there");
+    person = false;
+    writeFileSync(path.join(bot, ".mcp.json"), JSON.stringify({ mcpServers: { bot: { type: "http", url } } }));
+    assert.deepEqual(await reaches(), [false, false, false], "a gateway that doesn't know who asks says nothing");
+    close();
+    assert.deepEqual(await reaches(), [false, false, false], "nor does one that isn't there");
+  },
+);
 
 test("the hook covers every server but the gateway's own, only in the bots' folder", () => {
   const matcher = new RegExp(OUTSIDE_TOOL_MATCHER);

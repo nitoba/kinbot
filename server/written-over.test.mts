@@ -2,6 +2,7 @@
 // it: a full disk or a killed process leaves the old text or the new one, whole.
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
@@ -109,6 +110,58 @@ test("a process killed at any step loses neither text", { timeout: 120_000 }, as
       assert.ok(n < 40, run.stderr);
     }
     assert.deepEqual([...left].toSorted(), ["new", "old", "torn"], "every kind of end was seen");
+  }
+});
+
+test("a cut save that can't be undone at the start keeps the old text for the readers, and for the next save", async () => {
+  const p = place();
+  mkdirSync(p.keep);
+  // As a kill in the middle of a save leaves it: part of the new text over the old one, and both texts kept.
+  const torn = LONGER.slice(0, 100) + OLD.slice(100);
+  writeFileSync(p.file, torn);
+  const at = createHash("sha256").update(path.resolve(p.file)).digest("hex").slice(0, 32);
+  const saved = { file: p.file, pid: 2 ** 30, before: base64(OLD), content: base64(LONGER) };
+  writeFileSync(path.join(p.keep, `${at}.json`), JSON.stringify(saved));
+  const stop = () =>
+    onEachStep(p.file, () => {
+      throw full();
+    });
+  const said: string[] = [];
+  let undo = await stop();
+  await finishWrites(p.keep, (line) => said.push(line));
+  undo();
+  assert.match(said.join(), /Couldn't finish saving/);
+  assert.equal(p.disk(), torn, "the disk is still full");
+  assert.equal(await readTextIfExists(p.file), OLD);
+  assert.equal(p.kept().length, 1);
+  let steps = 0;
+  undo = await onEachStep(p.file, (step) => {
+    steps = step + 1;
+  });
+  await writeInside(p.bot, p.file, SHORTER);
+  undo();
+  assert.equal(p.disk(), SHORTER);
+  assert.deepEqual(p.kept(), []);
+  // And when that save fails too, at any step: what it goes back to is the old text, not the mix.
+  for (let fails = 0; fails < steps; fails++) {
+    writeFileSync(p.file, torn);
+    writeFileSync(path.join(p.keep, `${at}.json`), JSON.stringify(saved));
+    undo = await stop();
+    await finishWrites(p.keep, () => {});
+    undo();
+    undo = await onEachStep(p.file, (step, half) => {
+      if (step < fails) return;
+      half();
+      throw full();
+    });
+    const failed = await writeInside(p.bot, p.file, SHORTER).then(
+      () => false,
+      () => true,
+    );
+    undo();
+    assert.equal(await readTextIfExists(p.file), failed ? OLD : SHORTER, `step ${fails}`);
+    await writeInside(p.bot, p.file, OLD);
+    assert.equal(p.disk(), OLD, `step ${fails}`);
   }
 });
 

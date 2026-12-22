@@ -4,7 +4,7 @@
 //   - a write that fails puts the old text back, and says it failed. When even that fails, the old text is what Kinbot's own readers get
 //     (`readWhole`) until the next save or the next start puts it back;
 //   - one that a crash or a power cut stopped half way goes back to the old text at the next start (`finishWrites`), before anything reads
-//     the file: nobody was told it was saved.
+//     the file: nobody was told it was saved. When that fails too, it is as after a write that failed.
 // Another program that reads the file in the middle of a write (Claude, Codex) can get part of each text: it is one write, so the moment is
 // short, but nothing makes it whole for them.
 import { createHash } from "node:crypto";
@@ -112,7 +112,12 @@ export async function finishWrites(keep: string, warn: (message: string) => void
         (await fs.lstat(path.dirname(file))).isDirectory() &&
         (cutSave(now, old, next) || cutBack(now, old, next))
       ) {
-        if (!now.equals(next)) await overwrite(file, old, (await fs.lstat(file)).mode & 0o777);
+        if (!now.equals(next))
+          await overwrite(file, old, (await fs.lstat(file)).mode & 0o777).catch((error) => {
+            // Still in pieces: Kinbot's readers get the old text, and the next save puts it back first.
+            whole.set(path.resolve(file), old);
+            throw error;
+          });
         await fs.rm(at, { force: true });
       } else {
         // Somebody edited the file since, or it is gone: theirs stays, and so do the two texts.

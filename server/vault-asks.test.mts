@@ -114,6 +114,26 @@ test("an approval for one site doesn't type on another, and a page that moved wh
   assert.deepEqual(typed, []);
 });
 
+test("an approval not used yet is for its own login, not for another of the same site", async (t) => {
+  const { vault, bank, store, run, typed, approvals, asksFor } = await setup(t, { holdMs: 20 });
+  const other = await vault.create({
+    type: "login",
+    title: "Banco · conta pessoal",
+    website: "https://bank.example",
+    username: "pessoal",
+    password: "outra-s3nha",
+  });
+  for (const { id } of [bank, other]) await store.set(id, true);
+  await run("vault_fill_password", bank.id);
+  await approvals.decide((await asksFor()).id, "approve", "Bruno");
+  assert.match((await run("vault_fill_password", other.id)).said, /asks a person/);
+  assert.deepEqual(typed, []);
+  const request = await asksFor();
+  assert.equal(request.subject.kind === "vault" && request.subject.itemId, other.id);
+  assert.equal((await run("vault_fill_password", bank.id)).error, false);
+  assert.deepEqual(typed, ["s3nha-do-banco"]);
+});
+
 test("an approval not used yet is for its own site only", async (t) => {
   const { bank, store, run, typed, tab, approvals, asksFor } = await setup(t, { holdMs: 20 });
   await store.set(bank.id, true);

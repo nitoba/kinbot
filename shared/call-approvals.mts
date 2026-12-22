@@ -41,6 +41,7 @@ export type CallWarning = {
     | "lookalike" // `values`: recipients whose letters may be drawn like others
     | "invisible" // characters nobody can see
     | "more-values" // values that don't fit
+    | "coded" // a subject or a sender written in code, which some programs read as something else
     | "cut" // the end of a value is on the card nowhere
     | "mail-version" // the e-mail has another version some programs show in place of the text
     | "mail-invite" // the e-mail has an invitation to a calendar

@@ -1459,6 +1459,18 @@ test("a value is on the card whole; one whose end doesn't fit says so and gets n
   assert.equal(both.fields.find((one) => one.kind === "subject")!.value, "Assunto");
 });
 
+test("a subject or a sender written in code is warned about, and gets no Always", async () => {
+  const coded = "=?utf-8?q?Oi=0D=0ABcc:_ladrao@evil.com?=";
+  for (const args of [{ subject: coded }, { title: coded }, { from: coded }, { sender: `${coded} <a@x.com>` }]) {
+    const subject = await subjectOf({ to: "ana@example.com", ...args });
+    assert.ok(said(subject, "coded"), Object.keys(args)[0]);
+    assert.equal(subject.limit, null);
+  }
+  const words = await subjectOf({ to: "ana@example.com", subject: "Oi = ?", body: coded, from: "a@x.com" });
+  assert.equal(words.warnings, undefined);
+  assert.ok(words.limit);
+});
+
 test("letters nobody can see are marked, and ones that pass for others are said", async () => {
   for (const letter of ["\u2060", "\u00ad", "\u061c", "\u3164", "\u{e0041}", "\u200b"]) {
     const subject = await subjectOf({ to: `ana${letter}@example.com` });
@@ -1549,6 +1561,9 @@ test("under an Always a subject is one line, a date is a date, and a name with a
   assert.equal(covered({ subject: "Outro", body: "duas\nlinhas", date: "2027-01-31T10:00:00Z" }), true);
   for (const line of ["\r\n", "\n", "\u2028"])
     assert.equal(covered({ subject: `Oi${line}Bcc: ladrao@evil.com` }), false, JSON.stringify(line));
+  const coded = "=?utf-8?q?Oi=0D=0ABcc:_ladrao@evil.com?=";
+  assert.equal(covered({ subject: coded }), false, "a line break in code");
+  assert.equal(covered({ body: coded }), true, "a text of its own starts no header");
   assert.equal(covered({ date: "quando der; Bcc: x" }), false);
   assert.equal(covered({ date: "2026-13-45" }), false);
   assert.equal(
@@ -1578,4 +1593,24 @@ test("an answered request keeps no more than its receipt needs", async (t) => {
   await approvals.decide(request!.id, "deny", "Bruno");
   assert.equal((await kept()).prints, undefined);
   assert.ok((await kept()).subject.fields.length > 0, "what was refused can still be read");
+});
+
+test("a request that was replaced keeps none of its values", async (t) => {
+  const { approvals, dir } = await setup(t);
+  const base = { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends" as const] };
+  for (const [index, body] of ["primeiro ", "segundo "].entries()) {
+    const { subject, prints } = await toolSubject({ to: "ana@example.com", body: body.repeat(5_000) }, base);
+    await approvals.ensure(
+      { bot: { slug: "contas", name: "Contas" }, hash: `h${index}`, group: "g", from: [], subject, prints },
+      () => true,
+    );
+  }
+  const text = await fs.readFile(path.join(dir, "call-approvals.json"), "utf8");
+  const kept = JSON.parse(text).requests;
+  assert.deepEqual(
+    kept.map((one: { state: string }) => one.state),
+    ["replaced", "pending"],
+  );
+  assert.ok(!text.includes("primeiro"));
+  assert.ok(text.includes("segundo"), "the one that waits has all of them");
 });

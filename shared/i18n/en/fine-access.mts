@@ -208,6 +208,8 @@ export const EN_FINE_ACCESS = {
   "call.warn.lookalike": "Letters that may look like others: {values}. Check who it really is.",
   "call.warn.invisible": "There are characters here that can't be seen. They are marked with �.",
   "call.warn.more-values": "Not every value fits here. Check them in Details.",
+  "call.warn.coded":
+    "The subject or the sender is written in code (“=?…?=”), which may hide something else. Check it before you approve.",
   "call.warn.cut":
     "Part of this request is too long, and its end doesn't fit here. If you approve, you also approve what can't be read here.",
   "call.warn.mail-version":

@@ -5,6 +5,8 @@
 import { callHash } from "./call-approvals.mts";
 import { CAPS, tooBig } from "./call-caps.mts";
 import {
+  CODE_MARK,
+  CODED_AT,
   mailIn,
   PEOPLE_HEADERS,
   readMail,
@@ -429,7 +431,10 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     if (norm(flat.key) === "userid" && flat.value === "me") continue; // "The account that calls", in Google's words
     if (!kind) {
       if (!FREE.has(norm(flat.key)) || typeof flat.value === "object") unknown.push(path);
-      else words(TITLES.has(norm(flat.key)) ? "subject" : "text", path, textOf(flat.value));
+      else {
+        words(TITLES.has(norm(flat.key)) ? "subject" : "text", path, textOf(flat.value));
+        if (!LONG.has(norm(flat.key)) && CODE_MARK.test(textOf(flat.value))) add(warnings, "coded");
+      }
       continue;
     }
     if (typeof flat.value === "boolean" || typeof flat.value === "object") {
@@ -438,6 +443,7 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     }
     if (kind !== "to") {
       put({ kind, path, ...valueOf(flat, kind, currencies) });
+      if (kind === "from" && CODE_MARK.test(textOf(flat.value))) add(warnings, "coded");
       continue;
     }
     const written = textOf(flat.value);
@@ -447,7 +453,7 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     if (typeof flat.value === "string" && written.includes("@")) people("to", path, recipientsIn(written));
     else {
       person("to", path, written);
-      if (/=\?|\?=/.test(written)) add(warnings, "recipients-raw");
+      if (CODE_MARK.test(written) || CODED_AT.test(written)) add(warnings, "recipients-raw");
     }
   }
   const said = [...named.values()];
@@ -577,9 +583,13 @@ function specOf(
   };
 }
 
-/** The words that are a text of their own. A line break in any other ("subject", "title") may become a header of what is sent. */
+/**
+ * The words that are a text of their own. A line break in any other ("subject", "title") may become a header of what is sent, and a
+ * coded word ("=?utf-8?q?…?=") may hold one.
+ */
 const LONG = new Set("body text html message content description memo note notes comment snippet".split(" "));
-const mayBreak = (key: string, value: string) => LONG.has(norm(key)) || !/[\r\n\v\f\u0085\u2028\u2029]/.test(value);
+const mayBreak = (key: string, value: string) =>
+  LONG.has(norm(key)) || !(/[\r\n\v\f\u0085\u2028\u2029]/.test(value) || CODE_MARK.test(value));
 
 /**
  * Whether a call is within what a rule covers: the same arguments but for the words, and no more than its amount, in the same

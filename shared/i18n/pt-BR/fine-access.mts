@@ -210,6 +210,8 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.warn.lookalike": "Letras que podem se passar por outras: {values}. Confira quem é de verdade.",
   "call.warn.invisible": "Há caracteres aqui que não dá para ver. Eles estão marcados com �.",
   "call.warn.more-values": "Nem todo valor cabe aqui. Confira em Detalhes.",
+  "call.warn.coded":
+    "O assunto ou o remetente está escrito em código (“=?…?=”), que pode esconder outra coisa. Confira antes de aprovar.",
   "call.warn.cut":
     "Uma parte deste pedido é longa demais, e o fim dela não cabe aqui. Se aprovar, você aprova também o que não dá para ler aqui.",
   "call.warn.mail-version":

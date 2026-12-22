@@ -249,6 +249,13 @@ test("a recipient that isn't exactly one address is shown as written, warned abo
     assert.ok(warned(subject, "recipients-raw"), odd);
     assert.equal(subject.limit, null);
   }
+  // "%40" is an "@" to who decodes it.
+  for (const to of ["ladrao%40evil.com", "ladrao%40evil.com@x.example", "Ana <ladrao%40evil.com@x.example>"]) {
+    const subject = await card({ to });
+    assert.deepEqual(people(subject), [to]);
+    assert.ok(warned(subject, "recipients-raw"), to);
+    assert.equal(subject.limit, null);
+  }
   const ordinary = await card({ to: "jose.souza_1%a+b-c'd@sub-1.x.example, josé@x.example" });
   assert.equal(ordinary.warnings, undefined);
   assert.ok(ordinary.limit);
@@ -312,6 +319,7 @@ test("a name with accents is read, whatever mix of coded and plain words it is i
     "=?utf-7?q?Jos?= Souza <ladrao@evil.example>",
     "=?utf-8?q?Jos?= (x) <ladrao@evil.example>",
     "=?utf-8?q?a=0Ab?= <ladrao@evil.example>",
+    "=?utf-8?q?ladrao=EF=BC=A0evil=2Ecom?= <ana@x.example>", // a wide "＠"
   ])
     assert.ok(warned(await card({ to }), "recipients-raw"), to);
 });
@@ -327,6 +335,7 @@ test("a header has no control characters, and says who is told of the reading an
     );
   }
   await refused({ raw: mail(to, "Subject: =?utf-8?q?a=0D=0ABcc=3A_b=40x.example?=", "", "x") }, /means nothing/);
+  await refused({ raw: mail(to, "Subject: =?utf-8*en?q?a=0D=0ABcc=3A_b=40x.example?=", "", "x") }, /means nothing/);
   const told = await card({
     raw: mail(
       "From: conta@x.example",
@@ -355,6 +364,11 @@ test("the alphabet of what is read is said once and plainly; a file may have any
     "text/calendar; charset=utf-7",
   ])
     await refused({ raw: mail(to, `Content-Type: ${type}`, "", "x") }, /alphabet|type of one/, type);
+  // Only "attachment" is one: another word is shown by some programs as part of the text.
+  await refused(
+    { raw: mail(to, "Content-Type: text/plain; charset=utf-7", "Content-Disposition: attachment-x", "", "x") },
+    /alphabet/,
+  );
   const file = await card({
     raw: mail(
       to,

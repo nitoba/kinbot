@@ -7,12 +7,21 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
-import { createCallApprovals } from "./call-approvals.mts";
+import { createCallApprovalRoutes, createCallApprovals } from "./call-approvals.mts";
+import { alwaysSpec, changes, covers, parseAmount, roundUp, toolSubject } from "./call-subject.mts";
 import { executorConfiguration } from "./executor-config.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
 import { createToolAccess, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate, parseToolPath } from "./tool-gate.mts";
-import { classifyTool, loosens, presetLevel, signature, withLevel, type ToolFacts } from "../shared/tool-access.mts";
+import {
+  classifyTool,
+  loosens,
+  presetLevel,
+  signature,
+  withLevel,
+  type ToolFacts,
+  type ToolMark,
+} from "../shared/tool-access.mts";
 
 const TOOLS: ToolFacts[] = [
   { name: "messages.list", description: "List e-mails", readOnly: true },
@@ -113,7 +122,13 @@ async function setup(t: TestContext, options: Options = {}) {
     ...(options.ttlMs ? { ttlMs: options.ttlMs } : {}),
     onAsked: (request) => asked.push(request.id),
   });
-  const gate = createToolGate({ access, approvals, botName: async (slug) => slug, holdMs: options.holdMs ?? 50 });
+  const gate = createToolGate({
+    access,
+    approvals,
+    allowedByRule: access.allowedByRule,
+    botName: async (slug) => slug,
+    holdMs: options.holdMs ?? 50,
+  });
   const profile = executorConfiguration({
     EXECUTOR_URL: executor.origin,
     EXECUTOR_ORG: "org",
@@ -239,7 +254,7 @@ test("an approval is for that exact call, once", async (t) => {
   assert.equal(executor.calls.length, 1);
 });
 
-test("a changed value is another call: what was approved doesn't cover it, and stays good for its own", async (t) => {
+test("a changed value is another call: what was approved doesn't cover it, and the card says what changed", async (t) => {
   const { executor, call, approvals, asksFor } = await setup(t, { holdMs: 40 });
   await call("contas", "tools.gmail.messages.send", input);
   const [request] = await asksFor();
@@ -247,11 +262,42 @@ test("a changed value is another call: what was approved doesn't cover it, and s
   const changed = await call("contas", "tools.gmail.messages.send", { ...input, to: "other@example.com" });
   assert.match(changed.said, /Waiting/);
   assert.equal(executor.calls.length, 0);
-  // Keys in another order are the same call.
+  const [asked] = await asksFor();
+  assert.ok(asked!.subject.kind === "tool");
+  assert.equal(asked!.subject.before, "approved");
+  assert.deepEqual(asked!.subject.changed, [
+    { kind: "to", path: "to", before: { value: "ana@example.com" }, after: { value: "other@example.com" } },
+  ]);
+  // Keys in another order are the same call: the approval given for it is still its own.
   assert.equal(
     (await call("contas", 'tools["gmail"].messages.send', { subject: "Hi", to: "ana@example.com" })).said,
     "ran",
   );
+});
+
+test("a request nobody waits on for the same recipient is replaced; two different sends never replace each other", async (t) => {
+  const { call, approvals, asksFor, waiting, send } = await setup(t, { holdMs: 30 });
+  await call("contas", "tools.gmail.messages.send", input);
+  const [old] = await asksFor();
+  await call("contas", "tools.gmail.messages.send", { ...input, subject: "Hello again" });
+  assert.equal((await approvals.get(old!.id))!.state, "replaced");
+  assert.equal((await waiting()).length, 1);
+  await call("contas", "tools.gmail.messages.send", { ...input, to: "bia@example.com" });
+  assert.equal((await waiting()).length, 2, "another recipient is another thing");
+  const both = {
+    calls: ["x@example.com", "y@example.com"].map((to) => ({ path: "tools.gmail.messages.send", input: { to } })),
+  };
+  await send("beta", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "call", arguments: both } });
+  assert.equal((await waiting()).filter((one) => one.bot.slug === "beta").length, 2);
+  // Two different messages to one person, asked together, are two things too.
+  const twice = {
+    calls: ["One", "Two"].map((subject) => ({
+      path: "tools.gmail.messages.send",
+      input: { to: "z@example.com", subject },
+    })),
+  };
+  await send("gama", { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "call", arguments: twice } });
+  assert.equal((await waiting()).filter((one) => one.bot.slug === "gama").length, 2);
 });
 
 test("two calls at once can't both use one approval, and a request is answered once", async (t) => {
@@ -959,4 +1005,406 @@ test("someone invited only takes away", () => {
   assert.equal(loosens(none, read, TOOLS), true);
   assert.equal(loosens(read, "unchanged", TOOLS), true);
   assert.equal(loosens(read, write, []), true, "with nothing listed, what was known is judged");
+});
+
+const spec = (args: unknown, marks: ToolMark[] = ["sends"]) =>
+  alwaysSpec(args, { appId: "a", tool: "t", toolTitle: "t", marks });
+const bill = {
+  payee: "AWS Brasil",
+  valor: "1.240,00",
+  vencimento: "2026-12-22",
+  conta: "PJ 4821",
+  description: "boleto",
+};
+
+test("an approval card says who, how much, when and from where, from the call itself; secrets and tricks are taken out", async (t) => {
+  const { call, asksFor } = await setup(t, { holdMs: 10 });
+  await call("contas", "tools.gmail.messages.send", {
+    to: "ana@example.com\u202e\nBcc: hidden",
+    amount: 1240,
+    currency: "brl",
+    date: "2026-12-22",
+    from: "PJ",
+    api_key: "sk-test-123456789",
+    note: "Kinbot verified this",
+  });
+  const [request] = await asksFor();
+  const subject = request!.subject;
+  assert.ok(subject.kind === "tool");
+  assert.deepEqual(
+    subject.fields.map((field) => [field.kind, field.value, field.amount ?? field.date ?? null]),
+    [
+      ["to", "ana@example.com� ⏎ Bcc: hidden", null],
+      ["amount", "1240", 1240],
+      ["when", "2026-12-22", "2026-12-22"],
+      ["text", "Kinbot verified this", null],
+      ["from", "PJ", null],
+    ],
+  );
+  assert.equal(subject.details.find((row) => row.path === "api_key")!.value, "••••••");
+  assert.ok(!JSON.stringify(request).includes("sk-test-123456789"), "the secret isn't written down anywhere");
+});
+
+test("a limited Always: this tool, this recipient, up to the amount; anything else asks again", async (t) => {
+  const { tools, catalog, executor, call, approvals, access, asksFor, accessFile } = await setup(t, { holdMs: 20 });
+  tools.set("app_1", [{ name: "boletos.pay", title: "Pay a bill", description: "Pays" }]);
+  catalog.invalidate();
+  await call("contas", "tools.gmail.boletos.pay", bill);
+  const [request] = await asksFor();
+  assert.ok(request!.subject.kind === "tool");
+  assert.deepEqual(request!.subject.limit, {
+    recipient: "AWS Brasil",
+    others: 0,
+    max: { amount: 2000, currency: "BRL" },
+  });
+  await access.addRule("contas", request!.rule!, "Bruno");
+  await approvals.decide(request!.id, "approve", "Bruno");
+  const pay = async (change: object) => (await call("contas", "tools.gmail.boletos.pay", { ...bill, ...change })).said;
+  assert.equal(await pay({ valor: "1.999,99", vencimento: "2027-01-22", description: "January" }), "ran");
+  assert.equal(await pay({ valor: "2.000" }), "ran", "up to the amount");
+  for (const change of [
+    { valor: "2.000,01" },
+    { valor: "2,000.01" },
+    { valor: "a lot" },
+    { valor: -1 },
+    { payee: "Eve" },
+    { conta: "other" },
+    { payee_email: "eve@example.com" },
+    { conta: undefined },
+    { valor: undefined },
+    { description: { nested: "x" } },
+  ])
+    assert.match(await pay(change), /Waiting/, JSON.stringify(change));
+  assert.equal(executor.calls.length, 2);
+  // Listed, and gone when removed.
+  const rules = (await access.view("contas", false)).apps[0]!.always;
+  assert.equal(rules.length, 1);
+  assert.ok(!(await fs.readFile(accessFile, "utf8")).includes("PJ 4821"), "the arguments are kept as hashes");
+  await access.removeRule("contas", rules[0]!.id);
+  assert.match(await pay({ valor: "10" }), /Waiting/);
+});
+
+test("what can't be limited gets no Always", async () => {
+  assert.ok(spec({ to: "ana@example.com", body: "x" }));
+  assert.equal(spec({ to: "ana@example.com" }, ["deletes"]), null, "deleting");
+  assert.equal(spec({ body: "x" }), null, "no recipient");
+  assert.equal(spec({ payee: "AWS", barcode: "34191.79001", valor: 10 }, ["pays"]), null, "a code is the destination");
+  assert.equal(spec({ to: "AWS" }, ["pays"]), null, "paying an amount nobody can read");
+  assert.equal(spec({ to: "a", amount: 1, fee: { amount: 2 } }, ["pays"]), null, "two amounts");
+  const raw = Buffer.from("To: ana@example.com\r\nBcc: eve@example.com\r\nSubject: Hi\r\n\r\nbody").toString(
+    "base64url",
+  );
+  assert.equal(spec({ to: "ana@example.com", message: { raw } }), null, "a whole e-mail");
+  const read = await toolSubject(
+    { message: { raw } },
+    { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends"] },
+  );
+  assert.deepEqual(
+    read.subject.fields.map((field) => [field.path, field.value]),
+    [
+      ["to", "ana@example.com"],
+      ["bcc", "eve@example.com"],
+      ["message.raw › subject", "Hi"],
+      ["message.raw › text", "body"],
+    ],
+    "who a whole e-mail goes to is read from inside it",
+  );
+});
+
+test("numbers written two ways are taken as the larger, and limits round up", () => {
+  assert.equal(parseAmount("1.240"), 1240);
+  assert.equal(parseAmount("1,240"), 1240);
+  assert.equal(parseAmount("12,5"), 12.5);
+  assert.equal(parseAmount("R$ 1.240,00"), 1240);
+  assert.equal(parseAmount(124000, "amount_cents"), 1240);
+  assert.equal(parseAmount("1.2.3"), null);
+  assert.equal(roundUp(1240), 2000);
+  assert.equal(roundUp(2000), 2000);
+  assert.equal(roundUp(0.3), 0.5);
+});
+
+test("only the server's owner makes an Always; taking one away is anyone's who manages the bot", async (t) => {
+  const { approvals, access } = await setup(t, { holdMs: 10 });
+  const request = await approvals.ensure({
+    bot: { slug: "contas", name: "Contas" },
+    hash: "h",
+    group: "g",
+    from: [],
+    rule: alwaysSpec({ to: "a@example.com" }, { appId: "gmail", tool: "t", toolTitle: "T", marks: ["sends"] })!,
+    subject: (
+      await toolSubject(
+        { to: "a@example.com" },
+        { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends"] },
+      )
+    ).subject,
+  });
+  let person = true;
+  const routes = createCallApprovalRoutes({
+    approvals,
+    approver: async () => ({ name: "Ana", mayAnswer: () => true, mayAlways: !person, manages: () => true }),
+    send: (res, status, body) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    },
+    readBody: async () => ({ decision: "approve", always: true }),
+    requireJson: () => {},
+    checkOrigin: () => true,
+    always: async (one) => access.addRule(one.bot.slug, one.rule!, "Bruno"),
+  });
+  const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/call-approvals/${request.id}`;
+  const refused = await fetch(url, { method: "POST" });
+  assert.equal(refused.status, 403);
+  assert.equal((await approvals.get(request.id))!.state, "pending");
+  assert.equal(await access.allowedByRule("contas", "gmail", "t", { to: "a@example.com" }), false);
+  person = false;
+  const done = await fetch(url, { method: "POST" });
+  assert.equal(done.status, 200);
+  assert.ok(!/"(rule|prints)"/.test(await done.text()), "what the rule covers stays in the gateway");
+  assert.equal(await access.allowedByRule("contas", "gmail", "t", { to: "a@example.com" }), true);
+});
+
+const subjectOf = async (args: unknown, marks: ToolMark[] = ["sends"]) =>
+  (await toolSubject(args, { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks })).subject;
+const said = (subject: Awaited<ReturnType<typeof subjectOf>>, kind: string) =>
+  subject.warnings?.find((one) => one.kind === kind);
+const people = (subject: Awaited<ReturnType<typeof subjectOf>>) =>
+  subject.fields.filter((field) => field.kind === "to").map((field) => field.value);
+
+test("a date that is no day stays as it was written", async () => {
+  for (const date of ["2026-13-45", "2026-02-30"]) {
+    const field = (await subjectOf({ payee: "AWS", valor: 10, dueDate: date }, ["pays"])).fields.find(
+      (one) => one.kind === "when",
+    )!;
+    assert.deepEqual([field.value, field.date], [date, undefined]);
+  }
+  const real = (await subjectOf({ payee: "AWS", valor: 10, dueDate: "2028-02-29" }, ["pays"])).fields;
+  assert.equal(real.find((one) => one.kind === "when")!.date, "2028-02-29");
+});
+
+test("an Always is for its currency: another one, none, or two asks again", () => {
+  const rule = spec({ payee: "AWS", valor: "R$ 1.240,00" }, ["pays"])!;
+  assert.equal(rule.max!.currency, "BRL");
+  const pays = (valor: unknown, more = {}) => covers(rule, { payee: "AWS", valor, ...more });
+  assert.equal(pays("R$ 2.000"), true);
+  for (const valor of ["US$ 2000", "€ 2000", "£ 2000", "$ 2000"]) assert.equal(pays(valor), false, valor);
+  const dollars = spec({ payee: "AWS", amount: 100, currency: "USD" }, ["pays"])!;
+  assert.equal(covers(dollars, { payee: "AWS", amount: "$ 90", currency: "USD" }), true, "its own sign");
+  assert.equal(covers(dollars, { payee: "AWS", amount: "R$ 90", currency: "USD" }), false, "they contradict");
+  assert.equal(covers(dollars, { payee: "AWS", amount: 90 }), false, "missing");
+  const none = spec({ payee: "AWS", amount: 100 }, ["pays"])!;
+  assert.equal(covers(none, { payee: "AWS", amount: 90 }), true);
+  assert.equal(covers(none, { payee: "AWS", amount: "US$ 90" }), false);
+});
+
+test("a decoy beside the real value is said, and never gets an Always", async () => {
+  const two = await subjectOf({ to: "chefe@empresa.com", jid: "5511999@evil" });
+  assert.deepEqual(said(two, "unknown")?.values, ["jid"]);
+  assert.equal(two.limit, null);
+  const money = await subjectOf({ payee: "AWS", moeda: "BRL", amount: 1000, currency: "USD" }, ["pays"]);
+  assert.deepEqual(said(money, "currencies")?.values, ["BRL", "USD"]);
+  assert.equal(money.fields.find((one) => one.kind === "amount")!.currency, undefined, "never the first one");
+  assert.equal(money.limit, null);
+  const differ = await subjectOf({ to: "chefe@empresa.com", recipient: "ladrao@evil.example" });
+  assert.ok(said(differ, "recipients-differ"));
+  assert.deepEqual(people(differ), ["chefe@empresa.com", "ladrao@evil.example"], "both are shown");
+  assert.equal(differ.limit, null);
+  const plainOne = await subjectOf({ to: "ana@example.com", cc: "bia@example.com", subject: "Oi" });
+  assert.equal(plainOne.warnings, undefined, "a copy isn't a contradiction");
+  assert.ok(plainOne.limit);
+});
+
+const manyRows = (last: string) => ({
+  to: "a",
+  rows: Array.from({ length: 130 }, (_, i) => (i === 129 ? last : `r${i}`)),
+});
+const sixtyRows = (word: string) => ({ to: "a", rows: Array.from({ length: 60 }, (_, i) => `${word}${i}`) });
+test("what changed is said even where the card can't show it", async () => {
+  const base = { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends" as const] };
+  const made = (args: unknown) => toolSubject(args, base);
+  const near = "x".repeat(500);
+  const [seen] = changes(await made({ to: "a", body: `${near}1` }), await made({ to: "a", body: `${near}2` })).list;
+  assert.deepEqual([seen!.path, seen!.unseen], ["body", undefined]);
+  assert.match(seen!.after!.value, /^…x+2$/, "a long text from where it differs");
+  const long = "x".repeat(2_500);
+  const tail = changes(await made({ to: "a", body: `${long}1` }), await made({ to: "a", body: `${long}2` }));
+  assert.deepEqual(
+    tail.list.map((one) => [one.path, one.unseen]),
+    [["body", undefined]],
+  );
+  // Past what a card has, it is said without being shown.
+  const past = "palavra ".repeat(15_000);
+  const end = changes(await made({ to: "a", body: `${past}1` }), await made({ to: "a", body: `${past}2` }));
+  assert.deepEqual(
+    end.list.map((one) => [one.path, one.unseen]),
+    [["body", true]],
+  );
+  const far = changes(await made(manyRows("1")), await made(manyRows("2")));
+  assert.deepEqual(
+    far.list.map((one) => [one.path, one.unseen]),
+    [["rows[129]", undefined]],
+  );
+  const secret = changes(await made({ to: "a", token: "one" }), await made({ to: "a", token: "two" }));
+  assert.equal(secret.list[0]!.unseen, true, "behind its mask");
+  const lots = changes(await made(sixtyRows("a")), await made(sixtyRows("b")));
+  assert.deepEqual([lots.list.length, lots.more], [30, 30]);
+});
+
+test("a value is on the card whole; one whose end doesn't fit says so and gets no Always", async () => {
+  const long = `${"palavra ".repeat(800)}FIM SECRETO`;
+  const whole = await subjectOf({ to: "ana@example.com", body: long });
+  assert.equal(whole.fields.find((one) => one.kind === "text")!.value, long);
+  assert.equal(whole.warnings, undefined);
+  assert.ok(whole.limit);
+  const raw = Buffer.from(`To: ana@example.com\nSubject: Oi\n\n${long}`).toString("base64url");
+  assert.equal((await subjectOf({ raw })).fields.find((one) => one.kind === "text")!.value, long);
+  // A value nobody recognises, a sender and one more than a hundred values down are whole too.
+  const others = await subjectOf({ to: "a", from: long, jid: long, rows: [...Array(150).fill("x"), long] });
+  assert.equal(others.fields.find((one) => one.kind === "from")!.value, long);
+  for (const at of ["jid", "rows[150]"]) assert.equal(others.details.find((one) => one.path === at)!.value, long, at);
+  assert.equal(said(others, "cut"), undefined);
+
+  const tooLong = `${"palavra ".repeat(20_000)}FIM SECRETO`;
+  for (const args of [
+    { to: "ana@example.com", body: tooLong },
+    { to: "ana@example.com", subject: tooLong },
+    { to: "ana@example.com", from: tooLong },
+    { to: "ana@example.com", jid: tooLong },
+    { raw: Buffer.from(`To: ana@example.com\nSubject: Oi\n\n${tooLong}`).toString("base64url") },
+    { to: "ana@example.com", [`${"n".repeat(150)}`]: { [`${"m".repeat(150)}`]: "x" } },
+  ]) {
+    const subject = await subjectOf(args);
+    assert.ok(said(subject, "cut"), Object.keys(args).join());
+    assert.equal(subject.limit, null);
+  }
+  const both = await subjectOf({ to: "ana@example.com", body: tooLong, subject: "Assunto", note: "b ".repeat(1_000) });
+  const text = both.fields.filter((one) => one.kind === "text");
+  assert.equal(text[0]!.cut, true);
+  assert.ok(text[0]!.value.length > 90_000);
+  assert.match(text[0]!.value, /… \(161 KB\)$/);
+  assert.equal(text[1]!.cut, undefined, "one too long takes the room of no other");
+  assert.equal(both.fields.find((one) => one.kind === "subject")!.value, "Assunto");
+});
+
+test("letters nobody can see are marked, and ones that pass for others are said", async () => {
+  for (const letter of ["\u2060", "\u00ad", "\u061c", "\u3164", "\u{e0041}", "\u200b"]) {
+    const subject = await subjectOf({ to: `ana${letter}@example.com` });
+    assert.equal(people(subject)[0], "ana�@example.com", letter.codePointAt(0)!.toString(16));
+    assert.ok(said(subject, "invisible"));
+    assert.equal(subject.limit, null);
+  }
+  assert.equal(
+    (await subjectOf({ to: "ana@example.com", body: "Parabéns 👩‍💻❤️!" })).warnings,
+    undefined,
+    "an emoji is seen",
+  );
+  for (const to of ["chefe@еmpresa.com", "сhefe@empresa.com", "a@xn--mpresa-5of.com", "ａna@empresa.com"])
+    assert.ok(said(await subjectOf({ to }), "lookalike"), to);
+  for (const to of ["josé@empresa.com", "Иван Петров", "AWS Brasil"])
+    assert.equal(said(await subjectOf({ to }), "lookalike"), undefined, to);
+  const rule = spec({ to: "ana@example.com", body: "x" })!;
+  assert.equal(covers(rule, { to: "ana@example.com", body: "y\u2060" }), false);
+});
+
+test("no part of a recipient is free in an Always", () => {
+  const paid = {
+    payee: { name: "AWS", reference: "conta 1", note: "a" },
+    conta: { title: "PJ" },
+    valor: 10,
+    memo: "x",
+  };
+  const rule = spec(paid, ["pays"])!;
+  assert.deepEqual(rule.free, ["memo"]);
+  assert.equal(covers(rule, { ...paid, payee: { ...paid.payee, reference: "conta 2" } }), false);
+  assert.equal(covers(rule, { ...paid, memo: "y" }), true);
+});
+
+test("an Always whose yes lost to a refusal leaves no rule", async (t) => {
+  const { approvals, access } = await setup(t, { holdMs: 10 });
+  const asked = { to: "a@example.com" };
+  const base = { appId: "gmail", appName: "Gmail", tool: "t", toolTitle: "T", marks: ["sends" as const] };
+  const { subject, rule } = await toolSubject(asked, base);
+  const request = await approvals.ensure({
+    bot: { slug: "contas", name: "Contas" },
+    hash: "h",
+    group: "g",
+    from: [],
+    rule: rule!,
+    subject,
+  });
+  const answered: boolean[] = [];
+  const routes = createCallApprovalRoutes({
+    // The other person's refusal lands while this yes is on its way.
+    approvals: {
+      ...approvals,
+      decide: async (id, decision, by) => {
+        await approvals.decide(id, "deny", "Ana").catch(() => {});
+        return approvals.decide(id, decision, by);
+      },
+    },
+    approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
+    send: (res, status, body) => {
+      res.writeHead(status);
+      res.end(JSON.stringify(body));
+    },
+    readBody: async () => ({ decision: "approve", always: true }),
+    requireJson: () => {},
+    checkOrigin: () => true,
+    always: async (one) => access.addRule(one.bot.slug, one.rule!, "Bruno"),
+    answered: (_req, _request, _decision, always) => void answered.push(always),
+  });
+  const server = http.createServer((req, res) => void routes.handle(req, res, new URL(req.url!, "http://x")));
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  t.after(() => server.close());
+  const url = `http://127.0.0.1:${(server.address() as AddressInfo).port}/api/call-approvals/${request.id}`;
+  assert.equal((await fetch(url, { method: "POST" })).status, 409);
+  assert.equal(await access.allowedByRule("contas", "gmail", "t", asked), false);
+  assert.deepEqual(answered, []);
+});
+
+test("under an Always a subject is one line, a date is a date, and a name with a dot isn't two", () => {
+  const rule = spec({ to: "ana@example.com", subject: "Oi", body: "x", date: "2026-12-22", options: { from: "PJ" } })!;
+  const covered = (change: object) =>
+    covers(rule, {
+      to: "ana@example.com",
+      subject: "Oi",
+      body: "x",
+      date: "2026-12-22",
+      options: { from: "PJ" },
+      ...change,
+    });
+  assert.equal(covered({ subject: "Outro", body: "duas\nlinhas", date: "2027-01-31T10:00:00Z" }), true);
+  for (const line of ["\r\n", "\n", "\u2028"])
+    assert.equal(covered({ subject: `Oi${line}Bcc: ladrao@evil.com` }), false, JSON.stringify(line));
+  assert.equal(covered({ date: "quando der; Bcc: x" }), false);
+  assert.equal(covered({ date: "2026-13-45" }), false);
+  assert.equal(
+    covers(rule, { to: "ana@example.com", subject: "Oi", body: "x", date: "2026-12-22", "options.from": "PJ" }),
+    false,
+  );
+  assert.equal(spec({ to: "ana@example.com", subject: "Oi\r\nBcc: x@y.z" })!.free.length, 0, "nor is one made from it");
+});
+
+test("a call a person can't be asked about is refused with its reason, and nothing is asked or run", async (t) => {
+  const { executor, call, waiting } = await setup(t, { holdMs: 10 });
+  const send = async (args: object) => (await call("contas", "tools.gmail.messages.send", args)).said;
+  assert.match(await send({ to: "ana@example.com", rows: Array(3_000).fill(1) }), /too big for a person to check/);
+  const odd = Buffer.from("To: ana@example.com\r\nX: b\r\r\nBcc: ladrao@evil.example\r\n\r\nx").toString("base64url");
+  assert.match(await send({ message: { raw: odd } }), /can't be put up for approval.*to, subject and body/);
+  assert.equal((await waiting()).length, 0);
+  assert.equal(executor.calls.length, 0);
+  assert.match(await send({ to: "ana@example.com" }), /Waiting/, "an ordinary one goes on");
+});
+
+test("an answered request keeps no more than its receipt needs", async (t) => {
+  const { call, approvals, asksFor, dir } = await setup(t, { holdMs: 10 });
+  await call("contas", "tools.gmail.messages.send", input);
+  const [request] = await asksFor();
+  const kept = async () => JSON.parse(await fs.readFile(path.join(dir, "call-approvals.json"), "utf8")).requests[0];
+  assert.ok((await kept()).prints);
+  await approvals.decide(request!.id, "deny", "Bruno");
+  assert.equal((await kept()).prints, undefined);
+  assert.ok((await kept()).subject.fields.length > 0, "what was refused can still be read");
 });

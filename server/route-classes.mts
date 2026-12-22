@@ -261,6 +261,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access$/u, ofBot("bot.manage")], // ("Acesso fino") what a bot may do in each app
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u, ofBot("bot.manage")],
   // A call waiting for a person: the handler shows and takes only what the one asking may approve.
   ["/api/call-approvals", mine],
   // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.

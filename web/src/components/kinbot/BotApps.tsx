@@ -16,11 +16,20 @@ import type { MessageKey } from "../../../../shared/i18n/index.mts";
 import {
   getToolAccess,
   onToolAccessChange,
+  removeAlways,
   resetToolAccess,
   setAppLevel,
   setToolLevel,
 } from "../../lib/kinbot/toolAccess";
+import {
+  describeScope,
+  loadApprovalRules,
+  removeApprovalRule,
+  rulesOf,
+  useApprovalRules,
+} from "../../lib/kinbot/approvalRules";
 import { openSettings, toast, useApp } from "../../store";
+import { amountText } from "./CallApprovalCard";
 import { AppIcon } from "../AppIcon";
 import { Modal, Pill } from "../ui";
 import { ModalFooter } from "./ModalFooter";
@@ -125,6 +134,7 @@ function AppCard({
   onOpen,
   onLevel,
   onTool,
+  onRemoveAlways,
 }: {
   app: AppView;
   open: boolean;
@@ -132,6 +142,7 @@ function AppCard({
   onOpen: (open: boolean) => void;
   onLevel: (level: AppLevel | null) => void;
   onTool: (tool: ToolView, level: ToolLevel) => void;
+  onRemoveAlways: (id: string) => void;
 }) {
   const bodyId = `tools-of-${app.id.replace(/[^\w-]/g, "-")}`;
   return (
@@ -170,6 +181,41 @@ function AppCard({
         )}
       </div>
       {!app.limitable && <p className="kin-ta-quiet">{t("tools.notHereText")}</p>}
+      {app.always.length > 0 && (
+        <section className="kin-ta-always" aria-label={t("tools.always.title")}>
+          <h3>{t("tools.always.title")}</h3>
+          <ul>
+            {app.always.map((rule) => {
+              const recipient = rule.others
+                ? t("call.andMore", { recipient: rule.recipient, count: rule.others })
+                : rule.recipient;
+              return (
+                <li key={rule.id} data-rule={rule.id}>
+                  <span>
+                    <b>{rule.toolTitle}</b>
+                    <i>
+                      {rule.max
+                        ? t("tools.always.upTo", {
+                            recipient,
+                            amount: amountText(rule.max.amount, rule.max.currency, true),
+                          })
+                        : recipient}
+                    </i>
+                  </span>
+                  <Pill
+                    variant="ghost"
+                    disabled={busy}
+                    aria-label={t("tools.always.removeLabel", { tool: rule.toolTitle, recipient })}
+                    onClick={() => onRemoveAlways(rule.id)}
+                  >
+                    {t("tools.always.remove")}
+                  </Pill>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      )}
       {app.limitable && open && (
         <div id={bodyId} className="kin-ta-body kin-swap">
           {app.id.startsWith("mcp:") && <p className="kin-ta-quiet">{t("tools.serverWhere")}</p>}
@@ -210,6 +256,44 @@ function State({
       <p>{children}</p>
       {action}
     </Card>
+  );
+}
+
+/**
+ * The "Always allow" rules from before this page (#62): they keep working, and are shown as what they are: with no limit of
+ * recipient or amount.
+ */
+function OldRules({ slug }: { slug: string }) {
+  const rules = useApprovalRules((state) => rulesOf(state, slug)).filter((rule) => rule.effect === "allow");
+  useEffect(() => void loadApprovalRules(), []);
+  if (!rules.length) return null;
+  return (
+    <section className="kin-ta-app kin-ta-old" aria-label={t("tools.oldRules.title")}>
+      <div className="kin-ta-head">
+        <div className="kin-ta-name">
+          <h2>{t("tools.oldRules.title")}</h2>
+          <p>{t("tools.oldRules.text")}</p>
+        </div>
+      </div>
+      <section className="kin-ta-always">
+        <ul>
+          {rules.map((rule) => (
+            <li key={rule.id}>
+              <span>
+                <b>{describeScope(rule.scope)}</b>
+              </span>
+              <Pill
+                variant="ghost"
+                aria-label={`${t("tools.always.remove")}: ${describeScope(rule.scope)}`}
+                onClick={() => removeApprovalRule(slug, rule.id).catch(() => toast(t("tools.saveFailed")))}
+              >
+                {t("tools.always.remove")}
+              </Pill>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </section>
   );
 }
 
@@ -287,6 +371,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
       onOpen={(next) => setOpen((now) => ({ ...now, [app.id]: next }))}
       onLevel={(level) => limit(app, () => setAppLevel(slug, app.id, level), level === null)}
       onTool={(tool, level) => limit(app, () => setToolLevel(slug, app.id, tool.name, level))}
+      onRemoveAlways={(id) => save(app, () => removeAlways(slug, id))}
     />
   );
 
@@ -412,6 +497,7 @@ export function BotAppsPage({ slug }: { slug: string }) {
             <CircleAlertIcon size={14} aria-hidden="true" /> {t("tools.programsOff")}
           </p>
         )}
+        <OldRules slug={slug} />
         {servers.length > 0 && (
           <>
             <h2 className="kin-ta-section">{t("tools.servers")}</h2>

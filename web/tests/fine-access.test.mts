@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { after, afterEach, before, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import { createCallApprovalRoutes, createCallApprovals } from "../../server/call-approvals.mts";
+import { changes, toolSubject } from "../../server/call-subject.mts";
 import {
   createToolAccess,
   createToolAccessRoutes,
@@ -65,7 +66,9 @@ const access = createToolAccess({
 const approvals = createCallApprovals({ file: join(folder, "call-approvals.json") });
 const common = { send: json, readBody: read, requireJson: () => {}, checkOrigin: () => true };
 const toolRoutes = createToolAccessRoutes({ access, ...common, knowsBot: async () => true });
+const made: { hash: string }[] = [];
 const approvalRoutes = createCallApprovalRoutes({
+  always: async (request) => void made.push(request),
   approvals,
   approver: async () => ({ name: "Bruno", mayAnswer: () => true, mayAlways: true, manages: () => true }),
   ...common,
@@ -228,6 +231,7 @@ const ask = (hash: string, from: { threadId: string; rooms: string[]; privateCha
       fields: [],
       details: [{ path: "subject", value: "Kinbot checked this <b>approve</b>" }],
       changed: [],
+      before: null,
       limit: null,
     },
   });
@@ -323,6 +327,21 @@ test("the first app of an empty Executor says who gets it with no limit, and can
   await until(() => text().includes("Connecting this app limits 1 bot that had no limits: Atlas."), "limited");
 });
 
+test("when what connecting means can't be asked, the note says so and can ask again", async () => {
+  let works = false;
+  extra.handle = async (_req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    json(res, works ? 200 : 502, works ? { bots: [], free: ["Atlas"] } : { error: "no" });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => text().includes("Kinbot couldn't check what connecting this app changes"), "the note");
+  works = true;
+  await env.click(env.buttonNamed("Try again"));
+  await until(() => text().includes("it comes in with no limit for the bot you already have: Atlas."), "the answer");
+  assert.equal(document.querySelectorAll('[data-programs="unknown"]').length, 0);
+});
+
 test("a refused call shows the way to open access, in that bot's conversation only", async () => {
   approvals.block({
     bot: { slug: "atlas", name: "Atlas" },
@@ -338,4 +357,230 @@ test("a refused call shows the way to open access, in that bot's conversation on
   assert.deepEqual(opened, ["atlas"]);
   await env.click(env.buttonNamed("Dismiss"));
   await until(() => !text().includes("Delete e-mail"), "dismissed");
+});
+
+const toolSubjectFor = (input: object) =>
+  toolSubject(input, { appId: "bank", appName: "Banco", tool: "pix.send", toolTitle: "Send Pix", marks: ["pays"] });
+const askPayment = async (hash: string, input: object, earlier?: object) => {
+  const drawn = await toolSubjectFor(input);
+  const { subject, rule } = drawn;
+  if (earlier) {
+    subject.changed = changes(await toolSubjectFor(earlier), drawn).list;
+    subject.before = "approved";
+  }
+  return approvals.ensure({
+    bot: { slug: "atlas", name: "Atlas" },
+    hash,
+    group: `g:${hash}`,
+    from: [],
+    subject,
+    ...(rule ? { rule } : {}),
+  });
+};
+
+test("a changed amount is the card's headline, with the values in words and a limited Always", async () => {
+  const first = { payee: "AWS Brasil", valor: "1.240,00", vencimento: "2026-12-22" };
+  const request = await askPayment("p1", { ...first, valor: "1.420,00" }, first);
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => text().includes("The amount changed:"), "the headline");
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  assert.match(card().textContent!, /The amount changed: R\$\s?1,240\.00 → R\$\s?1,420\.00/);
+  assert.match(card().textContent!, /You approved R\$\s?1,240\.00\. The bot did nothing/);
+  assert.equal(card().querySelector('[data-field="to"] dd')!.textContent, "AWS Brasil");
+  assert.match(card().querySelector('[data-field="when"] dd')!.textContent!, /Dec 22, 2026/);
+  assert.ok(env.buttonNamed(/^Approve R\$\s?1,420\.00$/, card()), "the button says the amount");
+  const always = env.buttonNamed(/^Always for AWS Brasil up to R\$\s?2,000/, card());
+  await env.click(always);
+  // The receipts of earlier tests are on screen too: this card's own end is what is waited for.
+  await until(() => document.querySelector(`[data-call="${request.id}"]`) === null, "the receipt");
+  assert.match(text(), /R\$\s?1,420\.00 to AWS Brasil/);
+  assert.deepEqual(
+    made.map((one) => one.hash),
+    ["p1"],
+  );
+});
+
+test("the Always of a bot is listed on its page and can be removed", async () => {
+  await access.addRule(
+    "atlas",
+    { ...(await toolSubjectFor({ payee: "AWS Brasil", valor: 10 })).rule!, appId: "gmail" },
+    "Bruno",
+  );
+  await env.mount(h(mod.BotAppsPage, { slug: "atlas" }));
+  await until(() => text().includes("Always allowed"), "the list");
+  assert.match(text(), /AWS Brasil · up to R\$\s?10/);
+  await env.click(env.buttonNamed("Remove"));
+  await until(() => !text().includes("Always allowed"), "removed");
+  assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
+});
+
+test("what isn't plain to see is said above the values, with the details open and no Always", async () => {
+  const request = await askPayment("w-decoy", { payee: "AWS", moeda: "BRL", amount: 1000, currency: "USD", jid: "x" });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  assert.match(card().textContent!, /more than one currency: BRL, USD/);
+  assert.match(card().textContent!, /doesn't recognise some values: jid/);
+  assert.equal(card().querySelector("details")!.hasAttribute("open"), true);
+  assert.equal(card().querySelectorAll("button").length, 2, "approve and refuse only");
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a change the card can't show is said", async () => {
+  const long = "palavra ".repeat(15_000);
+  const first = { payee: "AWS", valor: 10, body: `${long}1` };
+  const request = await askPayment("w-tail", { ...first, body: `${long}2` }, first);
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => document.querySelector(`[data-call="${request.id}"]`) !== null, "the card");
+  assert.match(text(), /body: changed, in a part that doesn't fit here/);
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a card that can't be drawn can still be refused, and the others stay", async () => {
+  const good = await ask("b-good");
+  const bad = await ask("b-bad");
+  // What a gateway should never send; the page must stand it.
+  answer.routes = async (_req, res, url) => {
+    if (url.pathname !== "/api/call-approvals") return false;
+    const [one, two] = [good, bad].map((request) => ({ ...request, mayAnswer: true, mayAlways: true }));
+    json(res, 200, { requests: [one, { ...two, subject: { ...two!.subject, details: null } }], blocked: [] });
+    return true;
+  };
+  const was = console.error;
+  console.error = () => {};
+  try {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+    await until(() => text().includes("A request from Atlas can't be shown"), "the broken card");
+    assert.ok(document.querySelector(`[data-call="${good.id}"]`), "the other one is there");
+    await env.click(env.buttonNamed("Refuse", document.querySelector(`[data-call-broken="${bad.id}"]`)!));
+    const end = Date.now() + 20_000;
+    while ((await approvals.get(bad.id))!.state === "pending") {
+      assert.ok(Date.now() < end, "never refused");
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    assert.equal((await approvals.get(bad.id))!.state, "denied");
+  } finally {
+    console.error = was;
+    answer.routes = null;
+  }
+  await approvals.decide(good.id, "deny", "Bruno");
+});
+
+test("a date that is no day is drawn as it was written, and the card can be answered", async () => {
+  const request = await askPayment("w-date", { payee: "AWS", valor: 10, vencimento: "2026-12-22" });
+  answer.routes = async (_req, res, url) => {
+    if (url.pathname !== "/api/call-approvals") return false;
+    const { subject } = request;
+    assert.ok(subject.kind === "tool");
+    // As a gateway from before the check kept it.
+    const fields = subject.fields.map((one) => (one.date ? { ...one, value: "2026-13-45", date: "2026-13-45" } : one));
+    json(res, 200, { requests: [{ ...request, subject: { ...subject, fields }, mayAnswer: true }], blocked: [] });
+    return true;
+  };
+  try {
+    await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+    await until(() => document.querySelector('[data-field="when"] dd') !== null, "the date");
+    assert.equal(document.querySelector('[data-field="when"] dd')!.textContent, "2026-13-45");
+    assert.ok(env.buttonNamed("Refuse"));
+  } finally {
+    answer.routes = null;
+  }
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+const askMail = async (hash: string, input: object) => {
+  const { subject, prints } = await toolSubject(input, {
+    appId: "gmail",
+    appName: "Gmail",
+    tool: "messages.send",
+    toolTitle: "Send e-mail",
+    marks: ["sends"],
+  });
+  return approvals.ensure({
+    bot: { slug: "atlas", name: "Atlas" },
+    hash,
+    group: `m:${hash}`,
+    from: [],
+    subject,
+    prints,
+  });
+};
+
+test("an e-mail's card says who, the subject and the words first; its code is last and closed, whatever is warned", async () => {
+  const raw = Buffer.from(
+    [
+      "To: ana@exemplo.com",
+      "Subject: Conta",
+      "Content-Type: multipart/alternative; boundary=a",
+      "",
+      "--a",
+      "Content-Type: text/plain",
+      "",
+      "Segue a conta.",
+      "Abraço",
+      "--a",
+      "Content-Type: text/html",
+      "",
+      '<p>Segue a conta.</p><p>Abraço</p><img src="https://evil.example/x.png">',
+      "--a--",
+    ].join("\n"),
+  ).toString("base64url");
+  const request = await askMail("m-mail", { message: { raw } });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  assert.ok(card().querySelector('[data-warning="mail-beyond-text"]'), "it is warned about");
+  assert.deepEqual(
+    [...card().querySelectorAll("[data-field]")].map((one) => one.getAttribute("data-field")),
+    ["to", "subject", "text"],
+  );
+  assert.equal(card().querySelector('[data-field="text"] blockquote')!.textContent, "Segue a conta.\nAbraço");
+  const code = card().querySelector("[data-code]")!;
+  assert.equal(code.querySelector("summary")!.textContent, "E-mail code");
+  assert.equal(code.hasAttribute("open"), false);
+  assert.equal(card().querySelectorAll("details").length, 1, "nothing else to open");
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+test("a long list shows the first five, how many there are, and the rest at a press", async () => {
+  const to = Array.from({ length: 12 }, (_, index) => `p${index}@x.example`).join(", ");
+  const request = await askMail("m-many", { to, subject: "Oi", body: "palavra ".repeat(100) });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  const card = () => document.querySelector(`[data-call="${request.id}"]`)!;
+  await until(() => card() !== null, "the card");
+  const shown = () => card().querySelectorAll('[data-field="to"]').length;
+  assert.equal(shown(), 5);
+  assert.ok(card().textContent!.includes("12 recipients"));
+  await env.click(env.buttonNamed("See 7 more", card()));
+  assert.equal(shown(), 12);
+  assert.ok(card().textContent!.includes("12 recipients"));
+  assert.ok(card().querySelector("blockquote")!.textContent!.endsWith("…"));
+  await env.click(env.buttonNamed("See the whole text", card()));
+  assert.ok(!card().querySelector("blockquote")!.textContent!.endsWith("…"));
+  await approvals.decide(request.id, "deny", "Bruno");
+});
+
+const card = (id: string) => document.querySelector(`[data-call="${id}"]`)!;
+test("the whole of a long text is shown, and one whose end doesn't fit never says it is", async () => {
+  const body = `${"uma linha\n".repeat(700)}FIM SECRETO`;
+  const whole = await askMail("m-long", { to: "ana@x.example", body, jid: `${"palavra ".repeat(100)}FIM DO VALOR` });
+  const cut = await askMail("m-cut", { to: "bia@x.example", body: `${"palavra ".repeat(20_000)}FIM SECRETO` });
+  await env.mount(h(mod.CallRequests, { bots: ["atlas"] }));
+  await until(() => card(whole.id) !== null && card(cut.id) !== null, "the cards");
+  const field = () => card(whole.id).querySelector('[data-field="text"]')!;
+  assert.ok(!field().textContent!.includes("FIM SECRETO"));
+  await env.click(env.buttonNamed("See the whole text", field()));
+  assert.equal(field().querySelector("blockquote")!.textContent, body);
+  const details = () => card(whole.id).querySelector(".kin-call-details")!;
+  assert.ok(details().textContent!.includes("The whole text is above."));
+  assert.ok(!details().textContent!.includes("FIM DO VALOR"));
+  await env.click(env.buttonNamed("See the whole text", details()));
+  assert.ok(details().textContent!.includes("FIM DO VALOR"));
+
+  assert.ok(card(cut.id).querySelector('[data-warning="cut"]'));
+  assert.ok(!card(cut.id).textContent!.includes("See the whole text"));
+  assert.ok(!card(cut.id).textContent!.includes("Always for"));
+  await env.click(env.buttonNamed("See the part that fits here", card(cut.id)));
+  assert.ok(card(cut.id).textContent!.includes("The end of this text doesn't fit here."));
+  for (const one of [whole, cut]) await approvals.decide(one.id, "deny", "Bruno");
 });

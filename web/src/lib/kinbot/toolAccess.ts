@@ -34,6 +34,9 @@ export const setAppLevel = (slug: string, app: string, level: AppLevel | null) =
 export const setToolLevel = (slug: string, app: string, tool: string, level: ToolLevel) =>
   apiRequest<ToolAccessView>(at(slug), { method: "PUT", body: JSON.stringify({ app, tool, level }) });
 
+export const removeAlways = (slug: string, id: string) =>
+  apiRequest<ToolAccessView>(`${at(slug)}/always/${encodeURIComponent(id)}`, { method: "DELETE" });
+
 export const resetToolAccess = () =>
   apiRequest<{ ok: boolean }>("/api/tool-access/reset", { method: "POST", body: "{}" });
 

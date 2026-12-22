@@ -9,6 +9,7 @@ import { promises as fs } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import type { BlockedCall, CallApprovalView, CallState, CallSubject } from "../shared/call-approvals.mts";
+import type { AlwaysSpec } from "./call-subject.mts";
 import { replaceFile } from "./safe-write.mts";
 
 export const APPROVAL_TTL_MS = 30 * 60_000;
@@ -50,6 +51,10 @@ export type CallRequest = {
   subject: CallSubject;
   /** The conversations the call may come from; none when that couldn't be told. */
   from: CallPlace[];
+  /** What "Always" would cover (call-subject.mts), kept as hashes; never sent to the page. */
+  rule?: AlwaysSpec;
+  /** A hash of each value, to tell that one changed where the card can't show it; never sent to the page. */
+  prints?: Record<string, string>;
   state: CallState;
   createdAt: string;
   expiresAt: string;
@@ -57,7 +62,7 @@ export type CallRequest = {
   decidedBy: string | null;
 };
 
-export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "from">;
+export type NewRequest = Pick<CallRequest, "bot" | "hash" | "group" | "subject" | "from" | "rule" | "prints">;
 
 const failure = (message: string, status: number, code?: string) =>
   Object.assign(new Error(message), { status, ...(code ? { code } : {}) });
@@ -112,11 +117,22 @@ export function createCallApprovals({
     })());
   }
 
+  /** What an answered request no longer needs: its prints at once, what its receipt shows once that is gone. */
+  function light(request: CallRequest): CallRequest {
+    if (request.state === "pending" || request.state === "approved") return request;
+    const { prints: _prints, rule: _rule, ...rest } = request;
+    const over = request.decidedAt !== null && now() - Date.parse(request.decidedAt) > RECEIPT_MS;
+    const { subject } = rest;
+    return over && subject.kind === "tool" && (subject.details.length || subject.fields.length)
+      ? { ...rest, subject: { ...subject, details: [], fields: [], code: [], changed: [] } }
+      : rest;
+  }
+
   function save(): Promise<void> {
     const next = saving.then(async () => {
       beforeWrite();
       await fs.mkdir(path.dirname(file), { recursive: true });
-      await replaceFile(file, JSON.stringify({ version: 1, requests }, null, 2) + "\n", 0o600);
+      await replaceFile(file, JSON.stringify({ version: 1, requests: requests?.map(light) }) + "\n", 0o600);
     });
     saving = next.catch((error: Error) => log(`[approvals] couldn't save: ${error.message}`));
     return next;
@@ -218,6 +234,7 @@ export function createCallApprovals({
         decidedBy: null,
       };
       list.push(request);
+      for (const [index, one] of list.entries()) list[index] = light(one);
       while (list.length > MAX_REQUESTS) {
         const index = list.findIndex((one) => one.state !== "pending" && one.state !== "approved");
         list.splice(Math.max(0, index), 1);
@@ -229,16 +246,17 @@ export function createCallApprovals({
       return request;
     },
 
-    /** The request of the same group a new one would replace, for saying what changed. */
-    async previous(slug: string, group: string): Promise<CallRequest | null> {
-      const list = await current();
-      return (
-        list.findLast(
+    /** What of the same group still waits or was approved and not used, newest first: what a new request may differ from. */
+    async related(slug: string, group: string): Promise<CallRequest[]> {
+      return (await current())
+        .filter(
           (one) =>
             one.bot.slug === slug && one.group === group && (one.state === "pending" || one.state === "approved"),
-        ) ?? null
-      );
+        )
+        .toReversed();
     },
+    /** Whether a bot's call is being held for this request right now. */
+    held: (id: string) => Boolean(waiters.get(id)?.size),
 
     /**
      * Uses the approvals of these calls, all or none, once each. Decided and marked in one go, so two calls at the same moment
@@ -384,7 +402,7 @@ export function createCallApprovalRoutes({
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
   checkOrigin: (req: IncomingMessage) => boolean;
-  /** Makes the request's limited "Always", before it is approved. */
+  /** Makes the request's limited "Always", once this yes was the answer that counted. */
   always?: (request: CallRequest) => Promise<void>;
   /** A person answered, for the action log. */
   answered?: (req: IncomingMessage, request: CallRequest, decision: "approve" | "deny", always: boolean) => void;
@@ -416,11 +434,25 @@ export function createCallApprovalRoutes({
       if (forever && (!who.mayAlways || request.subject.kind !== "tool" || !request.subject.limit))
         return (send(res, 403, { error: "This can't be allowed for always.", code: "no-always" }, noStore), true);
       try {
-        if (forever && request.state === "pending") await always(request);
         const done = await approvals.decide(id, body.decision, who.name);
-        answered(req, done, body.decision, forever);
+        // Only now: a refusal given at the same moment by someone else leaves no rule behind.
+        const saved =
+          forever &&
+          (await always(done).then(
+            () => true,
+            () => false,
+          ));
+        answered(req, done, body.decision, saved);
         return (
-          send(res, 200, { request: viewOf(done, { mayAnswer: true, mayAlways: who.mayAlways }) }, noStore),
+          send(
+            res,
+            200,
+            {
+              request: viewOf(done, { mayAnswer: true, mayAlways: who.mayAlways }),
+              ...(forever && !saved ? { alwaysFailed: true } : {}),
+            },
+            noStore,
+          ),
           true
         );
       } catch (error) {

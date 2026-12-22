@@ -26,6 +26,10 @@ uqr (https://github.com/unjs/uqr)
   Generates QR codes in the browser. Copyright (c) Project Nayuki and
   Copyright (c) 2023 Anthony Fu <https://github.com/antfu>, under the MIT license below.
 
+postal-mime (https://github.com/postalsys/postal-mime)
+  Reads the whole e-mails a bot asks to send, for the approval card. Copyright (c) 2021-2025 Andris Reinman,
+  MIT No Attribution License (MIT-0).
+
 json-render (https://github.com/vercel-labs/json-render)
   The cards a bot draws in the chat are drawn with @json-render/core and @json-render/react (pinned
   to 0.24.0), which read the flat spec and draw it with Kinbot's own components; zod is their peer.

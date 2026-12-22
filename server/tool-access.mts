@@ -33,6 +33,9 @@ import {
   type ToolMark,
   type ToolView,
 } from "../shared/tool-access.mts";
+import { randomUUID } from "node:crypto";
+import { callHash } from "./call-approvals.mts";
+import { covers, limitOf, type AlwaysSpec } from "./call-subject.mts";
 import { askedByPerson, MORE_ACCESS_REFUSED } from "./gate.mts";
 import { createExistedMark } from "./existed-mark.mts";
 import { replaceFile } from "./safe-write.mts";
@@ -44,6 +47,8 @@ const failure = (message: string, status: number, code?: string) =>
 // ---------- the file ----------
 
 export type BotAccess = { apps: Record<string, AppSetting> };
+/** A limited "Always" as it is kept: what it covers (call-subject.mts), when and by whom. */
+export type AlwaysRule = AlwaysSpec & { id: string; at: string; by: string };
 export type AccessFile = {
   version: 1;
   seededAt: string;
@@ -65,6 +70,7 @@ export type AccessFile = {
   settings: Record<string, BotAccess>;
   /** The MCP servers the gateway has seen a bot call through it: only those can be limited. */
   routed: Record<string, string[]>;
+  always: Record<string, AlwaysRule[]>;
 };
 export type Read = AccessFile | "unreadable";
 
@@ -91,6 +97,9 @@ function parseFile(value: unknown): AccessFile | null {
     }
     settings[slug] = { apps };
   }
+  const always = value.always ?? {};
+  if (!record(always) || !Object.values(always).every((rules) => Array.isArray(rules) && rules.every(isRule)))
+    return null;
   return {
     version: 1,
     seededAt: value.seededAt,
@@ -102,7 +111,22 @@ function parseFile(value: unknown): AccessFile | null {
     later: lists(value.later) ? value.later : {},
     settings,
     routed: value.routed,
+    always: always as Record<string, AlwaysRule[]>,
   };
+}
+
+/** A rule that allows calls is read whole or not at all. */
+function isRule(value: unknown): value is AlwaysRule {
+  if (!record(value) || !record(value.fixed) || !strings(value.free)) return false;
+  if (!["id", "appId", "tool", "toolTitle", "recipient", "at", "by"].every((key) => typeof value[key] === "string"))
+    return false;
+  if (typeof value.others !== "number" || !Object.values(value.fixed).every((hash) => typeof hash === "string"))
+    return false;
+  const max = value.max;
+  return (
+    max === null ||
+    (record(max) && typeof max.path === "string" && typeof max.amount === "number" && Number.isFinite(max.amount))
+  );
 }
 
 const emptyFile = (bots: readonly string[], startedOver: readonly string[] = []): AccessFile => ({
@@ -116,12 +140,13 @@ const emptyFile = (bots: readonly string[], startedOver: readonly string[] = [])
   later: {},
   settings: {},
   routed: {},
+  always: {},
 });
 
 /** Whether the file holds a limit: one that only says what was there is no loss. */
 const decided = (file: AccessFile) =>
   file.startedOver.length > 0 ||
-  [file.settings, file.later].some((part) => Object.values(part).some((one) => size(one) > 0));
+  [file.settings, file.always, file.later].some((part) => Object.values(part).some((one) => size(one) > 0));
 const size = (value: BotAccess | readonly unknown[]) =>
   Array.isArray(value) ? value.length : Object.keys((value as BotAccess).apps).length;
 
@@ -362,6 +387,11 @@ const toolViews = (
   });
 };
 
+const rulesView = (file: AccessFile, slug: string, app: string): AppView["always"] =>
+  (file.always[slug] ?? [])
+    .filter((rule) => rule.appId === app)
+    .map((rule) => ({ id: rule.id, tool: rule.tool, toolTitle: rule.toolTitle, ...limitOf(rule), at: rule.at }));
+
 export function createToolAccess({
   store,
   catalog,
@@ -369,7 +399,6 @@ export function createToolAccess({
   listMs = 2_000,
   mcpServers = async () => [],
   allServers,
-  always = async () => [],
   onChange = () => {},
   onNewApp = () => {},
   now = () => new Date(),
@@ -384,8 +413,6 @@ export function createToolAccess({
   allServers?: () => Promise<readonly string[]>;
   /** The owner's MCP servers this bot has. */
   mcpServers?: (slug: string) => Promise<McpServerRef[]>;
-  /** The limited "Always" of an app (call-rules.mts). */
-  always?: (slug: string, app: string) => Promise<AppView["always"]>;
   onChange?: (slug: string) => void;
   /** An app was connected that wasn't there before: these bots of before lose Executor's programs. */
   onNewApp?: (slugs: string[]) => void;
@@ -585,6 +612,39 @@ export function createToolAccess({
     onChange(slug);
   }
 
+  /** Whether a limited "Always" of the bot covers this call. What can't be read covers nothing. */
+  async function allowedByRule(slug: string, app: string, tool: string, input: unknown) {
+    const file = await store.read();
+    if (file === "unreadable") return false;
+    return (file.always[slug] ?? []).some((rule) => rule.appId === app && rule.tool === tool && covers(rule, input));
+  }
+
+  async function addRule(slug: string, spec: AlwaysSpec, by: string) {
+    await store.change((file) => {
+      // The same tool and destination again is one rule, with the newer amount.
+      const same = (rule: AlwaysRule) =>
+        rule.appId === spec.appId && rule.tool === spec.tool && callHash(rule.fixed) === callHash(spec.fixed);
+      file.always[slug] = [
+        ...(file.always[slug] ?? []).filter((rule) => !same(rule)),
+        { ...spec, id: randomUUID(), at: now().toISOString(), by },
+      ].slice(-100);
+    });
+    onChange(slug);
+  }
+
+  async function removeRule(slug: string, id: string) {
+    let gone = false;
+    await store.change((file) => {
+      const rules = file.always[slug] ?? [];
+      const kept = rules.filter((rule) => rule.id !== id);
+      gone = kept.length !== rules.length;
+      if (!gone) return false;
+      file.always[slug] = kept;
+    });
+    if (gone) onChange(slug);
+    return gone;
+  }
+
   /** Where an MCP server of the owner's stands for this bot, and whether its tools are known here. */
   async function server(
     slug: string,
@@ -658,7 +718,7 @@ export function createToolAccess({
           tools || (state !== "unchanged" && !app.connected)
             ? toolViews(state, tools, state === "unchanged" ? {} : state.known)
             : null,
-        always: await always(slug, app.id),
+        always: rulesView(file, slug, app.id),
       });
     }
     // The servers the bot has on, and those it was seen calling through the gateway: what is limited can always be seen here.
@@ -680,7 +740,7 @@ export function createToolAccess({
         limitable,
         tools:
           limitable && (tools || stored) ? toolViews(shown, tools, shown === "unchanged" ? {} : shown.known) : null,
-        always: await always(slug, id),
+        always: rulesView(file, slug, id),
       });
     }
     return { unreadable: false, executor, limited: await limited(slug), apps: views, tightenOnly };
@@ -766,6 +826,9 @@ export function createToolAccess({
     check,
     view,
     set,
+    allowedByRule,
+    addRule,
+    removeRule,
     sawServer,
     server,
     /** The bots there are now are written down (no network): a bot made from now on starts at the defaults. */
@@ -801,8 +864,9 @@ export function createToolAccess({
     },
     /** The levels of a bot that comes from another profile, as they were there. One with none written, a bot of before there included,
      * starts at the defaults, as every bot that is new here. */
-    adopt: (slug: string, from: BotAccess) =>
+    adopt: (slug: string, from: BotAccess, always: readonly AlwaysRule[] = []) =>
       store.change((next) => {
+        next.always[slug] = [...(next.always[slug] ?? []), ...always].slice(-100);
         next.settings[slug] = { apps: { ...from.apps, ...next.settings[slug]?.apps } };
       }),
     /** A bot that goes takes its settings with it, or one made later with its name would have them. */
@@ -814,6 +878,7 @@ export function createToolAccess({
             next.startedOver.includes(slug) ||
             next.settings[slug] ||
             next.routed[slug] ||
+            next.always[slug] ||
             next.free[slug];
           if (!had) return false;
           next.bots = next.bots.filter((one) => one !== slug);
@@ -821,6 +886,7 @@ export function createToolAccess({
           delete next.free[slug];
           delete next.settings[slug];
           delete next.routed[slug];
+          delete next.always[slug];
         })
         .then(() => {}),
     reset: async () => {
@@ -836,6 +902,7 @@ export type ToolAccess = ReturnType<typeof createToolAccess>;
 // ---------- routes ----------
 
 const ROUTE = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access$/u;
+const RULE_ROUTE = /^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u;
 
 export function createToolAccessRoutes({
   access,
@@ -872,6 +939,15 @@ export function createToolAccessRoutes({
         await access.reset();
         wasReset(req);
         return (send(res, 200, { ok: true }, noStore), true);
+      }
+      const rule = RULE_ROUTE.exec(url.pathname);
+      if (rule && req.method === "DELETE") {
+        const [, bot, id] = rule;
+        if (!checkOrigin(req)) return (send(res, 403, { error: "forbidden origin" }), true);
+        if (!(await knowsBot(bot!))) return (send(res, 404, { error: "Bot not found" }), true);
+        // Taking a rule away is anyone's who manages the bot.
+        if (!(await access.removeRule(bot!, id!))) return (send(res, 404, { error: "No such rule." }, noStore), true);
+        return (send(res, 200, await access.view(bot!, askedByPerson(req)), noStore), true);
       }
       const slug = ROUTE.exec(url.pathname)?.[1];
       if (!slug || (req.method !== "GET" && req.method !== "PUT")) return false;

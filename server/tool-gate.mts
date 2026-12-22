@@ -5,8 +5,10 @@
 // Executor's own tools: `skills`, `search` and `describe` only read what there is. `call` names each app tool it calls, so each is
 // checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
 // doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
-import { callHash, type CallApprovals, type CallPlace, type CallRequest, type NewRequest } from "./call-approvals.mts";
-import { details, plain } from "./call-subject.mts";
+import { callHash, type CallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
+import { CallRefused, checkCaps } from "./call-caps.mts";
+import { createCallReader, type CallReader } from "./call-reader.mts";
+import { changes, destination, plain, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
 
@@ -77,19 +79,18 @@ export type GateVerdict = { ok: true; approved: boolean } | { ok: false; text: s
 
 export type ToolGateDeps = {
   access: Pick<ToolAccess, "limited" | "check" | "server" | "sawServer">;
-  approvals: Pick<CallApprovals, "ensure" | "previous" | "take" | "wait" | "get" | "block">;
+  approvals: Pick<CallApprovals, "ensure" | "related" | "held" | "take" | "wait" | "get" | "block">;
   botName: (slug: string) => Promise<string>;
   /** The conversations a call may come from (call-origin.mts), of `threadId` when that is known; none when it can't be told. */
   origin?: (slug: string, threadId?: string | null) => Promise<CallPlace[]>;
   /** Which Executor this bot's calls go to: part of what is approved. */
   executorKey?: (slug: string) => string | null;
-  /** What the card shows of a call (call-subject.mts); PR by PR it grows. */
+  /** Takes what must not be shown out of a value. */
   mask?: (text: string) => string;
-  subject?: (input: unknown, base: SubjectBase, before: CallRequest | null) => NewRequest["subject"];
+  /** Reads the calls a person is asked about, away from the gateway's own thread (call-reader.mts). */
+  reader?: CallReader;
   /** A limited "Always" that covers this call. */
   allowedByRule?: (slug: string, app: string, tool: string, input: unknown) => Promise<boolean>;
-  /** Whether a new request of this tool asks the same thing again with other values. */
-  sameThing?: (before: CallRequest, subject: NewRequest["subject"]) => boolean;
   holdMs?: number;
   log?: (line: string) => void;
 };
@@ -131,10 +132,8 @@ export function createToolGate({
   origin = async () => [],
   executorKey = () => null,
   mask = (text) => text,
-  subject,
+  reader = createCallReader({ mask }),
   allowedByRule = async () => false,
-  // Two requests of one tool are two things: one never takes the other's place.
-  sameThing = () => false,
   holdMs = HOLD_MS,
   log = () => {},
 }: ToolGateDeps) {
@@ -147,16 +146,21 @@ export function createToolGate({
    */
   const questions = new Map<string, Asker[]>();
 
-  const build: NonNullable<ToolGateDeps["subject"]> =
-    subject ??
-    ((input, base) => ({
-      kind: "tool",
-      ...base,
-      fields: [],
-      details: details(input, mask),
-      changed: [],
-      limit: null,
-    }));
+  /**
+   * The request this call is another version of, for "the value changed": one still waiting for the same destination, or one
+   * approved and not used (the bot had a yes in hand and asks something else).
+   */
+  async function changedFrom(slug: string, group: string, about: ToolSubject, batch: ReadonlySet<string>) {
+    const others = (await approvals.related(slug, group)).flatMap((one) =>
+      one.subject.kind === "tool" && !batch.has(one.id) ? [{ ...one, subject: one.subject }] : [],
+    );
+    const to = destination(about);
+    return (
+      others.find((one) => to && destination(one.subject) === to) ??
+      others.find((one) => one.state === "approved") ??
+      null
+    );
+  }
 
   /**
    * Whether these calls may run now: all or none. A call that asks is held for the person's answer; an approval is used once, by
@@ -168,9 +172,25 @@ export function createToolGate({
     signal?: AbortSignal,
     threadId?: string | null,
   ): Promise<GateVerdict> {
+    try {
+      return await decideOn(slug, calls, signal, threadId);
+    } catch (error) {
+      // One a person can't be asked about: the bot is told why, and nothing ran.
+      if (error instanceof CallRefused) return { ok: false, text: error.message };
+      throw error;
+    }
+  }
+  async function decideOn(
+    slug: string,
+    calls: readonly GateCall[],
+    signal?: AbortSignal,
+    threadId?: string | null,
+  ): Promise<GateVerdict> {
+    // Reading the call, and waiting for others of the bot's to be read, is part of the time it is held.
+    const until = Date.now() + holdMs;
     let waiting: CallRequest[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
-      const asking = new Map<string, { call: GateCall; base: SubjectBase; times: number }>();
+      const asking = new Map<string, { call: GateCall; base: SubjectBase; input: string; times: number }>();
       for (const call of calls) {
         const found = await access.check(slug, call.app, call.tool);
         if (!found.ok) return { ok: false, text: WHY[found.why] };
@@ -189,13 +209,16 @@ export function createToolGate({
             text: `No access: the owner hasn't let you use "${base.toolTitle}" in ${base.appName}. Nothing ran. Say so in the conversation and don't try another way to do it.`,
           };
         }
+        // Before anything reads it: a rule, its hash, its card.
+        if (found.level === "ask") checkCaps(call.input);
         if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input))) {
-          const same = callHash({ app: call.app, tool: call.tool, input: call.input });
-          asking.set(same, { call, base, times: (asking.get(same)?.times ?? 0) + 1 });
+          const input = callHash(call.input);
+          const same = `${call.app}\n${call.tool}\n${input}`;
+          asking.set(same, { call, base, input, times: (asking.get(same)?.times ?? 0) + 1 });
         }
       }
       // The same call written twice is one request that says so, and its approval is for that many times: never for one of them.
-      const asks = [...asking.values()].map(({ call, base, times }) => ({
+      const asks = [...asking.values()].map(({ call, base, input, times }) => ({
         call,
         base,
         times,
@@ -203,7 +226,7 @@ export function createToolGate({
           on: executorKey(slug),
           app: call.app,
           tool: call.tool,
-          input: call.input,
+          input,
           ...(times > 1 ? { times } : {}),
         }),
       }));
@@ -219,20 +242,45 @@ export function createToolGate({
       waiting = [];
       const bot = { slug, name: await botName(slug) };
       const from = await origin(slug, threadId).catch(() => []);
-      for (const { call, hash, base, times } of asks) {
+      /** The requests of this very call: two of them are two things asked, never one changed. */
+      const batch = new Set<string>();
+      const read = await reader(
+        slug,
+        asks.map(({ call, base }) => ({ input: call.input, base })),
+      );
+      for (const [index, { call, hash, times }] of asks.entries()) {
         const group = `tool:${call.app}.${call.tool}`;
-        const before = await approvals.previous(slug, group);
-        const about = build(call.input, base, before && before.hash !== hash ? before : null);
-        if (times > 1 && about.kind === "tool") about.times = times;
-        waiting.push(
-          await approvals.ensure({ bot, hash, group, subject: about, from }, (old) => sameThing(old, about)),
+        const { subject, rule, prints } = read[index]!;
+        if (times > 1) subject.times = times;
+        const before = await changedFrom(slug, group, subject, batch);
+        if (before && before.hash !== hash) {
+          const { list, more } = changes(before, { subject, prints });
+          // The hash says it is another call: with nothing to point at, that much is said.
+          subject.changed = list.length
+            ? list
+            : [{ kind: "other", path: "…", before: null, after: null, unseen: true }];
+          if (more) subject.changedMore = more;
+          subject.before = before.state === "approved" ? "approved" : "asked";
+        }
+        const request = await approvals.ensure(
+          { bot, hash, group, subject, from, prints, ...(rule ? { rule } : {}) },
+          // A request nobody is waiting on any more, for the same destination with other values, is the old one.
+          (old) =>
+            !batch.has(old.id) &&
+            old.state === "pending" &&
+            !approvals.held(old.id) &&
+            old.subject.kind === "tool" &&
+            destination(subject) !== "" &&
+            destination(old.subject) === destination(subject),
         );
+        batch.add(request.id);
+        waiting.push(request);
       }
       if (waiting.some((one) => one.state === "denied"))
         return { ok: false, text: "The person refused this call. Nothing ran. Don't try another way; tell them." };
       await approvals.wait(
         waiting.filter((one) => one.state === "pending").map((one) => one.id),
-        holdMs,
+        Math.max(until - Date.now(), Math.min(holdMs, 5_000)),
         signal,
       );
     }

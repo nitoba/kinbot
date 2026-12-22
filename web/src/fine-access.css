@@ -470,4 +470,7 @@
   .kin-call-fields > div {
     grid-template-columns: minmax(72px, 110px) minmax(0, 1fr);
   }
+  .kin-call-fields > div[data-words] {
+    grid-template-columns: 1fr;
+  }
 }

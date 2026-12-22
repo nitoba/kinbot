@@ -1,13 +1,14 @@
 // "Acesso fino" (DESIGN.md, 2026-12-21): what a bot may do in each app, tool by tool. Pure rules shared by the gateway, which
 // enforces them, and the page, which draws them. An app a bot had before this existed stays as it was ("unchanged") until the
-// owner picks a level; everything else starts at "write", where the tools that send, pay or delete ask first. A tool that
+// owner picks a level; everything else starts at "write", where the tools that send, pay or delete ask first, and so does one nobody can tell apart. A tool that
 // appears after the owner last decided starts at "no".
 
 export type AppLevel = "none" | "read" | "write" | "custom";
 export const APP_LEVELS: readonly AppLevel[] = ["none", "read", "write", "custom"];
 export type ToolLevel = "no" | "ask" | "yes";
 export type ToolKind = "read" | "write";
-export type ToolMark = "sends" | "pays" | "deletes";
+/** "unclear": nothing says what it does, or it does whatever it is given (SQL, a program). */
+export type ToolMark = "sends" | "pays" | "deletes" | "unclear";
 export type ToolClass = { kind: ToolKind; marks: ToolMark[] };
 
 /** A tool as the server that has it describes it. */
@@ -35,47 +36,76 @@ const words = (text: string) =>
   text
     .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
     .replace(/([A-Z]+)([A-Z][a-z])/g, "$1 $2")
+    .replace(/([A-Za-z])(\d)/g, "$1 $2")
+    .replace(/(\d)([A-Za-z])/g, "$1 $2")
     .toLowerCase()
     .split(/[^a-z0-9]+/)
     .filter(Boolean);
 
 const set = (list: string) => new Set(list.split(" "));
 const SENDS = set(
-  "send sends sendmessage sendemail publish publishes post reply replies forward share shares invite notify tweet dispatch submit broadcast enviar envia envie publicar responder encaminhar compartilhar convidar",
+  "send sends sent sendmessage sendemail publish publishes post reply replies forward share shares invite invites notify tweet dispatch submit broadcast enviar envia envie publicar responder encaminhar compartilhar convidar",
 );
 const PAYS = set(
-  "pay pays payment payments transfer transfers charge refund refunds purchase buy checkout withdraw payout payouts pix pagar paga pague transferir transferencia comprar cobrar",
+  "pay pays payment payments transfer transfers charge refund refunds purchase buy sell checkout withdraw deposit payout payouts pix wire wires donate donates donation tip remit settle bid pagar paga pague transferir transferencia comprar cobrar doar",
 );
 const DELETES = set(
-  "delete deletes remove removes destroy purge erase trash wipe drop cancel revoke unsubscribe clear truncate discard uninstall apagar apaga excluir remover cancelar",
+  "delete deletes remove removes destroy purge erase trash wipe drop cancel revoke unsubscribe clear truncate discard uninstall rid apagar apaga excluir remover cancelar",
 );
-const WRITES = set(
-  "create update add set put patch write insert upload move rename edit modify mark star archive unarchive copy enable disable start stop run execute exec trigger approve reject assign close reopen merge reset import export restore apply draft save register book schedule confirm accept decline lock unlock pin unpin follow unfollow generate sync deploy install connect disconnect link unlink comment react join leave mute block upsert duplicate clone complete resolve finalize void issue query sql replace subscribe grant change toggle rotate sign append push kick ban retry rerun process convert transform empty flush kill terminate shutdown restart switch swap turn activate deactivate criar atualizar alterar editar salvar gravar mover adicionar definir",
+/** Changes that say what they do and neither send, pay nor delete. */
+const CHANGES = set(
+  "create update add set put patch write insert upload move rename edit modify mark star archive unarchive copy enable disable start stop close reopen merge reset import export restore draft save replace register book schedule lock unlock pin unpin follow unfollow generate sync deploy install connect disconnect link unlink comment react join leave mute block upsert duplicate clone complete resolve issue subscribe toggle append restart switch turn activate deactivate assign confirm accept decline criar atualizar alterar editar salvar gravar mover adicionar definir",
+);
+/** Words of a tool that may do anything at all: what it does is in what it is given. */
+const ANYTHING = set(
+  "run execute exec trigger query sql approve reject apply void finalize grant change rotate sign push kick ban retry rerun process convert transform empty flush kill terminate shutdown swap command commands shell bash script eval code graphql request http webhook",
 );
 /** Words that may be the thing read as well as the action: after a leading "get" or "list" they are the thing ("get_post"). */
 const THINGS = set(
-  "post reply replies share shares invite tweet payment payments transfer transfers charge refund refunds purchase checkout payout payouts pix transferencia trash draft comment issue star mark link copy book schedule lock run trigger import export archive block sign process query branch release change register follow merge",
+  "post reply replies share shares invite invites tweet payment payments transfer transfers charge refund refunds purchase checkout deposit payout payouts pix donation tip bid transferencia trash draft comment issue star mark link copy book schedule lock run trigger import export archive block sign process query branch release change register follow merge script code command commands request webhook",
 );
 /** Of those, the ones that are never the action by themselves: a tool that says it reads isn't doubted for them. */
-const NOUNS = set("payment payments transfers refunds payout payouts shares replies transferencia");
-/** What a tool that only reads starts with. "status" and the like say it only when they are the whole of it. */
+const NOUNS = set("payment payments transfers refunds payout payouts shares replies donation transferencia");
+/** What a tool that only reads starts with. "status" says it only when it is the whole of it. */
 const READS = set(
   "get gets list lists search searches read reads find finds fetch describe show view count lookup inspect retrieve check download listar buscar ler consultar obter",
 );
 const LEADS = set("get gets list lists fetch search retrieve listar buscar obter");
-/** One tool doing two things ("read_and_forward"), or something to somewhere ("get_or_create"). */
+/** One tool doing two things ("read_and_forward", "get_or_create"). */
 const JOINS = set("and or then");
-/** Things that are sent by being what the tool does ("email_customer"). */
-const SENT = set("email mail message sms text dm");
+/** Things that are sent by being what the tool does ("email_customer"), or by being made ("create_message"). */
+const SENT = set("email mail message sms text dm comment");
+const MESSAGES = set(
+  "email emails mail mails message messages sms dm dms chat comment comments reply replies invite invites invitation invitations notification notifications mensagem mensagens comentario convite",
+);
+const MAKES = set("create add insert put new make compose write append schedule upsert criar adicionar escrever");
+/** "check" ticks a thing off as often as it looks at it: it only reads what can only be looked at. */
+const LOOKED_AT = set(
+  "status balance availability health existence exists eligibility permission permissions limits quota spelling grammar",
+);
+/** "list" puts these up for sale as often as it lists them. */
+const LISTED = set("item product property house car nft token asset offer sale");
 
-const isWriteWord = (word: string) => SENDS.has(word) || PAYS.has(word) || DELETES.has(word) || WRITES.has(word);
+/** Strong words stuck to another one ("deleteall", "bulksend"), but for the words that only look so. */
+const GLUED = ["delete", "remove", "destroy", "purge", "erase", "wipe", "send", "publish", "transfer", "refund", "pay"];
+const NOT_GLUED = set(
+  "payload payloads payroll payee payer payable paypal paid sender senders sendgrid removed removal deleted publisher publishers published transferred refunded undeleted",
+);
+function plainWord(word: string): string {
+  if (NOT_GLUED.has(word) || PAYS.has(word) || SENDS.has(word) || DELETES.has(word)) return word;
+  return GLUED.find((strong) => word.startsWith(strong) || word.endsWith(strong)) ?? word;
+}
+const wordsOf = (text: string) => words(text).map(plainWord);
+
+const isWriteWord = (word: string) =>
+  SENDS.has(word) || PAYS.has(word) || DELETES.has(word) || CHANGES.has(word) || ANYTHING.has(word);
 /** The first word of a description, as it is or without its third person ("Sends", "Deletes"). */
 const verbOf = (text: string) => {
-  const first = words(text)[0] ?? "";
-  return isWriteWord(first) || !first.endsWith("s") ? first : first.slice(0, -1);
+  const first = wordsOf(text)[0] ?? "";
+  return isWriteWord(first) || !first.endsWith("s") ? first : plainWord(first.slice(0, -1));
 };
 
-const partsOf = (name: string) => name.split(/[./:]+/).map(words);
+const partsOf = (name: string) => name.split(/[./:]+/).map(wordsOf);
 /** The first word of what a tool does: of its name's last part. */
 const leadOf = (name: string) => partsOf(name).findLast((part) => part.length > 0)?.[0] ?? "";
 
@@ -90,7 +120,10 @@ function readsByName(name: string): boolean {
   if (lead === "status" && last.length === 1) return !parts.flat().some(isWriteWord);
   if (!READS.has(lead)) return false;
   const rest = [...parts.slice(0, -1).flat(), ...last.slice(1)];
-  if (rest.some((word) => JOINS.has(word)) || (lead === "check" && ["in", "out"].includes(last[1] ?? ""))) return false;
+  if (rest.some((word) => JOINS.has(word))) return false;
+  if (lead === "check" && !(last.length > 1 && LOOKED_AT.has(last.at(-1)!))) return false;
+  if ((lead === "list" || lead === "lists") && last.length > 1 && last.slice(1).some((word) => LISTED.has(word)))
+    return false;
   return !rest.some((word) => isWriteWord(word) && !(LEADS.has(lead) && THINGS.has(word)));
 }
 
@@ -102,10 +135,11 @@ function writesByName(name: string): boolean {
   return parts.flat().some((word) => isWriteWord(word) && !THINGS.has(word));
 }
 
-/** Reading or writing, and whether it sends, pays or deletes. When in doubt: writing. */
+/** Reading or writing, and whether it sends, pays or deletes. When in doubt: writing, and asking. */
 export function classifyTool(facts: ToolFacts): ToolClass {
-  const name = words(facts.name);
+  const name = partsOf(facts.name).flat();
   const verb = verbOf(facts.description ?? "");
+  const about = wordsOf((facts.description ?? "").slice(0, 200)).slice(0, 6);
   const hints = facts.annotations;
   const byName = readsByName(facts.name);
   const saysWrite = hints?.readOnlyHint === false || hints?.destructiveHint === true || facts.readOnly === false;
@@ -119,9 +153,22 @@ export function classifyTool(facts: ToolFacts): ToolClass {
   const marks: ToolMark[] = [];
   // The things in a name that reads ("get_post") aren't what it does.
   const has = (list: ReadonlySet<string>) => (!byName && name.some((word) => list.has(word))) || list.has(verb);
-  if (has(SENDS) || (!byName && SENT.has(leadOf(facts.name)))) marks.push("sends");
+  /** Making a message is sending it: nothing here says it stays a draft, unless it says so. */
+  const makesMessage = (list: readonly string[]) =>
+    list.some((word) => MAKES.has(word)) &&
+    list.some((word) => MESSAGES.has(word)) &&
+    !list.some((word) => word === "draft" || word === "drafts" || word === "rascunho");
+  if (
+    has(SENDS) ||
+    (!byName && SENT.has(leadOf(facts.name))) ||
+    makesMessage(name) ||
+    (MAKES.has(verb) && makesMessage([verb, ...about]))
+  )
+    marks.push("sends");
   if (has(PAYS)) marks.push("pays");
   if (has(DELETES) || hints?.destructiveHint === true) marks.push("deletes");
+  // What runs whatever it is given, or says nothing this list knows, can't be told apart from what sends or deletes.
+  if (!marks.length && (has(ANYTHING) || !has(CHANGES))) marks.push("unclear");
   return { kind: "write", marks };
 }
 
@@ -235,7 +282,7 @@ export function withTool(
   return { level: "custom", tools: levels, known, setAt: now };
 }
 
-const KNOWN_SIG = /^(r|w(:(pays|sends|deletes)(,(pays|sends|deletes))*)?)$/;
+const KNOWN_SIG = /^(r|w(:(pays|sends|deletes|unclear)(,(pays|sends|deletes|unclear))*)?)$/;
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === "object" && !Array.isArray(value);
 export const isToolLevel = (value: unknown): value is ToolLevel => value === "no" || value === "ask" || value === "yes";

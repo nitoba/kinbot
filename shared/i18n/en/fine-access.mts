@@ -2,7 +2,8 @@
 // one exact call, and the log's lines for them.
 export const EN_FINE_ACCESS = {
   "tools.title": "Apps and tools",
-  "tools.sub": "What this bot can do in each app. Tools that send, pay or delete start at “Ask first”.",
+  "tools.sub":
+    "What this bot can do in each app. Tools that send, pay or delete, and those Kinbot can't tell apart, start at “Ask first”.",
   "tools.bots": "Bots",
   "tools.breadcrumb": "Where you are",
   "tools.open": "Apps and tools",
@@ -30,6 +31,7 @@ export const EN_FINE_ACCESS = {
   "tools.mark.sends": "Sends",
   "tools.mark.pays": "Pays",
   "tools.mark.deletes": "Deletes",
+  "tools.mark.unclear": "Can't tell",
   "tools.new": "New",
   "tools.newTitle": "{app} has a new tool: “{tool}”",
   "tools.newTitleMany": "{app} has {count} new tools",
@@ -65,7 +67,7 @@ export const EN_FINE_ACCESS = {
   "tools.unreadable.text": "Until this is fixed, bots can't use any app tool.",
   "tools.unreadable.reset": "Start over with safe defaults",
   "tools.unreadable.confirm":
-    "Every bot goes to the defaults: tools that send, pay or delete ask first. The old file is kept aside.",
+    "Every bot is limited: tools that send, pay or delete, and those Kinbot can't tell apart, ask first, and Executor's programs, which do many steps at once, turn off. On each bot's page, “Back to how it was” undoes it app by app. The old file is kept aside.",
   "tools.first.title": "Limit what {bot} can do?",
   "tools.first.text":
     "This is the first limit on this bot. With any limit, it calls the apps one tool at a time: Executor's programs, which do many steps at once, go off for it in every app. Routines that use them may stop working. You can go back to how it was in {app}.",
@@ -77,7 +79,12 @@ export const EN_FINE_ACCESS = {
   "tools.missing.title": "The access levels are gone",
   "tools.missing.text":
     "The file with what each bot can do was here and isn't any more. Until you decide, bots can't use any app tool. If you moved Kinbot to another computer, bring its keys folder too.",
-  "tools.missing.confirm": "Every bot goes to the defaults: tools that send, pay or delete ask first.",
+  "tools.missing.confirm":
+    "Every bot is limited: tools that send, pay or delete, and those Kinbot can't tell apart, ask first, and Executor's programs, which do many steps at once, turn off. On each bot's page, “Back to how it was” undoes it app by app.",
+  "tools.notReady.apps":
+    "Executor isn't answering, so Kinbot can't write down which apps the bots already have, and the new one would come in with no limit. Nothing was connected. Try again in a moment.",
+  "tools.notReady.servers":
+    "T3 Code isn't answering, so Kinbot can't write down which servers the bots already have, and a new one would come in with no limit. Nothing was changed. Try again in a moment.",
   "tools.saveFailed": "Couldn't save. Try again.",
   "tools.saved": "Saved",
 

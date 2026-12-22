@@ -13,6 +13,7 @@ import { twinNames, type TwinState } from "./loopback-twin.mts";
 import { PRODUCT_NAME } from "../shared/brand.mts";
 import { formatDate } from "../shared/i18n/index.mts";
 import { ownerLocale, tr } from "./owner-language.mts";
+import type { FoundAbove } from "./above-folders.mts";
 import { STARTED_EMPTY, type StartedEmpty } from "./keys-kept.mts";
 import type { MessageKey } from "../shared/i18n/index.mts";
 import path from "node:path";
@@ -490,6 +491,8 @@ export type FoldersReport = {
   lost: StartedEmpty | null;
   /** (#175) Copies of hidden folders and files a bot can read (leftovers.mts); only while bots are isolated. */
   leftovers: string[];
+  /** Files above the bots' folders that their sessions read or run (`findAbove`). */
+  above?: { planted: FoundAbove[]; yours: FoundAbove[] };
 };
 
 /** The words for each file of the keys' folder that Health can name; any other is named by its file. */
@@ -508,6 +511,9 @@ const KEY_WORDS: Record<string, MessageKey> = {
   "vault-key": "health.keys.what.vault",
   "secrets.env": "health.keys.what.secrets",
 };
+
+const aboveLines = (found: FoundAbove[]) =>
+  found.map(({ file, does }) => tr(does === "runs" ? "health.above.runs" : "health.above.obeyed", { file }));
 
 /** (#162, #175) The keys' folder that started again without what it had, and the copies of hidden folders a bot can read. */
 export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
@@ -552,6 +558,29 @@ export function foldersChecks(report: FoldersReport | null): HealthCheck[] {
       action: { id: "guide", label: tr("health.copies.show") },
       guide: [...report.leftovers, tr("health.copies.how")],
       needsYou: true,
+    });
+  const { planted = [], yours = [] } = report.above ?? {};
+  if (planted.length)
+    rows.push({
+      id: "files-above",
+      group: "data",
+      title: tr("health.above.title"),
+      state: "warn",
+      message: tr("health.above.message", { count: planted.length, product: PRODUCT_NAME }),
+      action: { id: "guide", label: tr("health.above.show") },
+      guide: [...aboveLines(planted), tr("health.above.how", { product: PRODUCT_NAME })],
+      needsYou: true,
+    });
+  // They may well be the owner's own: said once, never as something wrong.
+  if (yours.length)
+    rows.push({
+      id: "files-above-yours",
+      group: "data",
+      title: tr("health.above.yoursTitle"),
+      state: "optional",
+      message: tr("health.above.yours", { count: yours.length }),
+      action: { id: "guide", label: tr("health.above.show") },
+      guide: aboveLines(yours),
     });
   return rows;
 }

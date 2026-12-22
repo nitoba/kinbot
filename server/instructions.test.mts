@@ -1,11 +1,13 @@
 import assert from "node:assert/strict";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import path, { join } from "node:path";
 import { test } from "node:test";
 import { MANAGED_END, MANAGED_START, replaceCustom, splitManaged } from "./bot-template.mts";
 import {
   INSTRUCTION_LIMITS,
+  pointClaudeAtAgents,
   readAdoptedInstructions,
   readInstructions,
   readTextIfExists,
@@ -13,6 +15,7 @@ import {
   sanitizeInstructions,
 } from "./instructions.mts";
 import { renderAgentsMd, mergeManaged } from "./bot-template.mts";
+import { testDir } from "./testdirs.mts";
 
 const managed = `${MANAGED_START}\n# You are Alpha\n\nManaged text.\n${MANAGED_END}`;
 
@@ -224,4 +227,20 @@ test("an adopted Bot's size check counts the section the text is wrapped in", as
   const result = await saveInstructions(target, { text: "y".repeat(200), expectedRevision: before.revision });
   assert.equal(result.ok, false);
   if (!result.ok) assert.match(result.message, /limit is 32,000/u);
+});
+
+test("Claude is pointed at AGENTS.md where CLAUDE.md is missing or empty, and one with text is left alone", async () => {
+  const dir = testDir("claude-file-");
+  const file = path.join(dir, "CLAUDE.md");
+  writeFileSync(path.join(dir, "AGENTS.md"), "mine\n");
+  writeFileSync(file, "");
+  await pointClaudeAtAgents(dir);
+  assert.equal(readFileSync(file, "utf8"), "@AGENTS.md\n");
+  writeFileSync(file, "my own\n");
+  await pointClaudeAtAgents(dir);
+  assert.equal(readFileSync(file, "utf8"), "my own\n");
+  if (process.platform === "win32") return; // a link needs a right there
+  rmSync(file);
+  await pointClaudeAtAgents(dir);
+  assert.equal(readFileSync(file, "utf8"), "mine\n");
 });

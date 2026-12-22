@@ -99,6 +99,21 @@ export async function removeInside(root: string, target: string, what: "file" | 
   });
 }
 
+/**
+ * The files `writeInside` writes over instead of replacing: the ones a running session has mounted (`people-lock.mts`), whose mount a
+ * rename would undo in every session. How, without losing one, is `written-over.mts`.
+ */
+export type WriteOver = {
+  which: (file: string) => boolean;
+  write: (file: string, content: string | Uint8Array, mode: number) => Promise<void>;
+  /** `file` was replaced whole. */
+  replaced: (file: string) => Promise<void>;
+};
+let writtenOver: WriteOver | null = null;
+export function writeOver(how: WriteOver | null) {
+  writtenOver = how;
+}
+
 /** Writes `file`, which must be inside `root`, without following a link at it, at `root` or at any folder between. */
 export async function writeInside(
   root: string,
@@ -112,6 +127,8 @@ export async function writeInside(
   const target = path.join(dir, path.basename(file));
   const existing = await fs.lstat(target).catch(missing);
   if (existing && !existing.isFile()) throw refuse(file, "it is a link or not a file");
+  if (existing?.nlink === 1 && writtenOver?.which(target))
+    return writtenOver.write(target, content, mode ?? existing.mode & 0o777);
   const temp = path.join(dir, `.${path.basename(file)}.${randomUUID()}.tmp`);
   try {
     // "wx" creates the file or fails: it never opens something already there, a link included.
@@ -121,6 +138,7 @@ export async function writeInside(
     await fs.rm(temp, { force: true }).catch(() => {});
     throw error;
   }
+  await writtenOver?.replaced(target);
 }
 
 /** Windows has no O_NOFOLLOW, and there an open follows a link: the name is looked at first. */
@@ -179,13 +197,20 @@ function assertFoldersAbove(file: string) {
  * is one a bot can point at Kinbot's keys, or at any file the user can write. The folders above are checked below the
  * roots `checkFoldersBelow` names, while bots are isolated.
  */
-export async function replaceFile(file: string, content: string | Uint8Array, mode = 0o644) {
+export async function replaceFile(
+  file: string,
+  content: string | Uint8Array,
+  mode = 0o644,
+  /** On the disk before it takes the name. */
+  { sync = false }: { sync?: boolean } = {},
+) {
   assertFoldersAbove(file);
   const temp = tempBeside(file);
   try {
     const handle = await fs.open(temp, NEW_FILE, mode);
     try {
       await handle.writeFile(content);
+      if (sync) await flushed(handle);
     } finally {
       await handle.close();
     }
@@ -241,18 +266,28 @@ const SAVED_HIDDEN = [".env", "t3-token", "profiles.json", "personal-profile.jso
 /** A save on its way, in `profiles/` beside the file: the wrapper hides that folder whole. */
 const savingFile = (file: string) => path.join(path.dirname(file), "profiles", `.saving-${path.basename(file)}`);
 
-/** Writes over the file itself. One write, filled out with new lines to the old length, so a reader never sees a mix. */
-async function overwrite(file: string, content: string, mode: number) {
+/** What was written is on the disk. Node's permission model (the fixtures') allows no flush at all, so there it isn't asked for. */
+export async function flushed(handle: fs.FileHandle) {
+  await handle.sync().catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ERR_ACCESS_DENIED") throw error;
+  });
+}
+
+/**
+ * Writes over the file itself, in one write filled out with new lines to the old length: a reader never finds it short, though one that
+ * reads while it is written may get part of each text.
+ */
+export async function overwrite(file: string, content: string | Uint8Array, mode: number) {
   const handle = await fs.open(file, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const stats = await handle.stat();
     if (!stats.isFile() || stats.nlink > 1) throw refuse(file, "it is not a plain file, or it has another name");
-    const bytes = Buffer.from(content);
+    const bytes = typeof content === "string" ? Buffer.from(content) : content;
     const filled = Buffer.concat([bytes, Buffer.alloc(Math.max(0, stats.size - bytes.length), "\n")]);
     for (let at = 0; at < filled.length;) at += (await handle.write(filled, at, filled.length - at, at)).bytesWritten;
     await handle.truncate(bytes.length);
     if ((stats.mode & 0o777) !== mode) await handle.chmod(mode);
-    await handle.sync();
+    await flushed(handle);
   } finally {
     await handle.close();
   }
@@ -305,7 +340,7 @@ export async function saveHidden(
  * the new one, the old one or a zero, and the file only gets shorter at the end. When it was saved says nothing: a cut save
  * is as new as an edit by hand. Anything else is an edit made since.
  */
-function cutSave(now: Buffer, before: Buffer, content: Buffer) {
+export function cutSave(now: Buffer, before: Buffer, content: Buffer) {
   const filled = Buffer.concat([content, Buffer.alloc(Math.max(0, before.length - content.length), "\n")]);
   if (now.length !== content.length && (now.length < before.length || now.length > filled.length)) return false;
   return now.every((byte, at) => byte === filled[at] || byte === before[at] || byte === 0);
@@ -321,7 +356,7 @@ export async function finishSaves(kinbotHome: string) {
       if (!stats?.isFile()) continue;
       const { pid, before, content } = readSaving(await fs.readFile(saving, "utf8"));
       // Another process is saving it right now.
-      if (pid !== process.pid && Date.now() - stats.mtimeMs < 10_000 && alive(pid)) continue;
+      if (pid !== process.pid && Date.now() - stats.mtimeMs < 10_000 && processAlive(pid)) continue;
       const cut =
         before !== null &&
         content !== null &&
@@ -347,7 +382,7 @@ function readSaving(text: string) {
   }
 }
 
-function alive(pid: unknown) {
+export function processAlive(pid: unknown) {
   if (typeof pid !== "number" || !Number.isInteger(pid) || pid <= 0) return false;
   try {
     process.kill(pid, 0);

@@ -5,11 +5,21 @@
  *  - `never`: outside it too, and it would be again: what it runs on isn't something Kinbot isolates.
  *  - `older`: in the sandbox, with an earlier version of what it hides.
  *  - `unrecognized`: in the sandbox, which didn't take it for this bot's, so it hides less.
+ *  - `writable`: people read or write the conversation, and it can still change what the bot obeys later; `read-only`: it can't, and the
+ *    conversation is the owner's alone.
  *  - `containers`: it reaches Podman and Docker, which this bot may not use; `no-containers`: the other way around.
  *  - `still-isolated`: in the sandbox, while isolation is off.
  */
 export type SessionReason =
-  "open" | "never" | "older" | "unrecognized" | "containers" | "no-containers" | "still-isolated";
+  | "open"
+  | "never"
+  | "older"
+  | "unrecognized"
+  | "writable"
+  | "read-only"
+  | "containers"
+  | "no-containers"
+  | "still-isolated";
 
 export type RunningSession = {
   /** Null when Kinbot can't tell which conversation it answers: there is then nothing to restart. */

@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { bwrapStatus, installRelay, installWrapper, isolationPlan, renderWrapper } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -69,6 +70,7 @@ echo eof
 `,
   );
   chmodSync(claude, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: bin,
     script: renderWrapper({

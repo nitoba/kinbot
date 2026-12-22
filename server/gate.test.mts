@@ -241,6 +241,7 @@ test("a bot's bearer can't use the owner's routes or an organization's", async (
   assert.equal(await outcome(who, "POST", "/mcp/bot"), "allow"); // its own tool server
   assert.equal(await outcome(who, "POST", "/mcp/executor"), "allow");
   assert.equal(await outcome(who, "POST", "/mcp/t3/session"), "allow");
+  assert.equal(await outcome(who, "POST", "/mcp/t3/whose"), "allow");
 });
 
 test("nobody signed in is told 401 on everything but the public routes, which answer as before", async () => {
@@ -293,7 +294,7 @@ test("the server's owner is let in everywhere, as before", async () => {
 
 test("a person hits a tool server and gets 404: the bots' own routes aren't theirs", async () => {
   const who = member();
-  for (const address of ["/mcp/bot", "/mcp/executor", "/mcp/t3/session"])
+  for (const address of ["/mcp/bot", "/mcp/executor", "/mcp/t3/session", "/mcp/t3/whose"])
     assert.equal(await outcome(who, "POST", address), 404, address);
 });
 

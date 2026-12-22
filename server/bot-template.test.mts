@@ -268,3 +268,15 @@ test("a limited Bot is never told to run programs in Executor or to use its admi
     assert.match(textOf(false), kind === "cloud" ? /`execute`/ : /Executor Admin/, "the others as before");
   }
 });
+
+const at = (heldWithPeople: boolean, isolation: "own" | "off" | "project" = "own") =>
+  renderAgentsMd({ bot: { name: "Roka", slug: "roka" }, settings: {}, botsRoot: "/bots", isolation, heldWithPeople });
+
+test("where people may talk to a bot, it is told what is read-only with them and what saves there", () => {
+  assert.match(
+    at(true),
+    /are read-only for your shell and file tools.*`memory_remember`.*`self_change_\*`.*`routine_progress_save`/,
+  );
+  assert.doesNotMatch(at(false), /read-only for your shell/);
+  for (const isolation of ["off", "project"] as const) assert.equal(at(true, isolation), at(false, isolation));
+});

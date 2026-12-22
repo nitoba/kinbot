@@ -90,6 +90,9 @@ export const PT_SETTINGS_BOTS: Record<keyof typeof EN_SETTINGS_BOTS, string> = {
   "sessions.reason.older": "Proteção incompleta: começou com uma versão anterior do sandbox.",
   "sessions.reason.unrecognized":
     "Proteção incompleta: o sandbox não reconheceu que ela é deste bot, então esconde menos coisas.",
+  "sessions.reason.writable": "Há outras pessoas nesta conversa, e ela ainda pode mudar as instruções do bot.",
+  "sessions.reason.read-only":
+    "Não pode mudar as instruções nem os arquivos de memória do bot, embora a conversa seja só sua.",
   "sessions.reason.containers": "Ainda pode usar o Podman e o Docker, e sair do sandbox por eles.",
   "sessions.reason.no-containers": "Ainda não pode usar o Podman e o Docker.",
   "sessions.reason.still-isolated": "Continua no sandbox, de quando o isolamento estava ligado.",

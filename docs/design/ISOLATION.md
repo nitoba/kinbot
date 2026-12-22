@@ -546,20 +546,24 @@ Antes de o modelo ler a mensagem, o Claude age sobre ela, sem ferramenta e sem o
 
 | No texto | O que acontece |
 |---|---|
-| `@arquivo`, `@"arquivo"`, `@pasta/`, no começo ou depois de espaço, de linha nova, de U+FEFF ou de `。` | o arquivo, ou a lista da pasta, entra na conversa |
+| `@arquivo`, `@"arquivo"`, `@pasta/`, no começo ou depois de um espaço (qualquer um do Unicode, linha nova e U+FEFF incluídos) ou de `、` `。` `！` `？`. Depois de `/`, `!`, `(`, `.`, aspas, letra ou qualquer outro sinal, nada | o arquivo, ou a lista da pasta, entra na conversa |
 | `@agent-Nome`, `@"Nome (agent)"` | o Claude é mandado chamar o agente |
 | `/comando` no começo da mensagem | o comando roda, sem o modelo |
-| `$skill` | o T3 troca pelo comando da skill, com o resto do texto como argumento |
-| `@arquivo` numa linha do `AGENTS.md` (a memória do bot vai nele) | um arquivo **da pasta do bot** entra em toda sessão; de fora dela, não |
+| `$skill`, no começo ou depois de espaço ou de um sinal chinês, japonês ou árabe, e só se for uma palavra inteira que não é um preço | o T3 troca pelo comando da skill, com o resto do texto como argumento |
+| `@arquivo` numa linha do `AGENTS.md` (a memória do bot vai nele) | um arquivo **da pasta do bot** entra em toda sessão; de fora dela, não. É lido como Markdown: age também logo depois de `**`, `_`, código, link, tag ou um sinal com `\` |
 | `ultrathink` | pede mais esforço naquele turno; nada é lido, e fica como está |
 | `!comando`, `#nota`, caminho solto, `![](caminho)`, `file://`, `` !`comando` ``, `/comando` no meio | nada |
 
-`shared/prompt-words.mts` põe um U+2060 (sem largura e sem quebra) depois do sinal, como o próprio T3 faz com o texto de um webhook. O arquivo deixa de ser achado, `@Alpha` parece igual para a pessoa e para o modelo, e um e-mail ou `R$ 10` não muda. É feito onde o prompt é montado, e o que fica salvo é o que a pessoa escreveu; o que se lê de volta de um prompt, ou de uma resposta que copiou o nome, perde a marca.
+`shared/prompt-words.mts` põe um U+2060 (sem largura e sem quebra) **antes** do sinal, e **só onde alguma coisa age**. Onde é isso foi medido, não suposto: cada espaço, pontuação, símbolo e caractere de controle do primeiro plano do Unicode antes de um `@`, com o Claude 2.1.346, e a regra do próprio T3 0.1 para `$skill` e `t3-context:`, lida no código dele. Assim um link (`https://medium.com/@user`), um e-mail, uma senha (`Casa!@2024`), `'@escopo/pacote'`, `$HOME/bin` e `R$ 10` não mudam em nada. Numa palavra que age (`npm i @tanstack/query`, `echo $HOME`, `@media`, `@Alpha`) a marca fica entre o espaço e ela, então a palavra copiada sai inteira. Só para um bot no Codex o `$` leva a marca depois, como antes: pelo que sabemos ele procura `$skill` sem olhar o que vem antes (não testado).
+
+É feito onde o prompt é montado, e o que fica salvo é o que a pessoa escreveu. **O que sai de um bot perde as marcas** (`unquiet`), as de antes também: tudo que ele passa às ferramentas (o servidor dele, as do T3, o Executor e os servidores atrás do T3) e tudo que o T3 conta de uma conversa ao Kinbot e à página, de onde saem as respostas em salas, canais, avisos e nomes de arquivo. A exceção é o texto de uma rotina, que é salvo de volta como foi lido.
+
+**O que sobra.** Um comando no shell e um arquivo que o Claude grava não passam pelo Kinbot. Se o modelo copiar, junto com a palavra, a marca invisível de antes dela, ela vai junto: `npm i` recusa o nome, um `@media` some do CSS, um `@Component` dá erro de sintaxe. Só acontece com texto de outras pessoas, numa palavra que começa com `@` ou `$` depois de um espaço, e nunca dentro de um link, um e-mail ou uma senha sem espaço antes do sinal.
 
 - **Salas, discussões e chats particulares** (`promptFor`): tudo, mensagem, histórico, respostas dos bots, nomes, descrição e orientações, também numa mensagem que esperou na fila. O nome de um arquivo também, porque o T3 o escreve no prompt.
 - **O dono numa sala com pessoas:** o `@` dele também é desarmado. O arquivo entraria inteiro numa conversa em que todos falam com o bot; pedir ao bot que abra o arquivo continua funcionando. Numa sala que só ele lê, o que ele escreve vai como digitado. Quando não dá para saber quem lê, conta como sala com pessoas.
 - **O que um bot manda para outro prompt** (`delegate_task`, `t3_thread_send`, `t3_queue`, `schedule_task`, a tarefa inicial de um ajudante): no turno de uma pessoa, tudo; no do dono, só o `@`, e a rotina que ele pede fica como foi dita. Numa rotina feita por uma pessoa, o T3 guarda o texto que roda, então ali a marca fica salva.
-- **Telegram e WhatsApp:** só o `@`, porque o Kinbot não distingue o que o dono digitou do que encaminhou.
+- **Telegram e WhatsApp:** o texto vai como digitado, porque só o dono pareado é atendido. **Risco aceito pelo dono:** o Kinbot não distingue o que ele digitou do que encaminhou, então um `@caminho` numa mensagem encaminhada faz o Claude abrir o arquivo na conversa do dono. O nome de um arquivo, que outra pessoa pode ter escolhido, continua desarmado.
 - **O bloco `<memory>` do `AGENTS.md`**, os avisos do Kinbot e o resumo de um bot que muda de computador.
 - **Não coberto:** as instruções do bot, que só o dono e quem gerencia o bot escrevem, e que o próprio shell do bot altera (o que falta está em `MEMORY-ORIGIN.md`); e a conversa que o T3 reconta ao Claude quando perde a sessão, com o que o bot respondeu.
 

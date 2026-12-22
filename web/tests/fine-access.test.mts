@@ -313,6 +313,20 @@ test("a new app says which bots it would limit before it is connected, and nothi
   assert.equal(document.querySelectorAll("[data-programs]").length, 0);
 });
 
+test("the first app of an empty Executor says who gets it with no limit, and can be limited right there", async () => {
+  let limited = false;
+  extra.handle = async (req, res, url) => {
+    if (url.pathname !== "/api/executor/programs") return false;
+    if (req.method === "POST") limited = true;
+    json(res, 200, limited ? { bots: ["Atlas"], free: [] } : { bots: [], free: ["Atlas"] });
+    return true;
+  };
+  await env.mount(h(mod.ProgramsNote, { app: ["gmail"] }));
+  await until(() => text().includes("it comes in with no limit for the bot you already have: Atlas."), "the note");
+  await env.click(env.buttonNamed("Limit it for them"));
+  await until(() => text().includes("Connecting this app limits 1 bot that had no limits: Atlas."), "limited");
+});
+
 test("a refused call shows the way to open access, in that bot's conversation only", async () => {
   approvals.block({
     bot: { slug: "atlas", name: "Atlas" },

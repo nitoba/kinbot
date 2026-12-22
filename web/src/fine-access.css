@@ -367,7 +367,7 @@
     text-underline-offset: 3px;
     color: var(--fg);
   }
-  .kin-call-fields > [data-words] {
+  .kin-call .kin-call-fields > div[data-words] {
     grid-template-columns: 1fr;
   }
   .kin-call-words blockquote {

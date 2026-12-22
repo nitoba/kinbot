@@ -9,6 +9,7 @@ import { isAll, type Permissions, type Scope } from "../../../../../shared/permi
 import type { RolesView, RoleView } from "../../../../../shared/people.mts";
 import { PeopleApiError, peopleApi, peopleErrorText } from "../../../lib/kinbot/people/peopleApi";
 import {
+  COMING_SOON,
   draftOf,
   draftReady,
   followsParent,
@@ -37,6 +38,7 @@ import { Note, Rows, Section } from "../finish";
 import { ScopePicker } from "./ScopePicker";
 
 const perm = (key: string) => t(`roles.perm.${key}` as "roles.perm.read");
+const Soon = () => <span className="role-ready">{t("chan.chip.soon")}</span>;
 const help = (key: string) => t(`roles.perm.${key}.help` as "roles.perm.read.help");
 
 export function RoleEditor({
@@ -250,14 +252,17 @@ export function RoleEditor({
             (key) => (
               <div key={key} className="role-row">
                 <span className="role-row-copy">
-                  <b>{perm(key)}</b>
+                  <b>
+                    {perm(key)}
+                    {!readOnly && COMING_SOON.has(key) && <Soon />}
+                  </b>
                   <span>{hasSwitch(mine, key) || readOnly ? help(key) : t("roles.perm.notYours")}</span>
                 </span>
                 <span className="role-row-end">
                   <Switch
                     checked={permissions.org[key]}
                     label={perm(key)}
-                    disabled={readOnly || !hasSwitch(mine, key)}
+                    disabled={readOnly || !hasSwitch(mine, key) || (COMING_SOON.has(key) && !permissions.org[key])}
                     onChange={(on) => change(setOrg(permissions, key, on))}
                   />
                 </span>
@@ -345,7 +350,10 @@ function ScopedRow({
   return (
     <div className="role-row">
       <span className="role-row-copy">
-        <b>{perm(permKey)}</b>
+        <b>
+          {perm(permKey)}
+          {!readOnly && COMING_SOON.has(permKey) && <Soon />}
+        </b>
         <span>{reach === null && !readOnly ? t("roles.perm.notYours") : help(permKey)}</span>
       </span>
       <span className="role-row-end">
@@ -373,7 +381,7 @@ function ScopedRow({
         <Switch
           checked={scope !== null}
           label={perm(permKey)}
-          disabled={readOnly || (reach === null && scope === null)}
+          disabled={readOnly || ((reach === null || COMING_SOON.has(permKey)) && scope === null)}
           onChange={(on) => onChange(setSwitch(permissions, permKey, on, mine))}
         />
       </span>

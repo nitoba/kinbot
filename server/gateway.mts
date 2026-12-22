@@ -555,6 +555,7 @@ import { createPlanUsage, createPlanUsageRoutes, createRateSource } from "./plan
 import { spendPush } from "./spend-notice.mts";
 import { isTaggedBotChat } from "../shared/bot-chat.mts";
 import { parseCapKey } from "../shared/spend-cap.mts";
+import { DEFAULT_BOT_MODEL } from "../shared/default-model.mts";
 import { createKeyRotation, type TokenTarget } from "./rotate-keys.mts";
 import { blockOf, createRotationRoutes, refusal, type RotationFacts } from "./rotate-keys-routes.mts";
 import { t3Sessions, unsandboxedSessions } from "./unsandboxed-sessions.mts";
@@ -8391,15 +8392,7 @@ async function handleFailoverBot(slug: string, input: { targetEnvironmentId?: st
   const prevLabel = allMachines.find((m) => m.environmentId === prevEnvId)?.label ?? prevEnvId;
   const settings = await settingsOrDefaults();
   // (#306) On one of its organization's AI accounts (refused when it has none).
-  const modelSelection = await modelGuard.launchModelOf(
-    slug,
-    bot.model ??
-      settings.defaultModel ?? {
-        instanceId: "claudeAgent",
-        model: "claude-opus-5-5",
-        options: [{ id: "effort", value: "medium" }],
-      },
-  );
+  const modelSelection = await modelGuard.launchModelOf(slug, bot.model ?? settings.defaultModel ?? DEFAULT_BOT_MODEL);
   const runtimeMode = runtimeModeFor(bot, settings);
   const targetAdapter = environmentPool.adapter(target.local ? "local" : target.environmentId);
   await ensureBotGitRepo(bot.workspaceRoot).catch(() => {});

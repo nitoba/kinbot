@@ -3,6 +3,7 @@ import type { MessageKey } from "../../../shared/i18n/index.mts";
 import { isCustomColor } from "../../../shared/avatar-color.mts";
 import { effectiveRuntimeMode, globalRuntimeMode } from "../../../shared/access-level.mts";
 import { modeUnderRules } from "../../../shared/approval-rules.mts";
+import { DEFAULT_BOT_MODEL } from "../../../shared/default-model.mts";
 import { rulesOf, useApprovalRules } from "../lib/kinbot/approvalRules";
 import { api } from "../lib/api";
 import {
@@ -342,12 +343,9 @@ export function botStatus(bot: Bot, s = get()): BotStatus {
   return "idle";
 }
 
-// The user's T3 defaults: Claude Opus 5.5 at medium effort, then GPT-6.1 Sol.
-const PREFERRED_MODEL: ModelSelection = {
-  instanceId: "claudeAgent",
-  model: "claude-opus-5-5",
-  options: [{ id: "effort", value: "medium" }],
-};
+// Claude Opus 5.6 at medium effort; Opus 5.5 where the installed Claude doesn't list 5.6 yet; then GPT-6.1 Sol.
+const PREFERRED_MODEL: ModelSelection = DEFAULT_BOT_MODEL;
+const PREVIOUS_MODEL: ModelSelection = { ...DEFAULT_BOT_MODEL, model: "claude-opus-5-5" };
 const FALLBACK_MODEL: ModelSelection = { instanceId: "codex", model: "gpt-6.1-sol" };
 
 // a model only counts when its provider can run it (signed in, installed, on). Until the gateway has said who
@@ -365,6 +363,7 @@ export function defaultModel(s = get()): ModelSelection | null {
   const available = (sel: ModelSelection) =>
     usable.some((p) => p.instanceId === sel.instanceId && p.models.some((m) => m.slug === sel.model));
   if (available(PREFERRED_MODEL)) return PREFERRED_MODEL;
+  if (available(PREVIOUS_MODEL)) return PREVIOUS_MODEL;
   if (available(FALLBACK_MODEL)) return FALLBACK_MODEL;
   const first = usable.find((p) => p.models.length > 0);
   return first

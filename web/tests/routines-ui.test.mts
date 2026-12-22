@@ -1792,6 +1792,7 @@ function withTriggers(views: Record<string, unknown> = {}, look: object = {}) {
     fetched.push({ url: target, method: init?.method ?? "GET", body: init?.body });
     if (target.includes("/rooms?")) return Response.json({ rooms: [{ id: "fin", name: "Finance", people: 4 }] });
     if (target.includes("/accounts?")) return Response.json({ accounts: watchable });
+    if (target.endsWith("/check")) return Response.json(Object.values(views)[0]);
     if (target.endsWith("/look") || init?.method === "PUT")
       return Response.json({
         ...JSON.parse(String(init?.body)),

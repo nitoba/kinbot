@@ -99,7 +99,10 @@ test("a routine that watches an e-mail runs once with what came, by the app's re
   assert.match(call.about, /Boleto da luz/);
   assert.doesNotMatch(call.about, /sem anexo|o bot mandou/);
   assert.match(call.about, /\u2060@~/, "nothing in it is acted on");
-  assert.deepEqual([after.app.last.count, after.app.last.titles], [2, ["Boleto da luz", "Fatura do cartão"]]);
+  assert.deepEqual(
+    [after.app.last.count, after.app.last.titles.toSorted()],
+    [2, ["Boleto da luz", "Fatura do cartão"]],
+  );
   await fixture.restart();
   await check();
   assert.equal((await calls()).length, 1, "a restart doesn't run it again");

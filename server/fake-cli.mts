@@ -15,7 +15,7 @@ const gitSh = () =>
  */
 const HELPER = windows
   ? `helper() {
-  "${process.execPath.replaceAll("\\", "/")}" -e "require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 300000)" "$1" &
+  "${process.execPath.replaceAll("\\", "/")}" -e "require('fs').writeFileSync(process.argv[1], process.pid + String.fromCharCode(10)); setTimeout(() => {}, 300000)" "$1" &
   while [ ! -s "$1" ]; do sleep 0.05; done
 }\n`
   : 'helper() { sleep 300 & echo $! > "$1"; }\n';

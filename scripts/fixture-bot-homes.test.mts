@@ -84,7 +84,13 @@ test(
       );
 
       // The list can't be read: the owner has it made again, and confirms each bot's.
-      await writeFile(path.join(keys, "bot-homes.json"), "{ damaged");
+      // Not while the gateway writes it: starting gamma's conversation saves the list until T3 has answered that it has none.
+      const list = path.join(keys, "bot-homes.json");
+      await until(
+        async () => JSON.parse(await readFile(list, "utf8")).gamma.provisioningMain?.goneSince !== undefined,
+        "gamma's launch to be answered",
+      );
+      await writeFile(list, "{ damaged");
       assert.deepEqual(await lives("alpha"), [null, null, "unreadable"]);
       const remake = (origin = fixture.url) =>
         fetch(`${fixture.url}/api/bot-homes/remake`, {

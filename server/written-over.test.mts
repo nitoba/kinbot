@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { after, test } from "node:test";
 import { fileURLToPath } from "node:url";
@@ -34,6 +34,7 @@ function place() {
     kept: () => (existsSync(keep) ? readdirSync(keep) : []),
   };
 }
+const keptName = (file: string) => createHash("sha256").update(path.resolve(file)).digest("hex").slice(0, 32);
 const base64 = (value: string) => Buffer.from(value).toString("base64");
 const full = () => Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
 
@@ -163,6 +164,58 @@ test("a cut save that can't be undone at the start keeps the old text for the re
     await writeInside(p.bot, p.file, OLD);
     assert.equal(p.disk(), OLD, `step ${fails}`);
   }
+});
+
+test("a file somebody repaired after a save left it in pieces is theirs, and what was kept is set aside", async () => {
+  const MINE = "repaired by hand\n";
+  const breaks: Record<string, (p: ReturnType<typeof place>) => Promise<void>> = {
+    "at the start": async (p) => {
+      mkdirSync(p.keep);
+      writeFileSync(p.file, LONGER.slice(0, 100) + OLD.slice(100));
+      const saved = { file: p.file, pid: 2 ** 30, before: base64(OLD), content: base64(LONGER) };
+      writeFileSync(path.join(p.keep, `${keptName(p.file)}.json`), JSON.stringify(saved));
+      const undo = await onEachStep(p.file, () => {
+        throw full();
+      });
+      await finishWrites(p.keep, () => {});
+      undo();
+    },
+    "while Kinbot runs": async (p) => {
+      let cut = false;
+      const undo = await onEachStep(p.file, (_step, half) => {
+        if (!cut && readdirSync(p.bot).length && p.kept().some((name) => /^[0-9a-f]{32}\.json$/.test(name))) cut = true;
+        if (!cut) return;
+        half();
+        throw full();
+      });
+      await assert.rejects(writeInside(p.bot, p.file, LONGER));
+      undo();
+    },
+  };
+  for (const [when, cutSave] of Object.entries(breaks))
+    for (const [how, repair, text] of [
+      ["edited", (file: string) => writeFileSync(file, MINE), MINE],
+      ["removed", (file: string) => rmSync(file), ""],
+    ] as const)
+      for (const first of ["read", "write"]) {
+        const where = `${when}, ${how}, ${first}`;
+        const p = place();
+        await cutSave(p);
+        assert.equal(await readTextIfExists(p.file), OLD, `${where}: in pieces`);
+        assert.notEqual(p.disk(), OLD, where);
+        repair(p.file);
+        if (first === "read") {
+          assert.equal((await readTextIfExists(p.file)) ?? "", text, where);
+          assert.equal(existsSync(p.file) ? p.disk() : "", text, where);
+        }
+        await writeInside(p.bot, p.file, SHORTER);
+        assert.equal(p.disk(), SHORTER, where);
+        // Both texts are still somewhere.
+        const old = p.kept().filter((name) => name.endsWith(".old"));
+        assert.equal(old.length, 1, `${where}: ${p.kept()}`);
+        assert.equal(JSON.parse(readFileSync(path.join(p.keep, old[0]!), "utf8")).before, base64(OLD), where);
+        assert.deepEqual(p.kept(), old, where);
+      }
 });
 
 test("an edit made by hand after a save was cut stands, and both texts are kept", async () => {

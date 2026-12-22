@@ -147,6 +147,7 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
+import { createHearsFrom } from "./hears-from.mts";
 import { createFineAccess, VAULT_MARK } from "./fine-access.mts";
 import { createCallOrigin } from "./call-origin.mts";
 import { carryAsks, createVaultAskStore } from "./vault-asks.mts";
@@ -3057,6 +3058,8 @@ const vaultAccess = createVaultAccess({
 });
 /** (#306) A bot being made starts with no Vault item and no Executor, and in a folder of its own with every MCP server off. */
 async function startsWithNothing(slug: string, { project = false }: { project?: boolean } = {}) {
+  // ("Acesso fino") Nor with a "No limits" left by one that had its name: when that can't be taken away, no bot is made.
+  await fineAccess.startsLimited(slug);
   // Written down, so it is never taken for a bot from before the lists. A list that can't be written never stops a bot being made:
   // an unreadable one gives no bot anything, and with none at all every bot still has every item, as before.
   await vaultAccess
@@ -4717,6 +4720,12 @@ const fineAccess = createFineAccess({
     mainOf: async (slug) => (await getBot(slug))?.mainThreadId ?? null,
   }),
   rights: (personId, slug) => botRights(personId, slug),
+  hearsFrom: createHearsFrom({
+    onlyOwner,
+    rooms: () => threadRooms(),
+    readers: (room) => roomReaders(room),
+    reaches: (channel, slug) => channelHub.reaches(channel, slug),
+  }),
   organizationPeople: (slug) => {
     const org = organizationsLink.store()?.botOrganization(slug);
     return org ? (peopleWire?.people.store.roster(org).map((one) => one.personId) ?? []) : [];

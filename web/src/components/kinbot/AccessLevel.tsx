@@ -473,7 +473,8 @@ function FullAccessQuestion({
   );
 }
 
-function Block({
+/** One of the lists of a question that gives a bot more freedom: what changes, what still holds. */
+export function Block({
   title,
   items,
   none,

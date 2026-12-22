@@ -156,6 +156,61 @@
     justify-content: flex-end;
     padding-top: 4px;
   }
+  /* "No limits": the switch, and what is only kept while it is on. */
+  .kin-ta-free {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    transition: border-color var(--motion-fast) ease-out;
+  }
+  .kin-ta-free-row {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+  }
+  .kin-ta-free-copy {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .kin-ta-free h2 {
+    font-size: 14.5px;
+    font-weight: 600;
+  }
+  .kin-ta-free[data-tone] h2 {
+    font-family: var(--font-display);
+    font-size: 17px;
+    line-height: 22px;
+  }
+  .kin-ta-free p {
+    font-size: 13px;
+    line-height: 19px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+    text-wrap: pretty;
+  }
+  .kin-ta-free .kin-ta-free-since {
+    margin-top: 4px;
+    font-size: 12.5px;
+  }
+  .kin-ta-parked {
+    display: flex;
+    gap: 8px;
+    padding: 8px 0 0;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--warn-text);
+  }
+  .kin-ta-parked svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .kin-ta-body,
+  .kin-ta-always {
+    transition: opacity var(--motion-fast) ease-out;
+  }
+  .kin-ta-app[data-parked] :is(.kin-ta-body, .kin-ta-always) {
+    opacity: 0.6;
+  }
   .kin-ta-section {
     margin-top: 20px;
     font-size: 16px;

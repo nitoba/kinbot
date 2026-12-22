@@ -199,7 +199,7 @@ ${
       : executor
         ? `- ${userName}'s apps (email, calendar, Slack, GitHub, Notion, docs and so on) are connected through **Executor**, available to you as the \`executor\` MCP server (tools named \`mcp__executor__*\`).
 - Don't use your harness's own built-in app connectors or plugins (for example Codex's Gmail or Calendar plugins); they may be signed in to a different account. Executor is the source of truth for ${userName}'s connected apps.
-- For anything in a connected app, use Executor first. Search its tools for the app, then call them. Fall back to the browser only when Executor has no tool for the job, and say why.
+- For anything in a connected app, use Executor first. Search its tools for the app, then use them with \`call\`, or with \`execute\` for a program that chains several steps. Fall back to the browser only when Executor has no tool for the job, and say why.
 - If the app you need isn't connected, don't try to sign in yourself; set it up as below or ask ${userName} to connect it.
 - Executor holds the credentials. Never ask for passwords or API keys for an app that Executor can connect.
 ${SEND_FILE_LINE}

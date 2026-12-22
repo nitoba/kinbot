@@ -548,7 +548,7 @@ function AppProblem({
         >
           {problem.why === "signed-out" && problem.since
             ? t("routines.app.signedOutSince", {
-                when: t("routines.dayAt", {
+                when: t("routines.app.sinceAt", {
                   day: pastDayText(problem.since, now, zone),
                   time: hourText(problem.since, zone),
                 }),

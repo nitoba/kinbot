@@ -409,6 +409,7 @@ export const EN_ROUTINES = {
   "routines.app.field.attachment": "Has a file",
   "routines.app.field.title": "Title has",
   "routines.app.field.guest": "With",
+  "routines.app.sinceAt": "{day} at {time}",
   "routines.app.any.subject": "any subject",
   "routines.app.any.from": "anybody",
   "routines.app.any.text": "any text",

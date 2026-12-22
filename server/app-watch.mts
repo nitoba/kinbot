@@ -416,7 +416,7 @@ export function createAppWatch({ executor, mayRead, request, now = Date.now }: A
         const lead = trigger.lead! * MIN;
         const past = await events(opened, { timeMin: iso(at - 7 * DAY), timeMax: iso(at), singleEvents: true });
         items = past
-          .filter((event) => object(event.start) && event.start.dateTime)
+          .filter((event) => object(event.start) && event.start.dateTime && Date.parse(startOf(event)) - lead <= at)
           .flatMap((event) => eventItem(event, wanted, Date.parse(startOf(event)) - lead) ?? []);
       } else {
         const changed = await events(opened, {

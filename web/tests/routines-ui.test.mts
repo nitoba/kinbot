@@ -1940,8 +1940,8 @@ test("with no e-mail or calendar connected, the form says which work and how to 
 
 test("a sign-in that ran out, a bot with no access and a look that failed each say what to do", async () => {
   watchable = [gmail];
-  const says = async (problem: object, words: RegExp, button?: string) => {
-    withTriggers({ papers: mailView({ problem }) });
+  const says = async (stopped: object, words: RegExp, button?: string) => {
+    withTriggers({ papers: mailView({ problem: stopped }) });
     await act(() => loadRoutineTriggers());
     assert.match(editor().textContent, words);
     if (button) assert.ok(byText(button, editor()), button);

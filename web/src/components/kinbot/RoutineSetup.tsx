@@ -237,7 +237,7 @@ export function RoutineSetup({
       </Block>
 
       <Block icon={CalendarClockIcon} title={t("routines.block.when")}>
-        <fieldset className="flex flex-col gap-3" disabled={disabled}>
+        <fieldset className="flex min-w-0 flex-col gap-3" disabled={disabled}>
           <legend className="sr-only">{t("routines.block.when")}</legend>
           <div role="radiogroup" aria-label={t("routines.how")} className="routine-segment">
             {FREQUENCIES.map(({ id: frequency, label }, index) => (

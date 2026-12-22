@@ -41,6 +41,7 @@ export function fakeApps() {
   const events = [
     { summary: "Reunião de caixa", hours: 30 },
     { summary: "Consulta com o contador", hours: 74 },
+    { summary: "Almoço com a Ana", hours: 100 },
   ].map(({ summary, hours }) => ({
     id: `event-${++serial}`,
     status: "confirmed",
@@ -80,7 +81,15 @@ export function fakeApps() {
         }
       );
     }
-    if (path.endsWith("EventsList")) return { items: events };
+    if (path.endsWith("EventsList")) {
+      const from = Date.parse(query.timeMin ?? 0);
+      const to = Date.parse(query.timeMax ?? "2100-01-01");
+      const since = Date.parse(query.updatedMin ?? 0);
+      const starts = (event: (typeof events)[number]) => Date.parse(event.start.dateTime);
+      return {
+        items: events.filter((one) => starts(one) >= from && starts(one) <= to && Date.parse(one.updated) >= since),
+      };
+    }
     return null;
   }
   return {

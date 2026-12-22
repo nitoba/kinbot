@@ -43,6 +43,14 @@ import {
 } from "./own-files.mts";
 import { OUTSIDE_TOOL_MATCHER, T3_TOOL_MATCHER } from "./isolation-guard.mts";
 import { OWNER_MEMORY_SERVERS, ownerMemoryDirs } from "./owner-memory.mts";
+import {
+  holdInstructions,
+  OWNER_CONVERSATIONS_NAME,
+  PEOPLE_DIR,
+  PEOPLE_SETTINGS_NAME,
+  whoseAnswer,
+  whoseStep,
+} from "./people-lock.mts";
 import { createFileOnce, removeInside, replaceFile, replaceFileSync, writeInside } from "./safe-write.mts";
 
 export const WRAPPER_NAME = "kinbot-claude";
@@ -357,6 +365,10 @@ export type IsolationPlan = {
    */
   userSettings: string;
   botUserSettings: string;
+  /** What it reads there in a conversation people read or write (`PEOPLE_SETTINGS_NAME`). */
+  peopleSettings: string;
+  /** Which conversations are the owner's, for when the gateway doesn't answer (`OWNER_CONVERSATIONS_NAME`). */
+  ownerConversations: string;
   /** (#116) The known worktrees of the bots' repositories (`BOT_WORKTREES_NAME`). */
   botWorktrees: string;
   /** (#116) Where a listed worktree may be: T3's worktrees folder (`~/.t3/worktrees`) and the bots' one. */
@@ -691,6 +703,8 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
     botTranscripts,
     userSettings: path.join(claudeDir, "settings.json"),
     botUserSettings: path.join(p.kinbotHome, "bin", BOT_SETTINGS_NAME),
+    peopleSettings: path.join(p.kinbotHome, "bin", PEOPLE_SETTINGS_NAME),
+    ownerConversations: path.join(p.kinbotHome, "bin", OWNER_CONVERSATIONS_NAME),
     botWorktrees: path.join(p.kinbotHome, "bin", BOT_WORKTREES_NAME),
     botWorktreeRoots: [path.join(path.dirname(userdata), "worktrees"), p.botsRoot],
     home: p.home,
@@ -1180,14 +1194,14 @@ const pathStep = (dirs: string[], readOnly: string[]) =>
  * only where nothing on the way is a link. Only where it changes nothing else: npm's prefix not with nvm (which turns itself off then, and
  * the bot would lose `node`); pnpm's home never (its store is there: a project's `node_modules` would no longer match it). There a
  * global install fails, as it does in a version manager's folder. (#78 second review) The `mkdir` runs in a bubblewrap where only the
- * session's folder is writable, as on a Mac: a link swapped in between the tests and the `mkdir` makes nothing elsewhere. Its own names:
- * `td`, `tb`, `tt`.
+ * session's folder is writable, as on a Mac: a link swapped in between the tests and the `mkdir` makes nothing elsewhere. In a
+ * conversation with people (`R`) they go to `PEOPLE_DIR`, and the owner's are only read, after them. Its own names: `td`, `tb`, `tt`, `to`.
  */
 const toolsStep = () =>
-  `td=; if [ -n "$k" ]; then td=$o; elif [ -n "$xj" ]; then td=$xj; fi; tb=$td/${path.dirname(BOT_TOOLS_DIR)}; tt=$td/${BOT_TOOLS_DIR}; ` +
+  `td=; if [ -n "$k" ]; then td=$o; elif [ -n "$xj" ]; then td=$xj; fi; tb=$td/${path.dirname(BOT_TOOLS_DIR)}; to=; [ -n "$R" ] && { to=$td/${BOT_TOOLS_DIR}/bin; tb=$td/${PEOPLE_DIR}; }; tt=$tb/${path.basename(BOT_TOOLS_DIR)}; ` +
   `[ -n "$td" ] && [ -d "$tb" ] && [ ! -L "$tb" ] && [ ! -L "$tt" ] && [ ! -L "$tt/bin" ] && "$BWRAP" --die-with-parent --ro-bind / / --bind "$td" "$td" --setenv PATH /usr/bin:/bin -- mkdir -p -m 700 -- "$tt/bin" 2>/dev/null && [ -d "$tt/bin" ] && [ ! -L "$tt/bin" ] && { ` +
   `{ [ -n "\${NVM_DIR:-}" ] || [ -e "$H/.nvm/nvm.sh" ] || [ -e "\${XDG_CONFIG_HOME:-$H/.config}/nvm/nvm.sh" ]; } || set -- --setenv NPM_CONFIG_PREFIX "$tt" "$@"; ` +
-  `set -- --setenv BUN_INSTALL_BIN "$tt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$tt/bun" --setenv CARGO_INSTALL_ROOT "$tt" --setenv GOBIN "$tt/bin" --setenv DENO_INSTALL_ROOT "$tt" --setenv UV_TOOL_DIR "$tt/uv" --setenv UV_TOOL_BIN_DIR "$tt/bin" --setenv PIPX_HOME "$tt/pipx" --setenv PIPX_BIN_DIR "$tt/bin" --setenv PIPX_MAN_DIR "$tt/man" --setenv PATH "$tt/bin:\${PATH:-/usr/bin:/bin}" "$@"; };`;
+  `set -- --setenv BUN_INSTALL_BIN "$tt/bin" --setenv BUN_INSTALL_GLOBAL_DIR "$tt/bun" --setenv CARGO_INSTALL_ROOT "$tt" --setenv GOBIN "$tt/bin" --setenv DENO_INSTALL_ROOT "$tt" --setenv UV_TOOL_DIR "$tt/uv" --setenv UV_TOOL_BIN_DIR "$tt/bin" --setenv PIPX_HOME "$tt/pipx" --setenv PIPX_BIN_DIR "$tt/bin" --setenv PIPX_MAN_DIR "$tt/man" --setenv PATH "$tt/bin:\${to:+$to:}\${PATH:-/usr/bin:/bin}" "$@"; };`;
 
 /**
  * (#167) In a bot's session and one of a bot made from a project: `botMadeDirs` made (empty, yours) where they aren't there, then
@@ -1255,6 +1269,8 @@ export function canonicalPlan(plan: IsolationPlan): IsolationPlan {
     botTranscripts: canonicalPath(plan.botTranscripts),
     userSettings: canonicalPath(plan.userSettings),
     botUserSettings: canonicalPath(plan.botUserSettings),
+    peopleSettings: canonicalPath(plan.peopleSettings),
+    ownerConversations: canonicalPath(plan.ownerConversations),
     botWorktrees: canonicalPath(plan.botWorktrees),
     botWorktreeRoots: real(plan.botWorktreeRoots),
     home: canonicalPath(plan.home),
@@ -1491,11 +1507,9 @@ export function renderWrapper({
   // (`botKeepDirs`; each `set --` goes in front, so what runs first mounts last), and Claude's transcripts but its own: the folder
   // Claude names after where it starts (`claudeFolderStep`), made first so it can be bound.
   const emptied = [
-    claudeFolderStep(relay),
-    roomsStep(c.botSessions),
     ...c.botKeepDirs.map(({ dir, view }) => threadViewStep(dir, view)),
     ...c.botEmptyDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`),
-    accountsStep(c.botClaude, c.botUserSettings, relay),
+    accountsStep(c.botClaude, '"$us"', relay),
     tempStep,
   ].join(" ");
   // Kinbot's database and logs, which a bot has no use for (`botDataFiles`, `botDataDirs`), and the import's backups (`botImportBackups`),
@@ -1554,7 +1568,7 @@ export function renderWrapper({
     "/nonexistent/*"
   }) continue ;; esac; for f in ${OWN_HELD_DIRS.map(quote).join(" ")}; do f="$r"/$f; [ -d "$f" ] && [ ! -L "$f" ] && case "$f" in *"$N"*) ;; *) yh=$yh$f$N ;; esac; done; done;`;
   const botOnly = [
-    `k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind ${quote(c.botUserSettings)} "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
+    `R=; ri=; k=; o=; v=; q=; xw=; K=; xj=; HL=; XC=; XP=; yh=; w=$(readlink -f -- "$PWD"); d=$(readlink -f -- ${quote(c.botsRoot)}) && [ -d "$d" ] && { ${inBot}; ${projectSession} us=${quote(c.botUserSettings)}; [ -n "$k" ] && { ${whoseStep(c.ownerConversations, relay)} ${claudeFolderStep(relay)} ${roomsStep(c.botSessions)} }; ${ownHold} a=${quote(c.appDir)}; [ -n "$k$q" ] && [ -d "$a" ] && [ ! -L "$a" ] && set -- --remount-ro "$a" "$@"; [ -n "$k$q" ] && { ${whoseAnswer} ${holdInstructions(c.peopleSettings)} ${dataHides} ${credentialHides} ${lockStep(c.ownerRepos, c.botLockedDirs, c.botLockedFiles, c.botMadeDirs)} ${profilesStep(c.appDataDirs)} ${toolsStep()} }; [ -n "$k" ] && HL=1; ${containerHides} [ -n "$k" ] && { [ -f ${quote(c.botUserSettings)} ] || fail ${quote(`${c.botUserSettings} is missing, so a bot would run your own Claude hooks. Restart Kinbot, or turn off "Isolate bots from Kinbot's secrets" in Settings.`)}; p=$(readlink -f -- ${quote(c.userSettings)}) && [ -f "$p" ] && set -- --ro-bind "$us" "$p" "$@"; ${c.botHideDirs.map((dir) => `p=$(readlink -f -- ${quote(dir)}) && [ -d "$p" ] && set -- --tmpfs "$p" "$@";`).join(" ")} ${emptied} ${worktreeLock} }; }`,
   ];
   const readOnly = c.readOnlyDirs.length + c.readOnlyFiles.length;
   const lines = [
@@ -1633,7 +1647,7 @@ set -- -- "$CLAUDE" "$@"
 ${lines.join("\n")}
 ${holdStep}
 ${relay ? relayStep(relay, c.botKeepDirs.find(({ view }) => view === "attachments")!.dir) : ""}
-set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 --setenv ${SETUP_MARK} "$SETUP/\${k:+bot}\${q:+project}/\${S:+hidden}" "$@"
+set -- --die-with-parent --dev-bind / / --unshare-pid --proc /proc --setenv KINBOT_ISOLATED 1 --setenv ${SETUP_MARK} "$SETUP/\${k:+bot}\${q:+project}/\${S:+hidden}\${R:+/held.$ri}" "$@"
 exec "$BWRAP" "$@"
 `;
   // Not which Claude it runs: an update of Claude hides nothing more. The relay's own text too, which changes with Kinbot.
@@ -1643,7 +1657,8 @@ exec "$BWRAP" "$@"
 
 /**
  * (#160) What a session started with, on bubblewrap's own command line, where the kernel keeps it and no bot inside can change it:
- * `<which setup>/<bot|project|>/<hidden|>`, the last one whether Podman's and Docker's sockets were hidden. Read by `bot-sessions.mts`.
+ * `<which setup>/<bot|project|>/<hidden|>[/held.N]`: whether Podman's and Docker's sockets were hidden, and whether the bot's instructions
+ * are read-only, with the number of the `AGENTS.md` that is held. Read by `bot-sessions.mts`.
  */
 export const SETUP_MARK = "KINBOT_SETUP";
 /** The setup a wrapper on disk starts sessions with, or null when it is one from before the mark. */
@@ -1811,9 +1826,12 @@ export function installWrapper({
   script,
   name = WRAPPER_NAME,
   profile,
+  people,
 }: {
   binDir: string;
   script: string;
+  /** Claude's settings in a conversation with people (`peopleSettings`). */
+  people?: string;
   name?: string;
   /** (#78) On macOS, the `sandbox-exec` profile the wrapper runs its sessions in, written beside it first (`<name>.sb`). */
   profile?: string;
@@ -1822,6 +1840,7 @@ export function installWrapper({
   const target = path.join(binDir, name);
   // The wrapper refuses a bot's session without it.
   replaceFileSync(path.join(binDir, BOT_SETTINGS_NAME), "{}\n", 0o644);
+  if (people !== undefined) replaceFileSync(path.join(binDir, PEOPLE_SETTINGS_NAME), people, 0o644);
   if (profile !== undefined) replaceFileSync(`${target}.sb`, profile, 0o644);
   replaceFileSync(target, script, 0o755);
   chmodSync(target, 0o755);

@@ -53,6 +53,7 @@ import {
   wrapperName,
   type IsolationPaths,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
@@ -378,6 +379,7 @@ async function run(
   t.after(() => void (server.close(), busServer.close()));
   writeFileSync(l.fake, FAKE_CLAUDE);
   chmodSync(l.fake, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(paths.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: l.fake, plan }),

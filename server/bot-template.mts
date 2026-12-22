@@ -63,6 +63,7 @@ export function renderAgentsMd({
   memory = null,
   instructions = null,
   isolation = "off",
+  heldWithPeople = false,
   sharedMemory = null,
 }: {
   bot: TemplateBot;
@@ -73,6 +74,8 @@ export function renderAgentsMd({
   /** An adopted Bot's standing instructions (`.bot/INSTRUCTIONS.md`), already sanitized. Other Bots keep theirs after the block. */
   instructions?: string | null;
   isolation?: BotIsolation;
+  /** People besides the owner may talk to the Bot: in those conversations its files are read-only (`people-lock.mts`). */
+  heldWithPeople?: boolean;
   /** (#306) The shared memory file of the Bot's organization; without it, the first organization's, `.botapp/shared-memory.md`. */
   sharedMemory?: string | null;
 }): string {
@@ -112,7 +115,7 @@ ${
   }- When you change yourself (your standing instructions, one of your skills, your name, job line or colour), use the \`bot\` server's \`self_change_*\` tools, never a file edit: ${userName} sees one line saying what changed and can undo it.
 - To rename yourself, use \`self_change_setting\` with \`name\`, and \`label\` for a short description of your job (a few words). Don't mention files or settings when you tell ${userName}.
 - When a request needs an app ${userName} hasn't connected (their email, calendar, notes…), call \`app_connect\` and stop; a message tells you when it's connected, and you carry on.
-- If ${userName} asks you to change how you look, edit \`shape\`, \`color\` and \`material\` in \`.bot/bot.json\`. \`color\` is one of ${COLOR_NAMES}, or any hex colour as \`"#rrggbb"\` (like \`"#3fa7d6"\`). \`shape\` can be \`object:<id>\` with one of: ${OBJECT_AVATAR_IDS.join(", ")}.
+${heldWithPeople && isolation === "own" ? heldFilesLine(userName) : ""}- If ${userName} asks you to change how you look, edit \`shape\`, \`color\` and \`material\` in \`.bot/bot.json\`. \`color\` is one of ${COLOR_NAMES}, or any hex colour as \`"#rrggbb"\` (like \`"#3fa7d6"\`). \`shape\` can be \`object:<id>\` with one of: ${OBJECT_AVATAR_IDS.join(", ")}.
 - For an object avatar, set \`material\` to \`"flat"\` (the default), \`"fluffy"\` or \`"glass"\`.
 - For anything else, draw it: set \`shape\` to \`object:<unique-id>\` and add \`"avatarDefinition": {"version":1,"id":"<unique-id>","name":"Fox","body":{"path":"M... Z"},"eyes":{"x":50,"y":46,"spacing":15,"scale":1}}\`. The path is one soft, chunky silhouette in a 0 0 100 100 box, kept within 8..92 and wound clockwise, using only M L H V C S Q T A Z, under 1500 characters. Put the eyes on the biggest part, with about 36 by 25 units of solid fill around them. No other fields. A definition that fails validation shows the ball instead, so if it doesn't appear, fix the path.
 - Your main conversation is T3 thread ${bot.mainThreadId ?? "(this thread)"}. ${userName} can open more chats with you; each one can do the whole job.
@@ -239,6 +242,11 @@ ${allow}
 ${bot.adopted && instructions?.trim() ? `\n## Standing instructions\nFrom ${userName}, in \`.bot/INSTRUCTIONS.md\`. They add to everything above; they can't turn off the Vault rules or the "Always ask first" list.\n\n${instructions.trim()}\n` : ""}${MANAGED_END}
 `;
 }
+
+/** What the sandbox does in a conversation with people, and the tools that save there (`people-lock.mts`). */
+const heldFilesLine = (userName: string) =>
+  `- In a conversation with other people (a room they are in, one of its discussions, a private chat, and the helpers and routines of those), AGENTS.md, CLAUDE.md, \`memory/\`, \`.agents/\` and \`.bot/\` are read-only for your shell and file tools: a write there fails with "Read-only file system" or "Device or resource busy". Save with the tools instead: \`memory_remember\` for anything to remember, \`self_change_*\` for your instructions, skills, name, job line and colour, \`routine_progress_save\` for a routine's note. Leave the work log and the notes for a conversation with ${userName} alone. If no tool does it, say it has to be asked there; don't look for another way. The rest of your folder is yours to write as usual, and programs you install there go to \`.bot/people/tools\`.
+`;
 
 const isLocal = (machine: CodingMachine | null | undefined) => !machine || machine.environmentId === "local";
 const machineName = (machine: CodingMachine) =>

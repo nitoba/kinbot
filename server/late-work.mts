@@ -144,7 +144,7 @@ export function createLateWork({
   });
 
   /** What the rooms and T3 say of this bot's conversations now; null when it never worked for a person. */
-  async function lookUp(slug: string) {
+  async function lookUp(slug: string, whatever = false) {
     /** What a run, a message or a helper's thread the rooms recorded was for; null, the owner's. */
     const recorded = new Map<string, GuestTurn | null>();
     const roomOf = new Map<string, LateRoom>();
@@ -184,7 +184,7 @@ export function createLateWork({
     }
     const orphan = (id: string) => !alone && left?.has(id) === true && !roomOf.has(id);
     if (!alone && left?.of(slug)) concerned = true;
-    if (!concerned) return null;
+    if (!concerned && !whatever) return null;
 
     const [all, projectId] = await Promise.all([threads(), projectOf(slug)]);
     /**
@@ -312,7 +312,46 @@ export function createLateWork({
       chainOf(thread).some(
         (id) => roomOf.has(id) || recorded.has(id) || (projectId && byId.get(id)?.projectId === projectId),
       );
-    return { all, byId, seenOf, ofThread, isBots };
+    return { all, byId, seenOf, ofThread, isBots, roomOf, recorded, orphan, accounted, everyone, projectId, concerned };
+  }
+
+  /**
+   * Of these conversations of a bot, the ones that aren't known to be the owner's alone: people read or write them, or did, or they come
+   * from one of those (a helper, a copy: it holds what was said there). By the conversation, never by who is being answered, since what
+   * went in one stays in it. One T3 doesn't have, or that can't be told, is among them.
+   */
+  async function forPeople(slug: string, ids: readonly string[]): Promise<Set<string>> {
+    if (onlyOwner()) return new Set();
+    const now = (await lookUp(slug, true))!;
+    const main = await mainOf(slug);
+    const ownersAlone = async (id: string) => {
+      const line = [id];
+      for (let up = now.byId.get(id)?.lineage?.parentThreadId; up && !line.includes(up);) {
+        line.push(up);
+        up = now.byId.get(up)?.lineage?.parentThreadId;
+      }
+      const thread = now.byId.get(id);
+      if (id !== main && !now.roomOf.has(id) && !(thread && now.projectId && thread.projectId === now.projectId))
+        return false;
+      for (const one of line) {
+        if (now.orphan(one) || now.recorded.get(one)) return false;
+        const room = now.roomOf.get(one);
+        if (room && (room.privateChat || (await readers(room))?.length !== 0)) return false;
+        // What somebody who left wrote is still in it, also what this bot didn't answer: it is told of it later.
+        const wrote = room && [
+          ...room.turns.map((turn) => turnAuthor(room, turn)),
+          ...(room.spokeBefore ?? []).map(readAuthor),
+        ];
+        if (wrote?.some(isGuest)) return false;
+        if (!now.concerned) continue;
+        const seen = await now.seenOf(one);
+        if (!seen || (await now.everyone(one, seen)) !== "owner") return false;
+        if (left?.lost && one === line.at(-1) && !(await now.accounted(one, seen))) return false;
+      }
+      return true;
+    };
+    const told = await Promise.all(ids.map((id) => ownersAlone(id).catch(() => false)));
+    return new Set(ids.filter((_, at) => !told[at]));
   }
 
   /**
@@ -361,5 +400,5 @@ export function createLateWork({
     }
     return found;
   }
-  return { working, calling, runsOf };
+  return { working, calling, runsOf, forPeople };
 }

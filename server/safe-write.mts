@@ -99,6 +99,15 @@ export async function removeInside(root: string, target: string, what: "file" | 
   });
 }
 
+/**
+ * Which files `writeInside` writes over instead of replacing: one a running session has mounted (`people-lock.mts`), whose mount a rename
+ * would undo in every session. One write, so a reader never sees a mix (`overwrite`).
+ */
+let writtenOver: (file: string) => boolean = () => false;
+export function writeOver(which: (file: string) => boolean) {
+  writtenOver = which;
+}
+
 /** Writes `file`, which must be inside `root`, without following a link at it, at `root` or at any folder between. */
 export async function writeInside(
   root: string,
@@ -112,6 +121,8 @@ export async function writeInside(
   const target = path.join(dir, path.basename(file));
   const existing = await fs.lstat(target).catch(missing);
   if (existing && !existing.isFile()) throw refuse(file, "it is a link or not a file");
+  if (existing?.nlink === 1 && writtenOver(target))
+    return overwrite(target, content, mode ?? existing.mode & 0o777, false);
   const temp = path.join(dir, `.${path.basename(file)}.${randomUUID()}.tmp`);
   try {
     // "wx" creates the file or fails: it never opens something already there, a link included.
@@ -242,17 +253,17 @@ const SAVED_HIDDEN = [".env", "t3-token", "profiles.json", "personal-profile.jso
 const savingFile = (file: string) => path.join(path.dirname(file), "profiles", `.saving-${path.basename(file)}`);
 
 /** Writes over the file itself. One write, filled out with new lines to the old length, so a reader never sees a mix. */
-async function overwrite(file: string, content: string, mode: number) {
+async function overwrite(file: string, content: string | Uint8Array, mode: number, sync = true) {
   const handle = await fs.open(file, constants.O_WRONLY | (constants.O_NOFOLLOW ?? 0));
   try {
     const stats = await handle.stat();
     if (!stats.isFile() || stats.nlink > 1) throw refuse(file, "it is not a plain file, or it has another name");
-    const bytes = Buffer.from(content);
+    const bytes = typeof content === "string" ? Buffer.from(content) : content;
     const filled = Buffer.concat([bytes, Buffer.alloc(Math.max(0, stats.size - bytes.length), "\n")]);
     for (let at = 0; at < filled.length;) at += (await handle.write(filled, at, filled.length - at, at)).bytesWritten;
     await handle.truncate(bytes.length);
     if ((stats.mode & 0o777) !== mode) await handle.chmod(mode);
-    await handle.sync();
+    if (sync) await handle.sync();
   } finally {
     await handle.close();
   }

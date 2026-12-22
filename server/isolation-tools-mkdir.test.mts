@@ -9,6 +9,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { bwrapStatus, installWrapper, isolationPlan, renderWrapper } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { later } from "./test-cleanup.mts";
 
 const bwrap = bwrapStatus();
@@ -35,6 +36,7 @@ function install(t: TestContext) {
   const fake = path.join(root, "fake-claude");
   writeFileSync(fake, '#!/bin/sh\necho "PATH=$PATH"\n');
   chmodSync(fake, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),

@@ -193,6 +193,7 @@ const copies = (word: string) =>
  *
  * Any other account's folder is not there, but for what the session's own may link to in `~/.claude` (`LENT`).
  */
+/** `botSettings`: the shell word for the settings the session reads as the user's. */
 export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: string, relay?: T3Relay) => {
   const seed = (words: string) => (relay ? `${ask(relay, words)} >/dev/null` : "false");
   const named = `case "$s" in *[!A-Za-z0-9._-]"\${a##*/}"[!A-Za-z0-9._-]*) O=$O$a$N ;; esac`;
@@ -208,7 +209,7 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     `case "$N$O" in *"$N$a$N"*) ;; *) holds "$a" || case "$N$CLAUDE$N$(readlink -f -- "$CLAUDE")" in *"$N$a"/*) ;; *) false ;; esac || { [ "$a" = "$M" ] && for f in ${LENT.map((name) => `"$a/${name}"`).join(" ")} "$a"/*.md; do [ -e "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; continue; }; ${empty('"$a/.credentials.json"')} ;; esac;`,
     // The session's own (or one that can't be hidden whole).
     `holds "$a" || { for n in ${LOCKED_DIRS.join(" ")}; do mkdir -m 700 -- "$a/$n" 2>/dev/null; done; ( umask 077; set -C; printf "" > "$a/CLAUDE.md"; echo "{}" > "$a/settings.json" ) 2>/dev/null; };`,
-    `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@";`,
+    `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${botSettings} "$p" "$@";`,
     `p=$(readlink -f -- "$a/projects") && [ -d "$p" ] && ! holds "$p" && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
     `for n in ${[...KEPT, ...FRESH].join(" ")}; do mkdir -p -m 700 -- "$a/$n" 2>/dev/null; p=$(readlink -f -- "$a/$n") && [ -d "$p" ] && ! holds "$p" || continue; `,
     `case "$n" in ${KEPT_BY_THREAD.join(" | ")}) [ -n "$V" ] && room "$V/$n" && { set -- --bind "$V/$n" "$p" "$@"; continue; } ;; ${KEPT.filter((name) => !KEPT_BY_THREAD.includes(name)).join(" | ")}) [ -n "$g" ] && room "$g/$n" && { set -- --bind "$g/$n" "$p" "$@"; continue; } ;; esac; set -- --tmpfs "$p" "$@"; done;`,

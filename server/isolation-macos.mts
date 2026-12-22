@@ -31,6 +31,7 @@ import {
   relayStep,
 } from "./isolation.mts";
 import { claudeFolderStep } from "./own-files.mts";
+import { peopleSettings } from "./people-lock.mts";
 
 export const SANDBOX_EXEC = "/usr/bin/sandbox-exec";
 /** The profile a wrapper runs its sessions in, beside it in `bin/` (read-only in every session). */
@@ -61,8 +62,9 @@ export const wrapperStatus = (platform: NodeJS.Platform = process.platform): Bwr
 export function renderPlatformWrapper(
   platform: NodeJS.Platform,
   args: { bwrap: string; claude: string; plan: IsolationPlan; relay?: T3Relay; name: string; binDir: string },
-): { script: string; profile?: string } {
-  if (platform !== "darwin") return { script: renderWrapper(args) };
+): { script: string; profile?: string; people?: string } {
+  if (platform !== "darwin")
+    return { script: renderWrapper(args), people: peopleSettings(canonicalPath(args.plan.botsRoot)) };
   const profile = macProfile(args.plan);
   return {
     script: renderMacWrapper(

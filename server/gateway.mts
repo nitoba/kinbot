@@ -227,8 +227,10 @@ import {
   replaceFileSync,
   unlinkedDatabase,
   writeInside,
+  writeOver,
   writeUserFile,
 } from "./safe-write.mts";
+import { createOwnerConversations } from "./people-lock.mts";
 import { safeEqual } from "./safe-equal.mts";
 import {
   hashPageKey,
@@ -464,6 +466,7 @@ import {
   withLevels,
   withoutLevel,
   withSavedLevel,
+  type WithThreadAccess,
 } from "./access-levels.mts";
 import { createThreadOwnerFinder } from "./bot-thread-owner.mts";
 import { createAccessRoutes } from "./access-routes.mts";
@@ -1736,6 +1739,32 @@ function onlyOwner() {
   const accounts = account?.store.users().length;
   return accounts === 1 || (accounts === 0 && !existsSync(hadAccountFile));
 }
+/**
+ * With bots isolated, a message to a conversation people read or write waits until its session holds the bot's instructions read-only
+ * (`people-lock.mts`): one that was already open may be from before they joined.
+ */
+const ownerConversations = createOwnerConversations(isolationPlan(isolationPaths).ownerConversations, onlyOwner);
+const withInstructionsHeld = () => process.platform === "linux" && isolationEnabled(dataRoot) && !onlyOwner();
+async function conversationsOfPeople(slug: string, threadIds: readonly string[]) {
+  const people = await lateWork.forPeople(slug, threadIds);
+  await ownerConversations.tell(threadIds, people);
+  return people;
+}
+const withThreadAccess: WithThreadAccess = (slug, threadId, send) =>
+  accessReconciler.withThreadAccess(slug, threadId, async (mode) => {
+    const environmentId = withInstructionsHeld() ? (await getBot(slug))?.activeEnvironmentId : null;
+    const here = !environmentId || environmentId === "local" || environmentId === readLocalEnvironmentId.last();
+    if (withInstructionsHeld() && here && (await conversationsOfPeople(slug, [threadId])).has(threadId))
+      await botSessions.settle(threadId);
+    return send(mode);
+  });
+// What a session has mounted is written over, never replaced: a rename would undo the mount in every session that is open.
+writeOver(
+  (file) =>
+    withInstructionsHeld() &&
+    path.basename(file) === "AGENTS.md" &&
+    path.dirname(path.dirname(file)) === path.resolve(cfg.botsRoot),
+);
 const roomEngine = createRoomEngine({
   ownerOnly: async (room) => onlyOwner() || (await roomReaders(room))?.length === 0,
   router: roomRouter,
@@ -1782,7 +1811,7 @@ const roomEngine = createRoomEngine({
     );
   }),
   log: (line) => console.log(line),
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send), // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
+  withAccess: withThreadAccess, // a member thread has its bot's level acknowledged, then the message goes, in one turn of the bot's queue
   userName: async () => (await settingsOrDefaults().catch(() => null))?.userName, // a bot that @mentions the person speaks to them even in a chat between bots
 });
 // Opening a discussion (the user's "New discussion" and the bots' room_discussion_open) and its routes.
@@ -1962,8 +1991,13 @@ const routineAuthors = createRoutineAuthors({
         .dispatch({ commandId: randomUUID(), type: "run.interrupt", ...run })
         .catch((error: Error) => console.error("routine authors: couldn't stop a run:", error.message));
   },
-  onChange: () => events.emit("routine-health"),
+  onChange: () => {
+    events.emit("routine-health");
+    sweepSoon();
+  },
 });
+/** A routine changed hands: a conversation of the owner's may be a person's now (`peopleLock`, made below). */
+let sweepSoon = () => {};
 const leftThreads = createLeftThreads(path.join(appDir, "left-threads.json"), (line) => console.warn(line));
 const lateWork = createLateWork({
   left: leftThreads,
@@ -3572,6 +3606,7 @@ async function writeAgentsMdInner(bot: Bot, settings: TemplateSettings, snapshot
     memory,
     instructions,
     isolation: await botIsolation(bot),
+    heldWithPeople: withInstructionsHeld(),
     sharedMemory:
       sharedMemoryPlaces.pathFor(bot.slug) === sharedMemoryPlaces.first ? null : sharedMemoryPlaces.pathFor(bot.slug),
   }); // isolated
@@ -4546,6 +4581,7 @@ const t3Tools = createT3ToolsProxy({
   upGuard: (slug) => guestToolGuard(slug, EXECUTOR_NEED),
   reader: guestReads,
   boundTo: routineBoundTo,
+  ownersAlone: async (slug, threadId) => !(await conversationsOfPeople(slug, [threadId])).has(threadId),
   routineCall: async (slug, name, args, turns) => routineAuthors.calling(name, args, callingPerson(slug, turns)),
   routineChanged: actionLogWire.botRoutine, // (stage 4)
   files: {
@@ -5745,6 +5781,11 @@ await vaultAccess
       error instanceof Error ? error.message : error,
     ),
   );
+await ownerConversations
+  .tell()
+  .catch((error) =>
+    console.warn("[isolation] Couldn't write whose the conversations are:", (error as Error).message ?? error),
+  );
 try {
   isolation.refresh();
 } catch (error) {
@@ -5913,8 +5954,17 @@ const botSessions = createBotSessions({
       setups: wrapperPrograms().setups,
       instances: isolatedInstances(dataRoot) ?? [],
       containers: new Set(allowed.flat()),
+      peopleHere: !onlyOwner(),
+      agents: ({ workspaceRoot }) => {
+        try {
+          return workspaceRoot ? String(statSync(path.join(workspaceRoot, "AGENTS.md"), { bigint: true }).ino) : null;
+        } catch {
+          return null;
+        }
+      },
     };
   },
+  people: conversationsOfPeople,
   t3: {
     dispatch: async (command) => (await t3rpc()).dispatch(command, { timeoutMs: 15_000 }),
     providerSessions: async (threadId) => {
@@ -5924,6 +5974,23 @@ const botSessions = createBotSessions({
   },
   log: (line) => console.warn(`[isolation] ${line}`),
 });
+/** The conversations no message of Kinbot's goes to first are looked at as often as the wrapper's other lists are written. */
+let toldHeld = withInstructionsHeld();
+const peopleSweep = () =>
+  void ownerConversations
+    .tell()
+    .then(async () => {
+      const held = withInstructionsHeld();
+      if (held !== toldHeld) await refreshAllAgentsMd(); // the bots' instructions say it from the first person on
+      toldHeld = held;
+      if (held) await botSessions.sweep();
+    })
+    .catch((error) =>
+      console.warn("[isolation] couldn't check the conversations with people:", (error as Error).message ?? error),
+    );
+sweepSoon = peopleSweep;
+setTimeout(peopleSweep, 15_000).unref();
+setInterval(peopleSweep, mcpPollMs).unref();
 const botSessionRoutes = createBotSessionRoutes({
   control: botSessions,
   send,
@@ -7236,7 +7303,7 @@ const privateEngine = createRoomEngine({
   mayStart: async (room) => ((await privateChats.closedReason(room)) ? { why: "the chat is closed" } : null),
   spend: teamSpend, // (stage 3) the person's limit and the organization's hold a private chat too, before it runs and while it runs
   notify: notifyPrivateChat,
-  withAccess: (slug, threadId, send) => accessReconciler.withThreadAccess(slug, threadId, send),
+  withAccess: withThreadAccess,
   log: (line) => console.log(line),
 });
 const privateLive = createRoomLive({

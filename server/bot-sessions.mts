@@ -42,6 +42,10 @@ export type Setup = {
   instances: readonly string[];
   /** The bots the owner lets use Podman and Docker. */
   containers: ReadonlySet<string>;
+  /** Somebody besides the owner has an account here. */
+  peopleHere?: boolean;
+  /** The number of a bot's `AGENTS.md`, as the wrapper marks it. */
+  agents?: (bot: SessionBot) => string | null;
 };
 
 const BUSY = new Set(["preparing", "queued", "starting", "running", "waiting"]);
@@ -90,21 +94,29 @@ export function createOwnerOf(bots: SessionBot[], rooms: SessionRoom[], threads:
   };
 }
 
+/** Whether people read or write a session's conversation, and the number of the bot's `AGENTS.md` now: another is no longer held. */
+export type Instructions = { people: boolean; file: string | null };
+
 /** Why a session isn't what one that starts now would be, or null when it is. */
 export function reasonOf(
   session: T3Session,
   bot: Pick<SessionBot, "slug" | "adopted">,
   instance: unknown,
   now: Setup,
+  instructions: Instructions = { people: false, file: null },
 ): SessionReason | null {
   if (!now.on) return session.setup === null ? null : "still-isolated";
   if (session.setup === null)
     return session.program !== "claude" || (typeof instance === "string" && !now.instances.includes(instance))
       ? "never"
       : "open";
-  const [setup, kind, containers] = session.setup.split("/");
+  const [setup, kind, containers, hold] = session.setup.split("/");
   if (!setup || !now.setups.includes(setup)) return "older";
   if (kind !== (bot.adopted ? "project" : "bot")) return "unrecognized";
+  const held = hold?.startsWith("held.") ? hold.slice("held.".length) : null;
+  // "-": it started in no folder of the bot's, so there was none to hold.
+  if (instructions.people && held !== "-" && (held === null || held !== instructions.file)) return "writable";
+  if (!instructions.people && held !== null) return "read-only";
   const sees = containers !== "hidden";
   if (sees === now.containers.has(bot.slug)) return null;
   return sees ? "containers" : "no-containers";
@@ -115,8 +127,10 @@ const ORDER: SessionReason[] = [
   "open",
   "never",
   "unrecognized",
+  "writable",
   "containers",
   "older",
+  "read-only",
   "no-containers",
   "still-isolated",
 ];
@@ -127,7 +141,10 @@ export function listSessions({
   bots,
   rooms,
   now,
+  people = new Set(),
 }: {
+  /** The conversations that aren't the owner's alone. */
+  people?: ReadonlySet<string>;
   sessions: T3Session[];
   threads: SessionThread[];
   bots: SessionBot[];
@@ -146,7 +163,10 @@ export function listSessions({
     // With no thread to go by, the folder says whose it is: it is shown, and has no conversation to restart. Never a project's folder.
     const owner = thread ? ownerOf(thread) : byFolder(session.cwd);
     if (!owner) continue;
-    const reason = reasonOf(session, owner.bot, thread?.modelSelection?.instanceId, now);
+    const reason = reasonOf(session, owner.bot, thread?.modelSelection?.instanceId, now, {
+      people: !owner.bot.adopted && (!thread || people.has(thread.id)) && now.peopleHere === true,
+      file: now.agents?.(owner.bot) ?? null,
+    });
     if (!reason) continue;
     const key = thread?.id ?? `${owner.bot.slug}/${session.program}`;
     const had = rows.get(key);
@@ -203,6 +223,7 @@ export function createBotSessions({
   bots,
   rooms,
   setup,
+  people = async () => new Set<string>(),
   t3,
   stopMs = 10_000,
   endMs = 15_000,
@@ -220,6 +241,8 @@ export function createBotSessions({
   bots: () => Promise<SessionBot[]>;
   rooms: () => Promise<SessionRoom[]>;
   setup: () => Promise<Setup>;
+  /** Of these conversations of a bot, the ones that aren't known to be the owner's alone. */
+  people?: (slug: string, threadIds: readonly string[]) => Promise<ReadonlySet<string>>;
   t3: {
     dispatch: (command: object) => Promise<unknown>;
     /** T3's own sessions of a thread. */
@@ -250,10 +273,25 @@ export function createBotSessions({
         bots(),
         rooms(),
       ]);
+      const ownerOf = createOwnerOf(known, places, all);
+      const asked = new Map<string, string[]>();
+      if (now.on && now.peopleHere)
+        for (const thread of all.filter(({ id }) => running.some((one) => one.threadId === id))) {
+          const bot = ownerOf(thread)?.bot;
+          if (bot && !bot.adopted) asked.set(bot.slug, [...(asked.get(bot.slug) ?? []), thread.id]);
+        }
+      const theirs = await Promise.all([...asked].map(([slug, ids]) => people(slug, ids)));
       said = "";
       return {
         checked: true,
-        sessions: listSessions({ sessions: running, threads: all, bots: known, rooms: places, now }),
+        sessions: listSessions({
+          sessions: running,
+          threads: all,
+          bots: known,
+          rooms: places,
+          now,
+          people: new Set(theirs.flatMap((ids) => [...ids])),
+        }),
       };
     } catch (error) {
       const line = `couldn't read the running sessions: ${error instanceof Error ? error.message : error}`;
@@ -278,6 +316,19 @@ export function createBotSessions({
     return thread ? workOf(thread) : null;
   };
 
+  /** Ends T3's sessions of a thread. Whether there was any. */
+  async function detach(threadId: string): Promise<boolean> {
+    const live = (await t3.providerSessions(threadId)).filter((one) => one.status !== "stopped");
+    for (const { id } of live)
+      await t3.dispatch({
+        type: "provider-session.detach",
+        threadId,
+        providerSessionId: id,
+        reason: "Restarted in Kinbot for the isolation in use now.",
+      });
+    return live.length > 0;
+  }
+
   async function restart(answer: SessionsAnswer, threadId: string, stop: boolean): Promise<RestartOutcome> {
     if (!answer.checked) return "failed";
     const row = answer.sessions.find((one) => one.threadId === threadId);
@@ -290,16 +341,8 @@ export function createBotSessions({
       await t3.dispatch({ type: "thread.stop", threadId, stopDelegatedTasks: false, reason: "Restarting the session" });
       await until(async () => !(await working(threadId))?.turn, stopMs);
     }
-    const live = (await t3.providerSessions(threadId)).filter((one) => one.status !== "stopped");
-    if (!live.length) return "failed";
     if (!stop && (await working(threadId))) return "busy"; // a message came in meanwhile
-    for (const { id } of live)
-      await t3.dispatch({
-        type: "provider-session.detach",
-        threadId,
-        providerSessionId: id,
-        reason: "Restarted in Kinbot for the isolation in use now.",
-      });
+    if (!(await detach(threadId))) return "failed";
     const ended = await until(async () => !(await sessions()).some(({ pid }) => before.has(pid)), endMs);
     return ended ? "ended" : "ending";
   }
@@ -324,7 +367,38 @@ export function createBotSessions({
     queue = run.catch(() => {});
     return run;
   }
-  return { list, restart: restartAll };
+
+  /**
+   * Before a message goes to a conversation people read or write: a session it has that isn't what one started now would be (from before
+   * somebody joined, from an earlier version, or whose `AGENTS.md` was replaced under it) ends first, and the message opens another. What
+   * such a session was still running goes with it. Throws when one may be left. Where the process table can't be read, every session ends.
+   */
+  function settle(threadId: string): Promise<void> {
+    const run = queue.then(async () => {
+      const answer = await list();
+      if (!answer.checked) return void (await detach(threadId));
+      const row = answer.sessions.find((one) => one.threadId === threadId);
+      if (!row || ["never", "no-containers", "read-only"].includes(row.reason)) return;
+      const outcome = await restart(answer, threadId, true);
+      if (outcome === "ended" || outcome === "gone") return;
+      throw new Error(
+        "This bot's session couldn't be restarted for a conversation with people. Try again in a moment.",
+      );
+    });
+    queue = run.catch(() => {});
+    return run;
+  }
+  /**
+   * The same for the ones no message of Kinbot's goes to first (a person's routine in an open conversation of the owner's). An answer on
+   * its way is left to end; a command in the background isn't.
+   */
+  async function sweep() {
+    const answer = await list();
+    const left = answer.sessions.filter(({ reason, threadId }) => reason === "writable" && threadId !== null);
+    if (left.length)
+      await restartAll(left.map(({ threadId, work }) => ({ id: threadId!, stop: !work?.turn && !work?.asking })));
+  }
+  return { list, restart: restartAll, settle, sweep };
 }
 
 const MAX_THREADS = 200;

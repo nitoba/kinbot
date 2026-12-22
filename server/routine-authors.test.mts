@@ -1040,3 +1040,65 @@ test("the gateway hands every door the same answer", () => {
   ] as const)
     assert.match(gateway, wiring, what);
 });
+
+const quiet = (id: string, more: Partial<LateThread> = {}) => live(id, { status: "idle", ...more });
+
+test("a conversation counts as people's unless it is known to be the owner's alone", async (t) => {
+  const k = kit(t);
+  const at = "2026-12-01T00:00:00Z";
+  const mine = room([{ at, status: "done", author: OWNER, runs: [{ slug: "ops", runId: "run-1" }] }]);
+  mine.spokeBefore = [];
+  k.world.rooms = [mine];
+  k.world.threads = [
+    quiet("ops-main"),
+    quiet("chat"),
+    quiet("chat-helper", {
+      projectId: "p-other",
+      lineage: { parentThreadId: "chat", relationshipToParent: "subagent" },
+    }),
+    quiet("room-thread"),
+    quiet("room-helper", { lineage: { parentThreadId: "room-thread", relationshipToParent: "subagent" } }),
+    quiet("room-copy", { lineage: { parentThreadId: "room-thread", relationshipToParent: "fork" } }),
+    quiet("elsewhere", { projectId: "p-other" }),
+  ];
+  const ids = [...k.world.threads.map(({ id }) => id), "nobody-knows"];
+  const people = async () => [...(await k.late().forPeople("ops", ids))].toSorted();
+  const outside = ["chat-helper", "elsewhere", "nobody-knows"];
+  k.world.readers = [];
+  assert.deepEqual(await people(), outside, "a room only the owner reads is theirs");
+  k.world.threads[2]!.projectId = "p-ops";
+  assert.deepEqual(await people(), ["elsewhere", "nobody-knows"]);
+
+  const rooms = ["room-copy", "room-helper", "room-thread"];
+  const joined = ["elsewhere", "nobody-knows", ...rooms];
+  k.world.readers = [person("rita")];
+  assert.deepEqual(await people(), joined, "somebody was added, and wrote nothing yet");
+  k.world.readers = null;
+  assert.deepEqual(await people(), joined, "who reads it can't be told");
+  k.world.readers = [];
+  const hers = { at, status: "done", author: person("rita"), runs: [] };
+  k.world.rooms = [{ ...mine, turns: [hers, ...mine.turns] }];
+  for (const { id } of k.world.threads) k.world.projections[id] = { runs: [], messages: [] };
+  assert.deepEqual(await people(), joined, "she left, and what she said is still in it");
+  k.world.rooms = [{ ...mine, privateChat: { personId: "rita", orgId: "org" } }];
+  assert.deepEqual(await people(), joined, "a private chat");
+
+  k.world.rooms = [];
+  k.world.left = createLeftThreads(path.join(testDir("left-"), "left.json"));
+  await k.world.left.add([{ threadId: "room-thread", slug: "ops" }]);
+  assert.deepEqual(await people(), joined, "a room that is gone, whose conversation T3 kept");
+  k.world.left = undefined;
+
+  // A person's routine that posts to the bot's main conversation.
+  await k.authors.changed("r1", k.authors.author("rita", "Rita", "ops"));
+  k.world.now += 60_000;
+  const id = `scheduled-task-message:r1:${k.world.now}:scheduled`;
+  k.world.projections["ops-main"] = {
+    runs: [{ id: "run", status: "completed", userMessageId: id }],
+    messages: [{ id, runId: "run", scheduledTaskId: "r1", createdBy: "user" }],
+  };
+  assert.deepEqual(await people(), ["elsewhere", "nobody-knows", "ops-main"]);
+
+  k.world.alone = true;
+  assert.deepEqual(await people(), [], "nobody else has an account");
+});

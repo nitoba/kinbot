@@ -7,6 +7,7 @@
 //   t3-tools-relay.mts --folder <folder>                     Claude's name for it
 //   t3-tools-relay.mts --seed <.claude.json> <copy> <folder> the copy a bot's session reads
 //   t3-tools-relay.mts --servers <.claude.json> <copy>       only its MCP servers, of every folder
+//   t3-tools-relay.mts --whose <info file> <folder> <thread id>   whose the conversation is: ends with 0 the owner's, 3 people's
 // The gateway copies it to `$KINBOT_HOME/bin`, read-only for bots. No imports beyond Node's: it runs from that copy.
 import { randomBytes } from "node:crypto";
 import {
@@ -132,6 +133,37 @@ function register(info: RelayInfo, session: RelaySession, timeoutMs: number): Pr
     request.on("close", () => (clearTimeout(timer), resolve(false)));
     request.end(JSON.stringify(session));
   });
+}
+
+/** What the gateway says of a conversation (`/mcp/t3/whose`): whether it is the owner's alone. Null without an answer. */
+function ownersAlone(info: RelayInfo, cwd: string, threadId: string): Promise<boolean | null> {
+  return new Promise((resolve) => {
+    const request = http.request(
+      `${info.url}/whose`,
+      { method: "POST", headers: { "content-type": "application/json", authorization: `Bearer ${info.secret}` } },
+      (response) => {
+        let text = "";
+        response.on("data", (chunk) => (text += chunk));
+        response.on("error", () => resolve(null));
+        response.on("end", () => {
+          try {
+            const { owner } = JSON.parse(text);
+            resolve(response.statusCode === 200 && typeof owner === "boolean" ? owner : null);
+          } catch {
+            resolve(null);
+          }
+        });
+      },
+    );
+    request.on("error", () => resolve(null));
+    request.end(JSON.stringify({ cwd, threadId }));
+  });
+}
+async function whose() {
+  const [, infoFile = "", cwd = "", threadId = ""] = process.argv.slice(2);
+  const info = readInfo(infoFile);
+  const owner = info && (await ownersAlone(info, cwd, threadId));
+  process.exit(owner === null ? 4 : owner ? 0 : 3);
 }
 
 /** How long a session waits for the gateway before it starts without T3's tools. */
@@ -319,4 +351,5 @@ if (self && process.argv[2] === "--folder") process.stdout.write(claudeFolder(pr
 else if (self && process.argv[2] === "--seed")
   seedClaudeConfig(process.argv[3]!, process.argv[4]!, process.argv[5] ?? "");
 else if (self && process.argv[2] === "--servers") copyClaudeServers(process.argv[3]!, process.argv[4]!);
+else if (self && process.argv[2] === "--whose") void whose().catch(() => process.exit(4));
 else if (self && process.argv[2] !== "--check") void main().catch(() => process.exit(1));

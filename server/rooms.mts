@@ -394,6 +394,7 @@ export function createRooms({
   onChange,
   db,
   checkMembers,
+  homeOf = () => null,
 }: {
   file: string;
   now?: () => string;
@@ -405,7 +406,19 @@ export function createRooms({
     room: { id: string; parentId?: string | null },
     members: ReadonlyArray<{ slug: string }>,
   ) => string | null;
+  /**
+   * The organization a room is in, or would be made in. A name is taken inside it only: a refusal never tells that another
+   * organization has a room of that name.
+   */
+  homeOf?: (room: { id: string; parentId?: string | null }) => string | null;
 }) {
+  type Placed = { id: string; parentId?: string | null };
+  const beside = (state: RoomsFile, room: Placed) => {
+    const home = homeOf(room);
+    return state.rooms.filter((other) => other.id !== room.id && homeOf(other) === home);
+  };
+  const nameTaken = (state: RoomsFile, room: Placed, name: string) =>
+    beside(state, room).some((other) => other.name.toLowerCase() === name.toLowerCase());
   let cache: RoomsFile | null = null;
   let queue: Promise<unknown> = Promise.resolve();
 
@@ -507,6 +520,10 @@ export function createRooms({
       const state = await load();
       return state.rooms.map(clone);
     },
+    /** The names taken where a room is, in lower case; its own left out. */
+    async namesBeside(room: Placed): Promise<Set<string>> {
+      return new Set(beside(await load(), room).map((other) => other.name.toLowerCase()));
+    },
     async get(id: string): Promise<Room | null> {
       const state = await load();
       const room = state.rooms.find((candidate) => candidate.id === id);
@@ -546,7 +563,7 @@ export function createRooms({
           ...(typeof input.parentId === "string" && input.parentId ? { parentId: input.parentId } : {}), // a discussion's room names its channel in the same write that creates it
           ...(input.privateChat ? { privateChat: input.privateChat } : {}),
         };
-        if (state.rooms.some((candidate) => candidate.name.toLowerCase() === room.name.toLowerCase())) {
+        if (nameTaken(state, room, room.name)) {
           throw new RoomsError("a room with that name already exists", 409);
         }
         if (room.parentId && !state.rooms.some((candidate) => candidate.id === room.parentId && !candidate.parentId))
@@ -566,9 +583,7 @@ export function createRooms({
         const room = clone(current);
         if (patch.name !== undefined) {
           const name = normalizeName(patch.name);
-          if (
-            state.rooms.some((candidate) => candidate.id !== id && candidate.name.toLowerCase() === name.toLowerCase())
-          ) {
+          if (nameTaken(state, room, name)) {
             throw new RoomsError("a room with that name already exists", 409);
           }
           room.name = name;

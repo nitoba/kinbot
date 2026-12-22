@@ -8,6 +8,7 @@
 //   POST   /api/rooms/:id/stop      interrupt the members that are answering
 //   POST   /api/rooms/:id/reset     forget the messages and start every Bot a fresh session
 import type { IncomingHttpHeaders } from "node:http";
+import { isDeepStrictEqual } from "node:util";
 import {
   MAX_MESSAGE,
   RoomsError,
@@ -335,6 +336,22 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           (bot) => !mayAdd || room?.members.some((member) => member.slug === bot.slug) || mayAdd(bot.slug, room),
         );
 
+      /**
+       * A room's model names one of the server owner's AI accounts, as a bot's does: a person keeps the one there is or leaves
+       * each bot its own, and only the server's owner picks another.
+       */
+      const modelRefused = (settings: unknown, room: Room | null): boolean => {
+        const model = (settings as { model?: unknown } | null | undefined)?.model;
+        if (!person || model === undefined || model === "inherit") return false;
+        return !room || !isDeepStrictEqual(model, room.settings.model);
+      };
+      const refuseModel = () =>
+        send(res, 400, {
+          error: "Only the server's owner changes a room's model.",
+          code: "room-field-not-yours",
+          fields: ["model"],
+        });
+
       try {
         if (write) {
           requireJson(req);
@@ -376,6 +393,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
           }
           if (method === "POST") {
             const body = (await readBody(req)) ?? {};
+            if (modelRefused(body.settings, null)) return (refuseModel(), true);
             const roster = await bySlug();
             const members = validateMembers(body.members, choices(roster, null));
             const created = await seedRouting(rooms, await rooms.create({ ...body, members }), [...roster.values()]); // (#125) a room made on the router has its lines from the start
@@ -399,6 +417,7 @@ export function createRoomRoutes<Req extends RoomsRequest, Res>({
             return (send(res, 200, { room: await shown(room, roster) }, { "cache-control": "no-store" }), true);
           if (method === "PATCH") {
             const body = (await readBody(req)) ?? {};
+            if (modelRefused(body.settings, room)) return (refuseModel(), true);
             const members = Array.isArray(body.members)
               ? (room.parentId ? discussionMembers : validateMembers)(body.members, choices(roster, room))
               : null; // a discussion may hold one member

@@ -163,6 +163,7 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
   };
   return {
     rooms,
+    routes,
     discussions,
     file,
     deleted,
@@ -180,6 +181,41 @@ async function setup(t: TestContext, options: { freshContext?: boolean; beforeFr
     },
   };
 }
+
+/** What a person's request is answered with: the room as it is (what a person is shown is room-person-view.mts's). */
+const ANYONE = {
+  person: { room: async (room: Room) => room, summary: (line: unknown) => line },
+} as unknown as NonNullable<Parameters<ReturnType<typeof createRoomRoutes>["handle"]>[3]>;
+
+test("(custom roles) a person keeps a room's model or sets it back to each bot's own; only the server's owner picks one", async (t) => {
+  const { rooms, routes, channelWithDiscussion } = await setup(t);
+  const { channel, child } = await channelWithDiscussion();
+  const model = { instanceId: "the-owners", model: "best", options: [{ id: "effort", value: "high" }] };
+  const ask = async (method: string, p: string, body: unknown, as = ANYONE) => {
+    const res: FakeResponse = { status: 0, body: null };
+    await routes.handle(request(method, body), res, new URL(`http://bot.example${p}`), as);
+    return res;
+  };
+  const made = await ask("POST", "/api/rooms", { name: "x", members: ["alpha", "beta"], settings: { model } });
+  assert.deepEqual([made.status, made.body.code], [400, "room-field-not-yours"]);
+  assert.equal((await rooms.list()).length, 2);
+  for (const { id } of [channel, child]) {
+    const save = (settings: object, as = ANYONE) => ask("PATCH", `/api/rooms/${id}`, { name: `n-${id}`, settings }, as);
+    for (const other of [model, "somebody-elses", null])
+      assert.deepEqual(
+        [(await save({ model: other })).status, (await rooms.get(id))!.settings.model],
+        [400, "inherit"],
+      );
+    assert.notEqual((await rooms.get(id))!.name, `n-${id}`, "nothing of a refused save is kept");
+    assert.equal((await save({ model }, {})).status, 200, "the server's owner");
+    // Sent back as it is, with something else changed.
+    assert.equal((await save({ model: structuredClone(model), mode: "roundtable" })).status, 200);
+    assert.equal((await save({ model: { ...model, model: "other" } })).status, 400);
+    assert.deepEqual((await rooms.get(id))!.settings.model, model);
+    assert.equal((await save({ model: "inherit" })).status, 200);
+    assert.equal((await rooms.get(id))!.settings.model, "inherit");
+  }
+});
 
 const names = (list: Room[]) => list.map((room) => room.name);
 

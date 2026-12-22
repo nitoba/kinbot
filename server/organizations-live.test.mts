@@ -68,6 +68,7 @@ test("with one organization nothing is checked; with two a new room is placed wh
   const personal = store.list()[0]!;
   assert.equal(link.roomProblem({ id: "nova-sala" }, MIXED), null, "one organization: never a 409");
   assert.equal(store.roomPlaced("nova-sala"), false, "and nothing is written for it");
+  assert.equal(link.roomHome({ id: "nova-sala" }), null, "every name is in the same place");
 
   const work = store.create("Empresa");
   store.placeBot("fin", work.id);
@@ -76,6 +77,8 @@ test("with one organization nothing is checked; with two a new room is placed wh
   assert.equal(store.roomPlaced("mista"), false, "a refused room gets no row");
   assert.equal(link.roomProblem({ id: "trabalho" }, [{ slug: "fin" }]), null);
   assert.equal(store.roomOrganization("trabalho"), work.id, "registered in the same step as the check");
+  assert.equal(link.roomHome({ id: "trabalho" }), work.id);
+  assert.equal(link.roomHome({ id: "outra-conversa", parentId: "trabalho" }), work.id);
   // Switching back doesn't move it: it is checked against Empresa from now on.
   store.switchTo(personal.id);
   assert.equal(link.roomProblem({ id: "trabalho" }, [{ slug: "fin" }]), null);

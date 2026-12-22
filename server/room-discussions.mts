@@ -502,7 +502,7 @@ export function createRoomDiscussions({
           throw new RoomsError(`a discussion holds 1 to ${MAX_MEMBERS} members`);
         const open = (await discussions(parent.id)).filter(({ discussion }) => !isResolved(discussion));
         if (open.length >= MAX_ACTIVE_DISCUSSIONS) throw new RoomsError(DISCUSSION_LIMIT_MESSAGE, 409);
-        const taken = new Set((await rooms.list()).map((room) => room.name.toLowerCase()));
+        const taken = (await rooms.namesBeside(parent)).add(parent.name.toLowerCase());
         const opener = input.opener.kind === "bot" ? input.opener.slug : null;
         const lead =
           opener && members.some((member) => member.slug === opener) ? opener : (input.lead ?? members[0].slug);

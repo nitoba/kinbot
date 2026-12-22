@@ -149,6 +149,7 @@ test("a … menu: the focus goes in, the arrows move, Escape and Tab leave, Ente
       ["menuitemradio", "true", "Move to Work✓"],
       ["menuitemradio", "false", "Move to Home"],
       ["menuitemradio", "false", "No section"],
+      ["menuitem", null, "Apps and tools"], // ("Acesso fino") what the bot may do in each app
     ],
     "the current section is a radio item that says it is checked",
   );
@@ -157,13 +158,14 @@ test("a … menu: the focus goes in, the arrows move, Escape and Tab leave, Ente
   assert.equal(activeItem(), "Move to Home");
   await press("ArrowDown");
   await press("ArrowDown");
+  await press("ArrowDown");
   assert.equal(activeItem(), "Move to Work✓", "the arrows wrap");
   await press("ArrowUp");
-  assert.equal(activeItem(), "No section");
+  assert.equal(activeItem(), "Apps and tools");
   await press("Home");
   assert.equal(activeItem(), "Move to Work✓");
   await press("End");
-  assert.equal(activeItem(), "No section");
+  assert.equal(activeItem(), "Apps and tools");
 
   await press("Escape");
   assert.equal(items().length, 0, "Escape closes it");

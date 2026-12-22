@@ -97,7 +97,6 @@ function BotRow({
 }) {
   const role = botRole(bot);
   const items: MenuItem[] = [
-    { label: t("tools.open"), onSelect: () => openBotApps(bot.slug) },
     ...sections.map((name) => ({
       label: t("botsPage.moveTo", { section: name }),
       checked: bot.section === name,
@@ -108,6 +107,7 @@ function BotRow({
       checked: !bot.section,
       onSelect: () => void report(moveBot(bot.slug, null)).then(() => focusMenu(bot.slug)),
     },
+    { label: t("tools.open"), onSelect: () => openBotApps(bot.slug) },
     ...(bot.adopted
       ? [
           {

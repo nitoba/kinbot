@@ -159,6 +159,29 @@ test("the key's file is never seen half made: everyone starting at once gets the
   }
 });
 
+test("a login saved while a slow first read of the Vault is under way is kept, in memory and on disk", async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "vault-race-"));
+  try {
+    const files = { file: path.join(dir, "vault.enc"), keyFile: path.join(dir, ".vault-key") };
+    let begun = () => {};
+    const reading = new Promise<void>((resolve) => (begun = resolve));
+    const vault = createVault({
+      ...files,
+      // The first to read is held here, with what it read before the save.
+      onKeyMade: () => (begun(), new Promise((resolve) => setTimeout(resolve, 150))),
+    });
+    const listed = vault.list();
+    await reading;
+    await vault.create({ type: "login", website: "https://one.com", username: "me", password: "one" });
+    await listed;
+    assert.equal((await vault.list()).length, 1, "still there once the slow read ends");
+    await vault.create({ type: "login", website: "https://two.com", username: "me", password: "two" });
+    assert.equal((await createVault(files).list()).length, 2, "and on disk after the next save");
+  } finally {
+    await rm(dir, { recursive: true, force: true });
+  }
+});
+
 test("import merges by domain and username", async () => {
   const t = await tempVault();
   try {

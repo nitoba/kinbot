@@ -158,7 +158,7 @@ function rig({ outcome = "nothing-new" as "new" | "nothing-new" | "failed", owne
     runs,
     make,
     at: (iso: string) => (clock = Date.parse(iso)),
-    settle: () => new Promise((resolve) => setTimeout(resolve, 20)),
+    settle: () => new Promise((resolve) => setTimeout(resolve, 200)), // what it saves, on a slow disk too
     done: () => rmSync(dir, { recursive: true, force: true }),
   };
 }

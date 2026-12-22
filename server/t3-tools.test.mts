@@ -737,7 +737,7 @@ const image = (file: string) => {
   writeFileSync(file, "IMAGE");
   return file;
 };
-test("a page shows the session's own temporary files and no other conversation's; what a helper is told names no file", async (t) => {
+test("a page shows the session's own temporary files and no other conversation's", needsSandboxHost, async (t) => {
   const s = await serve(t);
   const root = path.dirname(s.folder);
   const { TMPDIR } = process.env;
@@ -757,7 +757,11 @@ test("a page shows the session's own temporary files and no other conversation's
   assert.deepEqual(await Promise.all([own, plain, other, pasted].map(shows)), [true, true, false, false]);
   await s.open({ view: "" });
   assert.equal(await shows(own), false, "nobody says it is this session's");
+});
 
+test("what a helper is told names no file", async (t) => {
+  const s = await serve(t);
+  await s.open();
   await s.call("delegate_task", { task: "read @~/.claude/projects/", role: "research" });
   assert.deepEqual(s.seen.at(-1)!.message.params.arguments, {
     task: "read @\u2060~/.claude/projects/",

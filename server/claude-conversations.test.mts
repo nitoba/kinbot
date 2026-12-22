@@ -8,6 +8,7 @@ import { findBinary } from "./binaries.mts";
 import { isolatedBot } from "./fake-claude-api.mts";
 import { applyClaudeHardening, bwrapStatus, isolationPlan } from "./isolation.mts";
 import { claudeConversationRules } from "./own-files.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 import { testDir } from "./testdirs.mts";
 
 const claude = findBinary("claude");
@@ -209,33 +210,37 @@ test(
   },
 );
 
-test("the rules cover every account and where a link leads, and leave a bot made from a project alone", () => {
-  const home = testDir("claude-rules-");
-  const second = path.join(home, ".claude-work");
-  const real = path.join(home, "dotfiles", "projects");
-  mkdirSync(real, { recursive: true });
-  mkdirSync(second);
-  symlinkSync(real, path.join(second, "projects"));
-  const plan = isolationPlan({
-    home,
-    kinbotHome: path.join(home, ".kinbot"),
-    botsRoot: path.join(home, ".kinbot", "bots"),
-    vaultFile: path.join(home, ".kinbot", "vault.enc"),
-    vaultKeyFile: path.join(home, ".kinbot", ".vault-key"),
-    claudeAccounts: [second],
-  });
-  const botDir = path.join(home, ".kinbot", "bots", "fiscal");
-  const { settings } = applyClaudeHardening({}, { plan, botDir }) as { settings: any };
-  for (const projects of [path.join(home, ".claude", "projects"), path.join(second, "projects"), real]) {
-    assert.ok(settings.sandbox.filesystem.denyRead.includes(projects), projects);
-    assert.ok(settings.permissions.deny.includes(`Read(/${projects}/**/*.jsonl*)`), projects);
-    assert.ok(settings.permissions.deny.includes(`Edit(/${projects}/**)`), projects);
-  }
-  assert.equal(settings.autoMemoryEnabled, false);
-  const project = applyClaudeHardening({}, { plan, botDir, privacy: false }) as { settings: any };
-  assert.equal(project.settings.autoMemoryEnabled, undefined);
-  assert.ok(!JSON.stringify(project.settings).includes("/projects/**"));
-  assert.deepEqual(claudeConversationRules({ dir: "/a", config: "/a.json", others: [] }, (file) => file).unwritten, [
-    "/a/projects/**",
-  ]);
-});
+test(
+  "the rules cover every account and where a link leads, and leave a bot made from a project alone",
+  needsSandboxHost,
+  () => {
+    const home = testDir("claude-rules-");
+    const second = path.join(home, ".claude-work");
+    const real = path.join(home, "dotfiles", "projects");
+    mkdirSync(real, { recursive: true });
+    mkdirSync(second);
+    symlinkSync(real, path.join(second, "projects"));
+    const plan = isolationPlan({
+      home,
+      kinbotHome: path.join(home, ".kinbot"),
+      botsRoot: path.join(home, ".kinbot", "bots"),
+      vaultFile: path.join(home, ".kinbot", "vault.enc"),
+      vaultKeyFile: path.join(home, ".kinbot", ".vault-key"),
+      claudeAccounts: [second],
+    });
+    const botDir = path.join(home, ".kinbot", "bots", "fiscal");
+    const { settings } = applyClaudeHardening({}, { plan, botDir }) as { settings: any };
+    for (const projects of [path.join(home, ".claude", "projects"), path.join(second, "projects"), real]) {
+      assert.ok(settings.sandbox.filesystem.denyRead.includes(projects), projects);
+      assert.ok(settings.permissions.deny.includes(`Read(/${projects}/**/*.jsonl*)`), projects);
+      assert.ok(settings.permissions.deny.includes(`Edit(/${projects}/**)`), projects);
+    }
+    assert.equal(settings.autoMemoryEnabled, false);
+    const project = applyClaudeHardening({}, { plan, botDir, privacy: false }) as { settings: any };
+    assert.equal(project.settings.autoMemoryEnabled, undefined);
+    assert.ok(!JSON.stringify(project.settings).includes("/projects/**"));
+    assert.deepEqual(claudeConversationRules({ dir: "/a", config: "/a.json", others: [] }, (file) => file).unwritten, [
+      "/a/projects/**",
+    ]);
+  },
+);

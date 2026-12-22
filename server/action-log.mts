@@ -202,7 +202,14 @@ export function withoutRooms(
 /** The kinds whose subject is a bot, by name and slug. */
 const BOT_SUBJECT = new Set<LogKind>(["privacy.bot", "privacy.chat-opened", "vault.granted"]);
 /** The kinds whose subject is a Vault item. */
-const VAULT_SUBJECT = new Set<LogKind>(["vault.added", "vault.changed", "vault.removed"]);
+const VAULT_SUBJECT = new Set<LogKind>([
+  "vault.added",
+  "vault.changed",
+  "vault.removed",
+  "vault.ask",
+  "vault.use-approved",
+  "vault.use-denied",
+]);
 /**
  * An entry as someone who doesn't reach every bot is shown it: a bot that isn't theirs to talk alone with or manage has no name or
  * slug, as who did it, as what it is about, or in the words (the app says "a bot"). Told by the names those bots have now: one with an

@@ -45,6 +45,8 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
   const told: { slug: string; text: string; threadId: string | null }[] = [];
   const revoked: (string | undefined)[] = [];
   const written: string[] = [];
+  const dropped: string[] = [];
+  const logged: string[] = [];
   const state = { from: [own] as CallPlace[] };
   const profile = executorConfiguration({
     EXECUTOR_URL: change.apiUrl ?? "http://127.0.0.1:1",
@@ -73,7 +75,7 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
     revoke: (slug) => void revoked.push(slug),
     instructions: (slug) => void written.push(slug),
     emit: () => {},
-    record: () => {},
+    record: (_req, slug, kind, details) => void logged.push(`${kind} ${slug} ${details.tool ?? details.app}`),
     send: (res, status, body) => {
       res.writeHead(status);
       res.end(JSON.stringify(body));
@@ -84,12 +86,31 @@ async function setup(t: TestContext, change: Partial<FineAccessDeps> & { apiUrl?
       return JSON.parse(Buffer.concat(chunks).toString() || "null");
     },
     requireJson: () => {},
+    loginIds: async () => ["bank"],
+    dropTokens: async (id) => void dropped.push(id),
+    recordVault: (_req, id, on) => void logged.push(`vault.ask ${id} ${on}`),
+    recordReset: (_req, kind) => void logged.push(kind),
+    vaultVisible: () => () => true,
     checkOrigin: () => true,
     log: () => {},
     holdMs: 10,
     ...change,
   });
-  return { access, pushed, told, revoked, written, state };
+  /** The page's own requests, over HTTP. */
+  const page = http.createServer(
+    (req, res) =>
+      void access.handle(req, res, new URL(req.url!, "http://x")).then((done) => done || res.writeHead(404).end()),
+  );
+  await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
+  t.after(() => (page.closeAllConnections(), page.close()));
+  const ask = async (method: string, at: string, body?: object) => {
+    const answer = await fetch(`http://127.0.0.1:${(page.address() as AddressInfo).port}${at}`, {
+      method,
+      ...(body ? { body: JSON.stringify(body) } : {}),
+    });
+    assert.equal(answer.status, 200, `${at}: ${await answer.text()}`);
+  };
+  return { access, pushed, told, revoked, written, dropped, logged, page: ask, state, keysDir: path.join(dir, "keys") };
 }
 
 /** One of the owner's MCP servers with a tool that sends: a call of it asks, with no Executor in the way. */
@@ -152,24 +173,41 @@ test("less access cuts what is running in Executor, and the bot's instructions a
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => (server.closeAllConnections(), server.close()));
   const apiUrl = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  const { access, revoked, written } = await setup(t, { apiUrl });
+  const { access, revoked, written, page } = await setup(t, { apiUrl });
   await access.baseline();
-  const page = http.createServer((req, res) => void access.handle(req, res, new URL(req.url!, "http://x")));
-  await new Promise<void>((resolve) => page.listen(0, "127.0.0.1", resolve));
-  t.after(() => (page.closeAllConnections(), page.close()));
-  const put = async (body: object) => {
-    const answer = await fetch(`http://127.0.0.1:${(page.address() as AddressInfo).port}/api/bots/notas/tool-access`, {
-      method: "PUT",
-      body: JSON.stringify(body),
-    });
-    assert.equal(answer.status, 200, await answer.text());
-  };
+  const put = (body: object) => page("PUT", "/api/bots/notas/tool-access", body);
   await access.access.set("notas", "mail", { level: "write" }).catch(() => {});
   await put({ app: "mail", level: "none" });
   assert.deepEqual(revoked, ["notas"]);
   await put({ app: "mail", level: "write" });
   assert.deepEqual(revoked, ["notas"], "more access cuts nothing");
   assert.ok(written.length >= 2 && written.every((slug) => slug === "notas"));
+});
+
+test("a login's switch, starting over and an Always taken away are in the log, and its key files go", async (t) => {
+  const { access, page, dropped, logged, revoked, keysDir } = await setup(t);
+  await page("PUT", "/api/vault/bank/ask", { ask: true });
+  assert.deepEqual(dropped, ["bank"]);
+  await page("PUT", "/api/vault/bank/ask", { ask: false });
+  assert.deepEqual(dropped, ["bank"], "turned off, it takes nothing away");
+  await page("POST", "/api/vault-asks/reset", {});
+  assert.deepEqual(dropped, ["bank", "bank"]);
+  await access.access.addRule(
+    "notas",
+    { appId: "mail", tool: "send", toolTitle: "Send", recipient: "a", others: 0, fixed: {}, free: [], max: null },
+    "Bruno",
+  );
+  const { always } = JSON.parse(await fs.readFile(path.join(keysDir, "tool-access.json"), "utf8"));
+  await page("DELETE", `/api/bots/notas/tool-access/always/${always.notas[0].id}`);
+  await page("POST", "/api/tool-access/reset", {});
+  assert.deepEqual(logged, [
+    "vault.ask bank true",
+    "vault.ask bank false",
+    "vault.asks-reset",
+    "tool.always-removed notas Send",
+    "tool.reset",
+  ]);
+  assert.deepEqual(revoked, [undefined], "every bot's");
 });
 
 test("an Executor that never answers holds a change to the connections only for a moment", async (t) => {

@@ -11,6 +11,7 @@ import { effectivePermissions, isAll } from "../shared/permissions.mts";
 import type { CallSubject } from "../shared/call-approvals.mts";
 import { createToolAccess, createToolAccessRoutes, createToolAccessStore, createToolCatalog } from "./tool-access.mts";
 import { createToolGate } from "./tool-gate.mts";
+import { createVaultAskRoutes, createVaultAskStore, createVaultUseGate } from "./vault-asks.mts";
 import { tr } from "./owner-language.mts";
 import type { Held } from "../shared/permissions.mts";
 import type { LogKind } from "../shared/action-log.mts";
@@ -55,6 +56,15 @@ export type FineAccessDeps = {
     details: Record<string, unknown>,
     subject?: { id?: string; name?: string },
   ) => void;
+  /** Every login in the Vault, and the items the organization of a request holds. */
+  loginIds: () => Promise<readonly string[]>;
+  /** The key files a bot was given of this login go: it asks each time from now on (vault-mcp.mts). */
+  dropTokens: (loginId: string) => Promise<void>;
+  /** An entry about a Vault login's switch, in the log of the organization that has it. */
+  recordVault: (req: IncomingMessage, loginId: string, on: boolean) => void | Promise<void>;
+  /** An entry in the log of every organization: what was started over is theirs all. */
+  recordReset: (req: IncomingMessage, kind: "tool.reset" | "vault.asks-reset") => void;
+  vaultVisible: (req: IncomingMessage) => (id: string) => boolean;
   send: (res: ServerResponse, status: number, body: unknown, headers?: Record<string, string>) => void;
   readBody: (req: IncomingMessage, limit?: number) => Promise<any>;
   requireJson: (req: IncomingMessage) => void;
@@ -65,6 +75,8 @@ export type FineAccessDeps = {
   baselineMs?: number;
 };
 
+/** In the data folder: that `vault-ask.json` was made once (existed-mark.mts). */
+export const VAULT_MARK = "vault-ask-made";
 /** The levels, in the keys' folder, and the note in the data folder that something was decided in them (existed-mark.mts). */
 export const LEVELS_FILE = "tool-access.json";
 export const LEVELS_MARK = "tool-access-made";
@@ -212,7 +224,10 @@ export function createFineAccess(deps: FineAccessDeps) {
     requireJson: deps.requireJson,
     checkOrigin: deps.checkOrigin,
     knowsBot: async (slug) => Boolean(await deps.bot(slug).catch(() => null)),
-    wasReset: () => {
+    ruleRemoved: (req, slug, rule) =>
+      deps.record(req, slug, "tool.always-removed", { app: rule.appId.replace(/^mcp:/, ""), tool: rule.toolTitle }),
+    wasReset: (req) => {
+      deps.recordReset(req, "tool.reset");
       deps.revoke();
       void deps.existingBots().then(
         (slugs) => slugs.forEach((slug) => deps.instructions(slug)),
@@ -228,6 +243,37 @@ export function createFineAccess(deps: FineAccessDeps) {
         ...(change.tool ? { tool: change.tool } : {}),
         level: change.level ?? "before",
       });
+    },
+  });
+
+  const vaultAsks = createVaultAskStore({
+    file: path.join(deps.keysDir, "vault-ask.json"),
+    markFile: path.join(deps.dataDir, VAULT_MARK),
+    beforeWrite: deps.checkKeys,
+    log,
+  });
+  const vaultUse = createVaultUseGate({
+    store: vaultAsks,
+    approvals,
+    botName: async (slug) => (await deps.bot(slug).catch(() => null))?.name ?? slug,
+    origin: deps.origin,
+    holdMs: deps.holdMs,
+  });
+  const vaultRoutes = createVaultAskRoutes({
+    store: vaultAsks,
+    send: deps.send,
+    readBody: deps.readBody,
+    requireJson: deps.requireJson,
+    checkOrigin: deps.checkOrigin,
+    loginIds: deps.loginIds,
+    visible: deps.vaultVisible,
+    async changed(req, id, ask) {
+      if (ask) await deps.dropTokens(id);
+      await deps.recordVault(req, id, ask);
+    },
+    async wasReset(req, ids) {
+      await Promise.all(ids.map((id) => deps.dropTokens(id)));
+      deps.recordReset(req, "vault.asks-reset");
     },
   });
 
@@ -258,7 +304,14 @@ export function createFineAccess(deps: FineAccessDeps) {
       if (request.rule) await access.addRule(request.bot.slug, request.rule, (await deps.ownerName()).trim());
     },
     answered(req, request, decision, always) {
-      if (request.subject.kind !== "tool") return;
+      if (request.subject.kind === "vault")
+        return deps.record(
+          req,
+          request.bot.slug,
+          decision === "approve" ? "vault.use-approved" : "vault.use-denied",
+          { site: request.subject.site },
+          { id: request.subject.itemId, name: request.subject.title },
+        );
       deps.record(req, request.bot.slug, decision === "approve" ? "tool.approved" : "tool.denied", {
         app: request.subject.appName,
         tool: request.subject.toolTitle,
@@ -281,8 +334,13 @@ export function createFineAccess(deps: FineAccessDeps) {
     gate,
     /** The `/up/` side of the gate (t3-tools-proxy.mts). */
     upGate: { server: gate.server, saw: access.sawServer },
+    /** Asked by the Vault's tools before a login is used (vault-mcp.mts). */
+    askUse: vaultUse.use,
+    vaultAsks,
     handle: async (req: IncomingMessage, res: ServerResponse, url: URL) =>
-      (await toolRoutes.handle(req, res, url)) || (await approvalRoutes.handle(req, res, url)),
+      (await toolRoutes.handle(req, res, url)) ||
+      (await approvalRoutes.handle(req, res, url)) ||
+      (await vaultRoutes.handle(req, res, url)),
     /** At the start: the bots and the MCP servers there are. No Executor is asked anything until something needs it. */
     seed: () => access.seed(),
     /**

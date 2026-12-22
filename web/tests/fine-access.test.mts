@@ -1,7 +1,7 @@
 // "Acesso fino" on screen: a bot's Apps and tools page, and the card of an exact call. Driven as a person does it, in happy-dom,
 // against the gateway's own routes over real HTTP. No assertion compares a DOM element itself; they read text, attributes and counts.
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -10,6 +10,7 @@ import { after, afterEach, before, beforeEach, test } from "node:test";
 import { moduleEnv } from "./harness.mts";
 import { createCallApprovalRoutes, createCallApprovals } from "../../server/call-approvals.mts";
 import { changes, toolSubject } from "../../server/call-subject.mts";
+import { createVaultAskRoutes, createVaultAskStore } from "../../server/vault-asks.mts";
 import {
   createToolAccess,
   createToolAccessRoutes,
@@ -21,6 +22,7 @@ import type { ToolFacts } from "../../shared/tool-access.mts";
 type Mod = {
   BotAppsPage: unknown;
   CallRequests: unknown;
+  VaultAskHarness: unknown;
   ProgramsNote: unknown;
   useApp: { setState: (patch: object) => void };
   useCallApprovals: { setState: (patch: object) => void };
@@ -29,6 +31,7 @@ const env = await moduleEnv<Mod>(
   "fine-access-ui",
   (path) => `export { BotAppsPage } from ${path("components/kinbot/BotApps.tsx")};
              export { CallRequests } from ${path("components/kinbot/CallApprovalCard.tsx")};
+             export { VaultAskHarness } from ${path("components/kinbot/VaultAsk.tsx")};
              export { ProgramsNote } from ${path("components/kinbot/ProgramsNote.tsx")};
              export { useCallApprovals } from ${path("lib/kinbot/callApprovals.ts")};
              export { useApp } from ${path("store.ts")};`,
@@ -412,6 +415,38 @@ test("the Always of a bot is listed on its page and can be removed", async () =>
   await env.click(env.buttonNamed("Remove"));
   await until(() => !text().includes("Always allowed"), "removed");
   assert.deepEqual((await access.view("atlas", false)).apps[0]!.always, []);
+});
+
+const toggle = () => document.querySelector('[role="switch"]')!;
+
+test("a Vault login's switch: turned on it says it asks and who approves; unreadable, only starting over helps", async () => {
+  const store = createVaultAskStore({ file: join(folder, "vault-ask.json") });
+  const vaultRoutes = createVaultAskRoutes({ store, ...common, loginIds: async () => ["bank"] });
+  extra.handle = vaultRoutes.handle;
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  await until(() => toggle().getAttribute("aria-checked") === "false" && !toggle().hasAttribute("disabled"), "off");
+  await env.click(toggle());
+  await until(() => toggle().getAttribute("aria-checked") === "true", "on");
+  assert.ok(text().includes("Asks approval"));
+  assert.ok(text().includes("Admins and you"));
+  assert.equal(await store.asks("bank"), true);
+  await env.unmount();
+  writeFileSync(join(folder, "vault-ask.json"), "{ broken");
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  await until(() => text().includes("Kinbot can't read which logins ask"), "the problem");
+  assert.ok(toggle().hasAttribute("disabled"));
+  await env.click(env.buttonNamed("Start over with every login asking"));
+  await until(() => !text().includes("Kinbot can't read which logins ask"), "fixed");
+  assert.equal(toggle().getAttribute("aria-checked"), "true");
+  await env.unmount();
+  // Gone instead of damaged: said as what it is.
+  const lost = join(folder, "lost-asks.json");
+  const gone = createVaultAskStore({ file: lost, markFile: join(folder, "lost-asks-mark") });
+  await gone.set("bank", true);
+  rmSync(lost);
+  extra.handle = createVaultAskRoutes({ store: gone, ...common, loginIds: async () => ["bank"] }).handle;
+  await env.mount(h(mod.VaultAskHarness, { id: "bank" }));
+  await until(() => text().includes("The list of logins that ask is gone"), "that it is gone");
 });
 
 test("what isn't plain to see is said above the values, with the details open and no Always", async () => {

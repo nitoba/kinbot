@@ -13,6 +13,8 @@ import type { AlwaysSpec } from "./call-subject.mts";
 import { replaceFile } from "./safe-write.mts";
 
 export const APPROVAL_TTL_MS = 30 * 60_000;
+/** How long a call is held for the person before the bot is told to ask again: under what MCP clients wait for a tool. */
+export const HOLD_MS = 45_000;
 /** How long an answered request still shows its receipt. */
 const RECEIPT_MS = 10 * 60_000;
 const BLOCKED_MS = 30 * 60_000;

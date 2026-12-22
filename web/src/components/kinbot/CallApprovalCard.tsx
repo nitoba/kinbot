@@ -16,6 +16,7 @@ import {
   CircleAlertIcon,
   ClockIcon,
   HourglassIcon,
+  KeyRoundIcon,
   LockIcon,
   ShieldAlertIcon,
   TriangleAlertIcon,
@@ -106,6 +107,20 @@ const changedAmount = (subject: ToolSubject) =>
   subject.changed.find(
     (change) => change.kind === "amount" && change.before?.amount !== undefined && change.after?.amount !== undefined,
   );
+
+type VaultSubject = Extract<CallSubject, { kind: "vault" }>;
+
+/** One use of a login: who wants it, where, and what the bot will and won't see. */
+function vaultHead(request: CallApprovalView, { title, site, use }: VaultSubject) {
+  const bot = request.bot.name;
+  return use === "sign-in"
+    ? {
+        title: t("call.vault.signIn", { bot, title }),
+        sub: t("call.vault.signInText", { title, site }),
+        changed: false,
+      }
+    : { title: t("call.vault.file", { bot, title }), sub: t("call.vault.fileText", { site }), changed: false };
+}
 
 function headOf(request: CallApprovalView, subject: ToolSubject) {
   const bot = request.bot.name;
@@ -396,7 +411,6 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
   }, [out]);
   if (!pending) return <Settled request={request} />;
   const { subject } = request;
-  if (subject.kind !== "tool") return null;
   const answer = (decision: "approve" | "deny", always = false) => {
     setSending(decision);
     setFailed(null);
@@ -406,9 +420,10 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
       .finally(() => setSending(null));
   };
   const busy = sending !== null || offline || !request.mayAnswer;
-  const head = headOf(request, subject);
-  const amount = head.changed ? changedAmount(subject)?.after : undefined;
-  const limit = request.mayAlways ? subject.limit : null;
+  const tool = subject.kind === "tool" ? subject : null;
+  const head = tool ? headOf(request, tool) : vaultHead(request, subject as VaultSubject);
+  const amount = tool && head.changed ? changedAmount(tool)?.after : undefined;
+  const limit = tool && request.mayAlways ? tool.limit : null;
   const recipient = limit ? recipientText(limit.recipient, limit.others) : "";
   return (
     <RichCard
@@ -424,7 +439,9 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
       <RichHeader
         tile={
           <IconTile bare={!!bot && !head.changed}>
-            {head.changed ? (
+            {!tool ? (
+              <KeyRoundIcon size={20} aria-hidden="true" />
+            ) : head.changed ? (
               <TriangleAlertIcon size={20} aria-hidden="true" />
             ) : bot ? (
               <StatusFace bot={bot} status="waiting" size={38} badge={false} />
@@ -437,7 +454,7 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
         subtitle={head.sub}
       />
       <RichBody>
-        <CallValues subject={subject} />
+        {tool && <CallValues subject={tool} />}
         {failed && (
           <p role="alert" className="kin-call-failed">
             <CircleAlertIcon size={14} aria-hidden="true" /> {failed}
@@ -471,7 +488,7 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
             type="button"
             className="kin-approval-btn rich-outline kin-call-btn"
             disabled={busy}
-            title={t("call.alwaysHint", { tool: subject.toolTitle })}
+            title={t("call.alwaysHint", { tool: tool!.toolTitle })}
             aria-describedby={`always-${request.id}`}
             onClick={() => answer("approve", true)}
           >
@@ -479,7 +496,7 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
               ? t("call.alwaysUpTo", { recipient, amount: amountText(limit.max.amount, limit.max.currency, true) })
               : t("call.always", { recipient })}
             <span id={`always-${request.id}`} className="sr-only">
-              {t("call.alwaysHint", { tool: subject.toolTitle })}
+              {t("call.alwaysHint", { tool: tool!.toolTitle })}
             </span>
           </button>
         )}
@@ -493,10 +510,12 @@ export function CallApprovalCard({ request }: { request: CallApprovalView }) {
           {sending === "deny" ? t("call.sending") : t("call.deny")}
         </button>
       </RichFooter>
-      <p className="kin-call-lock">
-        <LockIcon size={14} aria-hidden="true" />
-        {t("call.changeAsks")}
-      </p>
+      {tool && (
+        <p className="kin-call-lock">
+          <LockIcon size={14} aria-hidden="true" />
+          {t("call.changeAsks")}
+        </p>
+      )}
     </RichCard>
   );
 }

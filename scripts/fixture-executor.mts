@@ -228,6 +228,18 @@ export async function startFakeExecutor(
         requirements: { accounts: {} },
         createdAt: stamp,
       });
+    // One whose sign-in is missing, for the "disconnected app" state.
+    state.apps.set("app_slack", {
+      id: "app_slack",
+      slug: "slack",
+      name: "Slack",
+      requirements: {
+        accounts: {
+          service: { scope: "user", cardinality: "many", provider: "provider_slack", definition: { name: "Slack" } },
+        },
+      },
+      createdAt: stamp,
+    });
     for (const id of ["app_generic_service", "app_generic_single", "app_generic_ready"]) state.apps.delete(id);
   };
   seed();

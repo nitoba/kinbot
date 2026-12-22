@@ -90,17 +90,20 @@ test("`kinbot rollback` still finishes when the skip can't be written: it warns,
   assert.equal(readlinkSync(path.join(home, "runtime", "current")), before);
 });
 
+const asking = (ask: boolean) => JSON.stringify({ version: 1, items: { bank: { ask } } });
 /** What a rollback says of the limits in use. */
-const saysLimits = (levels: string | null, target: "older" | "same", noted = false) => {
+const saysLimits = (levels: string | null, target: "older" | "same", asks: string | null = null, noted = false) => {
   const home = testDir("kb-rollback-");
   const before = installed(home, "0.11.0");
-  if (target === "older") rmSync(path.join(before, "server", "tool-gate.mts"));
+  if (target === "older")
+    for (const name of ["tool-gate.mts", "vault-asks.mts"]) rmSync(path.join(before, "server", name));
   const left = installed(home, "0.12.0");
   symlinkSync(before, path.join(home, "runtime", "previous"));
   symlinkSync(left, path.join(home, "runtime", "current"));
   const keys = appKeysDir(home, home);
   mkdirSync(keys, { recursive: true });
   if (levels !== null) writeFileSync(path.join(keys, "tool-access.json"), levels);
+  if (asks !== null) writeFileSync(path.join(keys, "vault-ask.json"), asks);
   const data = path.join(home, "bots", ".botapp");
   mkdirSync(data, { recursive: true });
   if (noted) writeFileSync(path.join(data, "tool-access-made"), "");
@@ -121,6 +124,8 @@ test("`kinbot rollback` to a version from before the bots' levels says they stop
   assert.equal(saysLimits(set, "same"), false, "a version that knows them");
   assert.equal(saysLimits(JSON.stringify({ settings: {}, later: {} }), "older"), false, "no limit set");
   assert.equal(saysLimits(null, "older"), false);
+  assert.equal(saysLimits(null, "older", asking(true)), true, "a login that asks");
+  assert.equal(saysLimits(null, "older", asking(false)), false);
   const none = JSON.stringify({ settings: {}, later: {} });
-  assert.equal(saysLimits(none, "older", true), true, "a bot made since is limited with no level of its own yet");
+  assert.equal(saysLimits(none, "older", null, true), true, "a bot made since is limited with no level of its own yet");
 });

@@ -5,15 +5,13 @@
 // Executor's own tools: `skills`, `search` and `describe` only read what there is. `call` names each app tool it calls, so each is
 // checked. `execute` runs any program, in which nothing can be checked, so a limited bot doesn't get it, nor anything this list
 // doesn't name. `resume` continues only a program a checked `call` of the same bot left waiting.
-import { callHash, type CallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
+import { callHash, HOLD_MS, type CallApprovals, type CallPlace, type CallRequest } from "./call-approvals.mts";
 import { CallRefused, checkCaps } from "./call-caps.mts";
 import { createCallReader, type CallReader } from "./call-reader.mts";
 import { changes, destination, plain, type ToolSubject } from "./call-subject.mts";
 import type { ToolAccess } from "./tool-access.mts";
 import { toolTitle, type ToolFacts, type ToolMark } from "../shared/tool-access.mts";
 
-/** How long a call is held for the person before the bot is told to ask again: under what MCP clients wait for a tool. */
-export const HOLD_MS = 45_000;
 const MAX_TRACKED = 1_000;
 const MAX_WATCHED = 2 << 20;
 

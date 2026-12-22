@@ -16,7 +16,7 @@ import {
   UserRoundIcon,
   XIcon,
 } from "../../icons";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, Fragment } from "react";
 import {
   addressLines,
   contactSummary,
@@ -48,6 +48,7 @@ import {
 } from "./finish";
 import { t } from "../../lib/i18n";
 import { foldIncludes } from "../../../../shared/fold.mts";
+import { useVaultAsks, VaultAskChip, VaultAskPanel, VaultAskProblem, VaultAskToggle } from "./VaultAsk";
 
 type Sheet =
   | null
@@ -191,6 +192,9 @@ async function copyPassword(item: VaultLogin) {
 
 export function VaultSection() {
   const items = useApp((state) => state.vault);
+  // ("Acesso fino") Which logins ask before each use, and the one whose panel is open.
+  const asks = useVaultAsks();
+  const [askOpen, setAskOpen] = useState<string | null>(null);
   const [query, setQuery] = useState("");
   const [sheet, setSheet] = useState<Sheet>(null);
   const [error, setError] = useState("");
@@ -331,60 +335,71 @@ export function VaultSection() {
           <Empty mood="curious" title={t("vault.noMatches")} />
         </div>
       )}
+      <VaultAskProblem asks={asks} />
       {matches.logins.length > 0 && (
         <Section title={t("vault.logins")} badge={<Badge>{matches.logins.length}</Badge>}>
           <div ref={loginRows} className="kf-rows settings-card">
             {matches.logins.map((item) => (
-              <Row
-                key={item.id}
-                data-key={item.id}
-                data-item={item.id}
-                className="kin-open-row"
-                lead={<ItemIcon item={item} size={38} />}
-                title={
-                  <button
-                    type="button"
-                    onClick={() => setSheet({ kind: "view", id: item.id })}
-                    className="kin-open-row-go"
-                  >
-                    {item.title}
-                  </button>
-                }
-                detail={item.username || item.domain || t("vault.noUsername")}
-                end={
-                  <>
-                    {item.hasPassword && (
-                      <button
-                        type="button"
-                        data-reveal
-                        aria-label={t("vault.reveal", { title: item.title })}
-                        onClick={() => void reveal(item)}
-                        className="kf-icon-btn"
-                      >
-                        <EyeIcon size={16} aria-hidden="true" />
-                      </button>
-                    )}
-                    <MoreMenu
-                      label={t("vault.optionsOf", { title: item.title })}
-                      items={[
-                        { label: t("vault.open"), onSelect: () => setSheet({ kind: "view", id: item.id }) },
-                        { label: t("vault.edit"), onSelect: () => setSheet({ kind: "edit", id: item.id }) },
-                        ...(item.username
-                          ? [
-                              {
-                                label: t("vault.copyUsername"),
-                                onSelect: () => copy(item.username!, t("vault.username")),
-                              },
-                            ]
-                          : []),
-                        ...(item.hasPassword
-                          ? [{ label: t("vault.copyPassword"), onSelect: () => void copyPassword(item) }]
-                          : []),
-                      ]}
-                    />
-                  </>
-                }
-              />
+              <Fragment key={item.id}>
+                <Row
+                  data-key={item.id}
+                  data-item={item.id}
+                  className="kin-open-row"
+                  lead={<ItemIcon item={item} size={38} />}
+                  title={
+                    <button
+                      type="button"
+                      onClick={() => setSheet({ kind: "view", id: item.id })}
+                      className="kin-open-row-go"
+                    >
+                      {item.title}
+                    </button>
+                  }
+                  detail={item.username || item.domain || t("vault.noUsername")}
+                  end={
+                    <>
+                      {asks.asks(item.id) && <VaultAskChip />}
+                      <VaultAskToggle
+                        id={item.id}
+                        title={item.title}
+                        asks={asks.asks(item.id)}
+                        open={askOpen === item.id}
+                        onToggle={() => setAskOpen(askOpen === item.id ? null : item.id)}
+                      />
+                      {item.hasPassword && (
+                        <button
+                          type="button"
+                          data-reveal
+                          aria-label={t("vault.reveal", { title: item.title })}
+                          onClick={() => void reveal(item)}
+                          className="kf-icon-btn"
+                        >
+                          <EyeIcon size={16} aria-hidden="true" />
+                        </button>
+                      )}
+                      <MoreMenu
+                        label={t("vault.optionsOf", { title: item.title })}
+                        items={[
+                          { label: t("vault.open"), onSelect: () => setSheet({ kind: "view", id: item.id }) },
+                          { label: t("vault.edit"), onSelect: () => setSheet({ kind: "edit", id: item.id }) },
+                          ...(item.username
+                            ? [
+                                {
+                                  label: t("vault.copyUsername"),
+                                  onSelect: () => copy(item.username!, t("vault.username")),
+                                },
+                              ]
+                            : []),
+                          ...(item.hasPassword
+                            ? [{ label: t("vault.copyPassword"), onSelect: () => void copyPassword(item) }]
+                            : []),
+                        ]}
+                      />
+                    </>
+                  }
+                />
+                {askOpen === item.id && <VaultAskPanel id={item.id} asks={asks} />}
+              </Fragment>
             ))}
           </div>
         </Section>

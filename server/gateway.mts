@@ -147,8 +147,9 @@ import {
 } from "./keys-move.mts";
 import { createBotTools, handleMcpHttp, toolAudit, type ExtraTools, type McpAuth } from "./vault-mcp.mts";
 import { createExecutorProxy } from "./executor-proxy.mts";
-import { createFineAccess } from "./fine-access.mts";
+import { createFineAccess, VAULT_MARK } from "./fine-access.mts";
 import { createCallOrigin } from "./call-origin.mts";
+import { carryAsks, createVaultAskStore } from "./vault-asks.mts";
 import { profilePlaces } from "./profile-move-read.mts";
 import { createT3Ownership, type ToolsBot } from "./t3-tools-owner.mts";
 import { claudeAccounts, sweepClaudeRooms, sweepThreadViews, type ThreadView } from "./own-files.mts";
@@ -383,7 +384,7 @@ import { createBotSessionRoutes, createBotSessions, type SessionBot, type Sessio
 import { createContainerAccess, createContainerAccessRoutes } from "./container-access.mts";
 import { createVaultAccess, createVaultAccessRoutes, mayUse } from "./vault-access.mts";
 import { createAccessViewRoutes } from "./access-view-routes.mts";
-import { createVaultRoutes } from "./routes/vault.mts";
+import { createVaultRoutes, itemName } from "./routes/vault.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
 import {
   createOrganizationsGuard,
@@ -4642,6 +4643,23 @@ const fineAccess = createFineAccess({
       ...(subject ? { subject } : {}),
     });
   },
+  loginIds: async () => (await vault.list()).flatMap((item) => (item.type === "login" ? [item.id] : [])),
+  dropTokens: (id) => botTools.dropTokens(id),
+  recordVault: async (req, id, on) => {
+    const item = await vault.get(id).catch(() => null);
+    actionLogWire.note(req, organizationsLink.store()?.vaultItemOrganization(id), {
+      kind: "vault.ask",
+      subject: { id, ...(itemName(item) ? { name: itemName(item) } : {}) },
+      details: { on },
+    });
+  },
+  recordReset: (req, kind) => {
+    for (const { id } of organizationsLink.store()?.list() ?? []) actionLogWire.note(req, id, { kind });
+  },
+  vaultVisible: (req) =>
+    vaultOrganizations.inScope(
+      vaultOrganizations.ownerScope(new URL(req.url ?? "/", "http://gateway").searchParams.get("org")),
+    ),
   send,
   readBody,
   requireJson,
@@ -4862,6 +4880,7 @@ const botTools = createBotTools({
   outside: async (slug, server, threadId) =>
     t3Tools.serves(slug, threadId, server) ? null : guestToolGuard(slug, OUTSIDE_NEED),
   saved: (slug, item, updated) => actionLogWire.botSaved(slug, item, updated), // (stage 4)
+  askUse: fineAccess.askUse, // ("Acesso fino") a login that asks before each use
   vault,
   access: scopedVaultAccess(vaultAccess, vaultOrganizations), // (#306) its list, inside its organization
   // Any of the bot's conversations, not only its main one: a second chat signs in and fills on its own browser tab.
@@ -4953,6 +4972,17 @@ const profileContext = () => ({
   reservedPorts: exposure.tailnetPort ? [exposure.tailnetPort] : [],
 });
 const profileMove = createProfileMove({
+  // ("Acesso fino") The profile's logins that asked before each use ask here too.
+  carryVaultAsks: (id, ids) =>
+    carryAsks(
+      ((places) =>
+        createVaultAskStore({
+          file: path.join(places.keysDir, "vault-ask.json"),
+          markFile: path.join(places.appDir, VAULT_MARK),
+        }))(profilePlaces(profileRoot, homedir(), id)),
+      fineAccess.vaultAsks,
+      ids,
+    ),
   // ("Acesso fino") The levels of the profile's bots hold for the ones they become here.
   carryToolLevels: async (id, from, to) => {
     const { keysDir: theirKeys, appDir: theirData } = profilePlaces(profileRoot, homedir(), id);
@@ -8268,7 +8298,9 @@ const server = http.createServer(async (req, res) => {
         return send(res, 200, next);
       });
     }
-    if (p === "/api/vault" || p.startsWith("/api/vault/")) return await vaultRoutes.handle(req, res, url);
+    // ("Acesso fino") A login's "ask before each use" is fine-access's route, not the Vault's.
+    if (p === "/api/vault" || (p.startsWith("/api/vault/") && !p.endsWith("/ask")))
+      return await vaultRoutes.handle(req, res, url);
     if (p === "/api/organizations" || p.startsWith("/api/organizations/")) {
       if (await dmRoutes.handle(req, res, url)) return; // (stage 3) an organization's switches for private chats and for who approves
       if (await connectionsRoutes.handle(req, res, url)) return;

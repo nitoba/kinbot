@@ -126,7 +126,7 @@ export function sameFiles(held: string, now: string): boolean {
     was.length === is.length &&
     was.every((mark, at) => {
       const [number, made = ""] = mark.split("-");
-      if (number === "") return false;
+      if (!/^\d+$/.test(number!)) return false;
       if (/^[1-9]\d*\.\d{9}$/.test(made)) return mark === is[at];
       const [numberNow, madeNow = ""] = is[at]!.split("-");
       return number === numberNow && (!/^[1-9]\d*$/.test(made) || made === madeNow.split(".")[0]);
@@ -136,14 +136,15 @@ export function sameFiles(held: string, now: string): boolean {
 
 /**
  * The mounts, for the bot's folder (`o`) and the worktree the session starts in (`v`), which run first and so go over every other. `ri`: which
- * files are held, for the mark (`filesMark`). What can't be held in the bot's folder stops the session. `us`: the settings Claude
+ * files are held, for the mark (`filesMark`): by the number alone where `stat` fails, `unknown` where nothing tells (never taken as held),
+ * and `-` with no folder of the bot's to hold. What can't be held in the bot's folder stops the session. `us`: the settings Claude
  * reads as the user's, the bot's own copy in the conversation's part of `bot-sessions` (`V`). Its own names start with `r`.
  */
 export const holdInstructions = (settings: string) =>
   `ri=; if [ -n "$R" ]; then ri=-; [ -n "$o" ] && { "$BWRAP" --die-with-parent --ro-bind / / --bind "$o" "$o" --chdir "$o" --setenv PATH /usr/bin:/bin -- /bin/sh -c ${quote(PREPARE)} >/dev/null 2>&1; ` +
   `for rn in ${[...FOLDERS, ...FILES].join(" ")}; do [ -e "$o/$rn" ] && [ ! -L "$o/$rn" ] || fail "$o/$rn is a link, or can't be made, so it can't be kept read-only in a conversation with people. Make it a real file or folder."; done; ` +
   `[ -s "$o/CLAUDE.md" ] || fail "$o/CLAUDE.md is empty and couldn't be written, so the bot would start without its instructions. Is the disk full?"; ` +
-  `ri=$(stat --printf=%i-%.9W_ -- ${FILES.map((name) => `"$o/${name}"`).join(" ")}) || ri=-; ri=\${ri%_}; case "$ri" in *[!0-9._-]*) ri=- ;; esac; }; ` +
+  `ri=$(stat --printf=%i-%.9W_ -- ${FILES.map((name) => `"$o/${name}"`).join(" ")}) || ri=; ri=\${ri%_}; case "$ri" in "" | *[!0-9._-]*) ri=; for rn in ${FILES.join(" ")}; do rr=$(ls -di -- "$o/$rn" 2>/dev/null) || rr=; rr=\${rr#"\${rr%%[! ]*}"}; ri=\${ri:+\${ri}_}\${rr%% *}; done; case "$ri" in *[!0-9_]* | "" | _* | *_ | *__*) ri=unknown ;; esac ;; esac; }; ` +
   `rv=$v; [ "$rv" = "$o" ] && rv=; for rr in "$o" "$rv"; do [ -n "$rr" ] || continue; ` +
   `for rn in ${[...OPEN, PEOPLE_DIR].join(" ")}; do [ -d "$rr/$rn" ] && [ ! -L "$rr/.bot" ] && [ ! -L "$rr/$rn" ] && set -- --bind "$rr/$rn" "$rr/$rn" "$@"; done; ` +
   `for rn in ${[...FOLDERS, ...FILES, ...OTHERS].join(" ")}; do [ -e "$rr/$rn" ] && [ ! -L "$rr/$rn" ] && set -- --ro-bind "$rr/$rn" "$rr/$rn" "$@"; done; done; ` +

@@ -725,6 +725,7 @@ export function isolationPlan(p: IsolationPaths): IsolationPlan {
       home: p.home,
       own: [p.kinbotHome, path.join(path.dirname(userdata), "worktrees")],
       tops: [p.botsRoot, ...(p.adoptedProjects ?? []).map((dir) => path.dirname(dir))],
+      claude: claudeOf([claudeDir, ...botClaude.others]),
     },
     containers,
     botLockedDirs,
@@ -1250,11 +1251,17 @@ const profilesStep = (configDirs: string[]) =>
   `for fb in "$H" "$H"/.var/app/*; do [ -d "$fb" ] && [ ! -L "$fb" ] || continue; for f in "$fb"/.[!.]*/profiles.ini "$fb"/..?*/profiles.ini "$fb"/.[!.]*/*/profiles.ini; do [ -f "$f" ] || continue; fa=\${f%/profiles.ini}; [ ! -L "$fa" ] && ! holds "$fa" && XP=$XP$fa$N && set -- --tmpfs "$fa" "$@"; done; done; ` +
   `for fb in ${configDirs.map(quote).join(" ")} "$H"/.var/app/*/config; do fb=$(readlink -f -- "$fb") && [ -d "$fb" ] || continue; for fa in "$fb"/*/ "$fb"/*/*/; do fa=\${fa%/}; [ -d "$fa" ] && [ ! -L "$fa" ] || continue; { ${[...APP_PROFILE_MARKS, "profiles.ini"].map((mark) => `[ -e "$fa"/${quote(mark)} ]`).join(" || ")}; } || continue; holds "$fa" || { XP=$XP$fa$N; set -- --tmpfs "$fa" "$@"; }; done; done;`;
 
+const claudeOf = ([dir, ...others]: string[]): AboveTops["claude"] => {
+  const { dirs, files } = claudeLockedPaths({ dir: dir!, config: "", others });
+  // One may be a link (`~/.claude/skills`), with a project where it leads.
+  return { accounts: [dir!, ...others], dirs: [...new Set([...dirs, ...real(dirs)])], files };
+};
 /** The folders above, as they resolve: above where a project really is, which is where Claude looks. */
 const canonicalAbove = (plan: IsolationPlan): AboveTops => ({
   home: canonicalPath(plan.home),
   own: real(plan.above.own),
   tops: [canonicalPath(plan.botsRoot), ...real(plan.adoptedProjects).map((dir) => path.dirname(dir))],
+  claude: claudeOf(plan.above.claude.accounts.map(canonicalPath)),
 });
 
 /** The plan with every path as the wrapper sees it: resolved where it is fixed now, as given where it is resolved when a session starts. */
@@ -2047,12 +2054,28 @@ const gitDenied = (plan: IsolationPlan, botDir: string) => [
     .flatMap((root) => [`Edit(${ruleAbsolute(root)}/**/.git)`, `Edit(${ruleAbsolute(root)}/**/.git/**)`]),
 ];
 
+/**
+ * A bot's instructions come from its own root: the files Claude would load as such from the folders inside are left out. What the bot's own
+ * (`CLAUDE.md`, `.claude`) import goes on loading, but for a file with one of these names: the exclusion is for imports too, so it names
+ * files and not all there is in a subfolder. Claude offers no skill of a subfolder while its sandbox is on.
+ */
+function nestedInstructions(botDir: string): string[] {
+  const dirs = [...new Set([botDir, canonicalPath(botDir)])];
+  return dirs.flatMap((dir) => {
+    const root = dir.replaceAll(path.sep, "/").replace(/[[\](){}!*?+@|\\]/g, "\\$&");
+    // `*(*/)` for any folders between: `**` stops at a line break in a name. And `!(.claude)` leaves out every name that begins so.
+    return ["CLAUDE.md", "CLAUDE.local.md", ".claude/*(*/)*"].flatMap((name) =>
+      ["!(.claude)", ".claude?*"].map((folder) => `${root}/${folder}/*(*/)${name}`),
+    );
+  });
+}
+
 /** Nor what is above its folder, as the paths are written and as they resolve (`above-folders.mts`). */
 function aboveRules(plan: IsolationPlan, botDir: string): string[] {
   const written = [plan.botsRoot, ...plan.above.own, ...plan.adoptedProjects];
   const globs = [
-    ...aboveGlobs(plan.above, botDir, written, plan.botClaude.dir),
-    ...aboveGlobs(canonicalAbove(plan), canonicalPath(botDir), real(written), canonicalPath(plan.botClaude.dir)),
+    ...aboveGlobs(plan.above, botDir, written),
+    ...aboveGlobs(canonicalAbove(plan), canonicalPath(botDir), real(written)),
   ];
   return [...new Set(globs)].map((glob) => `Edit(${ruleAbsolute(glob)})`);
 }
@@ -2176,6 +2199,8 @@ function hardening(options: HardeningOptions): { values: Record<string, unknown>
         ...memory["permissions.deny"],
       ],
       deniedMcpServers: memory.deniedMcpServers,
+      // Not in a project, whose folders have instructions of the owner's.
+      claudeMdExcludes: privacy ? nestedInstructions(botDir) : [],
       "hooks.PreToolUse": [
         ...(guard ? [{ matcher: T3_TOOL_MATCHER, hooks: [{ type: "command", command: guard }] }] : []),
         // Not in a project, whose file the owner's own sessions read: a bot made from one never works for anybody else.
@@ -2327,7 +2352,7 @@ async function serversIn(dir: string, own = false): Promise<string[]> {
   }
 }
 async function serversAround(plan: IsolationPlan, botDir: string) {
-  const dirs = [plan.home, ...foldersAbove(canonicalAbove(plan)).map(({ dir }) => dir)];
+  const dirs = [plan.home, ...plan.above.claude.accounts, ...foldersAbove(canonicalAbove(plan)).map(({ dir }) => dir)];
   const above = await Promise.all(dirs.filter((dir) => dir !== canonicalPath(botDir)).map((dir) => serversIn(dir)));
   return { own: await serversIn(botDir, true), above: above.flat() };
 }

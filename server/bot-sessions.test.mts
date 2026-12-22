@@ -227,6 +227,11 @@ test("a conversation with people whose session can still write the bot's instruc
   assert.equal(reason(session("t", "aaaa/bot/hidden"), null), null, "nobody can say whose it is");
   assert.equal(reason(held, null), null);
   assert.equal(reason(session("t", "aaaa/bot/hidden/held.-"), true), null, "a worktree with no folder of the bot's");
+  assert.equal(
+    reason(session("t", "aaaa/bot/hidden/held.unknown"), true),
+    "writable",
+    "nothing told which files it holds",
+  );
   assert.equal(reason(held, false), "read-only");
   assert.equal(reason(session("t", "aaaa/bot/hidden"), false), null);
 });
@@ -453,6 +458,9 @@ test("a message to a conversation with people waits until its session holds the 
   assert.equal(detached(blind.sent), 1);
 });
 
+const noTable = async (): Promise<T3Session[]> => {
+  throw new Error("no process table");
+};
 const withAlpha = (state: Partial<SessionThread>) => [thread("t-alpha", "p-alpha", state), thread("t-room", "p-other")];
 
 test("a session that became people's with no message of Kinbot's ends when it is quiet, whatever it left running", async () => {
@@ -472,7 +480,7 @@ test("a session that became people's with no message of Kinbot's ends when it is
   );
 });
 
-test("a conversation T3 didn't answer for keeps its session, until a message is about to go to it", async () => {
+test("a conversation T3 didn't answer for keeps what it has running; a message ends its session only when it is quiet", async () => {
   const over = {
     threads: withAlpha({ pendingBackgroundTasks: [{}] }),
     running: [session("t-alpha", "aaaa/bot/hidden")],
@@ -483,8 +491,24 @@ test("a conversation T3 didn't answer for keeps its session, until a message is 
   await control.sweep();
   assert.deepEqual(sent, [], "one timeout ends nothing");
   assert.deepEqual((await control.list()).sessions, []);
+  // The message waits, in a session from before an update too: it may be the owner's alone.
+  await assert.rejects(control.settle("alpha", "t-alpha", true), /Try again in a moment/);
+  const older = fakeT3({ ...over, running: [session("t-alpha", "bbbb/bot/hidden")] });
+  await assert.rejects(older.control.settle("alpha", "t-alpha", true), /Try again in a moment/);
+  const down = fakeT3({ ...over, down: true });
+  await assert.rejects(down.control.settle("alpha", "t-alpha", true), /Try again in a moment/);
+  assert.deepEqual([...sent, ...older.sent, ...down.sent], []);
+  // Known to be people's, or with nothing running: it ends.
   await control.settle("alpha", "t-alpha");
   assert.equal(detached(sent), 1);
+  const quiet = fakeT3({ ...over, threads: withAlpha({}) });
+  await quiet.control.settle("alpha", "t-alpha", true);
+  assert.equal(detached(quiet.sent), 1);
+  const blind = fakeT3({ ...over, sessions: noTable });
+  await assert.rejects(blind.control.settle("alpha", "t-alpha", true), /Try again in a moment/);
+  const blindQuiet = fakeT3({ ...over, sessions: noTable, threads: withAlpha({}) });
+  await blindQuiet.control.settle("alpha", "t-alpha", true);
+  assert.deepEqual([detached(blind.sent), detached(blindQuiet.sent)], [0, 1]);
 });
 
 test("while one bot's session ends, another bot's message doesn't wait for it", async () => {

@@ -290,7 +290,8 @@ export async function exportBotArchive(
   const instructionPath = bot.adopted ? ".bot/INSTRUCTIONS.md" : "AGENTS.md";
   const instructionsRead = await readLocalFile(bot.workspaceRoot, instructionPath);
   const sourceInstructions =
-    (wholeOf(path.join(bot.workspaceRoot, instructionPath)) ?? instructionsRead)?.toString("utf8") ?? "";
+    (wholeOf(path.join(bot.workspaceRoot, instructionPath), instructionsRead) ?? instructionsRead)?.toString("utf8") ??
+    "";
   const parts = splitManaged(sourceInstructions);
   const instructions =
     bot.adopted || !parts

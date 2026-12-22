@@ -201,6 +201,9 @@ export function listSessions({
   );
 }
 
+const UNSURE =
+  "Kinbot can't tell right now whether people read this conversation, and the bot may have work running in it. Try again in a moment, or stop that work first.";
+
 const pause = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
 /** One call for everyone who asks before it starts, so each gets an answer no older than its question. */
@@ -406,13 +409,19 @@ export function createBotSessions({
    * Before a message goes to a conversation people read or write: a session it has that isn't what one started now would be (from before
    * somebody joined, from an earlier version, or whose instructions were replaced under it) ends first, and the message opens another. What
    * such a session was still running goes with it. Throws when one may be left. Where the process table can't be read, every session ends.
+   * `unsure`: nobody can say now whose the conversation is, so it may be the owner's alone. What it is running isn't ended for that, nor
+   * does the message go to it: it throws, and goes when it is sent again and T3 answers.
    */
-  function settle(slug: string, threadId: string): Promise<void> {
+  function settle(slug: string, threadId: string, unsure = false): Promise<void> {
     return inTurn(slug, async () => {
       const answer = await list(threadId);
-      if (!answer.checked) return void (await detach(threadId));
+      if (!answer.checked) {
+        if (unsure && (await working(threadId).catch(() => true))) throw new Error(UNSURE);
+        return void (await detach(threadId));
+      }
       const row = answer.sessions.find((one) => one.threadId === threadId);
       if (!row || ["never", "no-containers", "read-only"].includes(row.reason)) return;
+      if (unsure && row.work) throw new Error(UNSURE);
       const outcome = await restart(answer, threadId, true);
       if (outcome === "ended" || outcome === "gone") return;
       throw new Error(

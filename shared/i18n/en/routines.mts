@@ -393,4 +393,6 @@ export const EN_ROUTINES = {
   "routines.owner.title": "{name}'s routine",
   "routines.owner.body": "It runs with what {name} may do. If you change it, it becomes yours.",
   "routines.owner.take": "Take over",
+  "routines.cause.quiet": "The conversation went quiet",
+  "routines.cause.byHand": "You pressed Run now",
 };

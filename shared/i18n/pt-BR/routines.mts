@@ -397,4 +397,6 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.owner.title": "Rotina de {name}",
   "routines.owner.body": "Ela executa com o que {name} pode fazer. Se você mudar, passa a ser sua.",
   "routines.owner.take": "Assumir rotina",
+  "routines.cause.quiet": "A conversa ficou quieta",
+  "routines.cause.byHand": "Você pediu para executar",
 };

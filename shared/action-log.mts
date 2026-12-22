@@ -92,6 +92,8 @@ export const LOG_KINDS = {
   "tool.denied": { category: "approvals", details: ["bot", "app", "tool"] },
   "tool.level": { category: "approvals", details: ["bot", "app", "tool", "level"] },
   "tool.always-removed": { category: "approvals", details: ["bot", "app", "tool"] },
+  // "No limits" turned on or off for a bot.
+  "tool.no-limits": { category: "approvals", details: ["bot", "on"] },
   "tool.reset": { category: "approvals", details: [] },
   "limit.set": { category: "limits", details: ["scope", "from", "to"] },
   "privacy.bot": { category: "privacy", details: ["on"] },

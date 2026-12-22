@@ -122,6 +122,20 @@ test("a bot or a login the reader's role doesn't reach is just that, in both lan
   assert.match(words[3]!, / um login /);
 });
 
+test("No limits turned on and off is said by who did it, for which bot", () => {
+  const lines = [true, false].map((on) => entry("tool.no-limits", { details: { bot: "Atlas", on } }));
+  const say = () => lines.map((line) => mod.orgLog.sentenceText(line));
+  assert.deepEqual(say(), [
+    "Maria Fernanda turned “No limits” on for Atlas: every app without asking",
+    "Maria Fernanda turned “No limits” off for Atlas",
+  ]);
+  mod.setLocale("pt-BR");
+  assert.deepEqual(say(), [
+    "Maria Fernanda ligou “Sem limites” para Atlas: todos os apps sem perguntar",
+    "Maria Fernanda desligou “Sem limites” de Atlas",
+  ]);
+});
+
 test("each change reads as a whole sentence, in Portuguese and in English", () => {
   const sentence = mod.orgLog.sentenceText;
   const role = entry("role.assigned", {

@@ -69,6 +69,43 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.unreadable.reset": "Recomeçar com o padrão seguro",
   "tools.unreadable.confirm":
     "Todos os bots ficam limitados: ferramentas que enviam, pagam ou apagam, e as que o Kinbot não reconhece, pedem aprovação, e os programas do Executor, que fazem vários passos de uma vez, são desligados. Na página de cada bot, “Voltar a como antes” desfaz isso, app por app. O arquivo antigo fica guardado.",
+  "tools.free.title": "Sem limites",
+  "tools.free.text":
+    "O bot usa todos os apps sem perguntar a você, e também os programas do Executor, que fazem vários passos de uma vez.",
+  "tools.free.ownerOnly": "Só o dono do servidor pode ligar.",
+  "tools.free.on.title": "“Sem limites” está ligado",
+  "tools.free.on.text":
+    "{bot} pode enviar, pagar e apagar em todos os apps sem perguntar, também nos que você conectar depois. Ao desligar, o bot volta a como estava antes. O que ele já tiver começado nos apps ainda pode terminar.",
+  "tools.free.since": "Ligado desde {when}, por {name}",
+  "tools.free.sinceNoName": "Ligado desde {when}",
+  "tools.free.parked": "Estes níveis estão guardados, mas não valem enquanto “Sem limites” estiver ligado.",
+  "tools.free.now": "Sem limites agora",
+  "tools.free.servers": "“Sem limites” vale para os apps acima. Estes servidores continuam com os níveis que têm aqui.",
+  "tools.free.nowOn": "{bot} está sem limites",
+  "tools.free.nowOff": "{bot} voltou a ter limites",
+  "tools.free.nowBack": "{bot} voltou a como era antes",
+  "tools.free.ask.title": "Deixar {bot} sem limites?",
+  "tools.free.ask.lede": "{bot} vai usar todos os apps conectados por conta própria, sem esperar a sua aprovação.",
+  "tools.free.ask.changes": "O que muda",
+  "tools.free.ask.acts": "Pode enviar, pagar e apagar em todos os apps sem perguntar.",
+  "tools.free.ask.later": "Vale agora e também para os apps que você conectar depois.",
+  "tools.free.ask.programs":
+    "Pode executar programas que fazem vários passos de uma vez. O Kinbot não consegue conferir cada passo deles.",
+  "tools.free.ask.waiting":
+    "{count, plural, one {# pedido deste bot espera} other {# pedidos deste bot esperam}} a sua aprovação. O que ele ainda está tentando fazer segue na hora; o resto sai da lista, e você pede de novo ao bot se quiser.",
+  "tools.free.ask.keeps": "O que continua protegendo você",
+  "tools.free.ask.vault": "Os logins do Cofre que pedem aprovação a cada uso continuam pedindo.",
+  "tools.free.ask.commands": "As aprovações de comandos e arquivos, e o isolamento dos bots, ficam como estão.",
+  "tools.free.ask.people": "Quem não pode usar os apps pelo próprio cargo continua sem poder por meio do bot.",
+  "tools.free.ask.servers": "Os servidores MCP continuam com os níveis que têm nesta página.",
+  "tools.free.ask.risk.people.title": "Outras pessoas falam com este bot",
+  "tools.free.ask.risk.people":
+    "{bot} está numa sala ou conversa com outras pessoas. O que elas escrevem pode levar o bot a enviar, pagar ou apagar algo sem ninguém ser perguntado antes.",
+  "tools.free.ask.risk.channels.title": "Este bot pode receber mensagens do {channels}",
+  "tools.free.ask.risk.channels":
+    "Quem estiver com o seu celular ou a sua conta ali pode fazer {bot} enviar, pagar ou apagar algo sem ninguém ser perguntado antes.",
+  "tools.free.ask.footer": "Desligue quando quiser nesta página",
+  "tools.free.ask.give": "Ligar “Sem limites”",
   "tools.first.title": "Limitar o que {bot} pode fazer?",
   "tools.first.text":
     "Este é o primeiro limite deste bot. Com qualquer limite, ele chama os apps uma ferramenta por vez: os programas do Executor, que fazem vários passos de uma vez, ficam desligados para ele em todos os apps. Rotinas que usam esses programas podem parar. Dá para voltar a como antes em {app}.",
@@ -226,6 +263,8 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "orgLog.vault.askOn": "{actor} fez {item} pedir aprovação a cada uso",
   "orgLog.vault.askOff": "{actor} deixou {item} ser usado sem pedir",
   "orgLog.vault.asksReset": "{actor} fez todo login pedir aprovação a cada uso",
+  "orgLog.tool.noLimitsOn": "{actor} ligou “Sem limites” para {bot}: todos os apps sem perguntar",
+  "orgLog.tool.noLimitsOff": "{actor} desligou “Sem limites” de {bot}",
   "orgLog.tool.reset": "{actor} voltou todos os bots para o padrão seguro",
   "orgLog.tool.alwaysRemoved": "{actor} removeu o “sempre” de {tool} ({app}) para {bot}",
   "vaultAsk.loadFailed": "Não deu para ler quais logins pedem aprovação.",

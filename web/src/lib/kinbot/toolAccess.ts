@@ -34,6 +34,10 @@ export const setAppLevel = (slug: string, app: string, level: AppLevel | null) =
 export const setToolLevel = (slug: string, app: string, tool: string, level: ToolLevel) =>
   apiRequest<ToolAccessView>(at(slug), { method: "PUT", body: JSON.stringify({ app, tool, level }) });
 
+/** "No limits", on or off. On is the server owner's alone; the gateway refuses it for anyone else. */
+export const setNoLimits = (slug: string, on: boolean) =>
+  apiRequest<ToolAccessView>(at(slug), { method: "PUT", body: JSON.stringify({ noLimits: on }) });
+
 export const removeAlways = (slug: string, id: string) =>
   apiRequest<ToolAccessView>(`${at(slug)}/always/${encodeURIComponent(id)}`, { method: "DELETE" });
 

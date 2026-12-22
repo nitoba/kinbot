@@ -456,6 +456,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.app.level": "O {bot} não pode ler este app",
   "routines.app.levelBody":
     "O acesso dele ali está em Nenhum, ou pergunta a você antes de cada coisa. Para começar sozinha, a rotina precisa ao menos de Só ler, em Apps e ferramentas do bot.",
+  "routines.app.levelOpen": "Ver o acesso dele",
   "routines.app.person": "{name} não pode usar este app",
   "routines.app.personBody":
     "A rotina executa com o que {name} pode fazer, por isso está parada. Se você mudar, ela passa a ser sua.",

@@ -119,11 +119,13 @@ export function createCallApprovals({
     })());
   }
 
-  /** What an answered request no longer needs: its prints at once, what its receipt shows once that is gone. */
+  /** What an answered request no longer needs: its prints at once, what its receipt shows once that is gone. A replaced one has none. */
   function light(request: CallRequest): CallRequest {
     if (request.state === "pending" || request.state === "approved") return request;
     const { prints: _prints, rule: _rule, ...rest } = request;
-    const over = request.decidedAt !== null && now() - Date.parse(request.decidedAt) > RECEIPT_MS;
+    const over =
+      request.state === "replaced" ||
+      (request.decidedAt !== null && now() - Date.parse(request.decidedAt) > RECEIPT_MS);
     const { subject } = rest;
     return over && subject.kind === "tool" && (subject.details.length || subject.fields.length)
       ? { ...rest, subject: { ...subject, details: [], fields: [], code: [], changed: [] } }

@@ -169,7 +169,7 @@ export function createToolGate({
   ): Promise<GateVerdict> {
     let waiting: CallRequest[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
-      const asking = new Map<string, { call: GateCall; base: SubjectBase; times: number }>();
+      const asking = new Map<string, { call: GateCall; base: SubjectBase; input: string; times: number }>();
       for (const call of calls) {
         const found = await access.check(slug, call.app, call.tool);
         if (!found.ok) return { ok: false, text: WHY[found.why] };
@@ -189,12 +189,13 @@ export function createToolGate({
           };
         }
         if (found.level === "ask" && !(await allowedByRule(slug, call.app, call.tool, call.input))) {
-          const same = callHash({ app: call.app, tool: call.tool, input: call.input });
-          asking.set(same, { call, base, times: (asking.get(same)?.times ?? 0) + 1 });
+          const input = callHash(call.input);
+          const same = `${call.app}\n${call.tool}\n${input}`;
+          asking.set(same, { call, base, input, times: (asking.get(same)?.times ?? 0) + 1 });
         }
       }
       // The same call written twice is one request that says so, and its approval is for that many times: never for one of them.
-      const asks = [...asking.values()].map(({ call, base, times }) => ({
+      const asks = [...asking.values()].map(({ call, base, input, times }) => ({
         call,
         base,
         times,
@@ -202,7 +203,7 @@ export function createToolGate({
           on: executorKey(slug),
           app: call.app,
           tool: call.tool,
-          input: call.input,
+          input,
           ...(times > 1 ? { times } : {}),
         }),
       }));

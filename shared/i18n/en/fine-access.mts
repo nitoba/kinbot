@@ -140,6 +140,14 @@ export const EN_FINE_ACCESS = {
   "call.changed.more": "{count, plural, one {And # more change} other {And # more changes}}",
   "call.warn.recipients-hidden":
     "{count, plural, one {# recipient doesn't fit here} other {# recipients don't fit here}}. Refuse if you don't know who they are.",
+  "call.warn.recipients-raw":
+    "Part of who this goes to isn't a plain address, so it is shown as it was written. Check it before you approve.",
+  "call.warn.too-big":
+    "This request has more than {count} values, too many for Kinbot to check. Only the first ones are in Details. Refuse if you weren't expecting it.",
+  "call.warn.mail-beyond-text":
+    "The formatted version of this e-mail has pictures, styles or fields that can show, hide or change what it says. They can't be shown here.",
+  "call.warn.mail-too-big":
+    "The formatted version of this e-mail is too big for Kinbot to read. What it says isn't shown here.",
   "call.warn.recipients-differ": "The request names more than one recipient, and they aren't the same. Check them all.",
   "call.warn.currencies": "The request says more than one currency: {values}.",
   "call.warn.unknown": "Kinbot doesn't recognise some values: {values}. Check them in Details.",

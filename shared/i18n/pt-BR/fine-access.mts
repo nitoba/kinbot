@@ -141,6 +141,14 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.changed.more": "{count, plural, one {E mais # mudança} other {E mais # mudanças}}",
   "call.warn.recipients-hidden":
     "{count, plural, one {# destinatário não cabe aqui} other {# destinatários não cabem aqui}}. Recuse se não souber quem são.",
+  "call.warn.recipients-raw":
+    "Parte de para quem isto vai não é um endereço simples, então aparece como foi escrita. Confira antes de aprovar.",
+  "call.warn.too-big":
+    "Este pedido tem mais de {count} valores, demais para o Kinbot conferir. Só os primeiros estão em Detalhes. Recuse se não esperava por isto.",
+  "call.warn.mail-beyond-text":
+    "A versão formatada deste e-mail tem imagens, estilos ou campos que podem mostrar, esconder ou mudar o que ele diz. Não dá para mostrar isso aqui.",
+  "call.warn.mail-too-big":
+    "A versão formatada deste e-mail é grande demais para o Kinbot ler. O que ela diz não aparece aqui.",
   "call.warn.recipients-differ": "O pedido cita mais de um destinatário, e eles não são o mesmo. Confira todos.",
   "call.warn.currencies": "O pedido cita mais de uma moeda: {values}.",
   "call.warn.unknown": "O Kinbot não reconhece alguns valores: {values}. Confira em Detalhes.",

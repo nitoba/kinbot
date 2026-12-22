@@ -779,7 +779,10 @@ export function createToolAccess({
      */
     ready: async (key: string) => {
       const file = await store.read();
-      return file === "unreadable" || Boolean(file.baselines[key]) || (key === "mcp" ? noServers : empty.has(key));
+      if (file === "unreadable" || file.baselines[key]) return true;
+      if (key === "mcp") return noServers;
+      // With no bot of before on it, nothing there could be taken for one of theirs.
+      return empty.has(key) || !file.bots.some((slug) => executorOn(slug) && catalog.key(slug) === key);
     },
     /** The levels of a bot that comes from another profile, as they were there; one of before there stays so here. */
     adopt: (slug: string, from: BotAccess) =>

@@ -4564,6 +4564,7 @@ const guestToolGuard = createGuestToolGuard(() => threadRooms(), teamSpend);
 const fineAccess = createFineAccess({
   keysDir,
   dataDir: appDir,
+  baselineMs: Number(process.env.KINBOT_BASELINE_MS) || undefined, // for tests; 3 s otherwise
   checkKeys,
   // Every bot there is, one whose bot.json can't be read or whose disk isn't mounted included (as the Vault's lists do).
   existingBots: async () => {

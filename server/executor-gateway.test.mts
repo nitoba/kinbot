@@ -27,7 +27,9 @@ async function fakeExecutor(t: TestContext) {
     linked: boolean;
     status: string;
     unauthorized: boolean;
-  } = { requests: [], linked: false, status: "pending", unauthorized: false };
+    /** Its list of apps never comes. */
+    silent: boolean;
+  } = { requests: [], linked: false, status: "pending", unauthorized: false, silent: false };
   const account = { id: "acct_fixture", label: "Generic account", credentialsFingerprint: "never-return-this" };
   const app = {
     id: "app_fixture",
@@ -60,6 +62,7 @@ async function fakeExecutor(t: TestContext) {
       return json(res, 200, { jsonrpc: "2.0", id: 1, result: {} });
     }
     const route = req.url!.replace("/api/organizations/workspace", "");
+    if (route === "/apps" && state.silent) return;
     if (route === "/apps") return json(res, 200, [app]);
     if (route === "/apps/app_fixture") return json(res, 200, app);
     if (route.startsWith("/catalog?"))
@@ -284,6 +287,23 @@ test("all Executor gateway routes require app authentication before reaching ups
   const status = await app.request("/api/executor");
   assert.equal(status.status, 200);
   assert.equal(status.body.connections[0].status, "needs-connection");
+});
+
+test("nothing is added to an Executor whose apps can't be read first: it would pass for one of before", async (t) => {
+  const upstream = await fakeExecutor(t);
+  upstream.state.silent = true;
+  const app = await gateway(t, {
+    EXECUTOR_URL: upstream.origin,
+    EXECUTOR_PUBLIC_URL: upstream.origin,
+    EXECUTOR_ORG: "workspace",
+    EXECUTOR_TOKEN: TOKEN,
+    KINBOT_BASELINE_MS: "100",
+  });
+  const refused = await app.request("/api/executor/install", "POST", { entry: "cat_fixture", name: "Sample" });
+  assert.deepEqual([refused.status, refused.body.code], [503, "not-ready"]);
+  assert.ok(!upstream.state.requests.some((row) => row.path.endsWith("/apps/install")), "Executor was never asked");
+  // What may be how the owner fixes it goes on.
+  assert.equal((await app.request("/api/executor/settings", "DELETE")).status, 200);
 });
 
 test("real gateway install, connect, status refresh and links keep account management in-app", async (t) => {

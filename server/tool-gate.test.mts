@@ -684,6 +684,40 @@ test("what can't be limited gets no Always", () => {
   );
 });
 
+test("the subject, the words and the files of a whole e-mail are on the card", () => {
+  const b64 = (text: string) => Buffer.from(text).toString("base64");
+  const raw = Buffer.from(
+    [
+      "To: ana@example.com",
+      "Subject: Contrato assinado",
+      'Content-Type: multipart/mixed; boundary="x"',
+      "",
+      "--x",
+      'Content-Type: text/plain; charset="UTF-8"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      b64("Segue o contrato. token=sk-live-0123456789abcdef"),
+      "--x",
+      'Content-Type: application/pdf; name="contrato.pdf"',
+      'Content-Disposition: attachment; filename="contrato.pdf"',
+      "Content-Transfer-Encoding: base64",
+      "",
+      b64("pdf"),
+      "--x--",
+      "",
+    ].join("\r\n"),
+  ).toString("base64url");
+  const { subject } = toolSubject(
+    { message: { raw } },
+    { appId: "a", appName: "A", tool: "t", toolTitle: "t", marks: ["sends"] },
+    (text) => text.replace(/sk-live-\w+/g, "••••"),
+  );
+  const row = (name: string) => subject.details.find((one) => one.path === `message.raw › ${name}`)?.value;
+  assert.equal(row("Subject"), "Contrato assinado");
+  assert.equal(row("Text"), "Segue o contrato. token=••••");
+  assert.equal(row("Attachments"), "contrato.pdf");
+});
+
 test("numbers written two ways are taken as the larger, and limits round up", () => {
   assert.equal(parseAmount("1.240"), 1240);
   assert.equal(parseAmount("1,240"), 1240);

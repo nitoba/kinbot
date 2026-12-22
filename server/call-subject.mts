@@ -166,6 +166,30 @@ export function mailHeaders(raw: string): { name: "to" | "cc" | "bcc" | "subject
   return out.some((one) => one.name !== "subject") ? out : null;
 }
 
+/** The words and the files inside an e-mail sent whole: what a person reads before saying yes to it. */
+export function mailBody(raw: string): { text: string; files: string[] } {
+  const mail = Buffer.from(raw, "base64").toString("utf8");
+  const files: string[] = [];
+  for (const [, quoted, encoded] of mail.matchAll(/filename(?:="([^"\r\n]*)"|\*=UTF-8''([^;\r\n]*))/gi)) {
+    let name = quoted ?? encoded!;
+    if (encoded !== undefined)
+      try {
+        name = decodeURIComponent(encoded);
+      } catch {}
+    files.push(name);
+  }
+  // The first plain text part, else what follows the header of a simple message.
+  const parts = mail.split(/\r?\n--[^\r\n]+/);
+  const part =
+    parts.find((one) => /content-type:\s*text\/plain/i.test(one) && !/content-disposition:\s*attachment/i.test(one)) ??
+    mail;
+  const at = part.search(/\r?\n\r?\n/);
+  let text = at < 0 ? "" : part.slice(at).trim();
+  if (/content-transfer-encoding:\s*base64/i.test(part.slice(0, at)))
+    text = Buffer.from(text, "base64").toString("utf8");
+  return { text, files };
+}
+
 type Read = { flats: Flat[]; fields: CallField[]; opaque: boolean };
 
 /** The call's values in plain words, recipients first. */
@@ -193,7 +217,27 @@ function read(input: unknown, marks: readonly ToolMark[], mask: (text: string) =
 
 export function details(input: unknown, mask: (text: string) => string) {
   const flat = flatten(input);
-  const rows = flat.slice(0, MAX_ROWS).map((one) => ({ path: plain(one.path).slice(0, 200), value: shown(one, mask) }));
+  const rows = flat.slice(0, MAX_ROWS).flatMap((one) => {
+    const path = plain(one.path).slice(0, 200);
+    const row = { path, value: shown(one, mask) };
+    const headers = norm(one.key) === "raw" && typeof one.value === "string" ? mailHeaders(one.value) : null;
+    if (!headers) return [row];
+    const { text, files } = mailBody(one.value as string);
+    const inside = (name: string, value: string) =>
+      value ? [{ path: `${path} › ${name}`, value: shown({ path, key: name, value }, mask) }] : [];
+    return [
+      row,
+      ...inside(
+        "Subject",
+        headers
+          .filter((header) => header.name === "subject")
+          .map((header) => header.value)
+          .join(" "),
+      ),
+      ...inside("Text", text),
+      ...inside("Attachments", files.join(", ")),
+    ];
+  });
   if (flat.length > MAX_ROWS) rows.push({ path: "…", value: `+${flat.length - MAX_ROWS}` });
   return rows;
 }

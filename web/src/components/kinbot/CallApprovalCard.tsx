@@ -152,7 +152,11 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
           ))}
         </dl>
       )}
-      <Details subject={subject} open={open ?? !subject.fields.length} />
+      {/* What is inside an e-mail sent whole is shown without being asked for. */}
+      <Details
+        subject={subject}
+        open={open ?? (!subject.fields.length || subject.details.some((row) => row.path.includes("›")))}
+      />
     </>
   );
 }

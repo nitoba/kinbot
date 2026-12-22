@@ -60,6 +60,7 @@ type Options = {
   holdMs?: number;
   ttlMs?: number;
   dir?: string;
+  servers?: () => Promise<string[]>;
 };
 
 async function setup(t: TestContext, options: Options = {}) {
@@ -84,6 +85,7 @@ async function setup(t: TestContext, options: Options = {}) {
     store: createToolAccessStore({ file: accessFile, existingBots: async () => options.old ?? [] }),
     catalog,
     executorOn: () => true,
+    allServers: options.servers,
   });
   const asked: string[] = [];
   const approvals = createCallApprovals({
@@ -467,8 +469,7 @@ test("the gateway's own calls (executor_send_file) are held by the same levels",
 });
 
 test("one of the owner's MCP servers, through the gateway: same levels", async (t) => {
-  const { gate, access, approvals } = await setup(t, { old: ["notas"] });
-  await access.baselineServers(["pay"]);
+  const { gate, approvals } = await setup(t, { old: ["notas"], servers: async () => ["pay"] });
   const send = (bot: string, name: string) =>
     gate.server(
       bot,
@@ -484,6 +485,39 @@ test("one of the owner's MCP servers, through the gateway: same levels", async (
     JSON.stringify(await gate.server("contas", "pay", { jsonrpc: "2.0", id: 2, method: "sampling/x" }, payTools)),
     /limited access/,
   );
+});
+
+test("the servers of before are written down once T3 can say, and whatever is limited shows on the page", async (t) => {
+  let up = false;
+  const { gate, access } = await setup(t, {
+    old: ["notas"],
+    servers: async () => {
+      if (!up) throw new Error("T3 is down");
+      return ["notes"];
+    },
+  });
+  await access.seed();
+  up = true;
+  // Added after T3 first answered: a new connection, held at what sends, and shown though no list names it for the bot.
+  assert.equal(
+    await gate.server(
+      "notas",
+      "notes",
+      { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "pix_send" } },
+      payTools,
+    ),
+    null,
+  );
+  const held = await gate.server(
+    "notas",
+    "pay",
+    { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "pix_send" } },
+    payTools,
+  );
+  assert.match(JSON.stringify(held), /Waiting for a person/);
+  const shown = (await access.view("notas", false)).apps.find((app) => app.id === "mcp:pay")!;
+  assert.equal(shown.limitable, true);
+  assert.equal(shown.tools!.find((tool) => tool.name === "pix_send")!.level, "ask");
 });
 
 test("classification: the tool's own word first, else its name, and writing when in doubt", () => {

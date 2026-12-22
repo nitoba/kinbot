@@ -297,6 +297,7 @@ export function createToolAccess({
   catalog,
   executorOn,
   mcpServers = async () => [],
+  allServers,
   always = async () => [],
   onChange = () => {},
   now = () => new Date(),
@@ -305,6 +306,8 @@ export function createToolAccess({
   catalog: ToolCatalog;
   /** Whether this bot gets Executor at all. */
   executorOn: (slug: string) => boolean;
+  /** Every MCP server of the owner's there is now, for the first list; it throws when that can't be told. */
+  allServers?: () => Promise<readonly string[]>;
   /** The owner's MCP servers this bot has. */
   mcpServers?: (slug: string) => Promise<McpServerRef[]>;
   /** The limited "Always" of an app (call-rules.mts). */
@@ -422,6 +425,7 @@ export function createToolAccess({
     slug: string,
     name: string,
   ): Promise<{ state: AppState | "default" | "unreadable"; listed: boolean }> {
+    await ensureServers();
     const file = await store.read();
     return {
       state: file === "unreadable" ? "unreadable" : stateOf(file, slug, "mcp", `mcp:${name}`),
@@ -429,15 +433,23 @@ export function createToolAccess({
     };
   }
 
-  /** Writes down the MCP servers there are at the first start: theirs stays as it was. */
-  async function baselineServers(names: readonly string[]) {
-    await store.change((next) => {
-      if (next.baselines.mcp) return false;
-      next.baselines.mcp = names.map((name) => `mcp:${name}`);
-    });
+  /**
+   * Writes down the MCP servers there are, once: theirs stays as it was. Asked again until it can be told (T3 down at the start),
+   * or a server added since would pass for one of before.
+   */
+  async function ensureServers() {
+    const file = await store.read();
+    if (!allServers || file === "unreadable" || file.baselines.mcp) return;
+    const names = await allServers().catch(() => null);
+    if (names)
+      await store.change((next) => {
+        if (next.baselines.mcp) return false;
+        next.baselines.mcp = names.map((name) => `mcp:${name}`);
+      });
   }
 
   async function view(slug: string, tightenOnly: boolean): Promise<ToolAccessView> {
+    await ensureServers();
     let file = await store.read();
     if (file === "unreadable") return { unreadable: true, executor: "ok", limited: true, apps: [], tightenOnly };
     let executor: ToolAccessView["executor"] = "ok";
@@ -477,7 +489,9 @@ export function createToolAccess({
         always: await always(slug, app.id),
       });
     }
-    for (const { name } of await mcpServers(slug).catch(() => [])) {
+    // The servers the bot has on, and those it was seen calling through the gateway: what is limited can always be seen here.
+    const listed = (await mcpServers(slug).catch(() => [])).map((one) => one.name);
+    for (const name of [...new Set([...listed, ...(file.routed[slug] ?? [])])].toSorted()) {
       const id = `mcp:${name}`;
       const limitable = file.routed[slug]?.includes(name) ?? false;
       const tools = served.get(servedKey(slug, name)) ?? null;
@@ -563,14 +577,17 @@ export function createToolAccess({
     set,
     sawServer,
     server,
-    baselineServers,
     /** The bots there are now are written down (no network): a bot made from now on starts at the defaults. */
-    seed: async () => void (await store.read()),
+    seed: async () => {
+      await store.read();
+      await ensureServers();
+    },
     /**
      * What each bot's Executor has connected now, written down the first time it can be listed: that is what stays as it was.
      * Asked before anything is connected through Kinbot, so a new connection is never taken for an old one.
      */
     baseline: async (slugs: readonly string[]) => {
+      await ensureServers();
       for (const slug of slugs) if (executorOn(slug)) await apps(slug).catch(() => {});
     },
     /** A bot that goes takes its settings with it, or one made later with its name would have them. */

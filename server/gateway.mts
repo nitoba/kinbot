@@ -4522,6 +4522,17 @@ const fineAccess = createFineAccess({
       .toSorted()
       .map((name) => ({ name }));
   },
+  allServers: async () => {
+    const list = await mcpServers().list();
+    // A T3 that can't say has not said "none".
+    if (!list.supported) throw new Error("This T3 Code can't list MCP servers.");
+    return [
+      ...new Set([
+        ...Object.keys(list.servers),
+        ...Object.values(list.projects as Record<string, object>).flatMap((own) => Object.keys(own)),
+      ]),
+    ];
+  },
   bot: async (slug) => getBot(slug),
   guestRooms: async (slug) => [
     ...new Set((await guestToolGuard.working(slug)).flatMap((turn) => (turn.roomId ? [turn.roomId] : []))),
@@ -6819,15 +6830,7 @@ const mcpServers = () =>
 // background: a T3 or an Executor that is down is asked again at the first use.
 setImmediate(() => {
   void fineAccess
-    .seed(async () => {
-      const list = await mcpServers().list();
-      return [
-        ...new Set([
-          ...Object.keys(list.servers),
-          ...Object.values(list.projects as Record<string, object>).flatMap((own) => Object.keys(own)),
-        ]),
-      ];
-    })
+    .seed()
     .catch((error: Error) => console.warn("[tool-access] couldn't write down the bots:", error.message));
 });
 const mcpRoutes = () =>
@@ -7633,6 +7636,8 @@ const server = http.createServer(async (req, res) => {
 
     if (await machineRoutes().handle(req, res, url)) return;
     if (await tailscaleServiceRoutes.handle(req, res, url)) return;
+    // ("Acesso fino") Before a server is added or changed, what is connected now is written down.
+    if (url.pathname.startsWith("/api/mcp") && req.method !== "GET") await fineAccess.baseline();
     if (await mcpImportRoutes().handle(req, res, url)) return;
     if (await oauthRoutes().handle(req, res, url)) return;
     if (await mcpRoutes().handle(req, res, url)) {

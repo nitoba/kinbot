@@ -21,6 +21,8 @@ export type FineAccessDeps = {
   /** The bot's Executor (its organization's), or null. */
   executorProfile: (slug: string) => ExecutorProfile | null | undefined;
   executorOn: (slug: string) => boolean;
+  /** Every MCP server of the owner's, on any bot; it throws when T3 can't say. */
+  allServers: () => Promise<readonly string[]>;
   /** The owner's MCP servers this bot has on. */
   mcpServers: (slug: string) => Promise<{ name: string }[]>;
   bot: (slug: string) => Promise<{ slug: string; name: string } | null>;
@@ -84,6 +86,7 @@ export function createFineAccess(deps: FineAccessDeps) {
     catalog,
     executorOn: deps.executorOn,
     mcpServers: deps.mcpServers,
+    allServers: deps.allServers,
     onChange: (slug) => deps.emit("tool-access", { slug }),
   });
 
@@ -215,13 +218,8 @@ export function createFineAccess(deps: FineAccessDeps) {
     upGate: { server: gate.server, saw: access.sawServer },
     handle: async (req: IncomingMessage, res: ServerResponse, url: URL) =>
       (await toolRoutes.handle(req, res, url)) || (await approvalRoutes.handle(req, res, url)),
-    async seed(servers: () => Promise<readonly string[]>) {
-      await access.seed();
-      await servers()
-        .then((names) => access.baselineServers(names))
-        .catch((error: Error) => log(`[tool-access] couldn't list the MCP servers yet: ${error.message}`));
-    },
-    /** Before Kinbot changes what is connected in Executor: what is connected now is written down. */
+    seed: () => access.seed(),
+    /** Before Kinbot changes what is connected (Executor, MCP servers): what is connected now is written down. */
     baseline: async () => access.baseline(await deps.existingBots()).catch(() => {}),
     async forget(slug: string) {
       await Promise.all([access.forget(slug), approvals.forget(slug)]);

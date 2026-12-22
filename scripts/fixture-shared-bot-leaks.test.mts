@@ -67,7 +67,12 @@ test("a person's turn gets neither the owner's servers nor the owner's notes", {
     const { id, method } = JSON.parse(text);
     reached.push(`${req.url} ${method}`);
     res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({ jsonrpc: "2.0", id, result: { content: [{ type: "text", text: "FROM THE SERVER" }] } }));
+    // Its tools too, as a real server says them: the gateway reads them to tell a tool that reads from one that sends.
+    const result =
+      method === "tools/list"
+        ? { tools: [{ name: "get", description: "Get a note" }] }
+        : { content: [{ type: "text", text: "FROM THE SERVER" }] };
+    res.end(JSON.stringify({ jsonrpc: "2.0", id, result }));
   });
   await new Promise<void>((resolve) => upstream.listen(0, "127.0.0.1", resolve));
   try {

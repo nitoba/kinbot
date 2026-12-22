@@ -12,6 +12,8 @@ import path from "node:path";
 import { withFileLock } from "./file-lock.mts";
 import { raisesDefaultToFull } from "../shared/access-level.mts";
 import { safeOrigin } from "./machines.mts";
+import { writeInside } from "./safe-write.mts";
+import { readWhole } from "./written-over.mts";
 
 export type ClusterPeer = {
   id: string;
@@ -100,7 +102,7 @@ async function hashFile(
 ): Promise<{ sha256: string; size: number; mtimeMs: number; bytes: Buffer } | null> {
   const info = await lstat(file).catch(() => null);
   if (!info || !info.isFile() || info.isSymbolicLink() || info.size > MAX_SYNC_FILE_BYTES) return null;
-  const bytes = await readFile(file);
+  const bytes = await readWhole(file);
   return {
     sha256: createHash("sha256").update(bytes).digest("hex"),
     size: bytes.length,
@@ -394,12 +396,18 @@ export function createNodeSync({
     );
     if (!shouldWrite) return false;
     await mkdir(path.dirname(full), { recursive: true });
+    // The sender's time even then: a newer one would push this machine's default back to it.
+    const time = new Date(mtimeMs);
+    if (path.basename(full) === "AGENTS.md") {
+      // The open sessions of its conversations with people have it mounted: written over then, not replaced.
+      await writeInside(path.dirname(full), full, bytes, 0o600);
+      await utimes(full, time, time);
+      return true;
+    }
     const tmp = `${full}.${process.pid}.sync.tmp`;
     await writeFile(tmp, rel === ".botapp/settings.json" ? keepDefaultAccess(bytes, local?.bytes) : bytes, {
       mode: 0o600,
     });
-    // The sender's time even then: a newer one would push this machine's default back to it.
-    const time = new Date(mtimeMs);
     await utimes(tmp, time, time);
     await rename(tmp, full);
     return true;

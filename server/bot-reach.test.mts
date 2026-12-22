@@ -33,6 +33,7 @@ import {
   writeContainerBots,
   writeOwnerRepos,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
@@ -100,6 +101,7 @@ function install(t: TestContext, sh: Shell = { name: "sh", shell: [], path: proc
     mkdirSync(dir, { recursive: true });
   for (const dir of [l.repo, l.project]) execFileSync("git", ["init", "-q", dir]);
   const fake = path.join(root, "fake-claude");
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap?: string }).bwrap ?? "bwrap", claude: fake, plan }),

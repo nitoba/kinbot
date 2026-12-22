@@ -1,0 +1,35 @@
+{
+  "important": true,
+  "date": "2026-12-22",
+  "items": [
+    {
+      "icon": "shield-check",
+      "title": {
+        "en": "Nobody can leave orders for your bots",
+        "pt-BR": "Ninguém deixa ordens escondidas para os seus bots"
+      },
+      "text": {
+        "en": "In conversations with other people, a bot can't change its own instructions, and no bot can plant them in the folders above it. Restart the bots' open sessions after updating: until then they keep the old rules.",
+        "pt-BR": "Em conversas com outras pessoas, o bot não muda as próprias instruções, e nenhum bot consegue plantá-las nas pastas acima da dele. Reinicie as sessões abertas dos bots depois de atualizar: até lá, elas seguem as regras antigas."
+      }
+    }
+  ],
+  "fixes": [
+    {
+      "en": "Health shows instruction files that were already in the folders above the bots. Nothing is deleted.",
+      "pt-BR": "A Saúde mostra arquivos de instruções que já estavam nas pastas acima dos bots. Nada é apagado."
+    },
+    {
+      "en": "A bot no longer changes loose files at the top of your personal folder. Its own folder and your projects work as before.",
+      "pt-BR": "Um bot não muda mais arquivos soltos no topo da sua pasta pessoal. A pasta dele e os seus projetos continuam como antes."
+    },
+    {
+      "en": "A bot no longer makes new files or folders beside a project you turned into a bot. Make the folder yourself; it can be used from the next session.",
+      "pt-BR": "Um bot não cria mais arquivos nem pastas ao lado de um projeto que virou bot. Crie a pasta você mesmo; ela vale a partir da próxima sessão."
+    },
+    {
+      "en": "A full disk no longer erases a bot's instructions.",
+      "pt-BR": "Um disco cheio não apaga mais as instruções de um bot."
+    }
+  ]
+}

@@ -153,6 +153,7 @@ export {
   NEW_ROUTINE,
   openMemory,
   openSettings,
+  openBotApps,
   openHome,
   openDialog,
   toast,

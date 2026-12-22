@@ -193,6 +193,7 @@ const copies = (word: string) =>
  *
  * Any other account's folder is not there, but for what the session's own may link to in `~/.claude` (`LENT`).
  */
+/** `botSettings`: the shell word for the settings the session reads as the user's. */
 export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: string, relay?: T3Relay) => {
   const seed = (words: string) => (relay ? `${ask(relay, words)} >/dev/null` : "false");
   const named = `case "$s" in *[!A-Za-z0-9._-]"\${a##*/}"[!A-Za-z0-9._-]*) O=$O$a$N ;; esac`;
@@ -208,7 +209,7 @@ export const accountsStep = ({ dir, config, others }: ClaudePaths, botSettings: 
     `case "$N$O" in *"$N$a$N"*) ;; *) holds "$a" || case "$N$CLAUDE$N$(readlink -f -- "$CLAUDE")" in *"$N$a"/*) ;; *) false ;; esac || { [ "$a" = "$M" ] && for f in ${LENT.map((name) => `"$a/${name}"`).join(" ")} "$a"/*.md; do [ -e "$f" ] && set -- --ro-bind "$f" "$f" "$@"; done; set -- --tmpfs "$a" "$@"; continue; }; ${empty('"$a/.credentials.json"')} ;; esac;`,
     // The session's own (or one that can't be hidden whole).
     `holds "$a" || { for n in ${LOCKED_DIRS.join(" ")}; do mkdir -m 700 -- "$a/$n" 2>/dev/null; done; ( umask 077; set -C; printf "" > "$a/CLAUDE.md"; echo "{}" > "$a/settings.json" ) 2>/dev/null; };`,
-    `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${quote(botSettings)} "$p" "$@";`,
+    `for n in ${LOCKED_DIRS.join(" ")} CLAUDE.md; do p=$(readlink -f -- "$a/$n") && [ -e "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; for f in "$a"/*.md "$a/settings.local.json"; do [ "$f" != "$a/CLAUDE.md" ] && p=$(readlink -f -- "$f") && [ -f "$p" ] && ! holds "$p" && set -- --ro-bind "$p" "$p" "$@"; done; p=$(readlink -f -- "$a/settings.json") && [ -f "$p" ] && set -- --ro-bind ${botSettings} "$p" "$@";`,
     `p=$(readlink -f -- "$a/projects") && [ -d "$p" ] && ! holds "$p" && { if [ -n "$e" ] && mkdir -p -- "$p/$e" 2>/dev/null && [ -d "$p/$e" ] && [ ! -L "$p/$e" ]; then set -- --bind "$p/$e" "$p/$e" "$@"; fi; set -- --tmpfs "$p" "$@"; };`,
     `for n in ${[...KEPT, ...FRESH].join(" ")}; do mkdir -p -m 700 -- "$a/$n" 2>/dev/null; p=$(readlink -f -- "$a/$n") && [ -d "$p" ] && ! holds "$p" || continue; `,
     `case "$n" in ${KEPT_BY_THREAD.join(" | ")}) [ -n "$V" ] && room "$V/$n" && { set -- --bind "$V/$n" "$p" "$@"; continue; } ;; ${KEPT.filter((name) => !KEPT_BY_THREAD.includes(name)).join(" | ")}) [ -n "$g" ] && room "$g/$n" && { set -- --bind "$g/$n" "$p" "$@"; continue; } ;; esac; set -- --tmpfs "$p" "$@"; done;`,
@@ -255,10 +256,10 @@ export const sessionIdStep = `si=; sr=; sn=; for a in "$@"; do case "$sn" in id)
  * user's runtime folder. A folder that isn't there is made first, or one made while the session runs would show. The conversation's own
  * part of Claude's is put back at the same path, so what it leaves there is still there when it goes on, and T3, outside, can show a
  * picture the bot made in it; `tmp` in the thread's view says which it is (`t3-tools-proxy.mts`). After `e` and `V`. Its own names start
- * with `t`, but for `tt`, `tb` and `td`. `tp`: closed to other users, where bubblewrap can (0.5 on); only this session sees them anyway.
+ * with `t`, but for `tt`, `tb` and `td`. An unset variable is skipped: some `readlink` (Ubuntu's) take an empty path for the folder it is in. `tp`: closed to other users, where bubblewrap can (0.5 on); only this session sees them anyway.
  */
 export const tempStep =
-  `tp=; "$BWRAP" --die-with-parent --dev-bind / / --perms 0700 --tmpfs /tmp -- true >/dev/null 2>&1 && tp="--perms 0700"; tu=$(id -u); tq=$(readlink -f -- "\${CLAUDE_CODE_TMPDIR:-\${TMPDIR:-/tmp}}"); for tr in /tmp "\${TMPDIR:-}" "\${CLAUDE_CODE_TMPDIR:-}" "\${XDG_RUNTIME_DIR:-/run/user/$tu}"; do tr=$(readlink -f -- "$tr") && [ -d "$tr" ] && [ -w "$tr" ] || continue; ` +
+  `tp=; "$BWRAP" --die-with-parent --dev-bind / / --perms 0700 --tmpfs /tmp -- true >/dev/null 2>&1 && tp="--perms 0700"; tu=$(id -u); tq=$(readlink -f -- "\${CLAUDE_CODE_TMPDIR:-\${TMPDIR:-/tmp}}"); for tr in /tmp "\${TMPDIR:-}" "\${CLAUDE_CODE_TMPDIR:-}" "\${XDG_RUNTIME_DIR:-/run/user/$tu}"; do [ -n "$tr" ] && tr=$(readlink -f -- "$tr") && [ -d "$tr" ] && [ -w "$tr" ] || continue; ` +
   `tx=$(readlink -f -- "\${XDG_RUNTIME_DIR:-/run/user/$tu}"); for tn in ${PRIVATE_TEMP.map((name) => name.replace("UID", "$tu")).join(" ")}; do [ "$tr" = "$tx" ] && case "$tn" in cc-*) ;; *) continue ;; esac; mkdir -m 700 -- "$tr/$tn" 2>/dev/null; tf=$(readlink -f -- "$tr/$tn") && [ -d "$tf" ] && [ -O "$tf" ] && ! holds "$tf" || continue; ` +
   `[ "$tr/$tn" = "$tq/claude-$tu" ] && [ -n "$e" ] && [ -n "$si" ] && room "$tf/$e" && room "$tf/$e/$si" && { set -- --bind "$tf/$e/$si" "$tf/$e/$si" "$@"; [ -n "$V" ] && ln -sfn -- "$tf/$e/$si" "$V/tmp"; }; set -- $tp --tmpfs "$tf" "$@"; done; ` +
   `for tf in ${PRIVATE_TEMP_FILES.map((start) => `"$tr"/${start}*`).join(" ")}; do [ -O "$tf" ] && [ ! -L "$tf" ] || continue; if [ -d "$tf" ]; then set -- --tmpfs "$tf" "$@"; elif [ -f "$tf" ]; then set -- --dev-bind /dev/null "$tf" "$@"; fi; done; done;`;

@@ -1,0 +1,560 @@
+/* "Acesso fino" (section 48 of the design): a bot's Apps and tools page and the approval of one exact call. Pieces are the
+ * finish's (FINISH.md); here only their places. */
+@layer components {
+  .kin-ta {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .kin-ta-crumbs {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .kin-ta-crumbs button {
+    display: inline-flex;
+    align-items: center;
+    gap: 2px;
+    min-height: 32px;
+    border-radius: 8px;
+  }
+  .kin-ta-crumbs button:hover {
+    color: var(--fg);
+  }
+  .kin-ta-title {
+    font-family: var(--font-display);
+    font-size: 28px;
+    line-height: 34px;
+    font-weight: 650;
+  }
+  .kin-ta-sub {
+    margin: 4px 0 20px;
+    font-size: 13.5px;
+    color: var(--fg-muted);
+  }
+  .kin-ta-content {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  /* Apps: collapsed neighbours share one card with a line between them; an open one stands on its own. */
+  .kin-ta-apps {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .kin-ta-app {
+    border: 1px solid var(--edge);
+    border-radius: 22px;
+    background: var(--surface-raised);
+    box-shadow: var(--lift);
+  }
+  .kin-ta-app:not([data-open]):has(+ .kin-ta-app:not([data-open])) {
+    border-bottom-color: var(--hairline);
+    border-bottom-left-radius: 0;
+    border-bottom-right-radius: 0;
+  }
+  .kin-ta-app:not([data-open]) + .kin-ta-app:not([data-open]) {
+    margin-top: -12px;
+    border-top: 0;
+    border-top-left-radius: 0;
+    border-top-right-radius: 0;
+  }
+  .kin-ta-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 14px;
+    padding: 14px 16px;
+    min-height: 76px;
+  }
+  .kin-ta-app[data-open] > .kin-ta-head {
+    border-bottom: 1px solid var(--hairline);
+  }
+  .kin-ta-name {
+    flex: 1 1 140px;
+    min-width: 0;
+  }
+  .kin-ta-name h2 {
+    font-size: 14.5px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .kin-ta-name p {
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .kin-ta-chevron svg {
+    transition: transform var(--motion-fast) ease-out;
+  }
+  .kin-ta-chevron[aria-expanded="true"] svg {
+    transform: rotate(180deg);
+  }
+  .kin-ta-body {
+    padding: 4px 16px 8px 74px;
+  }
+  .kin-ta-group h3 {
+    margin-top: 12px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .kin-ta-tool {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 9px 0;
+  }
+  .kin-ta-tool-copy {
+    display: flex;
+    flex: 1 1 180px;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .kin-ta-tool-title {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px 8px;
+    font-size: 14px;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+  .kin-ta-tool-about {
+    font-size: 12.5px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .kin-ta-mark {
+    font-size: 11px;
+    text-transform: uppercase;
+  }
+  .kin-ta-quiet {
+    padding: 8px 0;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .kin-ta-app > .kin-ta-quiet {
+    padding: 0 16px 12px 74px;
+  }
+  .kin-ta-programs {
+    display: flex;
+    gap: 8px;
+  }
+  .kin-ta-programs svg {
+    flex: none;
+    margin-top: 2px;
+  }
+  .kin-ta-restore {
+    display: flex;
+    justify-content: flex-end;
+    padding-top: 4px;
+  }
+  .kin-ta-section {
+    margin-top: 20px;
+    font-size: 16px;
+    font-weight: 600;
+  }
+  .kin-ta-state {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .kin-ta-state h2 {
+    font-family: var(--font-display);
+    font-size: 17px;
+    font-weight: 600;
+    overflow-wrap: anywhere;
+  }
+  .kin-ta-state p {
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .kin-ta-state-icon,
+  .kin-call-blocked-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    flex: none;
+    border-radius: 11px;
+    background: var(--surface-tile);
+    color: var(--fg-muted);
+  }
+
+  /* In a conversation, above the composer: its own scroll, so a long call never pushes the chat away. */
+  .kin-chat-calls {
+    flex: 0 1 auto;
+    max-height: 55%;
+    overflow-y: auto;
+    padding: 0 20px;
+  }
+  .kin-chat-calls:empty {
+    display: none;
+  }
+  .kin-chat-calls .kin-calls {
+    max-width: 720px;
+    margin-inline: auto;
+    /* Room for the status tab that rises from the composer while the bot works. */
+    padding-bottom: 34px;
+  }
+
+  .kin-ta-always {
+    padding: 4px 16px 10px 74px;
+    border-top: 1px solid var(--hairline);
+  }
+  .kin-ta-always h3 {
+    margin-top: 10px;
+    font-size: 11.5px;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: var(--fg-muted);
+  }
+  .kin-ta-always li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    padding: 6px 0;
+  }
+  .kin-ta-always li span {
+    display: flex;
+    flex: 1 1 180px;
+    flex-direction: column;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+  .kin-ta-always b {
+    font-size: 13.5px;
+    font-weight: 500;
+  }
+  .kin-ta-always i {
+    font-size: 12.5px;
+    font-style: normal;
+    color: var(--fg-muted);
+  }
+
+  /* ---- The approval of one call ---- */
+  .kin-calls {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    min-width: 0;
+  }
+  .kin-call-fields {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+  }
+  .kin-call-fields > div {
+    display: grid;
+    grid-template-columns: minmax(96px, 170px) minmax(0, 1fr);
+    gap: 10px;
+    padding: 5px 0;
+  }
+  .kin-call-fields dt {
+    font-size: 13px;
+    color: var(--fg-muted);
+    overflow-wrap: anywhere;
+  }
+  .kin-call-fields dd {
+    margin: 0;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+    unicode-bidi: isolate;
+  }
+  .kin-call-fields [data-field="amount"] dd {
+    font-weight: 700;
+  }
+  .kin-call-fields [data-field="code"] dd {
+    font-family: var(--font-mono);
+    font-size: 13px;
+  }
+  .kin-call-changed {
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: var(--warn-bg);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .kin-call-changed del {
+    color: var(--fg-muted);
+  }
+  .kin-call-changed ins {
+    font-weight: 600;
+    text-decoration: none;
+  }
+  .kin-call-fields[data-mono] dt,
+  .kin-call-fields[data-mono] dd {
+    font-family: var(--font-mono);
+    font-size: 12px;
+  }
+  .kin-call-details summary {
+    min-height: 32px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  /* As the board: the answers at the start, the time left at the end, the promise below, on one surface. */
+  .kin-call .rich-foot {
+    flex-direction: row-reverse;
+    justify-content: space-between;
+    background: transparent;
+  }
+  .kin-call .rich-actions {
+    flex-direction: row;
+    margin-inline: 0 auto;
+  }
+  .kin-call-clock {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .kin-call-btn {
+    overflow-wrap: anywhere;
+    min-height: 36px;
+    padding: 0 16px;
+    border-radius: 10px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .kin-call-btn:disabled {
+    opacity: 0.5;
+  }
+  .kin-call-warnings {
+    display: grid;
+    gap: 6px;
+    margin-bottom: 8px;
+    padding: 10px 12px;
+    border-radius: 11px;
+    background: var(--warn-bg);
+    color: var(--warn-text);
+    font-size: 13px;
+    overflow-wrap: anywhere;
+  }
+  .kin-call-warnings li {
+    display: grid;
+    grid-template-columns: 15px 1fr;
+    gap: 8px;
+  }
+  .kin-call-warnings svg {
+    margin-top: 2px;
+  }
+  .kin-call-more {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 2px 0 8px;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .kin-call-cut {
+    margin-top: 6px;
+    font-size: 13px;
+    font-weight: 600;
+    color: var(--warn-text);
+  }
+  .kin-call-value button {
+    display: block;
+  }
+  .kin-call-more button,
+  .kin-call-value button,
+  .kin-call-words button {
+    min-height: 32px;
+    font-size: 13px;
+    font-weight: 600;
+    text-decoration: underline;
+    text-underline-offset: 3px;
+    color: var(--fg);
+  }
+  .kin-call .kin-call-fields > div[data-words] {
+    grid-template-columns: 1fr;
+  }
+  .kin-call-words blockquote {
+    margin-top: 4px;
+    padding: 10px 12px;
+    border: 1px solid var(--hairline);
+    border-radius: 11px;
+    background: var(--fill-1);
+    font-size: 13.5px;
+    line-height: 20px;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+  .kin-call-times {
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+  .appc-note {
+    margin: 0 16px 12px;
+  }
+  .kin-call-lock {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 0 16px 14px;
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  .kin-call-failed {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    color: var(--danger-text);
+    font-size: 13px;
+  }
+  .kin-call-blocked {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 12px;
+    max-width: 674px;
+    padding: 14px 16px;
+  }
+  .kin-call-blocked-copy {
+    display: flex;
+    flex: 1 1 200px;
+    flex-direction: column;
+    min-width: 0;
+    font-size: 13px;
+    color: var(--fg-muted);
+  }
+  .kin-call-blocked-copy strong {
+    color: var(--fg);
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .kin-call-blocked-actions {
+    display: flex;
+    gap: 6px;
+  }
+}
+
+@media (max-width: 640px) {
+  .kin-call .rich-foot-hint {
+    order: 2;
+  }
+  .kin-ta-levels {
+    order: 3;
+    flex: 1 0 100%;
+  }
+  .kin-ta-levels .kf-seg {
+    width: 100%;
+    flex-wrap: nowrap;
+  }
+  .kin-ta-levels .kf-seg-item {
+    flex: 1 1 auto;
+    min-width: 0;
+    padding-inline: 4px;
+    font-size: 12.5px;
+    line-height: 1.15;
+  }
+  .kin-ta-body,
+  .kin-ta-always,
+  .kin-ta-app > .kin-ta-quiet {
+    padding-left: 16px;
+  }
+  .kin-call .rich-foot {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .kin-call .rich-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: 100%;
+  }
+  .kin-call-btn {
+    min-height: 48px;
+    font-size: 15px;
+  }
+  .kin-call-fields > div {
+    grid-template-columns: minmax(72px, 110px) minmax(0, 1fr);
+  }
+  .kin-call-fields > div[data-words] {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* A Vault login that asks before each use: the chip on its row and the panel under it. */
+@layer components {
+  .kin-vault-ask-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+  }
+  .kin-vault-ask-shield {
+    display: none;
+  }
+  .kin-vault-ask {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding: 4px 16px 14px 66px;
+  }
+  .kin-vault-ask-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    width: 100%;
+    padding: 12px 16px;
+    border: 1px solid var(--edge);
+    border-radius: 14px;
+    background: var(--surface-inset);
+    text-align: left;
+  }
+  .kin-vault-ask-row > div {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .kin-vault-ask-row strong {
+    font-size: 14px;
+    font-weight: 500;
+  }
+  .kin-vault-ask-row span,
+  .kin-vault-ask-last {
+    font-size: 12.5px;
+    color: var(--fg-muted);
+  }
+  button.kin-vault-ask-row:hover {
+    border-color: var(--edge-hover);
+  }
+  .kin-vault-ask-row .kin-vault-ask-who {
+    display: inline-flex;
+    flex: none;
+    align-items: center;
+    gap: 4px;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--fg);
+  }
+}
+
+@media (max-width: 640px) {
+  .kin-vault-ask {
+    padding-left: 16px;
+  }
+  /* The row has no room for a chip: the button that opens the panel says it with the shield, in the waiting colour. */
+  .kin-vault-ask-chip,
+  .kin-vault-ask-toggle[data-asks] .kin-vault-ask-open {
+    display: none;
+  }
+  .kin-vault-ask-toggle[data-asks] {
+    background: var(--warn-bg);
+    color: var(--warn-text);
+  }
+  .kin-vault-ask-toggle[data-asks] .kin-vault-ask-shield {
+    display: inline;
+  }
+}

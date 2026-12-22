@@ -31,7 +31,7 @@ import { useAccount } from "../../lib/kinbot/account/accountStore";
 import { CloudState, useCloudTranscription } from "./SettingsYou";
 import type { CloudTranscription } from "../../lib/cloudSpeech";
 
-const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection });
+const choose = (settingsSection: SectionId) => useApp.setState({ settingsSection, settingsBot: null });
 
 function useEnv(cloud: CloudTranscription | null): Env {
   const t3 = useApp((state) => state.runtimeFeatures.voiceTranscription);
@@ -97,6 +97,7 @@ function NoMatch({ query }: { query: string }) {
 export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () => void }) {
   const settings = useApp((state) => state.settings);
   const picked = useApp((state) => state.settingsSection);
+  const settingsBot = useApp((state) => state.settingsBot);
   const connection = useApp((state) => state.connection);
   const editingTheme = useThemeUi((state) => state.editing) && picked === "appearance";
   const bots = useApp((state) => state.bots);
@@ -134,6 +135,8 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
 
   // Connectors writes what needs the person under its name, and puts its "+" beside it.
   const ownHead = shown?.id === "connectors";
+  // ("Acesso fino") A bot's Apps and tools page has its own head, under Bots.
+  const botPage = shown?.id === "bots" ? settingsBot : null;
   const [note, setNote] = useState<HTMLElement | null>(null);
   const [aside, setAside] = useState<HTMLElement | null>(null);
   const slots = useMemo(() => (narrow ? { note, aside } : null), [narrow, note, aside]);
@@ -149,7 +152,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
       <CloudState.Provider value={cloud}>
         <SettingsHeadSlots.Provider value={slots}>
           <fieldset disabled={offline} className="m-0 min-w-0 border-0 p-0">
-            <SectionBody id={shown.id} settings={settings} narrow={narrow} />
+            <SectionBody id={shown.id} settings={settings} narrow={narrow} bot={botPage} />
           </fieldset>
         </SettingsHeadSlots.Provider>
       </CloudState.Provider>
@@ -175,7 +178,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
         style={tint}
         className="kin-settings flex min-w-0 flex-1 flex-col bg-chat"
       >
-        {shown && editingTheme ? null : shown ? (
+        {shown && editingTheme ? null : botPage ? null : shown ? (
           <header className="shrink-0 px-4 pt-2 pb-1">
             <button
               type="button"
@@ -208,11 +211,13 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
             </h1>
           </header>
         )}
-        <div className="scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10">
+        <div className={clsx("scroll-thin min-h-0 flex-1 overflow-y-auto px-4 pb-10", botPage && "pt-4")}>
           {banner}
           {shown ? (
             <>
-              {!editingTheme && !ownHead && <p className="mb-5 text-[13.5px] text-muted">{shown.subtitle}</p>}
+              {!editingTheme && !ownHead && !botPage && (
+                <p className="mb-5 text-[13.5px] text-muted">{shown.subtitle}</p>
+              )}
               {body}
             </>
           ) : (
@@ -261,7 +266,7 @@ export function SettingsPage({ narrow, onBack }: { narrow: boolean; onBack: () =
           {banner}
           {/* A section's blocks arrive one after the other each time another is picked. */}
           <div key={shown?.id ?? "none"} className="kf-enter">
-            {shown && !editingTheme && <PageHead title={shown.label} subtitle={shown.subtitle} />}
+            {shown && !editingTheme && !botPage && <PageHead title={shown.label} subtitle={shown.subtitle} />}
             {body}
           </div>
         </div>

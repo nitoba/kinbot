@@ -29,6 +29,7 @@ import {
   renderWrapper,
   writeBotWorktrees,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { claudeFoldersOf } from "./isolation-control.mts";
 import { attachmentSegment, claudeFolder, seedClaudeConfig } from "./t3-tools-relay.mts";
 import { needsSandboxHost } from "./test-platform.mts";
@@ -106,6 +107,7 @@ function install(t: TestContext, { accounts = [] as string[], launcher = "" } = 
   const claude = path.join(root, "fake-claude");
   put(claude, launcher ? launcher.replaceAll("$1", work) : `#!/bin/sh\nexec ${work}\n`);
   chmodSync(claude, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: bin,
     script: renderWrapper({

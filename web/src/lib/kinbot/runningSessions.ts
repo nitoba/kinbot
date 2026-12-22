@@ -22,7 +22,7 @@ export const canRestart = (session: RunningSession): session is RunningSession &
 
 /** Whether a session runs with less than isolation gives now. */
 export const exposed = (session: RunningSession) =>
-  session.reason !== "no-containers" && session.reason !== "still-isolated";
+  !["no-containers", "still-isolated", "read-only"].includes(session.reason);
 
 /** Asked again while it is on screen; `null` before the first answer, and once `about` (what a session should have now) changes. */
 export function useRunningSessions(about: string, skip = false) {

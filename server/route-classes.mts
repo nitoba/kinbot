@@ -260,6 +260,10 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/bots/changes", unscoped("bot.manage")],
   [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/vault$/u, ofBot("vault.manage")], // which vault items a bot may use (#306 stage 0.3)
   ["/api/bots/changes/undo", unscoped("bot.manage")],
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access$/u, ofBot("bot.manage")], // ("Acesso fino") what a bot may do in each app
+  [/^\/api\/bots\/([a-z0-9][a-z0-9-]{0,62})\/tool-access\/always\/([0-9a-f-]{36})$/u, ofBot("bot.manage")],
+  // A call waiting for a person: the handler shows and takes only what the one asking may approve.
+  ["/api/call-approvals", mine],
   // A list of every chat's link and title: the handler keeps to the chats of the organizations the gate's scope names.
   ["/api/chat-links", reads({ action: "chat.manage", about: { of: "list" } })],
   ["/api/chat-titles", reads({ action: "chat.manage", about: { of: "list" } })],
@@ -268,6 +272,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/dashboard", unscoped("dashboard.manage")],
   ["/api/events", reads({ action: "events.listen", about: { of: "list" } })],
   ["/api/executor", inTab("executor.manage")],
+  ["/api/executor/programs", inTab("executor.manage")], // ("Acesso fino") the bots a new app would limit
   ["/api/executor/catalog", inTab("executor.manage")],
   ["/api/executor/copies", unscoped("executor.manage")],
   ["/api/executor/copies/revoked", unscoped("executor.manage")],
@@ -330,6 +335,8 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   ["/api/to-read", unscoped("personal.use")],
   ["/api/usage/bots", unscoped("app.manage")],
   ["/api/vault", inQuery("vault.manage")],
+  ["/api/vault-asks", inQuery("vault.manage")],
+  ["/api/vault-asks/reset", unscoped("vault.manage")],
   ["/api/vault/", unscoped("vault.manage")],
   ["/api/vault/export.csv", inQuery("vault.manage")],
   ["/api/vault/import", inQuery("vault.manage")],
@@ -368,7 +375,9 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/dashboard\/tabs\/(tab_[a-z0-9]{8,16})$/, unscoped("dashboard.manage")],
   [/^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/, inTab("executor.manage")],
   [/^\/api\/executor\/connections\/([^/]+)$/, inTab("executor.manage")],
+  [/^\/api\/call-approvals\/([0-9a-f-]{36})$/u, mine],
   [/^\/api\/helper-requests\/([\w-]{1,100})\/(approve|decline)$/u, unscoped("bot.manage")],
+  ["/api/tool-access/reset", unscoped("app.manage")],
   [/^\/api\/oauth\/flows\/([A-Za-z0-9_-]{1,64})$/, unscoped("oauth.manage")],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})(\/messages)?$/, roomById],
   [/^\/api\/rooms\/([A-Za-z0-9_-]{1,64})\/files(?:\/([0-9a-f]{32}))?$/, roomFiles],
@@ -379,6 +388,7 @@ export const ORG_ROUTES: ReadonlyArray<readonly [string | RegExp | RouteTemplate
   [/^\/api\/themes(?:\/([^/]+))?$/, unscoped("personal.use")],
   [/^\/api\/vault(?:\/|$)/, ofVaultItem("vault.manage")],
   [/^\/api\/vault\/([\w-]+)$/, ofVaultItem("vault.manage")],
+  [/^\/api\/vault\/([\w-]{1,64})\/ask$/u, ofVaultItem("vault.manage")], // ("Acesso fino") a login that asks before each use
   // Private chats (private-chat-route-classes.mts).
   ...PRIVATE_CHAT_ROUTES,
   // People, roles and invites (people-route-classes.mts): the organization the path names, the action its method asks.
@@ -439,6 +449,7 @@ export const ROUTE_CLASSES: ReadonlyArray<readonly [string | RegExp | RouteTempl
   ["/mcp/t3", "bot"],
   ["/mcp/t3/", "bot"],
   ["/mcp/t3/session", "bot"],
+  ["/mcp/t3/whose", "bot"],
   [/^\/mcp\/t3\/up\/([\w.-]{1,64})$/, "bot"],
   // ---------- owner ----------
   ["/api/access", "owner"],

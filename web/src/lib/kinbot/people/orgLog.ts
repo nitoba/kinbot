@@ -162,6 +162,29 @@ function line(entry: LogEntryView, given: (value: string) => string): string {
         room: room ? roomNamed(details.room) : "",
       });
     }
+    case "vault.use-approved":
+    case "vault.use-denied":
+      return say(kind === "vault.use-approved" ? "orgLog.vault.useApproved" : "orgLog.vault.useDenied", {
+        item,
+        bot,
+        site: details.site ?? "",
+      });
+    case "vault.ask":
+      return say(details.on ? "orgLog.vault.askOn" : "orgLog.vault.askOff", { item });
+    case "vault.asks-reset":
+      return say("orgLog.vault.asksReset");
+    case "tool.reset":
+      return say("orgLog.tool.reset");
+    case "tool.always-removed":
+      return say("orgLog.tool.alwaysRemoved", { app: details.app ?? "", tool: details.tool ?? "", bot });
+    case "tool.approved":
+    case "tool.denied":
+    case "tool.level": {
+      const about = { app: details.app ?? "", tool: details.tool ?? "", bot };
+      if (kind === "tool.level") return say(details.tool ? "orgLog.tool.levelTool" : "orgLog.tool.level", about);
+      if (kind === "tool.denied") return say("orgLog.tool.denied", about);
+      return say(details.always ? "orgLog.tool.always" : "orgLog.tool.approved", about);
+    }
     case "approval.private":
       return say(details.approved ? "orgLog.approval.privateApproved" : "orgLog.approval.privateDenied", {
         what: t("orgLog.what", { what: details.what ?? "other" }),

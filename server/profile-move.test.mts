@@ -550,6 +550,21 @@ test(
   },
 );
 
+test("each bot's levels are carried before the bot is there, under its new name", needsCopy, async (t) => {
+  const s = await setup(t);
+  const carried: string[] = [];
+  const move = createProfileMove({
+    ...s.deps,
+    carryToolLevels: async (profile, from, to) => {
+      assert.ok(!existsSync(path.join(s.deps.botsRoot, to)), "not here yet");
+      carried.push(`${profile} ${from}>${to}`);
+    },
+  });
+  await move.start("work");
+  await move.idle();
+  assert.deepEqual(carried, ["work atlas>atlas-2", "work beam>beam"]);
+});
+
 test("a move cut anywhere is finished, never doubled, and the profile is never half moved", needsCopy, async (t) => {
   const s = await setup(t);
   // Cut in the middle of the bots: the first is in, the second isn't.

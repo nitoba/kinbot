@@ -28,6 +28,7 @@ import {
   writeBotWorktrees,
   type IsolationPaths,
 } from "./isolation.mts";
+import { ownersConversations } from "./people-lock-testkit.mts";
 import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
@@ -103,6 +104,7 @@ ${script}
 `,
   );
   chmodSync(fake, 0o755);
+  ownersConversations(plan);
   const wrapper = installWrapper({
     binDir: path.join(l.kinbotHome, "bin"),
     script: renderWrapper({ bwrap: (bwrap as { bwrap: string }).bwrap, claude: fake, plan }),

@@ -538,6 +538,14 @@ async function serve(t: TestContext, guard?: ProxyOptions["guard"], more: Partia
       return void res.end(`event: message\ndata: ${JSON.stringify(result({ structuredContent: { threads } }))}\n\n`);
     }
     res.writeHead(200, { "content-type": "application/json", "www-authenticate": "no" });
+    if (req.url!.endsWith("/up/paged") && message?.method === "tools/list")
+      return void res.end(
+        JSON.stringify(
+          result(
+            message.params?.cursor ? { tools: [{ name: "two" }] } : { tools: [{ name: "one" }], nextCursor: "p2" },
+          ),
+        ),
+      );
     const tools = [{ name: "t3_thread_read" }, { name: "t3_new_tool" }];
     res.end(JSON.stringify(result(message?.method === "tools/list" ? { tools } : { ok: true })));
   });
@@ -782,6 +790,31 @@ test("what a bot copied from its prompt goes out of T3's tools as it was written
   assert.deepEqual(was(), { a: "@b" }, "to the owner's servers too");
 });
 
+test("a server's list in pages is read whole for the bot's levels, and each page is told as the one it is", async (t) => {
+  const saw: { names: string[]; page: unknown }[] = [];
+  const whole: string[][] = [];
+  const s = await serve(t, undefined, {
+    upGate: {
+      server: async (_slug, _name, sent, list, _signal, threadId) => {
+        assert.equal(threadId, "a-main", "T3 says which conversation calls");
+        if ((sent as { method: string }).method === "tools/call") whole.push((await list()).map((tool) => tool.name));
+        return null;
+      },
+      saw: async (_slug, _name, tools, page) => void saw.push({ names: tools.map((tool) => tool.name), page }),
+    },
+  });
+  await s.open({ up: ["paged"] });
+  const send = (body: object) => s.post(`${s.base}/up/paged`, TOKEN, { jsonrpc: "2.0", id: 1, ...body });
+  await (await send({ method: "tools/list" })).text();
+  await (await send({ method: "tools/list", params: { cursor: "p2" } })).text();
+  assert.deepEqual(saw, [
+    { names: ["one"], page: { next: "p2" } },
+    { names: ["two"], page: { cursor: "p2" } },
+  ]);
+  await (await send({ method: "tools/call", params: { name: "two" } })).text();
+  assert.deepEqual(whole, [["one", "two"]]);
+});
+
 test("only MCP's own messages pass, one a request, and the stream stays open", async (t) => {
   const s = await serve(t);
   await s.open();
@@ -854,3 +887,33 @@ test("a session whose relay went quiet is forgotten, and one that speaks again i
   await s.open();
   assert.equal((await s.call("t3_thread_read", { threadId: "a-main" })).result.ok, true);
 });
+
+test(
+  "only the wrapper, with the relay's key, learns whose a conversation is; what can't be told is no answer",
+  needsSandboxHost,
+  async (t) => {
+    const asked: string[] = [];
+    const { base, folder } = await serve(t, undefined, {
+      ownersAlone: async (slug, threadId) => {
+        asked.push(`${slug} ${threadId}`);
+        if (threadId === "broken") throw new Error("T3 is away");
+        return threadId === "a-main";
+      },
+    });
+    const ask = async (threadId: string, bearer = SECRET, cwd = folder) => {
+      const answer = await fetch(`${base}/whose`, {
+        method: "POST",
+        headers: { authorization: `Bearer ${bearer}` },
+        body: JSON.stringify({ cwd, threadId }),
+      });
+      return [answer.status, ((await answer.json()) as { owner?: boolean }).owner];
+    };
+    assert.deepEqual(await ask("a-main"), [200, true]);
+    assert.deepEqual(await ask("a-routine"), [200, false]);
+    assert.deepEqual(await ask("broken"), [503, undefined]);
+    assert.deepEqual(await ask("nothing", SECRET, "/work/repo"), [200, false], "no bot's folder");
+    asked.length = 0;
+    assert.deepEqual(await ask("a-main", "guess"), [401, undefined]);
+    assert.deepEqual(asked, []);
+  },
+);

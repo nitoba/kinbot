@@ -83,6 +83,8 @@ import { ChatMessageActions } from "./ChatMessageActions";
 import { ChatAttachmentList } from "./ChatAttachments";
 import { PendingVoiceNotes, VoiceNoteBubble, voiceParts } from "./kinbot/VoiceNote";
 import { ChatComposer } from "./ChatComposer";
+import { CallRequests } from "./kinbot/CallApprovalCard";
+import { openBotApps } from "../store";
 import { ChatBanners } from "./ChatBanners";
 import { ContextStrip } from "./kinbot/ContextStrip"; // (#65) The quiet strip above the composer
 import { ContextDivider, ContinuedFromRow, ContinuedInRow } from "./kinbot/ContextDivider";
@@ -886,6 +888,12 @@ export function Chat({
         {threadId && !embedded && !archived && !frame.archived && <ContextStrip bot={bot} threadId={threadId} />}
         {threadId && !embedded && !archived && !frame.archived && <ReadingBar />}
         {/* (#75) "Reading Atlas's reply aloud · Stop" */}
+        {/* ("Acesso fino") A call of this bot's waiting for the person, above the place to write. */}
+        {!embedded && !archived && (
+          <div className="kin-chat-calls">
+            <CallRequests bots={[bot.slug]} place={{ threadId }} onOpenAccess={openBotApps} />
+          </div>
+        )}
         {archived ? (
           <div className="shrink-0 px-5 py-5 text-center text-[13px] text-muted">{tr("convo.archivedReadOnly")}</div>
         ) : frame.archived && threadId ? (

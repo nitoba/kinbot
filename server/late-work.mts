@@ -61,9 +61,23 @@ export type LateProjection = {
 /** Whose a piece of work is: these people's, the server owner's, or nobody can say. */
 type Whose = GuestTurn[] | "owner" | typeof UNKNOWN;
 const UNKNOWN = "unknown";
+/** Whose a conversation is (`whoseAre`). */
+export type WhoseConversation = "owner" | "people" | typeof UNKNOWN;
 
 const LIVE = new Set(["running", "waiting", "starting", "preparing"]);
-const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
+export const isLive = (thread: LateThread) => LIVE.has(thread.activityRunStatus ?? thread.status ?? "");
+
+/** A helper and those above it, up to the conversation it was started in. A side chat or a copy is a conversation of its own. */
+export function chainOf(thread: LateThread, byId: ReadonlyMap<string, LateThread>): string[] {
+  const chain = [thread.id];
+  for (let at: LateThread | undefined = thread; at;) {
+    const { parentThreadId: parent, relationshipToParent: how = "subagent", sideChat } = at.lineage ?? {};
+    if (!parent || sideChat || how !== "subagent" || chain.includes(parent)) break;
+    chain.push(parent);
+    at = byId.get(parent);
+  }
+  return chain;
+}
 
 /** Throws when nobody can say. */
 const peopleIn = (whose: Whose): GuestTurn[] => {
@@ -144,7 +158,7 @@ export function createLateWork({
   });
 
   /** What the rooms and T3 say of this bot's conversations now; null when it never worked for a person. */
-  async function lookUp(slug: string) {
+  async function lookUp(slug: string, whatever = false, ask = threads) {
     /** What a run, a message or a helper's thread the rooms recorded was for; null, the owner's. */
     const recorded = new Map<string, GuestTurn | null>();
     const roomOf = new Map<string, LateRoom>();
@@ -184,9 +198,9 @@ export function createLateWork({
     }
     const orphan = (id: string) => !alone && left?.has(id) === true && !roomOf.has(id);
     if (!alone && left?.of(slug)) concerned = true;
-    if (!concerned) return null;
+    if (!concerned && !whatever) return null;
 
-    const [all, projectId] = await Promise.all([threads(), projectOf(slug)]);
+    const [all, projectId] = await Promise.all([ask(), projectOf(slug)]);
     /**
      * With the list of the rooms' left conversations lost: whether this one, of no room there is, is known not to be one. The bot's main
      * one; or one the owner or a routine began, and Kinbot, who writes a room's messages, never wrote in.
@@ -207,17 +221,6 @@ export function createLateWork({
     const seenOf = (threadId: string) => {
       if (!read.has(threadId)) read.set(threadId, projection(threadId));
       return read.get(threadId)!;
-    };
-    /** A helper and those above it, up to the conversation it was started in. A side chat or a copy is a conversation of its own. */
-    const chainOf = (thread: LateThread) => {
-      const chain = [thread.id];
-      for (let at: LateThread | undefined = thread; at;) {
-        const { parentThreadId: parent, relationshipToParent: how = "subagent", sideChat } = at.lineage ?? {};
-        if (!parent || sideChat || how !== "subagent" || chain.includes(parent)) break;
-        chain.push(parent);
-        at = byId.get(parent);
-      }
-      return chain;
     };
     const scheduled = (messages: readonly Message[], runs: readonly LateRun[], threadId: string): GuestTurn[] =>
       messages.flatMap((message) => {
@@ -282,7 +285,7 @@ export function createLateWork({
 
     /** Whose what a thread does now is. */
     async function ofThread(thread: LateThread): Promise<Whose> {
-      const chain = chainOf(thread);
+      const chain = chainOf(thread, byId);
       const helper = chain.find((id) => recorded.has(id));
       if (helper) {
         const who = recorded.get(helper);
@@ -309,10 +312,73 @@ export function createLateWork({
       return found.length ? found : "owner";
     }
     const isBots = (thread: LateThread) =>
-      chainOf(thread).some(
+      chainOf(thread, byId).some(
         (id) => roomOf.has(id) || recorded.has(id) || (projectId && byId.get(id)?.projectId === projectId),
       );
-    return { all, byId, seenOf, ofThread, isBots };
+    return { all, byId, seenOf, ofThread, isBots, roomOf, recorded, orphan, accounted, everyone, projectId, concerned };
+  }
+
+  /**
+   * Whose each of these conversations of a bot is. `people`: they read or write it, or did, or it comes from one of those (a helper, a
+   * copy: it holds what was said there). By the conversation, never by who is being answered, since what went in one stays in it.
+   * `unknown`: T3 or the list of people didn't answer, or T3 has no such conversation; what the rooms on this computer say is looked at
+   * first, and is enough for `people`. Never thrown: whoever asks decides what an unknown one is to them.
+   */
+  async function whoseAre(slug: string, ids: readonly string[]): Promise<Map<string, WhoseConversation>> {
+    if (onlyOwner()) return new Map(ids.map((id) => [id, "owner"]));
+    let down = false;
+    const unanswered = <T,>(instead: T) => {
+      down = true;
+      return instead;
+    };
+    const now = await lookUp(slug, true, () => threads().catch(() => unanswered([]))).catch(() => null);
+    const main = await mainOf(slug).catch(() => unanswered(null));
+    const whoseIs = async (id: string): Promise<WhoseConversation> => {
+      if (!now) return UNKNOWN;
+      let unsure = down;
+      const line = [id];
+      for (let up = now.byId.get(id)?.lineage?.parentThreadId; up && !line.includes(up);) {
+        line.push(up);
+        up = now.byId.get(up)?.lineage?.parentThreadId;
+      }
+      for (const one of line) {
+        if (now.orphan(one) || now.recorded.get(one)) return "people";
+        const room = now.roomOf.get(one);
+        if (!room) continue;
+        if (room.privateChat) return "people";
+        // What somebody who left wrote is still in it, also what this bot didn't answer: it is told of it later.
+        const wrote = [
+          ...room.turns.map((turn) => turnAuthor(room, turn)),
+          ...(room.spokeBefore ?? []).map(readAuthor),
+        ];
+        if (wrote.some(isGuest)) return "people";
+        const may = await readers(room).catch(() => null);
+        if (may?.length) return "people";
+        unsure ||= !may;
+      }
+      const thread = now.byId.get(id);
+      if (id !== main && !now.roomOf.has(id) && !(now.projectId && thread?.projectId === now.projectId))
+        return thread && now.projectId && !down ? "people" : UNKNOWN;
+      if (now.concerned)
+        for (const one of line) {
+          const seen = await now.seenOf(one).catch(() => null);
+          if (!seen) {
+            unsure = true;
+            continue;
+          }
+          const whose = await now.everyone(one, seen);
+          // Nobody reads the room now, and somebody it has no name for spoke in it.
+          if (whose === UNKNOWN && !unsure) return "people";
+          if (whose !== UNKNOWN && whose !== "owner") return "people";
+          if (left?.lost && one === line.at(-1) && !(await now.accounted(one, seen))) return "people";
+        }
+      return unsure ? UNKNOWN : "owner";
+    };
+    return new Map(
+      await Promise.all(
+        ids.map(async (id) => [id, await whoseIs(id).catch(() => UNKNOWN)] as [string, WhoseConversation]),
+      ),
+    );
   }
 
   /**
@@ -361,5 +427,5 @@ export function createLateWork({
     }
     return found;
   }
-  return { working, calling, runsOf };
+  return { working, calling, runsOf, whoseAre };
 }

@@ -1,3 +1,4 @@
+import type { ToolFacts } from "../shared/tool-access.mts";
 import { executorCredential, type ExecutorProfile } from "./executor-config.mts";
 
 // Executor's REST payloads are checked field by field below rather than described by a schema here.
@@ -222,6 +223,39 @@ export function createExecutorClient(
       ...(domain ? { domain } : {}),
     };
   }
+  /**
+   * The tools an app has now, as it describes them: what reads, what writes (`shared/tool-access.mts`). The index has no schemas;
+   * an Executor without it is read page by page.
+   */
+  async function tools(id: string): Promise<ToolFacts[]> {
+    const items: Json[] = [];
+    const listed = (page: unknown) => {
+      if (!object(page) || !Array.isArray(page.items)) throw failure("Executor tool list is unavailable");
+      items.push(...page.items.filter(object));
+      return typeof page.cursor === "string" ? page.cursor : typeof page.next === "string" ? page.next : null;
+    };
+    try {
+      listed(await api(`${appPath(id)}/tools/index`));
+    } catch (error) {
+      if ((error as { status?: number }).status !== 404) throw error;
+      let cursor: string | null = null;
+      for (let page = 0; page < 100; page++) {
+        cursor = listed(await api(`${appPath(id)}/tools${cursor ? `?cursor=${encodeURIComponent(cursor)}` : ""}`));
+        if (!cursor) break;
+      }
+      // A list that goes on past what is read is not the whole list: better none than a part taken for all.
+      if (cursor) throw failure("Executor tool list is too long");
+    }
+    return items
+      .filter((item) => string(item.name))
+      .map((item) => ({
+        name: item.name,
+        ...(typeof item.title === "string" ? { title: item.title } : {}),
+        ...(typeof item.description === "string" ? { description: item.description } : {}),
+        ...(typeof item.readOnly === "boolean" ? { readOnly: item.readOnly } : {}),
+        ...(object(item.annotations) ? { annotations: item.annotations } : {}),
+      }));
+  }
   async function apps(): Promise<ExecutorApp[]> {
     const rows = await api("/apps");
     if (!Array.isArray(rows)) throw failure("Executor app list is unavailable");
@@ -422,5 +456,5 @@ export function createExecutorClient(
     if (url.pathname === "/" || index >= 0) return { kind: "apps" };
     throw failure("This Executor link cannot be opened here", 400);
   }
-  return { apps, app, catalog, install, link, connect, connection, resolveLink };
+  return { apps, app, tools, catalog, install, link, connect, connection, resolveLink };
 }

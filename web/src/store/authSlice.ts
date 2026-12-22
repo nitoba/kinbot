@@ -24,6 +24,8 @@ import { gatewayCannotReadAccount } from "../lib/kinbot/account/gatewayState"; /
 import { markEnded, refreshAccountState } from "../lib/kinbot/account/accountStore";
 import { forgetWorkerCaches } from "../lib/kinbot/account/workerCaches"; // the service worker's pictures and shares go with the person
 import { loadDismissed, receiveDismissed } from "../lib/kinbot/needsDismissedSync"; // Failures dismissed from Needs you
+import { loadCallApprovals, receiveCallApprovals } from "../lib/kinbot/callApprovals";
+import { receiveToolAccess } from "../lib/kinbot/toolAccess";
 import { loadApprovalRules, receiveApprovalRules } from "../lib/kinbot/approvalRules"; // Always allow and Never rules (#62)
 import { loadApprovalNotice } from "../lib/kinbot/approvalNotice"; // bots whose apps are approved without asking (#197)
 import { loadHelperRequests, receiveHelperRequests } from "../lib/kinbot/helperBots"; // helper bots a bot asked for
@@ -56,6 +58,7 @@ import {
   openMemory,
   openNeeds,
   openRoutines,
+  openBotApps,
   openSettings,
   openWork,
 } from "./uiSlice"; // openNeeds, openAllChats, openHome, openRoutines, openSettings, openMemory
@@ -286,8 +289,10 @@ export function openRoute(bots: Bot[], historical: Bot[], { share = true } = {})
   else if (route.get("page") === "chats") openAllChats();
   else if (route.get("page") === "routines") openRoutines();
   else if (route.get("page") === "home") openHome();
-  else if (route.get("page") === "settings") openSettings(route.get("section"));
-  else if (route.get("page") === "memory" && routeBot && bots.includes(routeBot)) openMemory(routeBot.slug);
+  else if (route.get("page") === "settings") {
+    openSettings(route.get("section"));
+    if (route.get("section") === "bots" && routeBot && bots.includes(routeBot)) openBotApps(routeBot.slug);
+  } else if (route.get("page") === "memory" && routeBot && bots.includes(routeBot)) openMemory(routeBot.slug);
   if (routeBot)
     set({
       selected: bots.includes(routeBot) ? routeBot.slug : `archived:${routeBot.mainThreadId}`,
@@ -514,6 +519,8 @@ function startRuntime() {
     onOnboarding: receiveOnboarding, // The first-run guide, on this device or another
     onNeedsDismissed: receiveDismissed, // a failure dismissed on another device
     onApprovalRules: receiveApprovalRules, // a rule saved on another device
+    onCallApprovals: receiveCallApprovals, // ("Acesso fino") a call waiting, or answered
+    onToolAccess: receiveToolAccess,
     onHelperRequests: receiveHelperRequests, // a bot asked for a helper bot, or it was answered
     onMemory: receiveMemoryEvent, // (#66) What a bot remembers changed
     onRouter: routerChanged, // (#125) The room router changed on another device
@@ -535,6 +542,7 @@ function startRuntime() {
       void loadDismissed();
       void loadApprovalRules();
       void loadHelperRequests();
+      void loadCallApprovals();
       void refreshRoutineHealth(); // Runs the gateway saw while the stream was out
       void loadToRead();
       void loadDashboard();
@@ -543,6 +551,7 @@ function startRuntime() {
   });
   void loadApprovalNotice();
   void loadHelperRequests(); // the Needs you count shows them from the first screen
+  void loadCallApprovals(); // ("Acesso fino") and the calls waiting
   void loadToRead(); // (#292) Home's "To read" is there when Home opens
   void loadDashboard(); // (#307) the sidebar shows the Dashboard once a card is pinned, Home its strip
   void loadChatTitles(); // (#293) the chats' names say whose they are

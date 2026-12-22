@@ -18,6 +18,8 @@ import { Modal, Pill, Switch } from "./ui";
 import { Bone, Chip, Empty, ErrorNote, Loading, Note, Row, Rows, Tile } from "./kinbot/finish";
 import { BotsOn, Faces } from "./kinbot/ConnectorParts";
 import { useExecutorBots } from "./kinbot/useExecutorBots";
+import { connectingMeans } from "../lib/kinbot/toolAccess";
+import { ProgramsNote } from "./kinbot/ProgramsNote";
 import { SkillsDialog } from "./SkillsDialog";
 import { watchProviderData } from "../lib/providerData";
 import { parseSkills, type ProviderSkill } from "../lib/skillsApi";
@@ -402,6 +404,12 @@ export function ConnectApps({
         setView({ kind: "app", app });
       },
     );
+  /** From the list there is no room to say what a new app takes from some bots, or gives them: then its page, which says it, comes first. */
+  const addFromList = (entry: CatalogEntry) =>
+    void connectingMeans([entry.id]).then(
+      ({ bots, free }) => alive.current && (bots.length + free.length ? openEntry(entry) : addApp(entry)),
+      () => alive.current && addApp(entry),
+    );
   const openEntry = (entry: CatalogEntry) => {
     detailScroll.current = catalogScroll.current?.scrollTop ?? 0;
     navigate({ kind: "catalog", entry });
@@ -443,7 +451,7 @@ export function ConnectApps({
             variant="soft"
             disabled={busy !== null}
             loading={!app && entry ? busy === `install:${entry.id}` : false}
-            onClick={() => (app ? showApp(app) : entry && addApp(entry))}
+            onClick={() => (app ? showApp(app) : entry && addFromList(entry))}
             aria-label={app ? undefined : t("apps.connectNamed", { name })}
           >
             {app ? (
@@ -825,6 +833,7 @@ export function ConnectApps({
                 </Pill>
               }
             />
+            <ProgramsNote app={[view.entry.id]} className="apps-detail-note" />
             <p className="apps-detail-foot">
               <ShieldCheckIcon size={14} aria-hidden="true" />
               <span>
@@ -856,6 +865,7 @@ export function ConnectApps({
                 {t("apps.accountsUnchecked")}
               </Note>
             )}
+            {appTone(view.app) !== "connected" && <ProgramsNote app={[view.app.slug]} className="apps-detail-note" />}
             {executorBots.label && (
               <Rows className="apps-who">
                 <Row

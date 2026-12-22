@@ -1,0 +1,46 @@
+// What `kinbot rollback` says before it goes back to a version from before the limits of "Acesso fino": that version knows nothing
+// of them, so it lets every bot do what it did then. The files stay in the keys' folder, and hold again after the next update.
+import { existsSync, readFileSync } from "node:fs";
+import path from "node:path";
+
+/** The part of a version that enforces a limit, the file that keeps it, and what is no longer held without it. */
+const LIMITS = [
+  {
+    by: "tool-gate.mts",
+    file: "tool-access.json",
+    mark: "tool-access-made",
+    says: "every bot can use every tool of its connected apps again, with no approval, whatever level you set",
+  },
+  {
+    by: "vault-asks.mts",
+    file: "vault-ask.json",
+    mark: "vault-ask-made",
+    says: "bots use every login they have without asking, those you set to ask included",
+  },
+] as const;
+
+/**
+ * The limits in use here that the version in `target` would ignore. A file that can't be read counts: it is holding calls now. So
+ * does the note in `appDir` that something was limited: a bot made since may have no level written of its own.
+ */
+export function limitsIgnored(target: string, keysDir: string, appDir: string): string[] {
+  return LIMITS.filter(({ by, file, mark }) => {
+    if (existsSync(path.join(target, "server", by))) return false;
+    return (
+      existsSync(path.join(appDir, mark)) || (existsSync(path.join(keysDir, file)) && inUse(path.join(keysDir, file)))
+    );
+  }).map(({ says }) => says);
+}
+
+function inUse(file: string): boolean {
+  try {
+    const { settings, later, items } = JSON.parse(readFileSync(file, "utf8"));
+    if (items) return Object.values(items as Record<string, { ask?: unknown }>).some((item) => item.ask === true);
+    return Object.keys(settings).length > 0 || Object.keys(later ?? {}).length > 0;
+  } catch {
+    return true;
+  }
+}
+
+export const limitsWarning = (version: string, ignored: readonly string[]) =>
+  `Careful: ${version} is from before the limits you set, and ignores them. While it runs, ${ignored.join("; and ")}. They are kept, and hold again when you update.`;

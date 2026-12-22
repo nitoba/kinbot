@@ -41,6 +41,7 @@ export async function install(
     bin = program,
     bots,
     adopted = [],
+    accounts = [],
     before,
   }: {
     shell?: string;
@@ -48,6 +49,8 @@ export async function install(
     /** Where the bots' folder and the projects bots were made from are, from the home folder. */
     bots?: string;
     adopted?: string[];
+    /** Claude's accounts besides `~/.claude`. */
+    accounts?: string[];
     /** Runs once the folders are there, before the wrapper is written. */
     before?: (home: string) => void;
   } = {},
@@ -67,6 +70,7 @@ export async function install(
     t3Userdata: path.join(home, ".t3", "userdata"),
     runtimeDir: path.join(root, "run"),
     adoptedProjects: adopted.map((dir) => path.join(home, dir)),
+    claudeAccounts: accounts.map((dir) => path.join(home, dir)),
   });
   for (const dir of [...plan.required, bot]) mkdirSync(dir, { recursive: true });
   furnish(bot);

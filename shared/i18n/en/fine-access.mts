@@ -72,6 +72,8 @@ export const EN_FINE_ACCESS = {
   "tools.first.text":
     "This is the first limit on this bot. With any limit, it calls the apps one tool at a time: Executor's programs, which do many steps at once, go off for it in every app. Routines that use them may stop working. You can go back to how it was in {app}.",
   "tools.first.confirm": "Limit the bot",
+  "tools.connect.unknown":
+    "Kinbot couldn't check what connecting this app changes for your bots. It may come in with no limit. Try again before you connect it.",
   "tools.connect.programs":
     "Connecting this app limits {count, plural, one {# bot} other {# bots}} that had no limits: {bots}. Executor's programs, which do many steps at once, go off for {count, plural, one {it} other {them}}.",
   "tools.connect.programsMany":
@@ -137,13 +139,20 @@ export const EN_FINE_ACCESS = {
   "call.field.subject": "Subject",
   "call.field.text": "Text",
   "call.field.formatted": "Formatted text",
+  "call.field.version": "Other version",
+  "call.field.invite": "Invitation",
   "call.field.file": "Attachment",
   "call.field.replyTo": "Reply to",
   "call.field.sender": "Sent by",
+  "call.field.followUp": "Reply to all goes to",
+  "call.field.readReceipt": "Told when it is read",
   "call.people": "{count} recipients",
   "call.more": "See {count} more",
   "call.less": "See less",
   "call.wholeText": "See the whole text",
+  "call.above": "The whole text is above.",
+  "call.whatFits": "See the part that fits here",
+  "call.cutHere": "The end of this text doesn't fit here.",
   "call.code": "E-mail code",
   "call.changed.amount": "The amount changed: {before} → {after}",
   "call.changed.values": "The values changed",
@@ -164,6 +173,11 @@ export const EN_FINE_ACCESS = {
   "call.warn.lookalike": "Letters that may look like others: {values}. Check who it really is.",
   "call.warn.invisible": "There are characters here that can't be seen. They are marked with �.",
   "call.warn.more-values": "Not every value fits here. Check them in Details.",
+  "call.warn.cut":
+    "Part of this request is too long, and its end doesn't fit here. If you approve, you also approve what can't be read here.",
+  "call.warn.mail-version":
+    "This e-mail has another version, which some programs show in place of the text. Look for “Other version” below.",
+  "call.warn.mail-invite": "This e-mail has a calendar invitation. Look for “Invitation” below.",
   "call.warn.mail-formatted": "This e-mail goes out formatted. Its words are below, without the layout.",
   "call.warn.mail-two-versions":
     "This e-mail has two versions with different words. Who gets it usually sees the formatted one: read “Formatted text” below.",

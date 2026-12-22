@@ -5,10 +5,21 @@ import type { ToolMark } from "./tool-access.mts";
 export type CallState = "pending" | "approved" | "denied" | "expired" | "used" | "replaced";
 
 /** What a value of the call is, so the page can name and write it. Anything else is under "details". */
-/** "subject", "text" and "formatted" are a message's own words, "file" one it carries. */
-export type FieldKind = "to" | "amount" | "when" | "from" | "code" | "subject" | "text" | "formatted" | "file";
+/**
+ * "subject", "text" and "formatted" are a message's own words, "version" another one some programs show in their place, "invite" to
+ * a calendar, "file" one it carries.
+ */
+export type FieldKind =
+  "to" | "amount" | "when" | "from" | "code" | "subject" | "text" | "formatted" | "version" | "invite" | "file";
 /** `value` is the text as it is in the call; `amount`/`currency` or `date` (YYYY-MM-DD) when it could be read as one. */
-export type CallValue = { value: string; amount?: number; currency?: string; date?: string };
+export type CallValue = {
+  value: string;
+  amount?: number;
+  currency?: string;
+  date?: string;
+  /** The end of it doesn't fit on a card. */
+  cut?: true;
+};
 export type CallField = CallValue & { kind: FieldKind; path: string };
 /** A value that is not what was asked before. A side that wasn't there is null. */
 export type CallChange = {
@@ -30,6 +41,9 @@ export type CallWarning = {
     | "lookalike" // `values`: recipients whose letters may be drawn like others
     | "invisible" // characters nobody can see
     | "more-values" // values that don't fit
+    | "cut" // the end of a value is on the card nowhere
+    | "mail-version" // the e-mail has another version some programs show in place of the text
+    | "mail-invite" // the e-mail has an invitation to a calendar
     | "mail-beyond-text" // the formatted version has pictures, styles, fields or the like
     | "mail-formatted" // an e-mail with only a formatted version
     | "mail-two-versions"; // the formatted version says other words than the plain one
@@ -52,7 +66,13 @@ export type CallSubject =
       times?: number;
       fields: CallField[];
       /** Every argument, secrets masked, as text. */
-      details: { path: string; value: string }[];
+      details: {
+        path: string;
+        value: string;
+        cut?: true;
+        /** Only its start: the whole of it is in `fields`. */
+        above?: true;
+      }[];
       /** The code of the whole e-mails in it, whose words are in `fields`: only for who wants to see it. */
       code?: { path: string; value: string }[];
       /** What must be said before anyone answers. */

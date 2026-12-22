@@ -27,14 +27,18 @@ import type { ToolMark } from "../shared/tool-access.mts";
 
 const SECRET_KEY =
   /pass(word|wd)?$|secret|token|api[-_]?key|authorization|cookie|credential|cvv|cvc|\bpin\b|private[-_]?key|senha/i;
+/** Values a rule may be made of. */
 const MAX_ROWS = 100;
+/** Characters of a value that is only told of where it isn't the thing to read (an e-mail's code, what is whole above). */
 const MAX_VALUE = 400;
 const MAX_FIELDS = 30;
 /** Recipients of a call, and characters of one: all of them are on the card, or the call isn't put up. */
 const MAX_TO = 200;
 const MAX_PERSON = 800;
-/** Characters of a message's words shown before "Details". */
-const MAX_TEXT = 2_000;
+/** Characters of the long values of a call that its card has, whole: past it the end of the longest is left out, and that is said. */
+export const MAX_SHOWN = 100_000;
+/** Characters of one value's path on the card. */
+const MAX_PATH = 200;
 /** Whole e-mails read in one call. */
 const MAX_MAILS = 5;
 /** Values whose change is told one by one, by their hash; the rest have one for all of them. */
@@ -114,13 +118,27 @@ function cutAt(value: string, max: number): string {
   if (value.length <= max) return plain(value);
   const head = value.slice(0, max);
   const space = head.search(/\s\S*$/);
-  return `${plain(space > max - 200 ? head.slice(0, space) : head)}… (${size(value.length)})`;
+  return `${plain(space >= 0 && space > max - 200 ? head.slice(0, space) : head)}… (${size(value.length)})`;
 }
 
-/** One value as the card writes it. */
-export function shown(flat: Flat): string {
-  if (SECRET_KEY.test(flat.key) && flat.value !== "" && flat.value !== null) return "••••••";
-  return cutAt(textOf(flat.value), MAX_VALUE);
+/** One value as it is in the call, or its mask. */
+const writtenIn = (flat: Flat) =>
+  SECRET_KEY.test(flat.key) && flat.value !== "" && flat.value !== null ? "••••••" : textOf(flat.value);
+
+type Line = { value: string; cut?: true };
+/**
+ * Writes values on the card, all of them whole while they fit in `MAX_SHOWN`: the shortest first, so one that is too long takes the
+ * room of no other. Returns whether the end of any was left out; that one says so too.
+ */
+function fit(rows: readonly { row: Line; text: string }[]): boolean {
+  let room = MAX_SHOWN;
+  let cut = false;
+  for (const { row, text } of rows.toSorted((a, b) => a.text.length - b.text.length)) {
+    row.value = cutAt(text, room);
+    if (text.length > room) row.cut = cut = true;
+    room = Math.max(0, room - text.length);
+  }
+  return cut;
 }
 
 // ---------- what a value is ----------
@@ -257,7 +275,7 @@ function isDate(value: string): boolean {
 }
 
 function valueOf(flat: Flat, kind: FieldKind | "other", named: ReadonlySet<string>): CallValue {
-  const value = shown(flat);
+  const value = writtenIn(flat);
   if (kind === "amount") {
     const amount = parseAmount(flat.value, flat.key);
     const { codes, code } = currencyOf(named, flat);
@@ -278,6 +296,8 @@ type Read = {
   warnings: CallWarning[];
   /** The whole e-mails in it: what they hold is said, and the code itself goes last and closed. */
   code: { path: string; value: string }[];
+  /** Every other argument, by its path. */
+  details: ToolSubject["details"];
 };
 type Mails = ReadonlyMap<string, Mail>;
 
@@ -312,8 +332,12 @@ const HEADER_KIND: Record<PeopleHeader, FieldKind> = {
   from: "from",
   sender: "from",
   "reply-to": "from",
+  "mail-followup-to": "from",
+  "disposition-notification-to": "from",
 };
-const ORDER: FieldKind[] = ["to", "amount", "when", "subject", "text", "formatted", "file", "from", "code"];
+const ORDER: FieldKind[] = "to amount when subject text formatted version invite file from code".split(
+  " ",
+) as FieldKind[];
 
 /** The call's values in plain words, recipients first, and what about them must be said. */
 function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
@@ -325,12 +349,17 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
   let recipients = 0;
   /** What names each recipient that isn't a copy: two that aren't one thing may not agree. */
   const named = new Map<string, Set<string>>();
+  /** The argument being read, and the one each value came from. */
+  let reading = "";
+  const owner = new Map<CallField, string>();
   const person = (kind: FieldKind, path: string, written: string, value = plain(written)) => {
     // Nothing of who a call goes to is ever left out: what a card can't show whole isn't put up at all.
     if (kind === "to" && ++recipients > MAX_TO) throw tooBig(`it goes to more than ${MAX_TO} recipients`);
     if (written.length > MAX_PERSON) throw tooBig("one of its recipients is too long");
-    fields.push({ kind, path, value });
-    if (lookalike(written)) add(warnings, "lookalike", value.slice(0, 120));
+    const field = { kind, path, value };
+    fields.push(field);
+    owner.set(field, reading);
+    if (lookalike(written)) add(warnings, "lookalike", value.length > 120 ? `${value.slice(0, 120)}…` : value);
   };
   const people = (kind: FieldKind, path: string, list: readonly Recipient[]) =>
     list.forEach((one, index) => {
@@ -339,12 +368,33 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
       person(kind, at, one.raw);
       add(warnings, "recipients-raw");
     });
+  /** What each value but a recipient says, to be written once all are known (`fit`). */
+  const texts = new Map<CallField, string>();
+  /** What is said nowhere else, so it is never left out for lack of room. */
+  const only = new Set<CallField>();
+  const put = (field: CallField) => {
+    fields.push(field);
+    texts.set(field, field.value);
+    owner.set(field, reading);
+    return field;
+  };
   const words = (kind: FieldKind, path: string, value: string) => {
-    if (value.trim()) fields.push({ kind, path, value: cutAt(value, MAX_TEXT) });
+    if (value.trim()) return put({ kind, path, value });
+  };
+  const inMail = (kind: FieldKind, path: string, value: string) => {
+    const field = words(kind, path, value);
+    if (field) only.add(field);
+  };
+  const pathOf = (flat: Flat) => {
+    const path = plain(flat.path);
+    if (path.length <= MAX_PATH) return path;
+    add(warnings, "cut");
+    return `${path.slice(0, MAX_PATH)}…`;
   };
   for (const flat of flats) {
     if (hidden(flat.key) || (typeof flat.value === "string" && hidden(flat.value))) add(warnings, "invisible");
-    const path = plain(flat.path).slice(0, 200);
+    reading = flat.path;
+    const path = pathOf(flat);
     const mail = mails.get(flat.path);
     if (mail) {
       code.push({ path, value: cutAt(flat.value as string, MAX_VALUE) });
@@ -352,17 +402,23 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
       const names = Object.values(mail.people).flatMap((list) =>
         list.map((one) => ("raw" in one ? one.raw : one.name)),
       );
-      if ([mail.subject, mail.text, mail.html, ...names].some((text) => hidden(text ?? ""))) add(warnings, "invisible");
+      const others = mail.others.map((one) => one.text);
+      if ([mail.subject, mail.text, mail.html, ...others, ...names].some((text) => hidden(text ?? "")))
+        add(warnings, "invisible");
       const two = mail.html !== null && !(mail.html && mail.text !== null && sameWords(mail.html, mail.text));
-      words("subject", `${path} › subject`, mail.subject);
-      words("text", `${path} › text`, mail.text ?? "");
-      if (two) words("formatted", `${path} › formatted`, mail.html || "—");
+      inMail("subject", `${path} › subject`, mail.subject);
+      inMail("text", `${path} › text`, mail.text ?? "");
+      if (two) inMail("formatted", `${path} › formatted`, mail.html || "—");
+      mail.others.forEach((one, index) => {
+        inMail(one.kind, `${path} › ${one.kind} ${index + 1}`, one.text || `(${one.type})`);
+        add(warnings, `mail-${one.kind}`);
+      });
       mail.files.forEach((file, index) =>
-        fields.push({
-          kind: "file",
-          path: `${path} › file ${index + 1}`,
-          value: `${plain(file.name || "?").slice(0, 200)} (${plain(file.type).slice(0, 80)}, ${bytesText(file.bytes)})`,
-        }),
+        inMail(
+          "file",
+          `${path} › file ${index + 1}`,
+          `${file.name || "?"} (${file.type.slice(0, 80)}, ${bytesText(file.bytes)})`,
+        ),
       );
       if (mail.beyond) add(warnings, "mail-beyond-text");
       if (two) add(warnings, mail.text ? "mail-two-versions" : "mail-formatted");
@@ -381,7 +437,7 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
       continue;
     }
     if (kind !== "to") {
-      fields.push({ kind, path, ...valueOf(flat, kind, currencies) });
+      put({ kind, path, ...valueOf(flat, kind, currencies) });
       continue;
     }
     const written = textOf(flat.value);
@@ -391,7 +447,7 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     if (typeof flat.value === "string" && written.includes("@")) people("to", path, recipientsIn(written));
     else {
       person("to", path, written);
-      if (written.includes("=?")) add(warnings, "recipients-raw");
+      if (/=\?|\?=/.test(written)) add(warnings, "recipients-raw");
     }
   }
   const said = [...named.values()];
@@ -401,27 +457,40 @@ function read(flats: Flat[], marks: readonly ToolMark[], mails: Mails): Read {
     const { codes } = currencyOf(currencies, amount);
     if (codes.length > 1) add(warnings, "currencies", ...codes);
   }
-  if (unknown.length) add(warnings, "unknown", ...unknown.slice(0, 5));
+  if (unknown.length) add(warnings, "unknown", ...unknown);
   const sorted = fields.toSorted((a, b) => ORDER.indexOf(a.kind) - ORDER.indexOf(b.kind));
   const everyone = sorted.filter((field) => field.kind === "to");
   const rest = sorted.filter((field) => field.kind !== "to");
-  if (rest.length > MAX_FIELDS || flats.length > MAX_ROWS) add(warnings, "more-values");
-  return { flats, fields: [...everyone, ...rest.slice(0, MAX_FIELDS)], warnings, code };
+  let others = 0;
+  const kept = rest.filter((field) => only.has(field) || field.kind === "from" || ++others <= MAX_FIELDS);
+  if (kept.length < rest.length || flats.length > MAX_ROWS) add(warnings, "more-values");
+  const above = new Set([...everyone, ...kept].map((field) => owner.get(field)));
+  // The people an e-mail says it is from are whole already.
+  const rows = kept.flatMap((row) => (texts.has(row) ? [{ row: row as Line, text: texts.get(row)! }] : []));
+  const details = flats.flatMap((flat) => {
+    // The whole e-mails' code goes apart.
+    if (mails.has(flat.path)) return [];
+    const path = pathOf(flat);
+    const text = writtenIn(flat);
+    const row: ToolSubject["details"][number] = { path, value: cutAt(text, MAX_VALUE) };
+    // What is above is whole there; anything else is whole here.
+    if (text.length > MAX_VALUE && above.has(flat.path)) row.above = true;
+    else if (text.length > MAX_VALUE) rows.push({ row: row as Line, text });
+    return [row];
+  });
+  if (fit(rows)) add(warnings, "cut");
+  return { flats, fields: [...everyone, ...kept], warnings, code, details };
 }
 
-/** One warning of each kind, with what it is about. */
+const MAX_SAID = 5;
+/** One warning of each kind, with what it is about: the first few, and a sign that there are more. */
 function add(warnings: CallWarning[], kind: CallWarning["kind"], ...values: string[]) {
   const had = warnings.find((one) => one.kind === kind);
-  if (!had) warnings.push({ kind, ...(values.length ? { values } : {}) });
-  else if (values.length) had.values = [...new Set([...(had.values ?? []), ...values])].slice(0, 5);
-}
-
-/** Every argument but the whole e-mails, whose code goes apart. */
-function details(flats: readonly Flat[], mails: Mails) {
-  const own = flats.filter((flat) => !mails.has(flat.path));
-  const rows = own.slice(0, MAX_ROWS).map((one) => ({ path: plain(one.path).slice(0, 200), value: shown(one) }));
-  if (own.length > MAX_ROWS) rows.push({ path: "…", value: `+${own.length - MAX_ROWS}` });
-  return rows;
+  const all = [...new Set([...(had?.values ?? []), ...values])].filter((one) => one !== "…");
+  const more = all.length > MAX_SAID || had?.values?.includes("…");
+  const said = all.length ? { values: [...all.slice(0, MAX_SAID), ...(more ? ["…"] : [])] } : {};
+  if (had) Object.assign(had, said);
+  else warnings.push({ kind, ...said });
 }
 
 // ---------- what "Always" covers ----------
@@ -610,7 +679,20 @@ export function changes(
   for (const path of new Set([...Object.keys(had), ...Object.keys(has)]))
     if (had[path] !== has[path] && !told.has(path))
       out.push({ kind: "other", path, before: sideOf(before, path), after: sideOf(after, path), unseen: true });
-  const order = ["amount", "to", "when", "from", "code", "subject", "text", "formatted", "file", "other"];
+  const order = [
+    "amount",
+    "to",
+    "when",
+    "from",
+    "code",
+    "subject",
+    "text",
+    "formatted",
+    "version",
+    "invite",
+    "file",
+    "other",
+  ];
   const list = out.toSorted(
     (a, b) => Number(a.unseen ?? false) - Number(b.unseen ?? false) || order.indexOf(a.kind) - order.indexOf(b.kind),
   );
@@ -643,7 +725,7 @@ export async function toolSubject(input: unknown, base: CallBase): Promise<CallR
       kind: "tool",
       ...base,
       fields: found.fields,
-      details: details(flats, mails),
+      details: found.details,
       ...(found.code.length ? { code: found.code } : {}),
       ...(found.warnings.length ? { warnings: found.warnings } : {}),
       changed: [],

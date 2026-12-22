@@ -82,11 +82,15 @@ function labelOf(kind: FieldKind | "other", path: string, subject: ToolSubject) 
     case "subject":
     case "text":
     case "formatted":
+    case "version":
+    case "invite":
     case "file":
       return t(`call.field.${kind}`);
     case "from":
       if (leaf === "reply-to") return t("call.field.replyTo");
       if (leaf === "sender") return t("call.field.sender");
+      if (leaf === "mail-followup-to") return t("call.field.followUp");
+      if (leaf === "disposition-notification-to") return t("call.field.readReceipt");
       return t(subject.marks.includes("pays") ? "call.field.payWith" : "call.field.from");
     case "code":
       return t("call.field.code");
@@ -201,19 +205,24 @@ function Recipients({ subject }: { subject: ToolSubject }) {
   );
 }
 
-const WORDS = new Set<FieldKind>(["text", "formatted"]);
+const WORDS = new Set<FieldKind>(["text", "formatted", "version", "invite"]);
 const LONG_TEXT = 400;
-/** A message's own words, in a box of their own with their lines as they are: nothing in it can pass for the card's. */
-function Words({ value }: { value: string }) {
+/**
+ * A value, its start first when it is long: a press shows all of it, or, when its end doesn't fit on a card (`cut`), all there is,
+ * and says so. A message's own words (`words`) are in a box with their lines as they are: nothing in it can pass for the card's.
+ */
+function Value({ value, cut, words = false }: { value: string; cut?: true; words?: boolean }) {
   const [all, setAll] = useState(false);
-  const lines = value.replaceAll(" ⏎ ", "\n");
+  const lines = words ? value.replaceAll(" ⏎ ", "\n") : value;
   const long = lines.length > LONG_TEXT;
+  const said = long && !all ? `${lines.slice(0, LONG_TEXT).trimEnd()}…` : lines;
   return (
-    <dd className="kin-call-words">
-      <blockquote>{long && !all ? `${lines.slice(0, LONG_TEXT).trimEnd()}…` : lines}</blockquote>
+    <dd className={words ? "kin-call-words" : "kin-call-value"}>
+      {words ? <blockquote>{said}</blockquote> : said}
+      {cut && (all || !long) && <p className="kin-call-cut">{t("call.cutHere")}</p>}
       {long && (
         <button type="button" aria-expanded={all} onClick={() => setAll(!all)}>
-          {t(all ? "call.less" : "call.wholeText")}
+          {t(all ? "call.less" : cut ? "call.whatFits" : "call.wholeText")}
         </button>
       )}
     </dd>
@@ -230,7 +239,13 @@ function Details({ subject, open }: { subject: ToolSubject; open: boolean }) {
         {subject.details.map((row) => (
           <div key={row.path}>
             <dt>{row.path}</dt>
-            <dd>{row.value}</dd>
+            {row.above ? (
+              <dd>
+                {row.value} <em>{t("call.above")}</em>
+              </dd>
+            ) : (
+              <Value value={row.value} cut={row.cut} />
+            )}
           </div>
         ))}
       </dl>
@@ -266,7 +281,7 @@ function CallValues({ subject, open }: { subject: ToolSubject; open?: boolean })
               data-words={WORDS.has(field.kind) || undefined}
             >
               <dt>{labelOf(field.kind, field.path, subject)}</dt>
-              {WORDS.has(field.kind) ? <Words value={field.value} /> : <dd>{valueText(field)}</dd>}
+              <Value value={valueText(field)} cut={field.cut} words={WORDS.has(field.kind)} />
             </div>
           ))}
         </dl>

@@ -1,6 +1,6 @@
 // ("Acesso fino") Said before an app is connected, never after: which bots of before lose Executor's programs with it (a bot with a
 // limited app calls one tool at a time), or, when it is the first app there, which get it with no limit, with the way to limit it.
-// Nothing is drawn when it means nothing to any bot.
+// Nothing is drawn when it means nothing to any bot; when that couldn't be asked, that much is said.
 import { useCallback, useEffect, useState } from "react";
 import { t } from "../../lib/i18n";
 import { connectingMeans, limitFirstApp } from "../../lib/kinbot/toolAccess";
@@ -12,11 +12,18 @@ export function ProgramsNote({ app, className }: { app: readonly string[]; class
   const key = app.join("\n");
   const [answer, setAnswer] = useState<{ key: string; bots: string[]; free: string[] } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const load = useCallback(
     (signal?: AbortSignal) =>
       connectingMeans(key.split("\n"), signal).then(
-        (means) => !signal?.aborted && setAnswer({ key, ...means }),
-        () => {}, // Not known: the bot's own page still says it
+        (means) => {
+          if (signal?.aborted) return;
+          setFailed(null);
+          setAnswer({ key, ...means });
+        },
+        () => {
+          if (!signal?.aborted) setFailed(key);
+        },
       ),
     [key],
   );
@@ -25,6 +32,25 @@ export function ProgramsNote({ app, className }: { app: readonly string[]; class
     void load(cut.signal);
     return () => cut.abort();
   }, [load]);
+  const again = () => {
+    setBusy(true);
+    void load().finally(() => setBusy(false));
+  };
+  if (failed === key)
+    return (
+      <Note
+        tone="warn"
+        className={className}
+        data-programs="unknown"
+        action={
+          <Pill variant="soft" loading={busy} onClick={again}>
+            {t("tools.retry")}
+          </Pill>
+        }
+      >
+        {t("tools.connect.unknown")}
+      </Note>
+    );
   // What was said of another app is nothing about this one.
   const { bots, free } = answer?.key === key ? answer : { bots: [], free: [] };
   const names = bots.length ? bots : free;

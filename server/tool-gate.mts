@@ -184,6 +184,8 @@ export function createToolGate({
     signal?: AbortSignal,
     threadId?: string | null,
   ): Promise<GateVerdict> {
+    // Reading the call, and waiting for others of the bot's to be read, is part of the time it is held.
+    const until = Date.now() + holdMs;
     let waiting: CallRequest[] = [];
     for (let attempt = 0; attempt < 2; attempt++) {
       const asking = new Map<string, { call: GateCall; base: SubjectBase; input: string; times: number }>();
@@ -276,7 +278,7 @@ export function createToolGate({
         return { ok: false, text: "The person refused this call. Nothing ran. Don't try another way; tell them." };
       await approvals.wait(
         waiting.filter((one) => one.state === "pending").map((one) => one.id),
-        holdMs,
+        Math.max(until - Date.now(), Math.min(holdMs, 5_000)),
         signal,
       );
     }

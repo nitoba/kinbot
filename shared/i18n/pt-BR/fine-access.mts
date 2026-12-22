@@ -73,6 +73,8 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.first.text":
     "Este é o primeiro limite deste bot. Com qualquer limite, ele chama os apps uma ferramenta por vez: os programas do Executor, que fazem vários passos de uma vez, ficam desligados para ele em todos os apps. Rotinas que usam esses programas podem parar. Dá para voltar a como antes em {app}.",
   "tools.first.confirm": "Limitar o bot",
+  "tools.connect.unknown":
+    "Não deu para conferir o que muda para os seus bots ao conectar este app. Ele pode entrar sem limites. Tente de novo antes de conectar.",
   "tools.connect.programs":
     "Conectar este app limita {count, plural, one {# bot} other {# bots}} que não {count, plural, one {tinha} other {tinham}} limites: {bots}. Os programas do Executor, que fazem vários passos de uma vez, ficam desligados para {count, plural, one {ele} other {eles}}.",
   "tools.connect.programsMany":
@@ -138,13 +140,20 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.field.subject": "Assunto",
   "call.field.text": "Texto",
   "call.field.formatted": "Texto formatado",
+  "call.field.version": "Outra versão",
+  "call.field.invite": "Convite",
   "call.field.file": "Anexo",
   "call.field.replyTo": "Responder para",
   "call.field.sender": "Enviado por",
+  "call.field.followUp": "Responder a todos vai para",
+  "call.field.readReceipt": "Avisado da leitura",
   "call.people": "{count} destinatários",
   "call.more": "Ver mais {count}",
   "call.less": "Ver menos",
   "call.wholeText": "Ver o texto todo",
+  "call.above": "O texto todo está acima.",
+  "call.whatFits": "Ver a parte que cabe aqui",
+  "call.cutHere": "O fim deste texto não cabe aqui.",
   "call.code": "Código do e-mail",
   "call.changed.amount": "O valor mudou: {before} → {after}",
   "call.changed.values": "Os valores mudaram",
@@ -165,6 +174,11 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "call.warn.lookalike": "Letras que podem se passar por outras: {values}. Confira quem é de verdade.",
   "call.warn.invisible": "Há caracteres aqui que não dá para ver. Eles estão marcados com �.",
   "call.warn.more-values": "Nem todo valor cabe aqui. Confira em Detalhes.",
+  "call.warn.cut":
+    "Uma parte deste pedido é longa demais, e o fim dela não cabe aqui. Se aprovar, você aprova também o que não dá para ler aqui.",
+  "call.warn.mail-version":
+    "Este e-mail tem outra versão, que alguns programas mostram no lugar do texto. Procure “Outra versão” abaixo.",
+  "call.warn.mail-invite": "Este e-mail leva um convite de calendário. Procure “Convite” abaixo.",
   "call.warn.mail-formatted": "Este e-mail vai formatado. As palavras dele estão abaixo, sem o visual.",
   "call.warn.mail-two-versions":
     "Este e-mail tem duas versões com palavras diferentes. Quem recebe costuma ver a formatada: leia “Texto formatado” abaixo.",

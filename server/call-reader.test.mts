@@ -133,10 +133,44 @@ test("one bot's calls are read one after another, and only so many wait", async 
       return worker;
     },
   });
-  const all = await Promise.allSettled(Array.from({ length: 6 }, () => read("notas", [{ input: {}, base }])));
+  const all = await Promise.allSettled(Array.from({ length: 22 }, () => read("notas", [{ input: {}, base }])));
   assert.equal(most, 1);
   assert.equal(all.filter((one) => one.status === "rejected").length, 2);
   assert.match(String((all.at(-1) as PromiseRejectedResult).reason), /still being checked/);
+});
+
+test("a dozen calls a bot makes at once are all read, in order; one that waited too long is refused unread", async () => {
+  const read = createCallReader();
+  const done: number[] = [];
+  const all = await Promise.all(
+    Array.from({ length: 12 }, async (_, index) => {
+      const [one] = await read("notas", [{ input: { to: `p${index}@x.example` }, base }]);
+      done.push(index);
+      return one!.subject.fields[0]!.value;
+    }),
+  );
+  assert.deepEqual(
+    all,
+    Array.from({ length: 12 }, (_, index) => `p${index}@x.example`),
+  );
+  assert.deepEqual(
+    done,
+    all.map((_, index) => index),
+  );
+  let started = 0;
+  const late = createCallReader({
+    readMs: 300,
+    lineMs: 100,
+    start: () => {
+      started++;
+      return new Worker(LOOP, { eval: true });
+    },
+  });
+  const first = late("notas", [{ input: {}, base }]);
+  const second = late("notas", [{ input: {}, base }]);
+  await assert.rejects(first, /takes too long/);
+  await assert.rejects(second, /still being checked/);
+  assert.equal(started, 1);
 });
 
 test("where no thread can be started only a small call is read", async () => {

@@ -8,8 +8,18 @@ import { CallRefused } from "./call-caps.mts";
 
 /** One piece of a recipient list: an address with the name beside it, or, when it isn't exactly that, what was written. */
 export type Recipient = { address: string; name: string } | { raw: string };
-/** The headers that say who an e-mail goes to, is from, or is answered to. */
-export const PEOPLE_HEADERS = ["to", "cc", "bcc", "apparently-to", "from", "sender", "reply-to"] as const;
+/** The headers that say who an e-mail goes to, is from, is answered to, or is told that it was read. */
+export const PEOPLE_HEADERS = [
+  "to",
+  "cc",
+  "bcc",
+  "apparently-to",
+  "from",
+  "sender",
+  "reply-to",
+  "mail-followup-to",
+  "disposition-notification-to",
+] as const;
 export type PeopleHeader = (typeof PEOPLE_HEADERS)[number];
 export type Mail = {
   people: Partial<Record<PeopleHeader, Recipient[]>>;
@@ -20,6 +30,11 @@ export type Mail = {
   html: string | null;
   /** Whether the formatted version has more than words: pictures, styles, fields… */
   beyond: boolean;
+  /**
+   * What some programs show in place of the text, or do with it: another version (AMP) or an invitation. With its words when it is
+   * text; null when it isn't.
+   */
+  others: { kind: "version" | "invite"; type: string; text: string | null }[];
   files: { name: string; type: string; bytes: number }[];
 };
 
@@ -59,11 +74,29 @@ const ONCE = new Set<string>([
   "content-disposition",
 ]);
 type Headers = Map<string, string>;
+/** Characters no header has: controls (a tab may fold a line), and what some programs take for the end of one. */
+// oxlint-disable-next-line no-control-regex -- control characters are exactly what is looked for
+const CONTROL = /[\u0000-\u0008\u000a-\u001f\u007f-\u009f\u2028\u2029]/;
+/** Whether a coded word of a header hides one of those: decoded and written out again, it would start another header. */
+const hidesControl = (value: string) =>
+  [...value.matchAll(/=\?([\w-]+)\?([BbQq])\?([^?]*)\?=/g)].some(([, charset, how, text]) => {
+    const bytes = /b/i.test(how!) ? Buffer.from(text!, "base64") : bytesOfQuoted(text!);
+    return CONTROL.test(new TextDecoder(CHARSETS.test(charset!) ? charset : "latin1").decode(bytes));
+  });
+/** What "=C3=A9" and the like stand for. */
+const bytesOfQuoted = (text: string) =>
+  Buffer.from(
+    Buffer.from(text)
+      .toString("latin1")
+      .replace(/=([0-9A-Fa-f]{2})/g, (_, hex: string) => String.fromCharCode(parseInt(hex, 16))),
+    "latin1",
+  );
 
 /** A header block, whole: each line a field or the rest of one. */
 function headersOf(lines: readonly string[]): Headers {
   const fields: string[] = [];
   for (const line of lines) {
+    if (CONTROL.test(line)) throw refuse("one of its header lines has a character that means nothing there");
     if (/^[ \t]/.test(line)) {
       if (!fields.length || !line.trim()) throw refuse("one of its header lines is broken in an odd place");
       fields[fields.length - 1] += line.replace(/^[ \t]+/, " ");
@@ -85,8 +118,30 @@ function headersOf(lines: readonly string[]): Headers {
 const CHARSETS =
   /^(utf-?8|us-ascii|ascii|iso-8859-\d{1,2}|latin1|windows-125\d|gb2312|gbk|gb18030|big5|shift_jis|euc-(jp|kr)|koi8-[ru])$/i;
 
+/** The one alphabet a part says its text is in; throws when it says it in a way programs read differently. */
+function charsetOf(type: string): string {
+  const said = [...type.matchAll(/;\s*charset([^=;]*)=\s*(?:"([^"]*)"|([^\s;]*))/gi)];
+  // "charset*=" is a second way to say it, that only some know.
+  if (said.length > 1 || said[0]?.[1]!.trim()) throw refuse("one of its parts says its alphabet in an odd way");
+  return said[0] ? (said[0][2] ?? said[0][3] ?? "") : "us-ascii";
+}
+
+/** The text of a part, as its encoding and alphabet say. */
+function textOfPart(body: readonly string[], encoding: string, charset: string): string {
+  let bytes: Buffer;
+  if (encoding === "base64") bytes = strictBase64(body.join("").trimEnd()) ?? Buffer.alloc(0);
+  else if (encoding === "quoted-printable") bytes = bytesOfQuoted(body.join("\n").replace(/=\n/g, ""));
+  else bytes = Buffer.from(body.join("\n"));
+  try {
+    return new TextDecoder(charset).decode(bytes);
+  } catch {
+    throw refuse("one of its parts is in an alphabet few programs read");
+  }
+}
+
+type Found = { parts: number; others: Mail["others"] };
 /** A part, down to the ones inside it: its headers whole, and its content written in a way every program undoes alike. */
-function checkPart(lines: readonly string[], count: { parts: number }, depth: number): Headers {
+function checkPart(lines: readonly string[], count: Found, depth: number, version = false): Headers {
   if (++count.parts > MAX_PARTS || depth > MAX_NESTED) throw refuse("it has too many parts");
   const end = lines.indexOf("");
   if (end < 0) throw refuse("its headers don't end with an empty line");
@@ -95,6 +150,8 @@ function checkPart(lines: readonly string[], count: { parts: number }, depth: nu
   const type = headers.get("content-type") ?? "";
   if (type && !/^[\w!#$&^.+-]+\/[\w!#$&^.+-]+\s*(;|$)/.test(type))
     throw refuse("the type of one of its parts can't be read");
+  // A comment inside it hides a parameter from some programs.
+  if (/\(/.test(type.replace(/"(?:[^"\\]|\\.)*"/g, ""))) throw refuse("the type of one of its parts can't be read");
   const encoding = (headers.get("content-transfer-encoding") ?? "7bit").toLowerCase();
   if (/^multipart\//i.test(type)) {
     const named = [...type.matchAll(/;\s*boundary\s*=\s*(?:"([^"\\]{1,70})"|([^\s";]{1,70}))/gi)];
@@ -113,7 +170,12 @@ function checkPart(lines: readonly string[], count: { parts: number }, depth: nu
       throw refuse("where its parts begin and end can't be read");
     if (body.slice(last! + 1).some((line) => line.trim())) throw refuse("it has something after its last part");
     for (let index = 0; index + 1 < marks.length; index++)
-      checkPart(body.slice(marks[index]! + 1, marks[index + 1]), count, depth + 1);
+      checkPart(
+        body.slice(marks[index]! + 1, marks[index + 1]),
+        count,
+        depth + 1,
+        /^multipart\/alternative/i.test(type),
+      );
     return headers;
   }
   if (encoding === "base64") {
@@ -123,15 +185,27 @@ function checkPart(lines: readonly string[], count: { parts: number }, depth: nu
     throw refuse("one of its parts is encoded in an unknown way");
   else if (encoding === "quoted-printable" && body.some((line) => /=(?![0-9A-Fa-f]{2}|$)/.test(line)))
     throw refuse("one of its parts isn't written in clean quoted-printable");
-  if (/^text\//i.test(type)) {
-    const charset = /;\s*charset\s*=\s*"?([\w.:-]+)/i.exec(type)?.[1] ?? "us-ascii";
-    if (!CHARSETS.test(charset)) throw refuse("one of its parts is in an alphabet few programs read");
+  const kind = type.split(";")[0]!.trim().toLowerCase() || "text/plain";
+  const invite = /^(text\/calendar|application\/ics)$/.test(kind);
+  const attached = /^attachment\b/i.test(headers.get("content-disposition") ?? "") && !invite;
+  // A file's own alphabet is for who opens it; the ones of what is read are the ones every program has.
+  const charset = kind.startsWith("text/") ? charsetOf(type) : "utf-8";
+  if (kind.startsWith("text/") && !attached && !CHARSETS.test(charset))
+    throw refuse("one of its parts is in an alphabet few programs read");
+  const other = invite
+    ? "invite"
+    : kind === "text/x-amp-html" || (version && !/^text\/(plain|html)$/.test(kind))
+      ? "version"
+      : null;
+  if (other) {
+    const readable = invite || (kind.startsWith("text/") && !attached);
+    count.others.push({ kind: other, type: kind, text: readable ? textOfPart(body, encoding, charset) : null });
   }
   return headers;
 }
 
-/** The e-mail's own headers, when it is one every program reads alike; throws what is wrong with it. */
-function canonical(bytes: Buffer): Headers {
+/** The e-mail's own headers and its other versions, when it is one every program reads alike; throws what is wrong with it. */
+function canonical(bytes: Buffer): { headers: Headers; others: Mail["others"] } {
   let text: string;
   try {
     text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
@@ -146,21 +220,41 @@ function canonical(bytes: Buffer): Headers {
   if (end === 0) throw refuse("it starts with an empty line");
   if (lines.slice(0, end < 0 ? lines.length : end).reduce((sum, line) => sum + line.length, 0) > MAX_HEADERS)
     throw refuse("its headers are too long");
-  return checkPart(lines, { parts: 0 }, 0);
+  const count: Found = { parts: 0, others: [] };
+  const headers = checkPart(lines, count, 0);
+  return { headers, others: count.others };
 }
 
 // ---------- who it goes to ----------
 
-const ATOM = "[\\p{L}\\p{N}!#$%&'*+/=?^_`{|}~-]+";
-const ADDRESS = `${ATOM}(?:\\.${ATOM})*@[\\p{L}\\p{N}-]+(?:\\.[\\p{L}\\p{N}-]+)+`;
+/**
+ * What ordinary addresses are written with. The rules allow more ("=", "?", "!", "|"…), and some of it is a code to some programs
+ * ("=?utf-8?B?…?=" may hold another address): one with any of that is never shown as a clean address.
+ */
+const ATOM = "[\\p{L}0-9_%+'-]+";
+const ADDRESS = `${ATOM}(?:\\.${ATOM})*@[\\p{L}0-9-]+(?:\\.[\\p{L}0-9-]+)+`;
 const ALONE = new RegExp(`^(${ADDRESS})$`, "u");
 /** "Ana Souza" <ana@x>, or the same without the quotes. A comment or anything else beside them is none of these. */
 const NAMED = new RegExp(`^(?:"([^"\\\\]*)"|([\\p{L}\\p{N}][\\p{L}\\p{N} .'_-]*))?\\s*<(${ADDRESS})>$`, "u");
-/** A name written only in coded words, as every library does with an accent. */
-const CODED = new RegExp(`^((?:=\\?[\\w-]+\\?[BbQq]\\?[!->@-~]*\\?=\\s*)+)<(${ADDRESS})>$`, "u");
+const CODED_WORD = /^=\?([\w-]+)\?[BbQq]\?[!->@-~]*\?=$/;
+const PLAIN_WORD = /^[\p{L}\p{N}.'_-]+$/u;
+const CODE_MARK = /=\?|\?=/;
 
-/** The pieces of a recipient list, in order: every one of them, whatever it is. */
-export function recipientsIn(value: string): Recipient[] {
+/** A name with coded words in it, as libraries write one with an accent, alone or beside plain words; null when it isn't one. */
+function codedName(text: string): string | null {
+  const words = text.trim().split(/\s+/);
+  const known = words.every((word) => {
+    const coded = CODED_WORD.exec(word);
+    return coded ? CHARSETS.test(coded[1]!) : PLAIN_WORD.test(word);
+  });
+  return known && CODE_MARK.test(text) && !hidesControl(text) ? decodeWords(text) : null;
+}
+
+/**
+ * The pieces of a recipient list, in order: every one of them, whatever it is. In a whole e-mail (`inMail`), an address written in
+ * code is refused: what it stands for is up to who reads it.
+ */
+export function recipientsIn(value: string, inMail = false): Recipient[] {
   const pieces: string[] = [];
   let from = 0;
   let quoted = false;
@@ -179,14 +273,19 @@ export function recipientsIn(value: string): Recipient[] {
     if (text.length <= 1_000) {
       const alone = ALONE.exec(text);
       if (alone) return [{ address: alone[1]!, name: "" }];
-      const coded = CODED.exec(text);
-      const named = coded ? null : NAMED.exec(text);
-      const name = (coded ? decodeWords(coded[1]!) : (named?.[1] ?? named?.[2] ?? "")).replace(/ +/g, " ").trim();
-      // A name too long to show, or that says an address or a code of its own, isn't one that can be shown clean.
-      const clean = name.length <= 80 && !name.includes("=?") && !(coded && /[<>"@,;\p{Cc}]/u.test(name));
-      const address = coded?.[2] ?? named?.[3];
+      const at = text.endsWith(">") ? text.lastIndexOf("<") : -1;
+      const coded = at > 0 && ALONE.test(text.slice(at + 1, -1)) ? codedName(text.slice(0, at)) : null;
+      const named = coded === null ? NAMED.exec(text) : null;
+      const name = (coded ?? named?.[1] ?? named?.[2] ?? "").replace(/ +/g, " ").trim();
+      // A name too long to show, or that says an address or a code of its own, isn't one that can be shown clean. In an e-mail the
+      // list is parted before a name is decoded, so a comma in one parts nothing.
+      const odd = inMail ? /[<>"@;\p{Cc}\p{Zl}\p{Zp}]/u : /[<>"@,;\p{Cc}\p{Zl}\p{Zp}]/u;
+      const clean = name.length <= 80 && !CODE_MARK.test(name) && !(coded !== null && odd.test(name));
+      const address = coded === null ? named?.[3] : text.slice(at + 1, -1);
       if (address && clean) return [{ address, name }];
     }
+    if (inMail && CODE_MARK.test(/<([^<>]*)>$/.exec(text)?.[1] ?? text))
+      throw refuse("one of its addresses is written in code");
     return [{ raw: text }];
   });
 }
@@ -232,11 +331,13 @@ function wordsOf(html: string): { html: string; beyond: boolean } {
 
 /** The e-mail these bytes are; throws when it isn't one every program reads alike. */
 export async function readMail(bytes: Buffer): Promise<Mail> {
-  const headers = canonical(bytes);
+  const { headers, others } = canonical(bytes);
   const people: Mail["people"] = {};
+  if ([...PEOPLE_HEADERS, "subject"].some((name) => hidesControl(headers.get(name) ?? "")))
+    throw refuse("one of its header lines has a character that means nothing there");
   for (const name of PEOPLE_HEADERS) {
     const value = headers.get(name);
-    if (value) people[name] = recipientsIn(value);
+    if (value) people[name] = recipientsIn(value, true);
   }
   // A message inside this one is a part of it, listed as the others are.
   const mail = await PostalMime.parse(bytes, {
@@ -246,16 +347,29 @@ export async function readMail(bytes: Buffer): Promise<Mail> {
   }).catch(() => {
     throw refuse("it can't be read");
   });
+  let beyond = false;
+  const said = others.map((one) => {
+    if (one.text === null || !/html/.test(one.type)) return { ...one, text: one.text?.trim() ?? null };
+    const words = wordsOf(one.text);
+    beyond ||= words.beyond;
+    return { ...one, text: words.html };
+  });
+  const formatted = mail.html === undefined ? { html: null, beyond: false } : wordsOf(mail.html);
   return {
     people,
     subject: mail.subject ?? "",
     text: mail.text === undefined ? null : mail.text.trim(),
-    ...(mail.html === undefined ? { html: null, beyond: false } : wordsOf(mail.html)),
-    files: mail.attachments.map(({ filename, mimeType, content }) => ({
-      name: filename ?? "",
-      type: mimeType,
-      bytes: typeof content === "string" ? content.length : content.byteLength,
-    })),
+    html: formatted.html,
+    beyond: beyond || formatted.beyond,
+    others: said,
+    files: mail.attachments
+      // What is shown by its words is no file, unless it has a name.
+      .filter(({ filename, mimeType }) => filename || !said.some((one) => one.text !== null && one.type === mimeType))
+      .map(({ filename, mimeType, content }) => ({
+        name: filename ?? "",
+        type: mimeType,
+        bytes: typeof content === "string" ? content.length : content.byteLength,
+      })),
   };
 }
 
@@ -263,6 +377,9 @@ export async function readMail(bytes: Buffer): Promise<Mail> {
 const RAW = new Set(
   "raw rawmessage rawemail rawmime mime mimemessage rfc822 rfc822message eml encodedmessage".split(" "),
 );
+/** "image/png": what the file beside it is, in a field that also names a whole e-mail. */
+const FILE_TYPE =
+  /^(application|audio|font|image|message|model|multipart|text|video)\/[\w.+-]{1,100}(\s*;\s*[\w.-]{1,50}=("[^"]{0,100}"|[^\s;"]{1,100})){0,5}$/i;
 /** Whether a text begins as an e-mail does, or has the lines that say who one goes to. */
 const looksLikeMail = (text: string) =>
   /^[!-9;-~]+:[^\n]*\r?\n/.test(text) && /^(to|cc|bcc|from|subject|content-type|mime-version)[ \t]*:/im.test(text);
@@ -279,6 +396,7 @@ export function mailIn(key: string, value: string, mailTool: boolean): Buffer | 
   if (bytes && looksLikeMail(bytes.subarray(0, MAX_HEADERS).toString("latin1"))) return bytes;
   const loose = /[^A-Za-z0-9+/=_\-\s]/.test(value.slice(0, 200)) ? "" : Buffer.from(value, "base64").toString("latin1");
   if (looksLikeMail(loose.slice(0, MAX_HEADERS))) throw refuse("it isn't written in clean base64");
+  if (/^mime$/i.test(key) && FILE_TYPE.test(value.trim())) return null;
   if (forMail && (mailTool || looksLikeMail(value.trimStart().slice(0, MAX_HEADERS))))
     throw refuse("it isn't an e-mail in base64");
   return null;

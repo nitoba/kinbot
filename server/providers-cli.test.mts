@@ -172,10 +172,7 @@ test("a login takes the pasted code on stdin and ends with the CLI's own exit", 
 test("stopping a login stops its helpers too, and a stopped one is not left behind", async (t) => {
   const { root, bin, script } = temp(t);
   // The helper outlives the program that started it, as a callback server would.
-  script(
-    "claude",
-    `helper &\npid $! > "${root}/helper"\npid $$ > "${root}/main"\nprintf 'visit:\\nhttps://claude.ai/x\\n'\nwait`,
-  );
+  script("claude", `helper "${root}/helper"\npid $$ > "${root}/main"\nprintf 'visit:\\nhttps://claude.ai/x\\n'\nwait`);
   const proc = startCli(
     { driver: "claudeAgent", kind: "login" },
     {
@@ -291,7 +288,7 @@ test(
   groups,
   async (t) => {
     const { root, bin, script } = temp(t);
-    script("claude", `helper &\npid $! > "${root}/helper"\npid $$ > "${root}/main"\nwait`);
+    script("claude", `helper "${root}/helper"\npid $$ > "${root}/main"\nwait`);
     const file = path.join(root, "flows.json");
     const proc = spawnProcess({
       command: path.join(bin, "claude"),
@@ -345,7 +342,7 @@ test("a flow that ends by itself leaves the registry", groups, async (t) => {
 
 test("without /proc, a flow left by a gateway that died is stopped through ps, with its helpers", groups, async (t) => {
   const { root, bin, script } = temp(t);
-  script("claude", `helper &\npid $! > "${root}/helper"\npid $$ > "${root}/main"\nwait`);
+  script("claude", `helper "${root}/helper"\npid $$ > "${root}/main"\nwait`);
   const file = path.join(root, "flows.json");
   const proc = spawnProcess({
     command: path.join(bin, "claude"),

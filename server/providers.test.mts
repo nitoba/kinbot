@@ -76,7 +76,7 @@ async function setup(t: TestContext, options: { ttlMs?: number; retainMs?: numbe
   const fakeClaude = (after = "echo done") =>
     script(
       "claude",
-      `pid $$ >> "${root}/starts"\nhelper &\npid $! > "${root}/helper"\nprintf 'visit:\\nhttps://claude.ai/oauth/authorize?fake=1\\nPaste code here > '\nread code\necho "$code" > "${root}/code"\n${after}`,
+      `pid $$ >> "${root}/starts"\nhelper "${root}/helper"\nprintf 'visit:\\nhttps://claude.ai/oauth/authorize?fake=1\\nPaste code here > '\nread code\necho "$code" > "${root}/code"\n${after}`,
     );
   const calls = (tag: string) => fake.providers!.calls.filter((call) => call.tag === tag);
   return { root, fake, providers, events, spawned, script, fakeClaude, calls };

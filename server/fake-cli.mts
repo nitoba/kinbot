@@ -9,11 +9,17 @@ const windows = process.platform === "win32";
 const gitSh = () =>
   path.resolve(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "../../../bin/sh.exe");
 
-/** `helper &` starts a program that outlives the script, as a CLI's callback server would: on Windows a real one, not Git's `sleep`. */
+/**
+ * `helper <file>` starts a program that outlives the script, as a CLI's callback server would, and writes its pid in the file. On
+ * Windows it is a real one, not Git's `sleep`, and writes the pid itself: the shell can still name the fork that is starting it.
+ */
 const HELPER = windows
-  ? `helper() { exec "${process.execPath.replaceAll("\\", "/")}" -e "setTimeout(() => {}, 300000)"; }\n`
-  : "helper() { exec sleep 300; }\n";
-/** In a script, `pid $$` and `pid $!` print the pid the system knows (Git's shell on Windows has numbers of its own). */
+  ? `helper() {
+  "${process.execPath.replaceAll("\\", "/")}" -e "require('fs').writeFileSync(process.argv[1], String(process.pid)); setTimeout(() => {}, 300000)" "$1" &
+  while [ ! -s "$1" ]; do sleep 0.05; done
+}\n`
+  : 'helper() { sleep 300 & echo $! > "$1"; }\n';
+/** In a script, `pid $$` prints the pid the system knows (Git's shell on Windows has numbers of its own). */
 const PRELUDE = 'pid() { cat "/proc/$1/winpid" 2>/dev/null || echo "$1"; }\n';
 
 /** Writes `<bin>/<name>` and says which file starts it. */

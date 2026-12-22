@@ -999,7 +999,7 @@ test(
     assert.equal(result.status, 0, result.stderr);
     assert.deepEqual(m.log(), ["t3-installer channel=stable", "t3 service install", "kinbot up"]);
     assert.deepEqual(
-      said(result.stdout).filter((line) => /T3|service/.test(line)),
+      said(result.stdout).filter((line) => line !== pathHint(m) && /T3|service/.test(line)), // its random folder can hold "T3"
       [
         "Checking T3 Code...",
         "Installing T3 Code (this can take a few minutes)...",

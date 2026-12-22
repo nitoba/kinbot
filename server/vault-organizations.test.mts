@@ -13,10 +13,11 @@ import { createVaultAccess } from "./vault-access.mts";
 import { createBotTools, type McpAuth, type ToolResult } from "./vault-mcp.mts";
 import { createVaultOrganizations, scopedVaultAccess } from "./vault-organizations.mts";
 import { createVault, type VaultInput } from "./vault.mts";
+import { later } from "./test-cleanup.mts";
 
 function folder(t: TestContext, prefix: string) {
   const dir = mkdtempSync(path.join(tmpdir(), prefix));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
@@ -28,7 +29,7 @@ function setup(t: TestContext, { second = true }: { second?: boolean } = {}) {
     newId: () => `org_${String(++n).padStart(12, "0")}`,
     now: () => new Date((clock += 1000)).toISOString(),
   });
-  t.after(() => store.close());
+  later(t, () => store.close());
   const personal = store.placeUnowned({ bots: [{ slug: "atlas" }], rooms: [] }).organization;
   const work = second ? store.create("Work") : null;
   if (work) store.placeBot("dev", work.id, { fresh: true });
@@ -55,7 +56,7 @@ test("an item is in the first organization until it is placed; the first keeps n
   store.placeVaultItem("new-item", personal.id);
   assert.equal(store.vaultItemOrganization("new-item"), personal.id, "moved back to the first");
   const db = new DatabaseSync(store.file);
-  t.after(() => db.close());
+  later(t, () => db.close());
   assert.equal((db.prepare("SELECT COUNT(*) AS n FROM vault_item_organization").get() as { n: number }).n, 0);
   assert.equal((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version, 1, "schema 1");
   assert.throws(() => store.placeVaultItem("x", "org_999999999999"), OrganizationError);
@@ -73,7 +74,7 @@ test("a file from before the table gets it when opened, and keeps everything it 
   db.exec("DROP TABLE vault_item_organization");
   db.close();
   const again = openOrganizationsStore(dir);
-  t.after(() => again.close());
+  later(t, () => again.close());
   assert.equal(again.botOrganization("atlas"), organization.id);
   assert.equal(again.vaultItemOrganization("any"), organization.id);
 });
@@ -142,7 +143,7 @@ test("bot tools: a bot of one organization can't list, fill or overwrite another
     secretsDir: path.join(dir, "t3-secrets"),
     tokenDir: path.join(dir, "bot-secrets"),
   });
-  t.after(async () => {
+  later(t, async () => {
     await tools.ready;
   });
 

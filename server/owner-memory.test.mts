@@ -37,20 +37,20 @@ const DEAD = "http://127.0.0.1:9";
 
 test("the owner's ai-memory folders: Linux, XDG, macOS and AI_MEMORY_DATA_DIR", () => {
   assert.deepEqual(ownerMemoryDirs("/h", {}), [
-    "/h/.local/share/ai-memory",
-    "/h/Library/Application Support/ai-memory",
+    path.resolve("/h/.local/share/ai-memory"),
+    path.resolve("/h/Library/Application Support/ai-memory"),
   ]);
   assert.deepEqual(ownerMemoryDirs("/h", { XDG_DATA_HOME: "/x", AI_MEMORY_DATA_DIR: "/store" }).slice(2), [
-    "/x/ai-memory",
-    "/store",
+    path.resolve("/x/ai-memory"),
+    path.resolve("/store"),
   ]);
   // A relative value is not where ai-memory would look; the same folder twice is listed once.
   assert.equal(
     ownerMemoryDirs("/h", { XDG_DATA_HOME: "x", AI_MEMORY_DATA_DIR: "/h/.local/share/ai-memory" }).length,
     2,
   );
-  assert.equal(codexUserConfig("/h", {}), "/h/.codex/config.toml");
-  assert.equal(codexUserConfig("/h", { CODEX_HOME: "/c" }), "/c/config.toml");
+  assert.equal(codexUserConfig("/h", {}), path.join("/h/.codex/config.toml"));
+  assert.equal(codexUserConfig("/h", { CODEX_HOME: "/c" }), path.join("/c/config.toml"));
 });
 
 const off = (transport: "url" | "command") => [{ name: "ai-memory", transport }];

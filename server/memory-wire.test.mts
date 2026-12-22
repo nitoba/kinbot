@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test } from "node:test";
 import { createMemoryWire } from "./memory-wire.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 function wireFor(env: NodeJS.ProcessEnv) {
   const root = mkdtempSync(path.join(process.env.TMPDIR || tmpdir(), "kinbot-memory-wire-"));
@@ -55,19 +56,23 @@ test("off by choice wins over the service", async () => {
   }
 });
 
-test("the service looks for its program, and a failed download leaves the bots on their files", async () => {
-  for (const env of [{ KINBOT_SERVICE: "1" }, { KINBOT_MEMORY: "on" }]) {
-    const { wire, root, installs } = wireFor(env);
-    try {
-      assert.equal(wire.enabled(), true, "it will start, so the tools are offered");
-      await wire.start();
-      assert.equal(installs.length, 1, JSON.stringify(env));
-      const status = await wire.status();
-      assert.equal(status.state, "not-installed");
-      assert.match(status.message, /bots keep reading their memory files/);
-      assert.equal(wire.enabled(), false, "and with no program they aren't");
-    } finally {
-      rmSync(root, { recursive: true, force: true });
+test(
+  "the service looks for its program, and a failed download leaves the bots on their files",
+  notOnWindows("ai-memory has no Windows build"),
+  async () => {
+    for (const env of [{ KINBOT_SERVICE: "1" }, { KINBOT_MEMORY: "on" }]) {
+      const { wire, root, installs } = wireFor(env);
+      try {
+        assert.equal(wire.enabled(), true, "it will start, so the tools are offered");
+        await wire.start();
+        assert.equal(installs.length, 1, JSON.stringify(env));
+        const status = await wire.status();
+        assert.equal(status.state, "not-installed");
+        assert.match(status.message, /bots keep reading their memory files/);
+        assert.equal(wire.enabled(), false, "and with no program they aren't");
+      } finally {
+        rmSync(root, { recursive: true, force: true });
+      }
     }
-  }
-});
+  },
+);

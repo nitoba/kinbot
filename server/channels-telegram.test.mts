@@ -16,6 +16,7 @@ import { createChannelStore } from "./channel-store.mts";
 import { createChannelHub, type ChannelBot, type ChannelPorts, type ThreadProjection } from "./channels.mts";
 import { createDatabase } from "./db.mts";
 import { createMasker } from "./secret-mask.mts";
+import { later } from "./test-cleanup.mts";
 
 const TOKEN = "123456789:AAEexampleExampleExampleExample_xyz12";
 /** Another bot's token (the owner switches bots). */
@@ -120,7 +121,7 @@ async function fakeTelegram(t: TestContext) {
     return reply({ ok: true, result: true });
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => {
+  later(t, () => {
     server.closeAllConnections();
     return new Promise<void>((resolve) => server.close(() => resolve()));
   });
@@ -280,12 +281,12 @@ function fakeKinbot() {
 
 async function setup(t: TestContext, { connect = true, start = true } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-telegram-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const telegram = await fakeTelegram(t);
   const kinbot = fakeKinbot();
   const logs: string[] = [];
   const db = createDatabase(path.join(root, "kinbot.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const make = () => {
     const store = createChannelStore(db.raw);
     const hub = createChannelHub({
@@ -312,7 +313,7 @@ async function setup(t: TestContext, { connect = true, start = true } = {}) {
     return { store, hub, config, service };
   };
   let parts = make();
-  t.after(() => parts.service.stop());
+  later(t, () => parts.service.stop());
   let code = "";
   if (connect) code = (await parts.service.connect(TOKEN)).code;
   if (start) await parts.service.start();

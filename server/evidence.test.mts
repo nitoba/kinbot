@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { after, test } from "node:test";
 import { checkFile, checkFiles, MAX_EVIDENCE_PATHS, readRegular } from "./evidence.mts";
+import { notOnWindows } from "./test-platform.mts";
 
 const base = mkdtempSync(path.join(tmpdir(), "kinbot-evidence-"));
 const root = path.join(base, "bot");
@@ -113,7 +114,7 @@ test("a link to /dev/zero is never read: the read is one descriptor, no link fol
   }
 });
 
-test("a FIFO does not hang the check and is not a file", async () => {
+test("a FIFO does not hang the check and is not a file", notOnWindows("no FIFOs in a folder"), async () => {
   execFileSync("mkfifo", [path.join(root, "pipe.txt")]);
   assert.equal((await one("pipe.txt")).state, "missing");
   unlinkSync(path.join(root, "pipe.txt"));

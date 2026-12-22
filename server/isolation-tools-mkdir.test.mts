@@ -9,13 +9,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { test, type TestContext } from "node:test";
 import { bwrapStatus, installWrapper, isolationPlan, renderWrapper } from "./isolation.mts";
+import { later } from "./test-cleanup.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
 
 function install(t: TestContext) {
   const root = mkdtempSync(path.join(tmpdir(), "tools-mkdir-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
+  later(t, () => rmSync(root, { recursive: true, force: true }));
   const home = path.join(root, "home");
   const kinbotHome = path.join(home, ".kinbot");
   const botsRoot = path.join(kinbotHome, "bots");
@@ -69,18 +70,21 @@ test(
     const swapper = spawn(
       "/bin/sh",
       ["-c", `while :; do ln -s "${target}" "${tools}" 2>/dev/null; rm -rf "${tools}"; done`],
-      {
-        stdio: "ignore",
-      },
+      // Its own process group, so an `ln` or `rm` still running goes with the loop, before the folder is removed.
+      { stdio: "ignore", detached: true },
     );
-    t.after(() => swapper.kill());
+    const exited = new Promise((resolve) => swapper.once("exit", resolve));
+    later(t, async () => {
+      process.kill(-swapper.pid!, "SIGKILL");
+      await exited;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
     const runs = Number(process.env.KINBOT_RACE_RUNS) || 120;
     let started = 0;
     for (let i = 0; i < runs; i++) {
       if (l.start().status === 0) started++;
       await new Promise((resolve) => setImmediate(resolve));
     }
-    swapper.kill();
     t.diagnostic(`${started} of ${runs} sessions started`);
     assert.ok(started > 0);
     assert.deepEqual(readdirSync(target), [], "nothing was made in the target");

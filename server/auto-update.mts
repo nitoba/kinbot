@@ -108,6 +108,9 @@ export function botThreads<T extends Pick<BotThread, "id" | "projectId" | "linea
 const STORE_LOCK_STALE_MS = 10_000;
 const pause = () => new Promise((resolve) => setTimeout(resolve, 20));
 const errorCode = (error: unknown) => (error as NodeJS.ErrnoException).code;
+/** Windows refuses a name whose file is still being deleted: a lock its holder is letting go of, not one that can't be made. */
+const lettingGo = (error: unknown) =>
+  process.platform === "win32" && ["EPERM", "EACCES", "EBUSY"].includes(errorCode(error) ?? "");
 /** Removes `file`, or the empty folder at its name (a bot can write the folder it is in). False when a full folder is there. */
 async function remove(file: string): Promise<boolean> {
   const st = await fs.lstat(file).catch(() => null);
@@ -133,6 +136,7 @@ async function stealStale(lock: string): Promise<boolean> {
   try {
     await (await fs.open(steal, "wx")).close();
   } catch (error) {
+    if (lettingGo(error)) return true; // looked at again on the next turn
     if (errorCode(error) !== "EEXIST") throw error;
     // Its maker died between making it and removing it: let it go, and try again on the next turn.
     if ((await ageOf(steal)) > STORE_LOCK_STALE_MS && !(await remove(steal))) return false;
@@ -157,6 +161,10 @@ async function withProcessLock<T>(lock: string, work: () => Promise<T>): Promise
       await (await fs.open(lock, "wx")).close();
       held = true;
     } catch (error) {
+      if (lettingGo(error) && Date.now() <= deadline) {
+        await pause();
+        continue;
+      }
       if (errorCode(error) !== "EEXIST" || Date.now() > deadline) break;
       const st = await fs.lstat(lock).catch(() => null);
       // A folder is never a lock this code made: a bot can write the folder auto-update.json is in.

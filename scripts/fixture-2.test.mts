@@ -447,6 +447,7 @@ test(
       const gitEnv = {
         PATH: process.env.PATH,
         HOME: path.join(fixture.root, "home"),
+        USERPROFILE: path.join(fixture.root, "home"), // os.homedir() on Windows
         GIT_CONFIG_NOSYSTEM: "1",
         XDG_CONFIG_HOME: path.join(fixture.root, "home", ".config"),
       };
@@ -1356,7 +1357,14 @@ test(
       assert.equal(typeof joined.members[2].threadId, "string", "Gamma has a thread of its own");
       const [join] = (await channels())[0].joins;
       assert.deepEqual([join.slug, join.turnId, join.canUndo], ["gamma", mention.body.turn.id, true]);
-      await until("Gamma's run", async () => answering((await room(channel.id)).turns, "gamma"));
+      // The turn says she is answering before her message is sent, and an Undo then leaves T3 with no run at all: wait for T3's.
+      const gammaRuns = async () =>
+        (
+          (await bounded(
+            rpc!.call("orchestration.getThreadProjection", { threadId: joined.members[2].threadId }),
+          )) as Json
+        ).runs as Json[];
+      await until("Gamma's run", async () => (await gammaRuns()).at(-1)?.status === "running");
       const undone = await fixture.request(`/api/rooms/${channel.id}/joins/${join.id}/undo`, "POST", {});
       assert.equal(undone.status, 200, JSON.stringify(undone.body));
       const after = await room(channel.id);
@@ -1368,10 +1376,7 @@ test(
         after.formerMembers.map((member: Json) => member.slug),
         ["gamma"],
       );
-      const gammaRuns = (
-        (await bounded(rpc.call("orchestration.getThreadProjection", { threadId: joined.members[2].threadId }))) as Json
-      ).runs;
-      assert.equal(gammaRuns.at(-1).status, "interrupted", "Undo stopped Gamma's run");
+      assert.equal((await gammaRuns()).at(-1)?.status, "interrupted", "Undo stopped Gamma's run");
       assert.equal((await channels())[0].joins[0].canUndo, false);
       assert.equal(
         (await fixture.request(`/api/rooms/${channel.id}/joins/${join.id}/undo`, "POST", {})).status,

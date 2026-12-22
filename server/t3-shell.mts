@@ -26,7 +26,6 @@ export async function firstShellSnapshot<T extends object>(open: OpenShellStream
   try {
     return await new Promise<T>((resolve, reject) => {
       timer = setTimeout(() => reject(new Error("T3 Code didn't send its shell snapshot in time.")), timeoutMs);
-      (timer as { unref?: () => void }).unref?.();
       Promise.resolve()
         .then(() =>
           open({}, (item) => {

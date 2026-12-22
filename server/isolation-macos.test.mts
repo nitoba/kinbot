@@ -41,6 +41,7 @@ import {
   SANDBOX_EXEC,
   wrapperStatus,
 } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
@@ -395,31 +396,35 @@ test(
   },
 );
 
-test("the macOS profile is the Linux plan: the same keys hidden, and a bot's session writes only its own folders", () => {
-  const plan = isolationPlan({
-    home: "/Users/me",
-    kinbotHome: "/Users/me/.kinbot",
-    botsRoot: "/Users/me/.kinbot/bots",
-    vaultFile: "/Users/me/.kinbot/vault.enc",
-    vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-  });
-  const profile = macProfile(plan);
-  for (const file of plan.hideFiles) assert.ok(profile.includes(`(literal "${file}")`), file);
-  for (const dir of plan.hideDirs) assert.ok(profile.includes(`(subpath "${dir}")`), dir);
-  assert.match(profile, /\(if \(shared\?\) \(begin\n {2}\(deny mach-lookup\)/);
-  assert.match(profile, /\(deny file-write\* \(subpath "\/"\)\)/);
-  assert.match(profile, /\(deny lsopen\)/);
-  assert.match(profile, /\(deny appleevent-send\)/);
-  // Launch Services, Apple Events and the preferences daemon act for their caller, outside the sandbox.
-  for (const name of [
-    "com.apple.coreservices.launchservicesd",
-    "com.apple.coreservices.appleevents",
-    "com.apple.cfprefsd.daemon",
-  ])
-    assert.ok(!MAC_DAEMONS.includes(name), name);
-  for (const name of CLAUDE_WRITABLE) assert.ok(!["shell-snapshots", "session-env", "plugins"].includes(name));
-  assert.match(profile, /\(regex \(param "GITRX"\)\)/);
-});
+test(
+  "the macOS profile is the Linux plan: the same keys hidden, and a bot's session writes only its own folders",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/Users/me",
+      kinbotHome: "/Users/me/.kinbot",
+      botsRoot: "/Users/me/.kinbot/bots",
+      vaultFile: "/Users/me/.kinbot/vault.enc",
+      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+    });
+    const profile = macProfile(plan);
+    for (const file of plan.hideFiles) assert.ok(profile.includes(`(literal "${file}")`), file);
+    for (const dir of plan.hideDirs) assert.ok(profile.includes(`(subpath "${dir}")`), dir);
+    assert.match(profile, /\(if \(shared\?\) \(begin\n {2}\(deny mach-lookup\)/);
+    assert.match(profile, /\(deny file-write\* \(subpath "\/"\)\)/);
+    assert.match(profile, /\(deny lsopen\)/);
+    assert.match(profile, /\(deny appleevent-send\)/);
+    // Launch Services, Apple Events and the preferences daemon act for their caller, outside the sandbox.
+    for (const name of [
+      "com.apple.coreservices.launchservicesd",
+      "com.apple.coreservices.appleevents",
+      "com.apple.cfprefsd.daemon",
+    ])
+      assert.ok(!MAC_DAEMONS.includes(name), name);
+    for (const name of CLAUDE_WRITABLE) assert.ok(!["shell-snapshots", "session-env", "plugins"].includes(name));
+    assert.match(profile, /\(regex \(param "GITRX"\)\)/);
+  },
+);
 
 test("the macOS wrapper runs sandbox-exec with the session's folders and its own temp folder", () => {
   const plan = isolationPlan({
@@ -467,30 +472,34 @@ test("Claude's own sandbox is off in a bot's settings on a Mac, where it can't s
   assert.deepEqual(mac.permissions.deny, linux.permissions.deny);
 });
 
-test("the Access tab on a Mac says what the profile does: no attachments, and ~/.ssh and the Mac's browsers hidden", () => {
-  const plan = isolationPlan({
-    home: "/Users/me",
-    kinbotHome: "/Users/me/.kinbot",
-    botsRoot: "/Users/me/.kinbot/bots",
-    vaultFile: "/Users/me/.kinbot/vault.enc",
-    vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-  });
-  const view = (platform: string, adopted = false) =>
-    buildAccessView({
-      plan,
-      bot: { slug: "alpha", workspaceRoot: adopted ? "/Users/me/project" : "/Users/me/.kinbot/bots/alpha", adopted },
-      isolation: { supported: true, enabled: true, active: true, error: null },
-      platform,
-      vault: { logins: 0, tokens: 0 },
-      executor: false,
+test(
+  "the Access tab on a Mac says what the profile does: no attachments, and ~/.ssh and the Mac's browsers hidden",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/Users/me",
+      kinbotHome: "/Users/me/.kinbot",
+      botsRoot: "/Users/me/.kinbot/bots",
+      vaultFile: "/Users/me/.kinbot/vault.enc",
+      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
     });
-  const mac = view("darwin");
-  assert.ok(!mac.folders.some((folder) => folder.kind === "attachments"));
-  assert.ok(view("linux").folders.some((folder) => folder.kind === "attachments"));
-  assert.equal(view("darwin", true).folders.find((folder) => folder.kind === "attachments")?.mode, "read");
-  assert.ok(mac.hidden.find((group) => group.id === "credentials")!.paths.includes("~/.ssh"));
-  assert.ok(mac.hidden.find((group) => group.id === "browsers")!.paths.includes("~/Library/Safari"));
-});
+    const view = (platform: string, adopted = false) =>
+      buildAccessView({
+        plan,
+        bot: { slug: "alpha", workspaceRoot: adopted ? "/Users/me/project" : "/Users/me/.kinbot/bots/alpha", adopted },
+        isolation: { supported: true, enabled: true, active: true, error: null },
+        platform,
+        vault: { logins: 0, tokens: 0 },
+        executor: false,
+      });
+    const mac = view("darwin");
+    assert.ok(!mac.folders.some((folder) => folder.kind === "attachments"));
+    assert.ok(view("linux").folders.some((folder) => folder.kind === "attachments"));
+    assert.equal(view("darwin", true).folders.find((folder) => folder.kind === "attachments")?.mode, "read");
+    assert.ok(mac.hidden.find((group) => group.id === "credentials")!.paths.includes("~/.ssh"));
+    assert.ok(mac.hidden.find((group) => group.id === "browsers")!.paths.includes("~/Library/Safari"));
+  },
+);
 
 test("the Access tab counts a Mac bot as hardened when Claude's own sandbox is off and T3 starts the wrapper for it", async (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "isolation-mac-hardening-"));

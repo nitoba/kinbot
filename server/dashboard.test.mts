@@ -89,7 +89,7 @@ test("a pinned card kept up to date gets a routine at its time; one pinned as it
   const again = await dashboard.pin(pin({ time: "09:00" }));
   assert.equal(again.card.id, kept.card.id);
   assert.equal((await dashboard.view()).cards.length, 2);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
 test("with no tab yet the first one is made in the owner's language; a typed name that exists is that tab", async (t) => {

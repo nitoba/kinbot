@@ -54,8 +54,9 @@ test(
       const checks = (await fixture.request("/api/routine-checks")).body;
       assert.deepEqual(
         [checks.tasks["routine-brief"].on, checks.tasks["routine-brief"].week, checks.awake.supported, checks.awake.on],
-        [true, { checked: 4, quiet: 2 }, true, false],
+        [true, { checked: 4, quiet: 2 }, process.platform !== "win32", false],
       );
+      if (process.platform === "win32") return; // nothing holds Windows' sleep yet, so Health has no button to offer
 
       const sleepRow = async () =>
         ((await fixture.request("/api/health/report?fresh=1")).body.checks as Json[]).find(

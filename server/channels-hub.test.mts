@@ -17,6 +17,7 @@ import {
   type OutboundMessage,
 } from "./channels.mts";
 import { createDatabase } from "./db.mts";
+import { later } from "./test-cleanup.mts";
 
 const approval = (fields: Record<string, unknown>) => ({ type: "approval_request", requestId: "r", ...fields });
 const command = (prompt: string) => approval({ requestKind: "command", title: "Run a command", prompt });
@@ -109,9 +110,9 @@ function plainChannel() {
 
 async function setup(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-channel-hub-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const db = createDatabase(path.join(root, "kinbot.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const bots: ChannelBot[] = [
     { slug: "atlas", name: "Atlas", mainThreadId: "thread-atlas", primary: true },
     { slug: "nova", name: "Nova", mainThreadId: "thread-nova", primary: false },
@@ -157,7 +158,7 @@ async function setup(t: TestContext) {
     bindOwner: async () => {},
     needsYou: () => false,
   });
-  t.after(() => hub.stop());
+  later(t, () => hub.stop());
   const until = async (done: () => boolean, what: string) => {
     const end = Date.now() + 5_000;
     while (!done()) {

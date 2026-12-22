@@ -26,6 +26,7 @@ import { createConnectionsRoutes } from "./organization-connections-routes.mts";
 import { createOAuthRoutes } from "./oauth-routes.mts";
 import { openOrganizationsStore } from "./organizations-store.mts";
 import { createMcpRoutes, type McpOrgScope } from "./routes/mcp.mts";
+import { later } from "./test-cleanup.mts";
 
 const A = "org_aaaaaaaaaaaa";
 const B = "org_bbbbbbbbbbbb";
@@ -37,14 +38,14 @@ const settle = async () => {
 
 function tempDir(t: TestContext) {
   const dir = mkdtempSync(path.join(process.env.TMPDIR ?? tmpdir(), "kinbot-org-connections-"));
-  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  later(t, () => rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
 
 /** A real registry with the first organization (Personal: ana, its bot) and a second one (Company: bia). */
 function twoOrganizations(t: TestContext, dir = tempDir(t)) {
   const store = openOrganizationsStore(dir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [{ slug: "ana" }], rooms: [] });
   const company = store.create("Company");
   store.placeBot("bia", company.id, { fresh: true });
@@ -108,21 +109,26 @@ test("a file edited by hand is read only where it is well formed", () => {
   });
 });
 
-test("the file is private, and one that isn't keeps the last choice read (never more for another organization)", async (t) => {
-  const dir = tempDir(t);
-  const file = path.join(dir, CONNECTIONS_FILE);
-  const warnings: string[] = [];
-  const store = createConnectionsStore(file, { warn: (line) => void warnings.push(line) });
-  await store.setChoice({ ids: [A, B] }, B, "ai", { ids: ["claudeAgent_kinbot-b"] });
-  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
-  assert.deepEqual(store.read().organizations[B], { ai: { ids: ["claudeAgent_kinbot-b"] } });
-  writeFileSync(file, JSON.stringify({ organizations: { [B]: { ai: { shared: true } } } }));
-  chmodSync(file, 0o644);
-  assert.deepEqual(store.read().organizations[B], { ai: { ids: ["claudeAgent_kinbot-b"] } }, "the last one read");
-  assert.equal(warnings.length, 1);
-  const fresh = createConnectionsStore(file, { warn: () => {} });
-  assert.deepEqual(fresh.read(), { organizations: {} }, "none read yet: the second organization has nothing");
-});
+const modes = { skip: process.platform === "win32" && "POSIX modes" };
+test(
+  "the file is private, and one that isn't keeps the last choice read (never more for another organization)",
+  modes,
+  async (t) => {
+    const dir = tempDir(t);
+    const file = path.join(dir, CONNECTIONS_FILE);
+    const warnings: string[] = [];
+    const store = createConnectionsStore(file, { warn: (line) => void warnings.push(line) });
+    await store.setChoice({ ids: [A, B] }, B, "ai", { ids: ["claudeAgent_kinbot-b"] });
+    if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
+    assert.deepEqual(store.read().organizations[B], { ai: { ids: ["claudeAgent_kinbot-b"] } });
+    writeFileSync(file, JSON.stringify({ organizations: { [B]: { ai: { shared: true } } } }));
+    chmodSync(file, 0o644);
+    assert.deepEqual(store.read().organizations[B], { ai: { ids: ["claudeAgent_kinbot-b"] } }, "the last one read");
+    assert.equal(warnings.length, 1);
+    const fresh = createConnectionsStore(file, { warn: () => {} });
+    assert.deepEqual(fresh.read(), { organizations: {} }, "none read yet: the second organization has nothing");
+  },
+);
 
 test("a bot of the second organization never runs on the first's account: moved to its own, or stopped", async (t) => {
   const { store, first, company } = twoOrganizations(t);
@@ -201,7 +207,7 @@ test("a bot of the second organization never runs on the first's account: moved 
 test("with one organization the guard changes nothing it didn't change before", async (t) => {
   const dir = tempDir(t);
   const store = openOrganizationsStore(dir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [{ slug: "ana" }], rooms: [] });
   const link = linkConnections({
     organizations: () => store,
@@ -255,7 +261,7 @@ test("each organization has its own Executor: the second never gets the first's 
 test("T3's fallback model is off while there are two organizations, and comes back as it was with one", async (t) => {
   const dir = tempDir(t);
   const store = openOrganizationsStore(dir);
-  t.after(() => store.close());
+  later(t, () => store.close());
   store.placeUnowned({ bots: [], rooms: [] });
   let settings: { fallbackModelSelection: unknown } = {
     fallbackModelSelection: { instanceId: "claudeAgent", model: "haiku" },
@@ -340,7 +346,7 @@ async function serve(
     if (!(await handle(req, res, url))) res.writeHead(404).end("{}");
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => server.close());
+  later(t, () => server.close());
   const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
   return async (method: string, pathname: string, body?: unknown, org?: string) => {
     const response = await fetch(base + pathname, {

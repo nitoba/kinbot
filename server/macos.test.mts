@@ -11,6 +11,7 @@ import { usualDirs } from "./providers-cli.mts";
 import { describeLaunchd, launchdIfMac, launchdStatus, loginNote } from "./service-status.mts";
 import { launchdPlist, serviceSpec } from "./service.mts";
 import { testDir } from "./testdirs.mts"; // (#84) Removed when the tests end
+import { needsPosixService } from "./test-platform.mts";
 
 const base = {
   runtime: "bun",
@@ -51,23 +52,27 @@ test("Homebrew's folder is not repeated when the user's PATH already has it, and
   assert.match(launchdPlist(bare), /<key>PATH<\/key><string>[^<]*\/opt\/homebrew\/bin[^<]*<\/string>/);
 });
 
-test("the folders a provider's CLI is looked for in: Homebrew's only on a Mac, the others as before", () => {
-  const home = "/Users/me";
-  assert.deepEqual(usualDirs(home, "darwin"), [
-    "/Users/me/.local/bin",
-    "/Users/me/.bun/bin",
-    "/opt/homebrew/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-  ]);
-  assert.deepEqual(usualDirs(home, "linux"), [
-    "/Users/me/.local/bin",
-    "/Users/me/.bun/bin",
-    "/usr/local/bin",
-    "/usr/bin",
-  ]);
-  assert.deepEqual(usualDirs(home), usualDirs(home, process.platform));
-});
+test(
+  "the folders a provider's CLI is looked for in: Homebrew's only on a Mac, the others as before",
+  needsPosixService,
+  () => {
+    const home = "/Users/me";
+    assert.deepEqual(usualDirs(home, "darwin"), [
+      "/Users/me/.local/bin",
+      "/Users/me/.bun/bin",
+      "/opt/homebrew/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+    ]);
+    assert.deepEqual(usualDirs(home, "linux"), [
+      "/Users/me/.local/bin",
+      "/Users/me/.bun/bin",
+      "/usr/local/bin",
+      "/usr/bin",
+    ]);
+    assert.deepEqual(usualDirs(home), usualDirs(home, process.platform));
+  },
+);
 
 // ---------- U8: what launchd says about the service ----------
 
@@ -146,17 +151,21 @@ test("a job that is not loaded, or a launchd that can't be asked, is told apart"
   );
 });
 
-test("only a Mac with the service installed is asked; Linux and a Mac without it never run launchctl", async () => {
-  const l = fakeLaunchctl(() => printed("running", "\tpid = 7\n"));
-  assert.equal(await launchdIfMac({ platform: "linux", installed: true, label, exec: l.exec }), null);
-  assert.equal(await launchdIfMac({ platform: "win32", installed: true, label, exec: l.exec }), null);
-  assert.equal(await launchdIfMac({ platform: "darwin", installed: false, label, exec: l.exec }), null);
-  assert.deepEqual(l.calls, []);
-  const mac = await launchdIfMac({ platform: "darwin", installed: true, label, exec: l.exec });
-  assert.deepEqual(mac, { loaded: true, state: "running", pid: 7, lastExit: null });
-  assert.equal(l.calls.length, 1);
-  assert.match(l.calls[0]!, /^launchctl print gui\/\d+\/tools\.kinbot\.gateway$/);
-});
+test(
+  "only a Mac with the service installed is asked; Linux and a Mac without it never run launchctl",
+  needsPosixService,
+  async () => {
+    const l = fakeLaunchctl(() => printed("running", "\tpid = 7\n"));
+    assert.equal(await launchdIfMac({ platform: "linux", installed: true, label, exec: l.exec }), null);
+    assert.equal(await launchdIfMac({ platform: "win32", installed: true, label, exec: l.exec }), null);
+    assert.equal(await launchdIfMac({ platform: "darwin", installed: false, label, exec: l.exec }), null);
+    assert.deepEqual(l.calls, []);
+    const mac = await launchdIfMac({ platform: "darwin", installed: true, label, exec: l.exec });
+    assert.deepEqual(mac, { loaded: true, state: "running", pid: 7, lastExit: null });
+    assert.equal(l.calls.length, 1);
+    assert.match(l.calls[0]!, /^launchctl print gui\/\d+\/tools\.kinbot\.gateway$/);
+  },
+);
 
 test("`kinbot up` says how to keep Kinbot on: linger on Linux as before, staying logged in on a Mac", () => {
   assert.equal(
@@ -181,7 +190,7 @@ const plistOf = (text: string) => {
 
 test(
   "the service plist parses as a property list, with what launchd needs, even for awkward paths",
-  { skip: !python && "needs python3" },
+  { skip: needsPosixService.skip || (!python && "needs python3") },
   () => {
     const spec = serviceSpec({ ...base, pathEnv: "/Users/me/.local/bin", platform: "darwin" });
     const plist = plistOf(launchdPlist(spec));

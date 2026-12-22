@@ -3,9 +3,9 @@
 // name and its face are there), so a bot could turn "ask" into "automatic". Now they are operator state in the keys' folder,
 // `~/.config/kinbot/keys/<install>/bot-settings.json`, beside access-levels.json, which the isolation wrapper hides whole.
 // Nothing reads them from `bot.json` again after `migrateBotSettings` took them in, once.
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
-import { replaceFile } from "./safe-write.mts";
+import { replaceFile, openNoLink } from "./safe-write.mts";
 
 export type ExecutorApproval = "ask" | "automatic";
 export type BotModel = { instanceId: string; model: string; [key: string]: unknown };
@@ -114,14 +114,12 @@ export function memoryBotSettings(): BotSettingsStore {
   };
 }
 
-const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-
 /** What a bot's `bot.json` holds now; null when there is none. A link on the way, or a file that isn't one, throws. */
 async function readOldSettings(dir: string): Promise<BotSettings | null> {
   const file = path.join(dir, ".bot", "bot.json");
   if (!(await fs.lstat(file).catch(missing))) return null;
   if (!(await fs.lstat(path.dirname(file))).isDirectory()) throw new Error(`${path.dirname(file)} is a link`);
-  const handle = await fs.open(file, READ_NO_LINK);
+  const handle = await openNoLink(file);
   try {
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > 1 << 20) throw new Error("not a regular file of a sensible size");

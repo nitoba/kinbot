@@ -42,7 +42,7 @@ test("the keys go in the config folder, one folder per install, closed to others
   assert.equal(path.dirname(keys), path.join(a.configDir, "kinbot", "keys"));
   assert.ok(!keys.startsWith(a.kinbotHome), "nothing a bot writes is on the way");
   for (const part of [keys, path.dirname(keys), path.dirname(path.dirname(keys))])
-    assert.equal(lstatSync(part).mode & 0o777, 0o700, part);
+    if (process.platform !== "win32") assert.equal(lstatSync(part).mode & 0o777, 0o700, part);
   assert.notEqual(appKeysDir(a.home, path.join(a.root, "other")), keys, "another install gets its own folder");
 });
 
@@ -57,8 +57,8 @@ test("KINBOT_HOME spelled through a link names the same folder", async (t) => {
 
 test("the tools' config folder follows XDG_CONFIG_HOME; the keys never do, so the CLI and the service agree", () => {
   assert.equal(configHome({ XDG_CONFIG_HOME: "/x/conf" }, "/h"), "/x/conf");
-  assert.equal(configHome({ XDG_CONFIG_HOME: "rel" }, "/h"), "/h/.config");
-  assert.equal(configHome({}, "/h"), "/h/.config");
+  assert.equal(configHome({ XDG_CONFIG_HOME: "rel" }, "/h"), path.join("/h", ".config"));
+  assert.equal(configHome({}, "/h"), path.join("/h", ".config"));
 });
 
 test("with bots not isolated, the password and push keys main kept loose in .botapp move in once; secrets never do", async (t) => {
@@ -186,9 +186,11 @@ test("a key write is refused when a folder on the way became a link, or the fold
   const a = install(t);
   const keys = await prepareAppKeys(a.where, quiet);
   assert.doesNotThrow(() => assertAppKeys(keys));
-  chmodSync(keys, 0o755);
-  assert.throws(() => assertAppKeys(keys), /open to other users/);
-  chmodSync(keys, 0o700);
+  if (process.platform !== "win32") {
+    chmodSync(keys, 0o755);
+    assert.throws(() => assertAppKeys(keys), /open to other users/);
+    chmodSync(keys, 0o700);
+  }
   // Something moves `kinbot` out and links its place to a folder of its own.
   const kinbot = path.join(a.configDir, "kinbot");
   renameSync(kinbot, path.join(a.root, "evil"));
@@ -202,7 +204,8 @@ test("a key write is refused when a folder on the way became a link, or the fold
   assert.throws(() => assertAppKeys(keys), /missing/);
 });
 
-test("a keys' folder another user owns fails with what to run, not a raw EPERM", async (t) => {
+const owners = { skip: process.platform === "win32" && "a POSIX owner, and sudo" };
+test("a keys' folder another user owns fails with what to run, not a raw EPERM", owners, async (t) => {
   const a = install(t);
   await prepareAppKeys(a.where, quiet);
   const real = process.getuid!;

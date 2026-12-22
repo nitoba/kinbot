@@ -78,7 +78,7 @@ test("opening makes a child room named from the channel and records the discussi
   assert.equal((await rooms.get(channel.id))?.parentId, undefined, "the channel stays top level");
   const onDisk = JSON.parse(await readFile(file, "utf8"));
   assert.equal(onDisk.discussions[room.id].title, "Server update");
-  assert.equal((await stat(file)).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600);
   assert.ok(changes() > 0, "the app is told");
 });
 

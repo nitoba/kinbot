@@ -268,11 +268,11 @@ test("VAULT_KEY_FILE, a T3_TOKEN_FILE of one's own and a profile's gateway keep 
     env: { VAULT_KEY_FILE: "/data/secrets/key", T3_TOKEN_FILE: "/data/t3" },
   });
   assert.equal(custom.vaultKeyFile, "/data/secrets/key");
-  assert.equal(custom.legacyDir, "/data/secrets");
+  assert.equal(custom.legacyDir, path.dirname("/data/secrets/key"));
   assert.equal(custom.t3TokenFile, null);
   assert.deepEqual(
     custom.moves.map((entry) => [entry.id, entry.from]),
-    [["bot-mcp-token", "/data/secrets/.bot-mcp-token"]],
+    [["bot-mcp-token", path.join("/data/secrets", ".bot-mcp-token")]],
   );
   const profile = keyPlaces({ kinbotHome, keysDir, env: {}, secondary: true });
   assert.deepEqual(profile.moves, []);
@@ -411,7 +411,7 @@ test("a replacement an older version left cut off is finished on the old files, 
     // What the gateway does (gateway.mts recoverOldRotation): a journal that names the old files is recovered on them, before
     // they move. One cut before anything was staged names none, and changed nothing.
     const journal = readFileSync(path.join(keysDir, "rotation", "journal.json"), "utf8");
-    if (journal.includes(oldKey)) await recover(oldKey, oldToken);
+    if (journal.includes(JSON.stringify(oldKey))) await recover(oldKey, oldToken);
     else assert.equal(crash, "staging");
     const settled = await settleKeys(places, { mirror: true, warn: quiet });
     await recover(settled.use["vault-key"]!, settled.use["bot-mcp-token"]!);

@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Real built frontend + real gateway, with disposable state and a separate fake T3.
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import type { ChildProcess, ChildProcessByStdio } from "node:child_process";
 import { once } from "node:events";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
@@ -717,10 +717,16 @@ async function seedMemory(root: string) {
   );
 }
 
+/** Windows frees a killed process's folder a moment after it ends, and until then refuses to remove it (EBUSY). */
+const REMOVE = { recursive: true, force: true, maxRetries: 5, retryDelay: 50 };
+
 async function stopChild(child: ChildProcess | undefined) {
   if (!child || child.exitCode !== null || child.signalCode !== null) return;
   const exited = once(child, "exit");
-  child.kill("SIGTERM");
+  // Windows ends only the process named: a git command the gateway was running stayed, in the Bot's folder.
+  if (process.platform === "win32")
+    spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
+  else child.kill("SIGTERM");
   const timer = setTimeout(() => child.kill("SIGKILL"), 3000);
   try {
     await exited;
@@ -870,7 +876,7 @@ export async function createFixture({
       const t3Port = fake!.port;
       await fake!.close();
       for (const dir of ["home", "codex", "tmp", "secrets", "vault", "samples", "bots", "projects"])
-        await rm(path.join(root, dir), { recursive: true, force: true });
+        await rm(path.join(root, dir), REMOVE);
       await seed(root, scenario);
       executor?.reset();
       fake = await startFakeT3(root, t3Port, { scenario, executor: executor?.links, links });
@@ -883,7 +889,7 @@ export async function createFixture({
       await fake?.close();
       await executor?.close();
       await skills?.close();
-      await rm(root, { recursive: true, force: true });
+      await rm(root, REMOVE);
     },
   };
   try {

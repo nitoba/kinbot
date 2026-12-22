@@ -17,6 +17,7 @@ import { test, type TestContext } from "node:test";
 import { trackedPaths } from "./adopted-bots.mts";
 import { binary, findBinary, guardBinaries, lockedFromBots } from "./binaries.mts";
 import { findBwrap } from "./isolation.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 /** A name no system folder has, so `/usr/bin` never answers for it. */
 const TOOL = "kinbot-test-tool";
@@ -58,10 +59,14 @@ test("while bots are isolated, a program a bot planted on PATH is passed over fo
   assert.throws(() => binary(TOOL, { pathEnv }), /No kinbot-test-tool that a bot can't change was found/);
 });
 
-test("a program in a folder only root writes is out of every bot's reach", { skip: process.getuid?.() === 0 }, () => {
-  assert.ok(lockedFromBots(realpathSync("/bin/sh"), { dirs: [], files: [] }));
-  assert.ok(!lockedFromBots(realpathSync(tmpdir()), { dirs: [], files: [] }));
-});
+test(
+  "a program in a folder only root writes is out of every bot's reach",
+  { skip: needsSandboxHost.skip || process.getuid?.() === 0 },
+  () => {
+    assert.ok(lockedFromBots(realpathSync("/bin/sh"), { dirs: [], files: [] }));
+    assert.ok(!lockedFromBots(realpathSync(tmpdir()), { dirs: [], files: [] }));
+  },
+);
 
 test("the gateway's git never runs the fsmonitor a project's .git/config or ~/.gitconfig names", (t) => {
   const root = folders(t);
@@ -72,7 +77,7 @@ test("the gateway's git never runs the fsmonitor a project's .git/config or ~/.g
   writeFileSync(path.join(project, "a.txt"), "a\n");
   execFileSync("git", ["-C", project, "add", "a.txt"], { env });
   const marker = path.join(root, "ran");
-  const hook = path.join(root, "hook.sh");
+  const hook = path.join(root, "hook.sh").replaceAll("\\", "/"); // git reads a backslash in its config as an escape
   writeFileSync(hook, `#!/bin/sh\necho x >> '${marker}'\n`);
   chmodSync(hook, 0o755);
   execFileSync("git", ["-C", project, "config", "core.fsmonitor", hook], { env });

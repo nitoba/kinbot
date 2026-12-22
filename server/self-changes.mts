@@ -6,10 +6,10 @@
 // The record lives in the keys' folder, one file per bot, where no bot can rewrite what Undo would restore. It keeps the newest
 // changes only (MAX_KEPT); an older one is no longer undoable, and its card says so.
 import { randomBytes } from "node:crypto";
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import { plainText } from "../shared/plain-text.mts";
-import { replaceFile } from "./safe-write.mts";
+import { replaceFile, openNoLink } from "./safe-write.mts";
 
 export type ChangeKind = "instructions" | "skill" | "setting";
 /** `stale`: something else changed it since, so Undo would throw that away. `gone`: it was deleted since. */
@@ -132,7 +132,7 @@ function parseChange(value: unknown): SelfChange | null {
 async function readOwn(file: string): Promise<string | null> {
   let handle: fs.FileHandle | undefined;
   try {
-    handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    handle = await openNoLink(file);
     const stat = await handle.stat();
     if (!stat.isFile() || stat.size > FILE_LIMIT) return null;
     if (process.platform !== "win32" && (stat.mode & 0o077 || (process.getuid && stat.uid !== process.getuid())))

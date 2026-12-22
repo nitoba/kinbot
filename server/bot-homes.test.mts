@@ -146,7 +146,7 @@ test("today's values are taken in once and count when T3 bears them out; the bot
   );
   assert.equal(registry.unsettled(), false);
   assert.equal(w.changed.at(-1)!.projectId !== null, true, "its instructions and tools are written with it");
-  assert.equal((await stat(w.file)).mode & 0o077, 0, "closed to others");
+  if (process.platform !== "win32") assert.equal((await stat(w.file)).mode & 0o077, 0, "closed to others");
   assert.ok((APP_KEY_FILES as readonly string[]).includes("bot-homes.json"));
   assert.ok(existsSync(w.mark));
   const after = JSON.parse(await readFile(path.join(w.dirOf("alpha"), ".bot/bot.json"), "utf8"));

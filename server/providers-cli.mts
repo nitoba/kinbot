@@ -6,10 +6,10 @@
 // home or config folder, and signing in with the default one would sign in the wrong account.
 // This file holds the pieces that don't need T3: the table, the process (its own group, killed as a group, a minimal
 // environment) and the reading of what the CLI prints. `providers.mts` runs them.
-import { execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { botsIsolated, findBinary, mayRun } from "./binaries.mts";
+import { botsIsolated, findBinary, mayRun, startable } from "./binaries.mts";
 
 export type CliKind = "login" | "install";
 export type CliMethod = "browser" | "device";
@@ -86,6 +86,15 @@ const ENV_KEYS = [
   "XDG_CACHE_HOME",
   "XDG_STATE_HOME",
   "XDG_RUNTIME_DIR",
+  // Windows' own: the home, the apps' data and the temp folder, and what starting a program there needs.
+  "USERPROFILE",
+  "APPDATA",
+  "LOCALAPPDATA",
+  "TEMP",
+  "TMP",
+  "SystemRoot",
+  "PATHEXT",
+  "ComSpec",
   "CLAUDE_CONFIG_DIR",
   "CODEX_HOME",
   "SSL_CERT_FILE",
@@ -213,13 +222,16 @@ export function spawnProcess({
   /** Where the group is written down while it runs, for a gateway that dies before it can stop it. */
   registry?: FlowRegistry;
 }): CliProcess {
+  const windows = process.platform === "win32";
+  const { windowsVerbatimArguments, ...start } = startable(command, args);
   // Its own group, so the stop reaches the helpers a CLI starts (a callback server, curl, bash), not only the CLI.
-  const child = spawn(command, args, {
+  const child = spawn(start.command, start.args, {
     cwd,
     env,
-    detached: process.platform !== "win32",
+    detached: !windows,
     stdio: ["pipe", "pipe", "pipe"],
     windowsHide: true,
+    windowsVerbatimArguments,
   });
   if (registry && child.pid && process.platform !== "win32") registry.add({ pid: child.pid, command });
   const listeners: ((text: string) => void)[] = [];
@@ -230,8 +242,10 @@ export function spawnProcess({
   child.stdin.on("error", () => {}); // a write after the CLI left is nothing to report
   const signal = (name: NodeJS.Signals) => {
     try {
-      if (process.platform !== "win32" && child.pid) process.kill(-child.pid, name);
-      else child.kill(name);
+      if (!windows && child.pid) process.kill(-child.pid, name);
+      // Windows has no groups: the CLI's tree is ended while the CLI, its root, is still there.
+      else if (windows && child.pid && child.exitCode === null && child.signalCode === null)
+        spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
     } catch {
       // already gone
     }

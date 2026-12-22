@@ -79,7 +79,7 @@ test("a second Claude is an instance of its own, with its own new folder, and th
   assert.deepEqual(s.fx.instances, {
     [id]: { driver: "claudeAgent", displayName: "Trabalho São Paulo", enabled: true, config: { homePath: dir } },
   });
-  assert.equal(statSync(dir).mode & 0o777, 0o700);
+  if (process.platform !== "win32") assert.equal(statSync(dir).mode & 0o777, 0o700);
   const made = await s.of(id);
   assert.deepEqual([made.name, made.signedIn, made.signIn, made.canRemove], ["Trabalho São Paulo", false, "t3", true]);
   assert.equal(JSON.stringify(await s.of("claudeAgent")), before);

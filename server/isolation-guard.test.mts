@@ -14,6 +14,7 @@ import {
 } from "./isolation-guard.mts";
 import { guardCommand, installGuard, T3_ESCAPE_TOOLS } from "./isolation.mts";
 import { T3_TOOL_RULES } from "./t3-tools-rules.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const OWN = "thread-own";
 const tool = (name: string) => `mcp__t3-code__${name}`;
@@ -84,7 +85,7 @@ const hook = (command: string, event: object | string, relayed = false) =>
     env: { ...process.env, T3CODE_THREAD_ID: OWN, KINBOT_T3_TOOLS: relayed ? "1" : "" },
   });
 
-test("the hook command refuses with exit 2, and refuses too when the guard can't run", (t) => {
+test("the hook command refuses with exit 2, and refuses too when the guard can't run", needsSandboxHost, (t) => {
   const root = mkdtempSync(path.join(tmpdir(), "isolation-guard-"));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   installGuard(path.join(root, "bin"));
@@ -308,21 +309,25 @@ test("the preview browser opens only in its default profile", () => {
   }
 });
 
-test("the hook runs the list: refused off it, own thread passes, and through the gateway its own list", (t) => {
-  const root = mkdtempSync(path.join(tmpdir(), "isolation-guard-"));
-  t.after(() => rmSync(root, { recursive: true, force: true }));
-  installGuard(path.join(root, "bin"));
-  const command = guardCommand(process.execPath, root);
-  const call = (name: string, input: object, relayed = false) =>
-    hook(command, { tool_name: tool(name), tool_input: input }, relayed);
-  assert.equal(call("t3_thread_read", { threadId: OWN }).status, 0);
-  const other = call("t3_thread_read", { threadId: "another-bots-thread" });
-  assert.equal(other.status, 2);
-  assert.match(other.stderr, /only this conversation/);
-  assert.equal(call("t3_thread_list", {}).status, 2);
-  assert.equal(call("t3_thread_list", {}, true).status, 0, "the gateway lists only the bot's own");
-  for (const relayed of [false, true]) {
-    assert.equal(call("tool_call", { name: "t3_thread_read" }, relayed).status, 2);
-    assert.equal(call("t3_new_tool", {}, relayed).status, 2);
-  }
-});
+test(
+  "the hook runs the list: refused off it, own thread passes, and through the gateway its own list",
+  needsSandboxHost,
+  (t) => {
+    const root = mkdtempSync(path.join(tmpdir(), "isolation-guard-"));
+    t.after(() => rmSync(root, { recursive: true, force: true }));
+    installGuard(path.join(root, "bin"));
+    const command = guardCommand(process.execPath, root);
+    const call = (name: string, input: object, relayed = false) =>
+      hook(command, { tool_name: tool(name), tool_input: input }, relayed);
+    assert.equal(call("t3_thread_read", { threadId: OWN }).status, 0);
+    const other = call("t3_thread_read", { threadId: "another-bots-thread" });
+    assert.equal(other.status, 2);
+    assert.match(other.stderr, /only this conversation/);
+    assert.equal(call("t3_thread_list", {}).status, 2);
+    assert.equal(call("t3_thread_list", {}, true).status, 0, "the gateway lists only the bot's own");
+    for (const relayed of [false, true]) {
+      assert.equal(call("tool_call", { name: "t3_thread_read" }, relayed).status, 2);
+      assert.equal(call("t3_new_tool", {}, relayed).status, 2);
+    }
+  },
+);

@@ -32,6 +32,7 @@ import {
   writeContainerBots,
 } from "./isolation.mts";
 import { later } from "./test-cleanup.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const bwrap = bwrapStatus();
 const needsBwrap = { skip: !bwrap.ok && (bwrap.ok ? "" : bwrap.reason) };
@@ -272,7 +273,7 @@ test(
   },
 );
 
-test("only a bot's folder goes on the wrapper's list", async (t) => {
+test("only a bot's folder goes on the wrapper's list", needsSandboxHost, async (t) => {
   const l = install(t, { bin: "/usr/bin/bwrap" });
   const bots = path.dirname(l.alpha);
   assert.deepEqual(
@@ -282,7 +283,7 @@ test("only a bot's folder goes on the wrapper's list", async (t) => {
 });
 
 const network = (settings: any) => settings.sandbox.network;
-test("Claude's own sandbox lets the allowed bot open a socket, and takes it back exactly", (t) => {
+test("Claude's own sandbox lets the allowed bot open a socket, and takes it back exactly", needsSandboxHost, (t) => {
   const l = install(t, { bin: "/usr/bin/bwrap" });
   const options = { plan: l.plan, botDir: l.alpha };
   assert.equal(network(applyClaudeHardening({}, options).settings), undefined);

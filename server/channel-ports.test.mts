@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
@@ -18,12 +18,14 @@ import { createTelegramService } from "./channel-service.mts";
 import { createChannelStore } from "./channel-store.mts";
 import { createChannelHub } from "./channels.mts";
 import { createDatabase } from "./db.mts";
+import { later } from "./test-cleanup.mts";
+import { fakeCli } from "./fake-cli.mts";
 
 const say = (key: MessageKey, params?: Params) => translate("en", key, params);
 
 async function folder(t: TestContext) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-channel-ports-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   return root;
 }
 
@@ -43,7 +45,7 @@ async function fakeT3(t: TestContext) {
     res.end(JSON.stringify(req.url === "/api/voice/transcribe" ? { text: " lights on " } : { ok: true }));
   });
   await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  t.after(() => {
+  later(t, () => {
     server.closeAllConnections();
     return new Promise<void>((resolve) => server.close(() => resolve()));
   });
@@ -128,9 +130,7 @@ test("a voice note is decoded and written down by this computer's T3, in the own
   const root = await folder(t);
   const t3 = await fakeT3(t);
   // A stand-in for ffmpeg: it takes the audio and gives four bytes of samples.
-  const ffmpeg = path.join(root, "ffmpeg");
-  await writeFile(ffmpeg, "#!/bin/sh\ncat >/dev/null\nprintf 'abcd'\n");
-  await chmod(ffmpeg, 0o755);
+  const ffmpeg = fakeCli(root, "ffmpeg", "cat >/dev/null\nprintf 'abcd'");
   const { ports: made } = ports(t3.baseUrl, { ffmpeg });
   assert.equal(await made.transcribe(Buffer.from("OggS"), "audio/ogg"), "lights on");
   const sent = t3.seen.find((entry) => entry.path === "/api/voice/transcribe")!;
@@ -150,7 +150,7 @@ test("the CLI's request is answered by the gateway through the keys' folder, and
   const keysDir = path.join(root, "keys");
   await mkdir(keysDir, { mode: 0o700 });
   const db = createDatabase(path.join(root, "kinbot.db"));
-  t.after(() => db.close());
+  later(t, () => db.close());
   const store = createChannelStore(db.raw);
   const hub = createChannelHub({
     store,
@@ -177,7 +177,7 @@ test("the CLI's request is answered by the gateway through the keys' folder, and
     requestPollMs: 20,
   });
   await service.start();
-  t.after(() => service.stop());
+  later(t, () => service.stop());
   const said: string[] = [];
   const io = {
     keysDir,
@@ -208,9 +208,7 @@ test("ffmpeg reads only the pipe, as the one container the audio's type names; a
   const root = await folder(t);
   const t3 = await fakeT3(t);
   const argsFile = path.join(root, "args");
-  const ffmpeg = path.join(root, "ffmpeg");
-  await writeFile(ffmpeg, `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\ncat >/dev/null\nprintf 'abcd'\n`);
-  await chmod(ffmpeg, 0o755);
+  const ffmpeg = fakeCli(root, "ffmpeg", `printf '%s\\n' "$@" > '${argsFile}'\ncat >/dev/null\nprintf 'abcd'`);
   const { ports: made } = ports(t3.baseUrl, { ffmpeg });
   const args = async () => (await readFile(argsFile, "utf8")).trim().split("\n");
 
@@ -258,7 +256,7 @@ await askGateway(${JSON.stringify(root)}, { action: "connect", token: "123456789
 `,
     );
     const child = spawn(process.execPath, [script], { stdio: "ignore" });
-    t.after(() => {
+    later(t, () => {
       if (child.exitCode === null) child.kill("SIGKILL");
     });
     const end = Date.now() + 10_000;

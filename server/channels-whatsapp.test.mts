@@ -34,6 +34,7 @@ import {
 } from "./channels.mts";
 import { createDatabase } from "./db.mts";
 import { createKeyRotation } from "./rotate-keys.mts";
+import { later } from "./test-cleanup.mts";
 import { decrypt } from "./vault.mts";
 
 const ME = { id: "5511987654321:7@s.whatsapp.net", lid: "123456789012345:7@lid", name: "Bruno" };
@@ -238,7 +239,7 @@ function fakeKinbot() {
 
 async function setup(t: TestContext, { link = true } = {}) {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-whatsapp-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const wa = fakeLibrary();
   const kinbot = fakeKinbot();
   const logs: string[] = [];
@@ -263,7 +264,7 @@ async function setup(t: TestContext, { link = true } = {}) {
     return { store, hub, config, service };
   };
   let parts = make();
-  t.after(async () => {
+  later(t, async () => {
     await parts.service.stop();
     await parts.hub.stop();
     db.close();
@@ -672,7 +673,7 @@ test("only the library bridge imports the real library, and only when it is aske
 
 test("replacing the vault key re-seals the WhatsApp session, and a change made during it is kept", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-whatsapp-keys-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   const keys = path.join(root, "keys");
   const file = path.join(keys, "whatsapp.json");
   const keyFile = path.join(keys, "vault-key");
@@ -856,7 +857,7 @@ test("letting go of a link WhatsApp can't be reached for tells the owner to remo
 
 test("the session's text is made only when it is written: often-changing keys write at most every 15 s, credentials at once", async (t) => {
   const root = await mkdtemp(path.join(tmpdir(), "kinbot-whatsapp-writes-"));
-  t.after(() => rm(root, { recursive: true, force: true }));
+  later(t, () => rm(root, { recursive: true, force: true }));
   let writes = 0;
   const file = path.join(root, "keys", "whatsapp.json");
   const config = createWhatsAppConfig({

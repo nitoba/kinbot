@@ -2,7 +2,7 @@
 // never in the bot's own `.bot/bot.json`: Kinbot tells every bot to edit that file, so a level kept there could be
 // raised by the bot itself. The mapping from level to T3's runtime mode is shared/access-level.mts.
 import { randomUUID } from "node:crypto";
-import { constants, promises as fs } from "node:fs";
+import { promises as fs } from "node:fs";
 import path from "node:path";
 import {
   ACCESS_LEVELS,
@@ -14,7 +14,7 @@ import {
 import { hasNever, modeUnderRules, type ApprovalRule } from "../shared/approval-rules.mts";
 import { CHAT_TAG, NEW_CHAT_TITLE, isTaggedBotChat, type BotChatThread } from "../shared/bot-chat.mts";
 import { isT3Timeout } from "./t3rpc.mts";
-import { replaceFile } from "./safe-write.mts";
+import { replaceFile, openNoLink } from "./safe-write.mts";
 
 /** A bot's own level by slug. A Map, so a slug like `constructor` is never read off the prototype. */
 export type AccessLevels = ReadonlyMap<string, AccessLevel>;
@@ -91,8 +91,6 @@ export function createAccessLevelStore({
 }
 export type AccessLevelStore = ReturnType<typeof createAccessLevelStore>;
 
-const READ_NO_LINK = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0);
-
 /**
  * Moves the access levels from `.botapp` (under the bots' folder, where a bot in the sandbox can write) to the keys' folder, where it
  * can't: a bot that could write `full-access` for itself would unlock everything. It never loses a person's levels:
@@ -143,7 +141,7 @@ export async function migrateAccessLevels({
   }
   let parsed: unknown;
   try {
-    const handle = await fs.open(oldFile, READ_NO_LINK);
+    const handle = await openNoLink(oldFile);
     try {
       const stat = await handle.stat();
       if (!stat.isFile() || stat.size > 1 << 20) throw new Error("not a regular file of a sensible size");

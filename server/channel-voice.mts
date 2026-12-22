@@ -2,6 +2,7 @@
 // speech model, `POST /api/voice/transcribe`, which takes 16 kHz mono Float32 samples. A chat app's voice note is Opus in
 // Ogg (Telegram) or similar, so `ffmpeg` turns it into those samples first; the audio never leaves the computer.
 import { spawn } from "node:child_process";
+import { startable } from "./binaries.mts";
 import type { MessageKey, Params } from "../shared/i18n/index.mts";
 
 type Say = (key: MessageKey, params?: Params) => string;
@@ -58,31 +59,32 @@ export function decodeAudio(
   { timeoutMs = 60_000 }: { timeoutMs?: number } = {},
 ) {
   return new Promise<Buffer>((resolve, reject) => {
-    const child = spawn(
-      ffmpeg,
-      [
-        "-hide_banner",
-        "-loglevel",
-        "error",
-        "-nostdin",
-        "-protocol_whitelist",
-        "pipe",
-        "-f",
-        format,
-        "-i",
-        "pipe:0",
-        "-t",
-        String(MAX_SPEECH_SECONDS),
-        "-f",
-        "f32le",
-        "-ac",
-        "1",
-        "-ar",
-        String(SPEECH_SAMPLE_RATE),
-        "pipe:1",
-      ],
-      { stdio: ["pipe", "pipe", "pipe"], env: { PATH: process.env.PATH ?? "/usr/bin:/bin" } },
-    );
+    const { command, args, windowsVerbatimArguments } = startable(ffmpeg, [
+      "-hide_banner",
+      "-loglevel",
+      "error",
+      "-nostdin",
+      "-protocol_whitelist",
+      "pipe",
+      "-f",
+      format,
+      "-i",
+      "pipe:0",
+      "-t",
+      String(MAX_SPEECH_SECONDS),
+      "-f",
+      "f32le",
+      "-ac",
+      "1",
+      "-ar",
+      String(SPEECH_SAMPLE_RATE),
+      "pipe:1",
+    ]);
+    const child = spawn(command, args, {
+      stdio: ["pipe", "pipe", "pipe"],
+      env: { PATH: process.env.PATH ?? "/usr/bin:/bin" },
+      windowsVerbatimArguments,
+    });
     const out: Buffer[] = [];
     let size = 0;
     const limit = MAX_SPEECH_SECONDS * SPEECH_SAMPLE_RATE * 4 + 4096;

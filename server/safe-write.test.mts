@@ -198,7 +198,7 @@ test("replaceFile and replaceFileSync replace a link at the file, never write th
     await write(file);
     assert.equal(await readFile(target, "utf8"), UNTOUCHED, name);
     assert.equal(await readFile(file, "utf8"), "gateway's", name);
-    assert.equal((await stat(file)).mode & 0o777, 0o600, name);
+    if (process.platform !== "win32") assert.equal((await stat(file)).mode & 0o777, 0o600, name);
   }
 });
 
@@ -276,7 +276,9 @@ test("unreadableFolder names a folder's access error, and throws every other err
       null,
       "a missing folder is judged by the path it would have",
     );
-    assert.equal(await unreadableFolder(path.join(root, "file", "project")), "ENOTDIR");
+    // Windows says such a path isn't there.
+    const behindFile = process.platform === "win32" ? null : "ENOTDIR";
+    assert.equal(await unreadableFolder(path.join(root, "file", "project")), behindFile);
     if (process.platform !== "win32" && process.getuid?.() !== 0) {
       await mkdir(path.join(root, "locked", "project"), { recursive: true });
       chmodSync(path.join(root, "locked"), 0);

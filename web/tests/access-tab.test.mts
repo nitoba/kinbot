@@ -215,7 +215,7 @@ test("isolation on: the sandbox card, the folders with their tags, what is locke
   assert.doesNotMatch(t, new RegExp(`${tilde("/.kinbot/bots")}(?!${SEP})`));
   assert.equal([...host.querySelectorAll(".kin-acc-tag")].filter((el) => el.textContent === "read & write").length, 1);
   assert.match(t, /Hidden: your keys, T3's data, other bots, and 8 more/);
-  assert.match(t, new RegExp(`This bot can read your SSH keys \\(${tilde("/.ssh")}\\)`));
+  assert.match(t, /This bot can read your SSH keys \(~\/\.ssh\)/);
   assert.match(t, /T3 Code's conversations: its own, and it can message another bot\s*own/);
   assert.doesNotMatch(t, /Git over SSH|Your own T3 sessions/);
   assert.match(t, /Read-only: your settings, shell start-up and \d+ more places/);
@@ -506,7 +506,7 @@ test("a folder that appeared elsewhere comes in marked new on the next read, and
   await settle();
   const fresh = [...host.querySelectorAll("[data-new]")];
   assert.equal(fresh.length, 1);
-  assert.match(fresh[0]!.textContent.replace(/\u200b/g, ""), /Documents\/clientes/);
+  assert.match(fresh[0]!.textContent.replace(/\u200b/g, ""), new RegExp(tilde("/Documents/clientes")));
   assert.match(fresh[0]!.textContent, /new · read only$/);
 });
 

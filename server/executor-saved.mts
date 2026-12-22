@@ -6,9 +6,9 @@
 // The gateway reads this first and falls back to the `EXECUTOR_*` variables, so a setup in the environment keeps working. A
 // token in KINBOT_HOME's `.env` moves here once no older version can come back (`executor-copies.mts`), and a new one set there
 // takes its place. Nothing here talks to Executor: `executor-connect.mts` tests a token, and the gateway holds the resulting configuration.
-import { promises as fs, closeSync, constants, fstatSync, lstatSync, openSync, readFileSync } from "node:fs";
+import { promises as fs, closeSync, fstatSync, lstatSync, readFileSync } from "node:fs";
 import { executorConfiguration, type ExecutorConfiguration } from "./executor-config.mts";
-import { replaceFile } from "./safe-write.mts";
+import { replaceFile, openNoLinkSync } from "./safe-write.mts";
 
 export type SavedExecutor = {
   backend: "cloud" | "self-hosted";
@@ -66,7 +66,7 @@ export function parseSaved(raw: unknown): SavedExecutor | null {
 export function readPrivate(file: string): string | null {
   let descriptor: number | undefined;
   try {
-    descriptor = openSync(file, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    descriptor = openNoLinkSync(file);
     const stat = fstatSync(descriptor);
     if (!stat.isFile() || stat.size > 16_384) return null;
     if (process.platform !== "win32") {

@@ -140,7 +140,9 @@ test(
     const servedFile = path.join(buildDir, "must-not-serve.token");
     await writeFile(servedFile, TOKEN, { mode: 0o600 });
     try {
-      for (const tokenFile of [path.join(root, "missing"), publicFile, link, malformed, servedFile]) {
+      // Windows has no mode bits, so no file there reads as public.
+      const open = process.platform === "win32" ? [] : [publicFile];
+      for (const tokenFile of [path.join(root, "missing"), ...open, link, malformed, servedFile]) {
         await assert.rejects(
           startLivePwaDev({ gateway: remote.origin, tokenFile, buildDir, hmrPort: 0, pwaPort: 0 }),
           /private regular token file/,
@@ -254,8 +256,9 @@ test(
         await (await fetch(loop.pwaUrl + "/sw.js")).text(),
         await readFile(path.join(buildDir, "sw.js"), "utf8"),
       );
-      const denied = await fetch(loop.hmrUrl + "/@fs" + tokenFile);
-      assert.equal(denied.status, 403);
+      const denied = await fetch(loop.hmrUrl + "/@fs/" + tokenFile.replaceAll("\\", "/").replace(/^\//, ""));
+      // On Windows Vite looks for `/@fs/` on the drive it runs from only: for a file on another one it answers with the page.
+      if (path.parse(tokenFile).root === path.parse(web).root) assert.equal(denied.status, 403);
       assert.doesNotMatch(await denied.text(), /fixture\.private\.signature/);
       const replacement = "replacement.private.signature";
       await writeFile(tokenFile, replacement);

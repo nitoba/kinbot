@@ -296,7 +296,10 @@ const hangs: Transport = ({ signal }) =>
   new Promise((_, reject) => signal.addEventListener("abort", () => reject(new Error("aborted")), { once: true }));
 const neverAnswers = () => new Promise<string[]>(() => {});
 
-test("the whole probe has a deadline, however each request behaves", async () => {
+test("the whole probe has a deadline, however each request behaves", async (t) => {
+  // A real request's socket keeps the process alive until the deadline; these fakes have none, and Node 22 ends the file.
+  const alive = setInterval(() => {}, 1000);
+  t.after(() => clearInterval(alive));
   const transport = hangs;
   const started = Date.now();
   const result = await probeOAuth("https://mcp.example.test/mcp", {

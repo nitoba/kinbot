@@ -94,6 +94,7 @@ test("isolated bots with no sandbox run no check: the routine runs as before", a
       script: "echo '{\"new\": false}'",
     });
     assert.deepEqual(result, { outcome: "failed", error: "no sandbox" });
+    if (process.platform === "win32") return; // a check is a /bin/sh script: there it fails, and the routine runs as before
     // Not isolated, a bot already runs as the owner: the script runs as a plain child in its folder.
     const plain = await runCheck({
       botDir: root,

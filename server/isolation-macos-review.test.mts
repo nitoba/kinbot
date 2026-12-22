@@ -34,6 +34,7 @@ import {
   sandboxExecStatus,
   SANDBOX_EXEC,
 } from "./isolation-macos.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const status = process.platform === "darwin" ? sandboxExecStatus() : null;
 const onMac = { skip: !status?.ok && (status ? status.reason : "macOS only (sandbox-exec)") };
@@ -128,28 +129,32 @@ const answers = (text: string) =>
 
 // --- 1. `.bot/tmp` swapped for a link while sessions start ---------------------------------------------------------------------------
 
-test("the Mac wrapper resolves no folder a bot can swap into its profile, and makes its folders inside a sandbox", () => {
-  const plan = isolationPlan({
-    home: "/Users/me",
-    kinbotHome: "/Users/me/.kinbot",
-    botsRoot: "/Users/me/.kinbot/bots",
-    vaultFile: "/Users/me/.kinbot/vault.enc",
-    vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-    adoptedProjects: ["/Users/me/code/app"],
-  });
-  const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/claude", plan, profile: "/p.sb" });
-  assert.doesNotMatch(script, /readlink -f -- "\$tb/);
-  assert.match(script, /T=\$tb\/tmp;/);
-  assert.match(
-    script,
-    /"\$SANDBOX" -p '[^']*\(allow file-write\* \(subpath \(param "DIR"\)\)\)' -D DIR="\$td" \/bin\/mkdir/,
-  );
-  // The project is the path as written, and one that has become a link stops the session.
-  assert.match(
-    script,
-    /p='\/Users\/me\/code\/app'; r=\$\(readlink -f -- "\$p"\) && \[ "\$r" != "\$p" \] && case "\$w\/" in "\$r"\/\*\) fail/,
-  );
-});
+test(
+  "the Mac wrapper resolves no folder a bot can swap into its profile, and makes its folders inside a sandbox",
+  needsSandboxHost,
+  () => {
+    const plan = isolationPlan({
+      home: "/Users/me",
+      kinbotHome: "/Users/me/.kinbot",
+      botsRoot: "/Users/me/.kinbot/bots",
+      vaultFile: "/Users/me/.kinbot/vault.enc",
+      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+      adoptedProjects: ["/Users/me/code/app"],
+    });
+    const script = renderMacWrapper({ sandbox: SANDBOX_EXEC, claude: "/bin/claude", plan, profile: "/p.sb" });
+    assert.doesNotMatch(script, /readlink -f -- "\$tb/);
+    assert.match(script, /T=\$tb\/tmp;/);
+    assert.match(
+      script,
+      /"\$SANDBOX" -p '[^']*\(allow file-write\* \(subpath \(param "DIR"\)\)\)' -D DIR="\$td" \/bin\/mkdir/,
+    );
+    // The project is the path as written, and one that has become a link stops the session.
+    assert.match(
+      script,
+      /p='\/Users\/me\/code\/app'; r=\$\(readlink -f -- "\$p"\) && \[ "\$r" != "\$p" \] && case "\$w\/" in "\$r"\/\*\) fail/,
+    );
+  },
+);
 
 test(
   "a .bot or .bot/tmp swapped for a link to the home folder while sessions start never makes the home folder writable",
@@ -343,7 +348,7 @@ test("an owner's session on a Mac can't write preferences through cfprefsd eithe
   assert.notEqual(spawnSync("defaults", ["read", domain, "k"], { encoding: "utf8" }).stdout.trim(), "1");
 });
 
-test("every session's profile makes launchd's agents, login items and preferences read-only", () => {
+test("every session's profile makes launchd's agents, login items and preferences read-only", needsSandboxHost, () => {
   const profile = macProfile(
     isolationPlan({
       home: "/Users/me",
@@ -368,26 +373,30 @@ test("every session's profile makes launchd's agents, login items and preference
 
 // --- 4. A project that holds ~/.config, ~/.kinbot/bin or the whole home folder ----------------------------------------------------
 
-test("the profile denies again, after a session's own folders are allowed, what is hidden or read-only", () => {
-  const profile = macProfile(
-    isolationPlan({
-      home: "/Users/me",
-      kinbotHome: "/Users/me/.kinbot",
-      botsRoot: "/Users/me/.kinbot/bots",
-      vaultFile: "/Users/me/.kinbot/vault.enc",
-      vaultKeyFile: "/Users/me/.kinbot/.vault-key",
-      adoptedProjects: ["/Users/me"],
-    }),
-  );
-  const lastAllow = profile.lastIndexOf('(subpath (param "WORK"))');
-  for (const denied of [
-    '(subpath "/Users/me/.config")',
-    '(subpath "/Users/me/.kinbot/bin")',
-    '(literal "/Users/me/.kinbot")',
-  ])
-    assert.ok(profile.lastIndexOf(denied) > lastAllow, denied);
-  assert.ok(profile.lastIndexOf('(literal "/Users/me/.kinbot/.vault-key")') > lastAllow);
-});
+test(
+  "the profile denies again, after a session's own folders are allowed, what is hidden or read-only",
+  needsSandboxHost,
+  () => {
+    const profile = macProfile(
+      isolationPlan({
+        home: "/Users/me",
+        kinbotHome: "/Users/me/.kinbot",
+        botsRoot: "/Users/me/.kinbot/bots",
+        vaultFile: "/Users/me/.kinbot/vault.enc",
+        vaultKeyFile: "/Users/me/.kinbot/.vault-key",
+        adoptedProjects: ["/Users/me"],
+      }),
+    );
+    const lastAllow = profile.lastIndexOf('(subpath (param "WORK"))');
+    for (const denied of [
+      '(subpath "/Users/me/.config")',
+      '(subpath "/Users/me/.kinbot/bin")',
+      '(literal "/Users/me/.kinbot")',
+    ])
+      assert.ok(profile.lastIndexOf(denied) > lastAllow, denied);
+    assert.ok(profile.lastIndexOf('(literal "/Users/me/.kinbot/.vault-key")') > lastAllow);
+  },
+);
 
 test(
   "a session in a project that is the whole home folder writes in it, but not ~/.config, Kinbot's or the shell's",

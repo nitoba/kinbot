@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Explicit local frontend over an authenticated, SSH-forwarded existing gateway.
-import { constants, closeSync, fstatSync, openSync, readFileSync, realpathSync } from "node:fs";
+import { constants, closeSync, fstatSync, lstatSync, openSync, readFileSync, realpathSync } from "node:fs";
 import { access, mkdtemp, rm } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { createInterface } from "node:readline";
@@ -103,10 +103,13 @@ function tokenReader(tokenFile: unknown, buildDir: string) {
     try {
       const canonical = realpathSync(tokenFile);
       if (within(repo, canonical) || within(buildDir, canonical)) throw credentialError();
+      if (lstatSync(tokenFile).isSymbolicLink()) throw credentialError(); // Windows has no O_NOFOLLOW
       descriptor = openSync(tokenFile, constants.O_RDONLY | constants.O_NOFOLLOW);
       const stat = fstatSync(descriptor);
-      if (!stat.isFile() || stat.mode & 0o077 || stat.size > 8192 || (process.getuid && stat.uid !== process.getuid()))
-        throw credentialError();
+      // Windows has no mode bits (every file reads 0666): there the folder's own permissions keep it private.
+      const shared =
+        process.platform !== "win32" && (stat.mode & 0o077 || (process.getuid && stat.uid !== process.getuid()));
+      if (!stat.isFile() || shared || stat.size > 8192) throw credentialError();
       const token = readFileSync(descriptor, "utf8").trim();
       if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token)) throw credentialError();
       return token;

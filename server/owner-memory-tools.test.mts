@@ -52,12 +52,12 @@ test("OpenCode's form follows the owner's file: servers by default, the flat for
     "no ai-memory: nothing to follow",
   );
   assert.deepEqual(openCodeUserConfigs("/h", {}), [
-    "/h/.config/opencode/opencode.json",
-    "/h/.config/opencode/opencode.jsonc",
+    path.join("/h/.config/opencode/opencode.json"),
+    path.join("/h/.config/opencode/opencode.jsonc"),
   ]);
-  assert.deepEqual(openCodeUserConfigs("/h", { XDG_CONFIG_HOME: "/x" })[0], "/x/opencode/opencode.json");
-  assert.equal(kiroUserConfig("/h", {}), "/h/.kiro/settings/mcp.json");
-  assert.equal(kiroUserConfig("/h", { KIRO_HOME: "/k" }), "/k/settings/mcp.json");
+  assert.deepEqual(openCodeUserConfigs("/h", { XDG_CONFIG_HOME: "/x" })[0], path.join("/x/opencode/opencode.json"));
+  assert.equal(kiroUserConfig("/h", {}), path.join("/h/.kiro/settings/mcp.json"));
+  assert.equal(kiroUserConfig("/h", { KIRO_HOME: "/k" }), path.join("/k/settings/mcp.json"));
 });
 
 test("a bot's opencode.json holds the owner's memory server switched off, whatever else it has", () => {

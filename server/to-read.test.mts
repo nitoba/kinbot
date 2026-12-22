@@ -101,7 +101,7 @@ test("a secret in a result comes out as a mark, in the file and in the list", as
   assert.equal((await store.list())[0]!.text, "the password is ⟦secret⟧");
   secret = "dentist"; // a secret saved later is masked at once
   assert.match((await store.list())[0]!.text, /⟦secret⟧/u);
-  assert.equal(statSync(file).mode & 0o777, 0o600);
+  if (process.platform !== "win32") assert.equal(statSync(file).mode & 0o777, 0o600);
 });
 
 test("mark all as read; a file that can't be read is nothing to read; a restart keeps what was read", async (t) => {

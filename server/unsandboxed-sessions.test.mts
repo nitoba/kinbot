@@ -5,6 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { testDir } from "./testdirs.mts";
 import { programOf, unsandboxedSessions } from "./unsandboxed-sessions.mts";
+import { needsSandboxHost } from "./test-platform.mts";
 
 const UID = 1000;
 
@@ -120,29 +121,33 @@ test("a versioned release is found by its install path, by its folder, and by th
   assert.equal(programOf({ exe: "/usr/bin/vim", argv: ["vim", "claude.md"], known }), null);
 });
 
-test("a session the wrapper started is not listed, but another program called bwrap above it (Flatpak's) does not make it sandboxed", async () => {
-  const { root, add } = table();
-  add(100, { name: "t3" });
-  add(150, { name: "bwrap", ppid: 100, exe: BWRAP });
-  add(160, { name: "bwrap", ppid: 150, exe: BWRAP }); // the process the namespace makes
-  add(200, { name: "claude", ppid: 160, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
-  assert.deepEqual(await list(root), []);
-  const flatpak = table();
-  flatpak.add(100, { name: "t3" });
-  flatpak.add(150, { name: "bwrap", ppid: 100, exe: "/usr/libexec/flatpak-bwrap" });
-  flatpak.add(200, { name: "claude", ppid: 150, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
-  assert.equal((await list(flatpak.root)).length, 1, "it is not the wrapper's bwrap");
-  // A bwrap far above (a desktop's own sandbox) isn't this session's wrapper either.
-  const far = table();
-  far.add(50, { name: "bwrap", exe: BWRAP });
-  far.add(51, { name: "bash", ppid: 50 });
-  far.add(52, { name: "bash", ppid: 51 });
-  far.add(53, { name: "bash", ppid: 52 });
-  far.add(54, { name: "bash", ppid: 53 });
-  far.add(55, { name: "t3", ppid: 54 });
-  far.add(200, { name: "claude", ppid: 55, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
-  assert.equal((await list(far.root)).length, 1);
-});
+test(
+  "a session the wrapper started is not listed, but another program called bwrap above it (Flatpak's) does not make it sandboxed",
+  needsSandboxHost,
+  async () => {
+    const { root, add } = table();
+    add(100, { name: "t3" });
+    add(150, { name: "bwrap", ppid: 100, exe: BWRAP });
+    add(160, { name: "bwrap", ppid: 150, exe: BWRAP }); // the process the namespace makes
+    add(200, { name: "claude", ppid: 160, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
+    assert.deepEqual(await list(root), []);
+    const flatpak = table();
+    flatpak.add(100, { name: "t3" });
+    flatpak.add(150, { name: "bwrap", ppid: 100, exe: "/usr/libexec/flatpak-bwrap" });
+    flatpak.add(200, { name: "claude", ppid: 150, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
+    assert.equal((await list(flatpak.root)).length, 1, "it is not the wrapper's bwrap");
+    // A bwrap far above (a desktop's own sandbox) isn't this session's wrapper either.
+    const far = table();
+    far.add(50, { name: "bwrap", exe: BWRAP });
+    far.add(51, { name: "bash", ppid: 50 });
+    far.add(52, { name: "bash", ppid: 51 });
+    far.add(53, { name: "bash", ppid: 52 });
+    far.add(54, { name: "bash", ppid: 53 });
+    far.add(55, { name: "t3", ppid: 54 });
+    far.add(200, { name: "claude", ppid: 55, cmd: ["claude"], cwd: "/bots/writer", exe: known.claude });
+    assert.equal((await list(far.root)).length, 1);
+  },
+);
 
 test("a session you started yourself (no T3 Code above it) is marked as yours, not as a bot's thread", async () => {
   const { root, add } = table();

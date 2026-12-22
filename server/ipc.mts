@@ -13,8 +13,11 @@ import type { Readable, Writable } from "node:stream";
 
 /** The descriptor the child finds the channel on. */
 export const CHANNEL_FD = 3;
-/** `spawn`'s `stdio` for a child that gets a channel: stdin closed, output shared, the pipe on fd 3. */
-export const CHANNEL_STDIO: StdioOptions = ["ignore", "inherit", "inherit", "pipe"];
+/**
+ * `spawn`'s `stdio` for a child that gets a channel: stdin closed, output shared, the pipe on fd 3. "overlapped" is "pipe" everywhere but
+ * Windows, where a plain pipe does one thing at a time: the child's waiting read held back everything it wrote.
+ */
+export const CHANNEL_STDIO: StdioOptions = ["ignore", "inherit", "inherit", "overlapped"];
 /**
  * The launch marker: a child opens fd 3 only when its parent set this to the descriptor. Any socket or FIFO a process
  * happens to inherit on fd 3 is someone else's, and its closing must not stop a gateway.
@@ -134,8 +137,8 @@ export function openChannelToParent(
   try {
     const stat = fstatSync(fd);
     // Windows doesn't report an inherited pipe as a socket or FIFO the way POSIX does; there the marker is the proof,
-    // and an open descriptor is enough.
-    if (process.platform !== "win32" && !stat.isSocket() && !stat.isFIFO()) return undefined;
+    // and an open descriptor that isn't a file is enough.
+    if (process.platform === "win32" ? stat.isFile() : !stat.isSocket() && !stat.isFIFO()) return undefined;
   } catch {
     return undefined;
   }

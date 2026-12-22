@@ -256,10 +256,10 @@ export const sessionIdStep = `si=; sr=; sn=; for a in "$@"; do case "$sn" in id)
  * user's runtime folder. A folder that isn't there is made first, or one made while the session runs would show. The conversation's own
  * part of Claude's is put back at the same path, so what it leaves there is still there when it goes on, and T3, outside, can show a
  * picture the bot made in it; `tmp` in the thread's view says which it is (`t3-tools-proxy.mts`). After `e` and `V`. Its own names start
- * with `t`, but for `tt`, `tb` and `td`. `tp`: closed to other users, where bubblewrap can (0.5 on); only this session sees them anyway.
+ * with `t`, but for `tt`, `tb` and `td`. An unset variable is skipped: some `readlink` (Ubuntu's) take an empty path for the folder it is in. `tp`: closed to other users, where bubblewrap can (0.5 on); only this session sees them anyway.
  */
 export const tempStep =
-  `tp=; "$BWRAP" --die-with-parent --dev-bind / / --perms 0700 --tmpfs /tmp -- true >/dev/null 2>&1 && tp="--perms 0700"; tu=$(id -u); tq=$(readlink -f -- "\${CLAUDE_CODE_TMPDIR:-\${TMPDIR:-/tmp}}"); for tr in /tmp "\${TMPDIR:-}" "\${CLAUDE_CODE_TMPDIR:-}" "\${XDG_RUNTIME_DIR:-/run/user/$tu}"; do tr=$(readlink -f -- "$tr") && [ -d "$tr" ] && [ -w "$tr" ] || continue; ` +
+  `tp=; "$BWRAP" --die-with-parent --dev-bind / / --perms 0700 --tmpfs /tmp -- true >/dev/null 2>&1 && tp="--perms 0700"; tu=$(id -u); tq=$(readlink -f -- "\${CLAUDE_CODE_TMPDIR:-\${TMPDIR:-/tmp}}"); for tr in /tmp "\${TMPDIR:-}" "\${CLAUDE_CODE_TMPDIR:-}" "\${XDG_RUNTIME_DIR:-/run/user/$tu}"; do [ -n "$tr" ] && tr=$(readlink -f -- "$tr") && [ -d "$tr" ] && [ -w "$tr" ] || continue; ` +
   `tx=$(readlink -f -- "\${XDG_RUNTIME_DIR:-/run/user/$tu}"); for tn in ${PRIVATE_TEMP.map((name) => name.replace("UID", "$tu")).join(" ")}; do [ "$tr" = "$tx" ] && case "$tn" in cc-*) ;; *) continue ;; esac; mkdir -m 700 -- "$tr/$tn" 2>/dev/null; tf=$(readlink -f -- "$tr/$tn") && [ -d "$tf" ] && [ -O "$tf" ] && ! holds "$tf" || continue; ` +
   `[ "$tr/$tn" = "$tq/claude-$tu" ] && [ -n "$e" ] && [ -n "$si" ] && room "$tf/$e" && room "$tf/$e/$si" && { set -- --bind "$tf/$e/$si" "$tf/$e/$si" "$@"; [ -n "$V" ] && ln -sfn -- "$tf/$e/$si" "$V/tmp"; }; set -- $tp --tmpfs "$tf" "$@"; done; ` +
   `for tf in ${PRIVATE_TEMP_FILES.map((start) => `"$tr"/${start}*`).join(" ")}; do [ -O "$tf" ] && [ ! -L "$tf" ] || continue; if [ -d "$tf" ]; then set -- --tmpfs "$tf" "$@"; elif [ -f "$tf" ]; then set -- --dev-bind /dev/null "$tf" "$@"; fi; done; done;`;

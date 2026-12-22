@@ -92,10 +92,10 @@ async function install(
     script: renderWrapper({ bwrap: bin, claude: fake, plan, relay }),
     people: peopleSettings(botsRoot),
   });
-  function start(script: string, { thread = "t-people", cwd = bot } = {}) {
+  function start(script: string, { thread = "t-people", cwd = bot, path: PATH = process.env.PATH } = {}) {
     const child = spawn(shell || wrapper, shell ? [wrapper, script] : [script], {
       cwd,
-      env: { PATH: process.env.PATH, HOME: home, ...(thread ? { T3CODE_THREAD_ID: thread } : {}) },
+      env: { PATH, HOME: home, ...(thread ? { T3CODE_THREAD_ID: thread } : {}) },
       stdio: ["ignore", "pipe", "pipe"],
     });
     let out = "";
@@ -173,6 +173,25 @@ test(
       const all = { ...plants, ...WORK, "bot-moved": moved! };
       assert.deepEqual(could((await l.start(tries(all), { thread: "t-owner" })).out), Object.keys(all));
     }
+  },
+);
+
+test(
+  "nothing is left in the bot's folder where readlink takes an empty path for the current one",
+  needsBwrap,
+  async (t) => {
+    const l = await install(t);
+    ownersConversations(l.plan);
+    const bin = testDir("readlink-");
+    const real = findBinary("readlink")!;
+    writeFileSync(
+      path.join(bin, "readlink"),
+      `#!/bin/sh\nfor a in "$@"; do last=$a; done\n[ -n "$last" ] || exec pwd\nexec ${real} "$@"\n`,
+    );
+    chmodSync(path.join(bin, "readlink"), 0o755);
+    const before = readdirSync(l.bot).toSorted();
+    await l.start("true", { path: `${bin}:${process.env.PATH}` });
+    assert.deepEqual(readdirSync(l.bot).toSorted(), before);
   },
 );
 

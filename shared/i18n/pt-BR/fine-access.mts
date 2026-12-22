@@ -75,7 +75,7 @@ export const PT_FINE_ACCESS: Record<keyof typeof EN_FINE_ACCESS, string> = {
   "tools.free.ownerOnly": "Só o dono do servidor pode ligar.",
   "tools.free.on.title": "“Sem limites” está ligado",
   "tools.free.on.text":
-    "{bot} pode enviar, pagar e apagar em todos os apps sem perguntar, também nos que você conectar depois. Ao desligar, o bot volta a como estava antes, e o que ele estiver fazendo nos apps é interrompido.",
+    "{bot} pode enviar, pagar e apagar em todos os apps sem perguntar, também nos que você conectar depois. Ao desligar, o bot volta a como estava antes. O que ele já tiver começado nos apps ainda pode terminar.",
   "tools.free.since": "Ligado desde {when}, por {name}",
   "tools.free.sinceNoName": "Ligado desde {when}",
   "tools.free.parked": "Estes níveis estão guardados, mas não valem enquanto “Sem limites” estiver ligado.",

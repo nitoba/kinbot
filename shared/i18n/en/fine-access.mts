@@ -74,7 +74,7 @@ export const EN_FINE_ACCESS = {
   "tools.free.ownerOnly": "Only the server's owner can turn this on.",
   "tools.free.on.title": "No limits is on",
   "tools.free.on.text":
-    "{bot} can send, pay and delete in every app without asking, also in the ones you connect later. Turn it off and the bot goes back to how it was, and what it is doing in the apps is interrupted.",
+    "{bot} can send, pay and delete in every app without asking, also in the ones you connect later. Turn it off and the bot goes back to how it was. What it had already started in the apps may still finish.",
   "tools.free.since": "On since {when}, by {name}",
   "tools.free.sinceNoName": "On since {when}",
   "tools.free.parked": "These levels are kept, but don't apply while “No limits” is on.",

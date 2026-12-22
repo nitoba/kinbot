@@ -7932,7 +7932,8 @@ const server = http.createServer(async (req, res) => {
     // (#306) The Executor of the organization the page is in.
     // ("Acesso fino") Before anything is connected or changed in Executor, what is connected now is written down.
     if (p.startsWith("/api/executor") && req.method !== "GET") {
-      const adds = p === "/api/executor/install" || /^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/.test(p);
+      const adds =
+        p === "/api/executor/install" || /^\/api\/executor\/apps\/([^/]+)(?:\/(accounts|connections))?$/.test(p);
       const ready = await fineAccess.baseline(
         adds ? connectionsLink.executorOfOrg(requestOrganization(req)).profile : null,
       );

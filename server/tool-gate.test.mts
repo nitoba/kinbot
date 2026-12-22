@@ -357,6 +357,22 @@ test("an app connected later limits a bot of before: the new app asks, its progr
   assert.equal(executor.calls.length, 1);
 });
 
+test("when Executor's list can't be read, a limit already on stays on and an app of before stays as it was", async (t) => {
+  const { apps, tools, catalog, executor, tool, call, access } = await setup(t, { old: ["notas"] });
+  await access.baseline(["notas"]);
+  apps.push({ id: "app_2", slug: "bank", name: "Bank", status: "connected" });
+  tools.set("app_2", [{ name: "boleto.pay", description: "Pays a bill" }]);
+  catalog.invalidate();
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  catalog.invalidate();
+  apps.length = 0;
+  apps.push(null as never); // the list now fails
+  assert.match((await tool("notas", "execute", { code: "1" })).said, /programs can't be checked/);
+  assert.equal((await call("notas", "tools.gmail.messages.send", input)).said, "ran");
+  assert.doesNotMatch((await call("notas", "tools.bank.boleto.pay", {})).said, /^ran$/);
+  assert.equal(executor.calls.length, 1);
+});
+
 test("a path or a body written to slip past the check doesn't run", async (t) => {
   const { executor, tool, send, call } = await setup(t, { holdMs: 10 });
   for (const path of [

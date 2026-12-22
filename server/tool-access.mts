@@ -48,6 +48,8 @@ export type AccessFile = {
   bots: string[];
   /** Per Executor, the apps it had connected at its first list; "mcp": the owner's MCP servers at the first start. */
   baselines: Record<string, string[]>;
+  /** Per Executor, the apps seen connected after that: they stay limited for a bot of before even while the list can't be read. */
+  later: Record<string, string[]>;
   settings: Record<string, BotAccess>;
   /** The MCP servers the gateway has seen a bot call through it: only those can be limited. */
   routed: Record<string, string[]>;
@@ -82,6 +84,7 @@ function parseFile(value: unknown): AccessFile | null {
     seededAt: value.seededAt,
     bots: value.bots,
     baselines: value.baselines,
+    later: lists(value.later) ? value.later : {},
     settings,
     routed: value.routed,
   };
@@ -133,6 +136,7 @@ export function createToolAccessStore({
     seededAt: new Date().toISOString(),
     bots: [...bots],
     baselines: {},
+    later: {},
     settings: {},
     routed: {},
   });
@@ -286,9 +290,14 @@ export function createToolAccess({
     const list = await catalog.apps(slug);
     if (!key || !list) return null;
     const file = await store.read();
-    if (file !== "unreadable" && !file.baselines[key])
+    if (file === "unreadable") return list;
+    const connected = list.filter((app) => app.connected).map((app) => app.id);
+    const before = file.baselines[key];
+    if (!before || connected.some((id) => !before.includes(id) && !file.later[key]?.includes(id)))
       await store.change((next) => {
-        next.baselines[key] ??= list.filter((app) => app.connected).map((app) => app.id);
+        const first = (next.baselines[key] ??= connected);
+        const since = [...new Set([...(next.later[key] ?? []), ...connected.filter((id) => !first.includes(id))])];
+        if (since.length) next.later[key] = since;
       });
     return list;
   }
@@ -303,8 +312,8 @@ export function createToolAccess({
     if (Object.keys(file.settings[slug]?.apps ?? {}).some((id) => !id.startsWith("mcp:"))) return true;
     if (!file.bots.includes(slug)) return true;
     const list = await apps(slug).catch(() => undefined);
-    // Unlistable, and nobody limited this bot: it stays as it was.
-    if (!list) return false;
+    // Unlistable, and nobody limited this bot: it stays as it was, unless an app was already connected since.
+    if (!list) return Boolean(file.later[catalog.key(slug) ?? ""]?.length);
     const after = await store.read();
     if (after === "unreadable") return true;
     const key = catalog.key(slug)!;
@@ -344,10 +353,17 @@ export function createToolAccess({
       app = { id: appId, name: appId.slice(4) };
       tools = served.get(servedKey(slug, appId.slice(4)));
     } else {
-      const found = (await apps(slug).catch(() => null))?.find((one) => one.id === appId && one.connected);
+      const list = await apps(slug).catch(() => null);
+      const known = catalog.key(slug);
+      if (!list && known && stateOf(file, slug, known, appId) === "unchanged")
+        return { ok: true, level: "yes", app, tool: { name }, marks: [] };
+      const found = list?.find((one) => one.id === appId && one.connected);
       if (!found) return { ok: false, why: "unknown-app", app };
       app = { id: appId, name: found.name };
       key = catalog.key(slug)!;
+      // As it was: nothing of the app's needs reading to let it through.
+      if (stateOf(file, slug, key, appId) === "unchanged")
+        return { ok: true, level: "yes", app, tool: { name }, marks: [] };
       tools = await catalog.tools(slug, found).catch(() => undefined);
       if (tools && !tools.some((tool) => tool.name === name))
         tools = await catalog.tools(slug, found, { fresh: true }).catch(() => tools);

@@ -186,6 +186,7 @@ import { roomThreadIds } from "./room-preamble.mts";
 import { createRoutineHistoryRoutes } from "./routine-history.mts";
 import { createAwakeJournal } from "./awake-journal.mts"; // (#299) off, asleep, offline: why a routine was missed
 import { createKeepAwake } from "./keep-awake.mts"; // (#299) Keep the computer awake near routines
+import { createAppWatch } from "./app-watch.mts"; // what a connected e-mail or calendar has that is new
 import {
   clipLines,
   createChatWords,
@@ -326,6 +327,7 @@ import { createRoomRoutes, type PersonPresenter, type RoomBotView } from "./room
 import { createRoomDiscussions, followNotify, roomHasPending } from "./room-discussions.mts";
 import { createRoomDiscussionFlow, createRoomDiscussionRoutes } from "./room-routes.mts";
 import { createRoomMcpTools } from "./room-mcp.mts";
+import { neverSendsFile } from "../shared/approval-rules.mts";
 import { can } from "./permission-check.mts"; // (stage 4) what a role may do
 import { createLateWork, type LateThread } from "./late-work.mts"; // (custom roles) what a person started that outlives their turn
 import { changesRoutine, createRoutineAuthors, handleRoutineAuthors } from "./routine-authors.mts"; // (custom roles) whose a routine is
@@ -2132,6 +2134,28 @@ const routineTriggers = createRoutineTriggers({
     });
     events.emit("rooms");
   },
+  watch: createAppWatch({
+    executor: (slug) => {
+      const { profile } = connectionsLink.executorFor(slug);
+      if (!profile || !connectorBots.executorFor(slug)) return null;
+      const client = createExecutorClient(profile);
+      return {
+        key: `${profile.apiUrl} ${profile.organization}`,
+        apps: () => client.apps(),
+        tools: (id) => client.tools(id),
+      };
+    },
+    // By itself: a tool that asks a person first can't be used every five minutes.
+    mayRead: async (slug, app, tool) => {
+      if (neverSendsFile(await approvalRules.get(slug))) return "no";
+      const found = await fineAccess.access.check(slug, app, tool);
+      if (!found.ok) return found.why === "unreadable" ? "no" : "unknown";
+      return found.level === "yes" ? "yes" : "no";
+    },
+    request: (slug, init) => executorProxy.request(slug, init),
+  }),
+  mayUseApps: (personId, slug) => can(botRights(personId, slug), "org.connectors"),
+  mask: (text) => masker.maskValue(text),
   onChange: () => events.emit("routine-health"),
   log: (line) => console.log(line),
 });

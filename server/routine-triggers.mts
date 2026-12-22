@@ -8,25 +8,32 @@
 //   hold it, whether the bot is still in the room and that person may still read it.
 // - Turned off and on again, a routine starts from then: what happened meanwhile is past.
 // - What people wrote goes as the call's data, marked quiet (prompt-words.mts) and short, never in the routine's own words.
-// The file holds ids and times, no words of anybody's.
+// - An app is looked at every five minutes (app-watch.mts): what came since the last look is one run, whatever its number. A look that
+//   fails is made again later and later, from where the last one was, and the page says so.
+// The file holds ids and times. Of what came in an app, its words are there only until T3 took them; the titles of the last run stay.
 //   GET    /api/routine-triggers                 -> { triggers: { <routine id>: TriggerView } }
 //   GET    /api/routine-triggers/rooms?bot=      -> { rooms: TriggerRoom[] }
-//   POST   /api/routine-triggers/look            { bot, trigger }                 -> TriggerView, of a form not saved yet
+//   POST   /api/routine-triggers/look            { bot, trigger }                 -> TriggerView, of a form not saved yet; with `preview` for an app
+//   GET    /api/routine-triggers/accounts?bot=   -> { accounts: WatchableAccount[] }
 //   PUT    /api/routine-triggers/<id>            { bot, trigger, answer? }        -> TriggerView
 //   DELETE /api/routine-triggers/<id>            -> { ok }
+//   POST   /api/routine-triggers/<id>/check      -> TriggerView                   ("Try now": looks at the app now)
 //   POST   /api/routine-triggers/<id>/run        -> { ok }                        ("Run now")
 import { randomUUID } from "node:crypto";
 import { promises as fs, readFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 import path from "node:path";
 import {
-  hasTriggerTail,
+  causeKind,
+  LOOK_EVERY_MIN,
   parseAnswer,
   parseTrigger,
   quietState,
   RUNS_PER_HOUR,
   TRIGGER_SCHEDULE,
   withTriggerTail,
+  type AppPreview,
+  type AppTrigger,
   type LastWord,
   type QuietTrigger,
   type RoutineTrigger,
@@ -36,6 +43,7 @@ import {
   type TriggerRoom,
   type TriggerView,
 } from "../shared/routine-triggers.mts";
+import { AppWatchError, itemsText, type AppItem, type AppState, type AppWatch } from "./app-watch.mts";
 import type { RoutineHistoryRow, RoutineTask } from "./routine-history.mts";
 import { replaceFile } from "./safe-write.mts";
 
@@ -49,7 +57,26 @@ export type WatchedRoom = {
   members: readonly { slug: string; threadId?: string | null }[];
   last: LastWord | null;
 };
-type Pending = { key: string; at: number; cause: RunCause; since: number | null; tries: number; nextAt: number };
+type Pending = {
+  key: string;
+  at: number;
+  cause: RunCause;
+  /** Of a silence: since when. */
+  since: number | null;
+  tries: number;
+  nextAt: number;
+  /** Of an app: what came. */
+  about?: string;
+  titles?: string[];
+};
+/** Where the looks at an app are. */
+type Looking = {
+  state: AppState | null;
+  lastLook: number | null;
+  nextAt: number;
+  failed?: { at: number; tries: number };
+  last?: { at: number; count: number; titles: string[] };
+};
 type Stored = {
   bot: string;
   trigger: RoutineTrigger;
@@ -61,8 +88,9 @@ type Stored = {
   off?: true;
   ran?: { since: number; at: number };
   pending?: Pending;
+  app?: Looking;
   /** The runs started, newest last. */
-  fires: { at: number; cause: RunCause }[];
+  fires: { at: number; cause: RunCause; /** When its answer came. */ ended?: number }[];
   /** The runs whose answer is in the room already. */
   shown: string[];
 };
@@ -92,6 +120,12 @@ export type TriggerDeps = {
   author: (id: string) => { personId: string; name: string } | null;
   /** Whether a person may read a room now. Throws when it can't be told. */
   mayRead: (personId: string, roomId: string) => Promise<boolean>;
+  /** Looks at the bots' connected apps. */
+  watch: Pick<AppWatch, "accounts" | "begin" | "look" | "preview">;
+  /** Whether a person may use the owner's apps through this bot. */
+  mayUseApps: (personId: string, slug: string) => boolean;
+  /** What must not be shown, taken out of a text (secret-mask.mts). */
+  mask?: (text: string) => string;
   /** Puts what a run answered in the room. */
   publish: (
     roomId: string,
@@ -161,6 +195,10 @@ const FIRES_KEPT = 200;
 /** A call T3 didn't take is made again after this, twice as long each time, and given up when the silence is past. */
 const RETRY_MS = 30_000;
 const GIVE_UP_MS = 30 * 60_000;
+const LOOK_MS = LOOK_EVERY_MIN * 60_000;
+const LOOK_MAX_MS = HOUR_MS;
+/** What the account did this long after a run started is the routine's, when nobody said the run was over. */
+const RUN_MS = 30 * 60_000;
 /** A routine missing from T3's list this long, while others are there, is gone. */
 const FORGET_MS = 10 * 60_000;
 const ID = /^[\w:%.-]{1,600}$/;
@@ -188,6 +226,9 @@ export function createRoutineTriggers({
   author,
   mayRead,
   publish,
+  watch,
+  mayUseApps,
+  mask = (text) => text,
   onChange = () => {},
   now = Date.now,
   tickMs = 15_000,
@@ -232,6 +273,7 @@ export function createRoutineTriggers({
   let tasks: readonly TriggerTask[] = [];
   const missing = new Map<string, number>();
   const views = new Map<string, Pick<TriggerView, "quiet" | "problem">>();
+  const NOTHING = { quiet: null, problem: null };
   /** When a last word was first seen here: a clock that jumps back must not hold a silence for hours. */
   const seen = new Map<string, { id: string; at: number }>();
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -291,7 +333,7 @@ export function createRoutineTriggers({
     const schedule = task.schedule as Record<string, unknown> | null | undefined;
     if (
       threadId === task.threadId &&
-      hasTriggerTail(task.prompt ?? "") &&
+      task.prompt === withTriggerTail(task.prompt ?? "", one.trigger.kind) &&
       schedule?.type === "webhook" &&
       same(schedule.dedupe, TRIGGER_SCHEDULE.dedupe)
     )
@@ -316,8 +358,7 @@ export function createRoutineTriggers({
   /** Since when a run's data is: the run before, or the start of the day it covers when there was none. */
   const sinceLast = (one: Stored) => one.ran?.at ?? now() - 24 * HOUR_MS;
 
-  async function about(one: Stored): Promise<string> {
-    const { where } = one.trigger;
+  async function about(one: Stored, { where }: QuietTrigger): Promise<string> {
     // In its own chat the bot has read all of it.
     const lines = where.type === "room" ? await said(where.id, sinceLast(one)) : "";
     return lines ? quiet(one.bot, lines) : "(nothing to add: it was said in this conversation)";
@@ -331,11 +372,14 @@ export function createRoutineTriggers({
   /** Calls the routine for what is pending. T3 took it, or it stays for later. */
   async function deliver(id: string, one: Stored, pending: Pending) {
     const task = await fit(id, one);
-    const status = await call(task, one.bot, { key: pending.key, about: await about(one) });
+    const words = one.trigger.kind === "quiet" ? await about(one, one.trigger) : (pending.about ?? "");
+    const status = await call(task, one.bot, { key: pending.key, about: words });
     if (state.triggers[id] !== one) return;
     if (status >= 200 && status < 300) {
       if (pending.since !== null) one.ran = { since: pending.since, at: now() };
       note(one, pending.cause);
+      if (one.app && pending.titles)
+        one.app.last = { at: now(), count: pending.cause.count ?? pending.titles.length, titles: pending.titles };
       delete one.pending;
       log(`routine trigger: ${id} started (${pending.cause.kind})`);
     } else if (status === 409)
@@ -349,7 +393,8 @@ export function createRoutineTriggers({
       await deliver(id, one, pending);
     } catch (error) {
       if (one.pending !== pending) return;
-      if (now() - pending.at > GIVE_UP_MS) delete one.pending;
+      // A silence is past by then. What came in an app waits for as long as it takes.
+      if (pending.since !== null && now() - pending.at > GIVE_UP_MS) delete one.pending;
       else {
         pending.nextAt = now() + RETRY_MS * 2 ** Math.min(pending.tries, 5);
         pending.tries += 1;
@@ -362,11 +407,13 @@ export function createRoutineTriggers({
   async function step(id: string, one: Stored) {
     const task = taskOf(id);
     if (!watched(task)) return;
+    if (one.trigger.kind === "app") return stepApp(id, one, one.trigger, task);
+    const { trigger } = one;
     let person: ReturnType<typeof author>;
     let found: Awaited<ReturnType<typeof look>>;
     try {
       person = author(id);
-      found = await look(one.bot, one.trigger, person);
+      found = await look(one.bot, trigger, person);
     } catch (error) {
       log(`routine trigger: couldn't look for ${id} (${(error as Error).message})`);
       return show(id, { quiet: null, problem: { why: "unreadable" } });
@@ -384,11 +431,7 @@ export function createRoutineTriggers({
       return show(id, { quiet: null, problem: found.problem });
     }
     const at = now();
-    const stands = quietState(
-      found.last,
-      { minutes: one.trigger.minutes, armedAt: one.armedAt, ran: one.ran ?? null },
-      at,
-    );
+    const stands = quietState(found.last, { minutes: trigger.minutes, armedAt: one.armedAt, ran: one.ran ?? null }, at);
     // Somebody wrote before T3 took the call: that silence is over.
     if (one.pending && one.pending.since !== found.last?.at) {
       delete one.pending;
@@ -411,28 +454,120 @@ export function createRoutineTriggers({
     await attempt(id, one, one.pending);
   }
 
-  let stepping: Promise<void> | null = null;
-  /** Looks at every trigger, one at a time. */
-  const tick = (): Promise<void> =>
-    (stepping ??= (async () => {
-      for (const [id, one] of Object.entries(state.triggers))
-        await step(id, one).catch((error: Error) => log(`routine trigger: ${id} failed (${error.message})`));
-    })().finally(() => {
-      stepping = null;
-    }));
+  /** What stands in the way of a look at an app, as the page says it. */
+  const problemOf = (error: AppWatchError, looking: Looking): TriggerProblem =>
+    error.why === "failed"
+      ? {
+          why: "look-failed",
+          at: new Date(looking.failed!.at).toISOString(),
+          nextAt: new Date(looking.nextAt).toISOString(),
+        }
+      : error.why === "signed-out"
+        ? { why: "signed-out", since: looking.lastLook ? new Date(looking.lastLook).toISOString() : null }
+        : { why: error.why };
+
+  /** An app is looked at when its time comes, and what came is one run. */
+  async function stepApp(id: string, one: Stored, trigger: AppTrigger, task: TriggerTask) {
+    const person = author(id);
+    if (person && !mayUseApps(person.personId, one.bot))
+      return show(id, { quiet: null, problem: { why: "app-person", name: person.name } });
+    if (task.enabled !== true || task.blockedByPolicy) return show(id, NOTHING);
+    if (one.pending) {
+      if (now() >= one.pending.nextAt && (await mayRun(id))) await attempt(id, one, one.pending);
+      return;
+    }
+    const looking = (one.app ??= { state: null, lastLook: null, nextAt: 0 });
+    // Held, or over its runs for the hour: it isn't looked at, so what comes meanwhile is found by the next look.
+    if (now() < looking.nextAt || recent(one).length >= RUNS_PER_HOUR || !(await mayRun(id))) return;
+    let items: AppItem[] = [];
+    try {
+      const from = looking.state ?? (await watch.begin(one.bot, trigger));
+      const busy = one.fires.map((fire) => ({
+        from: fire.at,
+        to: fire.ended ? fire.ended + 60_000 : fire.at + RUN_MS,
+      }));
+      const found = await watch.look(one.bot, trigger, from, { armedAt: one.armedAt, busy });
+      if (state.triggers[id] !== one || one.app !== looking) return; // Changed, or turned off, meanwhile
+      items = found.items;
+      const at = now();
+      looking.state = found.state;
+      looking.lastLook = at;
+      looking.nextAt = Math.min(at + LOOK_MS, Math.max(found.next ?? Infinity, at + 1_000));
+      delete looking.failed;
+      if (items.length)
+        one.pending = {
+          key: `app:${randomUUID()}`,
+          at,
+          cause: { kind: causeKind(trigger), count: items.length },
+          since: null,
+          tries: 0,
+          nextAt: at,
+          about: await quiet(one.bot, mask(itemsText(trigger.source, items, trigger.account))),
+          titles: items.slice(0, 20).map((item) => mask(item.title).slice(0, 120)),
+        };
+      show(id, NOTHING);
+    } catch (error) {
+      if (state.triggers[id] !== one || one.app !== looking) return;
+      const why = error instanceof AppWatchError ? error : new AppWatchError("failed", (error as Error).message);
+      const tries = (looking.failed?.tries ?? 0) + 1;
+      looking.failed = { at: now(), tries };
+      looking.nextAt = now() + Math.min(LOOK_MS * 2 ** (tries - 1), LOOK_MAX_MS);
+      log(`routine trigger: couldn't look at ${trigger.app} for ${id} (${why.message})`);
+      show(id, { quiet: null, problem: problemOf(why, looking) });
+    }
+    // Where it left off and what it found are written together: neither is there without the other.
+    await save();
+    if (one.pending) await attempt(id, one, one.pending);
+  }
+
+  const stepping = new Map<RoutineTrigger["kind"], Promise<void>>();
+  /** Looks at every trigger of a kind, one at a time. An app that is slow to answer keeps no silence waiting. */
+  const round = (kind: RoutineTrigger["kind"]): Promise<void> => {
+    const going =
+      stepping.get(kind) ??
+      (async () => {
+        for (const [id, one] of Object.entries(state.triggers))
+          if (one.trigger.kind === kind)
+            await step(id, one).catch((error: Error) => log(`routine trigger: ${id} failed (${error.message})`));
+      })().finally(() => stepping.delete(kind));
+    stepping.set(kind, going);
+    return going;
+  };
+  const tick = async () => void (await Promise.all([round("quiet"), round("app")]));
 
   const view = (id: string, one: Stored): TriggerView => ({
     trigger: one.trigger,
     answer: one.answer,
     place: one.place,
-    ...(views.get(id) ?? { quiet: null, problem: null }),
+    ...(one.app
+      ? {
+          app: {
+            lastLook: one.app.lastLook ? new Date(one.app.lastLook).toISOString() : null,
+            last: one.app.last ? { ...one.app.last, at: new Date(one.app.last.at).toISOString() } : null,
+          },
+        }
+      : {}),
+    ...(views.get(id) ?? NOTHING),
   });
+
+  /** What a trigger watches, by name; refused when it can't be watched. */
+  async function placeOf(bot: string, trigger: RoutineTrigger): Promise<string> {
+    if (trigger.kind === "quiet") {
+      const found = await look(bot, trigger, null);
+      if (found.problem) throw fail(`That conversation can't be watched (${found.problem.why}).`, 409);
+      return found.name;
+    }
+    const account = (await watch.accounts(bot)).find(
+      (one) => one.source === trigger.source && one.app === trigger.app && one.account === trigger.account,
+    );
+    if (account?.state !== "ok") throw fail(`That app can't be watched (${account?.state ?? "not connected"}).`, 409);
+    return account.accountName;
+  }
 
   /** A person's choice for a routine. The same trigger again goes on where it was; another starts now. */
   async function set(id: string, bot: string, trigger: RoutineTrigger, answer: TriggerAnswer | null) {
     if (broken) throw fail("Kinbot can't read what its routines watch.", 503);
-    const found = await look(bot, trigger, null);
-    if (found.problem) throw fail(`That conversation can't be watched (${found.problem.why}).`, 409);
+    const place = await placeOf(bot, trigger);
     if (answer?.type === "room" && !(await room(answer.id))?.members.some((member) => member.slug === bot))
       throw fail("The bot isn't in the room it would answer in.", 409);
     const before = state.triggers[id];
@@ -442,7 +577,7 @@ export function createRoutineTriggers({
       bot,
       trigger,
       answer,
-      place: found.name,
+      place,
     };
     await fit(id, one);
     state.triggers[id] = one;
@@ -453,12 +588,55 @@ export function createRoutineTriggers({
     onChange();
     return view(id, one);
   }
+  /** How a trigger that isn't saved stands: the silence going on, or what the app had in the last seven days. */
+  async function lookNow(
+    bot: string,
+    trigger: RoutineTrigger,
+    all: boolean,
+  ): Promise<TriggerView & { preview?: AppPreview }> {
+    const base = { trigger, answer: null, place: "", ...NOTHING };
+    if (trigger.kind === "quiet") {
+      const { last, problem, name } = await look(bot, trigger, null);
+      const stands = quietState(last, { minutes: trigger.minutes, armedAt: now(), ran: null }, now());
+      const at = new Date(now()).toISOString();
+      const quietNow = stands.state === "due" ? { state: "counting" as const, since: stands.since, dueAt: at } : stands;
+      return { ...base, place: name, quiet: problem ? null : quietNow, problem };
+    }
+    try {
+      const found = await watch.preview(bot, trigger, all ? { all, show: 8 } : {});
+      const items = found.items.map((item) => ({ ...item, title: mask(item.title) }));
+      return { ...base, preview: { ...found, items } };
+    } catch (error) {
+      const why = error instanceof AppWatchError ? error : new AppWatchError("failed", (error as Error).message);
+      const at = now();
+      return {
+        ...base,
+        problem: problemOf(why, { state: null, lastLook: null, nextAt: at + LOOK_MS, failed: { at, tries: 1 } }),
+      };
+    }
+  }
   async function clear(id: string) {
     if (!state.triggers[id]) return;
     delete state.triggers[id];
     views.delete(id);
     await save();
     onChange();
+  }
+
+  /** For a run by hand: what came last in the app, as many as the last run was handed. */
+  async function newest(id: string, one: Stored, trigger: AppTrigger): Promise<string> {
+    const person = author(id);
+    if (person && !mayUseApps(person.personId, one.bot)) throw fail("This routine may not use that app.", 409);
+    const since = now() - 7 * 24 * HOUR_MS;
+    const { items } = await watch
+      .look(one.bot, trigger, { cursor: since, seen: [] }, { armedAt: since, busy: [] })
+      .catch(() => {
+        throw fail("Couldn't look at the app just now. Try again.", 502);
+      });
+    const last = items.toSorted((a, b) => a.at - b.at).slice(-(one.app?.last?.count ?? 1));
+    return last.length
+      ? quiet(one.bot, mask(itemsText(trigger.source, last, trigger.account)))
+      : "(nothing new came: somebody pressed Run now)";
   }
 
   /** "Run now": with what was said since the last run, whatever the silence. It isn't that silence's run. */
@@ -468,9 +646,10 @@ export function createRoutineTriggers({
     if (!one || !watched(task)) throw fail("This routine has no trigger of Kinbot's.", 404);
     if (task.enabled !== true) throw fail("Turn the routine on first.", 409);
     if (!(await mayRun(id))) throw fail("This routine is paused.", 409);
-    const status = await call(await fit(id, one), one.bot, { key: `hand:${randomUUID()}`, about: await about(one) });
+    const words = one.trigger.kind === "quiet" ? await about(one, one.trigger) : await newest(id, one, one.trigger);
+    const status = await call(await fit(id, one), one.bot, { key: `hand:${randomUUID()}`, about: words });
     if (status < 200 || status >= 300) throw fail("Couldn't start the routine. Try again.", 502);
-    note(one, { kind: one.trigger.kind, byHand: true });
+    note(one, { kind: causeKind(one.trigger), byHand: true });
     await save();
   }
 
@@ -500,6 +679,7 @@ export function createRoutineTriggers({
         } else if (task.enabled === true && one.off) {
           delete one.off;
           one.armedAt = now();
+          if (one.app) one.app = { ...one.app, state: null, nextAt: 0 };
           dirty = true;
         }
       }
@@ -526,6 +706,11 @@ export function createRoutineTriggers({
     /** A run answered: in a room it is put where the others read it. The same run again changes nothing. */
     async answered({ taskId, threadId, runId, at }: { taskId: string; threadId: string; runId: string; at: string }) {
       const one = state.triggers[taskId];
+      const fire = one?.fires.findLast((each) => each.at <= Date.parse(at) + 5_000);
+      if (fire && !fire.ended) {
+        fire.ended = now();
+        await save();
+      }
       if (one?.answer?.type !== "room" || one.shown.includes(runId)) return;
       // Runs from before the trigger were never the room's.
       if (!one.fires.length || Date.parse(at) < one.fires[0]!.at - 60_000) return;
@@ -572,24 +757,26 @@ export function createRoutineTriggers({
             .map(({ id, name, people }) => ({ id, name, people }));
           return send(200, { rooms: found });
         }
+        if (first === "accounts" && action === undefined && req.method === "GET") {
+          const slug = await botOf(url.searchParams.get("bot"));
+          return send(200, { accounts: await watch.accounts(slug) });
+        }
         if (first === "look" && action === undefined && req.method === "POST") {
           const body = (await readBody(req, 4 << 10)) ?? {};
-          const wanted = triggerIn(body.trigger);
-          const { last, problem, name } = await look(await botOf(body.bot), wanted, null);
-          const stands = quietState(last, { minutes: wanted.minutes, armedAt: now(), ran: null }, now());
-          return send(200, {
-            trigger: wanted,
-            answer: null,
-            place: name,
-            quiet: problem ? null : stands,
-            problem,
-          });
+          return send(200, await lookNow(await botOf(body.bot), triggerIn(body.trigger), body.all === true));
         }
         const id = decodeURIComponent(first);
         if (!ID.test(id) || more.length) return send(404, { error: "Not found" });
         if (action === "run" && req.method === "POST") {
           await runNow(id);
           return send(200, { ok: true });
+        }
+        if (action === "check" && req.method === "POST") {
+          const one = state.triggers[id];
+          if (!one) return send(404, { error: "Not found" });
+          if (one.app) one.app.nextAt = 0;
+          await step(id, one);
+          return send(200, view(id, one));
         }
         if (action !== undefined) return send(404, { error: "Not found" });
         if (req.method === "DELETE") {

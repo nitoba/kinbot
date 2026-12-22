@@ -204,6 +204,21 @@ export function nextText(iso: string, now: number, zone: string) {
   return t("routines.dayAt", { day, time: wallClock(at) });
 }
 
+/** "tomorrow at 3:15 AM", "Mon at 7:30 AM": the same, inside a sentence. */
+export function nextWords(iso: string, now: number, zone: string) {
+  const at = wall(Date.parse(iso), zone);
+  const apart = dayNumber(at) - dayNumber(wall(now, zone));
+  const day =
+    apart === 0
+      ? t("routines.todayLower")
+      : apart === 1
+        ? t("routines.tomorrowLower")
+        : apart > 1 && apart < 7
+          ? weekdayName(at.weekday)
+          : dateText(at);
+  return t("routines.app.sinceAt", { day, time: wallClock(at) });
+}
+
 /** "3:15 AM" today, "Yesterday 3:15 AM", else "Dec 5 3:15 AM": when it happened. */
 export function pastText(iso: string, now: number, zone: string) {
   const at = wall(Date.parse(iso), zone);

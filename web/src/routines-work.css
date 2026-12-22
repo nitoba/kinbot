@@ -1680,6 +1680,7 @@ a.work-card:focus-visible {
   text-align: center;
 }
 .wk-frame {
+  flex-shrink: 0;
   overflow-x: auto;
   border: 1px solid var(--edge);
   border-radius: 24px;
@@ -1688,12 +1689,12 @@ a.work-card:focus-visible {
 }
 .wk-grid {
   width: 100%;
-  min-width: 760px;
+  min-width: 680px;
   border-collapse: collapse;
   table-layout: fixed;
 }
 .wk-grid thead td {
-  width: 78px;
+  width: 72px;
 }
 .wk-grid thead :is(td, th) {
   padding: 10px 3px;
@@ -1837,6 +1838,22 @@ a.work-card:focus-visible {
   gap: 13px;
   padding: 10px 14px;
   border-radius: 18px;
+}
+/* Where a day is narrow its time is what counts: a card that says what started it drops its bot's face, and keeps its colour. */
+.wk-cell {
+  container-type: inline-size;
+}
+@container (max-width: 117px) {
+  .wk-card {
+    padding: 8px 7px;
+  }
+  .wk-card-head {
+    gap: 4px;
+  }
+  .wk-card:is([data-cause], [data-part="all"]) .wk-card-face,
+  .wk-card[data-state="soon"] .wk-cause {
+    display: none;
+  }
 }
 .wk-more {
   min-height: 34px;

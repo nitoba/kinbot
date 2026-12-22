@@ -3356,6 +3356,21 @@ export function seedRoutines({
         run,
         conversation,
         say: (thread, runId, text, at) => answer(thread.id, runId, text, at),
+        did: (thread, runId, title, at, failed) =>
+          items.get(thread.id)!.push({
+            id: `${runId}-${items.get(thread.id)!.length}`,
+            threadId: thread.id,
+            runId,
+            ordinal: items.get(thread.id)!.length + 1,
+            type: "command_execution",
+            status: failed ? "failed" : "completed",
+            title,
+            input: "./backup.sh",
+            output: "",
+            startedAt: at,
+            completedAt: at,
+            updatedAt: at,
+          } as FixtureItem),
         at: atLocal,
       }),
     );

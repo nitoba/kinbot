@@ -496,7 +496,7 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.weekView.bots": "Bots",
   "routines.weekView.onlyFailed": "Só as que falharam",
   "routines.weekView.part.all": "O dia todo",
-  "routines.weekView.part.night": "Madrugada",
+  "routines.weekView.part.night": "Madru\u00adgada",
   "routines.weekView.part.morning": "Manhã",
   "routines.weekView.part.afternoon": "Tarde",
   "routines.weekView.part.evening": "Noite",
@@ -557,4 +557,5 @@ export const PT_ROUTINES: Record<keyof typeof EN_ROUTINES, string> = {
   "routines.weekView.retry": "Tentar de novo",
   "routines.weekView.dayEmpty": "Nada neste dia.",
   "routines.weekView.started": "{title} começou",
+  "routines.tomorrowLower": "amanhã",
 };

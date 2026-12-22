@@ -29,17 +29,19 @@ import {
   XIcon,
   type IconComponent,
 } from "../../icons";
+import type { DotState } from "../../../../shared/routine-run-state.mts";
 import { plainText } from "../../../../shared/plain-text.mts";
 import { t } from "../../lib/i18n";
 import { apiRequest } from "../../lib/api";
 import { botTokens } from "../../lib/kinbot/botTokens";
 import { canRun, runNow } from "../../lib/kinbot/routineActions";
 import { focusKeepAwake } from "../../lib/kinbot/routineChecks";
+import { useRoutineHealth } from "../../lib/kinbot/routineHealthStore";
 import { useRoutineTriggers } from "../../lib/kinbot/routineTriggers";
 import {
   clockText,
   dayText,
-  nextText,
+  nextWords,
   pastDayText,
   upperFirst,
   wall,
@@ -144,6 +146,8 @@ function Card({ card, open, phone, onOpen }: { card: WeekCard; open: boolean; ph
       type="button"
       data-week-card={view.id}
       data-state={state}
+      data-cause={card.cause ?? undefined}
+      data-part={card.part}
       aria-pressed={open}
       aria-label={`${view.title}, ${timeOf(card)}, ${words}`}
       style={botTokens(view.bot.color)}
@@ -164,8 +168,10 @@ function Card({ card, open, phone, onOpen }: { card: WeekCard; open: boolean; ph
         </>
       ) : (
         <>
-          <span className="flex min-w-0 items-center gap-1.5">
-            <Face bot={view.bot} size={16} />
+          <span className="wk-card-head flex min-w-0 items-center gap-1.5">
+            <span className="wk-card-face shrink-0">
+              <Face bot={view.bot} size={16} />
+            </span>
             <span className="wk-card-time tabular min-w-0 flex-1 truncate text-[12.5px] font-semibold">
               {timeOf(card)}
             </span>
@@ -265,7 +271,7 @@ export function WeekView({
         ...(counts.failed ? [t("routines.weekView.failed", { count: counts.failed })] : []),
         ...(counts.ahead && !narrow ? [t("routines.weekView.ahead", { count: counts.ahead })] : []),
       ].join(" · ")
-    : t("routines.weekView.loading");
+    : t(failed ? "routines.weekView.error" : "routines.weekView.loading");
   const range = weekRange({ from: span.days[0]!, to: span.days[6]! });
   const panel = open && (
     <RunPanel
@@ -484,7 +490,7 @@ function Grid({
               </th>
               {span.days.map((_, index) => (
                 <td key={index} headers={`${id}-d${index} ${id}-${part}`}>
-                  <div className="flex flex-col gap-1.5">
+                  <div className="wk-cell flex flex-col gap-1.5">
                     <Cell
                       cards={cards.filter((card) => card.part === part && card.day === index)}
                       picked={picked}
@@ -622,6 +628,15 @@ const RESULT_ICON: Record<CardState, IconComponent> = {
   other: MinusIcon,
 };
 
+/** The dots of a routine's last runs, in the week's words. */
+const BEFORE: Partial<Record<DotState, CardState>> = {
+  ok: "ok",
+  quiet: "ok",
+  duplicated: "ok",
+  failed: "failed",
+  missed: "missed",
+};
+
 function RunPanel({
   card,
   cards,
@@ -706,8 +721,10 @@ function RunPanel({
           ? details?.text || (details === undefined ? "" : t("routines.weekView.noWords"))
           : (words?.note ?? (row ? "" : view.when));
 
-  const before = cards
-    .filter((one) => one.view === view && one.at < card.at && one.rows.length)
+  // The runs before this one, of any week: the dots the list shows.
+  const dots = useRoutineHealth((store) => store.tasks[view.id]?.dots);
+  const before = (dots ?? [])
+    .filter((dot) => Date.parse(dot.at) < Date.parse(at) - 1_000 && BEFORE[dot.state])
     .slice(-3)
     .toReversed();
   const steps = details?.steps ?? [];
@@ -807,16 +824,14 @@ function RunPanel({
             )}
           </PanelList>
         )}
-        {before.length > 0 && card.part !== "all" && (
+        {before.length > 0 && row && card.part !== "all" && (
           <section className="wk-before">
             <PanelList title={t("routines.weekView.times7")}>
               {before.map((one) => (
-                <li key={one.key} className="wk-line">
-                  <LineMark state={one.state} />
-                  <span className="min-w-0 flex-1 truncate">
-                    {pastDayText(new Date(one.at).toISOString(), now, zone)}
-                  </span>
-                  <span className="shrink-0 text-muted">{t(`routines.weekView.state.${one.state}`)}</span>
+                <li key={one.id} className="wk-line">
+                  <LineMark state={BEFORE[one.state]!} />
+                  <span className="min-w-0 flex-1 truncate">{pastDayText(one.at, now, zone)}</span>
+                  <span className="shrink-0 text-muted">{t(`routines.weekView.state.${BEFORE[one.state]!}`)}</span>
                 </li>
               ))}
             </PanelList>
@@ -825,7 +840,7 @@ function RunPanel({
         {nextAt && Date.parse(nextAt) > now && row && (
           <p className="flex items-center gap-2.5 text-[13px] text-muted">
             <ClockIcon size={16} aria-hidden="true" className="shrink-0" />
-            {t("routines.weekView.nextRun", { when: nextText(nextAt, now, zone) })}
+            {t("routines.weekView.nextRun", { when: nextWords(nextAt, now, zone) })}
           </p>
         )}
       </div>

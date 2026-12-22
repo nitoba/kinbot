@@ -607,6 +607,15 @@ Rules worth keeping:
 - **Going back to an older Kinbot:** the routines are ordinary webhook routines there, which nobody calls: they don't run and their history stays. Back again, they watch from then on.
 - Fixture: `node scripts/fixture.mts --scenario routine-triggers`.
 
+### The week, full screen (board `49 · Semana`)
+
+"See week" in the strip (`?page=routines&week=1`, `routinesWeek` in the store, a page of its own for Back) opens `components/kinbot/WeekView.tsx`. `lib/kinbot/weekView.ts` decides what goes where: the days are columns and the parts of the day rows.
+
+- **What happened** is `GET /api/routine-history/week?from&to` (at most 8 days): the rows the gateway kept, with their state and what it knows of each, like a routine's own history. It also says since when anything is kept: a week before that says so instead of looking empty. **What is to come** is each routine's schedule on T3's clock, and the end of a silence going on. Nothing is guessed.
+- A routine that runs through the day is one card a day ("5 of 8"); opened, it lists the day's runs. More than three in a cell are two and "N more".
+- **A run opened** reads its conversation from T3 then (`runDetails.ts`): its answer, how long it took and its steps, in the chat's own words for a call. "Run again" is the routine's Run now. A missed one says what the computer was doing, and "How to avoid it" lights the keep-awake switch.
+- On a phone it is one day at a time, and a run opens over the day.
+
 ## List screens, round 6a (web)
 
 Needs you, All chats, Home, Routines and Work against their frames of the visual audit. Kinbot's code is `components/kinbot/` and `lib/kinbot/`; the shared motion is `lists.css` (on `motion.css`'s tokens, all of it off under reduced motion).

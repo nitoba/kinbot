@@ -553,4 +553,5 @@ export const EN_ROUTINES = {
   "routines.weekView.retry": "Try again",
   "routines.weekView.dayEmpty": "Nothing on this day.",
   "routines.weekView.started": "{title} started",
+  "routines.tomorrowLower": "tomorrow",
 };

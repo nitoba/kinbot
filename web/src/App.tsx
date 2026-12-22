@@ -536,6 +536,7 @@ function useNavigationHistory(narrow: boolean) {
         s.selected !== prev.selected ||
         s.selectedThreadId !== prev.selectedThreadId ||
         s.page !== prev.page ||
+        s.routinesWeek !== prev.routinesWeek ||
         s.settingsSection !== prev.settingsSection ||
         s.projectItemId !== prev.projectItemId ||
         s.selectedRoom !== prev.selectedRoom;

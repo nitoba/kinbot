@@ -2,7 +2,7 @@
 // empty. What happened is the gateway's own rows (`GET /api/routine-history/week`), never guessed; what is to come is each routine's
 // schedule, and the end of a silence going on. A routine that runs through the day is one card a day, with how many of its runs it had.
 // Pure: the page hands in the routines, the rows, the time and the zone.
-import type { RunCause } from "../../../../shared/routine-triggers.mts";
+import { causeKind, type RunCause } from "../../../../shared/routine-triggers.mts";
 import { clockText, daysOf, everyShort, instantIn, inText, wall, type RoutineView } from "./routines.ts";
 import { parseRunMeta, runKind, type RoutineHistoryRow, type RunKind } from "./runLines.ts";
 
@@ -102,13 +102,15 @@ export function weekCards({
   for (const view of views) {
     const { task } = view;
     const schedule = task.schedule;
+    // One Kinbot watches for is called by nobody else.
+    const started = view.trigger ? causeKind(view.trigger.trigger) : "call";
     const interval = allDay(view);
     const everyMs = schedule.type === "interval" ? schedule.everyMs : 0;
     const add = (at: number, state: CardState, row?: RoutineHistoryRow) => {
       const day = dayOf(at);
       if (day < 0) return;
       const w = wall(at, zone);
-      const called = row?.trigger === "webhook" ? (row.meta?.cause?.kind ?? "call") : null;
+      const called = row?.trigger === "webhook" ? (row.meta?.cause?.kind ?? started) : null;
       cards.push({
         key: row ? row.id : `${task.id}:${at}`,
         view,
@@ -188,6 +190,8 @@ export const mainRow = ({ rows }: WeekCard): RoutineHistoryRow | null =>
 /** The rows as the gateway sends them, with what the page reads of each. */
 export function parseWeek(value: unknown): { rows: Record<string, RoutineHistoryRow[]>; oldest: number } {
   const body = (value ?? {}) as { tasks?: unknown; oldest?: unknown };
+  // An answer that isn't a week is no empty week.
+  if (!body.tasks || typeof body.tasks !== "object") throw new Error("not a week");
   const rows: Record<string, RoutineHistoryRow[]> = {};
   for (const [id, own] of Object.entries((body.tasks ?? {}) as Record<string, unknown>))
     if (Array.isArray(own))

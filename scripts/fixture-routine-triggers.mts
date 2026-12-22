@@ -28,12 +28,15 @@ export function triggerRoutines({
   run,
   conversation,
   say,
+  did,
   at,
 }: {
   bots: Record<"atlas" | "dev" | "financas" | "pesquisa" | "saude", any>;
   task: (id: string, title: string, bot: any, schedule: Task, extra?: Task) => Task;
   run: Run;
   conversation: (id: string, bot: any, title: string) => any;
+  /** Adds what a run called, before its answer. */
+  did: (thread: Thread, runId: string, title: string, at: string, failed: boolean) => void;
   /** Adds an answer to a run. */
   say: (thread: Thread, runId: string, text: string, at: string) => void;
   /** A moment on this machine's clock, days from today. */
@@ -49,7 +52,15 @@ export function triggerRoutines({
     bot: any,
     schedule: Task,
     prompt: string,
-    runs: { day: number; time: string; status?: string; says?: string; error?: string; minutes?: number }[],
+    runs: {
+      day: number;
+      time: string;
+      status?: string;
+      says?: string;
+      error?: string;
+      minutes?: number;
+      did?: string[];
+    }[],
     extra: Task = {},
   ) => {
     const thread = conversation(`thread-${id}`, bot, title);
@@ -73,6 +84,10 @@ export function triggerRoutines({
         undefined,
         `scheduled-task-message:${id}:${how}`,
       );
+      for (const [index, step] of (one.did ?? []).entries()) {
+        const when = new Date(one.start.getTime() + (index + 1) * 60_000).toISOString();
+        did(thread, runId, step, when, one.status === "failed" && index === one.did!.length - 1);
+      }
       if (one.says) say(thread, runId, one.says, ended);
     }
     const last = past.at(-1);
@@ -149,7 +164,12 @@ export function triggerRoutines({
           time: "03:15",
           minutes: 4,
           ...(day >= 0
-            ? { status: "failed", error: "disco cheio", says: disk }
+            ? {
+                status: "failed",
+                error: "disco cheio",
+                says: disk,
+                did: ["Conferiu os 3 servidores", "Copiou o banco de dados", "Copiar os arquivos: disco cheio"],
+              }
             : { says: "Os três backups estão em dia." }),
         })),
     ),
